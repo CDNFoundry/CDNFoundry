@@ -10,7 +10,7 @@ import (
 )
 
 // capturedClientHello returns the single TLS record a real client sends first.
-func capturedClientHello(t *testing.T, serverName string) []byte {
+func capturedClientHello(t testing.TB, serverName string) []byte {
 	t.Helper()
 	server, client := net.Pipe()
 	result := make(chan []byte, 1)
