@@ -856,6 +856,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the signed release manifest
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-evidence-${{ github.sha }}
+          path: release-evidence
       - name: Create the release for this tag from its release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -872,3 +877,14 @@ jobs:
           flags=()
           if [[ "${TAG}" == *-* ]]; then flags+=(--prerelease); else flags+=(--latest); fi
           gh release create "${TAG}" --verify-tag --title "CDNFoundry ${TAG}" --notes-file release-notes.md "${flags[@]}"
+      - name: Attach the release manifest and its Sigstore signature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test -s release-evidence/release-manifest.json
+          test -s release-evidence/release-manifest.sigstore.json
+          gh release upload "${TAG}" --clobber \
+            release-evidence/release-manifest.json \
+            release-evidence/release-manifest.sigstore.json
