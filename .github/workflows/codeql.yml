@@ -33,8 +33,9 @@ jobs:
         include:
           - language: actions
             build-mode: none
+          # Manual: the autobuilder runs the root Makefile, which starts the whole Compose stack.
           - language: go
-            build-mode: autobuild
+            build-mode: manual
           - language: javascript-typescript
             build-mode: none
           - language: python
@@ -58,6 +59,13 @@ jobs:
               - '**/vendor/**'
               - 'core/public/build/**'
               - 'docs/.vitepress/dist/**'
+      - if: matrix.build-mode == 'manual'
+        name: Build the Go modules
+        run: |
+          set -euo pipefail
+          find . -name go.mod -not -path './.git/*' -printf '%h\n' | sort -u | while read -r module; do
+            (cd "${module}" && go build ./...)
+          done
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}
