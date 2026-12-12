@@ -16,9 +16,9 @@ on:
     # this workflow just to skip it, and filled the Actions list with empty runs.
     branches: ['dependabot/**']
 
+# Read-only by default; the one job that approves, merges, and tags asks for write itself.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   merge:
@@ -26,6 +26,9 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Find the pull request this run belongs to
         id: pr
