@@ -177,7 +177,7 @@ jobs:
         run: bash scripts/prepare-image-runner.sh
       - name: Install Fleet and DNS qualification dependencies
         run: |
-          python3 -m pip install -r tests/fleet/requirements.txt
+          python3 -m pip install --require-hashes -r tests/fleet/requirements.txt
           sudo apt-get update
           sudo apt-get install -y bind9-dnsutils
       - name: Qualify Fleet configuration and generated bundles
