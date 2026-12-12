@@ -49,7 +49,12 @@ test.describe('domains', () => {
         await expect(page.getByTestId('overview-section-protection')).toBeVisible();
         await expect(page.getByTestId('domain-quick-actions')).toHaveCount(0);
         await expectAccessible(page);
-        await expect(page).toHaveScreenshot('domain-detail.png', { fullPage: true });
+        // Earlier specs change this domain, so Latest change gains rows. Fix its height and mask it, as on the overview.
+        await page.addStyleTag({ content: '[data-testid="overview-section-latest-change"] { height: 480px !important; min-height: 0 !important; max-height: 480px !important; overflow: hidden !important; }' });
+        await expect(page).toHaveScreenshot('domain-detail.png', {
+            fullPage: true,
+            mask: [page.getByTestId('overview-section-latest-change')],
+        });
     });
 
     test('delete domain asks for confirmation and can be cancelled', async ({ page }) => {
