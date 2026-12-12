@@ -4,7 +4,7 @@
 # Never reaches a real host: the fixture's nodes point at a closed local port.
 set -euo pipefail
 cd "$(dirname "$0")"
-[ -d node_modules ] || npm install --no-audit --no-fund
+[ -d node_modules ] || npm ci --no-audit --no-fund
 npx playwright install chromium
 status=0
 config=playwright.fleet.config.ts
