@@ -151,7 +151,7 @@ source stability, command exit codes and evidence kind. Replace any old evidence
 list every remaining check as `not_run`.
 
 Install the pinned Python test dependencies with
-`python3 -m pip install -r tests/fleet/requirements.txt` in an isolated Python
+`python3 -m pip install --require-hashes -r tests/fleet/requirements.txt` in an isolated Python
 environment. Fleet pytest and negative qualification-tool fixtures are required
 in CI and the production runner; `make fleet-test` and
 `make qualification-tools-check` run them independently.

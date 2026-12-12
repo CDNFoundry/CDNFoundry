@@ -1,0 +1,6 @@
+# Direct dependencies of the Fleet test baseline. Edit this file, then regenerate
+# requirements.txt with hashes (see the header of requirements.txt).
+pytest==9.0.3
+PyYAML==6.0.1
+cryptography>=51.0.1
+certifi>=2026.11.20

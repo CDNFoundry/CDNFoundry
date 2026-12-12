@@ -37,7 +37,7 @@ start_stack() {
 }
 
 cd tests/browser
-[ -d node_modules ] || npm install --no-audit --no-fund
+[ -d node_modules ] || npm ci --no-audit --no-fund
 npx playwright install chromium
 
 # Without --project, every project runs against its own freshly seeded stack, because the specs change the seeded
