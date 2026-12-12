@@ -36,8 +36,10 @@ Grafana loads the ClickHouse data source plugin from a pinned download. An init 
 
 ## Verify a release
 
-Download the `release-evidence-<commit>` artifact from the successful official
-workflow run. Select the exact source workflow ref from that run (for example, its full
+For a tagged release, download `release-manifest.json` and
+`release-manifest.sigstore.json` from the assets of its GitHub release. For any
+other build, download the `release-evidence-<commit>` artifact from the successful
+official workflow run. Select the exact source workflow ref from that run (for example, its full
 `refs/tags/...` ref). Use that same exact identity for the manifest and all
 image attestations; do not silently accept another branch's signing identity.
 From the checked-out source directory, with the extracted evidence files in the
@@ -191,7 +193,10 @@ This approval does not accept a running affected Tempo server, and it does not w
    For archives, download over HTTPS and update the committed SHA-256 only after
    independent verification.
 4. Regenerate ecosystem lockfiles with their native package manager; do not
-   hand-edit them.
+   hand-edit them. The Fleet test dependencies are locked with hashes: edit
+   `tests/fleet/requirements.in`, then regenerate `tests/fleet/requirements.txt`
+   with the `pip-compile` command in its header. CI installs it with
+   `pip install --require-hashes`.
 5. Run `make supply-chain-check`, dependency audits, image builds, SBOM
    generation, and scans. Review the diff and resulting inventory.
 
@@ -201,6 +206,27 @@ one non-byte-reproducible input: versions available under a pinned Alpine image
 can advance. The release SBOM, image digest, scan, and provenance record the
 actual result; rebuilding is expected to be functionally equivalent, not
 necessarily byte-for-byte identical.
+
+## Code scanning and fuzzing
+
+The `CodeQL` workflow (`.github/workflows/codeql.yml`) scans the Go, Python,
+JavaScript and TypeScript code and the workflow files for vulnerability patterns. It
+runs on every push to `main` and `dev`, on pull requests, and every Tuesday. Its
+findings appear in **Security → Code scanning**. CodeQL does not support PHP;
+PHPStan covers the Laravel core in the CI workflow.
+
+The edge gateway has Go fuzz tests in `edge-gateway/fuzz_test.go` for the parsers
+that read the first bytes of each client connection: the TLS ClientHello, the
+HTTP request head, and the hostname check. `go test` runs their seed inputs in CI.
+To search for new crashes, run one target at a time, for example:
+
+```bash
+cd edge-gateway
+go test -run '^$' -fuzz '^FuzzReadClientHello$' -fuzztime 5m .
+```
+
+The command ends with `PASS` when the fuzzer found nothing. A failing input is
+saved under `testdata/fuzz/` and fails `go test` until the parser is fixed.
 
 ## OpenSSF Scorecard
 

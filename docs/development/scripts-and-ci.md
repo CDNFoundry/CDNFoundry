@@ -55,6 +55,14 @@ log collector.
 | `docs` | Version consistency, no tracked screenshots, the benchmark result and gate unit tests, dependency audit, and `make docs-check` |
 | `deploy-docs` | Publish the documentation to GitHub Pages on `main` |
 | `publish-images` | Refuse an unverified release tag, then push, scan, sign, and attest the images, and write release evidence |
+| `github-release` | On a release tag, create the GitHub release from its release notes and attach `release-manifest.json` and its Sigstore bundle `release-manifest.sigstore.json` |
+
+Two more workflows run beside CI. `CodeQL` (`.github/workflows/codeql.yml`) scans
+the Go, Python, JavaScript, and workflow code for security issues on every push to
+`main` and `dev`, on pull requests, and weekly. `OpenSSF Scorecard`
+(`.github/workflows/scorecard.yml`) scores the repository's security practices on
+pushes to `main` and weekly. Both report to **Security → Code scanning**. See
+[Software supply-chain verification](../operations/software-supply-chain.md#code-scanning-and-fuzzing).
 
 `publish-images` and `deploy-docs` run after `core`, `compose`, `backend-e2e`,
 `scale-e2e`, `go`, and `docs` pass. The `docs` job checks Markdown, duplicate
