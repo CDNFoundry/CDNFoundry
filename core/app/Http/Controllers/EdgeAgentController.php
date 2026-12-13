@@ -45,6 +45,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -571,7 +572,7 @@ class EdgeAgentController extends Controller
     {
         /** @var Edge $edge */
         $edge = $request->attributes->get('edge');
-        $record = TlsCertificate::query()->whereKey($certificate)->first();
+        $record = Str::isUuid($certificate) ? TlsCertificate::query()->whereKey($certificate)->first() : null;
         $assigned = $record !== null && DomainEdgeCell::query()->where('domain_id', $record->domain_id)->where('edge_id', $edge->id)
             ->where(fn ($query) => $query->whereNotNull('active_cell_id')->orWhereNotNull('target_cell_id'))->exists();
         abort_unless($assigned && filled($edge->identity_certificate), 404, 'The certificate key is not available to this edge.');
@@ -767,6 +768,7 @@ class EdgeAgentController extends Controller
     public function taskResult(Request $request, string $task): JsonResponse
     {
         $edge = $request->attributes->get('edge');
+        abort_unless(Str::isUuid($task), 404);
 
         return DB::transaction(function () use ($request, $task, $edge): JsonResponse {
             $row = $edge->tasks()->findOrFail($task);

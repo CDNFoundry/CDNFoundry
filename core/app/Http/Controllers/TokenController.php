@@ -11,7 +11,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Laravel\Sanctum\NewAccessToken;
-use Laravel\Sanctum\PersonalAccessToken;
 
 class TokenController extends Controller
 {
@@ -54,7 +53,7 @@ class TokenController extends Controller
         return response()->json(['data' => ['id' => $created->accessToken->id, 'name' => $validated['name'], 'abilities' => $abilities, 'domain_ids' => $domainIds, 'expires_at' => $expiresAt->toIso8601String(), 'token' => $created->plainTextToken]], 201);
     }
 
-    public function destroy(Request $request, PersonalAccessToken $token): JsonResponse
+    public function destroy(Request $request, ApiToken $token): JsonResponse
     {
         abort_unless($token->tokenable_id === $request->user()->getKey() && $token->tokenable_type === $request->user()->getMorphClass(), 404);
         $id = $token->id;

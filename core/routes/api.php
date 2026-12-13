@@ -181,7 +181,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
     Route::delete('/domains/{domain}/security/client-side', [ClientSecurityController::class, 'destroy'])->middleware('idempotent');
     Route::get('/domains/{domain}/security/client-side/scripts', [ClientSecurityController::class, 'sightings']);
     Route::post('/domains/{domain}/security/client-side/scripts/approve', [ClientSecurityController::class, 'approve'])->middleware('idempotent');
-    Route::post('/domains/{domain}/security/client-side/scripts/{sighting}/approve', [ClientSecurityController::class, 'approve'])->whereNumber('sighting')->middleware('idempotent');
+    Route::post('/domains/{domain}/security/client-side/scripts/{sighting}/approve', [ClientSecurityController::class, 'approve'])->where('sighting', '[1-9][0-9]{0,17}')->middleware('idempotent');
     Route::get('/domains/{domain}/security/jwt-validation', [JwtValidationController::class, 'show']);
     Route::put('/domains/{domain}/security/jwt-validation', [JwtValidationController::class, 'update'])->middleware('idempotent');
     Route::delete('/domains/{domain}/security/jwt-validation', [JwtValidationController::class, 'destroy'])->middleware('idempotent');
