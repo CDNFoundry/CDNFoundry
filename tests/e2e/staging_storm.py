@@ -279,8 +279,11 @@ def config_storm(args, api, report):
         before = deployment()["desired_revision"]
         started = time.monotonic()
         toggled = created[-1]
+        # An update replaces the whole rule, so every toggle sends the rule as it was created.
+        body = {"name": f"qs-{run}-single-{args.single_changes - 1}", "action": "log", "priority": 9000 + args.single_changes - 1,
+                "conditions": [{"field": "path", "operator": "starts_with", "value": f"/qs/{run}/single/{args.single_changes - 1}/"}]}
         for index in range(args.single_changes):
-            api.call("PATCH", f"{domain}/security/rules/{toggled}", {"enabled": index % 2 == 1})
+            api.call("PATCH", f"{domain}/security/rules/{toggled}", {**body, "enabled": index % 2 == 1})
         steps.append({**settle(f"{args.single_changes} toggles of one rule", before, started), "api_seconds": round(time.monotonic() - started, 1)})
 
         # One imported rule must block on every edge, and its neighbour path must pass.
@@ -298,7 +301,8 @@ def config_storm(args, api, report):
         started = time.monotonic()
         for rule_id in created:
             api.call("DELETE", f"{domain}/security/rules/{rule_id}", allow=(200, 202, 204, 404))
-        steps.append({**settle(f"delete {len(created)} rules", before, started), "api_seconds": round(time.monotonic() - started, 1)})
+        api_seconds = round(time.monotonic() - started, 1)
+        steps.append({**settle(f"delete {len(created)} rules", before, time.monotonic()), "api_seconds": api_seconds})
         prober.stop.set()
         prober.join(15)
     report["probe"] = prober.counts
