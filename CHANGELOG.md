@@ -9,6 +9,8 @@ single source of truth; `make version-check` enforces it.
 
 ## [2.7.0] - 2026-12-13
 
+See the [release notes](docs/operations/releases/v2.7.0.md).
+
 ### Added
 
 - **Platform settings → Account limits** caps what one domain user or one domain can hold: domains per user (100),
