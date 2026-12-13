@@ -32,6 +32,8 @@ test('an audit subject is named, not numbered', async ({ page }) => {
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
     await page.goto('/admin/audit-logs');
     await settle(page);
-    await expect(page.getByRole('cell', { name: /^Domain #\d+$/ })).toHaveCount(0);
-    await expect(page.getByRole('cell').filter({ hasText: /\.test/ }).first()).toBeVisible();
+    const rows = page.locator('table tbody tr');
+    await expect(rows.first()).toBeVisible();
+    // A subject names the record (a domain, user, or setting group); it never falls back to a type and a number.
+    await expect(page.getByRole('cell', { name: /^[A-Z][a-z ]+ #\d+$/ })).toHaveCount(0);
 });
