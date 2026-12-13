@@ -217,10 +217,10 @@ Modes are `disabled`, `control`, and `all-stateful`. The renderer treats the two
 | --- | --- |
 | `0` | Success |
 | `2` | Command-line usage error |
-| `3` | Invalid topology or config, or a failed `doctor` check |
+| `3` | Invalid topology or config, a file path that cannot be read or written, or a failed `doctor` check |
 | `4` | Missing, locked, or inconsistent Fleet state |
 | `5` | Compose, PKI, file-copy, or bundle rendering failure |
-| `6` | An action failed on a node (`bootstrap`, `upgrade`, `apply-config`, `backup-now`, `restore`) |
+| `6` | An action failed on a node (`bootstrap`, `upgrade`, `apply-config`, `backup-now`, `restore`), or Fleet hit an unexpected error and printed `internal error`. Run the command again with `CDNF_FLEET_DEBUG=1` to see the full trace, and report it |
 | `130` | You interrupted the command |
 
 ## Generated bundle contract

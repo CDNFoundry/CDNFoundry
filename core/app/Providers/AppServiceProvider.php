@@ -4,7 +4,9 @@ namespace App\Providers;
 
 use App\Models\ApiToken;
 use App\Models\AuditLog;
+use App\Models\Domain;
 use App\Models\User;
+use App\Support\AccountLimits;
 use App\Support\ControlPlaneMetrics;
 use App\Support\PlatformSettings;
 use Filament\Forms\Components\TagsInput;
@@ -106,6 +108,16 @@ class AppServiceProvider extends ServiceProvider
                 : app(PlatformSettings::class)->integer('rate_limits', 'account_mutations_per_minute');
 
             return Limit::perMinute(max(1, $limit))->by($identity);
+        });
+        // Writes to one domain, across every user and token, so one domain cannot flood the edge and DNS lanes.
+        RateLimiter::for('domain-changes', function (Request $request): Limit {
+            $domain = $request->route('domain');
+            $id = $domain instanceof Domain ? $domain->getKey() : (is_scalar($domain) ? (string) $domain : null);
+            if ($id === null || $request->isMethodSafe() || $request->user()?->isAdmin() === true) {
+                return Limit::none();
+            }
+
+            return Limit::perMinute(max(1, AccountLimits::get('domain_changes_per_minute')))->by('domain|'.$id);
         });
         RateLimiter::for('bulk', fn (Request $request): Limit => Limit::perMinute(app(PlatformSettings::class)->integer('rate_limits', 'bulk_per_minute'))->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
         RateLimiter::for('origin-test', fn (Request $request): Limit => Limit::perMinute(app(PlatformSettings::class)->integer('rate_limits', 'origin_tests_per_minute'))->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));

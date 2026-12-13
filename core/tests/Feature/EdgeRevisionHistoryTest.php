@@ -82,7 +82,7 @@ class EdgeRevisionHistoryTest extends TestCase
         $edge = Edge::query()->create([
             'id' => (string) Str::uuid(),
             'name' => 'revision-history-edge',
-            'country_code' => 'IR',
+            'country_code' => 'SG',
             'continent_code' => 'AS',
         ]);
         foreach (range(1, 20) as $revision) {

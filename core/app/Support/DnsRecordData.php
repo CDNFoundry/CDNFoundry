@@ -147,7 +147,7 @@ final class DnsRecordData
         $fqdn = str_ends_with($value, '.') || str_contains($value, '.')
             ? rtrim($value, '.')
             : $value.'.'.$zone;
-        $ascii = idn_to_ascii(mb_strtolower($fqdn), IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+        $ascii = $fqdn === '' ? false : idn_to_ascii(mb_strtolower($fqdn), IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
         if ($ascii === false || strlen($ascii) > 253) {
             throw new \InvalidArgumentException('Content must be a valid DNS name.');
         }

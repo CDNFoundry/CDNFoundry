@@ -46,8 +46,13 @@ from an interval with a gap, compare it with other durable records.
 
 The administrator **Traffic analytics** page shows labeled Vector Prometheus series. Buffer
 bytes and events are current values. Discarded events and component errors are
-counters since Vector started. When the collector is available, the page shows zeros
-instead of an empty panel.
+counters since Vector started. Discarded events counts only drops Vector did not
+intend, such as a full buffer or a failed delivery. It leaves out drops Vector marks
+`intentional="true"`: events a filter leaves to another branch of the pipeline, and
+lines a transform refuses because the telemetry proof or the format is wrong. Refused
+lines are counted on the
+[Telemetry integrity dashboard](../reference/grafana/telemetry-integrity.md).
+When the collector is available, the page shows zeros instead of an empty panel.
 
 ## A Grafana panel says it has nothing to show
 

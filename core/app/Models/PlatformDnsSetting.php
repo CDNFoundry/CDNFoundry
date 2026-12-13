@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 
 class PlatformDnsSetting extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $guarded = [];
 
     public $incrementing = false;

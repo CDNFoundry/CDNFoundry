@@ -22,7 +22,7 @@ class HistoryRelationManager extends RelationManager
             TextColumn::make('created_at')->label('When')->since()->dateTimeTooltip('Y-m-d H:i:s')->sortable(),
             TextColumn::make('actor.name')->label('By')->placeholder('Platform')->badge()
                 ->color(fn (?string $state): string => $state === null ? 'gray' : 'info'),
-            TextColumn::make('action')->label('Event')->formatStateUsing(fn (string $state): string => self::label($state)),
+            TextColumn::make('action')->label('Event')->formatStateUsing(fn (string $state): string => AuditLog::describe($state)),
             TextColumn::make('metadata')->label('Detail')->state(fn (AuditLog $record): ?string => self::detail($record))->limit(80)
                 ->tooltip(fn (AuditLog $record): ?string => self::detail($record)),
         ])->filters([
@@ -33,15 +33,6 @@ class HistoryRelationManager extends RelationManager
                     default => $query,
                 }),
         ])->deferFilters(false)->defaultSort('created_at', 'desc')->defaultPaginationPageOption(10)->paginated([10, 25, 50]);
-    }
-
-    private static function label(string $action): string
-    {
-        return match ($action) {
-            'security.automatic_state_changed' => 'Security state changed',
-            'security.state_recovered' => 'Security state recovered',
-            default => ucfirst(str_replace(['.', '_'], ' ', $action)),
-        };
     }
 
     private static function detail(AuditLog $record): ?string

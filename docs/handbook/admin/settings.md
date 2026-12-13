@@ -20,7 +20,7 @@ control database, and written to the audit log.
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Log push, API rate limits, Edge runtime, Origin destination safety,
+logs, Log push, Account limits, API rate limits, Edge runtime, Origin destination safety,
 Active origin monitoring, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
@@ -34,6 +34,11 @@ settings** finds a field by name.
      when it succeeds and the domains' **Latest change** cards are *Live*.
    - Every other group applies to the next request or the next scheduled run.
      Nothing is rewritten.
+
+**Account limits** caps what one domain user or one domain can hold: domains
+per user, DNS records, proxied records, firewall rules, and request rules per
+domain, and API writes to one domain each minute. A lowered cap keeps what a
+domain already has and refuses only new items.
 
 Some settings switch whole screens on or off for domain users: **Request logs**
 shows the **Request logs** page, **Log push** shows the **Log push** tab, and

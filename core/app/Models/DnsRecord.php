@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DomainLifecycleState;
 use App\Jobs\DispatchOriginTest;
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use App\Support\ArtifactSigner;
 use App\Support\OriginData;
 use App\Support\OriginHealth;
@@ -17,6 +18,8 @@ use Illuminate\Support\Facades\Gate;
 #[Fillable(['domain_id', 'type', 'name', 'content', 'content_hash', 'ttl', 'priority', 'weight', 'port', 'mode', 'geo_config', 'origin', 'origin_health', 'origin_signals'])]
 class DnsRecord extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected static function booted(): void
     {
         static::updating(function (self $record): void {

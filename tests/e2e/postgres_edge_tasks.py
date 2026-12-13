@@ -26,7 +26,7 @@ Illuminate\Support\Facades\Queue::fake();
 $mode = $argv[1];
 if ($mode === 'init') {
     Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-    $edge = App\Models\Edge::query()->create(['name' => 'task-qualification', 'country_code' => 'IR', 'continent_code' => 'AS']);
+    $edge = App\Models\Edge::query()->create(['name' => 'task-qualification', 'country_code' => 'SG', 'continent_code' => 'AS']);
     $single = App\Models\EdgeTask::query()->create(['edge_id' => $edge->id, 'type' => 'cell_restart', 'status' => 'pending', 'payload' => []]);
     $operation = App\Models\Operation::query()->create(['type' => 'edge.origin_test', 'status' => 'running', 'input' => []]);
     $tasks = [];

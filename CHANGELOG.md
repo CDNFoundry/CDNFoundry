@@ -7,6 +7,56 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-13
+
+See the [release notes](docs/operations/releases/v2.7.0.md).
+
+### Added
+
+- **Platform settings → Account limits** caps what one domain user or one domain can hold: domains per user (100),
+  unverified claims per user (20), DNS records (10,000) and proxied records (1,000) per domain, firewall rules per domain
+  (1,000), request rules per type (50), and API writes to one domain each minute (120, across every user and token). The
+  panel, API, bulk changes, presets and imports all apply them. Over a cap the API answers `409 account_limit_reached`,
+  and over the write rate `429`. The record, firewall rule and request rule caps used to be fixed in code, and the panel
+  did not apply the DNS record cap.
+- The domain **Firewall** tab shows how many firewall rules the domain has, like the **DNS records** and **Rules** tabs.
+- **Operations** and **Audit logs** open each row in a details sheet: who made the change, the subject by name, the
+  stored values in plain words, the timing, and the error for a failed operation. Audit events and subjects read as
+  words (for example "Security state changed" on a domain name) instead of codes and numeric IDs.
+
+### Changed
+
+- The assistant answers the question that was asked. It now receives the question and the last three turns, with URLs,
+  addresses and hostnames replaced by placeholders, and reads the domain's settings, its traffic (with the previous 24
+  hours, status codes, top countries and origin response time) and the matching documentation together. Administrators
+  also get inventory counts, queue backlog and the busiest domains by number. Its documentation search now covers the
+  handbooks, troubleshooting and selected operator pages. Questions are no longer refused because their words belong
+  to another topic. The assistant answers in English.
+
+### Fixed
+
+- On released installations every assistant documentation question failed with `assistant_evidence_unavailable`:
+  the image sets the documentation version to the tag name, such as `v2.6.3`, which the version check refused.
+- Every configuration change made both PoPs show **Degraded** on the admin overview for a few seconds while the edge
+  activated the new bundle. An edge whose gateway is running and whose listener has been catching up for less than
+  two minutes now shows **Updating**, and **Edge listeners**, **Edge configuration** and **Edge placements** in the
+  system health count it as a problem only after that window. DNS publication was never affected.
+
+- The administrator telemetry page counted events that Vector filters drop on purpose (`intentional="true"`) as
+  **Discarded events since start** and showed them as a problem. It now counts only drops Vector did not intend.
+- Vector no longer logs a VRL compilation warning (E620) at startup for the telemetry proof check.
+- Broken input no longer ends as a server error anywhere it was found. A path ID that cannot be a record ID (letters,
+  a decimal, a value past the 64-bit range, a malformed UUID) answers `404 not_found` on every API route, the edge agent
+  routes and the token, log push and client script routes. An empty domain name, a dot-only DNS target, a structured
+  email in a profile change, and a rule expiry or usage range that is not a date string answer `422`. Two requests that
+  deploy the same domain at once no longer fail the second one. A hostile input sweep of every API route now finds no
+  server error.
+- `cdnf:reports:build` checks `--period` against `YYYY-MM` or `YYYY-Www` before it reads anything, and the platform
+  settings commands print validation errors and exit with code 2 instead of an exception.
+- Fleet refuses a damaged or foreign vault file without touching it, reports an unreadable path with exit code 3 and
+  an unexpected error with one `internal error` line and exit code 6 (`CDNF_FLEET_DEBUG=1` shows the trace), and the
+  Fleet web page answers malformed requests instead of dropping them.
+
 ## [2.6.3] - 2026-12-12
 
 ### Added

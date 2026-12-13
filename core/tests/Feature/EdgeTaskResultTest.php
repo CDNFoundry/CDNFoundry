@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class EdgeTaskResultTest extends TestCase
@@ -61,14 +62,37 @@ class EdgeTaskResultTest extends TestCase
         $this->assertTrue($this->report($edge, $task, ['status' => 'failed', 'result' => ['status' => 'failed']])['data']['replayed']);
         $this->assertSame('succeeded', $task->refresh()->status);
         $this->assertSame(1, $task->attempts);
-        $other = Edge::query()->create(['name' => 'unrelated-reporter', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $other = Edge::query()->create(['name' => 'unrelated-reporter', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $this->expectException(ModelNotFoundException::class);
         $this->report($other, $task, ['status' => 'succeeded', 'result' => ['status' => 'completed']]);
     }
 
+    public function test_a_malformed_task_or_certificate_identifier_is_not_found(): void
+    {
+        [$edge] = $this->task('cell_restart');
+        foreach (['abc', '1', "1' or '1'='1", str_repeat('a', 300)] as $identifier) {
+            $request = Request::create('/edge/v1/tasks/x/result', 'POST', ['status' => 'succeeded', 'result' => []]);
+            $request->attributes->set('edge', $edge);
+            try {
+                app(EdgeAgentController::class)->taskResult($request, $identifier);
+                $this->fail("A malformed task identifier was accepted: {$identifier}");
+            } catch (HttpException $exception) {
+                $this->assertSame(404, $exception->getStatusCode());
+            }
+            $request = Request::create('/edge/v1/certificates/x/key');
+            $request->attributes->set('edge', $edge);
+            try {
+                app(EdgeAgentController::class)->certificateKey($request, $identifier);
+                $this->fail("A malformed certificate identifier was accepted: {$identifier}");
+            } catch (HttpException $exception) {
+                $this->assertSame(404, $exception->getStatusCode());
+            }
+        }
+    }
+
     private function task(string $type): array
     {
-        $edge = Edge::query()->create(['name' => 'task-reporter', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'task-reporter', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $task = EdgeTask::query()->create(['edge_id' => $edge->id, 'type' => $type, 'status' => 'pending', 'payload' => []]);
 
         return [$edge, $task];

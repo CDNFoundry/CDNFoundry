@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class PlatformRulesetRule extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $guarded = [];
 
     protected function casts(): array

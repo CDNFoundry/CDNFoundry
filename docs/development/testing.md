@@ -189,6 +189,8 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 
 ### Origin probes
 
+`python3 tests/e2e/hostile_input.py` sends broken input to every API route of a running development stack, as an administrator and as a domain user: malformed path IDs, broken query strings, and bodies with wrong types, huge values, deep nesting, control characters, and bytes that are not JSON. Every answer must be a client error, never 5xx (503 `analytics_unavailable` excepted), and afterwards the API must be healthy with no new error log lines. It raises the rate limits for the run and puts them back when it ends, works only on a throwaway user and domain, and takes about 15 minutes. `tests/browser/specs/hostile-urls.spec.ts` does the same for panel URLs, and `tests/fleet/test_hostile_cli.py` for every Fleet command and a damaged vault.
+
 `python3 tests/e2e/request_log_queries.py` runs the request log filters, paging, masking and outcome chart as the read-only ClickHouse account on a disposable ClickHouse, compares every filter result with the seeded values, and times the queries on two million events. It then runs two real request log exports (three domains for 24 hours, every domain for 15 minutes) and fails when an export reads more than one granule of 8,192 rows per table part for each page, or adds more than 64 MiB to the process.
 
 ### Analytics parity

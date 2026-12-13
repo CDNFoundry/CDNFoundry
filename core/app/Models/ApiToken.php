@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Laravel\Sanctum\PersonalAccessToken;
 
 class ApiToken extends PersonalAccessToken
 {
+    use BindsIntegerRouteKeys;
+
     protected $table = 'personal_access_tokens';
 
     public const ABILITIES = ['*', 'read', 'dns', 'purge'];

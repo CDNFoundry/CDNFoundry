@@ -494,13 +494,17 @@ Fleet reads both Docker Compose tags.
 
 You can still render and run the Python checks. Run each bundle's `validate.sh` on a host that has Docker Compose v2 before you activate it.
 
+### The vault is not a Fleet vault or is damaged
+
+Fleet reads the vault file's header before it opens it, so a file that is truncated, overwritten, or not a vault at all is refused and left as it is. Fleet never rewrites it. Move the damaged file aside (`vault-restore` refuses to overwrite an existing vault), restore the last good backup with `vault-restore`, then run `status`.
+
 ### Another Fleet process is running
 
 Fleet holds a lock while a command runs. Wait for the other command, or find and stop it. Do not delete the lock file while it runs.
 
 ### Exit codes
 
-`0` is success. `2` is a usage error. `3` is an invalid plan, config, or a failed `doctor` check. `4` is missing, locked, or inconsistent state. `5` is a Compose, PKI, file, or render failure. `6` is an action that failed on a node. `130` means you interrupted it.
+`0` is success. `2` is a usage error. `3` is an invalid plan, config, a file path that cannot be read or written, or a failed `doctor` check. `4` is missing, locked, or inconsistent state. `5` is a Compose, PKI, file, or render failure. `6` is an action that failed on a node, or an unexpected error that Fleet reports as `internal error` (run again with `CDNF_FLEET_DEBUG=1` for the trace). `130` means you interrupted it.
 
 ## Related pages
 

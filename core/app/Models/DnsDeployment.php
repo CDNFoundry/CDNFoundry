@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Exceptions\ZoneContentRejectedException;
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -12,6 +13,8 @@ use Throwable;
 #[Fillable(['domain_id', 'dns_cluster_id', 'desired_revision', 'deployed_revision', 'status', 'active_checksum', 'active_rrsets', 'last_error', 'attempts', 'last_attempted_at', 'deployed_at', 'verified_at', 'tombstone', 'deprovisioned_at', 'failure_class', 'first_failed_at'])]
 class DnsDeployment extends Model
 {
+    use BindsIntegerRouteKeys;
+
     public function domain(): BelongsTo
     {
         return $this->belongsTo(Domain::class);

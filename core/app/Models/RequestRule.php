@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -22,6 +23,8 @@ use Illuminate\Support\Carbon;
  */
 class RequestRule extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $guarded = [];
 
     protected function casts(): array

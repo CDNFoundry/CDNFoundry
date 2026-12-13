@@ -36,7 +36,7 @@ class EdgeProxyTest extends TestCase
 
     public function test_edge_identity_is_a_leaf_and_authentication_binds_the_enrolled_certificate(): void
     {
-        $edge = Edge::query()->create(['name' => 'certificate-bound-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'certificate-bound-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $signed = EdgeCertificateAuthority::sign($this->certificateRequest($edge->id), $edge->id);
         $parsed = openssl_x509_parse($signed['certificate']);
         $this->assertSame('CA:FALSE', $parsed['extensions']['basicConstraints']);
@@ -55,8 +55,8 @@ class EdgeProxyTest extends TestCase
 
     public function test_certificate_keys_are_sealed_to_the_assigned_edge_and_never_enter_artifacts(): void
     {
-        $assigned = Edge::query()->create(['name' => 'key-assigned', 'country_code' => 'IR', 'continent_code' => 'AS']);
-        $other = Edge::query()->create(['name' => 'key-other', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $assigned = Edge::query()->create(['name' => 'key-assigned', 'country_code' => 'SG', 'continent_code' => 'AS']);
+        $other = Edge::query()->create(['name' => 'key-other', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $keys = [];
         foreach ([$assigned, $other] as $edge) {
             $signed = EdgeCertificateAuthority::sign($this->certificateRequest($edge->id, $keys[$edge->id]), $edge->id);
@@ -102,7 +102,7 @@ class EdgeProxyTest extends TestCase
     public function test_edge_telemetry_only_changes_domains_assigned_to_that_edge(): void
     {
         Queue::fake();
-        $edge = Edge::query()->create(['name' => 'telemetry-scope', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'telemetry-scope', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $signed = EdgeCertificateAuthority::sign($this->certificateRequest($edge->id), $edge->id);
         $edge->update(['identity_certificate' => $signed['certificate'], 'identity_certificate_serial' => $signed['serial'], 'identity_certificate_expires_at' => now()->addDay()]);
         $cell = $edge->cells()->create(['slot' => 1, 'status' => 'ready']);
@@ -150,7 +150,7 @@ class EdgeProxyTest extends TestCase
             'state' => 'active',
         ]);
         $edge = Edge::query()->create([
-            'name' => 'coalesced-move-edge', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'coalesced-move-edge', 'country_code' => 'SG', 'continent_code' => 'AS',
         ]);
         foreach ([$shared, $quarantine] as $slot => $pool) {
             $edge->cells()->create(['slot' => $slot + 1, 'edge_pool_id' => $pool->id, 'status' => 'assigned']);
@@ -199,7 +199,7 @@ class EdgeProxyTest extends TestCase
         $domain->update(['lifecycle_state' => 'active', 'nameservers_verified_at' => now()]);
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $this->record('www', '8.8.8.8'))->assertCreated();
         $pool = EdgePool::query()->where('kind', 'shared')->firstOrFail();
-        $edge = Edge::query()->create(['name' => 'repeated-policy', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'repeated-policy', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $edge->cells()->create(['slot' => 1, 'edge_pool_id' => $pool->id, 'status' => 'assigned']);
         $pool->endpoints()->create(['edge_id' => $edge->id, 'ipv4' => '1.0.0.1']);
         $domain->edgePlacement()->create(['target_pool_id' => $pool->id, 'desired_revision' => $domain->refresh()->revision, 'state' => 'deploying']);
@@ -228,7 +228,7 @@ class EdgeProxyTest extends TestCase
         [$user, $domain] = $this->ownedDomain();
         $domain->update(['lifecycle_state' => 'active', 'nameservers_verified_at' => now()]);
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $this->record('private-origin', '8.8.8.8'))->assertCreated();
-        $edge = Edge::query()->create(['name' => 'unassigned-artifacts', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'unassigned-artifacts', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $signed = EdgeCertificateAuthority::sign($this->certificateRequest($edge->id), $edge->id);
         $edge->update(['identity_certificate' => $signed['certificate'], 'identity_certificate_serial' => $signed['serial'], 'identity_certificate_expires_at' => now()->addDay()]);
         (new ReconcileEdgeDomain($domain->id))->handle();
@@ -246,7 +246,7 @@ class EdgeProxyTest extends TestCase
 
         $admin = User::factory()->admin()->create();
         $created = $this->actingAs($admin)->postJson('/api/admin/edges', [
-            'name' => 'first-edge', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'first-edge', 'country_code' => 'SG', 'continent_code' => 'AS',
         ])->assertCreated();
         $edgeId = $created->json('data.id');
         $edge = Edge::query()->findOrFail($edgeId);
@@ -313,10 +313,10 @@ class EdgeProxyTest extends TestCase
         [$user, $domain] = $this->ownedDomain();
         foreach ([
             ['type' => 'MX', 'name' => '@', 'ttl' => 300, 'priority' => 10, 'mode' => 'geo_dns', 'geo' => [
-                'default' => ['mail.example.net.'], 'countries' => ['IR' => ['mail-ir.example.net.']],
+                'default' => ['mail.example.net.'], 'countries' => ['SG' => ['mail-ir.example.net.']],
             ]],
             ['type' => 'TXT', 'name' => '@', 'ttl' => 300, 'mode' => 'geo_dns', 'geo' => [
-                'default' => ['verification=present'], 'countries' => ['IR' => ['verification=ir']],
+                'default' => ['verification=present'], 'countries' => ['SG' => ['verification=ir']],
             ]],
             ['type' => 'CAA', 'name' => '@', 'content' => '0 issue letsencrypt.org', 'ttl' => 300],
         ] as $record) {
@@ -365,7 +365,7 @@ class EdgeProxyTest extends TestCase
         // asynchronous while this test exercises edge enrollment and delivery.
         Queue::fake([EnsureManagedCertificates::class]);
         $admin = User::factory()->create(['type' => 'admin']);
-        $created = $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => 'edge-ir-1', 'country_code' => 'IR', 'continent_code' => 'AS'])
+        $created = $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => 'edge-ir-1', 'country_code' => 'SG', 'continent_code' => 'AS'])
             ->assertCreated();
         $id = $created->json('data.id');
         $slots = Edge::query()->findOrFail($id)->cells()->orderBy('slot')->get();
@@ -383,9 +383,9 @@ class EdgeProxyTest extends TestCase
         $this->assertCount(8, $slots->pluck('http_port')->unique());
         $this->assertSame(7, $slots->whereNull('edge_pool_id')->where('status', 'unassigned')->count());
         $this->assertSame(536870912, $slots->first()->resource_limits['memory_bytes']);
-        $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => 'too-many-slots', 'country_code' => 'IR', 'continent_code' => 'AS', 'cell_slot_count' => 33])->assertUnprocessable();
+        $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => 'too-many-slots', 'country_code' => 'SG', 'continent_code' => 'AS', 'cell_slot_count' => 33])->assertUnprocessable();
         foreach ([1, 16] as $unsupported) {
-            $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => "slots-{$unsupported}", 'country_code' => 'IR', 'continent_code' => 'AS', 'cell_slot_count' => $unsupported])
+            $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => "slots-{$unsupported}", 'country_code' => 'SG', 'continent_code' => 'AS', 'cell_slot_count' => $unsupported])
                 ->assertUnprocessable()->assertJsonValidationErrors('cell_slot_count');
         }
         $bootstrap = $created->json('data.bootstrap_token');
@@ -581,7 +581,7 @@ class EdgeProxyTest extends TestCase
     public function test_origin_test_tasks_and_phase_four_operations_are_visible_to_administrators(): void
     {
         $admin = User::factory()->create(['type' => 'admin']);
-        $created = $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => 'edge-test', 'country_code' => 'IR', 'continent_code' => 'AS'])
+        $created = $this->actingAs($admin)->postJson('/api/admin/edges', ['name' => 'edge-test', 'country_code' => 'SG', 'continent_code' => 'AS'])
             ->assertCreated();
         $edgeId = $created->json('data.id');
         $registered = $this->postJson('/edge/v1/register', ['edge_id' => $edgeId, 'bootstrap_token' => $created->json('data.bootstrap_token'), 'agent_version' => '1.0.0', 'certificate_request' => $this->certificateRequest($edgeId)])->assertCreated();

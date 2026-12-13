@@ -111,7 +111,7 @@ class DomainClaimSecurityTest extends TestCase
 
     public function test_public_suffix_rules_and_idna_preserve_delegated_zone_support(): void
     {
-        foreach (['com.br', 'co.za', 'github.io', 'foo.ck', 'example.com..', 'bücher.de..'] as $name) {
+        foreach (['com.br', 'co.za', 'github.io', 'foo.ck', 'example.com..', 'bücher.de..', '', ' ', '.', '。'] as $name) {
             try {
                 DomainName::normalize($name);
                 $this->fail("Invalid boundary accepted: {$name}");
@@ -313,7 +313,7 @@ class DomainClaimSecurityTest extends TestCase
         foreach (range(1, 20) as $index) {
             $this->claim($user, "claim-{$index}.example.com");
         }
-        $this->actingAs($user)->postJson('/api/domains', ['name' => 'over-budget.example.com'])->assertUnprocessable();
+        $this->actingAs($user)->postJson('/api/domains', ['name' => 'over-budget.example.com'])->assertConflict()->assertJsonPath('code', 'account_limit_reached');
         $this->actingAs(User::factory()->create())->postJson('/api/domains', ['name' => 'other-user.example.com'])->assertCreated();
         $this->assertDatabaseCount('domains', 21);
     }

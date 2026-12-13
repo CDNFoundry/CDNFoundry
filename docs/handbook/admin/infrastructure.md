@@ -41,8 +41,10 @@ Select an edge to open it.
 
 <Screenshot name="admin-edge-view" alt="An edge's page with live edge status, gateway readings, versions, identity expiry, and the cells and pool endpoints tables." caption="An edge's page. The tables below list its cells and the pool endpoints it publishes." />
 
-It shows the agent and runtime versions it reports and should run, the gateway's
-listeners, routes, and connections, the latest deployment rejection, the upload
+It shows the agent and runtime versions it reports and should run, the
+**Traffic listener** (*Ready*, *Updating* while the gateway loads a change made
+less than two minutes ago, or *Not ready*), the gateway's listeners, routes, and
+connections, the latest deployment rejection, the upload
 scanner, and when its identity certificate expires. Below are its **Cells** and
 **Pool endpoints**.
 

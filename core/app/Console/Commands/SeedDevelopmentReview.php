@@ -26,7 +26,18 @@ class SeedDevelopmentReview extends Command
 
             return self::FAILURE;
         }
-        $user = $this->option('user-id') ? User::query()->where('type', 'user')->findOrFail($this->option('user-id')) : null;
+        $userId = $this->option('user-id');
+        if ($userId !== null && ! User::isIntegerRouteKey($userId)) {
+            $this->error('Give --user-id as the numeric ID of an existing domain user.');
+
+            return self::INVALID;
+        }
+        $user = $userId !== null ? User::query()->where('type', 'user')->find($userId) : null;
+        if ($userId !== null && $user === null) {
+            $this->error("No domain user has ID {$userId}.");
+
+            return self::INVALID;
+        }
         $domains = DB::transaction(function () use ($user): array {
             $result = [];
             foreach (self::DOMAINS as $name) {

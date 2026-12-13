@@ -83,13 +83,19 @@ more people use it.
 then the answer. The answer is checked in full first and then appears a few
 characters at a time. It is not streamed from the model, so nothing unchecked
 is ever shown. Reopening a conversation shows its replies at once, and the
-reveal is skipped when your system asks for reduced motion. You can write in English or Persian.
+reveal is skipped when your system asks for reduced motion. The assistant answers
+in English.
+
+The topic decides which figures the assistant reads. Every topic also reads the
+documentation excerpts that match the question, so a how-to question gets steps
+with the labels of the screen, whichever topic it was asked under. A question
+about a domain reads both its settings and its traffic, so **Domain health** and
+**Domain traffic** answer the same questions.
 
 | Topic | What it can answer from | Who |
 | --- | --- | --- |
-| **Documentation** | Excerpts from the installed guides and reference | Everyone. Your role decides which pages. |
-| **Domain health** | Verification, deployed revision, certificate expiry, cache and compression, DNS summaries, origin health, security settings, log push, notifications | Anyone with access to that domain. Only the first 20 DNS records are summarized. |
-| **Domain traffic** | Request, DNS, cache, origin error, and security totals for the last 24 complete UTC hours | Anyone with access to that domain. Without ClickHouse, the reply uses partial hourly accounting totals. |
+| **Documentation** | Excerpts from the installed guides, reference, handbooks, and troubleshooting pages | Everyone. Your role decides which pages. |
+| **Domain health** and **Domain traffic** | Verification, deployed revision, certificate expiry, cache and compression, DNS record counts and summaries, origin health, firewall rule counts by action, request rule counts by type, log push, notifications; request, DNS, cache, status code, top five countries, origin error and response time, and security totals for the last 24 complete UTC hours and the 24 before them | Anyone with access to that domain. Only the first 20 DNS records are summarized. Without ClickHouse, the reply uses partial hourly accounting totals. |
 | **Platform health** | Published health categories, edge and DNS counts, pressured edges, drift, failed operations, backup status, and traffic totals across all domains for this and the previous 24 hours | Administrators only. An out-of-date health snapshot is not used. |
 
 The assistant works from totals. It cannot trace one request or name the root
@@ -105,19 +111,22 @@ domain page or the [API](../reference/api/index.md).
 
 The configured endpoint receives:
 
-- fixed instructions and a short task description built by CDNFoundry;
-- documentation excerpts, or a bounded summary of the topic's figures;
-- for a few vague phrases, such as a slow or unavailable upstream, one fixed
-  phrase and the topic, to decide whether the question is in scope.
+- fixed instructions built by CDNFoundry;
+- your question, and the last three questions and answers of the conversation,
+  so a follow-up such as "and yesterday?" keeps its meaning;
+- the documentation excerpts that match the question, and a bounded summary of
+  the topic's figures.
 
-It does not receive the text you typed, earlier answers, domain names, DNS record
-names or values, origin addresses, raw logs, or credentials. Certificate-expiry
-questions are answered without calling the model. Platform health figures
-include edge IDs and totals across all domains.
+Before anything is sent, URLs become `[url]`, IP addresses and networks become
+`[address]`, the selected domain and its hostnames become `[your domain]`, and
+any other hostname becomes `[hostname]`. Paths and country codes are kept. The
+endpoint never receives domain names, DNS record names or values, firewall rule
+values, origin addresses, raw logs, or credentials. Certificate-expiry questions
+about the selected domain are answered without calling the model. Platform health
+figures include edge IDs and totals across all domains.
 
 With a public endpoint, this data goes to a third party. That is why it needs the
-separate sharing switch. The label on that switch mentions questions; the current
-release does not send the question text.
+separate sharing switch.
 
 Questions and answers stay encrypted in the control database. Each account keeps
 up to 20 conversations of 12 turns. **Delete conversation** removes one. A daily
@@ -133,11 +142,11 @@ job removes conversations with no activity for 30 days, up to 100 a day.
 | **Wait for your current reply to finish before asking again** | A reply in this conversation is still pending | Wait, or cancel the reply |
 | **You have 20 conversations** | You reached the limit | Open **History**, choose a conversation, and delete it |
 | **This conversation has reached 12 questions** | The conversation is full | Choose **New conversation** |
-| **Ask a CDNFoundry question for the selected topic** | The question does not fit the topic | Change the topic, or use the example |
+| **Ask a CDNFoundry question for the selected topic** | The question holds instructions to the assistant, encoded text, markup, or something that looks like a credential | Ask the question in plain words |
 | **Select the domain named in your question** | The question names a domain other than the selected one | Choose that domain first |
 | **The configured model did not respond** | The endpoint failed or took longer than the timeout | Choose **Edit and retry**, then test the connection |
 | **Current data for this topic is unavailable** | The figures are missing or out of date | Check [monitoring](../operations/monitoring.md), then try later |
-| **Name the CDNFoundry resource or behavior** | The question did not match the topic | Use the suggested example as a pattern |
+| **Name the CDNFoundry resource or behavior** | The question names a domain that is not the selected one | Select that domain, or ask without naming it |
 
 ## Related
 

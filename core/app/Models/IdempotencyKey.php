@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['user_id', 'key', 'request_hash', 'response_status', 'response_body', 'expires_at'])]
 class IdempotencyKey extends Model
 {
+    use BindsIntegerRouteKeys;
     use MassPrunable;
 
     public function prunable()

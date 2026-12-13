@@ -276,6 +276,11 @@ class Telemetry extends Page
             ];
             $components = [];
             foreach ($matches as $match) {
+                // Filters and routes drop events meant for another branch and mark those discards intentional; only
+                // unintended discards (full buffers, rejected or broken events) mean lost telemetry.
+                if ($match[1] === 'vector_component_discarded_events_total' && str_contains($match[2] ?? '', 'intentional="true"')) {
+                    continue;
+                }
                 $value = (float) $match[3];
                 $values[$match[1]] += $value;
                 if ($value > 0 && str_starts_with($match[1], 'vector_component_') && preg_match('/component_id="([^"]+)"/', $match[2], $componentMatch)) {

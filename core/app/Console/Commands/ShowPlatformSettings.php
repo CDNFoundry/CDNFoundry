@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Support\PlatformSettings;
 use Illuminate\Console\Command;
+use Illuminate\Validation\ValidationException;
 
 class ShowPlatformSettings extends Command
 {
@@ -14,7 +15,13 @@ class ShowPlatformSettings extends Command
     public function handle(PlatformSettings $settings): int
     {
         $group = $this->argument('group');
-        $data = $settings->present($group === null ? null : (string) $group);
+        try {
+            $data = $settings->present($group === null ? null : (string) $group);
+        } catch (ValidationException $exception) {
+            $this->error($exception->getMessage().' The groups are '.implode(', ', array_keys($settings->definitions())).'.');
+
+            return self::INVALID;
+        }
         if ($this->option('json')) {
             $this->line(json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 

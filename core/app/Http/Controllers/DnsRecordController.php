@@ -13,6 +13,7 @@ use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\EdgeArtifact;
 use App\Models\Operation;
+use App\Support\AccountLimits;
 use App\Support\DnsRecordData;
 use App\Support\DnsZoneValidator;
 use App\Support\OriginData;
@@ -27,8 +28,6 @@ use Illuminate\Validation\ValidationException;
 class DnsRecordController extends Controller
 {
     private const BULK_LIMIT = 5000;
-
-    private const RECORDS_PER_DOMAIN_LIMIT = 10000;
 
     /** Each unresolved origin hostname can take up to 5 s, so one request may name only a few. */
     private const BULK_ORIGIN_HOSTNAME_LIMIT = 50;
@@ -47,9 +46,6 @@ class DnsRecordController extends Controller
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             $data = DnsRecordData::validate($request->all(), $locked->name, $locked->isVerified());
             $this->assertCanManageDelegation($request, $data['type']);
-            if ($locked->dnsRecords()->count() >= self::RECORDS_PER_DOMAIN_LIMIT) {
-                throw ValidationException::withMessages(['record' => 'The domain has reached the 10,000 record limit.']);
-            }
             $this->assertValidFinalZone($locked, collect([$data]));
             $record = $locked->dnsRecords()->create($data);
             $this->incrementRevision($locked);
@@ -188,9 +184,7 @@ class DnsRecordController extends Controller
                 $updates[] = [$record, $data];
             }
 
-            if ($final->count() > self::RECORDS_PER_DOMAIN_LIMIT) {
-                throw ValidationException::withMessages(['actions' => 'The resulting zone exceeds the 10,000 record limit.']);
-            }
+            AccountLimits::assertDnsRecords($locked, $final->values(), 'actions');
 
             DnsZoneValidator::assertValid($final->values(), $locked->name);
             foreach ($deletes as $record) {
@@ -216,6 +210,7 @@ class DnsRecordController extends Controller
         $rows = $domain->dnsRecords()->when($excludedIds?->isNotEmpty(), fn ($query) => $query->whereNotIn('id', $excludedIds))->get()
             ->map(fn (DnsRecord $record): array => $record->only(['type', 'name', 'content', 'content_hash', 'ttl', 'priority', 'weight', 'port', 'mode', 'geo_config', 'origin']))
             ->concat($additions);
+        AccountLimits::assertDnsRecords($domain, $rows, 'record');
         DnsZoneValidator::assertValid($rows, $domain->name);
     }
 

@@ -177,7 +177,7 @@ final class SecurityRuleData
             'priority' => ['required', 'integer', 'between:-1000000,1000000'],
             'enabled' => ['sometimes', 'boolean'],
             'mode' => ['nullable', Rule::in(array_keys(self::MODES))],
-            'expires_at' => ['nullable', 'date', 'after:now', 'before:+1 year'],
+            'expires_at' => ['bail', 'nullable', 'string', 'date', 'after:now', 'before:+1 year'],
             'note' => ['nullable', 'string', 'max:250'],
         ])->validate();
 

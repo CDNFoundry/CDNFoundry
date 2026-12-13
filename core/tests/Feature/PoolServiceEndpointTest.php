@@ -136,22 +136,22 @@ class PoolServiceEndpointTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $edge = $this->actingAs($admin)->postJson('/api/admin/edges', [
-            'name' => 'no-management-address', 'country_code' => 'IR', 'continent_code' => 'AS'])->assertCreated();
+            'name' => 'no-management-address', 'country_code' => 'SG', 'continent_code' => 'AS'])->assertCreated();
         $this->assertArrayNotHasKey('management_ipv4', $edge->json('data'));
         $this->actingAs($admin)->postJson('/api/admin/edges', [
-            'name' => 'with-management-address', 'country_code' => 'IR', 'continent_code' => 'AS', 'management_ipv4' => '203.0.113.9'])->assertUnprocessable()->assertJsonValidationErrors('management_ipv4');
+            'name' => 'with-management-address', 'country_code' => 'SG', 'continent_code' => 'AS', 'management_ipv4' => '203.0.113.9'])->assertUnprocessable()->assertJsonValidationErrors('management_ipv4');
         $pool = EdgePool::query()->where('kind', 'shared')->firstOrFail();
 
         $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())
             ->postJson("/api/admin/edge-pools/{$pool->id}/edges/{$edge->json('data.id')}/endpoint", ['ipv4' => '10.20.30.40'])
             ->assertUnprocessable()->assertJsonValidationErrors('ipv4');
         $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())->postJson('/api/admin/edges', [
-            'name' => 'legacy-edge-address', 'country_code' => 'IR', 'continent_code' => 'AS', 'ipv4' => '8.8.8.8'])->assertUnprocessable()->assertJsonValidationErrors('ipv4');
+            'name' => 'legacy-edge-address', 'country_code' => 'SG', 'continent_code' => 'AS', 'ipv4' => '8.8.8.8'])->assertUnprocessable()->assertJsonValidationErrors('ipv4');
     }
 
     private function edge(string $name, string $management): Edge
     {
-        return Edge::query()->create(['name' => $name, 'country_code' => 'IR', 'continent_code' => 'AS',
+        return Edge::query()->create(['name' => $name, 'country_code' => 'SG', 'continent_code' => 'AS',
             'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'capacity' => ['listener_ready' => true]]);
     }
 

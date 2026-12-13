@@ -42,7 +42,7 @@ class SimpleAnycastPoolTest extends TestCase
         $response = $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())
             ->postJson('/api/admin/edge-pools', $payload)->assertCreated();
         $pool = EdgePool::query()->findOrFail($response->json('data.id'));
-        $edge = $this->edge('anycast-pop-a', 'IR', 'AS');
+        $edge = $this->edge('anycast-pop-a', 'SG', 'AS');
         $cell = $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
         $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())
             ->putJson("/api/admin/edge-pools/{$pool->id}/cells/{$cell->id}", [])
@@ -69,7 +69,7 @@ class SimpleAnycastPoolTest extends TestCase
             'name' => 'temporary-anycast', 'kind' => 'shared', 'routing_mode' => 'simple_anycast',
             'anycast_ipv4' => '8.8.4.4', 'enabled' => false,
         ]);
-        $edge = $this->edge('temporary-pop', 'IR', 'AS');
+        $edge = $this->edge('temporary-pop', 'SG', 'AS');
         $cell = $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
         $this->actingAs($admin)->putJson("/api/admin/edge-pools/{$pool->id}/cells/{$cell->id}", [])->assertAccepted();
 
@@ -85,7 +85,7 @@ class SimpleAnycastPoolTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $pool = EdgePool::query()->create(['name' => 'explicit-only', 'kind' => 'shared']);
-        $edge = $this->edge('legacy-job-pop', 'IR', 'AS');
+        $edge = $this->edge('legacy-job-pop', 'SG', 'AS');
         $cell = $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
         $operation = Operation::query()->create([
             'actor_id' => $admin->id,
@@ -108,7 +108,7 @@ class SimpleAnycastPoolTest extends TestCase
             'anycast_ipv4' => '8.8.8.8', 'anycast_ipv6' => '2606:4700:4700::1111',
         ]);
         $geo = EdgePool::query()->create(['name' => 'geo-reserved', 'kind' => 'reserved', 'routing_mode' => 'geo_unicast', 'enabled' => true]);
-        $first = $this->readyEndpoint($anycast, $this->edge('pop-a', 'IR', 'AS'));
+        $first = $this->readyEndpoint($anycast, $this->edge('pop-a', 'SG', 'AS'));
         $second = $this->readyEndpoint($anycast, $this->edge('pop-b', 'DE', 'EU'));
         $geoEdge = $this->edge('geo-pop', 'US', 'NA');
         $geoEdge->cells()->create(['slot' => 1, 'edge_pool_id' => $geo->id, 'status' => 'ready']);
@@ -134,7 +134,7 @@ class SimpleAnycastPoolTest extends TestCase
             'name' => 'failure-isolation', 'kind' => 'shared', 'routing_mode' => 'simple_anycast', 'enabled' => true,
             'anycast_ipv4' => '8.8.4.4',
         ]);
-        $first = $this->readyEndpoint($pool, $this->edge('healthy-pop', 'IR', 'AS'));
+        $first = $this->readyEndpoint($pool, $this->edge('healthy-pop', 'SG', 'AS'));
         $second = $this->readyEndpoint($pool, $this->edge('failed-pop', 'DE', 'EU'));
         $this->assertSame('ready', $pool->routingStatus());
 
@@ -162,7 +162,7 @@ class SimpleAnycastPoolTest extends TestCase
         $post($base)->assertUnprocessable()->assertJsonValidationErrors('anycast_ipv4');
         $post([...$base, 'anycast_ipv4' => '127.0.0.1'])->assertUnprocessable()->assertJsonValidationErrors('anycast_ipv4');
         $geo = EdgePool::query()->where('kind', 'shared')->firstOrFail();
-        $geo->endpoints()->create(['edge_id' => $this->edge('conflict-pop', 'IR', 'AS')->id, 'ipv4' => '8.8.8.8']);
+        $geo->endpoints()->create(['edge_id' => $this->edge('conflict-pop', 'SG', 'AS')->id, 'ipv4' => '8.8.8.8']);
         $post([...$base, 'anycast_ipv4' => '8.8.8.8'])->assertUnprocessable()->assertJsonValidationErrors('anycast_ipv4');
     }
 
@@ -174,7 +174,7 @@ class SimpleAnycastPoolTest extends TestCase
             'name' => 'acknowledgement-race', 'kind' => 'shared', 'routing_mode' => 'simple_anycast', 'enabled' => true,
             'anycast_ipv4' => '8.8.8.8',
         ]);
-        $edge = $this->edge('acknowledgement-pop', 'IR', 'AS');
+        $edge = $this->edge('acknowledgement-pop', 'SG', 'AS');
         $edge->cells()->create(['slot' => 1, 'edge_pool_id' => $pool->id, 'status' => 'ready']);
         $endpoint = $pool->endpoints()->create(['edge_id' => $edge->id, 'revision' => 2, 'gateway_state' => 'pending']);
         $request = Request::create('/edge/v1/heartbeat', 'POST', [
@@ -193,7 +193,7 @@ class SimpleAnycastPoolTest extends TestCase
     public function test_heartbeat_accepts_durable_acknowledged_sequence_after_artifact_retention(): void
     {
         Queue::fake();
-        $edge = $this->edge('retained-sequence-pop', 'IR', 'AS');
+        $edge = $this->edge('retained-sequence-pop', 'SG', 'AS');
         $edge->update(['active_sequence' => 42]);
         $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
         $payload = [
@@ -215,7 +215,7 @@ class SimpleAnycastPoolTest extends TestCase
     public function test_an_unknown_reason_or_missing_hostname_never_fails_the_heartbeat(): void
     {
         Queue::fake();
-        $edge = $this->edge('advisory-pop', 'IR', 'AS');
+        $edge = $this->edge('advisory-pop', 'SG', 'AS');
         $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
         $domain = Domain::query()->create(['name' => 'advisory.test', 'display_name' => 'Advisory', 'lifecycle_state' => 'active', 'revision' => 1]);
         $now = now()->timestamp;
@@ -243,7 +243,7 @@ class SimpleAnycastPoolTest extends TestCase
     public function test_a_customer_block_rule_never_counts_toward_an_automatic_state_change(): void
     {
         Queue::fake();
-        $edge = $this->edge('own-rule-pop', 'IR', 'AS');
+        $edge = $this->edge('own-rule-pop', 'SG', 'AS');
         $cell = $edge->cells()->create(['slot' => 1, 'status' => 'ready']);
         $domain = Domain::query()->create([
             'name' => 'own-rule.test', 'display_name' => 'Own rule', 'lifecycle_state' => 'active', 'revision' => 3,
@@ -276,7 +276,7 @@ class SimpleAnycastPoolTest extends TestCase
     public function test_stale_heartbeat_cannot_lower_a_newer_durable_sequence(): void
     {
         Queue::fake();
-        $edge = $this->edge('stale-heartbeat', 'IR', 'AS');
+        $edge = $this->edge('stale-heartbeat', 'SG', 'AS');
         $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
         $artifact = $edge->artifacts()->create(['kind' => 'upsert', 'revision' => 1, 'payload' => [], 'checksum' => str_repeat('a', 64), 'signature' => str_repeat('b', 64)]);
         $stale = $edge->fresh();
@@ -292,7 +292,7 @@ class SimpleAnycastPoolTest extends TestCase
     public function test_stale_applied_request_cannot_lower_a_newer_durable_sequence(): void
     {
         Queue::fake();
-        $edge = $this->edge('stale-applied', 'IR', 'AS');
+        $edge = $this->edge('stale-applied', 'SG', 'AS');
         $stale = $edge->fresh();
         $edge->update(['active_sequence' => 42]);
         $request = Request::create('/edge/v1/config/applied', 'POST', ['sequence' => 0]);

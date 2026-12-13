@@ -130,7 +130,9 @@ CDNFoundry already hosts is not published, so it cannot hide the parent's record
 
 ### Limits
 
-- One claim per name for each user, and at most 20 unverified claims per user.
+- One claim per name for each user. By default a domain user can hold 100
+  domains, at most 20 of them unverified. Administrators set both under
+  [Account limits](../reference/platform-settings.md#account-limits).
 - An unverified claim expires after seven days, even if you disable it. A
   verified owner never expires.
 - The scheduler retires at most 500 expired claims a minute.

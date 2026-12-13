@@ -80,7 +80,8 @@ class AssistantConversationsTest extends TestCase
         $this->assertSame('succeeded', Operation::query()->findOrFail($turn->operation_id)->status);
         $this->assertSame([$turn->id], array_column($service->history($actor, $conversation), 'id'));
         Http::assertSentCount(1);
-        Http::assertSent(fn (HttpRequest $request): bool => ! str_contains($request->body(), $question)
+        // The model answers the question it was asked, next to the excerpts that hold the answer.
+        Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->body(), $question)
             && str_contains($request->body(), 'DNS-01')
         );
     }
@@ -145,7 +146,7 @@ class AssistantConversationsTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_domain_evidence_omits_hostnames_raw_records_and_previous_answers(): void
+    public function test_domain_evidence_redacts_hostnames_and_record_values_and_keeps_the_conversation(): void
     {
         $actor = User::factory()->create();
         $domain = Domain::query()->create(['name' => 'context.example.test', 'display_name' => 'Context', 'lifecycle_state' => 'active']);
@@ -163,17 +164,19 @@ class AssistantConversationsTest extends TestCase
             'topic' => AssistantTopic::Domain, 'question' => 'Does this domain have DNS records?',
             'status' => 'succeeded', 'answer' => $previousAnswer, 'finished_at' => now(),
         ]);
-        $turn = $service->send($actor, $conversation, AssistantTopic::Domain, 'Is this domain active?', (string) Str::uuid());
+        $turn = $service->send($actor, $conversation, AssistantTopic::Domain, 'Is context.example.test reachable from 192.0.2.7?', (string) Str::uuid());
         Http::fake(['https://inference.test/v1/chat/completions' => Http::response($this->reply())]);
 
         app()->call([new GenerateAssistantReply($turn->id), 'handle']);
 
         $this->assertSame('succeeded', $turn->refresh()->status);
         Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->body(), 'dns_records')
+            && str_contains($request->body(), 'Is [your domain] reachable from [address]?')
+            && str_contains($request->body(), $previousAnswer)
+            && str_contains($request->body(), 'Does this domain have DNS records?')
             && ! str_contains($request->body(), 'context.example.test')
-            && ! str_contains($request->body(), $recordContent)
-            && ! str_contains($request->body(), $previousAnswer)
-            && ! str_contains($request->body(), 'Is this domain active?'));
+            && ! str_contains($request->body(), '192.0.2.7')
+            && ! str_contains($request->body(), $recordContent));
     }
 
     public function test_traffic_investigation_uses_origin_health_when_analytics_is_unavailable(): void
@@ -196,7 +199,7 @@ class AssistantConversationsTest extends TestCase
         app()->call([new GenerateAssistantReply($turn->id), 'handle']);
 
         $this->assertSame('succeeded', $turn->refresh()->status);
-        Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->body(), 'proxied_records_by_health')
+        Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->body(), 'origin_status')
             && str_contains($request->body(), 'analytics_unavailable')
             && ! str_contains($request->body(), 'traffic-context.example.test')
             && ! str_contains($request->body(), '192.0.2.1'));
@@ -395,7 +398,7 @@ class AssistantConversationsTest extends TestCase
         $this->assertSame('succeeded', $turn->refresh()->status);
         Http::assertSentCount(1);
         Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->body(), 'degraded')
-            && ! str_contains($request->body(), 'What looks unhealthy right now?'));
+            && str_contains($request->body(), 'What looks unhealthy right now?'));
         $panel->call('$refresh')->assertSee('Published health reports degraded DNS.');
     }
 
@@ -419,13 +422,15 @@ class AssistantConversationsTest extends TestCase
             $this->assertSame('succeeded', $turn->refresh()->status);
         }
 
-        $requests = Http::recorded()->map(fn (array $record): array => json_decode($record[0]['messages'][1]['content'], true, flags: JSON_THROW_ON_ERROR));
-        $this->assertSame('dns', $requests[0]['evidence']['first_check']['area']);
-        $this->assertStringContainsString('DNS primary', $requests[0]['evidence']['first_check']['check']);
-        $this->assertArrayNotHasKey('groups', $requests[0]['evidence']);
-        $this->assertSame(['edge'], $requests[1]['focus']);
-        $this->assertSame(['edge' => 'degraded'], $requests[1]['evidence']['groups']);
-        $this->assertStringContainsString('unverified root cause', $requests[1]['goal']);
+        $requests = Http::recorded()->map(fn (array $record): array => json_decode(collect($record[0]['messages'])->last()['content'], true, flags: JSON_THROW_ON_ERROR));
+        $health = $requests[0]['evidence']['platform_health'];
+        $this->assertSame('Which service should I investigate first?', $requests[0]['question']);
+        $this->assertSame(['dns', 'edge'], array_keys($health['checks_for_unhealthy_groups']));
+        $this->assertStringContainsString('DNS primary', $health['checks_for_unhealthy_groups']['dns']);
+        $this->assertSame('ClickHouse and the Vector pipeline that feeds it', $health['group_meanings']['telemetry']);
+        $this->assertSame(['edge' => 'degraded', 'dns' => 'outage'], $health['groups']);
+        // The second question follows the first in one conversation, so the model sees the first and its answer.
+        $this->assertCount(4, Http::recorded()[1][0]['messages']);
     }
 
     public function test_naming_a_domain_routes_platform_questions_without_reusing_the_wrong_conversation(): void
@@ -459,56 +464,24 @@ class AssistantConversationsTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public static function classificationDecisions(): array
-    {
-        return [
-            'accepted' => ['in_scope', false, null],
-            'clarification' => ['clarify', false, 'assistant_scope_unclear'],
-            'invalid output' => ['in_scope, platform health', false, 'assistant_scope_unclear'],
-            'permission revoked during classification' => ['in_scope', true, 'assistant_context_unavailable'],
-        ];
-    }
-
-    #[DataProvider('classificationDecisions')]
-    public function test_it_classifies_only_fixed_signals_before_retrieving_evidence(string $decision, bool $revoke, ?string $error): void
+    public function test_a_vague_diagnostic_phrase_is_answered_in_one_call_with_the_domain_evidence(): void
     {
         $actor = User::factory()->create();
         $domain = Domain::query()->create(['name' => 'scope.example.test', 'display_name' => 'Scope', 'lifecycle_state' => 'active']);
         $domain->users()->attach($actor);
         $service = app(AssistantConversations::class);
         $conversation = $service->start($actor, $domain);
-        $question = 'Check upstream availability?';
-        $turn = $service->send($actor, $conversation, AssistantTopic::Domain, $question, (string) Str::uuid());
-        Http::fake(['https://inference.test/v1/chat/completions' => function (HttpRequest $request) use ($decision, $revoke, $domain, $actor) {
-            $reply = $this->reply();
-            if ($request['max_tokens'] === 16) {
-                if ($revoke) {
-                    $domain->users()->detach($actor);
-                }
-                $reply['choices'][0]['message']['content'] = $decision;
-            }
-
-            return Http::response($reply);
-        }]);
+        $turn = $service->send($actor, $conversation, AssistantTopic::Domain, 'Check upstream availability?', (string) Str::uuid());
+        Http::fake(['https://inference.test/v1/chat/completions' => Http::response($this->reply())]);
 
         app()->call([new GenerateAssistantReply($turn->id), 'handle']);
 
-        $this->assertSame($error, $turn->refresh()->error);
-        $this->assertSame($error === null ? 'succeeded' : 'failed', $turn->status);
-        Http::assertSentCount($error === null ? 2 : 1);
+        $this->assertSame('succeeded', $turn->refresh()->status);
+        Http::assertSentCount(1);
         $request = Http::recorded()->first()[0];
-        $this->assertSame(['topic' => 'domain', 'signal' => 'upstream availability'], json_decode($request['messages'][1]['content'], true));
         $this->assertEmpty($request['tools'] ?? []);
-        $this->assertStringNotContainsString($question, $request->body());
+        $this->assertStringContainsString('Check upstream availability?', $request->body());
         $this->assertStringNotContainsString($domain->name, $request->body());
-
-        if ($error === 'assistant_scope_unclear') {
-            config(['assistant.panel_conversations' => true]);
-            Filament::setCurrentPanel(Filament::getPanel('app'));
-            $this->actingAs($actor);
-            Livewire::test(Assistant::class)->call('selectConversation', $conversation->id)
-                ->assertSee('Name the CDNFoundry resource or behavior you want to check.');
-        }
     }
 
     public static function unsafeProviderChoices(): array

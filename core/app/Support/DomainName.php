@@ -14,7 +14,7 @@ final class DomainName
         if (str_ends_with($value, '.')) {
             $value = substr($value, 0, -1);
         }
-        $ascii = idn_to_ascii($value, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+        $ascii = $value === '' ? false : idn_to_ascii($value, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
         if ($ascii === false || strlen($ascii) > 253 || ! str_contains($ascii, '.')) {
             throw new InvalidArgumentException('Enter a valid registrable domain name.');
         }

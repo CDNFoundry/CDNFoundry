@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 
@@ -21,6 +22,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ClientReputation extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $table = 'client_reputation';
 
     protected $guarded = [];

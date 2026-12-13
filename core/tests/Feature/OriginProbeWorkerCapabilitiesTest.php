@@ -16,7 +16,7 @@ class OriginProbeWorkerCapabilitiesTest extends TestCase
 
     private function edge(): Edge
     {
-        $edge = Edge::query()->create(['name' => 'worker-'.Str::uuid(), 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'active_sequence' => 0]);
+        $edge = Edge::query()->create(['name' => 'worker-'.Str::uuid(), 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'active_sequence' => 0]);
         $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
 
         return $edge;

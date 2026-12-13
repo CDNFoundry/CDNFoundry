@@ -3,11 +3,14 @@
 namespace App\Models;
 
 use App\Ai\AssistantProviderEndpoint;
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 use RuntimeException;
 
 class AssistantSetting extends Model
 {
+    use BindsIntegerRouteKeys;
+
     public const ID = 1;
 
     public $incrementing = false;

@@ -108,7 +108,7 @@ class OriginTestLifecycleTest extends TestCase
     public function test_current_task_is_delivered_and_retry_retains_recipients_and_progress(): void
     {
         [$owner, $domain, $record, $edge] = $this->fixture();
-        $secondEdge = Edge::query()->create(['name' => 'second-probe-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true,
+        $secondEdge = Edge::query()->create(['name' => 'second-probe-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true,
             'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
         $this->place($domain, $secondEdge);
         $operation = $this->operation($owner, $domain, $record);
@@ -134,7 +134,7 @@ class OriginTestLifecycleTest extends TestCase
         $this->report($edge, $task);
         $this->assertSame(1, $operation->refresh()->result['completed']);
         $edge->update(['enabled' => false]);
-        $this->place($domain, Edge::query()->create(['name' => 'newly-available-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true,
+        $this->place($domain, Edge::query()->create(['name' => 'newly-available-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true,
             'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]));
         (new DispatchOriginTest($operation->id))->handle();
         $this->assertSame(2, EdgeTask::query()->count());
@@ -287,7 +287,7 @@ class OriginTestLifecycleTest extends TestCase
         $domain->users()->attach($owner);
         $record = $domain->dnsRecords()->create(['type' => 'A', 'mode' => 'proxied', 'name' => $domain->name, 'content' => '8.8.8.8',
             'content_hash' => hash('sha256', '8.8.8.8'), 'ttl' => 60, 'origin' => $this->origin('8.8.8.8')]);
-        $edge = Edge::query()->create(['name' => 'probe-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true,
+        $edge = Edge::query()->create(['name' => 'probe-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true,
             'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
         $this->place($domain, $edge);
 

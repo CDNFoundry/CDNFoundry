@@ -136,6 +136,20 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.6.3 to 2.7.0 {#from-2-6-3}
+
+- **Fleet:** upgrade the Fleet checkout first, then roll out the release as usual.
+- **Database:** one control database migration adds the **Account limits** settings group with its defaults: 100
+  domains and 20 unverified claims per domain user, 10,000 DNS records and 1,000 proxied records per domain, 1,000
+  firewall rules per domain, 50 request rules per type, and 120 API writes to one domain each minute. It only adds.
+- **Behavior:** the limits refuse only growth. A user or domain already over a cap keeps what it has, but cannot add
+  more until it is under the cap or an administrator raises it in **Platform settings**, under Account limits.
+  Administrators are not held to the domains per user cap. Over a cap the API answers `409 account_limit_reached`,
+  and over the write rate `429`.
+- **API:** a path ID that cannot be a record ID now answers `404 not_found` where it used to answer `500`, and several
+  malformed bodies answer `422`. No endpoint or field changes.
+- **Assistant:** it answers in English.
+
 ## From 2.6.2 to 2.6.3 {#from-2-6-2}
 
 - **Fleet:** upgrade the Fleet checkout first, then roll out the release as usual.

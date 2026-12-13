@@ -242,7 +242,7 @@ FIRST = ["Alice", "Bahar", "Carlos", "Dina", "Emre", "Farid", "Grace", "Hamid", 
          "Pooya", "Quinn", "Rana", "Sara", "Tomas", "Uma", "Vera", "Wei", "Xenia", "Yara", "Zane"]
 LAST = ["Ahmadi", "Berg", "Costa", "Dubois", "Eriksen", "Farahani", "Garcia", "Hosseini", "Ito", "Jensen", "Karimi", "Lopez", "Meyer",
         "Nouri", "Okafor", "Petrov", "Rossi", "Sato", "Tanaka", "Usman", "Vogel", "Wagner", "Yilmaz", "Zhang"]
-CITIES = ["Tehran", "Berlin", "Lisbon", "Osaka", "Toronto", "Nairobi", "Oslo", "Lima", "Hanoi", "Cairo", "Dublin", "Madrid", "Prague"]
+CITIES = ["Singapore", "Berlin", "Lisbon", "Osaka", "Toronto", "Nairobi", "Oslo", "Lima", "Hanoi", "Cairo", "Dublin", "Madrid", "Prague"]
 WORDS = ("order delivery invoice account profile settings meeting schedule report summary payment refund shipping address product review "
          "catalog category article tutorial support ticket project milestone upgrade release notes weather recipe travel hotel booking "
          "flight guide question answer comment reply thanks please garden coffee music football camera laptop hiking recipe museum").split()
@@ -421,7 +421,7 @@ def _mobile(rng: random.Random, index: int, hard: bool = False) -> CorpusRequest
     if rng.random() < 0.5:
         path = f"/mobile/v2/{rng.choice(['feed', 'profile', 'rides', 'wallet'])}?" + _urlencode([("since", str(1700000000 + rng.randint(0, 99999999))), ("lat", f"{rng.uniform(-60, 60):.5f}"), ("lng", f"{rng.uniform(-170, 170):.5f}")])
         return CorpusRequest(_identifier("mobile_api", index, hard), "clean", "mobile_api", path=path, headers=headers)
-    body = json.dumps({"device": {"os": rng.choice(["android", "ios"]), "locale": rng.choice(["en-US", "fa-IR", "de-DE"])}, "events": [{"type": rng.choice(["open", "tap", "scroll"]), "ts": 1700000000 + rng.randint(0, 99999999)} for _ in range(rng.randint(1, 8))]}).encode()
+    body = json.dumps({"device": {"os": rng.choice(["android", "ios"]), "locale": rng.choice(["en-US", "fr-FR", "de-DE"])}, "events": [{"type": rng.choice(["open", "tap", "scroll"]), "ts": 1700000000 + rng.randint(0, 99999999)} for _ in range(rng.randint(1, 8))]}).encode()
     return CorpusRequest(_identifier("mobile_api", index, hard), "clean", "mobile_api", method="POST", path="/mobile/v2/events", headers=headers + [("Content-Type", "application/json")], body=body)
 
 

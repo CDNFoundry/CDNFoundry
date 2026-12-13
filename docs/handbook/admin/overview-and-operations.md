@@ -36,6 +36,16 @@ Read it from the top:
 7. **Operations timeline**, **Edge health**, data freshness, cache efficiency,
    DNS health, and queue health.
 
+The **State** column of **Edge health** reads:
+
+| State | Means |
+| --- | --- |
+| **Healthy** | The gateway runs the latest configuration and a cell is ready |
+| **Updating** | The gateway is loading a change made less than two minutes ago. It keeps serving the previous configuration, and its DNS answers stay published |
+| **Degraded** | The gateway is down, or a change has not loaded after two minutes. See [Listener is not ready](../../troubleshooting/edge-and-origin.md#listener-is-not-ready) |
+| **Not reporting** | No recent heartbeat |
+| **Drained** or **Disabled** | Taken out of service on purpose |
+
 Charts and KPIs use complete hourly aggregates, so a short range is not more
 precise than an hour. When the analytics database is unavailable, those parts
 say the query failed and the rest of the page loads. Every block, its source,
@@ -50,9 +60,23 @@ domain's **Latest change** card.
 <Screenshot name="admin-operations" alt="The Operations list with queued, running, failed, and succeeded operations, their type, domain, requester, and timing." caption="Operations. Every background job the platform runs for a change has one row here." />
 
 Each row is one background job: a DNS reconcile, an edge deployment, a
-certificate order, a purge, a nameserver check. The columns show its **Operation
-ID**, **Type**, **Domain**, **Status**, who **Requested by**, **Attempts**, timing,
-and **Error**.
+certificate order, a purge, a nameserver check. The columns show its **Type**,
+**Domain**, **Status**, the start of the **Error**, and when it was
+**Requested**. **Requested by** and **Duration** are hidden by default; turn them
+on from the column menu. A failure someone acknowledged shows *Failed, acknowledged* in grey.
+
+Choose a row, or its **Details** button, to open the details sheet:
+
+- **Error**: the full error message, when the operation failed.
+- **Summary**: the domain, who requested it, who acknowledged it, the number of
+  attempts, and the full **Operation ID** with a copy button.
+- **Timing**: when it was requested, started, and finished, how long it ran,
+  and when it was acknowledged.
+- **Input** and **Result**: what the job was asked to do and what it reported,
+  with domain and user IDs replaced by their names. Values that look like
+  credentials show *Hidden*.
+
+Search finds a type, an error, or a full operation ID.
 
 | Status | Means |
 | --- | --- |
@@ -67,13 +91,13 @@ failures are what the Overview and the Grafana alerts count.
 
 **When an operation failed:**
 
-1. Read **Error** on the row.
+1. Open the row and read **Error** in its details sheet.
 2. Fix the cause: an unhealthy DNS primary, an edge that rejects its bundle, an
    origin that cannot be reached.
-3. Choose **Retry** on the row. Retry is offered only for types that support it,
+3. Choose **Retry** (the circular arrow) on the row. Retry is offered only for types that support it,
    and clears any acknowledgement.
 4. If the failure needs no fix, for example it concerned a customer's own origin,
-   choose **Acknowledge** instead. It stops counting but stays in the list, and
+   choose **Acknowledge** (the check mark) instead. It stops counting but stays in the list, and
    the audit log records who acknowledged it.
 
 Select several rows and choose **Acknowledge failures** to acknowledge them

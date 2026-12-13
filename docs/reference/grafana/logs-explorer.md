@@ -477,7 +477,7 @@ Log panels show **No data** when no line matched in the range. Before reading th
 
 **Observation:** an operation in the admin panel failed with a short error.
 
-1. Copy the operation ID from **Operations** in the admin panel.
+1. In **Operations** in the admin panel, open the row and copy its **Operation ID** from the details sheet.
 2. Paste it in **Operation ID** here. **Request and operation correlation** lists every service's lines for it.
 3. Read the lines around the failure; a task ID in them can be pasted in **Task ID** to follow the edge side.
 4. Follow the [operational error logs runbook](../../operations/runbooks.md#operational-error-logs).

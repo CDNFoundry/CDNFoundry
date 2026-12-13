@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /** Log push destinations of one domain, for the people who may see that domain. Adding one needs the administrator switch. */
@@ -55,6 +56,7 @@ class LogPushController extends Controller
     public function update(Request $request, Domain $domain, string $destination): LogPushDestinationResource
     {
         Gate::authorize('update', $domain);
+        abort_unless(Str::isUuid($destination), 404);
         $found = $domain->logPushDestinations()->findOrFail($destination);
         $validated = $request->validate(['status' => ['required', Rule::in(['active', 'paused'])]]);
         $found->forceFill(['status' => $validated['status'], 'next_run_at' => null])->save();
@@ -66,6 +68,7 @@ class LogPushController extends Controller
     public function destroy(Request $request, Domain $domain, string $destination): JsonResponse
     {
         Gate::authorize('update', $domain);
+        abort_unless(Str::isUuid($destination), 404);
         $found = $domain->logPushDestinations()->findOrFail($destination);
         $found->delete();
         AuditLog::record($request->user(), 'log_push.deleted', $domain, ['destination_id' => $found->id], $request->ip());
@@ -77,6 +80,7 @@ class LogPushController extends Controller
     {
         Gate::authorize('update', $domain);
         $this->requireSwitch();
+        abort_unless(Str::isUuid($destination), 404);
         $found = $domain->logPushDestinations()->findOrFail($destination);
         try {
             $operation = Operation::query()->create(['actor_id' => $request->user()->getKey(), 'domain_id' => $domain->id, 'type' => 'log_push.test', 'status' => 'pending', 'input' => ['domain_id' => $domain->id, 'destination_id' => $found->id]]);

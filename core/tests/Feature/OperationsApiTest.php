@@ -97,9 +97,11 @@ class OperationsApiTest extends TestCase
                 'name' => 'health-drift.example', 'display_name' => 'Health drift', 'lifecycle_state' => 'active',
                 'revision' => 2, 'active_edge_revision' => 1,
             ]);
-            DomainEdgePlacement::query()->create([
+            $placement = DomainEdgePlacement::query()->create([
                 'domain_id' => $domain->id, 'active_pool_id' => $pool->id, 'state' => 'active', 'desired_revision' => 2,
             ]);
+            // Drift counts once the change has had the convergence window to load.
+            DB::table('domain_edge_placements')->where('id', $placement->id)->update(['updated_at' => now()->subSeconds(Edge::LISTENER_CONVERGENCE_SECONDS + 1)]);
             EmergencyMode::query()->create([
                 'id' => (string) Str::uuid(), 'target_type' => 'edge', 'target_id' => $edge->id,
                 'actions' => ['allow_get_head_only'], 'active' => true, 'created_by' => $admin->id,

@@ -51,7 +51,7 @@ class UsageController extends Controller
 
     public function rebuild(Request $request): JsonResponse
     {
-        $data = $request->validate(['domain_id' => ['sometimes', 'integer', 'exists:domains,id'], 'from' => ['required', 'date'], 'to' => ['required', 'date']]);
+        $data = $request->validate(['domain_id' => ['sometimes', 'integer', 'exists:domains,id'], 'from' => ['bail', 'required', 'string', 'date'], 'to' => ['bail', 'required', 'string', 'date']]);
         $from = CarbonImmutable::parse($data['from'])->utc();
         $to = CarbonImmutable::parse($data['to'])->utc();
         abort_if($from >= $to || abs($to->diffInDays($from)) > 31 || ! $from->isStartOfHour() || ! $to->isStartOfHour(), 422, 'Rebuild ranges must use complete UTC hours and span at most 31 days.');

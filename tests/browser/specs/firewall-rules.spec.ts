@@ -9,7 +9,7 @@ async function openRules(page: Page): Promise<void> {
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Firewall$/ }).click();
+    await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
     await settle(page);
 }
 

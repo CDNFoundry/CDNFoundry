@@ -285,12 +285,12 @@ class SystemIdentityApiTest extends TestCase
     {
         $settings = PlatformDnsSetting::query()->create(['id' => 1, ...$this->validPayload(), 'revision' => 1]);
         $ready = Edge::query()->create([
-            'name' => 'ready-edge', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'ready-edge', 'country_code' => 'SG', 'continent_code' => 'AS',
             'registered_at' => now(),
             'last_heartbeat_at' => now(), 'capacity' => ['listener_ready' => true],
         ]);
         $unready = Edge::query()->create([
-            'name' => 'unready-edge', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'unready-edge', 'country_code' => 'SG', 'continent_code' => 'AS',
             'registered_at' => now(),
             'last_heartbeat_at' => now(), 'capacity' => ['listener_ready' => false],
         ]);
@@ -322,7 +322,7 @@ class SystemIdentityApiTest extends TestCase
     {
         $settings = PlatformDnsSetting::query()->create(['id' => 1, ...$this->validPayload(), 'revision' => 1]);
         $edge = Edge::query()->create([
-            'name' => 'ipv4-only-edge', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'ipv4-only-edge', 'country_code' => 'SG', 'continent_code' => 'AS',
             'registered_at' => now(),
             'last_heartbeat_at' => now(), 'capacity' => ['listener_ready' => true],
         ]);

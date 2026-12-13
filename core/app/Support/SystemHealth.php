@@ -162,9 +162,11 @@ final class SystemHealth
         $staleAndNotServing = $staleEdgeRows->filter(fn (Edge $edge): bool => $edge->servingByProbes() !== true)->count();
         $components['edges'] = $this->state($enabledEdges === 0 || $staleAndNotServing > 0 ? 'degraded' : 'healthy', ['enabled' => $enabledEdges, 'stale' => $staleEdges, 'stale_not_serving' => $staleAndNotServing]);
         $components['edge_control'] = $this->state($staleEdges > 0 ? 'degraded' : 'healthy', ['stale' => $staleEdges]);
-        $listenerFailures = Edge::query()->where('enabled', true)->where('drained', false)
-            ->where(fn ($query) => $query->whereNull('capacity->listener_ready')->orWhere('capacity->listener_ready', '!=', true))->count();
-        $components['edge_listeners'] = $this->state($listenerFailures > 0 ? 'degraded' : 'healthy', ['not_ready' => $listenerFailures]);
+        // A PoP still loading a change for less than the convergence window serves its previous map: it is updating, not failing.
+        $listenerStates = Edge::query()->where('enabled', true)->where('drained', false)->orderBy('id')->limit(1000)->get(['id', 'capacity'])
+            ->map(fn (Edge $edge): string => $edge->listenerState());
+        $listenerFailures = $listenerStates->filter(fn (string $state): bool => in_array($state, ['not_ready', 'unknown'], true))->count();
+        $components['edge_listeners'] = $this->state($listenerFailures > 0 ? 'degraded' : 'healthy', ['not_ready' => $listenerFailures, 'updating' => $listenerStates->filter(fn (string $state): bool => $state === 'updating')->count()]);
 
         $enabledCells = EdgeCell::query()->whereHas('edge', fn ($query) => $query->where('enabled', true))->count();
         $unhealthyCells = EdgeCell::query()->whereHas('edge', fn ($query) => $query->where('enabled', true))
@@ -177,15 +179,20 @@ final class SystemHealth
                 ->whereHas('edge', fn ($edge) => $edge->readyForTraffic()))->count();
         $components['service_pools'] = $this->state($enabledPools === 0 || $unavailablePools > 0 ? 'degraded' : 'healthy', ['enabled' => $enabledPools, 'unavailable' => $unavailablePools]);
 
-        $latestArtifacts = DB::table('edge_artifacts')->selectRaw('edge_id, max(sequence) as latest_sequence')->groupBy('edge_id');
-        $configurationDrift = Edge::query()->where('edges.enabled', true)->joinSub($latestArtifacts, 'latest_edge_artifacts', fn ($join) => $join->on('edges.id', '=', 'latest_edge_artifacts.edge_id'))
-            ->whereColumn('edges.active_sequence', '<', 'latest_edge_artifacts.latest_sequence')->count();
+        // An edge is behind only when an artifact it has not activated is older than the convergence window; a change
+        // issued seconds ago is still loading.
+        $converging = now()->subSeconds(Edge::LISTENER_CONVERGENCE_SECONDS);
+        $configurationDrift = Edge::query()->where('edges.enabled', true)
+            ->whereExists(fn ($query) => $query->selectRaw('1')->from('edge_artifacts')->whereColumn('edge_artifacts.edge_id', 'edges.id')
+                ->whereColumn('edge_artifacts.sequence', '>', 'edges.active_sequence')->where('edge_artifacts.created_at', '<', $converging))
+            ->count();
         $deploymentRejections = Edge::query()->where('enabled', true)->whereNotNull('capacity->last_rejection')->count();
         $components['edge_configuration'] = $this->state(($configurationDrift + $deploymentRejections) > 0 ? 'degraded' : 'healthy', ['stale_edges' => $configurationDrift, 'rejected_candidates' => $deploymentRejections]);
 
         $failedPlacements = DomainEdgePlacement::query()->where('state', 'failed')->count();
         $placementDrift = DomainEdgePlacement::query()->where('state', 'active')->join('domains', 'domains.id', '=', 'domain_edge_placements.domain_id')
-            ->where(fn ($query) => $query->whereNull('domains.active_edge_revision')->orWhereColumn('domains.active_edge_revision', '<', 'domain_edge_placements.desired_revision'))->count();
+            ->where(fn ($query) => $query->whereNull('domains.active_edge_revision')->orWhereColumn('domains.active_edge_revision', '<', 'domain_edge_placements.desired_revision'))
+            ->where('domain_edge_placements.updated_at', '<', $converging)->count();
         $components['edge_placements'] = $this->state(($failedPlacements + $placementDrift) > 0 ? 'degraded' : 'healthy', ['failed' => $failedPlacements, 'drifted' => $placementDrift]);
         $components['edge_capacity'] = $this->edgeCapacity();
         $pausedRollouts = FleetRollout::query()->where('status', 'paused')->count();

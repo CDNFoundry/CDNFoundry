@@ -94,6 +94,13 @@ the agent capacity, then reconcile.
 
 ## Listener is not ready
 
+After a configuration change, an edge shows **Updating** while its gateway loads
+the change, for up to two minutes. It keeps serving the previous configuration,
+and nothing needs doing. Many changes in a row, such as a bulk import, can keep
+it **Updating** for that long. The edge shows **Degraded** (and **Not ready**
+under **Traffic listener** on its page) when the gateway is down or a change has
+not loaded after two minutes.
+
 The shared cell must report `ready` and not be drained. The edge heartbeat must
 report `listener_ready=true`. Check:
 

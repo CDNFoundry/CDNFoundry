@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\DomainLifecycleState;
 use App\Enums\UserType;
+use App\Models\Concerns\BindsIntegerRouteKeys;
+use App\Support\AccountLimits;
 use App\Support\DomainName;
 use App\Support\DomainNameserverVerification;
 use App\Support\NameserverPairs;
@@ -44,6 +46,7 @@ use Illuminate\Validation\ValidationException;
 #[Fillable(['name', 'display_name', 'lifecycle_state', 'revision', 'nameservers_verified_at', 'nameservers_verified_by', 'disabled_at', 'deprovision_after', 'proxy_settings', 'active_edge_revision', 'cache_settings', 'cache_epoch', 'cache_development_mode_until', 'tls_mode', 'active_tls_certificate_id', 'security_settings', 'security_state', 'automatic_security_state', 'security_overlay_sequence', 'security_state_changed_at', 'waf_profile', 'waf_tuning', 'safe_upload', 'security_alert', 'credential_check', 'sensitive_data_check', 'ai_protection', 'api_schema', 'jwt_validation', 'client_security', 'delegation_token', 'delegation_nameservers', 'claim_expires_at'])]
 class Domain extends Model
 {
+    use BindsIntegerRouteKeys;
     use SoftDeletes;
 
     public function resolveRouteBinding($value, $field = null)
@@ -79,9 +82,7 @@ class Domain extends Model
             self::lockCanonicalName($name);
             $actor = User::query()->lockForUpdate()->findOrFail($actor->id);
             abort_if($actor->isDisabled(), 403);
-            if (! $actor->isAdmin() && $actor->domains()->whereNull('nameservers_verified_at')->count() >= 20) {
-                throw ValidationException::withMessages(['name' => 'At most 20 unverified domain claims may be pending for one user.']);
-            }
+            AccountLimits::assertCanAddDomain($actor);
             $platform = PlatformDnsSetting::query()->find(1)?->platform_domain;
             $control = parse_url((string) config('app.url'), PHP_URL_HOST);
             $management = is_string($control) && str_starts_with($control, 'control.') ? substr($control, 8) : $control;

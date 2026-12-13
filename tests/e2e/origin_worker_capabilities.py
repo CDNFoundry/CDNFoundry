@@ -25,7 +25,7 @@ if (app()->environment() !== 'qualification' || config('database.default') !== '
 }
 Illuminate\Support\Facades\Queue::fake();
 Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-$edge = App\Models\Edge::query()->create(['name'=>'worker-qualification','country_code'=>'IR','continent_code'=>'AS']);
+$edge = App\Models\Edge::query()->create(['name'=>'worker-qualification','country_code'=>'SG','continent_code'=>'AS']);
 $checks = ['default_unknown' => ! $edge->fresh()->origin_probe_worker_ready && $edge->fresh()->origin_probe_reported_at === null];
 foreach (['ready_without_observation' => "origin_probe_worker_ready=true, origin_probe_reported_at=null",
           'unavailable_with_family' => "origin_probe_worker_ready=false, origin_probe_ipv6=true, origin_probe_reported_at=now()"] as $name => $set) {

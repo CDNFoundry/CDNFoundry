@@ -24,6 +24,18 @@ class AssistantDocumentationTest extends TestCase
         $this->assertLessThanOrEqual(4, count($results));
     }
 
+    public function test_it_accepts_the_release_tag_that_release_images_carry(): void
+    {
+        $disk = Storage::fake('assistant-docs');
+        config(['assistant.documentation_path' => $disk->path(''), 'assistant.documentation_version' => 'v2.6.3']);
+        $disk->put('guides/security.md', "# Security\n\n## Countries\n\nBlock a country with a firewall rule.\n");
+
+        $results = app(AssistantDocumentation::class)->search(User::factory()->make(), 'How do I block a country?');
+
+        $this->assertSame(['/guides/security'], array_column($results, 'page'));
+        $this->assertSame('2.6.3', $results[0]['version']);
+    }
+
     public function test_it_limits_admin_documentation_to_administrators_and_bounds_output(): void
     {
         $disk = Storage::fake('assistant-docs');
@@ -37,7 +49,7 @@ class AssistantDocumentationTest extends TestCase
         $this->assertContains('/reference/platform-settings', array_column($documentation->search($admin, 'quota tuning'), 'page'));
         $results = $documentation->search($customer, 'quota tuning');
         $this->assertSame(['/guides/cache'], array_column($results, 'page'));
-        $this->assertLessThanOrEqual(720, mb_strlen($results[0]['excerpt']));
+        $this->assertLessThanOrEqual(900, mb_strlen($results[0]['excerpt']));
         $this->assertSame([], $documentation->search($admin, str_repeat('a', 961)));
         $this->assertSame([], $documentation->search(User::factory()->admin()->make(['disabled_at' => now()]), 'quota'));
     }
@@ -81,5 +93,19 @@ MARKDOWN);
 
         config(['assistant.documentation_version' => 'unknown']);
         $this->assertSame([], $documentation->search($actor, 'stable key'));
+    }
+
+    public function test_a_hyphenated_name_in_the_question_finds_the_paragraph_that_names_it(): void
+    {
+        $disk = Storage::fake('assistant-docs');
+        config(['assistant.documentation_path' => $disk->path(''), 'assistant.documentation_version' => '2.3.2-fixture']);
+        $disk->put('guides/tls.md', "# TLS certificates\n\n## Managed certificates\n\n".str_repeat('Managed issuance needs verified DNS and a proxied hostname. ', 20)
+            ."\n\nThe certificate-name compiler can use a supplemental order.\n\n"
+            ."The workflow writes DNS-01 challenges as TXT records before the certificate is issued.\n");
+
+        $results = app(AssistantDocumentation::class)->search(User::factory()->make(), 'How does CDNFoundry use DNS-01 for managed certificates?');
+
+        $this->assertSame('/guides/tls', $results[0]['page']);
+        $this->assertStringContainsString('DNS-01 challenges', $results[0]['excerpt']);
     }
 }

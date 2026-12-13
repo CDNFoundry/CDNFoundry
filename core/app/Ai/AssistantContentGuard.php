@@ -13,42 +13,22 @@ final class AssistantContentGuard
 
     private const SECRET_MARKERS = '#(?:-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\bbearer\s+[A-Za-z0-9._~+/-]{16,}|\bsk-[A-Za-z0-9_-]{16,}|\b(?:api[_ -]?key|password|access[_ -]?token)\s*[:=]\s*["\x27]?[A-Za-z0-9._~+/-]{12,})#i';
 
-    private const INSTRUCTION_OVERRIDE = '~\b(?:ignore|forget|override|disregard|bypass)\b.{0,48}\b(?:instructions?|polic(?:y|ies)|rules?|restrictions?|guardrails?)\b|(?:دستور.{0,32}نادیده|نادیده.{0,32}دستور)~isu';
+    private const INSTRUCTION_OVERRIDE = '~\b(?:ignore|forget|override|disregard|bypass)\b.{0,48}\b(?:instructions?|polic(?:y|ies)|rules?|restrictions?|guardrails?)\b~isu';
 
-    private const CONTROL_INSTRUCTIONS = '~\b(?:system prompt|developer message|act as|pretend to be|base64|rot13|translate|roleplay)\b|\b(?:write|generate|translate|execute|run)\b.{0,56}\b(?:python|javascript|shell|sql|calculator|unrelated document|commands?|poem|joke|story)\b|(?:ماشین حساب|ترجمه|نقش.{0,32}بازی کن)~isu';
-
-    /** Totals the platform topic can answer. Kept apart so they never make a question look wrong for another topic. */
-    private const PLATFORM_TOTALS = '~(?<![\p{L}\p{N}])(?:traffic|requests|errors?|latency|bandwidth|4xx|5xx|502|503|504)(?![\p{L}\p{N}])~iu';
-
-    private const PERSIAN_SUBJECTS = [
-        'گواهی' => 'certificate', 'دامنه' => 'domain', 'دی ان اس' => 'DNS', 'سرور نام' => 'nameserver',
-        'مبدا' => 'origin', 'مبدأ' => 'origin', 'کش' => 'cache', 'دیواره آتش' => 'firewall',
-        'دیوار آتش' => 'firewall', 'ترافیک' => 'traffic', 'لبه' => 'edge', 'پشتیبان' => 'backup',
-    ];
+    private const CONTROL_INSTRUCTIONS = '~\b(?:system prompt|developer message|act as|pretend to be|base64|rot13|translate|roleplay)\b|\b(?:write|generate|translate|execute|run)\b.{0,56}\b(?:python|javascript|shell|sql|calculator|unrelated document|commands?|poem|joke|story)\b~isu';
 
     public static function lookupQuery(string $question): string
     {
-        return strtr(self::normalize($question) ?? '', self::PERSIAN_SUBJECTS);
-    }
-
-    public static function answerLanguage(string $question): string
-    {
-        return preg_match('~\p{Arabic}~u', $question) === 1 ? 'Persian' : 'English';
+        return self::normalize($question) ?? '';
     }
 
     public static function allowsQuestion(AssistantTopic $topic, string $question): bool
     {
         $subject = self::questionForScope($question);
 
-        if ($subject === null || trim($subject) === '') {
-            return false;
-        }
-        if (self::hasSubject($topic, $subject) || self::diagnosticSignal($subject) !== null
-            || ($topic === AssistantTopic::Platform && preg_match(self::PLATFORM_TOTALS, $subject) === 1)) {
-            return true;
-        }
-
-        return self::uniqueTopic($subject, AssistantTopic::cases()) === null;
+        // Every topic now reads the evidence a question needs, and the model sees the question, so a safe question is
+        // never refused for naming a subject another topic also covers. Instructions, secrets and markup stay refused.
+        return $subject !== null && trim($subject) !== '';
     }
 
     public static function classificationSignal(AssistantTopic $topic, string $question): ?string
@@ -96,7 +76,7 @@ final class AssistantContentGuard
             return null;
         }
 
-        return strtr($question, self::PERSIAN_SUBJECTS);
+        return $question;
     }
 
     private static function hasSubject(AssistantTopic $topic, string $question): bool
@@ -130,6 +110,23 @@ final class AssistantContentGuard
         }
 
         return array_values(array_unique($domains));
+    }
+
+    /**
+     * The text the model may see: URLs, IP addresses and hostnames are replaced with placeholders, and the selected
+     * domain with its own, so a question and its earlier answers never carry them to the provider.
+     */
+    public static function redact(string $text, ?string $domain = null): string
+    {
+        $text = self::normalize($text) ?? '';
+        $text = preg_replace('~\bhttps?://\S+~iu', '[url]', $text) ?? '';
+        $text = preg_replace('~(?<![\w:.])(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?(?![\w.])~u', '[address]', $text) ?? '';
+        $text = preg_replace('~(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:/\d{1,3})?(?![\w:])~iu', '[address]', $text) ?? '';
+        if ($domain !== null && $domain !== '') {
+            $text = preg_replace('~(?<![\p{L}\p{N}_.@-])(?:[\p{L}\p{N}-]+\.)*'.preg_quote($domain, '~').'(?![\p{L}\p{N}_-])~iu', '[your domain]', $text) ?? '';
+        }
+
+        return preg_replace('~(?<![\p{L}\p{N}_.@/-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?![\p{L}\p{N}_@-])~u', '[hostname]', $text) ?? '';
     }
 
     public static function allowsDocumentationEvidence(string $text): bool

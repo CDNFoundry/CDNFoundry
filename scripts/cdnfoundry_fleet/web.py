@@ -1340,15 +1340,24 @@ def make_server(web: FleetWeb, host: str = LOOPBACK, port: int = 8765) -> http.s
                 code, body = web.page(url.path, urllib.parse.parse_qs(url.query))
             except FleetError as exc:
                 code, body = 500, web.layout(url.path, "Something needs attention", f'<p class="empty" role="alert">{esc(exc)}</p>{error_help(str(exc))}')
+            except Exception as exc:  # noqa: BLE001 - one broken page never takes the server down
+                code, body = 500, web.layout(url.path, "Something needs attention", f'<p class="empty" role="alert">Internal error: {esc(type(exc).__name__)}: {esc(str(exc)[:300])}</p>')
             self._send(code, body)
 
         def do_POST(self) -> None:
             if not self._host_ok():
                 return self._send(403, "Forbidden", "text/plain")
-            length = int(self.headers.get("Content-Length", "0"))
+            declared = self.headers.get("Content-Length", "0").strip()
+            if not declared.isdigit():
+                return self._send(400, "Content-Length must be a whole number of bytes", "text/plain")
+            length = int(declared)
             if length > 256 * 1024:
                 return self._send(413, "Too large", "text/plain")
-            form = {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(length).decode(), keep_blank_values=True).items()}
+            try:
+                body = self.rfile.read(length).decode()
+            except UnicodeDecodeError:
+                return self._send(400, "The form is not valid UTF-8", "text/plain")
+            form = {k: v[0] for k, v in urllib.parse.parse_qs(body, keep_blank_values=True).items()}
             try:
                 target, msg = web.post(urllib.parse.urlparse(self.path).path, form)
             except _Render as page:
@@ -1356,6 +1365,8 @@ def make_server(web: FleetWeb, host: str = LOOPBACK, port: int = 8765) -> http.s
             except (FleetError, ValueError, KeyError) as exc:
                 message = friendly_error(exc)
                 return self._send(400, web.layout("", "Action failed", f'<p class="empty" role="alert">{esc(message)}</p>{error_help(message)}<p><a href="/deploy">Back to Deploy</a></p>'))
+            except Exception as exc:  # noqa: BLE001 - one broken request never takes the page down
+                return self._send(500, web.layout("", "Action failed", f'<p class="empty" role="alert">Internal error: {esc(type(exc).__name__)}: {esc(str(exc)[:300])}. Nothing further was changed.</p><p><a href="/deploy">Back to Deploy</a></p>'))
             self.send_response(303)
             self.send_header("Location", target + (("?" + urllib.parse.urlencode({"msg": msg})) if msg else ""))
             self.end_headers()

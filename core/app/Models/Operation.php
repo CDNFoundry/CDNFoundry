@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 
 class Operation extends Model
 {
@@ -80,11 +81,17 @@ class Operation extends Model
 
     public static function coalesceDomain(string $type, int $domainId, ?int $actorId = null): self
     {
-        $unfinished = fn () => self::query()->where('type', $type)->where('domain_id', $domainId)->whereIn('status', ['pending', 'running'])->first();
+        $unfinished = fn (): ?self => self::query()->where('type', $type)->where('domain_id', $domainId)->whereIn('status', ['pending', 'running'])->first();
+        $existing = $unfinished();
+        if ($existing !== null) {
+            return $existing;
+        }
         try {
-            return $unfinished() ?? self::query()->create([
+            // The savepoint keeps an enclosing transaction usable after a unique violation; PostgreSQL
+            // otherwise aborts it and the lookup below fails.
+            return DB::transaction(fn (): self => self::query()->create([
                 'actor_id' => $actorId, 'domain_id' => $domainId, 'type' => $type, 'status' => 'pending', 'input' => ['domain_id' => $domainId],
-            ]);
+            ]));
         } catch (UniqueConstraintViolationException $exception) {
             // A concurrent request created the unfinished operation first.
             return $unfinished() ?? throw $exception;

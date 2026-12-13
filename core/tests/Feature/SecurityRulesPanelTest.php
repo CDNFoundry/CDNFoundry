@@ -37,13 +37,13 @@ class SecurityRulesPanelTest extends TestCase
             'name' => 'Admin from abroad', 'action' => 'block', 'priority' => 10, 'enabled' => true,
             'conditions' => [
                 ['field' => 'path', 'operator' => 'starts_with', 'value' => '/admin'],
-                ['field' => 'country', 'operator' => 'in_list', 'value_country' => ['IR', 'RU']],
+                ['field' => 'country', 'operator' => 'in_list', 'value_country' => ['SG', 'RU']],
                 ['field' => 'cookie_present', 'operator' => 'equals', 'name' => 'session', 'value_flag' => false],
             ],
         ])->assertHasNoTableActionErrors()->assertSee('Admin from abroad');
         $rule = $domain->securityRules()->firstOrFail();
-        $this->assertSame(['IR', 'RU'], $rule->conditions[1]['value']);
-        $this->assertSame('Path starts with /admin and Country is one of IR, RU and Cookie session is absent', SecurityRuleData::describe($rule->conditions));
+        $this->assertSame(['SG', 'RU'], $rule->conditions[1]['value']);
+        $this->assertSame('Path starts with /admin and Country is one of SG, RU and Cookie session is absent', SecurityRuleData::describe($rule->conditions));
         $this->assertSame(2, $domain->refresh()->revision);
         Queue::assertPushed(ReconcileEdgeDomain::class);
 
@@ -140,7 +140,7 @@ class SecurityRulesPanelTest extends TestCase
         $domain->users()->attach($user->id);
         $this->actingAs($user);
         $conditions = [
-            ['field' => 'path', 'operator' => 'starts_with', 'value' => '/admin'], ['field' => 'country', 'operator' => 'in_list', 'value' => ['IR', 'RU']],
+            ['field' => 'path', 'operator' => 'starts_with', 'value' => '/admin'], ['field' => 'country', 'operator' => 'in_list', 'value' => ['SG', 'RU']],
             ['field' => 'asn', 'operator' => 'greater_than', 'value' => 64500], ['field' => 'asn', 'operator' => 'in_list', 'value' => [1, 2]],
             ['field' => 'cookie_present', 'operator' => 'equals', 'name' => 'session', 'value' => false],
         ];
@@ -149,7 +149,7 @@ class SecurityRulesPanelTest extends TestCase
         $component = $this->manager($domain)->mountTableAction('edit', $rule);
         $shown = array_values($component->get('mountedActions.0.data.conditions'));
         $this->assertSame('/admin', $shown[0]['value']);
-        $this->assertSame(['IR', 'RU'], $shown[1]['value_country']);
+        $this->assertSame(['SG', 'RU'], $shown[1]['value_country']);
         $this->assertSame(64500, $shown[2]['value_number']);
         $this->assertSame([1, 2], $shown[3]['value_list']);
         $this->assertFalse($shown[4]['value_flag']);

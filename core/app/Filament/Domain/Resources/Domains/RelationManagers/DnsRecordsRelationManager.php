@@ -14,6 +14,7 @@ use App\Models\Domain;
 use App\Models\Edge;
 use App\Models\Operation;
 use App\Models\PlatformDnsSetting;
+use App\Support\AccountLimits;
 use App\Support\DnsRecordData;
 use App\Support\DnsZoneValidator;
 use App\Support\EdgeRoutingCompiler;
@@ -407,7 +408,7 @@ class DnsRecordsRelationManager extends RelationManager
             $data = $this->validateRecordForForm($input, $locked->name, $locked->isVerified());
             abort_if($data['type'] === 'NS' && auth()->user()?->isAdmin() !== true, 403, 'Only administrators can manage delegated NS records.');
             $rows = $locked->dnsRecords()->lockForUpdate()->get()->map(fn (DnsRecord $item): array => $this->row($item))->push($data);
-            $this->assertZoneValidForForm($rows, $locked->name);
+            $this->assertZoneValidForForm($rows, $locked);
             $record = $locked->dnsRecords()->create($data);
             $this->changed($locked, 'dns.record_created', $record);
 
@@ -430,7 +431,7 @@ class DnsRecordsRelationManager extends RelationManager
             $data = $this->validateRecordForForm($input, $locked->name, $locked->isVerified());
             abort_if($data['type'] === 'NS' && auth()->user()?->isAdmin() !== true, 403, 'Only administrators can manage delegated NS records.');
             $rows = $locked->dnsRecords()->lockForUpdate()->whereKeyNot($record->id)->get()->map(fn (DnsRecord $item): array => $this->row($item))->push($data);
-            $this->assertZoneValidForForm($rows, $locked->name);
+            $this->assertZoneValidForForm($rows, $locked);
             $record->update($data);
             $this->changed($locked, 'dns.record_updated', $record);
         });
@@ -573,10 +574,11 @@ class DnsRecordsRelationManager extends RelationManager
         return $data;
     }
 
-    private function assertZoneValidForForm(Collection $rows, string $zone): void
+    private function assertZoneValidForForm(Collection $rows, Domain $domain): void
     {
         try {
-            DnsZoneValidator::assertValid($rows, $zone);
+            AccountLimits::assertDnsRecords($domain, $rows);
+            DnsZoneValidator::assertValid($rows, $domain->name);
         } catch (ValidationException $exception) {
             $zoneErrors = $exception->errors()['records'] ?? null;
             if ($zoneErrors !== null) {

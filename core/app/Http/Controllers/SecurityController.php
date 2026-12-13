@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Models\Operation;
 use App\Models\SecurityRule;
+use App\Support\AccountLimits;
 use App\Support\AnalyticsStore;
 use App\Support\DomainSecurityRules;
 use App\Support\PlatformRulesets;
@@ -135,7 +136,7 @@ class SecurityController extends Controller
         return response()->json(['data' => [
             'rule' => Arr::only($data, ['name', 'conditions', 'rate_limit', 'action', 'priority', 'enabled', 'mode', 'expires_at', 'note']),
             'position' => $data['enabled'] ? $position : null, 'duplicate_of' => $duplicate,
-            'rules_in_use' => $domain->securityRules()->count(), 'maximum_rules' => config('security.maximum_rules_per_domain'),
+            'rules_in_use' => $domain->securityRules()->count(), 'maximum_rules' => AccountLimits::securityRulesPerDomain(),
         ]]);
     }
 
@@ -174,7 +175,8 @@ class SecurityController extends Controller
             throw ValidationException::withMessages(['rules' => 'The import contains duplicate normalized rules.']);
         }
         $replace = (bool) ($data['replace_existing'] ?? false);
-        abort_if(! $replace && $domain->securityRules()->count() + $rules->count() > config('security.maximum_rules_per_domain'), 409, 'The import would exceed the per-domain security-rule limit.');
+        // Replacing starts from an empty rule set, so only the imported rules count.
+        AccountLimits::assertSecurityRules($domain, $rules->count(), 'rules', $replace ? 0 : null);
         SecurityRuleData::assertRateLimitCapacity($domain, $rules->whereNotNull('rate_limit')->count(), $replace);
         DB::transaction(function () use ($domain, $replace, $request, $rules): void {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
@@ -223,7 +225,7 @@ class SecurityController extends Controller
     {
         $settings = is_array($domain->security_settings) ? $domain->security_settings : SecurityConfig::defaults();
 
-        return [...$settings, 'platform_ceilings' => SecurityConfig::ceilingLimits($settings['profile']), 'maximum_rules' => config('security.maximum_rules_per_domain')];
+        return [...$settings, 'platform_ceilings' => SecurityConfig::ceilingLimits($settings['profile']), 'maximum_rules' => AccountLimits::securityRulesPerDomain()];
     }
 
     private function queue(Request $request, Domain $domain): JsonResponse

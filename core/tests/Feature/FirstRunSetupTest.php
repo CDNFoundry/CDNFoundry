@@ -50,11 +50,11 @@ class FirstRunSetupTest extends TestCase
         $values = app(PlatformSettings::class)->values('display');
 
         Livewire::test(FirstRunSetup::class)
-            ->fillForm(['display' => ['timezone' => 'Asia/Tehran']])
+            ->fillForm(['display' => ['timezone' => 'Asia/Singapore']])
             ->call('finish')->assertHasNoFormErrors();
 
-        $this->assertSame('Asia/Tehran', app(PlatformSettings::class)->get('display', 'timezone'));
-        $this->assertNotSame('Asia/Tehran', $values['timezone']);
+        $this->assertSame('Asia/Singapore', app(PlatformSettings::class)->get('display', 'timezone'));
+        $this->assertNotSame('Asia/Singapore', $values['timezone']);
         $this->assertDatabaseHas('audit_logs', ['action' => 'setup.completed', 'actor_id' => $admin->id]);
         $this->assertFalse(FirstRunSetup::shouldRegisterNavigation());
     }

@@ -54,7 +54,7 @@ class UsageController extends Controller
 
     public function range(Request $request): array
     {
-        $validated = $request->validate(['from' => ['sometimes', 'date'], 'to' => ['sometimes', 'date']]);
+        $validated = $request->validate(['from' => ['bail', 'sometimes', 'string', 'date'], 'to' => ['bail', 'sometimes', 'string', 'date']]);
         $to = isset($validated['to']) ? CarbonImmutable::parse($validated['to'])->utc() : CarbonImmutable::now('UTC');
         $from = isset($validated['from']) ? CarbonImmutable::parse($validated['from'])->utc() : $to->subDays(30);
         abort_if($from >= $to || abs($to->diffInDays($from)) > 400, 422, 'Usage ranges must be positive and no longer than 400 days.');

@@ -262,7 +262,7 @@ if ($mode === 'init') {
             'host' => '8.8.8.8', 'port' => 80, 'scheme' => 'http', 'host_header' => $domain->name, 'sni' => null,
             'verify_tls' => false, 'connect_timeout_ms' => 1000, 'response_timeout_ms' => 5000, 'retry_count' => 0,
         ]]);
-    $edge = App\Models\Edge::query()->create(['name' => 'policy-race', 'country_code' => 'IR', 'continent_code' => 'AS']);
+    $edge = App\Models\Edge::query()->create(['name' => 'policy-race', 'country_code' => 'SG', 'continent_code' => 'AS']);
     $pool = App\Models\EdgePool::query()->where('kind', 'shared')->firstOrFail();
     $edge->cells()->create(['slot' => 1, 'edge_pool_id' => $pool->id, 'status' => 'assigned']);
     $pool->endpoints()->create(['edge_id' => $edge->id, 'ipv4' => '1.0.0.1']);
@@ -278,7 +278,7 @@ if ($mode === 'init') {
         'artifacts' => $artifacts->map(fn ($row) => ['sequence' => $row->sequence, 'revision' => $row->revision, 'checksum' => $row->checksum, 'profile' => $row->payload['cache']['profile_name']]),
         'snapshots' => App\Models\EdgeRevision::query()->where('domain_id', $domain->id)->count()])."\n";
 } elseif ($mode === 'edge-init') {
-    $edge = App\Models\Edge::query()->firstOrCreate(['name' => 'sequence-race'], ['country_code' => 'IR', 'continent_code' => 'AS']);
+    $edge = App\Models\Edge::query()->firstOrCreate(['name' => 'sequence-race'], ['country_code' => 'SG', 'continent_code' => 'AS']);
     $edge->update(['active_sequence' => 0]);
     $edge->cells()->firstOrCreate(['slot' => 1], ['status' => 'stopped']);
     $edge->artifacts()->firstOrCreate(['sequence' => 1], ['kind' => 'domain', 'revision' => 1, 'payload' => [], 'checksum' => str_repeat('a', 64), 'signature' => str_repeat('b', 128)]);

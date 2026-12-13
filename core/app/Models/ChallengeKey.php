@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -18,6 +19,8 @@ use Illuminate\Support\Carbon;
  */
 class ChallengeKey extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $guarded = [];
 
     protected $hidden = ['secret_ciphertext'];

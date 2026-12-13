@@ -44,7 +44,7 @@ class OriginProbeBudgetsTest extends TestCase
 
     private function edge(string $name, string $continent = 'EU'): Edge
     {
-        return Edge::query()->create(['name' => $name, 'country_code' => 'IR', 'continent_code' => $continent, 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
+        return Edge::query()->create(['name' => $name, 'country_code' => 'SG', 'continent_code' => $continent, 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
     }
 
     private function scheduled(DnsRecord $record): Operation

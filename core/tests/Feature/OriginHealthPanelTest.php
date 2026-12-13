@@ -28,7 +28,7 @@ class OriginHealthPanelTest extends TestCase
         OriginHealth::record($record, 'primary', 'active', ['status' => 'healthy', 'at' => now()->toIso8601String(), 'checksum' => OriginHealth::checksum($record->origin),
             'regions' => [
                 ['group' => 'Frankfurt', 'state' => 'healthy', 'at' => now()->subSeconds(30)->toIso8601String(), 'address_family' => 4, 'latency_ms' => 0],
-                ['group' => 'Tehran', 'state' => 'unhealthy', 'at' => now()->subHour()->toIso8601String(), 'address_family' => 6],
+                ['group' => 'Singapore', 'state' => 'unhealthy', 'at' => now()->subHour()->toIso8601String(), 'address_family' => 6],
                 ['group' => '<script>unobserved</script>', 'state' => 'unknown', 'address_family' => 6],
             ]]);
         Filament::setCurrentPanel(Filament::getPanel('app'));
@@ -40,7 +40,7 @@ class OriginHealthPanelTest extends TestCase
             ->mountTableAction('originHealth', $record)
             ->assertSet('mountedActions.0.name', 'originHealth');
         $html = $component->instance()->getMountedAction()->getModalContent()->render();
-        foreach (['Frankfurt', 'Tehran', 'Stale', 'No observation', '0 ms', '&lt;script&gt;unobserved&lt;/script&gt;'] as $value) {
+        foreach (['Frankfurt', 'Singapore', 'Stale', 'No observation', '0 ms', '&lt;script&gt;unobserved&lt;/script&gt;'] as $value) {
             $this->assertStringContainsString($value, $html);
         }
         $this->assertStringNotContainsString('<script>unobserved</script>', $html);

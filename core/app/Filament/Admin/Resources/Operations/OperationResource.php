@@ -15,11 +15,15 @@ use App\Jobs\VerifyDomainNameservers;
 use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Models\User;
+use App\Support\RecordDetail;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -77,35 +81,29 @@ class OperationResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['actor', 'acknowledgedBy']))
             ->columns([
-                TextColumn::make('id')->label('Operation ID')->copyable()
-                    ->copyableState(fn (Operation $record): string => $record->id)
-                    ->copyMessage('Full operation ID copied')
-                    ->searchable()->limit(12)->tooltip(fn (Operation $record): string => $record->id),
-                TextColumn::make('type')->formatStateUsing(fn (string $state): string => self::TYPES[$state] ?? $state)->searchable()->sortable(),
-                TextColumn::make('domain')->label('Domain')->placeholder('Platform')
-                    ->state(fn (Operation $record): ?string => filled($record->input['domain_id'] ?? null) ? (Domain::nameFor($record->input['domain_id']) ?? 'Removed domain') : null),
-                TextColumn::make('status')->badge()->sortable()->formatStateUsing(fn ($state): string => ucfirst(str_replace('_', ' ', $state instanceof \BackedEnum ? $state->value : (string) $state)))->color(fn (string $state): string => match ($state) {
-                    'succeeded' => 'success',
-                    'failed' => 'danger',
-                    'running' => 'info',
-                    default => 'gray',
-                }),
-                TextColumn::make('actor.email')->label('Requested by')->placeholder('System')->searchable()->sortable()->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('attempts')->numeric()->sortable()->alignEnd()->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('acknowledged_at')->label('Acknowledged')->since()->placeholder('Not acknowledged')->toggleable(),
-                TextColumn::make('error')->searchable()->limit(40)->tooltip(fn (Operation $record): ?string => strlen((string) $record->error) > 40 ? $record->error : null),
-                TextColumn::make('created_at')->label('Requested')->dateTime()->since()->sortable(),
-                TextColumn::make('started_at')->dateTime()->sortable()->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('finished_at')->dateTime()->sortable()->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('duration')->state(function (Operation $record): string {
-                    if ($record->started_at === null) {
-                        return 'Not started';
-                    }
-
-                    return $record->started_at->diffForHumans($record->finished_at ?? now(), true);
-                })->toggleable(),
+                TextColumn::make('type')->formatStateUsing(fn (string $state): string => self::typeLabel($state))->searchable(['type', 'id'])->sortable(),
+                TextColumn::make('domain')->label('Domain')->placeholder('Platform')->limit(28)
+                    ->state(fn (Operation $record): ?string => self::domainName($record)),
+                TextColumn::make('status')->badge()->sortable()
+                    ->formatStateUsing(fn ($state, Operation $record): string => self::statusLabel($record))
+                    ->color(fn (Operation $record): string => match (true) {
+                        $record->status === 'failed' && $record->acknowledged_at !== null => 'gray',
+                        $record->status === 'succeeded' => 'success',
+                        $record->status === 'failed' => 'danger',
+                        $record->status === 'running' => 'info',
+                        default => 'gray',
+                    }),
+                TextColumn::make('error')->searchable()->limit(28)->visibleFrom('md')
+                    ->tooltip(fn (Operation $record): ?string => strlen((string) $record->error) > 28 ? $record->error : null),
+                TextColumn::make('actor.email')->label('Requested by')->placeholder('System')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('created_at')->label('Requested')->since()->sortable()
+                    ->tooltip(fn (Operation $record): string => $record->created_at->format('Y-m-d H:i:s').' UTC'),
+                TextColumn::make('duration')->state(fn (Operation $record): string => $record->started_at === null ? 'Not started'
+                    : $record->started_at->diffForHumans($record->finished_at ?? now(), true))->toggleable(isToggledHiddenByDefault: true),
             ])
+            ->recordAction('details')
             ->filters([
                 Filter::make('unresolved')->label('Unresolved failures')->toggle()
                     ->query(fn (Builder $query): Builder => $query->scopes(['unresolvedFailures'])),
@@ -119,15 +117,21 @@ class OperationResource extends Resource
                 SelectFilter::make('actor')->relationship('actor', 'email')->searchable()->preload(),
             ])
             ->recordActions([
-                Action::make('acknowledge')->icon('phosphor-check')
-                    ->tooltip('Mark this failure as reviewed. It stops counting as degraded health; the record stays.')
+                Action::make('details')->label('Details')->icon('phosphor-info')->color('gray')->iconButton()
+                    ->extraAttributes(['data-testid' => 'operation-row-details'])
+                    ->slideOver()->modalWidth(Width::TwoExtraLarge)->modalSubmitAction(false)->modalCancelActionLabel('Close')
+                    ->modalHeading(fn (Operation $record): string => self::typeLabel($record->type))
+                    ->modalDescription(fn (Operation $record): string => self::statusLabel($record).', requested '.$record->created_at->diffForHumans())
+                    ->modalContent(fn (Operation $record) => view('filament.admin.tables.record-detail', ['sections' => self::detail($record), 'testid' => 'operation-row-detail'])),
+                Action::make('acknowledge')->icon('phosphor-check')->iconButton()
+                    ->tooltip('Acknowledge: mark this failure as reviewed. It stops counting as degraded health; the record stays.')
                     ->visible(fn (Operation $record): bool => $record->status === 'failed' && $record->acknowledged_at === null)
                     ->requiresConfirmation()
                     ->action(function (Operation $record): void {
                         self::acknowledge([$record]);
                         Notification::make()->success()->title('Failure acknowledged')->send();
                     }),
-                Action::make('retry')->icon('phosphor-arrow-clockwise')
+                Action::make('retry')->icon('phosphor-arrow-clockwise')->iconButton()->tooltip('Retry')
                     ->visible(fn (Operation $record): bool => $record->status === 'failed'
                         && in_array($record->type, self::RETRYABLE, true) && ! $record->targetsRemovedDomain())
                     ->requiresConfirmation()
@@ -161,6 +165,58 @@ class OperationResource extends Resource
             ->poll('10s')
             ->paginated([25, 50, 100])
             ->defaultPaginationPageOption(25);
+    }
+
+    public static function typeLabel(string $type): string
+    {
+        return self::TYPES[$type] ?? RecordDetail::label(str_replace('.', '_', $type));
+    }
+
+    private static function statusLabel(Operation $record): string
+    {
+        $status = ucfirst(str_replace('_', ' ', (string) $record->status));
+
+        return $record->status === 'failed' && $record->acknowledged_at !== null ? $status.', acknowledged' : $status;
+    }
+
+    private static function domainName(Operation $record): ?string
+    {
+        $domainId = $record->domain_id ?? ($record->input['domain_id'] ?? null);
+
+        return filled($domainId) ? (Domain::nameFor($domainId) ?? 'Removed domain') : null;
+    }
+
+    /** @return list<array{title: string, rows: list<array<string, mixed>>, text?: string}> */
+    public static function detail(Operation $record): array
+    {
+        /** @var User|null $actor */
+        $actor = $record->actor;
+        /** @var User|null $acknowledgedBy */
+        $acknowledgedBy = $record->acknowledgedBy;
+        $acknowledged = $record->acknowledged_at === null ? null
+            : RecordDetail::row('Acknowledged', CarbonImmutable::parse($record->acknowledged_at)->toIso8601String(), 'time');
+        $summary = array_values(array_filter([
+            RecordDetail::row('Domain', self::domainName($record) ?? 'Platform'),
+            RecordDetail::row('Requested by', $actor === null ? 'System' : $actor->email),
+            $acknowledgedBy === null ? null : RecordDetail::row('Acknowledged by', $acknowledgedBy->email),
+            $record->attempts === null ? null : RecordDetail::row('Attempts', (string) $record->attempts),
+            RecordDetail::row('Operation ID', (string) $record->getKey(), 'code', true),
+        ]));
+        $timing = array_values(array_filter([
+            RecordDetail::row('Requested', $record->created_at->toIso8601String(), 'time'),
+            $record->started_at === null ? RecordDetail::row('Started', 'Not started') : RecordDetail::row('Started', $record->started_at->toIso8601String(), 'time'),
+            $record->finished_at === null ? null : RecordDetail::row('Finished', $record->finished_at->toIso8601String(), 'time'),
+            $record->started_at === null ? null : RecordDetail::row('Duration', $record->started_at->diffForHumans($record->finished_at ?? now(), true)),
+            $acknowledged,
+        ]));
+
+        return array_values(array_filter([
+            ['title' => 'Error', 'rows' => [], 'text' => filled($record->error) ? (string) $record->error : null],
+            ['title' => 'Summary', 'rows' => $summary],
+            ['title' => 'Timing', 'rows' => $timing],
+            ['title' => 'Input', 'rows' => RecordDetail::rows((array) $record->input)],
+            ['title' => 'Result', 'rows' => RecordDetail::rows((array) $record->result)],
+        ], fn (array $section): bool => $section['rows'] !== [] || ($section['text'] ?? null) !== null));
     }
 
     public static function canCreate(): bool
