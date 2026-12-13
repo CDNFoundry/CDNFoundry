@@ -38,6 +38,17 @@ single source of truth; `make version-check` enforces it.
 - The administrator telemetry page counted events that Vector filters drop on purpose (`intentional="true"`) as
   **Discarded events since start** and showed them as a problem. It now counts only drops Vector did not intend.
 - Vector no longer logs a VRL compilation warning (E620) at startup for the telemetry proof check.
+- Broken input no longer ends as a server error anywhere it was found. A path ID that cannot be a record ID (letters,
+  a decimal, a value past the 64-bit range, a malformed UUID) answers `404 not_found` on every API route, the edge agent
+  routes and the token, log push and client script routes. An empty domain name, a dot-only DNS target, a structured
+  email in a profile change, and a rule expiry or usage range that is not a date string answer `422`. Two requests that
+  deploy the same domain at once no longer fail the second one. A hostile input sweep of every API route now finds no
+  server error.
+- `cdnf:reports:build` checks `--period` against `YYYY-MM` or `YYYY-Www` before it reads anything, and the platform
+  settings commands print validation errors and exit with code 2 instead of an exception.
+- Fleet refuses a damaged or foreign vault file without touching it, reports an unreadable path with exit code 3 and
+  an unexpected error with one `internal error` line and exit code 6 (`CDNF_FLEET_DEBUG=1` shows the trace), and the
+  Fleet web page answers malformed requests instead of dropping them.
 
 ## [2.6.3] - 2026-12-12
 
