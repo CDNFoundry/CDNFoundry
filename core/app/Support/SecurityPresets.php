@@ -107,7 +107,7 @@ final class SecurityPresets
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             $locked->securityRules()->where('preset', $preset)->delete();
             if ($rules !== null) {
-                abort_if($locked->securityRules()->count() + count($rules) > config('security.maximum_rules_per_domain'), 409, 'The preset would exceed the per-domain security-rule limit.');
+                AccountLimits::assertSecurityRules($locked, count($rules), 'preset');
                 $taken = $locked->securityRules()->pluck('fingerprint')->flip();
                 $now = now();
                 $rows = [];

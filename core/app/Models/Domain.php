@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DomainLifecycleState;
 use App\Enums\UserType;
+use App\Support\AccountLimits;
 use App\Support\DomainName;
 use App\Support\DomainNameserverVerification;
 use App\Support\NameserverPairs;
@@ -79,9 +80,7 @@ class Domain extends Model
             self::lockCanonicalName($name);
             $actor = User::query()->lockForUpdate()->findOrFail($actor->id);
             abort_if($actor->isDisabled(), 403);
-            if (! $actor->isAdmin() && $actor->domains()->whereNull('nameservers_verified_at')->count() >= 20) {
-                throw ValidationException::withMessages(['name' => 'At most 20 unverified domain claims may be pending for one user.']);
-            }
+            AccountLimits::assertCanAddDomain($actor);
             $platform = PlatformDnsSetting::query()->find(1)?->platform_domain;
             $control = parse_url((string) config('app.url'), PHP_URL_HOST);
             $management = is_string($control) && str_starts_with($control, 'control.') ? substr($control, 8) : $control;

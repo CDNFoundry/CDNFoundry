@@ -24,8 +24,7 @@ final class DomainRequestRules
 
         return DB::transaction(function () use ($data, $domain, $actor, $ipAddress): array {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
-            abort_if($locked->requestRules()->where('type', $data['type'])->count() >= RequestRuleData::maximumRulesPerType(), 409,
-                'The domain already has '.RequestRuleData::maximumRulesPerType().' rules of this type.');
+            AccountLimits::assertRequestRules($locked, $data['type'], 1);
             self::refuseDuplicate($locked, $data);
             $rule = $locked->requestRules()->create($data);
             self::changed($locked, $actor, 'request_rule.created', $rule, $ipAddress);
@@ -101,8 +100,7 @@ final class DomainRequestRules
             $now = now();
             $rows = [];
             foreach ($rules ?? [] as $rule) {
-                $existing = $locked->requestRules()->where('type', $rule['type'])->count() + count(array_filter($rows, fn (array $row): bool => $row['type'] === $rule['type']));
-                abort_if($existing >= RequestRuleData::maximumRulesPerType(), 409, 'The preset would exceed '.RequestRuleData::maximumRulesPerType().' rules of this type.');
+                AccountLimits::assertRequestRules($locked, $rule['type'], 1 + count(array_filter($rows, fn (array $row): bool => $row['type'] === $rule['type'])), 'preset');
                 self::refuseDuplicate($locked, $rule);
                 $rows[] = [...RequestRuleData::row($rule), 'preset' => $preset, 'domain_id' => $locked->id, 'created_at' => $now, 'updated_at' => $now];
             }
