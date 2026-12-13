@@ -9,6 +9,12 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Platform settings → Account limits** caps what one domain user or one domain can hold: domains per user (100),
+  unverified claims per user (20), DNS records (10,000) and proxied records (1,000) per domain, firewall rules per domain
+  (1,000), request rules per type (50), and API writes to one domain each minute (120, across every user and token). The
+  panel, API, bulk changes, presets and imports all apply them. Over a cap the API answers `409 account_limit_reached`,
+  and over the write rate `429`. The record, firewall rule and request rule caps used to be fixed in code, and the panel
+  did not apply the DNS record cap.
 - The domain **Firewall** tab shows how many firewall rules the domain has, like the **DNS records** and **Rules** tabs.
 
 ### Fixed
