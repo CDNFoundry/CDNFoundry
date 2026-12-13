@@ -2825,6 +2825,19 @@ button.cdn-outcome-bar:focus-visible {
     }
 }
 
+/* The details sheet of an audit record or operation: titled sections stacked with room between them. */
+.cdn-record-sheet {
+    display: grid;
+    gap: var(--cdn-space-4);
+}
+
+.cdn-record-text {
+    padding: var(--cdn-space-3) var(--cdn-space-4);
+    color: var(--cdn-text-default);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
 .cdn-log-pages {
     display: flex;
     flex-wrap: wrap;

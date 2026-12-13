@@ -14,6 +14,7 @@ use App\Filament\Admin\Resources\Edges\Pages\EditEdge;
 use App\Filament\Admin\Resources\Edges\Pages\ListEdges;
 use App\Filament\Admin\Resources\Edges\Pages\ViewEdge;
 use App\Filament\Admin\Resources\Edges\RelationManagers\CellsRelationManager;
+use App\Filament\Admin\Resources\Operations\OperationResource;
 use App\Filament\Admin\Resources\Operations\Pages\ListOperations;
 use App\Filament\Admin\Resources\Users\Pages\EditUser;
 use App\Filament\Domain\Resources\Domains\DomainResource;
@@ -43,6 +44,7 @@ use App\Models\EdgePool;
 use App\Models\Operation;
 use App\Models\User;
 use App\Support\DnsRecordData;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Resources\RelationManagers\RelationGroup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -901,7 +903,9 @@ class FilamentWorkflowTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($admin);
 
-        $html = Livewire::test(ListOperations::class)->html();
+        // The full identifier lives in the row's details sheet, next to its copy button.
+        Livewire::test(ListOperations::class)->mountAction(TestAction::make('details')->table($operation))->assertHasNoErrors();
+        $html = view('filament.admin.tables.record-detail', ['sections' => OperationResource::detail($operation), 'testid' => 'operation-row-detail'])->render();
 
         $this->assertMatchesRegularExpression(
             '/navigator\\.clipboard\\.writeText\\([^)]*'.preg_quote($operation->id, '/').'/s',
