@@ -13,8 +13,9 @@ Run it on your own servers to deliver content closer to your visitors. Authorita
 infrastructure you control. The optional panel assistant uses an endpoint you configure. It is for ISPs, hosting providers, enterprises, and
 anyone who must keep traffic and data on their own network.
 
-Website: <https://cdnfoundry.github.io/>. Documentation: <https://cdnfoundry.github.io/CDNFoundry/>. Release images:
-`ghcr.io/cdnfoundry/cdnfoundry-*`.
+| Website | Documentation | Releases | Images |
+| --- | --- | --- | --- |
+| [cdnfoundry.github.io](https://cdnfoundry.github.io/) | [Read the docs](https://cdnfoundry.github.io/CDNFoundry/) | [Release notes](https://github.com/CDNFoundry/CDNFoundry/releases) | `ghcr.io/cdnfoundry/cdnfoundry-*` |
 
 ## What you get
 
