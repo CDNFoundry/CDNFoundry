@@ -150,8 +150,8 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:edge:reconcile-
 
 | Command and syntax | Purpose and effects | Scheduled |
 | --- | --- | --- |
-| `cdnf:platform:settings:show {group?} {--json}` | Reads PostgreSQL-backed settings, descriptions, defaults, and active values. Supply an optional group; `--json` emits machine-readable output. | No |
-| `cdnf:platform:settings:set {group} {values}` | Validates a JSON object, updates one setting group and revision, and queues runtime reconciliation when required. Quote JSON to prevent shell expansion. | No |
+| `cdnf:platform:settings:show {group?} {--json}` | Reads PostgreSQL-backed settings, descriptions, defaults, and active values. Supply an optional group; `--json` emits machine-readable output. An unknown group exits with code 2 and lists the groups. | No |
+| `cdnf:platform:settings:set {group} {values}` | Validates a JSON object, updates one setting group and revision, and queues runtime reconciliation when required. Quote JSON to prevent shell expansion. An unknown group, an unknown field, or an invalid value prints each error, changes nothing, and exits with code 2. | No |
 
 ```sh
 docker compose -f compose.dev.yml run --rm core php artisan cdnf:platform:settings:show dns_lifecycle --json
@@ -179,7 +179,7 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:platform:settin
 | `cdnf:assistant:publish-usage` | Publishes platform-wide counts and reserved tokens for up to six completed UTC days to ClickHouse. With the control writer unconfigured, it exits without publishing. | Daily at 04:35 UTC |
 | `cdnf:usage:finalize` | Dispatches idempotent builds for every UTC usage hour that has no coverage record, up to 48 hours per run, and retries incomplete hours of the last 24 hours. It does not wait for ClickHouse aggregation. | Hourly at minute 20 |
 | `cdnf:usage:reconcile {--hours=48}` | Judges each ended usage hour once `cdnf:usage:finalize` has built it, or two hours after it ends when no build has run: records whether the cells' counters cover the hour, compares them with the analytics totals within 1 percent, marks agreeing rows `reconciled` and records disagreements, and prunes ledger rows older than `usage_hourly_retention_days`. It never fills a value from an incomplete hour. | Hourly at minute 35 |
-| `cdnf:reports:build {kind} [--period=]` | `kind` is `usage` or `operations`. `--period` is `YYYY-MM` for usage and `YYYY-Www` for operations. Builds the monthly usage report or weekly operations report from rollups as CSV and PDF, and records each file with its checksum. A period that has not finished is refused. | Usage on the 2nd at 03:40 UTC; operations Mondays at 06:00 UTC |
+| `cdnf:reports:build {kind} [--period=]` | `kind` is `usage` or `operations`. `--period` is `YYYY-MM` for usage and `YYYY-Www` for operations; any other form exits with code 2 before anything is read. Builds the monthly usage report or weekly operations report from rollups as CSV and PDF, and records each file with its checksum. A period that has not finished is refused. | Usage on the 2nd at 03:40 UTC; operations Mondays at 06:00 UTC |
 
 ## Scheduler
 

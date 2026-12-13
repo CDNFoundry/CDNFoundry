@@ -45,6 +45,10 @@ answers with the fixed message "The requested resource was not found." The
 message never names an internal class. `403 forbidden` stays for a resource you
 can see but may not change.
 
+An ID in the path that cannot be a record ID also answers `404 not_found`: letters,
+a decimal, zero or a negative number, a value past the 64-bit range, or a malformed
+UUID where the route expects one.
+
 An unexpected failure answers `500 server_error` with the fixed message "The
 server could not complete the request." It never carries internal detail. Any
 other status without a mapping above uses the code `http_error`.
