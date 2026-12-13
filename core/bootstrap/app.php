@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\AccountLimitReachedException;
 use App\Exceptions\AnalyticsUnavailableException;
 use App\Exceptions\ExportStorageFullException;
 use App\Exceptions\UsageUnavailableException;
@@ -94,6 +95,18 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->is('edge/*'),
         );
+        $exceptions->render(function (AccountLimitReachedException $exception, Request $request) {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+
+            return response()->json([
+                'message' => collect($exception->errors())->flatten()->first(),
+                'code' => 'account_limit_reached',
+                'details' => ['limit' => $exception->limit, 'maximum' => $exception->maximum],
+                'errors' => $exception->errors(),
+            ], 409);
+        });
         $exceptions->render(function (ValidationException $exception, Request $request) {
             if (! $request->is('api/*') && ! $request->is('edge/*')) {
                 return null;

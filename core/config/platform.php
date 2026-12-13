@@ -165,6 +165,19 @@ return [
                 'failure_notify_after' => ['type' => 'integer', 'label' => 'Notify after failures', 'default' => 5, 'description' => 'A destination that fails this many deliveries in a row sends one "log push failing" notification.', 'rules' => ['required', 'integer', 'between:1,100']],
             ],
         ],
+        'account_limits' => [
+            'label' => 'Account limits',
+            'description' => 'Caps that stop one user or one domain from loading the whole platform. Existing items above a lowered cap are kept; only new ones are refused.',
+            'fields' => [
+                'domains_per_user' => ['type' => 'integer', 'label' => 'Domains per user', 'default' => 100, 'description' => 'Most domains a domain user can hold, claims included. Administrators are not limited.', 'rules' => ['required', 'integer', 'between:1,100000']],
+                'pending_domains_per_user' => ['type' => 'integer', 'label' => 'Unverified claims per user', 'default' => 20, 'description' => 'Most domain claims a domain user can have waiting for nameserver verification.', 'rules' => ['required', 'integer', 'between:1,1000']],
+                'dns_records_per_domain' => ['type' => 'integer', 'label' => 'DNS records per domain', 'default' => 10000, 'description' => 'Most DNS records in one domain, from the panel, the API, bulk changes and zone imports.', 'rules' => ['required', 'integer', 'between:1,10000']],
+                'proxied_records_per_domain' => ['type' => 'integer', 'label' => 'Proxied records per domain', 'default' => 1000, 'description' => 'Most proxied DNS records in one domain. Each proxied record is served by the edges.', 'rules' => ['required', 'integer', 'between:1,10000']],
+                'security_rules_per_domain' => ['type' => 'integer', 'label' => 'Firewall rules per domain', 'default' => 1000, 'description' => 'Most firewall rules in one domain, from the panel, the API, presets and imports.', 'rules' => ['required', 'integer', 'between:1,1000']],
+                'request_rules_per_type' => ['type' => 'integer', 'label' => 'Request rules per type', 'default' => 50, 'description' => 'Most redirects, URL rewrites, header rules or cache rules in one domain, counted per type.', 'rules' => ['required', 'integer', 'between:1,50']],
+                'domain_changes_per_minute' => ['type' => 'integer', 'label' => 'API changes per domain per minute', 'default' => 120, 'description' => 'Most write requests to one domain through the API each minute, across every user and token. A request over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,5000']],
+            ],
+        ],
         'rate_limits' => [
             'label' => 'API rate limits',
             'description' => 'Per-identity request limits that protect interactive and runtime API lanes.',
