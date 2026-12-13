@@ -49,7 +49,7 @@ class AssistantDocumentationTest extends TestCase
         $this->assertContains('/reference/platform-settings', array_column($documentation->search($admin, 'quota tuning'), 'page'));
         $results = $documentation->search($customer, 'quota tuning');
         $this->assertSame(['/guides/cache'], array_column($results, 'page'));
-        $this->assertLessThanOrEqual(720, mb_strlen($results[0]['excerpt']));
+        $this->assertLessThanOrEqual(900, mb_strlen($results[0]['excerpt']));
         $this->assertSame([], $documentation->search($admin, str_repeat('a', 961)));
         $this->assertSame([], $documentation->search(User::factory()->admin()->make(['disabled_at' => now()]), 'quota'));
     }

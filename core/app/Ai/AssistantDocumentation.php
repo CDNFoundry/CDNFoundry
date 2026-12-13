@@ -18,8 +18,13 @@ final class AssistantDocumentation
         'guides/domain-panel', 'guides/domains', 'guides/dns', 'guides/geo-dns',
         'guides/tls', 'guides/proxy-and-origins', 'guides/cache', 'guides/compression',
         'guides/request-rules', 'guides/security', 'guides/managed-waf', 'guides/analytics',
-        'guides/log-push', 'guides/notifications', 'guides/assistant', 'reference/dns-records', 'reference/request-rules',
-        'reference/security-rules', 'reference/waf', 'reference/limits', 'reference/glossary',
+        'guides/log-push', 'guides/notifications', 'guides/assistant', 'guides/logs', 'guides/upload-scanning',
+        'reference/dns-records', 'reference/request-rules', 'reference/security-rules', 'reference/security-verdicts',
+        'reference/waf', 'reference/limits', 'reference/glossary',
+        // The handbook names each screen, tab and button; troubleshooting maps a symptom to its cause.
+        'handbook/domain-user/index', 'handbook/domain-user/domains', 'handbook/domain-user/domain-page',
+        'handbook/domain-user/domain-tabs', 'handbook/domain-user/analytics-and-logs', 'handbook/domain-user/account',
+        'troubleshooting/by-symptom', 'troubleshooting/dns', 'troubleshooting/edge-and-origin', 'troubleshooting/tls-and-cache',
     ];
 
     private const ADMIN_PAGES = [
@@ -27,6 +32,13 @@ final class AssistantDocumentation
         'reference/configuration', 'reference/platform-settings', 'reference/services-and-ports',
         'reference/cli-and-scheduler', 'reference/fleet-cli', 'reference/telemetry-schema',
         'reference/grafana-dashboards', 'reference/alerts',
+        'handbook/admin/index', 'handbook/admin/domains', 'handbook/admin/infrastructure', 'handbook/admin/monitoring',
+        'handbook/admin/overview-and-operations', 'handbook/admin/security-and-access', 'handbook/admin/settings',
+        'troubleshooting/telemetry',
+        // Operator procedures: backups, upgrades, scaling and fleet changes.
+        'operations/backup-and-recovery', 'operations/runbooks', 'operations/scaling', 'operations/monitoring',
+        'operations/fleet-rollouts', 'operations/dns-nodes', 'operations/security-updates', 'operations/signing-key-rotation',
+        'deployment/upgrade', 'deployment/production-fleet-operator-guide',
     ];
 
     private const PAGE_BYTES = 98304;
@@ -35,8 +47,13 @@ final class AssistantDocumentation
 
     private const RESULT_COUNT = 4;
 
-    private const QUESTION_WORDS = ['an', 'and', 'are', 'can', 'does', 'for', 'from', 'how', 'in', 'is', 'it', 'me', 'my',
-        'of', 'on', 'or', 'please', 'should', 'the', 'to', 'what', 'when', 'where', 'which', 'why', 'with', 'you', 'your'];
+    private const QUESTION_WORDS = ['about', 'all', 'an', 'and', 'any', 'are', 'be', 'by', 'can', 'could', 'did', 'do', 'does',
+        'for', 'from', 'get', 'has', 'have', 'how', 'if', 'in', 'is', 'it', 'its', 'me', 'my', 'of', 'on', 'or', 'please',
+        'should', 'so', 'that', 'the', 'there', 'this', 'to', 'was', 'were', 'what', 'when', 'where', 'which', 'who', 'why',
+        'will', 'with', 'would', 'you', 'your'];
+
+    /** A how-to answer needs the steps after the matching paragraph, so an excerpt runs on through its section. */
+    private const EXCERPT_CHARACTERS = 900;
 
     /** @return list<array{version: string, page: string, title: string, section: string, excerpt: string}> */
     public function search(User $actor, string $query): array
@@ -45,7 +62,7 @@ final class AssistantDocumentation
             return [];
         }
 
-        $terms = array_slice(array_diff(array_keys($this->words($query)), self::QUESTION_WORDS), 0, 12);
+        $terms = array_slice(array_diff(array_keys($this->words($query)), array_map(self::stem(...), self::QUESTION_WORDS)), 0, 12);
         $root = realpath((string) config('assistant.documentation_path'));
         if ($terms === [] || $root === false) {
             return [];
@@ -94,31 +111,37 @@ final class AssistantDocumentation
      */
     private function bestPassage(MarkdownParser $parser, string $source, array $terms): ?array
     {
-        $title = $section = '';
-        $headingWords = [];
-        $best = null;
-        $query = array_flip($terms);
+        $title = '';
+        $sections = [];
         $body = preg_replace('/\A---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\z)/s', '', $source, 1) ?? '';
         foreach ($parser->parse($body)->iterator() as $node) {
             if ($node instanceof Heading) {
-                $section = $this->text($node);
+                $heading = $this->text($node);
                 if ($node->getLevel() === 1) {
-                    $title = $section;
+                    $title = $heading;
                 }
-                $headingWords = $this->words("$title $section");
-            } elseif ($node instanceof Paragraph && $title !== '') {
-                $text = $this->text($node);
-                $hits = array_intersect_key($this->words($text), $query);
-                if ($hits === [] || ! AssistantContentGuard::allowsDocumentationEvidence("$title $section $text")) {
+                $sections[] = ['section' => $heading, 'title' => $title, 'paragraphs' => []];
+            } elseif ($node instanceof Paragraph && $title !== '' && $sections !== []) {
+                $sections[array_key_last($sections)]['paragraphs'][] = $this->text($node);
+            }
+        }
+
+        $best = null;
+        $query = array_flip($terms);
+        foreach ($sections as $section) {
+            $headingWords = $this->words("{$section['title']} {$section['section']}");
+            foreach ($section['paragraphs'] as $index => $text) {
+                $hits = array_intersect_key($this->words($text), $query) + array_intersect_key($headingWords, $query);
+                if ($hits === [] || ! AssistantContentGuard::allowsDocumentationEvidence("{$section['title']} {$section['section']} $text")) {
                     continue;
                 }
-                $score = 4 * count($hits) + 2 * count(array_intersect_key($headingWords, $hits));
+                $score = 4 * count(array_intersect_key($this->words($text), $query)) + 2 * count(array_intersect_key($headingWords, $query));
                 if ($best === null || $score > $best['score']) {
-                    $position = min(array_map(static fn (int|string $term): int => (int) mb_stripos($text, (string) $term), array_keys($hits)));
+                    $following = implode(' ', array_slice($section['paragraphs'], $index));
                     $best = [
-                        'title' => mb_substr($title, 0, 120),
-                        'section' => mb_substr($section, 0, 120),
-                        'excerpt' => mb_substr($text, max(0, $position - 72), 720),
+                        'title' => mb_substr($section['title'], 0, 120),
+                        'section' => mb_substr($section['section'], 0, 120),
+                        'excerpt' => mb_substr($following, 0, self::EXCERPT_CHARACTERS),
                         'score' => $score,
                     ];
                 }
@@ -133,7 +156,13 @@ final class AssistantDocumentation
     {
         preg_match_all('/[\p{L}\p{N}]{2,}/u', mb_strtolower($text), $matches);
 
-        return array_fill_keys($matches[0], true);
+        return array_fill_keys(array_map(self::stem(...), $matches[0]), true);
+    }
+
+    /** A plural and its singular match each other: "requests" finds "request", "rules" finds "rule". */
+    private static function stem(string $word): string
+    {
+        return mb_strlen($word) > 3 && str_ends_with($word, 's') && ! str_ends_with($word, 'ss') ? mb_substr($word, 0, -1) : $word;
     }
 
     private function text(Heading|Paragraph $node): string

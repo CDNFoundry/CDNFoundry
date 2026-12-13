@@ -78,6 +78,10 @@ FROM php-base AS production
 ARG SOURCE_REVISION=development RELEASE_VERSION=development BUILD_DATE=1970-01-01T00:00:00Z
 COPY --from=assistant-docs /guides /opt/cdnfoundry/docs/guides
 COPY --from=assistant-docs /reference /opt/cdnfoundry/docs/reference
+COPY --from=assistant-docs /handbook /opt/cdnfoundry/docs/handbook
+COPY --from=assistant-docs /troubleshooting /opt/cdnfoundry/docs/troubleshooting
+COPY --from=assistant-docs /operations/backup-and-recovery.md /operations/runbooks.md /operations/scaling.md /operations/monitoring.md /operations/fleet-rollouts.md /operations/dns-nodes.md /operations/security-updates.md /operations/signing-key-rotation.md /opt/cdnfoundry/docs/operations/
+COPY --from=assistant-docs /deployment/upgrade.md /deployment/production-fleet-operator-guide.md /opt/cdnfoundry/docs/deployment/
 ENV ASSISTANT_DOCUMENTATION_PATH=/opt/cdnfoundry/docs ASSISTANT_DOCUMENTATION_VERSION=${RELEASE_VERSION}
 LABEL org.opencontainers.image.source="https://github.com/CDNFoundry/CDNFoundry" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" org.opencontainers.image.version="${RELEASE_VERSION}" \
