@@ -7,6 +7,8 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-13
+
 ### Added
 
 - **Platform settings → Account limits** caps what one domain user or one domain can hold: domains per user (100),
@@ -16,6 +18,9 @@ single source of truth; `make version-check` enforces it.
   and over the write rate `429`. The record, firewall rule and request rule caps used to be fixed in code, and the panel
   did not apply the DNS record cap.
 - The domain **Firewall** tab shows how many firewall rules the domain has, like the **DNS records** and **Rules** tabs.
+- **Operations** and **Audit logs** open each row in a details sheet: who made the change, the subject by name, the
+  stored values in plain words, the timing, and the error for a failed operation. Audit events and subjects read as
+  words (for example "Security state changed" on a domain name) instead of codes and numeric IDs.
 
 ### Changed
 
@@ -24,7 +29,7 @@ single source of truth; `make version-check` enforces it.
   hours, status codes, top countries and origin response time) and the matching documentation together. Administrators
   also get inventory counts, queue backlog and the busiest domains by number. Its documentation search now covers the
   handbooks, troubleshooting and selected operator pages. Questions are no longer refused because their words belong
-  to another topic.
+  to another topic. The assistant answers in English.
 
 ### Fixed
 
