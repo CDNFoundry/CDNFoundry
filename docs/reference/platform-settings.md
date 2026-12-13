@@ -31,7 +31,7 @@ requests or scheduled work. They do not rewrite every domain.
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
 `operations`, `telemetry`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
-`rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
+`account_limits`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -299,6 +299,26 @@ serving traffic.
 CDNFoundry keeps every validated edge revision from the last `retention_days`
 days. It also always keeps the newest `minimum_revisions_per_domain` revisions of
 each domain as rollback points. Revision numbers keep rising and are never reused.
+
+## Account limits
+
+These caps stop one user or one domain from loading the whole platform. They
+apply in the panels, the API, bulk changes, presets, and imports alike. A
+change that would go past a cap is refused: the panel shows the reason on the
+form, and the API answers `409` with the code `account_limit_reached`,
+`details.limit` (the field name below) and `details.maximum`. Lowering a cap
+removes nothing: a domain already above it keeps its items and can still change
+or delete them, but cannot add more.
+
+| Field | Default | Allowed | What it counts |
+| --- | --- | --- | --- |
+| `domains_per_user` | 100 | 1–100,000 | Domains a domain user holds, claims included. Administrators are not limited |
+| `pending_domains_per_user` | 20 | 1–1,000 | Claims of one domain user still waiting for nameserver verification |
+| `dns_records_per_domain` | 10,000 | 1–10,000 | DNS records in one domain |
+| `proxied_records_per_domain` | 1,000 | 1–10,000 | Proxied DNS records in one domain |
+| `security_rules_per_domain` | 1,000 | 1–1,000 | Firewall rules in one domain |
+| `request_rules_per_type` | 50 | 1–50 | Redirects, URL rewrites, header rules, or cache rules in one domain, per type |
+| `domain_changes_per_minute` | 120 | 1–5,000 | API write requests to one domain each minute, across every user and token. Over the limit the API answers `429` with `Retry-After`. Reads and administrators are not counted |
 
 ## API rate limits
 

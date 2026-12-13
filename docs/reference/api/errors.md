@@ -56,6 +56,7 @@ Some errors have a more specific code:
 | 401 | `otp_required` | The account uses two-factor login and the login request had no authenticator code |
 | 403 | `account_disabled` | The account is disabled |
 | 403 | `token_scope_exceeded` | The API token is not allowed to do this |
+| 409 | `account_limit_reached` | The change would go past an [account limit](../platform-settings.md#account-limits); `details.limit` names it and `details.maximum` gives its value |
 | 409 | `idempotency_conflict` | The `Idempotency-Key` was used earlier with different input |
 | 409 | `idempotency_busy` | A request with the same key is still running |
 | 409 | `waf_capable_pool_unavailable` | No enabled WAF-capable pool can host the domain |

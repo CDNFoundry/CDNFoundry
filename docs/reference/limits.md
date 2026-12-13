@@ -13,7 +13,8 @@ resource and add bounded capacity instead.
 
 These limits are enforced by application validation or the shipped runtime.
 [Platform settings](platform-settings.md) can make some limits stricter within
-their documented bounds.
+their documented bounds. The per-user and per-domain caps are under
+[Account limits](platform-settings.md#account-limits).
 
 ## API and bulk work
 
@@ -25,17 +26,20 @@ their documented bounds.
 | Edge manifest | 500 artifacts |
 | Full edge snapshot | 100,000 domain artifacts, 96 MiB response |
 | BIND import | 1 MiB and 5,000 records |
+| DNS records | 10,000 per domain and 1,000 proxied per domain, lower with `dns_records_per_domain` and `proxied_records_per_domain` |
+| Domains | 100 per domain user, 20 of them unverified, set with `domains_per_user` and `pending_domains_per_user` |
+| API writes to one domain | 120 a minute across every user and token, set with `domain_changes_per_minute` |
 | Asynchronous import threshold | over 64 KiB or over 100 physical lines |
 | URL purge | 100 URLs, 2,048 characters each, 128 KiB payload |
 | Cache key | 128 query arguments; none is cached beyond that |
-| Request rules | 50 per type per domain, 5 conditions per rule, 10 header changes per rule, 50 header changes per request; ignored cookie names 32 |
+| Request rules | 50 per type per domain (lower with `request_rules_per_type`), 5 conditions per rule, 10 header changes per rule, 50 header changes per request; ignored cookie names 32 |
 | Persisted URL purges per PoP | 50,000 keys, kept one year |
 | Outstanding purges (pending or running) | 1,000 per domain |
 | Platform rulesets | 10 rulesets, 100 rules per ruleset, 500 listed domains per ruleset |
 | Rule presets | 50 user agents, 50 file extensions, and 48 allowed referer hosts per domain |
 | Managed WAF adjustments | 100 disabled rules and 100 log-only rules per domain, from the pinned ruleset's catalog |
 | Upload scanning | 10 paths per domain; 50 files and 8 MiB per request; 8 concurrent scans per cell, 4 per domain |
-| Security rules | 1,000 per domain, 500 per import, 5 conditions per rule, 100 values per list condition, 20 rate-limit rules (ceiling 50) |
+| Security rules | 1,000 per domain (lower with `security_rules_per_domain`), 500 per import, 5 conditions per rule, 100 values per list condition, 20 rate-limit rules (ceiling 50) |
 | Usage export | 10,000 rows |
 | Request log export | 100,000 requests and about 64 MiB per file; one unfinished export per account; 2 GiB for all stored files; files kept 24 hours |
 | TLS upload | 16 KiB leaf, 64 KiB chain, 16 KiB key. Keys: RSA 2048 to 4096 bits, or EC P-256 or P-384 |
