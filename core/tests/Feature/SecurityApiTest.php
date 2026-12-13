@@ -256,6 +256,17 @@ class SecurityApiTest extends TestCase
         $this->assertSame(100, $domain->securityRules()->count());
     }
 
+    public function test_an_expiry_that_is_not_a_date_string_is_a_validation_error(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+
+        foreach ([1e308, 1, true, ['2030-01-01'], 'tomorrow-ish', '0000-00-00'] as $expiresAt) {
+            $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('client_ip', '192.0.2.1') + ['expires_at' => $expiresAt])
+                ->assertUnprocessable()->assertJsonValidationErrors('expires_at');
+        }
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/usage?from[]=1&to=1e308")->assertUnprocessable();
+    }
+
     public function test_a_rollback_restores_a_rule_in_shadow_mode_and_with_its_expiry(): void
     {
         [$user, $domain] = $this->ownedDomain();
