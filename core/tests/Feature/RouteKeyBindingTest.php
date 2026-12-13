@@ -37,6 +37,26 @@ class RouteKeyBindingTest extends TestCase
         $this->actingAs($admin)->getJson('/api/domains/9223372036854775807')->assertNotFound();
     }
 
+    public function test_token_and_sighting_routes_answer_not_found_for_broken_keys(): void
+    {
+        $user = User::factory()->create();
+        $domain = Domain::query()->create(['name' => 'sightings.example.com', 'display_name' => 'sightings.example.com', 'nameservers_verified_at' => now()]);
+        $domain->users()->attach($user);
+
+        foreach (['abc', '1.5', 'true', '99999999999999999999'] as $key) {
+            $this->actingAs($user)->deleteJson("/api/me/tokens/{$key}")->assertNotFound();
+        }
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/client-side/scripts/99999999999999999999999/approve")->assertNotFound();
+    }
+
+    public function test_a_structured_email_in_a_profile_change_is_a_validation_error(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->patchJson('/api/me', ['name' => 'Someone', 'email' => ['a' => ['b' => []]]])
+            ->assertUnprocessable()->assertJsonValidationErrors(['email']);
+    }
+
     public function test_the_key_check_accepts_exactly_the_positive_bigint_range(): void
     {
         $this->assertTrue(Domain::isIntegerRouteKey('1'));

@@ -90,7 +90,7 @@ class AuthController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email,'.$request->user()->getKey()],
             // Changing the sign-in address needs proof of the password, so a stolen session or token cannot take over the account.
-            'current_password' => [Rule::requiredIf(fn (): bool => strtolower((string) $request->input('email')) !== strtolower($request->user()->email)), 'current_password'],
+            'current_password' => [Rule::requiredIf(fn (): bool => ! is_string($request->input('email')) || strtolower($request->input('email')) !== strtolower($request->user()->email)), 'current_password'],
         ]);
         unset($validated['current_password']);
         $request->user()->update($validated);
