@@ -101,7 +101,7 @@ class SecurityApiTest extends TestCase
             $this->ruleBody('client_ip', '192.0.2.1', 'block', 20),
             $this->ruleBody('client_ip', '2001:DB8::1', 'allow', 10),
             $this->ruleBody('client_ip', '2001:db8::/32', 'block', 10),
-            $this->ruleBody('country', 'ir', 'block', 30),
+            $this->ruleBody('country', 'sg', 'block', 30),
             $this->ruleBody('continent', 'AS', 'allow', 40),
             ['name' => 'Log scrapers', 'action' => 'log', 'priority' => 50, 'conditions' => [
                 ['field' => 'path', 'operator' => 'starts_with', 'value' => '/api/'],
@@ -133,7 +133,7 @@ class SecurityApiTest extends TestCase
         $this->assertSame([10, 10, 20, 30, 40, 50], collect($snapshot['security']['rules'])->pluck('priority')->all());
         $samePriority = collect($snapshot['security']['rules'])->where('priority', 10)->pluck('id')->all();
         $this->assertSame($samePriority, collect($samePriority)->sort()->values()->all());
-        $this->assertSame('IR', collect($snapshot['security']['rules'])->firstWhere('priority', 30)['conditions'][0]['value']);
+        $this->assertSame('SG', collect($snapshot['security']['rules'])->firstWhere('priority', 30)['conditions'][0]['value']);
     }
 
     public function test_attack_score_fields_accept_one_to_ninety_nine_only(): void
@@ -204,13 +204,13 @@ class SecurityApiTest extends TestCase
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $longList)->assertUnprocessable()->assertJsonValidationErrors('conditions.0.value');
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", ['action' => 'block', 'priority' => 1, 'conditions' => []])->assertUnprocessable();
 
-        $first = $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('country', 'ir'))->assertCreated()->json('data.id');
-        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('country', 'IR', 'block', 99))
+        $first = $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('country', 'sg'))->assertCreated()->json('data.id');
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('country', 'SG', 'block', 99))
             ->assertUnprocessable()->assertJsonValidationErrors('conditions');
         $other = $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('country', 'DE'))->assertCreated()->json('data.id');
-        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security/rules/$other", $this->ruleBody('country', 'ir'))
+        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security/rules/$other", $this->ruleBody('country', 'sg'))
             ->assertUnprocessable()->assertJsonValidationErrors('conditions');
-        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security/rules/$first", [...$this->ruleBody('country', 'IR'), 'enabled' => false])->assertAccepted();
+        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security/rules/$first", [...$this->ruleBody('country', 'SG'), 'enabled' => false])->assertAccepted();
 
         $outsider = User::factory()->create();
         $this->actingAs($outsider)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('country', 'FR'))->assertNotFound();
@@ -221,7 +221,7 @@ class SecurityApiTest extends TestCase
     {
         [$user, $domain] = $this->ownedDomain();
         $ids = [];
-        foreach (['IR', 'DE', 'FR'] as $index => $country) {
+        foreach (['SG', 'DE', 'FR'] as $index => $country) {
             $ids[] = $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $this->ruleBody('country', $country, 'block', ($index + 1) * 100))->json('data.id');
         }
         $before = $domain->refresh()->revision;
@@ -301,7 +301,7 @@ class SecurityApiTest extends TestCase
     public function test_pool_maintenance_is_bounded_async_idempotent_and_expires(): void
     {
         $admin = User::factory()->admin()->create();
-        $edge = Edge::query()->create(['name' => 'security-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true]);
+        $edge = Edge::query()->create(['name' => 'security-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true]);
         $shared = EdgePool::query()->where('kind', 'shared')->firstOrFail();
         $cell = $edge->cells()->create(['slot' => 1, 'edge_pool_id' => $shared->id, 'status' => 'ready']);
         $headers = ['Idempotency-Key' => (string) Str::uuid()];

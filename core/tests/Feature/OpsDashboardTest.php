@@ -35,7 +35,7 @@ class OpsDashboardTest extends TestCase
         CarbonImmutable::setTestNow('2026-08-01T12:34:56Z');
         $admin = User::factory()->admin()->create();
         $domain = Domain::query()->create(['name' => 'ops.example.test', 'display_name' => 'Ops']);
-        $edge = Edge::query()->create(['name' => 'ops-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'ops-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
 
         $context = OpsDashboardContext::fromFilters([
             'range' => '24h', 'compare' => 'false', 'domain_id' => (string) $domain->id, 'edge_id' => $edge->id,
@@ -63,13 +63,13 @@ class OpsDashboardTest extends TestCase
         $admin = User::factory()->admin()->create();
         $utc = OpsDashboardContext::fromFilters([], $admin);
         $settings = app(PlatformSettings::class);
-        $settings->update('display', ['timezone' => 'Asia/Tehran'], $admin);
+        $settings->update('display', ['timezone' => 'Asia/Singapore'], $admin);
         $context = OpsDashboardContext::fromFilters([], $admin);
         $this->assertTrue($utc->from->equalTo($context->from));
         $this->assertTrue($utc->to->equalTo($context->to));
         Http::fake([config('services.clickhouse.url').'*' => Http::response('')]);
         $widget = Livewire::actingAs($admin)->test(TrafficOverviewChart::class)->instance();
-        $this->assertSame('2026-08-01 15:30:00', $widget->dashboardTimestamp('2026-08-01 12:00:00'));
+        $this->assertSame('2026-08-01 20:00:00', $widget->dashboardTimestamp('2026-08-01 12:00:00'));
         $this->assertSame('Unavailable', $widget->dashboardTimestamp(null));
         $settings->update('display', ['timezone' => 'America/New_York'], $admin);
         $this->assertSame('Nov 1 01:30', $widget->dashboardTimestamp('2026-11-01 05:30:00', 'M j H:i'));
@@ -290,7 +290,7 @@ class OpsDashboardTest extends TestCase
     public function test_edge_health_remains_visible_without_completed_traffic_buckets(): void
     {
         $admin = User::factory()->admin()->create();
-        Edge::query()->create(['name' => 'fresh-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'last_heartbeat_at' => now()]);
+        Edge::query()->create(['name' => 'fresh-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'last_heartbeat_at' => now()]);
         Http::fake([config('services.clickhouse.url').'*' => Http::response('')]);
 
         Livewire::actingAs($admin)->test(OpsKpiOverview::class)

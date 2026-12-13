@@ -168,7 +168,7 @@
     "Content-Type": "application/x-www-form-urlencoded",
     "User-Agent": "CDNFoundry-WAF-Baseline/1.0"
    },
-   "body": "name=alice&city=Tehran&note=hello+world",
+   "body": "name=alice&city=Singapore&note=hello+world",
    "transport": "chunked"
   },
   {
@@ -184,7 +184,7 @@
     "Content-Type": "application/x-www-form-urlencoded",
     "User-Agent": "CDNFoundry-WAF-Baseline/1.0"
    },
-   "body": "name=alice&city=Tehran&note=hello+world",
+   "body": "name=alice&city=Singapore&note=hello+world",
    "transport": "h2"
   },
   {

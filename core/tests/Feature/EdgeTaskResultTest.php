@@ -61,14 +61,14 @@ class EdgeTaskResultTest extends TestCase
         $this->assertTrue($this->report($edge, $task, ['status' => 'failed', 'result' => ['status' => 'failed']])['data']['replayed']);
         $this->assertSame('succeeded', $task->refresh()->status);
         $this->assertSame(1, $task->attempts);
-        $other = Edge::query()->create(['name' => 'unrelated-reporter', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $other = Edge::query()->create(['name' => 'unrelated-reporter', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $this->expectException(ModelNotFoundException::class);
         $this->report($other, $task, ['status' => 'succeeded', 'result' => ['status' => 'completed']]);
     }
 
     private function task(string $type): array
     {
-        $edge = Edge::query()->create(['name' => 'task-reporter', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'task-reporter', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $task = EdgeTask::query()->create(['edge_id' => $edge->id, 'type' => $type, 'status' => 'pending', 'payload' => []]);
 
         return [$edge, $task];

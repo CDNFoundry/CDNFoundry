@@ -29,7 +29,7 @@ class CellRulesetVersionTest extends TestCase
     private function edge(): Edge
     {
         $edge = Edge::query()->create([
-            'name' => 'ruleset-pop', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true,
+            'name' => 'ruleset-pop', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true,
             'registered_at' => now(), 'last_heartbeat_at' => now(), 'active_sequence' => 0, 'capacity' => ['listener_ready' => true],
         ]);
         $pool = EdgePool::query()->create(['name' => 'ruleset-pool']);
@@ -109,7 +109,7 @@ class CellRulesetVersionTest extends TestCase
     public function test_a_pool_is_pinned_only_when_every_running_cell_is_and_one_different_cell_makes_it_different(): void
     {
         $pool = EdgePool::query()->create(['name' => 'summary-pool']);
-        $edge = Edge::query()->create(['name' => 'summary-pop', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'active_sequence' => 0, 'capacity' => []]);
+        $edge = Edge::query()->create(['name' => 'summary-pop', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'active_sequence' => 0, 'capacity' => []]);
         $cell = fn (int $slot, string $status, ?array $versions) => $edge->cells()->create(['slot' => $slot, 'status' => $status, 'edge_pool_id' => $pool->id, 'capacity' => $versions === null ? [] : ['ruleset_versions' => $versions]]);
         $summary = fn () => RulesetPins::summary($pool->fresh()->cells);
 

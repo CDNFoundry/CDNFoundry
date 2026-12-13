@@ -215,7 +215,7 @@ class AutomaticSecurityStateTest extends TestCase
     /** @return array{0: Edge, 1: Domain} */
     private function servedDomain(string $policy): array
     {
-        $edge = Edge::query()->create(['name' => 'overlay-pop', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'overlay-pop', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $cell = $edge->cells()->create(['slot' => 1, 'status' => 'ready']);
         $domain = Domain::query()->create([
             'name' => 'overlay.test', 'display_name' => 'Overlay', 'lifecycle_state' => 'active', 'revision' => 3,

@@ -111,7 +111,7 @@ class SecurityEventRetentionTest extends TestCase
     /** @return array{0: Edge, 1: Domain} */
     private function assignedDomain(): array
     {
-        $edge = Edge::query()->create(['name' => 'retention-pop', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'retention-pop', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $cell = $edge->cells()->create(['slot' => 1, 'status' => 'ready']);
         $domain = Domain::query()->create(['name' => 'retention.test', 'display_name' => 'Retention', 'lifecycle_state' => 'active', 'revision' => 1]);
         $domain->dnsRecords()->create(['name' => 'retention.test', 'type' => 'A', 'content' => '192.0.2.1', 'content_hash' => hash('sha256', '192.0.2.1'), 'ttl' => 60, 'mode' => 'proxied']);

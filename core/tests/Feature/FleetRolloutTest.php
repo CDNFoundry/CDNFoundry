@@ -87,7 +87,7 @@ class FleetRolloutTest extends TestCase
     private function edge(string $name): Edge
     {
         return Edge::query()->create([
-            'name' => $name, 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => $name, 'country_code' => 'SG', 'continent_code' => 'AS',
             'enabled' => true, 'drained' => false, 'registered_at' => now(), 'last_heartbeat_at' => now(),
             'capacity' => ['listener_ready' => true, 'gateway' => ['ready' => true, 'active_revision' => 1]],
             'cell_slot_count' => 1,

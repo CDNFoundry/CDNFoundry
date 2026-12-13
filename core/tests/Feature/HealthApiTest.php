@@ -87,7 +87,7 @@ class HealthApiTest extends TestCase
     public function test_scheduler_command_publishes_a_bounded_status_snapshot(): void
     {
         Http::fake(['*' => Http::response('Ok.', 200)]);
-        $edge = Edge::query()->create(['name' => 'private-edge-label', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'private-edge-label', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $edge->cells()->create(['slot' => 1, 'capacity' => ['memory_usage' => 90, 'memory_limit' => 100]]);
         $edge->cells()->create(['slot' => 2, 'capacity' => ['memory_usage' => 50, 'memory_limit' => 100]]);
 

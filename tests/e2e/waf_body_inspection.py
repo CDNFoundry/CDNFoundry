@@ -57,7 +57,7 @@ http.server.ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()
 '''
 ATTACK_FORM = "q=%3Cscript%3Ealert(1)%3C%2Fscript%3E&note=hello"
 ATTACK_QUERY = "q=%3Cscript%3Ealert(1)%3C%2Fscript%3E&via=query"  # the same payload in the address, which Nginx logs by design
-BENIGN_FORM = "name=alice&city=Tehran&note=hello+world"
+BENIGN_FORM = "name=alice&city=Singapore&note=hello+world"
 FORM = "application/x-www-form-urlencoded"
 
 

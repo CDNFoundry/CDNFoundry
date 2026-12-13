@@ -229,7 +229,7 @@ class FilamentWorkflowTest extends TestCase
             ->fillForm([
                 'name' => 'pop-1',
                 'cell_slot_count' => 8,
-                'country_code' => 'IR',
+                'country_code' => 'SG',
                 'continent_code' => 'AS',
             ])
             ->call('create')
@@ -274,7 +274,7 @@ class FilamentWorkflowTest extends TestCase
         $admin = User::factory()->admin()->create();
         $edge = Edge::query()->create([
             'name' => 'pop-rotate',
-            'country_code' => 'IR',
+            'country_code' => 'SG',
             'continent_code' => 'AS',
             'identity_hash' => hash('sha256', 'old-identity'),
             'identity_certificate_serial' => 'old-serial',
@@ -397,7 +397,7 @@ class FilamentWorkflowTest extends TestCase
             ->set('mountedActions.0.data.mode', 'geo_dns')
             ->set('mountedActions.0.data.name', 'regional')
             ->set('mountedActions.0.data.geo_default', ['default.example.net'])
-            ->set('mountedActions.0.data.geo_countries', [['code' => 'IR', 'targets' => ['iran.example.net']]])
+            ->set('mountedActions.0.data.geo_countries', [['code' => 'SG', 'targets' => ['singapore.example.net']]])
             ->set('mountedActions.0.data.geo_continents', [])
             ->set('mountedActions.0.data.ttl', 300)
             ->callMountedTableAction()
@@ -411,7 +411,7 @@ class FilamentWorkflowTest extends TestCase
         ]);
         $record = $domain->dnsRecords()->where('name', 'regional.geo-ui.example.test')->firstOrFail();
         $this->assertSame([], $record->geo_config['continents']);
-        $this->assertSame(['iran.example.net.'], $record->geo_config['countries']['IR']);
+        $this->assertSame(['singapore.example.net.'], $record->geo_config['countries']['SG']);
 
         $domain->dnsRecords()->create(DnsRecordData::validate([
             'type' => 'A', 'name' => 'occupied', 'content' => '192.0.2.20', 'ttl' => 300,
@@ -424,7 +424,7 @@ class FilamentWorkflowTest extends TestCase
             ->set('mountedActions.0.data.mode', 'geo_dns')
             ->set('mountedActions.0.data.name', 'occupied')
             ->set('mountedActions.0.data.geo_default', ['default.example.net'])
-            ->set('mountedActions.0.data.geo_countries', [['code' => 'IR', 'targets' => ['iran.example.net']]])
+            ->set('mountedActions.0.data.geo_countries', [['code' => 'SG', 'targets' => ['singapore.example.net']]])
             ->set('mountedActions.0.data.geo_continents', [])
             ->set('mountedActions.0.data.ttl', 300)
             ->callMountedTableAction()
@@ -484,7 +484,7 @@ class FilamentWorkflowTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $edge = Edge::query()->create([
-            'name' => 'edge-ui', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'edge-ui', 'country_code' => 'SG', 'continent_code' => 'AS',
         ]);
         $pool = EdgePool::query()->where('kind', 'shared')->orderBy('id')->firstOrFail();
         $cell = EdgeCell::query()->create([
@@ -716,7 +716,7 @@ class FilamentWorkflowTest extends TestCase
             'revision' => 4,
         ]);
         $edge = Edge::query()->create([
-            'name' => 'disable-ui-edge', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'disable-ui-edge', 'country_code' => 'SG', 'continent_code' => 'AS',
         ]);
         EdgeArtifact::query()->create([
             'edge_id' => $edge->id, 'domain_id' => $domain->id, 'revision' => 4, 'kind' => 'domain',
@@ -767,7 +767,7 @@ class FilamentWorkflowTest extends TestCase
         $domain = Domain::query()->create(['name' => 'cells-ui.example.test', 'display_name' => 'Cells UI', 'revision' => 4, 'nameservers_verified_at' => now()]);
         $source = EdgePool::query()->where('kind', 'shared')->firstOrFail();
         $target = EdgePool::query()->where('kind', 'quarantine')->firstOrFail();
-        $edge = Edge::query()->create(['name' => 'cells-ui-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'cells-ui-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $activeCell = $edge->cells()->create(['slot' => 1, 'edge_pool_id' => $source->id, 'status' => 'assigned']);
         $targetCell = $edge->cells()->create(['slot' => 2, 'edge_pool_id' => $target->id, 'status' => 'assigned']);
         DomainEdgePlacement::query()->create(['domain_id' => $domain->id, 'active_pool_id' => $source->id, 'target_pool_id' => $target->id, 'desired_revision' => 4, 'state' => 'deploying']);
@@ -790,7 +790,7 @@ class FilamentWorkflowTest extends TestCase
         $user = User::factory()->create();
         $domain = Domain::query()->create(['name' => 'hidden-cells.example.test', 'display_name' => 'Hidden cells', 'revision' => 4, 'nameservers_verified_at' => now()]);
         $source = EdgePool::query()->where('kind', 'shared')->firstOrFail();
-        $edge = Edge::query()->create(['name' => 'hidden-cells-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'hidden-cells-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $cell = $edge->cells()->create(['slot' => 1, 'edge_pool_id' => $source->id, 'status' => 'assigned']);
         DomainEdgePlacement::query()->create(['domain_id' => $domain->id, 'active_pool_id' => $source->id, 'desired_revision' => 4, 'state' => 'failed', 'last_error' => 'cell-01 on hidden-cells-edge rejected the bundle']);
         DomainEdgeCell::query()->create(['domain_id' => $domain->id, 'edge_id' => $edge->id, 'replica' => 1, 'active_cell_id' => $cell->id, 'desired_revision' => 4, 'state' => 'active']);
@@ -813,7 +813,7 @@ class FilamentWorkflowTest extends TestCase
         Queue::fake();
         $admin = User::factory()->admin()->create();
         $pool = EdgePool::query()->create(['name' => 'ui-cell-target', 'kind' => 'reserved', 'enabled' => false]);
-        $edge = Edge::query()->create(['name' => 'ui-free-cell-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'ui-free-cell-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $cell = $edge->cells()->create(['slot' => 2, 'status' => 'unassigned']);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($admin);
@@ -841,7 +841,7 @@ class FilamentWorkflowTest extends TestCase
             'name' => 'ui-cell-remove', 'kind' => 'shared', 'routing_mode' => 'simple_anycast',
             'anycast_ipv4' => '198.51.100.80', 'enabled' => false,
         ]);
-        $edge = Edge::query()->create(['name' => 'ui-remove-cell-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'ui-remove-cell-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $cell = $edge->cells()->create(['slot' => 3, 'edge_pool_id' => $pool->id, 'status' => 'assigned']);
         $pool->endpoints()->create(['edge_id' => $edge->id, 'revision' => 1, 'gateway_state' => 'pending']);
         Filament::setCurrentPanel(Filament::getPanel('admin'));

@@ -41,7 +41,7 @@ class OriginProbeFamilySchedulingTest extends TestCase
 
     private function worker(bool $ipv4 = true, bool $ipv6 = true): Edge
     {
-        $edge = Edge::query()->create(['name' => 'family-'.Str::uuid(), 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(),
+        $edge = Edge::query()->create(['name' => 'family-'.Str::uuid(), 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(),
             'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => $ipv4, 'origin_probe_ipv6' => $ipv6, 'origin_probe_reported_at' => now()]);
         DomainEdgeCell::query()->create(['domain_id' => $this->domain->id, 'edge_id' => $edge->id, 'desired_revision' => 1, 'state' => 'active']);
 

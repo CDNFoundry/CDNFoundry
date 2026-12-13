@@ -46,18 +46,18 @@ class SystemSettingsTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $key = (string) Str::uuid();
-        $payload = ['values' => ['timezone' => 'Asia/Tehran']];
+        $payload = ['values' => ['timezone' => 'Asia/Singapore']];
         $this->actingAs($admin)->withHeader('Idempotency-Key', $key)
             ->patchJson('/api/admin/system/settings/display', $payload)->assertOk()
             ->assertJsonPath('data.setting.revision', 2)->assertJsonPath('data.operation', null);
         $this->withHeader('Idempotency-Key', $key)->patchJson('/api/admin/system/settings/display', $payload)->assertOk();
         $this->assertSame(2, SystemSetting::query()->findOrFail('display')->revision);
-        $this->assertSame('Asia/Tehran', FilamentTimezone::get());
+        $this->assertSame('Asia/Singapore', FilamentTimezone::get());
         $this->assertDatabaseHas('audit_logs', ['action' => 'system_settings.updated', 'subject_id' => 'display']);
         $this->withHeader('Idempotency-Key', (string) Str::uuid())
             ->patchJson('/api/admin/system/settings/display', ['values' => ['timezone' => 'Invalid/Zone']])
             ->assertUnprocessable()->assertJsonValidationErrors(['timezone']);
-        $this->assertSame('Asia/Tehran', SystemSetting::query()->findOrFail('display')->values['timezone']);
+        $this->assertSame('Asia/Singapore', SystemSetting::query()->findOrFail('display')->values['timezone']);
         $this->actingAs(User::factory()->create())->withHeader('Idempotency-Key', (string) Str::uuid())
             ->patchJson('/api/admin/system/settings/display', $payload)->assertForbidden();
     }
@@ -66,14 +66,14 @@ class SystemSettingsTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         Livewire::actingAs($admin)->test(PlatformSettings::class)
-            ->fillForm(['display.timezone' => 'Asia/Tehran'])
+            ->fillForm(['display.timezone' => 'Asia/Singapore'])
             ->call('save')->assertHasNoFormErrors();
-        $this->assertSame('Asia/Tehran', FilamentTimezone::get());
+        $this->assertSame('Asia/Singapore', FilamentTimezone::get());
         $column = TextColumn::make('created_at')->dateTime('Y-m-d H:i P');
         $entry = TextEntry::make('created_at')->container(Schema::make())->dateTime('Y-m-d H:i P');
-        $this->assertSame('2026-09-20 15:30 +03:30', $column->formatState('2026-09-20 12:00:00'));
-        $this->assertSame('2026-09-20 15:30 +03:30', $entry->formatState('2026-09-20 12:00:00'));
-        $this->assertSame('Asia/Tehran', DateTimePicker::make('from')->getTimezone());
+        $this->assertSame('2026-09-20 20:00 +08:00', $column->formatState('2026-09-20 12:00:00'));
+        $this->assertSame('2026-09-20 20:00 +08:00', $entry->formatState('2026-09-20 12:00:00'));
+        $this->assertSame('Asia/Singapore', DateTimePicker::make('from')->getTimezone());
         $this->assertSame('UTC', config('app.timezone'));
     }
 

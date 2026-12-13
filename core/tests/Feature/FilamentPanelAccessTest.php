@@ -136,7 +136,7 @@ class FilamentPanelAccessTest extends TestCase
         $user = User::factory()->create();
         $edge = Edge::query()->create([
             'name' => 'gateway-ui-edge',
-            'country_code' => 'IR',
+            'country_code' => 'SG',
             'continent_code' => 'AS',
             'registered_at' => now(),
             'last_heartbeat_at' => now(),

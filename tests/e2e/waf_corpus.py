@@ -242,7 +242,7 @@ FIRST = ["Alice", "Bahar", "Carlos", "Dina", "Emre", "Farid", "Grace", "Hamid", 
          "Pooya", "Quinn", "Rana", "Sara", "Tomas", "Uma", "Vera", "Wei", "Xenia", "Yara", "Zane"]
 LAST = ["Ahmadi", "Berg", "Costa", "Dubois", "Eriksen", "Farahani", "Garcia", "Hosseini", "Ito", "Jensen", "Karimi", "Lopez", "Meyer",
         "Nouri", "Okafor", "Petrov", "Rossi", "Sato", "Tanaka", "Usman", "Vogel", "Wagner", "Yilmaz", "Zhang"]
-CITIES = ["Tehran", "Berlin", "Lisbon", "Osaka", "Toronto", "Nairobi", "Oslo", "Lima", "Hanoi", "Cairo", "Dublin", "Madrid", "Prague"]
+CITIES = ["Singapore", "Berlin", "Lisbon", "Osaka", "Toronto", "Nairobi", "Oslo", "Lima", "Hanoi", "Cairo", "Dublin", "Madrid", "Prague"]
 WORDS = ("order delivery invoice account profile settings meeting schedule report summary payment refund shipping address product review "
          "catalog category article tutorial support ticket project milestone upgrade release notes weather recipe travel hotel booking "
          "flight guide question answer comment reply thanks please garden coffee music football camera laptop hiking recipe museum").split()

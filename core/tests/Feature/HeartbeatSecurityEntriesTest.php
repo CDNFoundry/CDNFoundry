@@ -15,7 +15,7 @@ class HeartbeatSecurityEntriesTest extends TestCase
 
     public function test_a_heartbeat_with_more_security_entries_than_the_limit_is_accepted_and_the_excess_is_counted(): void
     {
-        $edge = Edge::query()->create(['name' => 'busy-pop', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'active_sequence' => 0, 'capacity' => ['listener_ready' => true]]);
+        $edge = Edge::query()->create(['name' => 'busy-pop', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'active_sequence' => 0, 'capacity' => ['listener_ready' => true]]);
         $edge->cells()->create(['slot' => 1, 'status' => 'unassigned']);
         $domain = Domain::query()->create(['name' => 'busy.test', 'display_name' => 'Busy', 'lifecycle_state' => 'active', 'revision' => 1]);
         $entries = array_map(fn (int $index): array => [

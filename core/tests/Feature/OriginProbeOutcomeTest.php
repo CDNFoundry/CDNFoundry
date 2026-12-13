@@ -44,7 +44,7 @@ class OriginProbeOutcomeTest extends TestCase
             'origin' => ['host' => '8.8.8.8', 'port' => 80, 'scheme' => 'http', 'host_header' => 'outcome.example', 'sni' => null, 'verify_tls' => false, 'connect_timeout_ms' => 1000, 'response_timeout_ms' => 5000, 'retry_count' => 0, 'websocket' => false, 'health_check' => ['enabled' => true, 'path' => '/', 'interval_seconds' => 60]]]);
         foreach ($perContinent as $continent => $count) {
             foreach (range(1, $count) as $index) {
-                $edge = Edge::query()->create(['name' => "$continent-$index", 'country_code' => 'IR', 'continent_code' => $continent, 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
+                $edge = Edge::query()->create(['name' => "$continent-$index", 'country_code' => 'SG', 'continent_code' => $continent, 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
                 DomainEdgeCell::query()->create(['domain_id' => $domain->id, 'edge_id' => $edge->id, 'desired_revision' => 1, 'state' => 'active']);
                 $this->edges[$continent][] = $edge;
             }

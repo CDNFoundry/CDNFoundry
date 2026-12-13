@@ -19,7 +19,7 @@ class GeoDnsTest extends TestCase
         [$other, $otherDomain] = $this->ownedDomain('other.test');
         $payload = $this->payload();
         $response = $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $payload)
-            ->assertCreated()->assertJsonPath('data.mode', 'geo_dns')->assertJsonPath('data.geo.countries.IR.0', '203.0.113.30');
+            ->assertCreated()->assertJsonPath('data.mode', 'geo_dns')->assertJsonPath('data.geo.countries.SG.0', '203.0.113.30');
         $id = $response->json('data.id');
 
         $this->actingAs($other)->getJson("/api/domains/{$domain->id}/dns/records/$id/geo")->assertNotFound();
@@ -44,7 +44,7 @@ class GeoDnsTest extends TestCase
     public function test_priority_family_bounds_and_dns_only_isolation(): void
     {
         $config = GeoDnsConfig::validate($this->payload()['geo'], 'A', 'example.com');
-        $this->assertSame(['203.0.113.30'], GeoDnsConfig::select($config, 'IR', 'AS'));
+        $this->assertSame(['203.0.113.30'], GeoDnsConfig::select($config, 'SG', 'AS'));
         $this->assertSame(['203.0.113.20'], GeoDnsConfig::select($config, 'FR', 'EU'));
         $this->assertSame(['203.0.113.10'], GeoDnsConfig::select($config, null, null));
         $lua = GeoDnsCompiler::compile('A', $config);
@@ -73,17 +73,17 @@ class GeoDnsTest extends TestCase
             'AAAA' => ['2001:db8::1', '2001:db8::2'],
             'CNAME' => ['default.example.net', 'ir.example.net'],
             'MX' => ['mail-default.example.net', 'mail-ir.example.net'],
-            'TXT' => ['default text', "Iran's regional text"],
+            'TXT' => ['default text', "Singapore's regional text"],
             'SRV' => ['sip-default.example.net', 'sip-ir.example.net'],
         ];
 
-        foreach ($cases as $type => [$default, $iran]) {
+        foreach ($cases as $type => [$default, $regional]) {
             $payload = [
                 'type' => $type,
                 'name' => $type === 'SRV' ? '_sip._tcp.geo' : strtolower($type).'-geo',
                 'ttl' => 60,
                 'mode' => 'geo_dns',
-                'geo' => ['default' => [$default], 'countries' => ['IR' => [$iran]]],
+                'geo' => ['default' => [$default], 'countries' => ['SG' => [$regional]]],
             ];
             if ($type === 'MX') {
                 $payload['priority'] = 10;
@@ -98,7 +98,7 @@ class GeoDnsTest extends TestCase
 
         $txt = $domain->dnsRecords()->where('type', 'TXT')->firstOrFail();
         $compiled = GeoDnsCompiler::compile('TXT', $txt->geo_config);
-        $this->assertStringContainsString("Iran\\\\'s regional text", $compiled);
+        $this->assertStringContainsString("Singapore\\\\'s regional text", $compiled);
         $mx = $domain->dnsRecords()->where('type', 'MX')->firstOrFail();
         $this->assertStringContainsString('10 mail-ir.example.net.', GeoDnsCompiler::compile('MX', $mx->geo_config, $mx->priority));
 
@@ -115,7 +115,7 @@ class GeoDnsTest extends TestCase
         return ['type' => 'A', 'name' => 'geo', 'ttl' => 60, 'mode' => 'geo_dns', 'geo' => [
             'default' => ['203.0.113.10'],
             'continents' => ['EU' => ['203.0.113.20']],
-            'countries' => ['IR' => ['203.0.113.30']],
+            'countries' => ['SG' => ['203.0.113.30']],
         ]];
     }
 

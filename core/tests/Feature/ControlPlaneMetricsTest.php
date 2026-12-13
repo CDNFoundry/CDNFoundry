@@ -151,7 +151,7 @@ class ControlPlaneMetricsTest extends TestCase
         $this->assertStringNotContainsString('cdnfoundry_usage_coverage_age_seconds', $body, 'with no built hour there is no age to report, and none is invented');
 
         $this->enableOriginMonitoring();
-        $edge = Edge::query()->create(['name' => 'metrics-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true]);
+        $edge = Edge::query()->create(['name' => 'metrics-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true]);
         $task = EdgeTask::query()->create(['id' => (string) Str::uuid(), 'edge_id' => $edge->id, 'type' => 'origin_test', 'status' => 'pending', 'payload' => ['domain_id' => 1, 'destination' => '1.1.1.1:80']]);
         EdgeTask::query()->whereKey($task->id)->update(['created_at' => now()->subMinutes(7)]);
         DB::table('usage_coverage')->insert(['interval_start' => now()->subHours(3)->startOfHour(), 'interval_end' => now()->subHours(2)->startOfHour(), 'status' => 'incomplete', 'reason' => 'no_telemetry', 'domains_with_traffic' => 0, 'built_at' => now()]);

@@ -112,7 +112,7 @@ class OriginMonitoringPolicyTest extends TestCase
         $admin = User::factory()->admin()->create();
         $this->enableOriginMonitoring();
         $record = $this->record();
-        $edge = Edge::query()->create(['name' => 'probe-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'probe-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $operation = Operation::query()->create(['type' => 'edge.origin_test', 'status' => 'running', 'input' => ['domain_id' => $record->domain_id, 'record_id' => $record->id, 'scheduled' => true]]);
         $task = EdgeTask::query()->create(['id' => (string) Str::uuid(), 'edge_id' => $edge->id, 'type' => 'origin_test', 'status' => 'pending', 'payload' => ['operation_id' => $operation->id]]);
         OriginHealth::record($record->refresh(), 'primary', 'active', ['status' => 'healthy', 'observer' => 'edge']);
@@ -137,7 +137,7 @@ class OriginMonitoringPolicyTest extends TestCase
         $this->enableOriginMonitoring();
         $record = $this->record();
         foreach (range(1, 18) as $index) {
-            $edge = Edge::query()->create(['name' => "fleet-$index", 'country_code' => 'IR', 'continent_code' => ['EU', 'AS', 'NA', 'SA', 'AF', 'OC'][$index % 6], 'enabled' => true,
+            $edge = Edge::query()->create(['name' => "fleet-$index", 'country_code' => 'SG', 'continent_code' => ['EU', 'AS', 'NA', 'SA', 'AF', 'OC'][$index % 6], 'enabled' => true,
                 'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
             DomainEdgeCell::query()->create(['domain_id' => $record->domain_id, 'edge_id' => $edge->id, 'desired_revision' => 1, 'state' => 'active']);
         }
@@ -158,7 +158,7 @@ class OriginMonitoringPolicyTest extends TestCase
     public function test_the_probe_group_label_is_admin_only_validated_and_optional(): void
     {
         $admin = User::factory()->admin()->create();
-        $edge = Edge::query()->create(['name' => 'labelled-edge', 'country_code' => 'IR', 'continent_code' => 'AS']);
+        $edge = Edge::query()->create(['name' => 'labelled-edge', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())
             ->patchJson("/api/admin/edges/{$edge->id}", ['probe_group' => 'eu-west-transit'])->assertSuccessful();
         $this->assertSame('eu-west-transit', $edge->refresh()->probe_group);
@@ -183,7 +183,7 @@ class OriginMonitoringPolicyTest extends TestCase
             $one->update(['origin' => [...$one->origin, 'host' => '8.8.8.8']]);
         }
         foreach (range(1, 12) as $index) {
-            $edge = Edge::query()->create(['name' => "cap-$index", 'country_code' => 'IR', 'continent_code' => ['EU', 'AS', 'NA', 'SA'][$index % 4], 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
+            $edge = Edge::query()->create(['name' => "cap-$index", 'country_code' => 'SG', 'continent_code' => ['EU', 'AS', 'NA', 'SA'][$index % 4], 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => true, 'origin_probe_reported_at' => now()]);
             foreach ([$record, $other] as $one) {
                 DomainEdgeCell::query()->create(['domain_id' => $one->domain_id, 'edge_id' => $edge->id, 'desired_revision' => 1, 'state' => 'active']);
             }

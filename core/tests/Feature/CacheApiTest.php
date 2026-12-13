@@ -87,7 +87,7 @@ class CacheApiTest extends TestCase
     {
         [$user, $domain] = $this->ownedDomain();
         $domain->update(['cache_settings' => $this->settings()]);
-        $edge = Edge::query()->create(['name' => 'cache-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now()]);
+        $edge = Edge::query()->create(['name' => 'cache-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now()]);
 
         $full = $this->actingAs($user)->postJson("/api/domains/{$domain->id}/cache/purge", ['type' => 'all'])
             ->assertAccepted()->assertJsonPath('data.cache_epoch', 2);
@@ -131,7 +131,7 @@ class CacheApiTest extends TestCase
     {
         [$user, $domain] = $this->ownedDomain();
         $domain->update(['cache_settings' => $this->settings()]);
-        Edge::query()->create(['name' => 'op-edge', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now()]);
+        Edge::query()->create(['name' => 'op-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now()]);
 
         $response = $this->actingAs($user)->postJson("/api/domains/{$domain->id}/cache/purge", ['type' => 'all'])->assertAccepted();
         $operationId = $response->json('operation_id');
@@ -149,7 +149,7 @@ class CacheApiTest extends TestCase
     {
         [$user, $domain] = $this->ownedDomain();
         $edge = Edge::query()->create([
-            'name' => 'retry-edge', 'country_code' => 'IR', 'continent_code' => 'AS',
+            'name' => 'retry-edge', 'country_code' => 'SG', 'continent_code' => 'AS',
             'enabled' => true, 'registered_at' => now(), 'identity_certificate_serial' => 'ABCD1234',
             'identity_certificate_expires_at' => now()->addDay(),
         ]);

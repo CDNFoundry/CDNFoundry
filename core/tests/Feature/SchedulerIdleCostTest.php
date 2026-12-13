@@ -64,7 +64,7 @@ class SchedulerIdleCostTest extends TestCase
             Domain::query()->create(['name' => "idle-$index.example", 'display_name' => "Idle $index", 'lifecycle_state' => 'active', 'revision' => 1, 'nameservers_verified_at' => now()]);
         }
         foreach (range(1, 20) as $index) {
-            Edge::query()->create(['name' => "idle-edge-$index", 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now()]);
+            Edge::query()->create(['name' => "idle-edge-$index", 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now()]);
         }
         $loaded = [];
         foreach ($commands as $command) {

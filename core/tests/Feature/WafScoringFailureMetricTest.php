@@ -31,7 +31,7 @@ class WafScoringFailureMetricTest extends TestCase
     public function test_only_scoring_failures_of_the_last_fifteen_minutes_are_counted(): void
     {
         $domain = Domain::query()->create(['name' => 'scoring.example.test', 'display_name' => 'Scoring', 'revision' => 1, 'nameservers_verified_at' => now()]);
-        $edge = Edge::query()->create(['name' => 'scoring-pop', 'country_code' => 'IR', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'active_sequence' => 0, 'capacity' => []]);
+        $edge = Edge::query()->create(['name' => 'scoring-pop', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now(), 'active_sequence' => 0, 'capacity' => []]);
         $now = intdiv(now()->timestamp, 60);
 
         $this->assertStringContainsString("cdnfoundry_waf_scoring_failures_recent 0\n", $this->scrape());
