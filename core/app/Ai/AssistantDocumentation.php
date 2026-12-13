@@ -153,7 +153,8 @@ final class AssistantDocumentation
     private function version(string $root): ?string
     {
         $value = config('assistant.documentation_version') ?? @file_get_contents(dirname($root).'/VERSION', false, null, 0, 64);
-        $version = is_string($value) ? trim($value) : '';
+        // Release images carry the tag name, such as v2.6.3, and the VERSION file carries 2.6.3.
+        $version = is_string($value) ? ltrim(trim($value), 'v') : '';
 
         return preg_match('/\A(?:development|\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?)\z/D', $version) === 1
             ? $version

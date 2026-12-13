@@ -24,6 +24,18 @@ class AssistantDocumentationTest extends TestCase
         $this->assertLessThanOrEqual(4, count($results));
     }
 
+    public function test_it_accepts_the_release_tag_that_release_images_carry(): void
+    {
+        $disk = Storage::fake('assistant-docs');
+        config(['assistant.documentation_path' => $disk->path(''), 'assistant.documentation_version' => 'v2.6.3']);
+        $disk->put('guides/security.md', "# Security\n\n## Countries\n\nBlock a country with a firewall rule.\n");
+
+        $results = app(AssistantDocumentation::class)->search(User::factory()->make(), 'How do I block a country?');
+
+        $this->assertSame(['/guides/security'], array_column($results, 'page'));
+        $this->assertSame('2.6.3', $results[0]['version']);
+    }
+
     public function test_it_limits_admin_documentation_to_administrators_and_bounds_output(): void
     {
         $disk = Storage::fake('assistant-docs');
