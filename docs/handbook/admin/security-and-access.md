@@ -105,12 +105,25 @@ operations are grouped under **Administrator**.
 **Where:** **Security and access → Audit logs**, at `/admin/audit-logs`.
 **Who:** administrators.
 
-<Screenshot name="admin-audit-logs" alt="The Audit logs list with time, actor, action, subject, and IP address." caption="Audit logs. Every sign-in, change, and administrator action, newest first." />
+<Screenshot name="admin-audit-logs" alt="The Audit logs list with time, event, subject, and actor." caption="Audit logs. Every sign-in, change, and administrator action, newest first." />
 
-Each row records the **Time**, the **Actor**, the **Action** (such as
-`domain.created` or `user.impersonation_started`), the **Subject** it concerns,
-and the **IP address**. Search by actor or action to answer "who changed
-this, and when?". Changes made while logged in as another user carry the administrator's
-ID. The audit log is read-only. Grafana's
+Each row records the **Time**, the **Event** in words (such as *Domain created*
+or *Login as user started*), the **Subject** it concerns by name (a domain
+name, a DNS record name, a user's name), and the **Actor**. *Platform* as the actor means the platform made the change on its
+own. **IP address** is hidden by default; turn it on from the column menu. A
+subject that no longer exists shows its ID and *removed*.
+
+Choose a row, or its **Details** button, to open the details sheet:
+
+- **Who**: the actor's email address and name, and the IP address.
+- **Subject**: its kind, name, and ID.
+- **Details**: every value the event recorded, such as the revision, the
+  reason, or what changed, with domain and user IDs replaced by their names.
+  Values that look like credentials show *Hidden*. A change made while logged in
+  as another user names the **Acting administrator**.
+- **Record**: the audit record's ID.
+
+Search by actor, or by event words such as `rule created`, to answer "who
+changed this, and when?". The audit log is read-only. Grafana's
 [Access and audit](../../reference/grafana/access-audit.md) dashboard charts the
 same records over time.
