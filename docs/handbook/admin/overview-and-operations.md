@@ -36,6 +36,16 @@ Read it from the top:
 7. **Operations timeline**, **Edge health**, data freshness, cache efficiency,
    DNS health, and queue health.
 
+The **State** column of **Edge health** reads:
+
+| State | Means |
+| --- | --- |
+| **Healthy** | The gateway runs the latest configuration and a cell is ready |
+| **Updating** | The gateway is loading a change made less than two minutes ago. It keeps serving the previous configuration, and its DNS answers stay published |
+| **Degraded** | The gateway is down, or a change has not loaded after two minutes. See [Listener is not ready](../../troubleshooting/edge-and-origin.md#listener-is-not-ready) |
+| **Not reporting** | No recent heartbeat |
+| **Drained** or **Disabled** | Taken out of service on purpose |
+
 Charts and KPIs use complete hourly aggregates, so a short range is not more
 precise than an hour. When the analytics database is unavailable, those parts
 say the query failed and the rest of the page loads. Every block, its source,

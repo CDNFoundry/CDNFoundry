@@ -7,7 +7,16 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Added
+
+- The domain **Firewall** tab shows how many firewall rules the domain has, like the **DNS records** and **Rules** tabs.
+
 ### Fixed
+
+- Every configuration change made both PoPs show **Degraded** on the admin overview for a few seconds while the edge
+  activated the new bundle. An edge whose gateway is running and whose listener has been catching up for less than
+  two minutes now shows **Updating**, and **Edge listeners**, **Edge configuration** and **Edge placements** in the
+  system health count it as a problem only after that window. DNS publication was never affected.
 
 - The administrator telemetry page counted events that Vector filters drop on purpose (`intentional="true"`) as
   **Discarded events since start** and showed them as a problem. It now counts only drops Vector did not intend.
