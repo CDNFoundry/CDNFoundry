@@ -223,4 +223,17 @@ class SystemSettingsTest extends TestCase
             ->expectsOutputToContain('revision 2')->assertSuccessful();
         $this->assertSame(21, SystemSetting::query()->findOrFail('dns_lifecycle')->values['domain_reclaim_cooldown_days']);
     }
+
+    public function test_cli_reports_invalid_groups_and_values_without_a_stack_trace(): void
+    {
+        $this->artisan('cdnf:platform:settings:show', ['group' => 'not_real'])
+            ->expectsOutputToContain('dns_lifecycle')->assertExitCode(2);
+        $this->artisan('cdnf:platform:settings:set', ['group' => 'not_real', 'values' => '{"a":1}'])
+            ->expectsOutputToContain('Nothing was changed')->assertExitCode(2);
+        foreach (['{"domain_reclaim_cooldown_days":-1}', '{"domain_reclaim_cooldown_days":"abc"}', '{"domain_reclaim_cooldown_days":99999999999999999999}', '{"not_a_field":1}'] as $values) {
+            $this->artisan('cdnf:platform:settings:set', ['group' => 'dns_lifecycle', 'values' => $values])
+                ->expectsOutputToContain('Nothing was changed')->assertExitCode(2);
+        }
+        $this->assertSame(1, SystemSetting::query()->findOrFail('dns_lifecycle')->revision);
+    }
 }

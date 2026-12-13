@@ -96,6 +96,17 @@ class ReportsTest extends TestCase
         $this->artisan('cdnf:reports:build', ['kind' => 'usage', '--period' => now()->format('Y-m')])->assertFailed();
     }
 
+    public function test_a_malformed_period_is_refused_before_any_query(): void
+    {
+        foreach (['0000-00', '2026-13', '2026-00', '1999-12', 'abc', '2026-1', '2026-10-01', str_repeat('9', 5000)] as $period) {
+            $this->artisan('cdnf:reports:build', ['kind' => 'usage', '--period' => $period])->expectsOutputToContain('YYYY-MM')->assertExitCode(2);
+        }
+        foreach (['0000-W01', '2026-W00', '2026-W54', '2026-W1', '2026-10', 'abc'] as $period) {
+            $this->artisan('cdnf:reports:build', ['kind' => 'operations', '--period' => $period])->expectsOutputToContain('YYYY-Www')->assertExitCode(2);
+        }
+        $this->assertDatabaseCount('generated_reports', 0);
+    }
+
     public function test_only_administrators_list_and_download_reports(): void
     {
         Storage::fake('local');

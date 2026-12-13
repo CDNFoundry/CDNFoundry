@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Support\PlatformSettings;
 use Illuminate\Console\Command;
+use Illuminate\Validation\ValidationException;
 use JsonException;
 
 class SetPlatformSettings extends Command
@@ -26,7 +27,16 @@ class SetPlatformSettings extends Command
 
             return self::FAILURE;
         }
-        $result = $settings->update((string) $this->argument('group'), $values);
+        try {
+            $result = $settings->update((string) $this->argument('group'), $values);
+        } catch (ValidationException $exception) {
+            foreach ($exception->validator->errors()->all() as $message) {
+                $this->error($message);
+            }
+            $this->line('Nothing was changed. Run cdnf:platform:settings:show to see the groups, fields, and allowed values.');
+
+            return self::INVALID;
+        }
         $this->info("Updated {$result['setting']->group} to revision {$result['setting']->revision}.");
         if ($result['operation'] !== null) {
             $this->line("Runtime reconciliation queued as operation {$result['operation']->getKey()}.");

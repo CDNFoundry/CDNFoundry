@@ -25,6 +25,13 @@ class BuildReport extends Command
 
             return self::INVALID;
         }
+        $period = $this->option('period');
+        $pattern = $kind === 'usage' ? '/^(20[0-9]{2}|2[1-9][0-9]{2})-(0[1-9]|1[0-2])$/D' : '/^(20[0-9]{2}|2[1-9][0-9]{2})-W(0[1-9]|[1-4][0-9]|5[0-3])$/D';
+        if ($period !== null && (! is_string($period) || preg_match($pattern, $period) !== 1)) {
+            $this->error($kind === 'usage' ? 'Give --period as YYYY-MM, for example 2026-11.' : 'Give --period as an ISO week YYYY-Www, for example 2026-W48.');
+
+            return self::INVALID;
+        }
         try {
             [$period, $report] = $kind === 'usage' ? $this->usage($usage) : $this->operations($operations);
         } catch (Throwable $exception) {
@@ -54,7 +61,8 @@ class BuildReport extends Command
     /** @return array{0: string, 1: Report} */
     private function operations(OperationsReport $operations): array
     {
-        $week = $this->option('period') ? CarbonImmutable::parse((string) $this->option('period').'-1', 'UTC') : CarbonImmutable::now('UTC')->subWeek();
+        $period = $this->option('period');
+        $week = $period ? CarbonImmutable::now('UTC')->setISODate((int) substr($period, 0, 4), (int) substr($period, 6, 2))->startOfDay() : CarbonImmutable::now('UTC')->subWeek();
         abort_if($week->startOfWeek()->addWeek()->isFuture(), 422, 'Choose a week that has finished.');
 
         return [$week->format('o-\WW'), $operations->forWeek($week)];
