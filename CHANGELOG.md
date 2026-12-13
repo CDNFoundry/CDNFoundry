@@ -7,6 +7,12 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Fixed
+
+- The administrator telemetry page counted events that Vector filters drop on purpose (`intentional="true"`) as
+  **Discarded events since start** and showed them as a problem. It now counts only drops Vector did not intend.
+- Vector no longer logs a VRL compilation warning (E620) at startup for the telemetry proof check.
+
 ## [2.6.3] - 2026-12-12
 
 ### Added
