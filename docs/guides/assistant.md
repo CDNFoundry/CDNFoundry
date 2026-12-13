@@ -83,7 +83,8 @@ more people use it.
 then the answer. The answer is checked in full first and then appears a few
 characters at a time. It is not streamed from the model, so nothing unchecked
 is ever shown. Reopening a conversation shows its replies at once, and the
-reveal is skipped when your system asks for reduced motion. You can write in English or Persian.
+reveal is skipped when your system asks for reduced motion. The assistant answers
+in English.
 
 The topic decides which figures the assistant reads. Every topic also reads the
 documentation excerpts that match the question, so a how-to question gets steps
