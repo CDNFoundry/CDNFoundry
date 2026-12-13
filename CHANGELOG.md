@@ -17,8 +17,19 @@ single source of truth; `make version-check` enforces it.
   did not apply the DNS record cap.
 - The domain **Firewall** tab shows how many firewall rules the domain has, like the **DNS records** and **Rules** tabs.
 
+### Changed
+
+- The assistant answers the question that was asked. It now receives the question and the last three turns, with URLs,
+  addresses and hostnames replaced by placeholders, and reads the domain's settings, its traffic (with the previous 24
+  hours, status codes, top countries and origin response time) and the matching documentation together. Administrators
+  also get inventory counts, queue backlog and the busiest domains by number. Its documentation search now covers the
+  handbooks, troubleshooting and selected operator pages. Questions are no longer refused because their words belong
+  to another topic.
+
 ### Fixed
 
+- On released installations every assistant documentation question failed with `assistant_evidence_unavailable`:
+  the image sets the documentation version to the tag name, such as `v2.6.3`, which the version check refused.
 - Every configuration change made both PoPs show **Degraded** on the admin overview for a few seconds while the edge
   activated the new bundle. An edge whose gateway is running and whose listener has been catching up for less than
   two minutes now shows **Updating**, and **Edge listeners**, **Edge configuration** and **Edge placements** in the
