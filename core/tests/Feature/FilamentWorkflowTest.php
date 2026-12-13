@@ -66,6 +66,10 @@ class FilamentWorkflowTest extends TestCase
         $relations = DomainResource::getRelations();
         $this->assertInstanceOf(RelationGroup::class, $relations['firewall']);
         $this->assertContains(IpListsRelationManager::class, $relations['firewall']->getManagers());
+        $firewall = $relations['firewall']->ownerRecord($domain)->pageClass(ViewDomain::class);
+        $this->assertSame('0', $firewall->getBadge());
+        $domain->securityRules()->create(['action' => 'block', 'priority' => 1, 'conditions' => [['field' => 'path', 'operator' => 'starts_with', 'value' => '/admin']], 'fingerprint' => 'badge']);
+        $this->assertSame('1', $firewall->getBadge());
         foreach (['firewall', 'scripts', 'log-push'] as $tab) {
             Livewire::test(ViewDomain::class, ['record' => $domain->id, 'activeRelationManager' => $tab])
                 ->assertSet('activeRelationManager', $tab);

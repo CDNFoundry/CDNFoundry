@@ -28,6 +28,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class DomainResource extends Resource
 {
@@ -110,10 +111,11 @@ class DomainResource extends Resource
     {
         return [
             'dns' => DnsRecordsRelationManager::class,
+            // The tab counts the firewall rules, its main content, like the other tabs count theirs.
             'firewall' => RelationGroup::make('Firewall', [
                 SecurityRulesRelationManager::class,
                 IpListsRelationManager::class,
-            ]),
+            ])->badge(fn (?Model $ownerRecord): ?string => $ownerRecord === null ? null : SecurityRulesRelationManager::getBadge($ownerRecord, ViewDomain::class)),
             'rules' => RequestRulesRelationManager::class,
             'events' => SecurityEventsRelationManager::class,
             'scripts' => ClientScriptsRelationManager::class,
