@@ -375,11 +375,14 @@ def main() -> None:
             finally:
                 run("docker", "rm", "-f", SLOW_ORIGIN_CLIENT, check=False); origin_slow.wait(timeout=5)
 
-            applied = control("e2e-emergency-1", True, ["allow_get_head_only", "disable_origin_retries"], int(time.time()) + 2)
+            # A whole-second expiry a few seconds out, so slow docker exec calls on a busy runner cannot outlive it
+            # before the first check; the wait below then runs until the expiry has passed.
+            emergency_expires = int(time.time()) + 6
+            applied = control("e2e-emergency-1", True, ["allow_get_head_only", "disable_origin_retries"], emergency_expires)
             assert applied["accepted"] is True and applied["replayed"] is False, applied
             status(curl("healthy.example", method="POST", data="ok"), 405, "edge_emergency_mode")
-            assert control("e2e-emergency-1", True, ["allow_get_head_only", "disable_origin_retries"], int(time.time()) + 2)["replayed"] is True
-            time.sleep(2.2)
+            assert control("e2e-emergency-1", True, ["allow_get_head_only", "disable_origin_retries"], emergency_expires)["replayed"] is True
+            time.sleep(max(0.0, emergency_expires - time.time()) + 1.2)
             status(curl("healthy.example", method="POST", data="ok"), 200)
 
             status_payload = run("docker", "exec", NAME, "wget", "-q", "-O-", "--header=X-Edge-Status-Token: runtime-test-token", "http://127.0.0.1:9080/passive-failures")
