@@ -126,26 +126,45 @@ final class AssistantDocumentation
             }
         }
 
+        // A section is scored as a whole, its heading counting most, so the steps of "Rate-limit rules" beat a limits
+        // table that merely repeats the question's numbers. The excerpt starts where the section starts.
         $best = null;
-        $query = array_flip($terms);
+        $query = array_flip(array_filter($terms, fn (int|string $term): bool => ! is_numeric($term)));
         foreach ($sections as $section) {
-            $headingWords = $this->words("{$section['title']} {$section['section']}");
-            foreach ($section['paragraphs'] as $index => $text) {
-                $hits = array_intersect_key($this->words($text), $query) + array_intersect_key($headingWords, $query);
-                if ($hits === [] || ! AssistantContentGuard::allowsDocumentationEvidence("{$section['title']} {$section['section']} $text")) {
-                    continue;
-                }
-                $score = 4 * count(array_intersect_key($this->words($text), $query)) + 2 * count(array_intersect_key($headingWords, $query));
-                if ($best === null || $score > $best['score']) {
-                    $following = implode(' ', array_slice($section['paragraphs'], $index));
-                    $best = [
-                        'title' => mb_substr($section['title'], 0, 120),
-                        'section' => mb_substr($section['section'], 0, 120),
-                        'excerpt' => mb_substr($following, 0, self::EXCERPT_CHARACTERS),
-                        'score' => $score,
-                    ];
-                }
+            $paragraphs = array_values(array_filter($section['paragraphs'],
+                fn (string $text): bool => AssistantContentGuard::allowsDocumentationEvidence("{$section['title']} {$section['section']} $text")));
+            if ($paragraphs === []) {
+                continue;
             }
+            $headingHits = count(array_intersect_key($this->words($section['section']), $query));
+            $bodyHits = count(array_intersect_key($this->words(implode(' ', $paragraphs)), $query));
+            if ($headingHits + $bodyHits === 0) {
+                continue;
+            }
+            $score = 4 * $bodyHits + 6 * $headingHits + 2 * count(array_intersect_key($this->words($section['title']), $query));
+            if ($best !== null && $score <= $best['score']) {
+                continue;
+            }
+            $offset = 0;
+            $mostHits = -1;
+            foreach ($paragraphs as $index => $text) {
+                $hits = count(array_intersect_key($this->words($text), $query));
+                if ($hits > $mostHits) {
+                    [$mostHits, $bestIndex, $bestOffset] = [$hits, $index, $offset];
+                }
+                $offset += mb_strlen($text) + 1;
+            }
+            $excerpt = implode(' ', $paragraphs);
+            if ($bestOffset > self::EXCERPT_CHARACTERS / 2) {
+                // The section's opening holds its steps; its best paragraph holds the detail that was asked about.
+                $excerpt = mb_substr($excerpt, 0, intdiv(self::EXCERPT_CHARACTERS, 2)).' … '.$paragraphs[$bestIndex];
+            }
+            $best = [
+                'title' => mb_substr($section['title'], 0, 120),
+                'section' => mb_substr($section['section'], 0, 120),
+                'excerpt' => mb_substr($excerpt, 0, self::EXCERPT_CHARACTERS),
+                'score' => $score,
+            ];
         }
 
         return $best;
