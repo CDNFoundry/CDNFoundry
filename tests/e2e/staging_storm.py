@@ -213,6 +213,7 @@ class Prober(threading.Thread):
 
     def run(self):
         context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         while not self.stop.is_set():
             for edge in self.edges:
                 try:
@@ -290,6 +291,7 @@ def config_storm(args, api, report):
         sample = args.import_rules // 2
         for index, edge in enumerate(args.edge):
             context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             for path, want in ((f"/qs/{run}/import/{sample}/x", 403), (f"/qs/{run}/import-none/x", 200)):
                 connection = http.client.HTTPSConnection(args.hostname, timeout=10, context=context)
                 connection.sock = context.wrap_socket(socket.create_connection((edge, 443), timeout=10), server_hostname=args.hostname)
