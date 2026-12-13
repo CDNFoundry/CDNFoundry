@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Impersonation;
+use App\Support\RecordDetail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,6 +24,22 @@ class AuditLog extends Model
             'metadata' => 'array',
             'created_at' => 'immutable_datetime',
         ];
+    }
+
+    /** The action as words: security.rule_created becomes "Security rule created". */
+    public static function describe(string $action): string
+    {
+        return match ($action) {
+            'security.automatic_state_changed' => 'Security state changed',
+            'security.state_recovered' => 'Security state recovered',
+            'auth.login' => 'Signed in',
+            'auth.logout' => 'Signed out',
+            'token.created' => 'API token created',
+            'token.revoked' => 'API token revoked',
+            'user.impersonation_started' => 'Login as user started',
+            'user.impersonation_ended' => 'Login as user ended',
+            default => RecordDetail::label(str_replace('.', '_', $action)),
+        };
     }
 
     public static function record(
