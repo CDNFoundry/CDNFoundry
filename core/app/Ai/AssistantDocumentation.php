@@ -170,12 +170,19 @@ final class AssistantDocumentation
         return $best;
     }
 
-    /** @return array<int|string, true> */
+    /**
+     * A hyphenated name such as "DNS-01" also counts as one word, so a question about DNS-01 finds the paragraph that
+     * names it rather than any paragraph that mentions DNS.
+     *
+     * @return array<int|string, true>
+     */
     private function words(string $text): array
     {
-        preg_match_all('/[\p{L}\p{N}]{2,}/u', mb_strtolower($text), $matches);
+        $text = mb_strtolower($text);
+        preg_match_all('/[\p{L}\p{N}]{2,}/u', $text, $matches);
+        preg_match_all('/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+/u', $text, $compounds);
 
-        return array_fill_keys(array_map(self::stem(...), $matches[0]), true);
+        return array_fill_keys(array_map(self::stem(...), [...$compounds[0], ...$matches[0]]), true);
     }
 
     /** A plural and its singular match each other: "requests" finds "request", "rules" finds "rule". */

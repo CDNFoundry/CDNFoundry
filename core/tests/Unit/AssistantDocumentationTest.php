@@ -94,4 +94,18 @@ MARKDOWN);
         config(['assistant.documentation_version' => 'unknown']);
         $this->assertSame([], $documentation->search($actor, 'stable key'));
     }
+
+    public function test_a_hyphenated_name_in_the_question_finds_the_paragraph_that_names_it(): void
+    {
+        $disk = Storage::fake('assistant-docs');
+        config(['assistant.documentation_path' => $disk->path(''), 'assistant.documentation_version' => '2.3.2-fixture']);
+        $disk->put('guides/tls.md', "# TLS certificates\n\n## Managed certificates\n\n".str_repeat('Managed issuance needs verified DNS and a proxied hostname. ', 20)
+            ."\n\nThe certificate-name compiler can use a supplemental order.\n\n"
+            ."The workflow writes DNS-01 challenges as TXT records before the certificate is issued.\n");
+
+        $results = app(AssistantDocumentation::class)->search(User::factory()->make(), 'How does CDNFoundry use DNS-01 for managed certificates?');
+
+        $this->assertSame('/guides/tls', $results[0]['page']);
+        $this->assertStringContainsString('DNS-01 challenges', $results[0]['excerpt']);
+    }
 }
