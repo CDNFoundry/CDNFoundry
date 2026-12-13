@@ -9,7 +9,7 @@ async function openLists(page: Page): Promise<void> {
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Firewall$/ }).click();
+    await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
     await settle(page);
 }
 
@@ -50,7 +50,7 @@ test('a firewall rule can test the visitor against a list by name', async ({ pag
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Firewall$/ }).click();
+    await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
     await settle(page);
     await page.getByRole('button', { name: 'Add rule' }).click();
     const sheet = page.locator('.fi-modal-window:visible');
