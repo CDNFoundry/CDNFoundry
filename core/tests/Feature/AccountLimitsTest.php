@@ -109,6 +109,23 @@ class AccountLimitsTest extends TestCase
             ->assertStatus(409)->assertJsonPath('details.limit', 'pending_domains_per_user');
     }
 
+    public function test_writes_to_one_domain_are_rate_limited_across_users_but_reads_and_admins_are_not(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $colleague = User::factory()->create();
+        $domain->users()->attach($colleague);
+        $admin = User::factory()->admin()->create();
+        [, $other] = $this->ownedDomain('example.net', $user);
+        $this->limit(['domain_changes_per_minute' => 2]);
+
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $this->a('one', '192.0.2.1'))->assertCreated();
+        $this->actingAs($colleague)->postJson("/api/domains/{$domain->id}/dns/records", $this->a('two', '192.0.2.2'))->assertCreated();
+        $this->actingAs($colleague)->postJson("/api/domains/{$domain->id}/dns/records", $this->a('three', '192.0.2.3'))->assertTooManyRequests();
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/dns/records")->assertOk();
+        $this->actingAs($user)->postJson("/api/domains/{$other->id}/dns/records", $this->a('one', '192.0.2.1', zone: 'example.net'))->assertCreated();
+        $this->actingAs($admin)->postJson("/api/domains/{$domain->id}/dns/records", $this->a('three', '192.0.2.3'))->assertCreated();
+    }
+
     public function test_the_limits_are_part_of_the_platform_settings(): void
     {
         $admin = User::factory()->admin()->create();
