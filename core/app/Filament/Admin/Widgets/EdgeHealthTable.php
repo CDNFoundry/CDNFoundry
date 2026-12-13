@@ -42,7 +42,7 @@ class EdgeHealthTable extends TableWidget
                 TextColumn::make('operational_state')->label('State')->state(fn (Edge $record): string => $this->edgeState($record))->badge()
                     ->tooltip(fn (Edge $record): ?string => data_get($record->capacity, 'last_rejection.reason'))
                     ->color(fn (string $state): string => match ($state) {
-                        'Healthy' => 'success', 'Drained', 'Disabled' => 'gray', 'Not reporting' => 'warning', default => 'danger',
+                        'Healthy' => 'success', 'Updating' => 'info', 'Drained', 'Disabled' => 'gray', 'Not reporting' => 'warning', default => 'danger',
                     }),
                 TextColumn::make('serving')->label('Serving')->state(fn (Edge $record): string => $record->servingLabel())->badge()
                     ->tooltip('From the probes other PoPs run against this edge, independent of its heartbeat.')
@@ -72,7 +72,11 @@ class EdgeHealthTable extends TableWidget
             return 'Not reporting';
         }
 
-        return data_get($edge->capacity, 'listener_ready') === true ? 'Healthy' : 'Degraded';
+        return match ($edge->listenerState()) {
+            'ready' => 'Healthy',
+            'updating' => 'Updating',
+            default => 'Degraded',
+        };
     }
 
     /** @return array{label: string, detail: string} */

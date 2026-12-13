@@ -71,15 +71,18 @@ class EdgeResource extends Resource
                     TextEntry::make('desired_runtime_versions')->label(FilamentHelp::label('Desired runtime versions', 'A value here means this edge is in a bounded fleet rollout or has version drift.'))
                         ->state(fn (Edge $record): string => self::formatRuntimeVersions($record->desired_runtime_versions, 'No rollout pending'))
                         ->columnSpanFull(),
-                    TextEntry::make('capacity.listener_ready')->label(FilamentHelp::label('Traffic listener', 'Ready only when the gateway revision matches and at least one assigned cell is ready.'))->badge()
-                        ->formatStateUsing(fn (mixed $state): string => match ($state) {
-                            true => 'Ready',
-                            false => 'Not ready',
+                    TextEntry::make('listener_state')->label(FilamentHelp::label('Traffic listener', 'Ready when the gateway runs the latest configuration and at least one assigned cell is ready. Updating while the gateway loads a change; it keeps serving the previous one.'))->badge()
+                        ->state(fn (Edge $record): string => $record->listenerState())
+                        ->formatStateUsing(fn (string $state): string => match ($state) {
+                            'ready' => 'Ready',
+                            'updating' => 'Updating',
+                            'not_ready' => 'Not ready',
                             default => 'Awaiting heartbeat',
                         })
-                        ->color(fn (mixed $state): string => match ($state) {
-                            true => 'success',
-                            false => 'danger',
+                        ->color(fn (string $state): string => match ($state) {
+                            'ready' => 'success',
+                            'updating' => 'info',
+                            'not_ready' => 'danger',
                             default => 'gray',
                         }),
                     TextEntry::make('capacity.gateway.ready')->label(FilamentHelp::label('Gateway process', 'The gateway has validated and activated a complete routing map.'))->badge()
