@@ -669,3 +669,51 @@ def test_config_page_turns_the_origin_probe_worker_on_and_off_like_the_cli(serve
     assert web.read(lambda e: e.features())["origin_probe"] == {"mode": "enabled"}, "an invalid mode changes nothing"
     assert post(port, "/config/feature/origin_probe", {"csrf": web.csrf, "mode": "disabled"})[0] == 303
     assert web.read(lambda e: e.features())["origin_probe"] == {"mode": "disabled"}
+
+
+HOSTILE_VALUES = ["", " ", "\x00", "../../etc/passwd", "a" * 70000, "💥", "' or 1=1--", "<script>x</script>", "{", "[]", "-1",
+                  "99999999999999999999", "null", "%00", "‮", "a\nb"]
+POST_PATHS = ["/", "/check", "/config", "/inventory", "/inventory/refresh", "/live/refresh", "/management-networks/add",
+              "/management-networks/remove", "/tls/set", "/tls/local", "/tls/remove", "/dns/check", "/deploy/ssh-defaults",
+              "/deploy/test", "/deploy/review", "/nodes/x/check", "/nodes/x/inventory", "/nodes/%00/check", "/jobs/x/cancel",
+              "/jobs/../../cancel", "/upgrade", "/rollback", "/backups", "/ha", "/secrets", "/nope"]
+FIELDS = ["name", "node", "host", "port", "user", "key", "cidr", "network", "manifest", "token", "release", "domain", "mode",
+          "certificate", "private_key", "action", "confirm", "role", "address", "ssh_port"]
+
+
+def raw(port: int, request: bytes) -> bytes:
+    import socket
+
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+        sock.sendall(request)
+        sock.shutdown(socket.SHUT_WR)
+        chunks = []
+        while chunk := sock.recv(65536):
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def test_hostile_forms_and_requests_always_get_an_answer(served, capfd):
+    import random
+
+    web, port = served
+    rng = random.Random(7)
+    for path in POST_PATHS:
+        for _ in range(4):
+            form = {rng.choice(FIELDS): rng.choice(HOSTILE_VALUES) for _ in range(rng.randint(0, 6))}
+            status, _body, _ = post(port, path, form)
+            assert status in {200, 303, 400, 403, 404, 409, 413}, (path, form, status)
+    for path in PAGES + ["/jobs/x/events", "/jobs/x/log.txt", "/api/logs?node=%00&c=../../x", "/%00", "/" + "a" * 5000,
+                         "/nodes/%F0%9F%92%A5", "/deploy?step=-1&node=../../x", "/tls?msg=" + "x" * 5000]:
+        status, _body, _ = get(port, path)
+        assert status < 600, path
+    for request in [b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: abc\r\n\r\n",
+                    b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: -5\r\n\r\nabc",
+                    b"POST /check HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 4\r\n\r\n\xff\xfe\xfd\xfc",
+                    b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 999999999\r\n\r\nx"]:
+        answer = raw(port, request)
+        assert answer.startswith(b"HTTP/1."), request
+        assert int(answer.split()[1]) in {400, 413}, (request, answer[:80])
+    # The server still serves after all of it, and nothing printed a Python traceback.
+    assert get(port, "/")[0] == 200
+    assert "Traceback" not in capfd.readouterr().err
