@@ -20,9 +20,9 @@ Website: <https://cdnfoundry.github.io/>. Documentation: <https://cdnfoundry.git
 
 | Tool | What it is for |
 | --- | --- |
-| **Admin panel** | Run the platform: pools, PoPs, DNS, users, settings, audit, and removal of retired edges |
+| **Admin panel** | Run the platform: pools, PoPs, DNS, users, settings, account limits, and removal of retired edges, with operations and audit records that open in a readable details sheet |
 | **Domain panel** | Customers manage their domains: DNS, origins, TLS, cache, security, analytics |
-| **Assistant** | Ask about documentation, platform health, or assigned domains, including their traffic and certificates; it keeps a session context and a history of past questions |
+| **Assistant** | Ask about documentation, platform health, or assigned domains, including their traffic, settings, and certificates; it answers in English, keeps a session context, and keeps a history of past questions |
 | **API** | Automate domain and platform operations with policy-scoped tokens, described by an OpenAPI 3.1 contract and a browsable API reference |
 | **Fleet CLI and Fleet web** | Install, upgrade, back up, and roll back hosts over SSH, from the command line or a local web page |
 | **Grafana** | Dashboards in role-based folders for operations, security, support, and business, with alerts and runbooks |
@@ -39,6 +39,7 @@ Website: <https://cdnfoundry.github.io/>. Documentation: <https://cdnfoundry.git
 - **Security updates:** an administrator asks for a newer managed WAF or scanner in the panel; an operator deploys it with Fleet, one canary host first if wanted. The panel never deploys.
 - **Geolocation:** signed IPFire country and ASN data refreshed daily, with custom MMDB sources supported.
 - **Visibility:** domain analytics with response time percentiles (P50, P95, P99), a previous-period comparison, click-to-filter, and a cache and origin diagnosis. A Request logs page searches individual requests with typed filters and exports them as CSV or NDJSON in a background job; an administrator can turn it off. Alerts fire on jumps in server errors and response time. Redacted logs, revision acknowledgements, and operation status complete the picture.
+- **Account limits:** caps on domains per user, DNS records, proxied records, and rules per domain, and on API writes to one domain each minute, set in Platform settings.
 - **Data placement:** usage history and the control database can each run in the fleet or on a PostgreSQL server you operate.
 - **Bounded storage:** telemetry expires by retention, and when the ClickHouse disk runs low the oldest telemetry is dropped first, so telemetry gives up space before other data does.
 
