@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\DomainLifecycleState;
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,6 +11,8 @@ use Illuminate\Support\Facades\DB;
 
 class EdgePool extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $guarded = [];
 
     // Retained only for mixed-version database compatibility during contract.

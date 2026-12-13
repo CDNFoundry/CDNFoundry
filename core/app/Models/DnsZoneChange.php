@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class DnsZoneChange extends Model
 {
+    use BindsIntegerRouteKeys;
+
     public $timestamps = false;
 
     protected $guarded = [];

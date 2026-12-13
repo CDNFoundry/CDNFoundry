@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 
@@ -13,6 +14,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class RateMitigation extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $guarded = [];
 
     protected function casts(): array

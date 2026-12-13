@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use App\Models\Concerns\StoredInUsageDatabase;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['edge_id', 'kind', 'name', 'generation', 'last_contiguous_sequence', 'highest_sequence', 'first_bucket_start', 'through', 'open_gaps', 'lost_intervals', 'closed_at', 'last_report_at'])]
 class UsageCounterProducer extends Model
 {
+    use BindsIntegerRouteKeys;
     use StoredInUsageDatabase;
 
     public const BUCKET_SECONDS = 300;

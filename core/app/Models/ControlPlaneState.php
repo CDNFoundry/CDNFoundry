@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 
 class ControlPlaneState extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $table = 'control_plane_state';
 
     public $incrementing = false;

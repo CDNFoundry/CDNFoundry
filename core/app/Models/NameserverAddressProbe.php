@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use App\Support\PlatformSettings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class NameserverAddressProbe extends Model
 {
+    use BindsIntegerRouteKeys;
+
     /** An answer stays good for this long; after that the address must answer again before it can be saved again. */
     public const ANSWER_VALID_HOURS = 24;
 

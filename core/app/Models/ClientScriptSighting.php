@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['domain_id', 'kind', 'page_path', 'resource', 'first_seen_at', 'last_seen_at', 'approved_at', 'source'])]
 class ClientScriptSighting extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected function casts(): array
     {
         return ['first_seen_at' => 'datetime', 'last_seen_at' => 'datetime', 'approved_at' => 'datetime'];

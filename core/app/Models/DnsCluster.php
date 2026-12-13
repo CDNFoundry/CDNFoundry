@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['name', 'location', 'enabled', 'api_url', 'api_key', 'server_id', 'nameservers', 'capacity_zones', 'operational_notes', 'last_health_status', 'last_health_error', 'last_health_at', 'last_reconciled_revision', 'transfer_endpoint', 'transfer_tsig_secret'])]
 class DnsCluster extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected static function booted(): void
     {
         // The signing secret for zone transfers is generated, never typed, and is shown to nobody.

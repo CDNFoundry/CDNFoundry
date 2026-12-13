@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DomainLifecycleState;
 use App\Enums\UserType;
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use App\Support\AccountLimits;
 use App\Support\DomainName;
 use App\Support\DomainNameserverVerification;
@@ -45,6 +46,7 @@ use Illuminate\Validation\ValidationException;
 #[Fillable(['name', 'display_name', 'lifecycle_state', 'revision', 'nameservers_verified_at', 'nameservers_verified_by', 'disabled_at', 'deprovision_after', 'proxy_settings', 'active_edge_revision', 'cache_settings', 'cache_epoch', 'cache_development_mode_until', 'tls_mode', 'active_tls_certificate_id', 'security_settings', 'security_state', 'automatic_security_state', 'security_overlay_sequence', 'security_state_changed_at', 'waf_profile', 'waf_tuning', 'safe_upload', 'security_alert', 'credential_check', 'sensitive_data_check', 'ai_protection', 'api_schema', 'jwt_validation', 'client_security', 'delegation_token', 'delegation_nameservers', 'claim_expires_at'])]
 class Domain extends Model
 {
+    use BindsIntegerRouteKeys;
     use SoftDeletes;
 
     public function resolveRouteBinding($value, $field = null)

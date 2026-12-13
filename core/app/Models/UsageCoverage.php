@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use App\Models\Concerns\StoredInUsageDatabase;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['interval_start', 'interval_end', 'status', 'reason', 'domains_with_traffic', 'built_at'])]
 class UsageCoverage extends Model
 {
+    use BindsIntegerRouteKeys;
     use StoredInUsageDatabase;
 
     public const RETRY_HOURS = 24;

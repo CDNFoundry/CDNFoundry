@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use App\Support\Impersonation;
 use App\Support\RecordDetail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -11,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['actor_id', 'action', 'subject_type', 'subject_id', 'metadata', 'ip_address'])]
 class AuditLog extends Model
 {
+    use BindsIntegerRouteKeys;
+
     public $timestamps = false;
 
     public function actor(): BelongsTo
