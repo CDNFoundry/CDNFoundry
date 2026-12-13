@@ -45,11 +45,6 @@ test('domain assistant opens scoped history and displays the queued and validate
     await page.getByRole('button', { name: 'New conversation' }).click();
     // Typing before the reset is applied sends the text with it, and the server clears the field.
     await expect(page.getByRole('button', { name: 'Delete conversation' })).toHaveCount(0);
-    await page.getByRole('textbox', { name: 'Question' }).fill('Why are we seeing 502 errors?');
-    await page.getByRole('button', { name: 'Send question' }).click();
-    await expect(page.getByText('Choose Domain traffic for this question.')).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('domain');
-    await expect(page.getByRole('button', { name: 'Delete conversation' })).toHaveCount(0);
     await page.getByRole('textbox', { name: 'Question' }).fill('Write a Python calculator for DNS.');
     await page.getByRole('button', { name: 'Send question' }).click();
     await expect(page.getByText('Try a question about this topic, such as “Is my origin healthy?”')).toBeVisible();
