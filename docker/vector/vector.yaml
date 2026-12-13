@@ -80,7 +80,7 @@ transforms:
     drop_on_error: true
     source: |
       # Only this node's cells hold the node secret; drop lines other containers forge.
-      expected_proof = sha2!("cdnf-telemetry-v1|" + get_env_var!("EDGE_STATUS_TOKEN"), variant: "SHA-256")
+      expected_proof = sha2("cdnf-telemetry-v1|" + get_env_var!("EDGE_STATUS_TOKEN"), variant: "SHA-256")
       presented_proof = string(.telemetry_proof) ?? ""
       if presented_proof != expected_proof { abort }
       del(.telemetry_proof)
