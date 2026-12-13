@@ -175,9 +175,13 @@ class PlatformAssistantTest extends TestCase
         Http::fake([config('services.clickhouse.url').'*' => Http::sequence()
             ->push($hour(100, 2, 900, 10)."\n".$hour(50, 1, 300, 10))
             ->push('')
+            ->push(json_encode(['domain_id' => 7, 'requests' => 120]))
             ->push('private-backend-error-fixture', 503)]);
 
-        $traffic = json_decode($tool->handle(new Request), true)['traffic'];
+        $result = json_decode($tool->handle(new Request), true);
+        $traffic = $result['traffic'];
+        $this->assertSame([['domain_number' => 7, 'requests' => 120]], $traffic['busiest_domains_last_24_hours']);
+        $this->assertSame(['domains', 'active_domains', 'domain_users', 'enabled_edges', 'proxied_records'], array_keys($result['inventory']));
         $this->assertSame('available', $traffic['availability']);
         $this->assertSame(150, $traffic['last_24_hours']['requests']);
         $this->assertSame(3, $traffic['last_24_hours']['responses_5xx']);
@@ -201,10 +205,19 @@ class PlatformAssistantTest extends TestCase
         Http::fake([config('services.clickhouse.url').'*' => Http::sequence()
             ->push(json_encode(['requests' => 10, 'bytes_out' => 900, 'cache_hits' => 8, 'origin_errors' => 1, 'responses_502' => 2, 'cache_misses' => 1]))
             ->push(json_encode(['dns_queries' => 14]))
+            ->push(json_encode(['requests' => 6, 'bytes_out' => 500, 'cache_hits' => 3, 'origin_errors' => 0, 'security_blocks' => 2]))
+            ->push(json_encode(['dns_queries' => 9]))
+            ->push(json_encode(['status' => 200, 'requests' => 8])."\n".json_encode(['status' => 502, 'requests' => 2]))
+            ->push(json_encode(['country' => 'SG', 'continent' => 'AS', 'requests' => 10, 'bytes_out' => 900]))
+            ->push(json_encode(['errors' => 1, 'latency_sum_ms' => 40, 'latency_samples' => 2, 'average_latency_ms' => 20]))
             ->push('private-backend-error-fixture', 503)]);
 
         $result = json_decode($tool->handle(new Request), true);
         $this->assertSame(10, $result['requests']);
+        $this->assertSame(['requests' => 6, 'cache_hits' => 3, 'origin_errors' => 0, 'security_blocks' => 2, 'bytes_out' => 500], $result['previous_24_hours']);
+        $this->assertSame([['status' => 200, 'requests' => 8], ['status' => 502, 'requests' => 2]], $result['responses_by_status']);
+        $this->assertSame([['country' => 'SG', 'requests' => 10]], $result['top_countries']);
+        $this->assertEquals(20, $result['origin_response_average_ms']);
         $this->assertSame(2, $result['responses_502']);
         $this->assertSame(1, $result['cache_misses']);
         $this->assertSame(14, $result['dns_queries']);
@@ -217,7 +230,7 @@ class PlatformAssistantTest extends TestCase
         $this->assertSame('{"availability":"unavailable","reason":"analytics_unavailable"}', $tool->handle(new Request));
         $domain->users()->detach($actor);
         $this->assertSame('{"availability":"unavailable"}', $tool->handle(new Request));
-        Http::assertSentCount(3);
+        Http::assertSentCount(8);
     }
 
     public function test_traffic_falls_back_to_partial_accounting_for_the_selected_domain(): void

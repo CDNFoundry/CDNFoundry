@@ -71,6 +71,7 @@ final readonly class InspectAssistantDomain implements Tool
             'availability' => 'available',
             'domain' => $domain->name,
             'lifecycle' => $domain->getRawOriginal('lifecycle_state'),
+            'nameservers_verified' => $domain->nameservers_verified_at !== null,
             'verified_at' => $domain->nameservers_verified_at?->toIso8601String(),
             'revision' => $domain->revision,
             'active_edge_revision' => $domain->active_edge_revision,
@@ -86,8 +87,19 @@ final readonly class InspectAssistantDomain implements Tool
                 'waf' => array_key_exists($wafProfile, ManagedWaf::PROFILES) ? $wafProfile : 'off',
                 'has_firewall_rules' => $domain->securityRules()->where('enabled', true)->exists(),
                 'has_rate_limits' => $domain->securityRules()->where('enabled', true)->whereNotNull('rate_limit')->exists(),
+                // Counts only: rule values can hold addresses, paths and names that stay on the platform.
+                'firewall_rules' => [
+                    'total' => $domain->securityRules()->count(),
+                    'enabled_by_action' => $domain->securityRules()->where('enabled', true)->toBase()
+                        ->selectRaw('action, count(*) AS rules')->groupBy('action')->orderBy('action')->pluck('rules', 'action')->map(fn (mixed $count): int => (int) $count)->all(),
+                    'enabled_with_rate_limit' => $domain->securityRules()->where('enabled', true)->whereNotNull('rate_limit')->count(),
+                ],
             ],
             'has_request_rules' => $domain->requestRules()->where('enabled', true)->exists(),
+            'enabled_request_rules_by_type' => $domain->requestRules()->where('enabled', true)->toBase()
+                ->selectRaw('type, count(*) AS rules')->groupBy('type')->orderBy('type')->pluck('rules', 'type')->map(fn (mixed $count): int => (int) $count)->all(),
+            'dns_record_count' => $domain->dnsRecords()->count(),
+            'proxied_record_count' => $domain->dnsRecords()->where('mode', 'proxied')->count(),
             'has_active_log_push' => $domain->logPushDestinations()->where('status', 'active')->exists(),
             'has_active_notification_channel' => NotificationChannel::query()
                 ->where('user_id', $this->scope->administrator ? null : $this->scope->actorId)->where('status', 'active')->exists(),

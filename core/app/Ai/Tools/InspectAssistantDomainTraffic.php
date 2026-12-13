@@ -19,7 +19,7 @@ final readonly class InspectAssistantDomainTraffic implements Tool
 
     public function description(): string
     {
-        return 'Read aggregate request, DNS, cache, origin error, and security counts for the selected domain over the last 24 complete UTC hours.';
+        return 'Read aggregate request, DNS, cache, status code, country, origin error and response time, and security counts for the selected domain over the last 24 complete UTC hours, with the 24 hours before them.';
     }
 
     public function handle(Request $request): string
@@ -36,7 +36,12 @@ final readonly class InspectAssistantDomainTraffic implements Tool
         $to = CarbonImmutable::now('UTC')->startOfHour();
         $range = ['from' => $to->subDay(), 'to' => $to, 'raw' => false];
         try {
-            $totals = $this->analytics->withinWidgetBudget()->summary($domain, $range, includeDiagnostics: true);
+            $store = $this->analytics->withinWidgetBudget();
+            $totals = $store->summary($domain, $range, includeDiagnostics: true);
+            $previous = $store->summary($domain, ['from' => $range['from']->subDay(), 'to' => $range['from'], 'raw' => false]);
+            $statuses = array_slice($store->aggregate($domain, $range, 'status-codes'), 0, 8);
+            $countries = array_slice($store->aggregate($domain, $range, 'countries'), 0, 5);
+            $origin = $store->aggregate($domain, $range, 'origin')[0] ?? [];
         } catch (AnalyticsUnavailableException) {
             return $this->accountingSummary($domain->id, $range['from'], $to);
         }
@@ -60,6 +65,16 @@ final readonly class InspectAssistantDomainTraffic implements Tool
             'cache_bypasses' => (int) ($totals['cache_bypasses'] ?? 0),
             'security_blocks' => (int) ($totals['security_blocks'] ?? 0),
             'bytes_out' => (int) ($totals['bytes_out'] ?? 0),
+            'cache_hit_ratio' => (float) ($totals['cache_ratio'] ?? 0),
+            'responses_by_status' => array_map(fn (array $row): array => ['status' => (int) $row['status'], 'requests' => (int) $row['requests']], $statuses),
+            'top_countries' => array_map(fn (array $row): array => ['country' => (string) $row['country'], 'requests' => (int) $row['requests']], $countries),
+            'origin_response_average_ms' => (int) ($origin['latency_samples'] ?? 0) > 0 ? round((float) $origin['average_latency_ms'], 1) : null,
+            'previous_24_hours' => [
+                'requests' => (int) ($previous['requests'] ?? 0), 'cache_hits' => (int) ($previous['cache_hits'] ?? 0),
+                'origin_errors' => (int) ($previous['origin_errors'] ?? 0), 'security_blocks' => (int) ($previous['security_blocks'] ?? 0),
+                'bytes_out' => (int) ($previous['bytes_out'] ?? 0),
+            ],
+            'limits' => 'Totals of the last 24 complete UTC hours and the 24 before them. Response time is an average of requests that reached the origin.',
         ], JSON_THROW_ON_ERROR);
     }
 
