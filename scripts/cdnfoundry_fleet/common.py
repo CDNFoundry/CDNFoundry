@@ -107,8 +107,10 @@ def load_json(path: Path) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise StateError(f"Missing file: {path}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise StateError(f"Invalid JSON in {path}: {exc}") from exc
+    except OSError as exc:
+        raise StateError(f"Cannot read {str(path)[:200]}: {exc.strerror or exc}") from exc
 
 
 def validate_node_name(value: str) -> str:

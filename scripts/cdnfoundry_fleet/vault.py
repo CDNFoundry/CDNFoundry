@@ -76,13 +76,21 @@ class Vault:
     def unlock(self) -> None:
         if not self.exists():
             raise VaultError(f"No fleet vault at {self.path}; run setup first")
-        with self._connect() as conn:
-            row = conn.execute("SELECT value FROM meta WHERE key='salt'").fetchone()
-            if row is None:
-                raise VaultError("The fleet vault is damaged: no salt")
-            self._key = _derive(self._passphrase, bytes(row[0]))
-            if self._get(conn, VERIFIER_PATH)[0] != VERIFIER_TEXT:
-                raise VaultError("Wrong passphrase")
+        # Read the header before SQLite touches the file, so a file that is not a vault is refused and never rewritten.
+        with self.path.open("rb") as handle:
+            header = handle.read(16)
+        if header != b"SQLite format 3\x00":
+            raise VaultError(f"{self.path} is not a Fleet vault or is damaged; restore it from a vault backup")
+        try:
+            with self._connect() as conn:
+                row = conn.execute("SELECT value FROM meta WHERE key='salt'").fetchone()
+                if row is None:
+                    raise VaultError("The fleet vault is damaged: no salt")
+                self._key = _derive(self._passphrase, bytes(row[0]))
+                if self._get(conn, VERIFIER_PATH)[0] != VERIFIER_TEXT:
+                    raise VaultError("Wrong passphrase")
+        except sqlite3.DatabaseError as exc:
+            raise VaultError(f"{self.path} is not a Fleet vault or is damaged ({exc}); restore it from a vault backup") from exc
 
     def _put(self, conn: sqlite3.Connection, path: str, data: bytes, mode: int) -> None:
         assert self._key is not None

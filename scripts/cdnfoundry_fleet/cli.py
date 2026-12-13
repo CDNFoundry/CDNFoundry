@@ -4,6 +4,7 @@ import argparse
 import copy
 import re
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -1548,6 +1549,17 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("cancelled", file=sys.stderr)
         return 130
+    except OSError as exc:
+        # A path the operator typed that cannot be read or written: say which and why, never a traceback.
+        target = exc.filename if exc.filename is not None else ""
+        print(f"error: {exc.strerror or exc}: {str(target)[:200]}", file=sys.stderr)
+        return EXIT_VALIDATION
+    except Exception as exc:  # noqa: BLE001 - the last line of defence for an operator-facing tool
+        if os.environ.get("CDNF_FLEET_DEBUG"):
+            raise
+        print(f"internal error: {type(exc).__name__}: {str(exc)[:300]}", file=sys.stderr)
+        print("Nothing further was changed. Run again with CDNF_FLEET_DEBUG=1 for the full trace and report it.", file=sys.stderr)
+        return EXIT_EXTERNAL
 
 
 if __name__ == "__main__":
