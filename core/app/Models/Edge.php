@@ -20,6 +20,12 @@ class Edge extends Model
     /** An unused bootstrap token stops working after this many hours. */
     public const BOOTSTRAP_TOKEN_HOURS = 24;
 
+    /**
+     * How long a PoP whose gateway is up may take to load a new configuration before its listener counts as not ready.
+     * Until then it keeps serving the previous valid map, and its endpoints stay published.
+     */
+    public const LISTENER_CONVERGENCE_SECONDS = 120;
+
     protected $guarded = [];
 
     protected $hidden = ['bootstrap_token_hash', 'identity_hash', 'identity_csr_hash', 'identity_certificate', 'pending_identity_certificate', 'pending_identity_csr_hash'];
@@ -95,6 +101,28 @@ class Edge extends Model
         }
 
         return $results->where('ok', true)->count() * 2 > $results->count();
+    }
+
+    /**
+     * The traffic listener as the heartbeat reports it: ready, updating (the gateway is up and still loading a change
+     * for less than LISTENER_CONVERGENCE_SECONDS), not_ready, or unknown before the first heartbeat.
+     */
+    public function listenerState(): string
+    {
+        $capacity = $this->capacity ?? [];
+        if (! array_key_exists('listener_ready', $capacity)) {
+            return 'unknown';
+        }
+        if ($capacity['listener_ready'] === true) {
+            return 'ready';
+        }
+        $since = $capacity['listener_not_ready_since'] ?? null;
+        $gatewayUp = ($capacity['gateway']['ready'] ?? false) === true;
+        if ($gatewayUp && is_string($since) && CarbonImmutable::parse($since)->gt(now()->subSeconds(self::LISTENER_CONVERGENCE_SECONDS))) {
+            return 'updating';
+        }
+
+        return 'not_ready';
     }
 
     public function servingLabel(): string

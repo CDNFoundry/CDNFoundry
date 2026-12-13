@@ -386,6 +386,10 @@ class EdgeAgentController extends Controller
             'bootstrap_token_hash' => null, 'bootstrap_consumed_at' => null,
             'capacity' => array_merge($edge->capacity ?? [], [
                 'listener_ready' => $listenerReady, 'gateway' => $data['gateway'] ?? null,
+                // When the listener stopped being ready, so a change still loading reads as updating, not as a fault.
+                'listener_not_ready_since' => $listenerReady ? null
+                    : (($edge->capacity['listener_ready'] ?? false) === false && isset($edge->capacity['listener_not_ready_since'])
+                        ? $edge->capacity['listener_not_ready_since'] : now()->toIso8601String()),
                 // Zone-transfer progress of this node's DNS service: the last change it has pulled.
                 ...(isset($data['dns']) ? ['dns' => [...$data['dns'], 'reported_at' => now()->toIso8601String()]] : []),
                 'cells' => $data['cells'], 'noisy_domains' => $data['noisy_domains'],
