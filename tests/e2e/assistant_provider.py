@@ -79,22 +79,25 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             if context.get('diagnostic_signal') and context['diagnostic_signal'] != 'upstream availability':
                 self.send_error(400)
                 return
-            if 'origin_health' in evidence:
-                if (evidence.get('reason') != 'analytics_unavailable'
-                        or evidence['origin_health']['proxied_records_by_health'] != {'unknown': 1}
-                        or 'assistant-origin.example.test' in text or '192.0.2.1' in text or 'Why is this domain' in text
-                        or 'Check upstream availability?' in text):
+            if 'traffic' in evidence:
+                if (evidence['traffic'].get('reason') != 'analytics_unavailable'
+                        or [record.get('origin_status') for record in evidence['domain']['dns_records']] != ['unknown']
+                        or 'assistant-origin.example.test' in text or '192.0.2.1' in text
+                        or context.get('question') not in ('Why is this domain returning 502?', 'Check upstream availability?')):
                     self.send_error(400)
                     return
                 answer = 'Traffic is unavailable. The origin health sample has one record with unknown health.'
-            elif 'first_check' in evidence:
-                if (evidence['first_check'].get('area') != 'dns' or evidence['first_check'].get('status') != 'outage'
-                        or 'groups' in evidence or 'Which service should I investigate first?' in text):
+            elif 'platform_health' in evidence:
+                health = evidence['platform_health']
+                if (health.get('groups') != {'dns': 'outage', 'edge': 'degraded'}
+                        or 'dns' not in health.get('checks_for_unhealthy_groups', {})
+                        or context.get('question') != 'Which service should I investigate first?'):
                     self.send_error(400)
                     return
                 answer = 'Check DNS primary first. The published health snapshot reports a DNS outage.'
             else:
-                if 'DNS-01' not in text or 'How does CDNFoundry use DNS-01' in text:
+                if (context.get('question') != 'How does CDNFoundry use DNS-01 for managed certificates?'
+                        or 'DNS-01' not in json.dumps(evidence)):
                     self.send_error(400)
                     return
                 answer = 'CDNFoundry uses DNS-01 to validate a managed certificate.'
@@ -165,8 +168,9 @@ def main():
                             '--endpoint', f'https://{HOST}:{server.server_port}/queue', '--private-address', address,
                             '--model', 'fixture-model', '--ca-file', str(cert), scenario,
                         ], check=True, timeout=180, env={**os.environ, 'CDNF_ASSISTANT_TEST_API_KEY': 'fixture-key'})
-                    if Fixture.seen.count('bounded_classification') != 1:
-                        raise RuntimeError('Expected exactly one classifier request through the queue')
+                    # The model reads the redacted question itself, so no separate classification call is made.
+                    if Fixture.seen.count('bounded_classification') != 0:
+                        raise RuntimeError('A classifier request reached the provider')
             finally:
                 server.shutdown()
                 runner.join()
