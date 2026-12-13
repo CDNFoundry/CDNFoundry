@@ -40,6 +40,16 @@ class DnsRecordApiTest extends TestCase
         $this->assertDatabaseHas('dns_records', ['type' => 'NS', 'content' => 'ns1.example.net.']);
     }
 
+    public function test_a_target_made_only_of_dots_is_a_validation_error(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+
+        foreach (['..', '...', ' .. '] as $content) {
+            $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", ['type' => 'CNAME', 'name' => 'www', 'content' => $content, 'ttl' => 300])->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('dns_records', 0);
+    }
+
     public function test_only_administrators_can_create_update_delete_or_bulk_manage_ns_records(): void
     {
         [$user, $domain] = $this->ownedDomain();
