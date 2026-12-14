@@ -8,8 +8,7 @@
 #   security-patches  security patch tags only: a tag on security/X.Y whose release notes
 #                     record a security patch of an earlier tag in the same X.Y series
 #
-# The owner fills in the security-patches key once, as described in
-# docs/operations/security-patches.md (One-time GitHub setup). Until then the line stays
-# commented out and no security patch release verifies.
+# The security-patches key belongs to the project machine user. A changed key reaches Fleet only
+# through a release signed by a key already listed here (docs/operations/signing-key-rotation.md).
 release-owner namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEJ3OoQi/Jh6M9qnqvLLxPvbj4qMv8hbfF4UxxLAolwl
-# security-patches namespaces="git" ssh-ed25519 <project machine user public signing key>
+security-patches namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILeD+hXpE+MME+g+qzpZG/9Ggseuv9g1WwMwpW57zk2d
