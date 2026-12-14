@@ -1,0 +1,123 @@
+name: Security patches
+
+# Each day, and after every normal release, find the latest release, plan its security branch, and look for fixed
+# advisories in its dependencies and images. Detection and preparation run default-branch code with a read-only token
+# and no secrets. See docs/operations/security-patches.md.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Plan and prepare only; write no branch, tag, or status
+        type: boolean
+        default: true
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    # A CI run of a release tag has the tag as its head branch.
+    branches: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-patches
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Find the latest release and its fixes
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.plan.outputs.result }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+      dry_run: ${{ steps.mode.outputs.dry_run }}
+    steps:
+      - name: Choose dry run or live
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+          LIVE: ${{ vars.SECURITY_PATCHES_LIVE }}
+        run: |
+          # A manual run is a dry run unless asked otherwise. Scheduled and release-triggered runs are live only once the
+          # owner has finished the one-time setup and set the repository variable SECURITY_PATCHES_LIVE to true.
+          if [[ "${EVENT}" == "workflow_dispatch" ]]; then dry_run="${DRY_RUN_INPUT}"; elif [[ "${LIVE}" == "true" ]]; then dry_run=false; else dry_run=true; fi
+          echo "dry_run=${dry_run}" >> "${GITHUB_OUTPUT}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch every release tag and security branch
+        run: git fetch --force --tags origin '+refs/heads/security/*:refs/remotes/origin/security/*'
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - name: Plan
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MINIMUM: ${{ vars.SECURITY_PATCH_MIN_SEVERITY || 'HIGH' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/security_patches.py plan --minimum-severity "${MINIMUM}" --out security-patches | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "result=$(jq -r .result security-patches/plan.json)" >> "${GITHUB_OUTPUT}"
+          echo "candidate=$(jq -c '.candidate // empty' security-patches/plan.json)" >> "${GITHUB_OUTPUT}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: security-patches-plan
+          path: security-patches/plan.json
+          retention-days: 30
+
+  prepare:
+    name: Prepare the candidate
+    needs: plan
+    if: needs.plan.outputs.candidate != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch every release tag
+        run: git fetch --force --tags origin
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.4'
+          tools: composer
+          coverage: none
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: edge-agent/go.mod
+          cache: false
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: security-patches-plan
+          path: security-patches
+      - name: Build the candidate and check the patch content rule
+        run: |
+          set -euo pipefail
+          git config user.name "CDNFoundry security patches"
+          git config user.email "security-patches@users.noreply.github.com"
+          python3 scripts/ci/security_patches.py prepare --out security-patches | tee -a "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: security-patches-candidate
+          path: |
+            security-patches/candidate.json
+            security-patches/candidate.bundle
+          retention-days: 30
