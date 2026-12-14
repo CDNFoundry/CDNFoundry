@@ -1,0 +1,264 @@
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+sys.path.insert(0, str(ROOT / "tests" / "fleet"))
+
+import security_patches as sp  # noqa: E402
+from release_fixtures import COMPONENTS, git, signed_repo  # noqa: E402
+
+TODAY = dt.date(2026, 12, 14)
+A, B = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+COMPOSER = {"content-hash": "x", "packages": [{"name": "vendor/library", "version": "1.4.0", "require": {"vendor/helper": "^1"}},
+                                              {"name": "vendor/helper", "version": "1.0.0"}], "packages-dev": [{"name": "dev/tool", "version": "3.0.0"}]}
+NPM = {"name": "core", "lockfileVersion": 3, "packages": {"": {}, "node_modules/axios": {"version": "1.7.0"}, "node_modules/vite": {"version": "7.0.0", "dev": True}}}
+GO_MOD = "module example.test/agent\n\ngo 1.26\n\nrequire golang.org/x/net v0.30.0\n"
+COMPOSE = f"services:\n  database:\n    image: postgres:18.6-alpine3.24@{A}\n"
+
+
+class World:
+    """A fixture world assembled in the test, written to JSON for the CLI."""
+
+    def __init__(self) -> None:
+        self.data = {"releases": {}, "assets": {}, "tags": {}, "advisories": {"GitHub Advisory Database": [], "OSV": []}, "scans": {},
+                     "registry_tags": {}, "registry_digests": {}, "unreachable": [], "unpublished_images": [], "bad_bundles": []}
+
+    def publish(self, repo, tag: str, *, bundle: bool = True, draft: bool = False, prerelease: bool = False) -> None:
+        commit = git(repo.path, "rev-parse", f"refs/tags/{tag}^{{commit}}")
+        manifest = {"schema_version": 1, "release_version": tag, "source_commit": commit,
+                    "images": [{"component": c, "image": f"ghcr.io/cdnfoundry/cdnfoundry-{c}@{A}"} for c in COMPONENTS]}
+        assets = [{"name": "release-manifest.json", "url": f"https://api.github.com/assets/{tag}/m"}]
+        self.data["assets"][f"https://api.github.com/assets/{tag}/m"] = manifest
+        if bundle:
+            assets.append({"name": "release-manifest.sigstore.json", "url": f"https://api.github.com/assets/{tag}/b"})
+            self.data["assets"][f"https://api.github.com/assets/{tag}/b"] = {}
+        self.data["releases"][tag] = {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": assets}
+
+    def advisory(self, source: str, ecosystem: str, package: str, ident: str, severity: str, fixed: list[str], aliases: list[str] | None = None) -> None:
+        self.data["advisories"][source].append({"id": ident, "ecosystem": ecosystem, "package": package, "severity": severity, "fixed": fixed,
+                                                "url": f"https://example.test/{ident}", "aliases": aliases or []})
+
+    def world(self, tmp: Path) -> sp.FixtureWorld:
+        path = tmp / "world.json"
+        path.write_text(json.dumps(self.data))
+        return sp.FixtureWorld(path)
+
+
+def release(repo, tag: str, key=None) -> None:
+    repo.write("core/composer.lock", json.dumps(COMPOSER, indent=4))
+    repo.write("core/package-lock.json", json.dumps(NPM, indent=2))
+    repo.write("edge-agent/go.mod", GO_MOD)
+    repo.write("edge-agent/go.sum", "golang.org/x/net v0.30.0 h1:x=\ngolang.org/x/net v0.30.0/go.mod h1:y=\n")
+    repo.write(sp.COMPOSE, COMPOSE)
+    repo.notes(tag)
+    repo.commit(f"release {tag}")
+    repo.tag(tag, key=key or repo.owner)
+
+
+@pytest.fixture()
+def repo(tmp_path: Path):
+    repo = signed_repo(tmp_path)
+    release(repo, "v9.11.5")
+    release(repo, "v9.12.40")
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", str(origin))
+    git(repo.path, "remote", "add", "origin", str(origin))
+    git(repo.path, "push", "-q", "origin", "main", "--tags")
+    git(repo.path, "push", "-q", "origin", "v9.11.5^{commit}:refs/heads/security/9.11")
+    git(repo.path, "fetch", "-q", "origin")
+    return repo
+
+
+@pytest.fixture()
+def world(repo) -> World:
+    world = World()
+    world.publish(repo, "v9.11.5")
+    world.publish(repo, "v9.12.40")
+    return world
+
+
+def run_plan(repo, world: World, tmp: Path, **options) -> dict:
+    return sp.plan(repo.path, world.world(tmp), minimum=options.get("minimum", "HIGH"), today=TODAY, signers_file=repo.path / "security/allowed_signers",
+                   exceptions_text=options.get("exceptions"))
+
+
+def test_a_no_fix_day_patches_nothing_and_says_so(repo, world, tmp_path: Path) -> None:
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "no-fix" and document["candidate"] is None
+    assert document["latest_release"]["tag"] == "v9.12.40" and document["security_branch"] == "security/9.12"
+    assert document["enrollment"]["action"] == "create" and document["superseded"] == ["security/9.11"]
+    assert document["sources"] == {"GitHub Advisory Database": "answered", "OSV": "answered", "Trivy": "answered"}
+    assert sp.validate_status(sp.status_document(document)) == []
+
+
+def test_a_qualifying_fix_is_combined_into_one_candidate_that_passes_the_content_rule(repo, world, tmp_path: Path) -> None:
+    world.advisory("GitHub Advisory Database", "composer", "vendor/library", "GHSA-aaaa-bbbb-cccc", "HIGH", ["1.4.2"], ["CVE-2026-1"])
+    world.advisory("OSV", "composer", "vendor/library", "CVE-2026-1", "HIGH", ["1.4.1", "1.4.2", "2.0.0"], ["GHSA-aaaa-bbbb-cccc"])
+    world.advisory("OSV", "npm", "axios", "GHSA-dddd-eeee-ffff", "CRITICAL", ["1.7.4"])
+    world.advisory("OSV", "npm", "axios", "GHSA-low0-low0-low0", "LOW", ["1.8.0"])
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "fix-available"
+    fixes = {f["package"]: f for f in document["fixes"]}
+    assert set(fixes) == {"vendor/library", "axios"}
+    assert fixes["vendor/library"]["to"] == "1.4.2" and fixes["vendor/library"]["id"] == "GHSA-aaaa-bbbb-cccc"
+    assert "GitHub Advisory Database" in fixes["vendor/library"]["source"] and "OSV" in fixes["vendor/library"]["source"]
+    assert document["candidate"] == {"base": "v9.12.40", "tag": "v9.12.41"}
+    detection = sp.Detection(document["fixes"], document["blocked"], document["excepted"], document["sources"])
+    built = sp.prepare(repo.path, "v9.12.40", "v9.12.41", detection, sp.LockfileOnly(), TODAY)
+    assert built.report["ok"], built.report["violations"]
+    assert "No database migration, no configuration change." in built.notes and "GHSA-dddd-eeee-ffff" in built.notes
+    assert "base: v9.12.40" in built.notes
+    assert git(repo.path, "worktree", "list").count("\n") == 0  # the scratch worktree is gone
+
+
+def test_only_the_latest_series_is_patched_and_numbers_compare_as_numbers(repo, world, tmp_path: Path) -> None:
+    git(repo.path, "checkout", "-q", "main")
+    release(repo, "v10.0.3")
+    world.publish(repo, "v10.0.3")
+    world.advisory("OSV", "npm", "axios", "GHSA-dddd-eeee-ffff", "HIGH", ["1.7.4"])
+    document = run_plan(repo, world, tmp_path)
+    assert document["latest_release"]["tag"] == "v10.0.3" and document["candidate"]["tag"] == "v10.0.4"
+    assert document["superseded"] == ["security/9.11"]
+
+
+@pytest.mark.parametrize("problem", ["unverified", "lightweight", "draft", "prerelease", "no-bundle", "no-release", "bad-bundle", "unpublished"])
+def test_a_highest_tag_that_fails_a_check_blocks_and_never_falls_back(repo, world, tmp_path: Path, problem: str) -> None:
+    if problem == "unverified":
+        world.data["tags"]["v9.12.40"] = ["tag", False, "unknown_key"]
+    elif problem == "lightweight":
+        world.data["tags"]["v9.12.40"] = ["commit", False, "lightweight tag"]
+    elif problem in ("draft", "prerelease"):
+        world.publish(repo, "v9.12.40", **{problem: True})
+    elif problem == "no-bundle":
+        world.publish(repo, "v9.12.40", bundle=False)
+    elif problem == "no-release":
+        del world.data["releases"]["v9.12.40"]
+    elif problem == "bad-bundle":
+        world.data["bad_bundles"].append("v9.12.40")
+    else:
+        world.data["unpublished_images"].append(f"ghcr.io/cdnfoundry/cdnfoundry-core@{A}")
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "blocked" and document["latest_release"] is None
+    assert "v9.12.40" in document["blocked"][0]["reason"]
+    assert sp.validate_status(sp.status_document(document)) == []
+
+
+def test_an_unsigned_highest_tag_blocks(repo, world, tmp_path: Path) -> None:
+    git(repo.path, "checkout", "-q", "main")
+    release(repo, "v9.12.41", key=repo.stranger)
+    world.publish(repo, "v9.12.41")
+    assert "not from an allowed release signer" in run_plan(repo, world, tmp_path)["blocked"][0]["reason"]
+
+
+def test_an_unreachable_source_is_never_a_no_fix_day(repo, world, tmp_path: Path) -> None:
+    world.data["unreachable"].append("OSV")
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "not-fully-checked" and document["sources"]["OSV"].startswith("unavailable")
+
+
+def test_major_only_and_unfixed_findings_are_reported_not_skipped(repo, world, tmp_path: Path) -> None:
+    world.advisory("OSV", "composer", "vendor/library", "GHSA-major", "HIGH", ["2.0.1"])
+    world.advisory("OSV", "go", "golang.org/x/net", "GO-2026-1", "CRITICAL", [])
+    document = run_plan(repo, world, tmp_path)
+    reasons = {b["id"]: b["reason"] for b in document["blocked"]}
+    assert reasons == {"GHSA-major": "the fix exists only in a new major version", "GO-2026-1": "there is no upstream fix"}
+    assert document["result"] == "blocked-fixes" and document["candidate"] is None
+
+
+def test_a_time_limited_exception_moves_an_unfixed_finding_to_accepted(repo, world, tmp_path: Path) -> None:
+    world.advisory("OSV", "go", "golang.org/x/net", "GO-2026-1", "CRITICAL", [])
+    exceptions = ("exceptions:\n  - id: GO-2026-1\n    expires: 2027-01-10\n    evidence: The vulnerable function is not linked.\n    approved_by: owner\n"
+                  "  - id: GO-OLD\n    expires: 2026-12-01\n    evidence: old\n    approved_by: owner\n"
+                  "  - id: GO-FOREVER\n    expires: 2030-01-01\n    evidence: forever\n    approved_by: owner\n")
+    document = run_plan(repo, world, tmp_path, exceptions=exceptions)
+    assert [e["id"] for e in document["excepted"]] == ["GO-2026-1"] and not document["blocked"]
+    assert document["exception_problems"] == ["GO-OLD expired on 2026-12-01", "GO-FOREVER runs past the 90-day limit"]
+
+
+def test_an_image_moves_within_its_tag_line_when_the_newer_image_fixes_it(repo, world, tmp_path: Path) -> None:
+    old, new = f"postgres:18.6-alpine3.24@{A}", f"postgres:18.7-alpine3.24@{B}"
+    world.data["scans"][old] = [{"id": "CVE-2026-9", "package": "libpq", "fixed": "18.7", "severity": "HIGH", "url": "https://example.test/c", "class": "os-pkgs"}]
+    world.data["registry_tags"]["library/postgres"] = ["18.6-alpine3.24", "18.7-alpine3.24", "19.0-alpine3.24", "18.7-alpine3.25"]
+    world.data["registry_digests"]["library/postgres:18.7-alpine3.24"] = B
+    document = run_plan(repo, world, tmp_path)
+    assert document["fixes"] == [{"id": "CVE-2026-9", "ecosystem": "image", "severity": "HIGH", "source": "Trivy", "url": "https://example.test/c",
+                                  "package": "postgres", "from": old, "to": new}]
+    detection = sp.Detection(document["fixes"], [], [], document["sources"])
+    built = sp.prepare(repo.path, "v9.12.40", "v9.12.41", detection, sp.LockfileOnly(), TODAY)
+    assert built.report["ok"], built.report["violations"]
+
+
+def test_an_image_finding_with_no_newer_image_in_line_is_blocked(repo, world, tmp_path: Path) -> None:
+    world.data["scans"][f"postgres:18.6-alpine3.24@{A}"] = [{"id": "CVE-2026-9", "package": "libpq", "fixed": "18.7", "severity": "HIGH", "url": "u", "class": "os-pkgs"}]
+    document = run_plan(repo, world, tmp_path)
+    assert document["blocked"][0]["reason"] == "no image in the same tag line fixes it"
+
+
+def test_missed_events_are_recovered_and_the_branch_advances_only_when_patches_are_carried(repo, world, tmp_path: Path) -> None:
+    # The branch exists from an earlier patch: v9.12.41 fixed vendor/library on security/9.12.
+    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/security/9.12")
+    git(repo.path, "checkout", "-q", "-B", "patching", "v9.12.40")
+    fixed = json.loads(json.dumps(COMPOSER))
+    fixed["packages"][0]["version"] = "1.4.2"
+    repo.write("core/composer.lock", json.dumps(fixed, indent=4))
+    repo.notes("v9.12.41", base="v9.12.40", fixes=[{"id": "GHSA-x", "ecosystem": "composer", "package": "vendor/library", "from": "1.4.0", "to": "1.4.2"}])
+    repo.commit("security patch")
+    repo.tag("v9.12.41", key=repo.project)
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12", "--tags")
+    git(repo.path, "fetch", "-q", "origin")
+    world.publish(repo, "v9.12.41")
+    assert run_plan(repo, world, tmp_path)["enrollment"]["action"] == "none"
+
+    # A normal release from main that lacks the fix blocks the series with the conflict explained.
+    git(repo.path, "checkout", "-q", "main")
+    release(repo, "v9.12.42")
+    world.publish(repo, "v9.12.42")
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "blocked" and "v9.12.41 fixed GHSA-x in vendor/library (1.4.2), but v9.12.42 has vendor/library 1.4.0" in document["blocked"][0]["reason"]
+
+    # The next normal release carries it (dev received the fix), so the branch advances.
+    repo.write("core/composer.lock", json.dumps(fixed, indent=4))
+    repo.notes("v9.12.43")
+    repo.commit("release v9.12.43")
+    repo.tag("v9.12.43", key=repo.owner)
+    world.publish(repo, "v9.12.43")
+    document = run_plan(repo, world, tmp_path)
+    assert document["enrollment"]["action"] == "advance" and document["result"] == "no-fix"
+
+
+def test_status_schema_rejects_malformed_documents() -> None:
+    good = sp.status_document({"schema_version": 1, "run_at": "2026-12-14T03:00:00Z", "result": "no-fix", "latest_release": {"tag": "v1.2.3"},
+                               "security_branch": "security/1.2", "fixes": [], "blocked": [], "excepted": [], "sources": {}, "superseded": []},
+                              latest_patch={"tag": "v1.2.3"})
+    assert sp.validate_status(good) == []
+    for key, value in (("schema_version", 2), ("run_at", "yesterday"), ("result", "fine"), ("latest_release", {"tag": "main"}), ("fixes", "none"),
+                       ("latest_patch", {"tag": "v1.2"})):
+        assert sp.validate_status({**good, key: value})
+
+
+def test_the_cli_dry_run_writes_plan_candidate_and_status_and_pushes_nothing(repo, world, tmp_path: Path) -> None:
+    world.advisory("OSV", "npm", "axios", "GHSA-dddd-eeee-ffff", "CRITICAL", ["1.7.4"])
+    fixture = tmp_path / "fixture.json"
+    fixture.write_text(json.dumps(world.data))
+    out = tmp_path / "out"
+    refs_before = git(repo.path, "ls-remote", "origin")
+    common = ["--repo", str(repo.path), "--fixture", str(fixture), "--out", str(out), "--today", "2026-12-14"]
+    assert sp.main(["plan", *common, "--signers", str(repo.path / "security/allowed_signers"), "--exceptions", str(tmp_path / "none.yaml")]) == 0
+    assert sp.main(["prepare", *common, "--lockfile-only-fixture"]) == 0
+    assert sp.main(["status", *common]) == 0
+    assert json.loads((out / "candidate.json").read_text())["report"]["ok"]
+    assert (out / "candidate.bundle").stat().st_size > 0
+    assert json.loads((out / "status.json").read_text())["result"] == "fix-available"
+    assert git(repo.path, "ls-remote", "origin") == refs_before
+
+
+def test_the_shipped_exception_file_parses_and_holds_no_stale_entry() -> None:
+    active, problems = sp.load_exceptions((ROOT / sp.EXCEPTIONS_PATH).read_text(), dt.date.today())
+    assert problems == [] and all(entry["evidence"] for entry in active.values())
