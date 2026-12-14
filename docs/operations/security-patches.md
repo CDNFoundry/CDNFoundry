@@ -266,7 +266,7 @@ The workflows are inert until the project owner finishes these steps in GitHub. 
    authentication. Give it a verified email address. Generate an Ed25519 SSH key pair for it on a trusted machine and
    add the public key to the account as a **Signing key** (Settings → SSH and GPG keys). The account needs no access
    to the repository: it never pushes.
-2. **Allowed signers.** Replace the commented placeholder in `security/allowed_signers` with
+2. **Allowed signers.** Put the machine user's public key in `security/allowed_signers` as
    `security-patches namespaces="git" ssh-ed25519 <public key>`, through a pull request into `main`, and publish it in a
    normal release signed with the owner's key. Fleet learns the new signer only from a release it already trusts.
 3. **GitHub App.** Create a GitHub App owned by the organization, with no webhook, and with these repository
@@ -295,10 +295,14 @@ The workflows are inert until the project owner finishes these steps in GitHub. 
    | Branches `security-forward/*` | Restrict creations and updates. Leave deletions allowed: the merge workflow deletes the branch after merging | The App |
    | Tags `v*` | Restrict creations, updates, and deletions | The owner and the App |
 
-   The App pushes the patch tags, so the `v*` ruleset must let it create tags. The forward pull request is merged with
+   The App appears under **Add bypass** only after it is installed on the repository (step 3), so install it first.
+   If the App cannot be added, leave these rulesets out: a restriction without the App on the bypass list stops the
+   workflows. The App pushes the patch tags, so the `v*` ruleset must let it create tags. The forward pull request is merged with
    the workflow token: if `dev` requires an approving review, the pull request waits for a maintainer instead.
-7. **Images.** Make the `ghcr.io/cdnfoundry` packages public. Fleet checks image digests and downloads release assets
-   without credentials.
+7. **Images.** Make each `ghcr.io/cdnfoundry` package public: open the organization's **Packages** tab, open the
+   package, then **Package settings → Change visibility → Public**. If public is not offered, an organization owner first
+   allows public packages under organization **Settings → Packages**. Fleet checks image digests and downloads release
+   assets without credentials.
 8. **First runs.** Open **Actions → Security patches → Run workflow** with **Dry run** selected, and read the summary.
    When it reports the latest release and a result you expect, set `SECURITY_PATCHES_LIVE` to `true`. The next daily
    run, or the next normal release, creates `security/X.Y`.
