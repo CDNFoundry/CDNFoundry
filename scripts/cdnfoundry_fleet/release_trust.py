@@ -240,13 +240,16 @@ class PublishedRelease:
 
 def verify_published(repo: Path, tag: str, signers_file: Path | None, *, get: Get = github_get, run: Run = subprocess.run,
                      exists: Callable[[str], bool] | None = None, accept_unverified: str | None = None,
-                     registry: Callable[[str, str], str] | None = None) -> PublishedRelease:
-    """Verify the published release `tag` against the checkout at `repo`, which must be on that tag."""
+                     registry: Callable[[str, str], str] | None = None, require_checkout: bool = True) -> PublishedRelease:
+    """Verify the published release `tag` against the checkout at `repo`, which must be on that tag.
+
+    `require_checkout=False` checks a release before checking it out (Fleet's patch check); installing it checks again on the tag.
+    """
     if stable_version(tag) is None:
         raise ValidationError(f"{tag} is not a stable release tag (vX.Y.Z)")
     commit = tag_commit(repo, tag)
     head = _git(repo, "rev-parse", "HEAD").stdout.strip()
-    if head != commit:
+    if require_checkout and head != commit:
         raise ValidationError(f"The checkout is not on {tag}; run `git checkout {tag}` first")
     missing: list[str] = []
     signer = kind = base = None
