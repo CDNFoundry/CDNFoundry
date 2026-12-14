@@ -38,7 +38,8 @@ None admitted.
 
 ### FEAT-1: automated daily security patches for the latest release
 
-Status: **in progress** on `dev`, local only. Admitted by the owner on 2026-12-14 with fixed design decisions: only the
+Status: **implemented** on `dev`, local only; the one-time GitHub setup and a live drill are outstanding (see
+[One-time setup](operations/security-patches.md#setup)). Admitted by the owner on 2026-12-14 with fixed design decisions: only the
 latest release is patched; a patch changes only dependencies named in advisories, image patch versions and digests, and
 its own release notes; detection and preparation hold no write rights; the tag is signed by a project machine user and
 the manifest by CI; Fleet requires both proofs and installs unattended only when the operator turns it on.
@@ -46,9 +47,9 @@ the manifest by CI; Fleet requires both proofs and installs unattended only when
 | Field | Content |
 | --- | --- |
 | Requirement | Every day the latest stable release is checked. A qualifying fix produces a verified patch release `vX.Y.(Z+1)` without maintainer action, `dev` receives the same fix, and Fleet can verify and install it, unattended when the operator allows it, with a canary and automatic rollback. When something cannot be automated, nothing is published and the reason is reported. |
-| Durable state | `security/allowed_signers`; branches `security/X.Y` (created from release tags, never deleted) and the orphan branch `security-status` (one `status.json`); Fleet vault files `releases/patches.json` and the unattended schedule; no database change. Rolling back a patch is the existing Fleet rollback. |
+| Durable state | `security/allowed_signers`; branches `security/X.Y` (created from release tags, never deleted) and the orphan branch `security-status` (one `status.json`); Fleet vault files `releases/patches.json` and the unattended schedule; the report table `security_patch_runs` (last 50 installs Fleet reported, display only). Rolling back a patch is the existing Fleet rollback. |
 | Bounds and permissions | Detection and preparation run with `contents: read` and no secrets. Only the publisher, running default-branch code in the `security-release` environment, holds the signing key. The patch content checker refuses every change other than advisory-named dependencies, image patch or digest moves and the release notes. Unattended mode installs only verified patch releases of the running series, inside the operator's window, never overlapping another Fleet action. |
-| Tests | `tests/fleet/test_release_trust.py`, `test_patch_policy.py`, `test_patches.py`, `tests/ci/test_security_patches.py`, `test_release_tag_policy.py`; `actionlint`; Fleet browser spec and Fleet docs screenshots for the Security patches page. |
+| Tests | `tests/fleet/test_release_trust.py`, `test_patch_policy.py`, `test_patches.py`, `test_web_patches.py`, `core/tests/Feature/UpdateRequestTest.php`, `tests/ci/test_security_patches.py`, `test_release_tag_policy.py`; `actionlint`; Fleet browser spec and Fleet docs screenshots for the Security patches page. |
 | Docs | `SECURITY.md`, `docs/development/scripts-and-ci.md`, `docs/operations/security-patches.md`, `docs/operations/fleet-web.md`, `docs/operations/signing-key-rotation.md`, `docs/troubleshooting/by-symptom.md`, the generated Fleet CLI reference. |
 
 Increments: release contract and Fleet verification; enrollment and daily detection (dry run); qualify and publish;
