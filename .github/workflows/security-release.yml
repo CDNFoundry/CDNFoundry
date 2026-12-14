@@ -132,3 +132,111 @@ jobs:
           name: security-release-confirmation
           path: security-release/confirm.json
           retention-days: 90
+
+  forward-prepare:
+    name: Regenerate the fixes on dev
+    needs: confirm
+    if: needs.confirm.outputs.security_patch == 'true' && needs.confirm.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      needed: ${{ steps.forward.outputs.needed }}
+      draft: ${{ steps.forward.outputs.draft }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch dev and every release tag
+        run: git fetch --force --tags origin '+refs/heads/dev:refs/remotes/origin/dev'
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.4'
+          tools: composer
+          coverage: none
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: edge-agent/go.mod
+          cache: false
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - name: Build the same targeted updates on dev
+        id: forward
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/security_patches.py forward --tag "${TAG}" --dev origin/dev --out security-forward | tee -a "${GITHUB_STEP_SUMMARY}"
+          {
+            echo "needed=$(jq -r '.commit != null' security-forward/forward.json)"
+            echo "draft=$(jq -r .draft security-forward/forward.json)"
+          } >> "${GITHUB_OUTPUT}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: security-forward
+          path: security-forward/
+          retention-days: 30
+
+  forward-push:
+    name: Open or update the pull request to dev
+    needs: forward-prepare
+    if: needs.forward-prepare.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: security-release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch dev
+        run: git fetch --force origin '+refs/heads/dev:refs/remotes/origin/dev'
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: security-forward
+          path: security-forward
+      - name: Load and check the change
+        run: |
+          set -euo pipefail
+          git bundle verify security-forward/forward.bundle
+          git fetch --no-tags security-forward/forward.bundle '+refs/security-patches/forward:refs/security-patches/forward'
+          python3 scripts/ci/security_patches.py forward-check --base origin/dev --head refs/security-patches/forward --out security-forward
+      - name: Get a token for the forward branch and its pull request
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push the branch and open or update one pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          DRAFT: ${{ needs.forward-prepare.outputs.draft }}
+        run: |
+          set -euo pipefail
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          branch="security-forward/${TAG}"
+          # The branch belongs to this workflow: a retry replaces it with the change regenerated on the current dev.
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/security-patches/forward:refs/heads/${branch}"
+          number=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" --base dev --state open --json number --jq '.[0].number // empty')
+          title="Security patch ${TAG}: forward its fixes to dev"
+          if [[ -n "${number}" ]]; then
+            gh pr edit "${number}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --body-file security-forward/forward.md
+          else
+            flags=()
+            if [[ "${DRAFT}" == "true" ]]; then flags+=(--draft); fi
+            gh pr create --repo "${GITHUB_REPOSITORY}" --base dev --head "${branch}" --title "${title}" --body-file security-forward/forward.md "${flags[@]}"
+          fi

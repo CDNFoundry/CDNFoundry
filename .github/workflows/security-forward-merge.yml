@@ -1,0 +1,66 @@
+name: Security forward auto-merge
+
+# Merges a pull request that forwards a security release's fixes to dev, once CI has passed on it, when it changes only
+# lockfiles, image references, the release notes, and the release index. It follows dependabot-auto-merge.yml: it acts
+# only on the security patches app's own pull requests, never into main, and never on a draft.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: ['security-forward/**']
+
+permissions:
+  contents: read
+
+jobs:
+  merge:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Find the pull request this run belongs to
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/pulls" --jq '[.[] | select(.state == "open")][0] // empty' > pr.json
+          if [[ ! -s pr.json ]]; then echo "number=" >> "${GITHUB_OUTPUT}"; exit 0; fi
+          {
+            echo "number=$(jq -r .number pr.json)"
+            echo "login=$(jq -r .user.login pr.json)"
+            echo "base_ref=$(jq -r .base.ref pr.json)"
+            echo "head_ref=$(jq -r .head.ref pr.json)"
+            echo "draft=$(jq -r .draft pr.json)"
+          } >> "${GITHUB_OUTPUT}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.number != ''
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the change with the default branch's checker
+        if: >
+          steps.pr.outputs.number != '' && steps.pr.outputs.base_ref == 'dev' && steps.pr.outputs.draft == 'false' &&
+          steps.pr.outputs.login == vars.SECURITY_PATCHES_APP_LOGIN && startsWith(steps.pr.outputs.head_ref, 'security-forward/')
+        id: check
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+          git fetch --force origin '+refs/heads/dev:refs/remotes/origin/dev' "${HEAD_SHA}"
+          base=$(git merge-base origin/dev "${HEAD_SHA}")
+          python3 scripts/ci/security_patches.py forward-check --base "${base}" --head "${HEAD_SHA}" --out security-forward
+          echo "ok=true" >> "${GITHUB_OUTPUT}"
+      - name: Merge
+        if: steps.check.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: gh pr merge "${NUMBER}" --repo "${GITHUB_REPOSITORY}" --squash --delete-branch --match-head-commit "${HEAD_SHA}"
