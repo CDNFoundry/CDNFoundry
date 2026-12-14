@@ -152,3 +152,74 @@ python3 scripts/ci/security_patches.py status --fixture world.json --out /tmp/pa
 ```
 
 `tests/ci/test_security_patches.py` shows the shape of the fixture file.
+
+## Qualify and publish {#publish}
+
+A live run (not a dry run) continues after the candidate is prepared:
+
+1. **Push the branch.** The `push` job of `security-patches.yml` checks the candidate again with the default branch's
+   checker and pushes one commit to `security/X.Y` with a GitHub App token that can write only `security/*` branches.
+   It never force-pushes. Creating the branch pushes the release tag's commit. Advancing it pushes a merge commit whose
+   tree is the newer release, so the branch keeps the patches released from it. The candidate's tree goes on top as a
+   new commit. A concurrency group per series keeps two runs from pushing at once.
+2. **Qualify.** The push starts `ci.yml` on `security/X.Y`, with the same jobs as every release: PHP, Go, the image
+   builds and scans, the Compose runtime checks (authoritative DNS through DNSdist, proxying, uploaded TLS, caching and
+   purge), the full backend end-to-end run, the scale run, the docs gate, and provenance. CI runs from the branch, so it
+   is the workflow of the base release.
+3. **Tag.** `security-release.yml` starts when that CI run succeeds. It runs default-branch code in the
+   `security-release` environment and reads the candidate with git only. It tags only when all of these hold:
+   - CI succeeded for the exact commit, and the commit is still the head of `security/X.Y`;
+   - the patch content rule passes again, and every recorded advisory is resolved: each package is at its fixed version
+     or later, and each image advisory is gone from the CI run's image scans;
+   - the base is still the latest release and the tag is the next free version. If either moved, it stops and the next
+     daily run requalifies;
+   - no tag of that name exists. If one exists at this commit and an allowed signer signed it, the run resumes without
+     creating it again. If it points at another commit, the run is blocked and reports the collision.
+
+   It then signs the annotated tag `vX.Y.(Z+1)` with the project machine user's SSH key, checks it against
+   `security/allowed_signers`, and pushes it with the App token (the workflow token would not start CI).
+4. **Publish.** The CI run of the tag publishes the images and the GitHub release exactly as for a normal release. Its
+   `publish-images` job checks that GitHub shows the tag as **Verified** and runs the release tag policy.
+5. **Confirm.** When that CI run succeeds, the `confirm` job of `security-release.yml` checks that GitHub shows the tag as
+   Verified, that the release and both manifest assets exist, and that every image digest is published. Only then is the
+   patch recorded as published.
+
+A failed qualification or publication publishes nothing new, and the previous release stays the latest. Nothing is
+retried by hand: the next daily run finds the same fixes again.
+
+### Release notes of a patch {#patch-notes}
+
+The candidate writes `docs/operations/releases/vX.Y.(Z+1).md`. Its front matter records the patch under
+`security_patch`: the base release and, for each fix, the advisory id, ecosystem, package or image, the shipped and
+fixed version or reference, the severity, the sources, and a link. Fleet and the checker read this record. The page
+lists the fixed advisories, the changed versions, any accepted finding, "No database migration, no configuration
+change", and how to install the patch with Fleet and return from it. The release index row is regenerated; it shows the
+date as "Not recorded" because a patch does not change `CHANGELOG.md`.
+
+## Forward every fix to dev {#forward}
+
+After a patch is confirmed, `security-release.yml` brings the same fixes to `dev`, so the next normal release from
+`main` already holds them and merges without conflicts:
+
+1. A job without a token checks, for each recorded fix, whether `dev` already has it (the package at the fixed
+   version or later, or the image at the patched reference or later in its tag line). It regenerates every missing
+   update on `dev`'s own lockfiles and images with the package managers. It never cherry-picks, so a `dev` that has
+   moved on still gets a correct change. It adds the patch's release notes and regenerates the release index with
+   `dev`'s own generator.
+2. A second job pushes the change to `security-forward/vX.Y.Z` with the App token and opens one pull request to `dev`
+   titled "Security patch vX.Y.Z: forward its fixes to dev". The description links the release and says, per
+   advisory, "applied" or "already present on dev" with the evidence (the version or digest `dev` has). A retry
+   replaces the branch and updates the same pull request; it never opens a second one.
+3. If `dev` already has every fix and the release notes, no pull request is opened. If a fix cannot be applied
+   safely, for example because `dev` moved the image to another tag line, the pull request opens as a draft that
+   names the conflict, and a maintainer decides.
+4. `security-forward-merge.yml` merges the pull request once CI passes, when it is not a draft, comes from the security
+   patches app, targets `dev`, and changes only lockfiles, image references, the release notes, and the release index.
+   `dev`'s existing rules still apply.
+
+A `security/*` branch is never merged into `dev` or `main`. A failure while forwarding never touches the published
+patch.
+
+Routine Dependabot updates on `dev` are unchanged. A Dependabot security update that merges on `dev` still gets a
+`<version>-secfix` marker tag. That tag marks the fix on `dev`; it is not a release, does not match `v*`, and never
+starts a build. Security releases are the `vX.Y.Z` tags on `security/X.Y`.
