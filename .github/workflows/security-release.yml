@@ -1,0 +1,134 @@
+name: Security release
+
+# Tags a security patch once CI has qualified the head of its security/X.Y branch, and confirms the publication after
+# CI has published the tag. Runs only default-branch code: it reads the candidate with git and never checks it out or
+# runs it. The signing key lives in the security-release environment, which only the default branch may use.
+# See docs/operations/security-patches.md.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: ['security/**', 'v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag the qualified security patch
+    if: >
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'security/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: security-release
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: security-release-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch every release tag and security branch
+        run: git fetch --force --tags origin '+refs/heads/security/*:refs/remotes/origin/security/*'
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - name: Read the image scans of the qualifying CI run
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        continue-on-error: true
+        with:
+          name: release-image-scans
+          path: release-scans
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Decide
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/security_patches.py publish --sha "${SHA}" --branch "${BRANCH}" --scans release-scans --out security-release \
+            | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "action=$(jq -r .action security-release/publish.json)" >> "${GITHUB_OUTPUT}"
+          echo "tag=$(jq -r '.tag // empty' security-release/publish.json)" >> "${GITHUB_OUTPUT}"
+      - name: Sign the tag with the project signer
+        if: steps.decide.outputs.action == 'tag'
+        env:
+          SIGNING_KEY: ${{ secrets.SECURITY_PATCHES_SIGNING_KEY }}
+          SIGNER_NAME: ${{ vars.SECURITY_PATCHES_SIGNER_NAME }}
+          SIGNER_EMAIL: ${{ vars.SECURITY_PATCHES_SIGNER_EMAIL }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          key="${RUNNER_TEMP}/signing-key"
+          trap 'rm -f "${key}"' EXIT
+          umask 077
+          printf '%s\n' "${SIGNING_KEY}" > "${key}"
+          git -c user.name="${SIGNER_NAME}" -c user.email="${SIGNER_EMAIL}" -c gpg.format=ssh -c user.signingkey="${key}" \
+            tag -s "${TAG}" -m "CDNFoundry ${TAG}" "${SHA}"
+          git -c gpg.ssh.allowedSignersFile=security/allowed_signers verify-tag "${TAG}"
+      - name: Get a token that can push the tag
+        id: app
+        if: steps.decide.outputs.action == 'tag'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+      - name: Push the tag; CI publishes the images and the release from it
+        if: steps.decide.outputs.action == 'tag'
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # The app token starts the CI run of the tag; the workflow token would not.
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${TAG}"
+          echo "Pushed ${TAG}. The CI run of the tag publishes the images and the GitHub release." >> "${GITHUB_STEP_SUMMARY}"
+
+  confirm:
+    name: Confirm the published security patch
+    if: >
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      security_patch: ${{ steps.confirm.outputs.security_patch }}
+      published: ${{ steps.confirm.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch every release tag
+        run: git fetch --force --tags origin
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - name: Confirm the tag, the release, its assets, and its images
+        id: confirm
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/security_patches.py confirm --tag "${TAG}" --out security-release | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "security_patch=$(jq -r .security_patch security-release/confirm.json)" >> "${GITHUB_OUTPUT}"
+          echo "published=$(jq -r '.published // false' security-release/confirm.json)" >> "${GITHUB_OUTPUT}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: security-release-confirmation
+          path: security-release/confirm.json
+          retention-days: 90

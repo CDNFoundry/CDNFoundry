@@ -36,6 +36,8 @@ jobs:
     outputs:
       result: ${{ steps.plan.outputs.result }}
       candidate: ${{ steps.plan.outputs.candidate }}
+      enrollment: ${{ steps.plan.outputs.enrollment }}
+      branch: ${{ steps.plan.outputs.branch }}
       dry_run: ${{ steps.mode.outputs.dry_run }}
     steps:
       - name: Choose dry run or live
@@ -66,8 +68,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/ci/security_patches.py plan --minimum-severity "${MINIMUM}" --out security-patches | tee -a "${GITHUB_STEP_SUMMARY}"
-          echo "result=$(jq -r .result security-patches/plan.json)" >> "${GITHUB_OUTPUT}"
-          echo "candidate=$(jq -c '.candidate // empty' security-patches/plan.json)" >> "${GITHUB_OUTPUT}"
+          {
+            echo "result=$(jq -r .result security-patches/plan.json)"
+            echo "candidate=$(jq -c '.candidate // empty' security-patches/plan.json)"
+            echo "enrollment=$(jq -r '.enrollment.action // empty' security-patches/plan.json)"
+            echo "branch=$(jq -r '.security_branch // empty' security-patches/plan.json)"
+          } >> "${GITHUB_OUTPUT}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: security-patches-plan
@@ -121,3 +127,67 @@ jobs:
             security-patches/candidate.json
             security-patches/candidate.bundle
           retention-days: 30
+
+  push:
+    name: Put the candidate on the security branch
+    needs: [plan, prepare]
+    # Live runs only. A day that only creates or advances the branch pushes that, and nothing else.
+    if: >
+      always() && needs.plan.result == 'success' && needs.plan.outputs.dry_run == 'false' &&
+      (needs.prepare.result == 'success' || (needs.prepare.result == 'skipped' &&
+      (needs.plan.outputs.enrollment == 'create' || needs.plan.outputs.enrollment == 'advance')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: security-release
+    permissions:
+      contents: read
+    concurrency:
+      group: security-branch-${{ needs.plan.outputs.branch }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch every release tag and security branch
+        run: git fetch --force --tags origin '+refs/heads/security/*:refs/remotes/origin/security/*'
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: security-patches-plan
+          path: security-patches
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: needs.prepare.result == 'success'
+        with:
+          name: security-patches-candidate
+          path: security-patches
+      - name: Check the candidate again and build the branch commit
+        id: commit
+        run: |
+          set -euo pipefail
+          candidate=()
+          if [[ -f security-patches/candidate.bundle ]]; then
+            git bundle verify security-patches/candidate.bundle
+            git fetch --no-tags security-patches/candidate.bundle '+refs/security-patches/candidate:refs/security-patches/candidate'
+            candidate=(--candidate refs/security-patches/candidate)
+          fi
+          echo "sha=$(python3 scripts/ci/security_patches.py branch-commit --out security-patches "${candidate[@]}")" >> "${GITHUB_OUTPUT}"
+      - name: Get a token that can write only security branches
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+      - name: Push the security branch without force
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+          BRANCH: ${{ needs.plan.outputs.branch }}
+        run: |
+          set -euo pipefail
+          [[ "${BRANCH}" =~ ^security/[0-9]+\.[0-9]+$ ]]
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/${BRANCH}"
+          echo "Pushed ${SHA} to ${BRANCH}; CI qualifies it next." >> "${GITHUB_STEP_SUMMARY}"
