@@ -62,6 +62,24 @@ trusts. A checkout that swaps in its own signers file changes nothing.
 A manifest you sign yourself and paste or pass with `--manifest` is checked against your pinned key as before; Fleet
 does not look it up on GitHub.
 
+### Install a patch {#install}
+
+Fleet installs a patch only after it checks it again on the Fleet machine. For a patch of the running release it
+verifies both proofs above for every patch between the running release and the newest one, and runs the patch content
+rule on its own copy of the history. The daily status feed never makes a patch trusted.
+
+- **By hand:** the **Security patches** page of Fleet web, or `cdnfoundry-fleet patches check` and
+  `cdnfoundry-fleet patches install`. See [Fleet web: Security patches](fleet-web.md#security-patches).
+- **Automatically:** off by default. `cdnfoundry-fleet patches auto on --window 02:00-04:00 --passphrase-file FILE`
+  installs a systemd user timer (or prints a cron line) that runs `patches auto run` once a day. It installs only a
+  verified patch of the running series, never a normal release, and only when every host is online. It takes the Fleet
+  lock, so it never overlaps a manual action, and pauses itself after a failed install until
+  `cdnfoundry-fleet patches auto resume`. It is unavailable when you pinned your own release key.
+
+Each install is recorded in the Fleet history and in `releases/patches.json` in the vault (the last 20 runs), and
+reported to the Admin panel under **Security and access → Security updates**. A report that cannot reach the control
+node changes nothing about the install.
+
 ### Releases published before verification {#unverified-releases}
 
 Releases published before these checks existed can lack a signed tag, the source commit in the
@@ -124,6 +142,19 @@ A day without a qualifying fix changes no branch, tag, or release.
 | `not-fully-checked` | A source did not answer. It is never reported as a day without fixes. |
 | `blocked-fixes` | Findings qualify by severity but cannot be fixed automatically. |
 | `blocked` | The latest release failed a check, or its series conflicts with a newer normal release. |
+| `published` | Set by the release workflow when a patch tag, its release, both assets, and every image are confirmed. |
+| `publish-failed` | Set by the release workflow when that confirmation fails. The run summary names what is missing. |
+
+### The status feed {#status-feed}
+
+A live run writes its result to `status.json` on the `security-status` branch. The branch holds only that file, and each
+run adds one commit on top, without force. The release workflow updates the same file after it confirms a patch, and
+records the patch as `latest_patch`. A later daily run keeps `latest_patch` until a newer patch replaces it.
+
+Fleet reads the feed from the GitHub contents API and shows it on the Security patches page. The feed is information
+only. It can say a run is overdue (no run for more than 3 days), a series is blocked, or a release is superseded. It
+never makes a release trusted: Fleet checks every patch itself, as described in [How Fleet verifies](#fleet-verification).
+A dry run writes no feed.
 
 ### Blocked fixes {#blocked-fixes}
 
@@ -223,3 +254,84 @@ patch.
 Routine Dependabot updates on `dev` are unchanged. A Dependabot security update that merges on `dev` still gets a
 `<version>-secfix` marker tag. That tag marks the fix on `dev`; it is not a release, does not match `v*`, and never
 starts a build. Security releases are the `vX.Y.Z` tags on `security/X.Y`.
+
+## One-time setup {#setup}
+
+The workflows are inert until the project owner finishes these steps in GitHub. Until `SECURITY_PATCHES_LIVE` is
+`true`, every run is a dry run that writes nothing.
+
+<div class="steps">
+
+1. **Machine user.** Create a GitHub user account used only for signing security patch tags. Turn on two-factor
+   authentication. Give it a verified email address. Generate an Ed25519 SSH key pair for it on a trusted machine and
+   add the public key to the account as a **Signing key** (Settings → SSH and GPG keys). The account needs no access
+   to the repository: it never pushes.
+2. **Allowed signers.** Replace the commented placeholder in `security/allowed_signers` with
+   `security-patches namespaces="git" ssh-ed25519 <public key>`, through a pull request into `main`, and publish it in a
+   normal release signed with the owner's key. Fleet learns the new signer only from a release it already trusts.
+3. **GitHub App.** Create a GitHub App owned by the organization, with no webhook, and with these repository
+   permissions only: **Contents** read and write, **Pull requests** read and write, and **Metadata** read. Install it on
+   this repository only. Generate a private key.
+4. **Environment.** Create the environment `security-release` (Settings → Environments). Limit its deployment branches
+   to the default branch. Add the secrets `SECURITY_PATCHES_APP_KEY` (the App's private key) and
+   `SECURITY_PATCHES_SIGNING_KEY` (the machine user's private SSH signing key).
+5. **Variables.** Add these repository variables (Settings → Secrets and variables → Actions → Variables):
+
+   | Variable | Value |
+   | --- | --- |
+   | `SECURITY_PATCHES_APP_ID` | The App's ID |
+   | `SECURITY_PATCHES_APP_LOGIN` | The App's bot login, `<app-slug>[bot]` |
+   | `SECURITY_PATCHES_SIGNER_NAME` | The machine user's name, used as the tagger |
+   | `SECURITY_PATCHES_SIGNER_EMAIL` | The machine user's verified email. GitHub shows the tag as **Verified** only when it matches |
+   | `SECURITY_PATCH_MIN_SEVERITY` | Optional. `CRITICAL`, `HIGH` (default), `MODERATE`, or `LOW` |
+   | `SECURITY_PATCHES_LIVE` | Leave unset until step 8 |
+
+6. **Rulesets.** Add repository rulesets (Settings → Rules → Rulesets):
+
+   | Target | Rules | Bypass |
+   | --- | --- | --- |
+   | Branches `security/*` | Restrict creations, updates, and deletions; block force pushes | The App |
+   | Branch `security-status` | Restrict creations, updates, and deletions; block force pushes | The App |
+   | Branches `security-forward/*` | Restrict creations and updates. Leave deletions allowed: the merge workflow deletes the branch after merging | The App |
+   | Tags `v*` | Restrict creations, updates, and deletions | The owner and the App |
+
+   The App pushes the patch tags, so the `v*` ruleset must let it create tags. The forward pull request is merged with
+   the workflow token: if `dev` requires an approving review, the pull request waits for a maintainer instead.
+7. **Images.** Make the `ghcr.io/cdnfoundry` packages public. Fleet checks image digests and downloads release assets
+   without credentials.
+8. **First runs.** Open **Actions → Security patches → Run workflow** with **Dry run** selected, and read the summary.
+   When it reports the latest release and a result you expect, set `SECURITY_PATCHES_LIVE` to `true`. The next daily
+   run, or the next normal release, creates `security/X.Y`.
+
+</div>
+
+Fleet needs no setup beyond a release that carries the `security-patches` signer. Operators turn on automatic installs
+on their own Fleet machine; see [Fleet web: Security patches](fleet-web.md#security-patches).
+
+## When something goes wrong {#recovery}
+
+| Symptom | Cause and action |
+| --- | --- |
+| The daily run reports `not-fully-checked` | A source did not answer. The next run tries again. Nothing was published. |
+| The daily run reports `blocked` for a series | A newer normal release lacks fixes released from `security/X.Y`. Publish a normal release that carries them; the next run advances the branch. |
+| The prepare job fails and names a rule | The fix needs a change the patch content rule forbids. Ship it in a normal release. |
+| CI fails on `security/X.Y` | Nothing is tagged. Read the failed job. The next daily run prepares the candidate again; a fix that needs code goes into a normal release. |
+| The tag job reports a collision | A tag of that name points at another commit. Nothing is pushed. Pick the fix up in the next normal release; never move a pushed tag. |
+| The status feed says `publish-failed` | The release, an asset, or an image is missing. Fleet refuses the tag. Publish a new patch or a normal release; do not repair the release by hand. |
+| The forward pull request is a draft | A fix could not be applied on `dev` safely. A maintainer applies it in a normal pull request and closes the draft. |
+| The machine user's key may be exposed | Remove the key from the account and from `SECURITY_PATCHES_SIGNING_KEY` at once, then follow [Release tag signing keys](signing-key-rotation.md#release-tag-keys). |
+
+A security patch that is already installed is removed like any release: install a newer release, or use **Rollback** in
+Fleet, which returns to the previous release.
+
+## Handover and the six-month check {#handover}
+
+Whoever takes over the project needs access to the App, the machine user, and the `security-release` environment.
+Every six months, and at every handover:
+
+- run the workflow by hand in dry run mode and read the summary;
+- check that the App's permissions and installation are unchanged, and rotate its private key;
+- check that the machine user still has two-factor authentication and only the one signing key;
+- check that `security/patch-exceptions.yaml` holds no expired entry;
+- check that the rulesets above are unchanged;
+- read the last forward pull requests and confirm each was merged or closed.
