@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\SecurityPatchRun;
 use App\Models\UpdateRequest;
 use App\Models\User;
 use App\Support\InstalledSecurityVersions;
 use App\Support\ManagedWafTuning;
 use App\Support\RulesetPins;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Once;
@@ -122,5 +124,30 @@ class UpdateRequestTest extends TestCase
         $this->assertSame(0, $report(['--status' => 'succeeded']));
         $this->assertSame(0, $report(['--status' => 'rolled_back']));
         $this->assertNotNull(UpdateRequest::open('upload_scanner', null, $admin, null));
+    }
+
+    public function test_fleet_reports_security_patch_runs_in_a_strict_shape_and_the_panel_shows_the_latest(): void
+    {
+        $patched = fn (array $changes = []): int => Artisan::call('cdnf:updates', ['action' => 'patched', '--data' => json_encode([
+            ...['release' => 'v2.7.1', 'result' => 'installed', 'mode' => 'automatic', 'detail' => 'Installed v2.7.1', 'at' => '2026-12-14T02:31:00+00:00'], ...$changes])]);
+        foreach ([['release' => 'v2.7.1; rm -rf /'], ['release' => 'latest'], ['result' => 'fine'], ['mode' => 'cron'], ['at' => 'yesterday'],
+            ['detail' => str_repeat('x', 501)], ['body' => 'notes']] as $changes) {
+            $this->assertSame(1, $patched($changes), json_encode($changes));
+        }
+        $this->assertSame(1, Artisan::call('cdnf:updates', ['action' => 'patched', '--data' => 'not json']));
+        $this->assertDatabaseCount('security_patch_runs', 0);
+
+        $admin = User::factory()->create(['type' => 'admin']);
+        $this->actingAs($admin)->get('/admin/security-updates')->assertOk()->assertSee('Fleet has not reported a security patch install.');
+
+        $this->assertSame(0, $patched());
+        $this->assertSame(0, $patched(['release' => 'v2.7.2', 'result' => 'rolled-back', 'mode' => 'manual', 'detail' => 'edge-1:gate failed', 'at' => '2026-12-15T02:31:00+00:00']));
+        $this->get('/admin/security-updates')->assertOk()->assertSeeInOrder(['Security patches', 'v2.7.2', 'Rolled back', 'edge-1:gate failed', 'Manual']);
+
+        for ($day = 1; $day <= SecurityPatchRun::KEPT; $day++) {
+            $patched(['at' => CarbonImmutable::parse('2027-01-01T00:00:00Z')->addDays($day)->format('Y-m-d\\TH:i:sP')]);
+        }
+        $this->assertDatabaseCount('security_patch_runs', SecurityPatchRun::KEPT);
+        $this->assertDatabaseMissing('security_patch_runs', ['release' => 'v2.7.2']);
     }
 }
