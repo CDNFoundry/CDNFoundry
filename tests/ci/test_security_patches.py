@@ -262,3 +262,42 @@ def test_the_cli_dry_run_writes_plan_candidate_and_status_and_pushes_nothing(rep
 def test_the_shipped_exception_file_parses_and_holds_no_stale_entry() -> None:
     active, problems = sp.load_exceptions((ROOT / sp.EXCEPTIONS_PATH).read_text(), dt.date.today())
     assert problems == [] and all(entry["evidence"] for entry in active.values())
+
+
+def test_the_status_feed_carries_the_latest_patch_forward_and_records_a_publication(tmp_path: Path) -> None:
+    daily = {"schema_version": 1, "run_at": "2026-12-14T03:00:00Z", "result": "no-fix", "latest_release": {"tag": "v1.2.4"},
+             "security_branch": "security/1.2", "fixes": [], "blocked": [], "excepted": [], "sources": {}, "superseded": []}
+    previous = sp.status_document(daily, latest_patch={"tag": "v1.2.4", "base": "v1.2.3"})
+    assert sp.status_document(daily, previous=previous)["latest_patch"]["tag"] == "v1.2.4"
+    assert sp.status_document(daily, previous={"schema_version": 9})["latest_patch"] is None
+
+    (tmp_path / "previous.json").write_text(json.dumps(previous))
+    confirmed = {"tag": "v1.2.5", "security_patch": True, "base": "v1.2.4", "published": True, "problems": [], "fixes": ["GHSA-x"],
+                 "url": "https://github.com/CDNFoundry/CDNFoundry/releases/tag/v1.2.5"}
+    (tmp_path / "confirm.json").write_text(json.dumps(confirmed))
+    out = tmp_path / "out"
+    args = ["status", "--out", str(out), "--previous", str(tmp_path / "previous.json"), "--confirmed", str(tmp_path / "confirm.json")]
+    assert sp.main(args) == 0
+    status = json.loads((out / "status.json").read_text())
+    assert status["result"] == "published" and status["latest_patch"]["tag"] == "v1.2.5" and status["latest_release"] == {"tag": "v1.2.4"}
+    assert sp.validate_status(status) == []
+
+    (tmp_path / "confirm.json").write_text(json.dumps({**confirmed, "published": False, "problems": ["the release lacks release-manifest.json"]}))
+    assert sp.main(args) == 0
+    failed = json.loads((out / "status.json").read_text())
+    assert failed["result"] == "publish-failed" and failed["latest_patch"]["tag"] == "v1.2.4"
+
+    (tmp_path / "confirm.json").write_text(json.dumps({"tag": "v1.3.0", "security_patch": False}))
+    (out / "status.json").unlink()
+    assert sp.main(args) == 0 and not (out / "status.json").exists()
+
+
+def test_the_status_commit_holds_only_the_feed_and_builds_on_the_branch(repo, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "status.json").write_text(json.dumps({"run_at": "2026-12-14T03:00:00Z", "result": "no-fix"}))
+    first = sp.status_commit(repo.path, out / "status.json", None)
+    second = sp.status_commit(repo.path, out / "status.json", first)
+    assert git(repo.path, "ls-tree", "--name-only", second) == "status.json"
+    assert git(repo.path, "rev-list", "--count", second) == "2"
+    assert git(repo.path, "log", "-1", "--format=%s", second) == "Security patch status 2026-12-14T03:00:00Z: no-fix"

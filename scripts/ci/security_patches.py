@@ -903,42 +903,43 @@ def forward(repo: Path, tag: str, dev: str, managers: Any) -> Forward:
 
 # -- status feed --------------------------------------------------------------------------------------------------------------------------
 
-RESULTS = {"no-fix", "fix-available", "not-fully-checked", "blocked", "blocked-fixes", "published", "publish-failed"}
+from cdnfoundry_fleet.patches import STATUS_RESULTS as RESULTS, STATUS_SCHEMA  # noqa: E402
 
 
 def validate_status(document: dict[str, Any]) -> list[str]:
-    """Problems with a status.json document; Fleet treats a document with any as unreadable."""
-    problems = []
-    if document.get("schema_version") != STATUS_SCHEMA:
-        problems.append("schema_version must be 1")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", str(document.get("run_at", ""))):
-        problems.append("run_at must be an RFC 3339 UTC time")
-    if document.get("result") not in RESULTS:
-        problems.append("result is not a known result")
-    latest = document.get("latest_release")
-    if latest is not None and (not isinstance(latest, dict) or trust.stable_version(str(latest.get("tag", ""))) is None):
-        problems.append("latest_release.tag must be a stable tag")
-    for key in ("fixes", "blocked", "excepted"):
-        if not isinstance(document.get(key), list) or not all(isinstance(i, dict) for i in document[key]):
-            problems.append(f"{key} must be a list of objects")
-    if not isinstance(document.get("sources"), dict):
-        problems.append("sources must be an object")
-    if not isinstance(document.get("superseded"), list):
-        problems.append("superseded must be a list")
-    patch = document.get("latest_patch")
-    if patch is not None and (not isinstance(patch, dict) or trust.stable_version(str(patch.get("tag", ""))) is None):
-        problems.append("latest_patch.tag must be a stable tag")
-    return problems
+    """Problems with a status.json document. The rules live in Fleet, which reads the feed, so both agree."""
+    from cdnfoundry_fleet.patches import status_problems
+
+    return status_problems(document)
 
 
-def status_document(plan_document: dict[str, Any], *, latest_patch: dict[str, Any] | None = None, result: str | None = None) -> dict[str, Any]:
+def status_document(plan_document: dict[str, Any] | None, *, previous: dict[str, Any] | None = None, latest_patch: dict[str, Any] | None = None,
+                    result: str | None = None, now: dt.datetime | None = None) -> dict[str, Any]:
+    """The public status.json. A daily run writes it from its plan; the release workflow updates the previous one after a
+    publication. The latest published patch is carried forward from the previous document until a newer one replaces it."""
     keep = ("schema_version", "run_at", "minimum_severity", "result", "latest_release", "security_branch", "fixes", "blocked", "excepted", "sources", "superseded")
-    document = {key: plan_document.get(key) for key in keep}
-    document["latest_patch"] = latest_patch
+    usable_previous = previous if previous is not None and not validate_status(previous) else None
+    source = plan_document if plan_document is not None else (usable_previous or {})
+    document = {key: source.get(key) for key in keep}
+    if plan_document is None:
+        moment = now or dt.datetime.now(dt.timezone.utc)
+        document["run_at"] = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+        document["schema_version"] = STATUS_SCHEMA
+        for key in ("fixes", "blocked", "excepted", "superseded"):
+            document[key] = document[key] if isinstance(document[key], list) else []
+        document["sources"] = document["sources"] if isinstance(document["sources"], dict) else {}
+    document["latest_patch"] = latest_patch or (usable_previous or {}).get("latest_patch")
     if result:
         document["result"] = result
     document["fixes"] = [{k: f.get(k) for k in ("id", "ecosystem", "package", "from", "to", "severity", "source", "url")} for f in document["fixes"] or []]
     return document
+
+
+def confirmed_patch(confirmed: dict[str, Any], published_at: str) -> dict[str, Any] | None:
+    """The latest_patch entry for a confirmed publication, or None when the tag is not a published security patch."""
+    if not confirmed.get("security_patch") or not confirmed.get("published"):
+        return None
+    return {"tag": confirmed["tag"], "base": confirmed.get("base"), "published_at": published_at, "fixes": confirmed.get("fixes", []), "url": confirmed.get("url")}
 
 
 # -- command line ----------------------------------------------------------------------------------------------------------------------------
@@ -952,7 +953,7 @@ def _world(args: argparse.Namespace) -> Any:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "prepare", "status", "branch-commit", "publish", "confirm", "forward", "forward-check"):
+    for name in ("plan", "prepare", "status", "status-commit", "branch-commit", "publish", "confirm", "forward", "forward-check"):
         command = sub.add_parser(name)
         command.add_argument("--repo", default=str(ROOT))
         command.add_argument("--fixture", help="answer every source from this JSON file instead of the network")
@@ -976,7 +977,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.choices["forward-check"].add_argument("--base", required=True, help="the dev revision the pull request targets")
     sub.choices["forward-check"].add_argument("--head", required=True)
     sub.choices["status"].add_argument("--latest-patch", help="JSON of the latest published patch")
+    sub.choices["status"].add_argument("--previous", help="the status.json now on the security-status branch, carried forward")
+    sub.choices["status"].add_argument("--confirmed", help="confirm.json of a release that was just checked; updates the previous status")
     sub.choices["status"].add_argument("--result", choices=sorted(RESULTS))
+    sub.choices["status-commit"].add_argument("--parent", help="the security-status branch head, when the branch exists")
     args = parser.parse_args(argv)
     repo, out = Path(args.repo), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -1011,6 +1015,12 @@ def main(argv: list[str] | None = None) -> int:
         problems = forward_paths_ok(repo, args.base, args.head)
         print("\n".join(problems) or "The pull request changes only lockfiles, image references, release notes, and the release index.")
         return 1 if problems else 0
+    if args.command == "status-commit":
+        print(status_commit(repo, out / "status.json", args.parent or None))
+        return 0
+    if args.command == "status" and args.confirmed:
+        print(write_status(args, out, None))
+        return 0
     document = json.loads((out / "plan.json").read_text())
     if args.command == "branch-commit":
         print(branch_commit(repo, document, args.candidate, args.remote))
@@ -1031,14 +1041,48 @@ def main(argv: list[str] | None = None) -> int:
             print("The candidate breaks the patch content rule:\n" + "\n".join(built.report["violations"]), file=sys.stderr)
             return 1
         return 0
-    status = status_document(document, latest_patch=json.loads(args.latest_patch) if args.latest_patch else None, result=args.result)
+    print(write_status(args, out, document))
+    return 0
+
+
+def write_status(args: argparse.Namespace, out: Path, plan_document: dict[str, Any] | None) -> str:
+    previous = _read_json(Path(args.previous)) if args.previous else None
+    latest_patch, result = json.loads(args.latest_patch) if args.latest_patch else None, args.result
+    if args.confirmed:
+        confirmed = json.loads(Path(args.confirmed).read_text())
+        if not confirmed.get("security_patch"):
+            return f"{confirmed.get('tag')} is not a security patch; the status feed is unchanged"
+        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        latest_patch = confirmed_patch(confirmed, now) or latest_patch
+        result = "published" if confirmed.get("published") else "publish-failed"
+    status = status_document(plan_document, previous=previous, latest_patch=latest_patch, result=result)
     problems = validate_status(status)
     if problems:
-        print("status.json is not valid: " + "; ".join(problems), file=sys.stderr)
-        return 1
+        raise SystemExit("status.json is not valid: " + "; ".join(problems))
     (out / "status.json").write_text(json.dumps(status, indent=1, sort_keys=True) + "\n")
-    print(f"wrote {out / 'status.json'}")
-    return 0
+    return f"wrote {out / 'status.json'}"
+
+
+STATUS_BRANCH = "security-status"
+
+
+def status_commit(repo: Path, status_file: Path, parent: str | None) -> str:
+    """A commit on the status branch that holds only status.json, on top of the branch as it is, so the push never forces."""
+    blob = git(repo, "hash-object", "-w", str(status_file))
+    tree = subprocess.run(["git", "-C", str(repo), "mktree"], input=f"100644 blob {blob}\tstatus.json\n", capture_output=True, text=True, check=True).stdout.strip()
+    env = {"GIT_AUTHOR_NAME": "CDNFoundry security patches", "GIT_AUTHOR_EMAIL": "security-patches@users.noreply.github.com",
+           "GIT_COMMITTER_NAME": "CDNFoundry security patches", "GIT_COMMITTER_EMAIL": "security-patches@users.noreply.github.com"}
+    status = json.loads(status_file.read_text())
+    message = f"Security patch status {status.get('run_at')}: {status.get('result')}"
+    return git(repo, "commit-tree", tree, *(["-p", parent] if parent else []), "-m", message, env=env)
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 class LockfileOnly:
