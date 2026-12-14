@@ -54,7 +54,7 @@ log collector.
 | `go` | Go 1.26 formatting, vet, tests, build, origin probe qualification |
 | `docs` | Version consistency, no tracked screenshots, the benchmark result and gate unit tests, dependency audit, and `make docs-check` |
 | `deploy-docs` | Publish the documentation to GitHub Pages on `main` |
-| `publish-images` | Refuse an unverified release tag, then push, scan, sign, and attest the images, and write release evidence |
+| `publish-images` | Refuse an unverified release tag and a tag that breaks the release contract (`scripts/ci/release_tag_policy.py`), then push, scan, sign, and attest the images, and write release evidence |
 | `github-release` | On a release tag, create the GitHub release from its release notes and attach `release-manifest.json` and its Sigstore bundle `release-manifest.sigstore.json` |
 
 Two more workflows run beside CI. `CodeQL` (`.github/workflows/codeql.yml`) scans
@@ -84,6 +84,27 @@ The first step of `publish-images` reads the tag from the GitHub API. It stops t
 and before the GitHub release is created, when the tag is lightweight or `verification.verified` is not `true`. The
 log names the reason GitHub gives, such as `unsigned` or `unknown_key`. A pushed tag is never moved or signed again:
 publish a new patch release with a signed tag instead.
+
+### Pick the next free version
+
+Security patches of the latest release are tagged automatically on `security/X.Y` (see
+[Automated security patches](../operations/security-patches.md)), so a patch number can already be taken when you cut a
+normal release. Before you tag, list the series and pick a number greater than every tag in it:
+
+```sh
+git fetch --tags origin
+git tag --list 'vX.Y.*' --sort=-version:refname | head -n 3
+```
+
+After the signature check, `publish-images` runs `scripts/ci/release_tag_policy.py`. It refuses a stable tag that is
+not greater than every other stable tag of its `X.Y` series and names the next free version. It also refuses a tag on
+neither `main` nor `security/X.Y`, a security patch tag on `main`, a tag on `security/X.Y` whose release notes record no
+security patch, and a signer that may not sign that kind of tag. The signers come from `security/allowed_signers` on
+`main`: `release-owner` (the owner's key) signs every release, `security-patches` (the project machine user) signs
+only security patches. Prerelease tags keep the rules above and are not checked by it.
+
+A security patch tag keeps the `VERSION` file of its base release. `scripts/ci/version_check.py` accepts a tag in the
+same `X.Y` series with a higher patch number when its release notes record a security patch.
 
 ## Published images
 

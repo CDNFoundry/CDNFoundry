@@ -93,8 +93,10 @@ installed until you confirm in step 2. Every page also has a **What is this page
    Fleet checks them with 1.1.1.1. Or put your own certificates on the
    [Certificates](#certificates) page.
 4. **Release.** Choose **Use release vX**. Fleet installs the release you chose at setup.
-   It looks up the published images, builds the release description, and signs it
-   with its own key, so you paste nothing. If you sign releases yourself, open
+   It checks the tag signer and the CI-signed release manifest (see
+   [How Fleet verifies a release](security-patches.md#fleet-verification)), takes the image
+   digests from that manifest, builds the release description, and signs it with its own key,
+   so you paste nothing. If you sign releases yourself, open
    **I sign releases myself** and use your key and manifest instead.
 5. For each edge, enter its country and continent codes. They place it in Geo-DNS.
 
