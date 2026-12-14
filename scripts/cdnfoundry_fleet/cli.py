@@ -287,6 +287,7 @@ def parser() -> argparse.ArgumentParser:
     sr = sub.add_parser("set-release", parents=[command_common], help="adopt a signed release manifest for the first install (deploys nothing)")
     sr.add_argument("--manifest", help="Signed release manifest file (default: Fleet builds it for the release your checkout is on)")
     sr.add_argument("--key-file", help="verify with this key instead of the trusted one")
+    sr.add_argument("--accept-unverified-release", metavar="REASON", help="accept a release published before verified releases, which lacks a signed tag or a CI-signed manifest; the reason is recorded in Fleet history")
     boot = sub.add_parser("bootstrap", parents=[command_common], help="install prerequisites on a node, deploy its bundle, and start it")
     boot.add_argument("--node", required=True, help="Node name")
     boot.add_argument("--plan-only", action="store_true", help="Show the plan and change nothing")
@@ -296,6 +297,7 @@ def parser() -> argparse.ArgumentParser:
     up.add_argument("--manifest", help="Signed release manifest file (default: Fleet builds it for the release your checkout is on)")
     up.add_argument("--key-file", help="verify with this key instead of the trusted one")
     up.add_argument("--plan-only", action="store_true", help="Show the plan and change nothing")
+    up.add_argument("--accept-unverified-release", metavar="REASON", help="accept a release published before verified releases, which lacks a signed tag or a CI-signed manifest; the reason is recorded in Fleet history")
     up.add_argument("--request", help="Update request from the Admin panel that this upgrade answers; its outcome is reported back. Needs --image")
     up.add_argument("--component", choices=["managed_waf", "upload_scanner"], help="Update only this component of the running release. Needs --image")
     up.add_argument("--image", help="Digest-pinned image of the component to update (repository@sha256:...)")
@@ -1327,7 +1329,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         engine.trust_release_key(Path(args.key_file).read_text(encoding="utf-8"))
         print(json.dumps({"status": "trusted"}))
     elif args.command == "set-release":
-        manifest = engine.set_release(json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else None, key_pem=Path(args.key_file).read_text(encoding="utf-8") if args.key_file else None)
+        document = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else engine.automatic_release(accept_unverified=args.accept_unverified_release)
+        manifest = engine.set_release(document, key_pem=Path(args.key_file).read_text(encoding="utf-8") if args.key_file else None)
         print(json.dumps({"status": "release-set", "release": manifest["release"], "profile": manifest["profile"]}))
     elif args.command == "bootstrap":
         plan = engine.bootstrap_plan(args.node)
@@ -1350,7 +1353,7 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
                 raise ValidationError("--manifest upgrades the whole platform; leave it out for a component update")
             document = engine.component_release(component, args.image)
         else:
-            document = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else engine.automatic_release()
+            document = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else engine.automatic_release(accept_unverified=args.accept_unverified_release)
         key = Path(args.key_file).read_text(encoding="utf-8") if args.key_file else None
         archives = [Path(name) for name in args.image_archive or []]
         plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives)
@@ -1505,6 +1508,8 @@ def run(args: argparse.Namespace) -> int:
         if code not in (EXIT_OK, EXIT_EXTERNAL):
             raise _Unsealed(code)
     vault.record("command", args.command if code == EXIT_OK else f"{args.command} (failed)")
+    if getattr(args, "accept_unverified_release", None):
+        vault.record("unverified-release", json.dumps({"command": args.command, "reason": args.accept_unverified_release[:500], "ok": code == EXIT_OK}))
     return code
 
 

@@ -185,6 +185,19 @@ def registry_digest(name: str, tag: str) -> str:
     return digest
 
 
+def image_published(image: str) -> bool:
+    """Whether the project registry holds this digest-pinned project image. Images of other registries are not looked up here."""
+    repository, _, digest = image.partition("@")
+    if not repository.startswith(REGISTRY):
+        return True
+    try:
+        return registry_digest(repository.removeprefix(REGISTRY), digest) == digest
+    except ValidationError as exc:
+        if "is not published" in str(exc):
+            return False
+        raise
+
+
 def automatic_manifest(root: Path, release: str, *, digest: Any = registry_digest) -> dict[str, Any]:
     """Build the manifest for a published release from the checkout, looking every image digest up in the registry."""
     env_images = {var: f"{REGISTRY}{name}@{digest(name, release)}" for var, name in IMAGE_NAMES.items()}
