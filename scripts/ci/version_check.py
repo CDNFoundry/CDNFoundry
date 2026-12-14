@@ -14,6 +14,17 @@ def regex(path: str, pattern: str):
     return match.group(1) if match else None
 
 
+def security_patch_of(tag: str, version: str) -> bool:
+    """A security patch keeps VERSION: same X.Y, a higher patch, and release notes that record the patch."""
+    notes = ROOT / "docs/operations/releases" / f"{tag}.md"
+    tagged, current = tag[1:].split("."), version.split(".")
+    if not notes.is_file() or tagged[:2] != current[:2] or int(tagged[2]) <= int(current[2]):
+        return False
+    text = notes.read_text()
+    head = text[4:].split("\n---\n", 1)[0] if text.startswith("---\n") else ""
+    return re.search(r"^security_patch:\s*$", head, re.MULTILINE) is not None
+
+
 def main() -> int:
     expected = (ROOT / "VERSION").read_text().strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+", expected):
@@ -38,8 +49,11 @@ def main() -> int:
         print(f"{status:9} {path}: {value}")
     ref = os.environ.get("GITHUB_REF_NAME", "")
     if re.fullmatch(r"v\d+\.\d+\.\d+", ref) and ref != f"v{expected}":
-        print(f"MISMATCH  git tag {ref} != v{expected}")
-        failed = True
+        if security_patch_of(ref, expected):
+            print(f"ok        git tag {ref} is a security patch of the {expected.rsplit('.', 1)[0]} series; VERSION stays {expected}")
+        else:
+            print(f"MISMATCH  git tag {ref} != v{expected}")
+            failed = True
     print(f"expected {expected} (docker-bake.hcl RELEASE_VERSION receives the git ref from CI; Go binaries are built with -X main.version from it)")
     return 1 if failed else 0
 

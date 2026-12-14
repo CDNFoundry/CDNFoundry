@@ -627,6 +627,17 @@ jobs:
           fi
           echo "${TAG} is a signed tag that GitHub verifies."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Refuse a release tag that breaks the release contract
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/security/*:refs/remotes/origin/security/*'
+          python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+          python3 scripts/ci/release_tag_policy.py "${TAG}"
       - name: Prepare disposable runner space for source image builds
         run: bash scripts/prepare-image-runner.sh
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
