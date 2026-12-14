@@ -17,19 +17,23 @@ import socketserver
 import threading
 import time
 import urllib.parse
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable
 
 from . import manifest as mf
+from .actions import Outcome, order_nodes
 from .checks import Check
 from .common import FleetError, ValidationError
 from .engine import FleetEngine, StandbySetup, ha_action, ControlActions
 from . import management as mg
+from . import patches as sp
 from .render import Renderer
 from .security import classify
 from .ssh import Target
 from . import inventory as inv
 from . import web_inventory as wv
+from . import web_patches as wp
 from .monitor import LiveHealth
 from .progress import Tracker
 from .state import FleetState
@@ -37,11 +41,11 @@ from .vault import Vault
 
 ASSETS = Path(__file__).parent / "web_assets"
 LOOPBACK = "127.0.0.1"
-PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/config", "Config"),
+PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/patches", "Security patches"), ("/upgrade", "Upgrade"), ("/config", "Config"),
          ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls", "/nodes"]),
-    ("Operate", ["/inventory", "/upgrade", "/config", "/backups", "/ha", "/security"]),
+    ("Operate", ["/inventory", "/upgrade", "/patches", "/config", "/backups", "/ha", "/security"]),
     ("Protect", ["/rollback", "/secrets", "/history"]),
 ]
 MAX_KEPT_JOBS = 20
@@ -56,6 +60,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/nodes": ("Your hosts and how Fleet logs in to them.", "Add a host here, or open one to change its SSH login or install it alone. Every host must accept the Fleet SSH key shown on the Deploy page."),
     "/inventory": ("The hardware and system of every host.", "Fleet reads each host over SSH: processor, memory, disks, kernel, Docker, time sync, and containers. Findings list what needs attention. Reading is read-only."),
     "/security": ("Known vulnerabilities in the running release.", "Read this after an upgrade. A fix arrives by upgrading to a newer signed release."),
+    "/patches": ("Security patches of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
     "/config": ("Push changed configuration to hosts.", "Use after you change hosts or settings. Fleet shows which bundles changed and swaps them in one host at a time."),
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
@@ -184,6 +189,8 @@ class FleetWeb:
         self.ha_results: dict[str, tuple[bool, str]] = {}
         self.backup_history: list[dict[str, Any]] | None = None
         self.backup_history_error = ''
+        self.patch_found: sp.PatchCheck | None = None
+        self.patch_error = ""
 
     # -- engine access -----------------------------------------------------------------------------------
     def _engine(self, work: Path, log: Callable[[str], None] = lambda _m: None, progress: Tracker | None = None) -> FleetEngine:
@@ -194,9 +201,21 @@ class FleetWeb:
         with self.vault.read_session() as work:
             return fn(self._engine(work))
 
-    def run_job(self, title: str, fn: Callable[[FleetEngine], Any], kind: str) -> Job:
+    def exclusive(self) -> ExitStack:
+        """The page's own lock and the Fleet lock that the CLI and the unattended patch run take too. Close it to release both."""
         if not self.write_lock.acquire(blocking=False):
             raise ValidationError("Another action is running; wait for it to finish")
+        stack = ExitStack()
+        stack.callback(self.write_lock.release)
+        try:
+            stack.enter_context(sp.fleet_lock(self.vault.path))
+        except sp.LockHeld as exc:
+            stack.close()
+            raise ValidationError(str(exc)) from exc
+        return stack
+
+    def run_job(self, title: str, fn: Callable[[FleetEngine], Any], kind: str) -> Job:
+        held = self.exclusive()
         job = Job(secrets.token_hex(6), title)
         self.jobs[job.id] = job
         for old in [j for j in self.jobs.values() if j.state != "running"][:-MAX_KEPT_JOBS]:
@@ -227,7 +246,7 @@ class FleetWeb:
                 try:
                     self.vault.record(kind, json.dumps(detail, sort_keys=True))
                 finally:
-                    self.write_lock.release()
+                    held.close()
 
         threading.Thread(target=work_fn, daemon=True).start()
         return job
@@ -427,7 +446,7 @@ class FleetWeb:
             key = self._engine(work).public_key() if have else ""
         if have:
             return key
-        with self.write_lock, self.vault.session() as work:
+        with self.exclusive(), self.vault.session() as work:
             return self._engine(work).public_key()
 
     def local_ca(self) -> str | None:
@@ -833,6 +852,8 @@ class FleetWeb:
                 kind = {"fixed": "ok", "classified": "warn", "no-fix": "warn", "fix-upstream": "bad", "expired": "bad"}
                 body = table(["Severity", "Finding", "Image", "State"], label="Vulnerabilities", rows=[[esc(r["severity"]), esc(r["id"]), esc(r["image"]), state_word(kind[r["state"]], r["detail"])] for r in rows])
             return 200, self.layout(path, "Security", body, flash)
+        if path == "/patches":
+            return 200, self.layout(path, "Security patches", self._patches_page(current), flash)
         if path == "/upgrade":
             target = self.read(lambda e: e.target_release())
             if current is None:
@@ -1049,16 +1070,11 @@ class FleetWeb:
                 return outcome if outcome is not None else "Installation finished"
             return job("Continue the installation", resume, "deploy")
         if path == "/nodes/add":
-            if not self.write_lock.acquire(blocking=False):
-                raise ValidationError("Another action is running; wait for it to finish")
-            try:
-                with self.vault.session() as work:
-                    engine = self._engine(work)
-                    name = form["name"]
-                    engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "public_ipv4": form["public_ipv4"]})
-                    engine.set_node_ssh(name, form["public_ipv4"], int(form["ssh_port"]), form["ssh_user"])
-            finally:
-                self.write_lock.release()
+            with self.exclusive(), self.vault.session() as work:
+                engine = self._engine(work)
+                name = form["name"]
+                engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "public_ipv4": form["public_ipv4"]})
+                engine.set_node_ssh(name, form["public_ipv4"], int(form["ssh_port"]), form["ssh_user"])
             self.vault.record("add-node", json.dumps({"operator": self.operator, "title": f"Add node {name}"}))
             return f"/nodes/{name}", f"Added {name}. Review the plan, then install."
         if path.startswith("/nodes/") and path.endswith("/bootstrap"):
@@ -1066,6 +1082,8 @@ class FleetWeb:
             def install(e: FleetEngine) -> Any:
                 return e.bootstrap(name, country=form.get("country"), continent=form.get("continent"))
             return job(f"Install {name}", install, "bootstrap")
+        if path.startswith("/patches/"):
+            return self._patches_post(path, form, job)
         if path == "/upgrade/trust":
             return self._sync("trust-release-key", lambda e: e.trust_release_key(form["key"]), "/deploy" if form.get("next") == "/deploy" else "/upgrade", "Release key trusted")
         if path == "/upgrade/plan":
@@ -1199,24 +1217,79 @@ class FleetWeb:
         """The pasted manifest, or the one Fleet builds and signs itself for the release the checkout is on."""
         if form.get("manifest", "").strip():
             return json.loads(form["manifest"])
-        if not self.write_lock.acquire(blocking=False):
-            raise ValidationError("Another action is running; wait for it to finish")
-        try:
-            with self.vault.session() as work:
-                return self._engine(work).automatic_release()
-        finally:
-            self.write_lock.release()
+        with self.exclusive(), self.vault.session() as work:
+            return self._engine(work).automatic_release()
 
     def _sync(self, kind: str, fn: Callable[[FleetEngine], Any], target: str, flash: str) -> tuple[str, str]:
-        if not self.write_lock.acquire(blocking=False):
-            raise ValidationError("Another action is running; wait for it to finish")
-        try:
-            with self.vault.session() as work:
-                fn(self._engine(work))
-        finally:
-            self.write_lock.release()
+        with self.exclusive(), self.vault.session() as work:
+            fn(self._engine(work))
         self.vault.record(kind, json.dumps({"operator": self.operator, "title": flash}))
         return target, flash
+
+    # -- security patches -------------------------------------------------------------------------------------
+    def _patches_page(self, current: dict[str, Any] | None) -> str:
+        config, (available, reason) = self.read(lambda e: (sp.load_config(e.work), sp.can_sign(e.work)))
+        found = self.patch_found if current and self.patch_found and self.patch_found.running == current["release"] else None
+        problems = wp.attention(found, config, available, reason)
+        box = ("<h2>Needs attention</h2>" + '<ul class="attention">' + "".join(f"<li>{state_word(k, t)}</li>" for k, t in problems) + "</ul>") if problems else ""
+        return (box + wp.patch_section(found, current["release"] if current else None, self.patch_error, self.action_form, table)
+                + "<h2>Automatic security patches</h2>" + wp.automatic_section(config, sp.Schedule().state(), available, reason, self.action_form, table))
+
+    def _check_patch(self, e: FleetEngine) -> str:
+        try:
+            found = e.patch_check()
+        except FleetError as exc:
+            self.patch_error = str(exc)[:300]
+            raise
+        self.patch_found, self.patch_error = found, ""
+        if found.patch is None:
+            return f"No security patch of {found.running} is published."
+        return f"{found.patch} passed every check." if found.installable else f"Fleet refused {found.patch}: {found.refused}"
+
+    def _install_patch(self, e: FleetEngine, tag: str) -> Any:
+        found = e.patch_check()
+        if found.patch != tag or not found.installable:
+            raise ValidationError(found.refused or f"{tag} is no longer the verified patch of {found.running}; check again")
+        outcome = sp.install(e, found, log=e.say)
+        sp.record_run(e.work, {"mode": "manual", **outcome})
+        ControlActions(e).report_patch({"mode": "manual", **outcome})
+        self.patch_found = None
+        if outcome["result"] != "installed":
+            # A returned failure keeps the vault session, so the run and the rollback stay recorded.
+            rolled = outcome.get("rolled_back") or []
+            return Outcome(False, [], failed=tag, detail=f"{outcome['detail']}. Rolled back: {', '.join(rolled) or 'no host'}", rolled_back=rolled)
+        return outcome["detail"]
+
+    def _patches_post(self, path: str, form: dict[str, str], job: Callable[..., tuple[str, str]]) -> tuple[str, str]:
+        if path == "/patches/check":
+            return job("Check for a security patch", self._check_patch, "security-patch-check")
+        if path == "/patches/plan":
+            found = self.patch_found
+            if found is None or found.patch != form.get("patch") or not found.installable:
+                raise ValidationError("The check has expired; check for a security patch again")
+            current, state = self.read(lambda e: (e.release_manifest() or {}, e.state()))
+            order = order_nodes(state["nodes"], ha_standby=(state.get("ha") or {}).get("standby"))
+            raise _Render(self.layout("/patches", f"Install plan for {found.patch}", wp.plan_body(found, current, order, self.action_form)))
+        if path == "/patches/install":
+            tag = form["patch"]
+            return job(f"Install security patch {tag}", lambda e: self._install_patch(e, tag), "security-patch")
+        schedule = sp.Schedule()
+        if path == "/patches/auto/on":
+            window, secret = form["window"].strip(), Path(form["passphrase_file"].strip()).expanduser()
+            fleet, repo, vault = [str((self.repo_root / "scripts" / "cdnfoundry-fleet").resolve())], self.repo_root.resolve(), self.vault.path.resolve()
+            said: list[str] = []
+
+            def turn_on(e: FleetEngine) -> None:
+                said.append(sp.turn_on(e.work, window, secret, schedule, lambda w: sp.unit_files(fleet, vault, repo, secret, w),
+                                       lambda w: sp.cron_line(fleet, vault, repo, secret, w)))
+
+            self._sync("security-patch", turn_on, "/patches", f"Automatic security patches on, window {window}")
+            return "/patches", said[0]
+        if path == "/patches/auto/off":
+            return self._sync("security-patch", lambda e: sp.turn_off(e.work, schedule), "/patches", "Automatic security patches are off.")
+        if path == "/patches/auto/resume":
+            return self._sync("security-patch", lambda e: sp.resume(e.work), "/patches", "Automatic security patches resume at the next window.")
+        raise ValidationError("Unknown action")
 
     def _refresh_backups(self, e: FleetEngine) -> str:
         try:
