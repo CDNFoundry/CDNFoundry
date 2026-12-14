@@ -809,6 +809,98 @@ def confirm_published(repo: Path, world: Any, tag: str) -> dict[str, Any]:
             "fixes": [f.get("id") for f in record.get("fixes") or []], "url": f"https://github.com/{REPOSITORY}/releases/tag/{tag}"}
 
 
+# -- forwarding a published patch to dev ---------------------------------------------------------------------------------
+
+FORWARD_BRANCH = "security-forward/{tag}"
+FORWARD_PATHS = {*patch_policy.LOCKFILES, COMPOSE, *DOCKERFILES, patch_policy.RELEASE_INDEX}
+
+
+@dataclass
+class Forward:
+    tag: str
+    items: list[dict[str, Any]]
+    commit: str | None
+    draft: bool
+
+    @property
+    def needed(self) -> bool:
+        return self.commit is not None
+
+    def description(self) -> str:
+        url = f"https://github.com/{REPOSITORY}/releases/tag/{self.tag}"
+        lines = [f"Forwards the fixes of the security release [{self.tag}]({url}) to `dev`, so the next normal release carries them.", "",
+                 "The same targeted updates were regenerated on `dev`'s own lockfiles and images; the security branch is never merged.", "",
+                 "| Advisory | Package or image | On dev |", "| --- | --- | --- |"]
+        lines += [f"| {i['id']} | `{i['package']}` | {i['state']}: {i['evidence']} |" for i in self.items]
+        if self.draft:
+            lines += ["", "This is a draft: at least one fix could not be applied safely on `dev` (see above). A maintainer decides."]
+        lines += ["", "Merged automatically once CI passes when it changes only lockfiles, image references, the release notes, and the release index."]
+        return "\n".join(lines) + "\n"
+
+
+def forward_paths_ok(repo: Path, base: str, head: str) -> list[str]:
+    """Problems with a forward change: only lockfiles, image lines, the release notes, and the release index may change."""
+    problems = []
+    for line in git(repo, "diff", "--no-renames", "--name-status", base, head).splitlines():
+        status, path = line.split("\t")[0], line.split("\t")[-1]
+        if re.fullmatch(r"docs/operations/releases/v\d+\.\d+\.\d+\.md", path) and status == "A":
+            continue
+        if path not in FORWARD_PATHS or status != "M":
+            problems.append(f"{path} may not change in a forward")
+            continue
+        if path == COMPOSE or path in DOCKERFILES:
+            old, new = (show(repo, base, path) or "").splitlines(), (show(repo, head, path) or "").splitlines()
+            if len(old) != len(new) or any(a != b and patch_policy._Check.image_lines(path, a, b) is None for a, b in zip(old, new)):
+                problems.append(f"{path} changed more than image references")
+    return problems
+
+
+def forward(repo: Path, tag: str, dev: str, managers: Any) -> Forward:
+    """Regenerate a published patch's updates on `dev` (never a cherry-pick) and say, per fix, what dev already had."""
+    record = trust.security_patch_record(repo, tag)
+    if record is None:
+        raise Blocked(f"{tag} is not a security patch")
+    items, to_apply, conflict = [], [], False
+    for fix in record.get("fixes") or []:
+        present, evidence = fix_present(repo, dev, fix)
+        if present:
+            items.append({"id": fix["id"], "package": fix["package"], "state": "already present on dev", "evidence": evidence})
+        else:
+            to_apply.append((fix, evidence))
+    notes_path = f"docs/operations/releases/{tag}.md"
+    if not to_apply and show(repo, dev, notes_path) is not None:
+        return Forward(tag, items, None, False)
+    with tempfile.TemporaryDirectory(prefix="cdnf-forward-") as folder:
+        tree = Path(folder) / "tree"
+        git(repo, "worktree", "add", "--detach", "-q", str(tree), dev)
+        try:
+            for fix, evidence in to_apply:
+                try:
+                    if fix["ecosystem"] == "image":
+                        current = next((r for r in inventory(repo, dev)["images"] if (patch_policy.image_parts(r) or ("",))[0] == fix["package"]), None)
+                        if current is None or patch_policy.image_move_allowed(current, fix["to"]) is not None:
+                            raise Blocked(f"dev has {current}, which cannot move to {fix['to']} within its tag line")
+                        replace_image(tree, current, fix["to"])
+                    elif fix["ecosystem"] in ("composer", "npm", "go"):
+                        getattr(managers, fix["ecosystem"])(tree, fix["package"], fix["to"])
+                    items.append({"id": fix["id"], "package": fix["package"], "state": "applied", "evidence": f"{evidence} -> {fix['to']}"})
+                except Blocked as exc:
+                    conflict = True
+                    items.append({"id": fix["id"], "package": fix["package"], "state": "conflict", "evidence": str(exc)[:300]})
+            (tree / notes_path).write_text(show(repo, f"refs/tags/{tag}", notes_path) or "")
+            index_row(tree, tag)
+            git(tree, "add", "-A")
+            git(tree, "commit", "-q", "-m", f"fix: forward the fixes of security release {tag} to dev", env=BOT)
+            commit = git(tree, "rev-parse", "HEAD")
+        finally:
+            git(repo, "worktree", "remove", "--force", str(tree), check=False)
+    problems = forward_paths_ok(repo, dev, commit)
+    if problems:
+        conflict = True
+        items.append({"id": "-", "package": "-", "state": "conflict", "evidence": "; ".join(problems)})
+    return Forward(tag, items, commit, conflict)
+
+
 # -- status feed --------------------------------------------------------------------------------------------------------------------------
 
 RESULTS = {"no-fix", "fix-available", "not-fully-checked", "blocked", "blocked-fixes", "published", "publish-failed"}
@@ -860,7 +952,7 @@ def _world(args: argparse.Namespace) -> Any:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "prepare", "status", "branch-commit", "publish", "confirm"):
+    for name in ("plan", "prepare", "status", "branch-commit", "publish", "confirm", "forward", "forward-check"):
         command = sub.add_parser(name)
         command.add_argument("--repo", default=str(ROOT))
         command.add_argument("--fixture", help="answer every source from this JSON file instead of the network")
@@ -878,6 +970,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.choices["publish"].add_argument("--branch", required=True)
     sub.choices["publish"].add_argument("--scans", help="folder with the CI run's release image scans")
     sub.choices["confirm"].add_argument("--tag", required=True)
+    sub.choices["forward"].add_argument("--tag", required=True)
+    sub.choices["forward"].add_argument("--dev", default="HEAD", help="the dev revision to build on")
+    sub.choices["forward"].add_argument("--lockfile-only-fixture", action="store_true")
+    sub.choices["forward-check"].add_argument("--base", required=True, help="the dev revision the pull request targets")
+    sub.choices["forward-check"].add_argument("--head", required=True)
     sub.choices["status"].add_argument("--latest-patch", help="JSON of the latest published patch")
     sub.choices["status"].add_argument("--result", choices=sorted(RESULTS))
     args = parser.parse_args(argv)
@@ -901,6 +998,19 @@ def main(argv: list[str] | None = None) -> int:
         (out / "confirm.json").write_text(json.dumps(confirmed, indent=1, sort_keys=True) + "\n")
         print(json.dumps(confirmed))
         return 1 if confirmed["security_patch"] and not confirmed["published"] else 0
+    if args.command == "forward":
+        result = forward(repo, args.tag, args.dev, LockfileOnly() if args.lockfile_only_fixture else PackageManagers())
+        (out / "forward.json").write_text(json.dumps({"tag": result.tag, "items": result.items, "commit": result.commit, "draft": result.draft}, indent=1) + "\n")
+        (out / "forward.md").write_text(result.description())
+        if result.commit:
+            git(repo, "update-ref", "refs/security-patches/forward", result.commit)
+            git(repo, "bundle", "create", str((out / "forward.bundle").resolve()), "refs/security-patches/forward", f"^{args.dev}")
+        print(result.description())
+        return 0
+    if args.command == "forward-check":
+        problems = forward_paths_ok(repo, args.base, args.head)
+        print("\n".join(problems) or "The pull request changes only lockfiles, image references, release notes, and the release index.")
+        return 1 if problems else 0
     document = json.loads((out / "plan.json").read_text())
     if args.command == "branch-commit":
         print(branch_commit(repo, document, args.candidate, args.remote))
