@@ -3,6 +3,8 @@
 namespace App\Jobs;
 
 use App\Ai\AssistantContentGuard;
+use App\Ai\AssistantDirectAnswer;
+use App\Ai\AssistantDomainHealth;
 use App\Ai\AssistantProvider;
 use App\Ai\AssistantQuestionIntent;
 use App\Ai\AssistantScope;
@@ -81,6 +83,16 @@ class GenerateAssistantReply implements ShouldQueue
 
                 return;
             }
+            if (isset($evidence['domain'])) {
+                // A figure or state the evidence holds is answered exactly, without the model.
+                $direct = AssistantDirectAnswer::for($turn->question, $evidence['domain'], $evidence['traffic'] ?? null);
+                if ($direct !== null) {
+                    $this->finish(null, $direct);
+
+                    return;
+                }
+            }
+            $evidence = $this->forModel($evidence, $turn, $intent);
             $domainName = $scope->domain()?->name;
             $context = json_encode([
                 'question' => AssistantContentGuard::redact($turn->question, $domainName),
@@ -237,6 +249,39 @@ class GenerateAssistantReply implements ShouldQueue
     }
 
     /**
+     * Only what the question needs goes to the model: less to read means a faster reply and less room to wander. A
+     * domain question about state leaves out the traffic, and documentation is added only when the question asks how
+     * or why. The domain carries the same verdict the Session context panel shows, and an origin without a recent
+     * check is named as such, so it is never read as a fault.
+     *
+     * @param  array<string, mixed>  $evidence
+     * @param  array{goal: string, focus: list<string>, domain_traffic: bool, domain_diagnostic: bool, certificate_expiry: bool, platform_traffic: bool}  $intent
+     * @return array<string, mixed>
+     */
+    private function forModel(array $evidence, AssistantTurn $turn, array $intent): array
+    {
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(AssistantContentGuard::lookupQuery($turn->question)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $asksHow = $turn->topic === AssistantTopic::Documentation || $intent['goal'] !== 'status'
+            || array_intersect($words, ['how', 'why', 'what', 'where', 'which', 'fix', 'configure', 'setup', 'set', 'enable', 'disable', 'change', 'add', 'remove', 'turn', 'does', 'mean']) !== [];
+        if (! $asksHow) {
+            unset($evidence['documentation']);
+        }
+        if ($turn->topic === AssistantTopic::Domain && ! $intent['domain_traffic'] && $intent['goal'] === 'status') {
+            unset($evidence['traffic']);
+        }
+        if (isset($evidence['domain']['dns_records'])) {
+            $evidence['domain']['summary'] = array_column(AssistantDomainHealth::facts($evidence['domain']), 'value', 'label');
+            foreach ($evidence['domain']['dns_records'] as $index => $record) {
+                if (in_array($record['origin_status'] ?? null, ['stale', 'unknown', 'pending'], true)) {
+                    $evidence['domain']['dns_records'][$index]['origin_status'] = 'not_checked_recently';
+                }
+            }
+        }
+
+        return $evidence;
+    }
+
+    /**
      * The first place to look for each group that is not operational, worst first.
      *
      * @param  array<string, string>  $groups
@@ -297,6 +342,7 @@ class GenerateAssistantReply implements ShouldQueue
             .'Never guess or invent numbers, settings, labels or causes. '
             .'5. Write in plain words: never show evidence field names, JSON keys, code formatting for values, or ISO timestamps; write times as 2026-12-13 08:00 UTC. '
             .'6. Do not restate the question, do not list unrelated settings, and do not end with a question or an offer. '
+            .'Evidence "summary" is the verdict the panel shows; never contradict it. An origin that is not checked recently is not a fault. '
             .'7. [your domain], [hostname], [address] and [url] stand for values hidden from you. '
             .'8. Answer only about CDNFoundry; for anything else say that you answer questions about CDNFoundry. '
             .'Answer in English. Keep it under 90 words, or 150 with steps. Use Markdown bold, bullets or numbered lists.';

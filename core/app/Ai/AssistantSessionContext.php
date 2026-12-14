@@ -76,48 +76,12 @@ final class AssistantSessionContext
     /** @param array<string, mixed> $data */
     private static function domain(array $data): array
     {
-        $conditions = $data['conditions'];
-        $messages = [
-            'origin_needs_attention' => __('Recent origin health signals show a problem.'),
-            'active_certificate_expired' => __('The active TLS certificate has expired.'),
-            'active_certificate_expiring' => __('The active TLS certificate is approaching expiry.'),
-            'cache_policy_review' => __('Caching is disabled. Review whether eligible proxied routes could benefit from caching.'),
-            'security_state_active' => __('This domain is outside its normal security state.'),
-        ];
-
-        $lifecycle = (string) $data['lifecycle'];
-        $facts = [[
-            'label' => __('Status'), 'value' => ucfirst(str_replace('_', ' ', $lifecycle)),
-            'tone' => $lifecycle === 'active' ? 'success' : 'warning',
-        ]];
-
-        $tls = $data['tls'];
-        $expiresAt = $tls['expires_at'] === null ? null : CarbonImmutable::parse($tls['expires_at']);
-        $certificate = match (true) {
-            $expiresAt === null => ['value' => __('None active'), 'tone' => 'neutral'],
-            in_array('active_certificate_expired', $conditions, true) => ['value' => __('Expired'), 'tone' => 'danger'],
-            in_array('active_certificate_expiring', $conditions, true) => ['value' => __('Expires :when', ['when' => $expiresAt->diffForHumans()]), 'tone' => 'warning'],
-            default => ['value' => __('Valid, expires :when', ['when' => $expiresAt->diffForHumans()]), 'tone' => 'success'],
-        };
-        $facts[] = ['label' => __('Certificate')] + $certificate;
-
-        $proxied = array_values(array_filter($data['dns_records'], fn (array $record): bool => $record['origin_status'] !== null));
-        $facts[] = ['label' => __('Origin')] + match (true) {
-            in_array('origin_needs_attention', $conditions, true) => ['value' => __('Needs attention'), 'tone' => 'warning'],
-            $proxied === [] => ['value' => __('No proxied records'), 'tone' => 'neutral'],
-            default => ['value' => __('Healthy'), 'tone' => 'success'],
-        };
-
-        $facts[] = ['label' => __('Cache'), 'value' => $data['configured_cache']['enabled'] ? __('On') : __('Off'), 'tone' => $data['configured_cache']['enabled'] ? 'success' : 'neutral'];
-        $security = (string) $data['configured_security']['state'];
-        $facts[] = ['label' => __('Security'), 'value' => ucfirst(str_replace('_', ' ', $security)), 'tone' => $security === 'normal' ? 'success' : 'warning'];
-        $records = count($data['dns_records']);
-        $facts[] = ['label' => __('DNS records'), 'value' => $data['dns_records_truncated'] ? $records.'+' : (string) $records, 'tone' => 'neutral'];
+        $facts = array_map(fn (array $fact): array => array_diff_key($fact, ['key' => true]), AssistantDomainHealth::facts($data));
 
         return [
             'available' => true, 'scope' => 'domain', 'heading' => __('Domain status'),
             'observed_at' => CarbonImmutable::parse($data['origin_summary_at']),
-            'advisories' => array_values(array_intersect_key($messages, array_flip($conditions))), 'facts' => $facts,
+            'advisories' => AssistantDomainHealth::problems($data), 'facts' => $facts,
         ];
     }
 }
