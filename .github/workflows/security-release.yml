@@ -123,15 +123,72 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          # Record the outputs even when the check fails, so the status feed can say the publication failed.
           python3 scripts/ci/security_patches.py confirm --tag "${TAG}" --out security-release | tee -a "${GITHUB_STEP_SUMMARY}"
-          echo "security_patch=$(jq -r .security_patch security-release/confirm.json)" >> "${GITHUB_OUTPUT}"
-          echo "published=$(jq -r '.published // false' security-release/confirm.json)" >> "${GITHUB_OUTPUT}"
+          code=$?
+          {
+            echo "security_patch=$(jq -r .security_patch security-release/confirm.json)"
+            echo "published=$(jq -r '.published // false' security-release/confirm.json)"
+          } >> "${GITHUB_OUTPUT}"
+          exit "${code}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
         with:
           name: security-release-confirmation
           path: security-release/confirm.json
           retention-days: 90
+
+  status:
+    name: Record the publication in the status feed
+    needs: confirm
+    if: always() && needs.confirm.outputs.security_patch == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: security-release
+    permissions:
+      contents: read
+    concurrency:
+      group: security-status
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: security-release-confirmation
+          path: security-release
+      - name: Build the status commit on top of the security-status branch
+        id: commit
+        run: |
+          set -euo pipefail
+          parent=""
+          if git fetch --no-tags origin '+refs/heads/security-status:refs/remotes/origin/security-status' 2>/dev/null; then
+            parent="$(git rev-parse refs/remotes/origin/security-status)"
+            git show "${parent}:status.json" > previous-status.json || true
+          fi
+          previous=()
+          if [[ -s previous-status.json ]]; then previous=(--previous previous-status.json); fi
+          python3 scripts/ci/security_patches.py status --out security-release --confirmed security-release/confirm.json "${previous[@]}"
+          echo "sha=$(python3 scripts/ci/security_patches.py status-commit --out security-release --parent "${parent}")" >> "${GITHUB_OUTPUT}"
+      - name: Get a token that can write the status branch
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+      - name: Push the status feed without force
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/security-status"
 
   forward-prepare:
     name: Regenerate the fixes on dev

@@ -191,3 +191,56 @@ jobs:
           [[ "${BRANCH}" =~ ^security/[0-9]+\.[0-9]+$ ]]
           git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/${BRANCH}"
           echo "Pushed ${SHA} to ${BRANCH}; CI qualifies it next." >> "${GITHUB_STEP_SUMMARY}"
+
+  status:
+    name: Publish the status feed
+    needs: [plan, prepare, push]
+    # Live runs only. The feed is information for Fleet; it never makes a release trusted.
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.dry_run == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: security-release
+    permissions:
+      contents: read
+    concurrency:
+      group: security-status
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: security-patches-plan
+          path: security-patches
+      - name: Build the status commit on top of the security-status branch
+        id: commit
+        run: |
+          set -euo pipefail
+          parent=""
+          if git fetch --no-tags origin '+refs/heads/security-status:refs/remotes/origin/security-status' 2>/dev/null; then
+            parent="$(git rev-parse refs/remotes/origin/security-status)"
+            git show "${parent}:status.json" > previous-status.json || true
+          fi
+          previous=()
+          if [[ -s previous-status.json ]]; then previous=(--previous previous-status.json); fi
+          python3 scripts/ci/security_patches.py status --out security-patches "${previous[@]}"
+          echo "sha=$(python3 scripts/ci/security_patches.py status-commit --out security-patches --parent "${parent}")" >> "${GITHUB_OUTPUT}"
+      - name: Get a token that can write the status branch
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+      - name: Push the status feed without force
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/security-status"
+          echo "Published status.json on security-status." >> "${GITHUB_STEP_SUMMARY}"
