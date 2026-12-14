@@ -81,3 +81,74 @@ cdnfoundry-fleet upgrade --accept-unverified-release "installed before verified 
 does not provide in the registry, as before. The reason is recorded in Fleet **History** as `unverified-release`. The
 override covers only proofs that are missing. A signature from a key that is not allowed, a manifest built from another
 commit, a CI signature for another identity, a draft or prerelease, or an unpublished image always stops Fleet.
+
+## The daily run {#daily-run}
+
+`.github/workflows/security-patches.yml` runs every day at 03:23 UTC, after every successful CI run of a release tag,
+and on demand. It always runs the code of the default branch, with a read-only token and no secrets.
+
+1. **Find the latest release.** It applies the rules at the top of this page to the highest stable tag. If that tag
+   fails a check, the run reports `blocked` with the reason and patches nothing.
+2. **Plan its security branch.** The branch of the latest series is `security/X.Y`:
+
+   | State | What the run does |
+   | --- | --- |
+   | The branch does not exist | Plans "create from tag vX.Y.Z". A missed release event is caught the next day. |
+   | The branch already holds the latest tag | Nothing. |
+   | A newer normal release of the series moved past the branch | Plans "advance to tag vX.Y.Z" only if that release already carries every fix released from the branch (the same version or higher, the same image or a later one in its tag line). Otherwise the series is `blocked` and the report names each missing fix. |
+
+   Branches of older series are reported as superseded and left alone. Nothing is ever deleted.
+3. **Detect fixes.** It reads what the latest tag ships: the packages in `core/composer.lock` (without development
+   packages), the shipped packages in `core/package-lock.json`, the modules in both `go.mod` files, every pinned image in
+   `compose.prod.yml` and the Dockerfiles, and the seven project images of the verified release manifest. It asks the
+   GitHub Advisory Database and OSV about every package, and scans every image with the Trivy image CI pins.
+4. **Decide.** A fix qualifies when its severity is at or above the repository variable `SECURITY_PATCH_MIN_SEVERITY`
+   (default `HIGH`) and a fixed version exists in the same major version, or a newer image exists in the same tag line
+   (a rebuilt project image counts when a newer base image digest removes the finding). When the sources disagree on the
+   first fixed version, the later one is used. All of a day's fixes go into one candidate.
+5. **Prepare the candidate.** A second job, also without a token, applies the smallest change on the base tag:
+   `composer update <package> --with-dependencies --no-install --no-scripts --no-plugins`,
+   `npm install <package>@<version> --package-lock-only --ignore-scripts --no-save`, `go get <module>@<version>` then
+   `go mod tidy`, or an image reference change. It writes the release notes, regenerates the release index with the base
+   release's own generator, and runs the patch content check. Each fix is recorded with its advisory id, package or
+   image, the shipped and fixed version or digest, the sources and a link.
+
+A day without a qualifying fix changes no branch, tag, or release.
+
+### Results {#results}
+
+| Result | Meaning |
+| --- | --- |
+| `no-fix` | Every source answered and nothing qualifies. |
+| `fix-available` | A candidate was planned. |
+| `not-fully-checked` | A source did not answer. It is never reported as a day without fixes. |
+| `blocked-fixes` | Findings qualify by severity but cannot be fixed automatically. |
+| `blocked` | The latest release failed a check, or its series conflicts with a newer normal release. |
+
+### Blocked fixes {#blocked-fixes}
+
+These are reported in the run summary, never skipped silently:
+
+- the fix exists only in a new major version;
+- there is no upstream fix, or no newer image in the same tag line fixes it;
+- the candidate needs a change the patch content rule forbids (the prepare job fails and names the rule).
+
+A High or Critical finding without a fix would also fail the image scan gate of CI. For that case only, the owner can add
+a time-limited exception to `security/patch-exceptions.yaml` on the default branch: the advisory id, an expiry at most
+90 days ahead, the evidence that it cannot be exploited, and who approved it. The finding is then listed as accepted in
+the release notes of every patch published until the expiry. Expired or incomplete entries are ignored and reported.
+There is no permanent ignore.
+
+### Run it by hand {#dry-run}
+
+In GitHub, open **Actions → Security patches → Run workflow**. **Dry run** is selected by default: the run plans and
+prepares the candidate, shows the report in the run summary, and writes nothing. The same steps run locally against a
+fixture file, with no network access and no remote writes:
+
+```sh
+python3 scripts/ci/security_patches.py plan --fixture world.json --out /tmp/patch-run
+python3 scripts/ci/security_patches.py prepare --fixture world.json --out /tmp/patch-run --lockfile-only-fixture
+python3 scripts/ci/security_patches.py status --fixture world.json --out /tmp/patch-run
+```
+
+`tests/ci/test_security_patches.py` shows the shape of the fixture file.
