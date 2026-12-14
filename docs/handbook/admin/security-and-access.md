@@ -68,10 +68,7 @@ of the rulesets that apply to them. Details:
 `/admin/security-updates`.
 **Who:** administrators.
 
-<Screenshot name="admin-security-updates" alt="The Security updates page with Running now, Newest upstream releases, and the list of update requests." caption="Security updates. The panel records a request; an operator deploys it with Fleet." />
-
-The **Security patches** section is not in this screenshot yet: the capture uses a
-fleet that has not reported a patch install.
+<Screenshot name="admin-security-updates" alt="The Security updates page with Running now, the latest security patch install, Newest upstream releases, and the list of update requests." caption="Security updates. The panel records a request; an operator deploys it with Fleet." />
 
 Use it to ask for an update of the managed WAF rules or the upload scanner.
 
