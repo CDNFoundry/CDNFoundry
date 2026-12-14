@@ -53,7 +53,10 @@ request that does not come from your own machine. To use it on a remote
 workstation, open an SSH tunnel to that port. Do not publish it.
 
 Only one action runs at a time. If you start a second one, the page says
-"Another action is running; wait for it to finish".
+"Another action is running; wait for it to finish". Fleet web, the command line,
+and the automatic security patch timer share one lock. While a command or the
+timer runs, the page says "Another Fleet action is running (the Fleet lock is
+held); try again when it has finished".
 
 ## The pages
 
@@ -67,6 +70,7 @@ Only one action runs at a time. If you start a second one, the page says
 | [Inventory](#inventory) | See the processor, memory, disks, kernel, Docker, and containers of every host, and what needs attention |
 | [Security](#security) | See known vulnerabilities in the running release |
 | [Upgrade](#upgrade) | Trust a release key, review a plan, and upgrade |
+| [Security patches](#security-patches) | Check for a security patch of the running release, install it, and turn on automatic installs |
 | [Config](#config) | Set monitoring, central logs, and backups, and deploy changed configuration |
 | [Rollback](#rollback) | Return to the previous release |
 | [Backups](#backups) | Back up now, back up the vault, and restore |
@@ -301,6 +305,77 @@ steps 3 and 4. Show the plan again.
 
 For the same steps in the command line, see [Upgrade](../deployment/upgrade.md).
 
+## Security patches
+
+<Screenshot name="fleet-security-patches" alt="The Security patches page with a verified patch, its fixes table, the five passed checks, the Show the plan button, and the Automatic security patches form." />
+
+The page shows the security patch of the running release, the checks Fleet made
+on it, and the schedule for automatic installs. Only the latest release gets
+patches; see [Automated security patches](security-patches.md).
+
+<div class="steps">
+
+1. Open **Security patches** and choose **Check for a security patch**. Fleet
+   reads the release tags and verifies any patch of the running release: the tag
+   signer, the CI signature of the release, and that the patch changes only
+   dependencies, image digests, and release notes. The check changes nothing.
+2. Read the result. A verified patch shows its fixes (advisory, package or image,
+   the shipped and fixed version, and severity) and the checks, each marked as
+   passed: **Signed by the project**, **Built by CDNFoundry CI**,
+   **Only dependencies and image digests change**, **No database change**, and
+   **No configuration change**.
+3. Choose **Show the plan for vX.Y.Z**. The plan lists the images that change and
+   the hosts in order.
+4. Choose **Install vX.Y.Z**. Fleet refuses when your checkout has local changes
+   or a host is not online. It checks out the patch tag, signs the release, and
+   upgrades one host at a time. The first host is the canary.
+
+</div>
+
+**Expected result:** the action page ends "Installed vX.Y.Z", and **Recent runs**
+shows the run as *Installed*. The Admin panel shows it under
+**Security and access → Security updates → Security patches**.
+
+**If it fails:** a host that fails its health gate is rolled back, Fleet checks
+out the previous release again, and the run shows *Rolled back*. Fix the host and
+install again.
+
+**Needs attention** appears only when something is wrong:
+
+| Message | What to do |
+| --- | --- |
+| The daily patch check has not run since a date, or the status feed cannot be read | Nothing in Fleet. Ask the project owner to look at the **Security patches** workflow. Fleet still checks every patch itself. |
+| Security patches for this release are blocked | The project must publish a newer release that carries the fixes. |
+| vX.Y.Z is out | A newer normal release exists. Upgrade on [Upgrade](#upgrade); the running series gets no more patches. |
+| Fleet refused vX.Y.Z | The patch failed a check. Do not install it; report it to the project. |
+| Automatic security patches are paused | An automatic install failed. Fix the fleet, then choose **Resume**. |
+
+### Automatic security patches
+
+Off by default. When on, a timer runs `patches auto run` once a day at the start
+of the maintenance window. It installs only a verified security patch of the
+running series, never a normal release, and skips the day when it is outside the
+window, another Fleet action holds the lock, or a host is not online. After a
+failed install it pauses until you resume it.
+
+<div class="steps">
+
+1. Create a file that holds the vault passphrase and only you can read
+   (`chmod 600`).
+2. Enter the **Maintenance window** (for example `02:00-04:00`, in this machine's
+   local time) and the **Vault passphrase file**.
+3. Choose **Turn on automatic security patches**.
+
+</div>
+
+**Expected result:** the section shows **State** *On*, the **Window**, and the
+**Timer** *Active*. Where systemd is missing, the message gives a cron line to add
+with `crontab -e`. **Turn off** removes the timer.
+
+Automatic installs are unavailable when you pinned your own release key, because
+Fleet cannot sign a release by itself then. Install patches with your own signed
+manifest on [Upgrade](#upgrade).
+
 ## Config
 
 Use this when you changed fleet settings and want hosts to match.
@@ -447,5 +522,6 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 | DNS names and **Check DNS now** | `dns-names --check` (and `--standby-address` for HA) |
 | Certificates: own, local, automatic | `management-tls set`, `local`, `remove`, `list`, `ca` |
 | Release | `set-release`, `upgrade` (add `--manifest` only if you sign releases yourself) |
+| Security patches: check, install, automatic | `patches check`, `patches install`, `patches auto on --window 02:00-04:00 --passphrase-file FILE`, `patches auto off`, `patches auto resume`, `patches auto status` |
 | Review and **Deploy to servers** | `deploy --plan-only`, then `deploy --location pop-1=DE:EU` |
 | HA: check DNS, deploy the standby | `dns-names --standby-address`, `control add-standby` |

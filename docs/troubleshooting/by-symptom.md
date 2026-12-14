@@ -134,6 +134,9 @@ different menus. Check the condition before you suspect a fault:
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |
+| **Show the plan for vX.Y.Z** on the Fleet web **Security patches** page | A check found a security patch of the running release and it passed every check |
+| **Turn on automatic security patches** on the Fleet web **Security patches** page | Fleet signs releases with its own key: you have not pinned your own release key |
+| **Resume** on the Fleet web **Security patches** page | Automatic security patches are on and paused after a failed install |
 
 **Fix:** turn the feature on in the setting named, as an administrator. The
 [Admin handbook](../handbook/admin/index.md#find-your-way-around) and the

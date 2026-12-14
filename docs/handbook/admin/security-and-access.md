@@ -70,19 +70,31 @@ of the rulesets that apply to them. Details:
 
 <Screenshot name="admin-security-updates" alt="The Security updates page with Running now, Newest upstream releases, and the list of update requests." caption="Security updates. The panel records a request; an operator deploys it with Fleet." />
 
+The **Security patches** section is not in this screenshot yet: the capture uses a
+fleet that has not reported a patch install.
+
 Use it to ask for an update of the managed WAF rules or the upload scanner.
 
 1. Read **Running now**: what the fleet reports for the WAF rules, the scanner,
    and the virus signatures.
-2. Read **Newest upstream releases**, as Fleet last found them.
-3. Choose **Request update**, pick the component, and add a note for the
+2. Read **Security patches**: the latest security patch install Fleet reported,
+   with the **Patch release**, the **Result** (*Installed*, *Rolled back*,
+   *Not installed*, or *Refused*, with the reason under it), whether it was
+   **Started** by the automatic schedule or by an operator, and when it
+   **Finished**. Before the first report it says "Fleet has not reported a
+   security patch install." **Platform release** under **Running now** keeps
+   showing the base version (for example v2.7.0 while v2.7.1 runs), because a
+   security patch does not change the version file.
+3. Read **Newest upstream releases**, as Fleet last found them.
+4. Choose **Request update**, pick the component, and add a note for the
    operator.
-4. The operator deploys it with Fleet. The request's **Status** and **Outcome**
+5. The operator deploys it with Fleet. The request's **Status** and **Outcome**
    change when Fleet reports back.
 
 The panel never deploys anything: it has no access to hosts, containers, or
 signing keys. A waiting request can be cancelled. Details:
-[Security updates](../../operations/security-updates.md).
+[Security updates](../../operations/security-updates.md) and
+[Automated security patches](../../operations/security-patches.md).
 
 ## API tokens
 
