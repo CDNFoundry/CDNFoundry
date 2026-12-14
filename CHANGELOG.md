@@ -7,6 +7,33 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-14
+
+See the [release notes](docs/operations/releases/v2.8.0.md).
+
+### Added
+
+- **Automated security patches for the latest release.** A daily workflow checks the latest release's dependencies and
+  images against the GitHub Advisory Database, OSV and Trivy. A qualifying fix becomes a candidate on `security/X.Y`
+  that changes only the advisory-named dependencies, image digests and its release notes, runs the full release CI,
+  and is tagged `vX.Y.(Z+1)` by the project machine user and published like any release. The fix is then brought to
+  `dev` in one pull request. A public status feed on the `security-status` branch reports each run.
+- **Fleet `patches` command and the Fleet web Security patches page.** Fleet checks a patch itself (the tag signer, the
+  CI signature of the release, and the patch content rule) before it installs it, by hand or unattended in a
+  maintenance window the operator sets. Automatic installs are off by default and pause after a failed install.
+- **Security and access → Security updates** shows the latest security patch install Fleet reported.
+
+### Changed
+
+- Fleet verifies every release it builds a manifest for: the tag must be signed by an allowed signer in
+  `security/allowed_signers`, and the CI-signed `release-manifest.json` must verify with the pinned cosign image. Fleet
+  takes image digests from that manifest instead of looking them up by tag. A release published before this check
+  needs `--accept-unverified-release REASON`.
+- The command line, Fleet web and the unattended patch timer share one Fleet lock.
+- `publish-images` refuses a release tag that breaks the release contract: a tag that is not greater than every stable
+  tag in its series, a tag on neither `main` nor `security/X.Y`, or a signer that may not sign that kind of tag.
+- Only the latest release receives security patches (see `SECURITY.md`).
+
 ## [2.7.0] - 2026-12-13
 
 See the [release notes](docs/operations/releases/v2.7.0.md).
