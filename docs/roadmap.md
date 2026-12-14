@@ -73,6 +73,28 @@ answers share one health verdict, and code formatting in a reply renders as plai
 | Tests | `core/tests/Feature/AssistantDirectAnswerTest.php`, `AssistantConversationsTest.php`, `PlatformAssistantTest.php`, `core/tests/Unit/AssistantReplyMarkupTest.php`; the assistant browser spec and its screenshots; a qualification run against a real OpenAI-compatible endpoint. |
 | Docs | `docs/guides/assistant.md`, `docs/reference/platform-settings.md`, the assistant sections of the Admin and Domain User handbooks, `docs/operations/assistant-development-qualification.md`. |
 
+### FEAT-3: a clearer challenge page and challenge measurement
+
+Status: **open**, after FEAT-2. Admitted by the owner on 2026-12-15 as the reduced form of a proposed behavioral
+challenge. The proof of work, its keys, tokens, budgets, and difficulty stay as they are; this item changes how the
+check page behaves for a visitor and what operators can measure.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The check page shows progress, and clear timeout, retry, and connection-error states. It works with the keyboard and a screen reader, honors reduced motion, never loops a visitor through the check, and returns the visitor only to the page they asked for on the same domain. A `challenge` rule can run in shadow mode: it records the requests it would challenge without challenging them. Telemetry adds challenge abandonment and solve time next to the existing challenge outcomes. |
+| Durable state | One optional shadow setting on challenge rules, through the existing rule validation, defaulting to off so existing rules behave as today. Rolling back turns shadow off; the page keeps no state of its own. |
+| Bounds and permissions | Everything runs in the cell from its own memory, with no control-plane call per visitor. The page stays self-contained: no external fonts, scripts, or requests, and no platform branding, identifiers, or scores. New telemetry fields add no high-cardinality labels. Domain users change only their own domains' rules. |
+| Tests | The challenge browser specs in `tests/browser/challenge-specs` (states, keyboard, reduced motion, loop and return), the edge runtime tests for shadow rules, the ClickHouse schema checks, and a measured comparison of page size and solve time against the current page. |
+| Docs | `docs/guides/security.md` (challenge), `docs/reference/security-rules.md`, `docs/reference/telemetry-schema.md`, the Grafana reference generated from the dashboard guides, and the Domain User handbook page for firewall rules. |
+
+**Research, gated on measurement.** Behavior signals (pointer, touch, scroll, and focus) are not admitted for
+enforcement: the browser produces them, automation can synthesize them, and a visitor without them must not be refused,
+so they may add friction without stopping a capable bot. A shadow-only study may collect a few aggregated signals, never
+raw movement, typed content, or a fingerprint, and measure whether they separate people from automation on the versioned
+corpora of the [security acceptance thresholds](operations/security-acceptance-thresholds.md). Enforcement needs a new
+owner decision after that measurement, and the study must stay inside the rule that machine learning detection is not
+admitted.
+
 ## Performance and scalability programme
 
 Status: **proposed**, except the Foundations milestone. The owner asked for this programme on 2026-12-10 and widened it
