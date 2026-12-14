@@ -32,7 +32,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -303,6 +303,12 @@ def parser() -> argparse.ArgumentParser:
     up.add_argument("--image", help="Digest-pinned image of the component to update (repository@sha256:...)")
     up.add_argument("--canary", help="Update only this edge host and stop; run the same command without --canary to promote the update")
     up.add_argument("--image-archive", action="append", help="`docker save` archive to load on hosts that cannot reach a registry; repeatable")
+    patches_cmd = sub.add_parser("patches", parents=[command_common], help="security patches of the running release: check, install, and automatic installs")
+    patches_cmd.add_argument("action", choices=["check", "install", "auto"], help="check for a verified patch, install it, or manage automatic installs")
+    patches_cmd.add_argument("mode", nargs="?", choices=["on", "off", "status", "run", "resume"], help="for auto: turn on or off, show the state, run once (the timer does this), or resume after a failure")
+    patches_cmd.add_argument("--window", help="maintenance window for auto on, HH:MM-HH:MM in this machine's local time")
+    patches_cmd.add_argument("--passphrase-file", help="for auto on: file with the vault passphrase that the timer uses (mode 600)")
+    patches_cmd.add_argument("--no-fetch", action="store_true", help="check without fetching tags from origin")
     updates = sub.add_parser("updates", parents=[command_common], help="update requests recorded in the Admin panel")
     updates.add_argument("action", nargs="?", choices=["list", "reject", "check"], default="list")
     updates.add_argument("request", nargs="?", help="request to reject")
@@ -1383,6 +1389,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             print(json.dumps({"ok": True, "held": True, "detail": result.detail}))
             return EXIT_OK
         return outcome(result)
+    elif args.command == "patches":
+        return _patches(args, engine)
     elif args.command == "updates":
         if args.action == "check":
             from . import components
@@ -1501,16 +1509,80 @@ def run(args: argparse.Namespace) -> int:
         if args.command not in {"setup", "init"}:
             raise StateError(f"No fleet vault at {vault_path}; run setup first")
         vault.create()
-    with vault.session() as work:
+    from .patches import fleet_lock
+
+    # One Fleet action at a time: the unattended patch run takes the same lock, so it never overlaps a manual action.
+    with fleet_lock(vault_path), vault.session() as work:
         args.state_dir = str(work)
         code = execute(args)
         # A failed engine action keeps its journal and state so the same command can resume.
         if code not in (EXIT_OK, EXIT_EXTERNAL):
             raise _Unsealed(code)
     vault.record("command", args.command if code == EXIT_OK else f"{args.command} (failed)")
+    if getattr(args, "history", None):
+        vault.record("security-patch", args.history)
     if getattr(args, "accept_unverified_release", None):
         vault.record("unverified-release", json.dumps({"command": args.command, "reason": args.accept_unverified_release[:500], "ok": code == EXIT_OK}))
     return code
+
+
+def _patches(args: argparse.Namespace, engine: Any) -> int:
+    import datetime as dt
+
+    from . import patches
+    from .engine import ControlActions
+
+    def schedule_parts() -> tuple[Any, Any]:
+        fleet = [str((Path(args.repo_root) / "scripts" / "cdnfoundry-fleet").resolve())]
+        vault, repo = Path(args.vault).resolve(), Path(args.repo_root).resolve()
+        passphrase = Path(args.passphrase_file).resolve() if args.passphrase_file else Path(".")
+        return (lambda window: patches.unit_files(fleet, vault, repo, passphrase, window),
+                lambda window: patches.cron_line(fleet, vault, repo, passphrase, window))
+
+    if args.action == "check":
+        found = engine.patch_check(fetch=not args.no_fetch)
+        print(json.dumps(found.as_dict(), indent=2))
+        return EXIT_OK
+    if args.action == "install":
+        found = engine.patch_check(fetch=not args.no_fetch)
+        if not found.installable:
+            raise ValidationError(found.refused or f"There is no verified security patch of {found.running} to install")
+        _confirm(args, f"Install security patch {found.patch} over {found.running}")
+        outcome = patches.install(engine, found, log=lambda m: print(m, flush=True))
+        patches.record_run(engine.work, {"mode": "manual", **outcome})
+        args.history = json.dumps({"mode": "manual", **outcome})
+        ControlActions(engine).report_patch({"mode": "manual", **outcome})
+        print(json.dumps(outcome))
+        return EXIT_OK if outcome["result"] == "installed" else EXIT_EXTERNAL
+    schedule = patches.Schedule()
+    if args.mode in (None, "status"):
+        config = patches.load_config(engine.work)
+        allowed, reason = patches.can_sign(engine.work)
+        print(json.dumps({"auto": config["auto"], "window": config["window"], "paused": config["paused"], "timer": schedule.state(),
+                          "available": allowed, "unavailable_reason": reason or None, "runs": config["runs"][-5:]}, indent=2))
+        return EXIT_OK
+    if args.mode == "on":
+        if not args.window or not args.passphrase_file:
+            raise ValidationError("patches auto on needs --window HH:MM-HH:MM and --passphrase-file FILE")
+        units, cron = schedule_parts()
+        print(patches.turn_on(engine.work, args.window, Path(args.passphrase_file).resolve(), schedule, units, cron))
+        args.history = json.dumps({"auto": "on", "window": args.window})
+        return EXIT_OK
+    if args.mode == "off":
+        print(patches.turn_off(engine.work, schedule))
+        args.history = json.dumps({"auto": "off"})
+        return EXIT_OK
+    if args.mode == "resume":
+        patches.resume(engine.work)
+        args.history = json.dumps({"auto": "resumed"})
+        print("Automatic security patches resume at the next window.")
+        return EXIT_OK
+    outcome = patches.auto_run(engine, now=dt.datetime.now(), find=lambda: engine.patch_check(), log=lambda m: print(m, flush=True))
+    args.history = json.dumps(outcome)
+    if outcome["result"] in ("installed", "rolled-back", "not-installed", "refused"):
+        ControlActions(engine).report_patch(outcome)
+    print(json.dumps(outcome))
+    return EXIT_OK if outcome["result"] not in ("rolled-back", "not-installed") else EXIT_EXTERNAL
 
 
 class _Unsealed(Exception):

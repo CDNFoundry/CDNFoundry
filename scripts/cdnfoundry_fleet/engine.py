@@ -730,6 +730,24 @@ class FleetEngine:
         self.events.append({"kind": "set-release", "release": manifest["release"]})
         return manifest
 
+    # -- security patches -------------------------------------------------------------------------------------
+    def patch_check(self, *, fetch: bool = True) -> Any:
+        """A security patch of the running release, checked by this Fleet: signer, CI signature, and patch content."""
+        import datetime as dt
+
+        from . import patches
+
+        current = self.release_manifest()
+        if current is None:
+            raise ValidationError("No release is running yet; install the platform first")
+        return patches.check(self.repo_root, current["release"], verify=self.release_verifier, signers=self.signers_file(),
+                             status=self.status_reader(), now=dt.datetime.now(dt.timezone.utc), fetch=fetch)
+
+    def status_reader(self) -> dict[str, Any]:
+        from . import patches
+
+        return patches.read_status()
+
     def held_canary(self) -> dict[str, str] | None:
         """The host that alone runs an unfinished component update, and the digest of that update's manifest."""
         path = self._release_file("canary.json")
@@ -1095,6 +1113,15 @@ class ControlActions:
         rolled = self.e.abandon_canary() if canary else self.e.rollback(None)
         self._report_outcome(request, "rolled_back", hosts=json.dumps({node: "rolled_back" for node in rolled}))
         return rolled
+
+    def report_patch(self, outcome: dict[str, Any]) -> None:
+        """Tell the Admin panel what a security patch run did. An undeliverable report never changes what happened."""
+        data = {k: outcome.get(k) for k in ("release", "result", "detail", "mode") if outcome.get(k) is not None}
+        data["at"] = outcome.get("at") or utc_now()
+        try:
+            self._updates(f"patched --data={shlex.quote(json.dumps(data))}")
+        except FleetError as exc:
+            self.e.say(f"The panel was not told about the security patch run: {exc}")
 
     def report_upstream(self, releases: list[dict[str, Any]]) -> None:
         self._updates(f"available --data={shlex.quote(json.dumps(releases))}")
