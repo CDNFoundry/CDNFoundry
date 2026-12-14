@@ -112,6 +112,10 @@ class World:
     def digest(self, reference: str) -> str | None:
         return self.registry.digest(reference)
 
+    def ci_succeeded(self, sha: str) -> bool:
+        runs = self.github.get(f"/repos/{REPOSITORY}/actions/runs?head_sha={sha}&event=push&per_page=20").get("workflow_runs") or []
+        return any(r.get("name") == "CI" and r.get("conclusion") == "success" for r in runs)
+
 
 class FixtureWorld:
     """Reads every answer from one JSON file, for tests and the local dry run. Nothing leaves the machine."""
@@ -158,6 +162,9 @@ class FixtureWorld:
     def digest(self, reference: str) -> str | None:
         host, path, tag, digest = sources.split_image(reference)
         return digest or self.data.get("registry_digests", {}).get(f"{path}:{tag}")
+
+    def ci_succeeded(self, sha: str) -> bool:
+        return sha not in self.data.get("ci_failed", [])
 
 
 # -- the latest release (decision 1) ------------------------------------------------------------------------------------------
@@ -652,6 +659,156 @@ def summary(document: dict[str, Any]) -> str:
     return "\n".join(out) + "\n"
 
 
+# -- putting the candidate on the security branch ----------------------------------------------------------------------
+
+BOT = {"GIT_AUTHOR_NAME": "CDNFoundry security patches", "GIT_AUTHOR_EMAIL": "security-patches@users.noreply.github.com",
+       "GIT_COMMITTER_NAME": "CDNFoundry security patches", "GIT_COMMITTER_EMAIL": "security-patches@users.noreply.github.com"}
+
+
+def branch_commit(repo: Path, plan_document: dict[str, Any], candidate: str | None, remote: str = "origin") -> str:
+    """The commit to push to security/X.Y: the enrollment step, then the candidate's tree on top. Never a force push.
+
+    Advancing makes a merge commit whose tree is the new release's tree, so the branch moves forward without losing the
+    patches released from it. The candidate's tree goes on top as a new commit, so an earlier candidate that never
+    qualified does not leak into it.
+    """
+    enroll = plan_document["enrollment"]
+    base = enroll["base"]
+    base_commit = git(repo, "rev-parse", f"refs/tags/{base}^{{commit}}")
+    if enroll["action"] == "create":
+        parent = base_commit
+    elif enroll["action"] == "advance":
+        tree = git(repo, "rev-parse", f"refs/tags/{base}^{{tree}}")
+        parent = git(repo, "commit-tree", tree, "-p", enroll["from"], "-p", base_commit, "-m", f"chore: advance {enroll['branch']} to {base}", env=BOT)
+    elif enroll["action"] == "none":
+        parent = branch_head(repo, remote, enroll["branch"]) or base_commit
+    else:
+        raise Blocked(f"{enroll['branch']} is blocked: {enroll['detail']}")
+    if candidate is None:
+        return parent
+    report = patch_policy.check(repo, base, candidate, plan_document["candidate"]["tag"])
+    if not report.ok:
+        raise Blocked("The candidate breaks the patch content rule: " + "; ".join(report.violations))
+    tree = git(repo, "rev-parse", f"{candidate}^{{tree}}")
+    commit = git(repo, "commit-tree", tree, "-p", parent, "-m", f"fix: security patch {plan_document['candidate']['tag']} of {base}", env=BOT)
+    if not patch_policy.check(repo, base, commit, plan_document["candidate"]["tag"]).ok:
+        raise Blocked("The commit for the security branch does not match the checked candidate")
+    return commit
+
+
+# -- the publisher ---------------------------------------------------------------------------------------------------------
+
+def scanned_ids(folder: Path | None) -> set[str] | None:
+    """Advisory ids found by the CI image scans of a run, or None when there are no scans to read."""
+    if folder is None or not folder.is_dir():
+        return None
+    found: set[str] = set()
+    for path in folder.glob("*.json"):
+        if path.name.endswith(".classified.json") or path.name == "summary.json":
+            continue
+        for section in json.loads(path.read_text()).get("Results") or []:
+            found |= {v["VulnerabilityID"] for v in section.get("Vulnerabilities") or []}
+    return found
+
+
+def candidate_of(repo: Path, sha: str) -> tuple[str, str]:
+    """(patch tag, base tag) of the head of a security branch: the highest release notes in its tree that record a patch."""
+    found: list[tuple[tuple[int, int, int], str, str]] = []
+    for path in git(repo, "ls-tree", "--name-only", sha, "docs/operations/releases/").splitlines():
+        name = path.rsplit("/", 1)[-1].removesuffix(".md")
+        version = trust.stable_version(name)
+        record = patch_policy.front_matter(show(repo, sha, path)).get("security_patch") if version else None
+        if version and isinstance(record, dict) and trust.stable_version(str(record.get("base", ""))):
+            found.append((version, name, str(record["base"])))
+    if not found:
+        raise Blocked(f"{sha[:12]} holds no security patch release notes")
+    _version, tag, base = max(found)
+    return tag, base
+
+
+def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_file: Path, scans: Path | None, remote: str = "origin") -> dict[str, Any]:
+    """Whether the CI-qualified head of a security branch may be tagged. Reads the commit with git; runs nothing from it."""
+    def stop(action: str, reason: str, **more: Any) -> dict[str, Any]:
+        return {"action": action, "sha": sha, "branch": branch, "reason": reason, **more}
+
+    if not re.fullmatch(r"security/\d+\.\d+", branch):
+        return stop("blocked", f"{branch} is not a security branch")
+    if branch_head(repo, remote, branch) != sha:
+        return stop("stop", f"{sha[:12]} is not the head of {branch}; the newer head qualifies on its own")
+    if not world.ci_succeeded(sha):
+        return stop("stop", f"CI did not succeed for {sha[:12]}")
+    tree = git(repo, "rev-parse", f"{sha}^{{tree}}")
+    same = [t for t in stable_tags(repo) if git(repo, "rev-parse", f"refs/tags/{t}^{{tree}}") == tree]
+    if same and git(repo, "rev-parse", f"refs/tags/{same[0]}^{{commit}}") != sha:
+        return stop("stop", f"{sha[:12]} only moves {branch} to the release {same[0]}; there is nothing new to tag")
+    try:
+        tag, base = candidate_of(repo, sha)
+    except Blocked as exc:
+        return stop("stop", str(exc))
+    if f"security/{series_of(tag)}" != branch:
+        return stop("blocked", f"{tag} does not belong on {branch}")
+    report = patch_policy.check(repo, base, sha, tag)
+    if not report.ok:
+        return stop("blocked", "The patch content rule refuses it: " + "; ".join(report.violations), tag=tag)
+    seen = scanned_ids(scans)
+    unresolved = []
+    for fix in report.fixes:
+        present, evidence = fix_present(repo, sha, fix)
+        if not present:
+            unresolved.append(f"{fix.get('id')} ({fix.get('package')} is {evidence})")
+        elif fix.get("ecosystem") in ("image", "rebuild"):
+            if seen is None:
+                return stop("stop", "The image scans of the CI run are not available to prove the image fixes", tag=tag)
+            if fix.get("id") in seen:
+                unresolved.append(f"{fix.get('id')} is still in the image scan")
+    if unresolved:
+        return stop("blocked", "Recorded advisories are not resolved: " + "; ".join(unresolved), tag=tag)
+    existing = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}", check=False)
+    if existing:
+        if existing != sha:
+            return stop("blocked", f"{tag} already exists at {existing[:12]}, not at {sha[:12]}", tag=tag)
+        try:
+            signer = trust.tag_signer(repo, tag, signers_file)
+        except trust.ValidationError as exc:
+            return stop("blocked", f"{tag} exists at this commit but: {exc}", tag=tag)
+        if signer is None:
+            return stop("blocked", f"{tag} exists at this commit but is not signed", tag=tag)
+        return stop("resume", f"{tag} already exists at this commit, signed by {signer}", tag=tag)
+    try:
+        latest = resolve_latest(repo, world, signers_file)
+    except Blocked as exc:
+        return stop("stop", f"The latest release cannot be confirmed: {exc}", tag=tag)
+    if latest.tag != base:
+        return stop("stop", f"The latest release is now {latest.tag}, not {base}; the next daily run requalifies", tag=tag)
+    wanted = next_patch(base, stable_tags(repo))
+    if wanted != tag:
+        return stop("stop", f"The next free version is {wanted}, not {tag}; the next daily run requalifies", tag=tag)
+    return stop("tag", f"Tag {tag} on {sha[:12]}", tag=tag, base=base)
+
+
+def confirm_published(repo: Path, world: Any, tag: str) -> dict[str, Any]:
+    """After the release workflow: the tag is Verified, the release and both assets exist, and every image is published."""
+    record = trust.security_patch_record(repo, tag)
+    if record is None:
+        return {"tag": tag, "security_patch": False}
+    release = world.release(tag)
+    kind, verified, reason = world.tag_verification(tag)
+    problems = []
+    if kind != "tag" or not verified:
+        problems.append(f"GitHub does not show {tag} as Verified ({reason})")
+    if release is None or release.get("draft") or release.get("prerelease"):
+        problems.append(f"{tag} has no published GitHub release")
+    else:
+        assets = {a.get("name"): a.get("url") for a in release.get("assets") or []}
+        missing = [n for n in (trust.MANIFEST_ASSET, trust.BUNDLE_ASSET) if n not in assets]
+        problems += [f"the release lacks {n}" for n in missing]
+        if not missing:
+            images = trust.ci_images(json.loads(world.asset(assets[trust.MANIFEST_ASSET])), tag).values()
+            problems += [f"{image} is not published" for image in images if not world.image_exists(image)]
+    return {"tag": tag, "security_patch": True, "base": record.get("base"), "published": not problems, "problems": problems,
+            "fixes": [f.get("id") for f in record.get("fixes") or []], "url": f"https://github.com/{REPOSITORY}/releases/tag/{tag}"}
+
+
 # -- status feed --------------------------------------------------------------------------------------------------------------------------
 
 RESULTS = {"no-fix", "fix-available", "not-fully-checked", "blocked", "blocked-fixes", "published", "publish-failed"}
@@ -703,7 +860,7 @@ def _world(args: argparse.Namespace) -> Any:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "prepare", "status"):
+    for name in ("plan", "prepare", "status", "branch-commit", "publish", "confirm"):
         command = sub.add_parser(name)
         command.add_argument("--repo", default=str(ROOT))
         command.add_argument("--fixture", help="answer every source from this JSON file instead of the network")
@@ -714,6 +871,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.choices["plan"].add_argument("--signers", default=str(ROOT / trust.SIGNERS_PATH))
     sub.choices["plan"].add_argument("--exceptions", default=str(ROOT / EXCEPTIONS_PATH))
     sub.choices["prepare"].add_argument("--lockfile-only-fixture", action="store_true", help="edit lockfiles directly, for the fixture dry run")
+    sub.choices["branch-commit"].add_argument("--candidate", help="the candidate commit, fetched from its bundle")
+    for name in ("publish", "confirm"):
+        sub.choices[name].add_argument("--signers", default=str(ROOT / trust.SIGNERS_PATH))
+    sub.choices["publish"].add_argument("--sha", required=True)
+    sub.choices["publish"].add_argument("--branch", required=True)
+    sub.choices["publish"].add_argument("--scans", help="folder with the CI run's release image scans")
+    sub.choices["confirm"].add_argument("--tag", required=True)
     sub.choices["status"].add_argument("--latest-patch", help="JSON of the latest published patch")
     sub.choices["status"].add_argument("--result", choices=sorted(RESULTS))
     args = parser.parse_args(argv)
@@ -726,7 +890,21 @@ def main(argv: list[str] | None = None) -> int:
         (out / "plan.json").write_text(json.dumps(document, indent=1, sort_keys=True) + "\n")
         print(summary(document))
         return 0
+    if args.command == "publish":
+        decision = publish_decision(repo, _world(args), sha=args.sha, branch=args.branch, signers_file=Path(args.signers),
+                                    scans=Path(args.scans) if args.scans else None, remote=args.remote)
+        (out / "publish.json").write_text(json.dumps(decision, indent=1, sort_keys=True) + "\n")
+        print(f"{decision['action']}: {decision['reason']}")
+        return 1 if decision["action"] == "blocked" else 0
+    if args.command == "confirm":
+        confirmed = confirm_published(repo, _world(args), args.tag)
+        (out / "confirm.json").write_text(json.dumps(confirmed, indent=1, sort_keys=True) + "\n")
+        print(json.dumps(confirmed))
+        return 1 if confirmed["security_patch"] and not confirmed["published"] else 0
     document = json.loads((out / "plan.json").read_text())
+    if args.command == "branch-commit":
+        print(branch_commit(repo, document, args.candidate, args.remote))
+        return 0
     if args.command == "prepare":
         if not document.get("candidate"):
             print("No candidate to prepare.")
