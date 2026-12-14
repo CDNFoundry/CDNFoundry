@@ -5,7 +5,7 @@ import { documentationCaptureDirectory as output } from '../specs/documentation-
 // Captures the Fleet web screenshots the documentation shows, from the disposable fixture vault, in both themes.
 // Only an explicit documentation publication run writes to the documentation tree.
 
-const scenes = [['overview', '/'], ['nodes', '/nodes'], ['backups', '/backups']] as const;
+const scenes = [['overview', '/'], ['nodes', '/nodes'], ['backups', '/backups'], ['security-patches', '/fixture/security-patch']] as const;
 
 for (const [name, path] of scenes) {
     test(`documentation screenshot fleet ${name}`, async ({ page }, info) => {
@@ -18,6 +18,11 @@ for (const [name, path] of scenes) {
             await expect(page.getByText('Finished', { exact: true })).toBeVisible({ timeout: 30_000 });
             await page.goto('/backups');
             await expect(page.getByRole('region', { name: 'Recent backups' })).toContainText('Succeeded');
+        }
+        if (name === 'security-patches') {
+            // The fixture leaves a verified patch as a check would; no check reaches GitHub or the checkout.
+            await page.getByRole('link', { name: 'Open Security patches' }).click();
+            await expect(page.getByRole('region', { name: 'Fixes in the patch' })).toBeVisible();
         }
         mkdirSync(`${output}/${scheme}`, { recursive: true });
         await page.screenshot({ path: `${output}/${scheme}/fleet-${name}.png` });
