@@ -394,6 +394,16 @@ Record how to reach a node over SSH and pin its host key (the node must already 
 | `--ssh-port` `SSH_PORT` | SSH port of the node |
 | `--ssh-user` `SSH_USER` | SSH user for the node |
 
+## patches
+
+Security patches of the running release: check, install, and automatic installs.
+
+| Option | Meaning |
+| --- | --- |
+| `--window` `WINDOW` | maintenance window for auto on, HH:MM-HH:MM in this machine's local time |
+| `--passphrase-file` `PASSPHRASE_FILE` | for auto on: file with the vault passphrase that the timer uses (mode 600) |
+| `--no-fetch` | check without fetching tags from origin |
+
 ## public-key
 
 Print the Fleet SSH public key; add it to root's authorized_keys on every node.
