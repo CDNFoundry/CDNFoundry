@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class SecurityPatchRun extends Model
 {
+    use BindsIntegerRouteKeys;
+
     public const RESULTS = ['installed' => 'Installed', 'rolled-back' => 'Rolled back', 'not-installed' => 'Not installed', 'refused' => 'Refused'];
 
     public const MODES = ['automatic' => 'Automatic', 'manual' => 'Manual'];
