@@ -56,6 +56,23 @@ Increments: release contract and Fleet verification; enrollment and daily detect
 forward every fix to `dev`; status feed, the Fleet **Security patches** page and unattended installs; setup, handover and
 documentation.
 
+### FEAT-2: an assistant that investigates with read-only tools
+
+Status: **open**, planned for the 2.9 series. Admitted by the owner on 2026-12-14, after FEAT-1. Today every reply is one
+model call over a fixed bundle of evidence, with no tools, so the model can only reword what it is given: a stale
+origin check was reported as a fault, and a slow model timed out on a question the panel could answer itself.
+Groundwork is committed on the local branch `assistant-investigation`: exact figures (traffic totals, status codes,
+502 responses, cache, origin and overall health) are answered without the model, the Session context panel and the
+answers share one health verdict, and code formatting in a reply renders as plain text.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Exact figures and states come from code and always match the Session context panel. For why, how-to and diagnosis questions, the model chooses which read-only tools to call over a few bounded steps (domain state, traffic by hour, request-log aggregates, documentation search) and answers from what they return. A timeout or a refused reply says what failed. |
+| Durable state | None new expected; conversations and turns stay in the existing assistant tables. Rolling back is turning the assistant off, or a release that keeps the single-call reply. |
+| Bounds and permissions | Tools stay read-only and scoped by the existing assistant policies; a domain user's tools see only the selected domain. The same redaction applies to every tool result. Steps, tokens per reply, and the reply deadline stay bounded and count against the daily budget. The assistant never changes state and stays outside the serving plane. |
+| Tests | `core/tests/Feature/AssistantDirectAnswerTest.php`, `AssistantConversationsTest.php`, `PlatformAssistantTest.php`, `core/tests/Unit/AssistantReplyMarkupTest.php`; the assistant browser spec and its screenshots; a qualification run against a real OpenAI-compatible endpoint. |
+| Docs | `docs/guides/assistant.md`, `docs/reference/platform-settings.md`, the assistant sections of the Admin and Domain User handbooks, `docs/operations/assistant-development-qualification.md`. |
+
 ## Performance and scalability programme
 
 Status: **proposed**, except the Foundations milestone. The owner asked for this programme on 2026-12-10 and widened it
