@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - dev
+      # Security patch candidates qualify with the same jobs as every release.
+      - 'security/*'
     tags:
       - 'v*'
   pull_request:
@@ -20,7 +22,7 @@ concurrency:
 jobs:
   core:
     name: PHP, contracts, and assets
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       APP_ENV: testing
@@ -95,7 +97,7 @@ jobs:
 
   assistant-browser:
     name: Assistant browser qualification
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,7 +171,7 @@ jobs:
   compose:
     name: Compose contracts and production images
     needs: images
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -358,7 +360,7 @@ jobs:
 
   backend-e2e:
     name: Backend and runtime E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -463,7 +465,7 @@ jobs:
 
   scale-e2e:
     name: Bounded DNS dataset and mutation scale
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -496,7 +498,7 @@ jobs:
 
   go:
     name: Go test and build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -546,7 +548,7 @@ jobs:
 
   docs:
     name: Documentation contracts and production build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -582,7 +584,7 @@ jobs:
     name: Deploy documentation
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [core, compose, backend-e2e, scale-e2e, go, docs, assistant-browser]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
       name: github-pages
@@ -599,7 +601,7 @@ jobs:
     name: Publish GHCR images
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v'))
     needs: [core, compose, backend-e2e, scale-e2e, go, docs, assistant-browser]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: production
     permissions:
@@ -861,7 +863,7 @@ jobs:
     name: Publish the GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [publish-images]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
