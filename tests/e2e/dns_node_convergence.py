@@ -14,7 +14,7 @@ import tempfile
 import time
 import urllib.request
 
-IMAGE = "powerdns/pdns-auth-51:5.1.4@sha256:bb5b1c133bcca1dd455075321de7d55db4945a8d7f2ba23339e3c7bbe416b205"
+IMAGE = "powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758"
 NETWORK = "cdnf-dns-convergence"
 SUBNET = "172.31.77.0/24"
 PRIMARY_IP = "172.31.77.10"
