@@ -214,3 +214,39 @@ def test_the_ci_wrapper_reports_and_exits_nonzero(repo, tmp_path: Path) -> None:
     out = tmp_path / "report.json"
     assert wrapper.main(["--repo", str(repo.path), "--base", "v9.12.40", "--head", "HEAD", "--tag", "v9.12.41", "--json", str(out)]) == 1
     assert json.loads(out.read_text())["ok"] is False
+
+
+DEV_COMPOSE = """services:
+  database:
+    image: postgres:18.6-alpine3.24@{digest}
+    restart: {restart}
+"""
+E2E = 'IMAGE = "postgres:18.6-alpine3.24@{digest}"\nTIMEOUT = {timeout}\n'
+
+
+def test_the_development_stack_and_e2e_scripts_follow_the_production_image_move(repo) -> None:
+    repo.write("compose.dev.yml", DEV_COMPOSE.format(digest=A, restart="no"))
+    repo.write("tests/e2e/dns_check.py", E2E.format(digest=A, timeout=5))
+    repo.commit("mirrors")
+    git(repo.path, "tag", "-d", "v9.12.40")
+    repo.tag("v9.12.40")
+    moved = COMPOSE.format(digest=B).replace("18.6-alpine3.24", "18.7-alpine3.24")
+    report = patch(repo, [fix("image", "postgres")], compose_dot_prod_dot_yml=moved,
+                   compose_dot_dev_dot_yml=DEV_COMPOSE.format(digest=B, restart="no").replace("18.6", "18.7"),
+                   tests__e2e__dns_check_dot_py=E2E.format(digest=B, timeout=5).replace("18.6", "18.7"))
+    assert report.ok, report.violations
+
+
+def test_a_mirror_change_beyond_the_production_image_move_is_refused(repo) -> None:
+    repo.write("compose.dev.yml", DEV_COMPOSE.format(digest=A, restart="no"))
+    repo.write("tests/e2e/dns_check.py", E2E.format(digest=A, timeout=5))
+    repo.commit("mirrors")
+    git(repo.path, "tag", "-d", "v9.12.40")
+    repo.tag("v9.12.40")
+    report = patch(repo, [fix("image", "postgres")], compose_dot_prod_dot_yml=COMPOSE.format(digest=A),
+                   compose_dot_dev_dot_yml=DEV_COMPOSE.format(digest=B, restart="always"),
+                   tests__e2e__dns_check_dot_py=E2E.format(digest=A, timeout=500))
+    text = "\n".join(report.violations)
+    assert "compose.dev.yml:3 changed more than the image moves" in text
+    assert "compose.dev.yml:4 changed more than the image moves" in text
+    assert "tests/e2e/dns_check.py:2 changed more than the image moves" in text

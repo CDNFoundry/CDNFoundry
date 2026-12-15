@@ -57,6 +57,8 @@ def release(repo, tag: str, key=None) -> None:
     repo.write("edge-agent/go.mod", GO_MOD)
     repo.write("edge-agent/go.sum", "golang.org/x/net v0.30.0 h1:x=\ngolang.org/x/net v0.30.0/go.mod h1:y=\n")
     repo.write(sp.COMPOSE, COMPOSE)
+    repo.write("compose.dev.yml", COMPOSE)
+    repo.write("tests/e2e/database_check.py", f'IMAGE = "postgres:18.6-alpine3.24@{A}"\n')
     repo.notes(tag)
     repo.commit(f"release {tag}")
     repo.tag(tag, key=key or repo.owner)
@@ -193,6 +195,9 @@ def test_an_image_moves_within_its_tag_line_when_the_newer_image_fixes_it(repo, 
     detection = sp.Detection(document["fixes"], [], [], document["sources"])
     built = sp.prepare(repo.path, "v9.12.40", "v9.12.41", detection, sp.LockfileOnly(), TODAY)
     assert built.report["ok"], built.report["violations"]
+    # The development stack and the e2e scripts move with production, so the branch passes its own image parity check.
+    assert new in sp.show(repo.path, built.commit, "compose.dev.yml")
+    assert new in sp.show(repo.path, built.commit, "tests/e2e/database_check.py")
 
 
 def test_an_image_finding_with_no_newer_image_in_line_is_blocked(repo, world, tmp_path: Path) -> None:

@@ -20,6 +20,9 @@ A security patch `vX.Y.(Z+1)` changes, relative to its base tag, only:
   manager moves with them;
 - `image:` values in `compose.prod.yml` and `FROM` lines in Dockerfiles: the same repository and tag line, with only the
   last version number and the digest changed (for example `18.6-alpine3.22` to `18.7-alpine3.22`, never `18` to `19`);
+- `compose.dev.yml` and the scripts in `tests/e2e/`, and in them only the same image moves, character for character.
+  CI requires the development stack and the e2e scripts to run the production images, so the patch updates them too.
+  A line that changes in any other way is refused;
 - one new file, its release notes `docs/operations/releases/vX.Y.(Z+1).md`, and the regenerated release index.
 
 `scripts/ci/security_patch_policy.py` refuses anything else: migrations, workflows, scripts, application code, Compose
@@ -262,8 +265,8 @@ After a patch is confirmed, `security-release.yml` brings the same fixes to `dev
    safely, for example because `dev` moved the image to another tag line, the pull request opens as a draft that
    names the conflict, and a maintainer decides.
 4. `security-forward-merge.yml` merges the pull request once CI passes, when it is not a draft, comes from the security
-   patches app, targets `dev`, and changes only lockfiles, image references, the release notes, and the release index.
-   `dev`'s existing rules still apply.
+   patches app, targets `dev`, and changes only lockfiles, image references (in the production files and their copies in `compose.dev.yml` and
+   `tests/e2e/`), the release notes, and the release index. `dev`'s existing rules still apply.
 
 A `security/*` branch is never merged into `dev` or `main`. A failure while forwarding never touches the published
 patch.

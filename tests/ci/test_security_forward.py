@@ -79,6 +79,8 @@ def test_dev_on_the_old_image_moves_to_the_patched_one(repo, world, tmp_path: Pa
     publish_patch(repo, world, tmp_path, image=True)
     result = sp.forward(repo.path, "v9.12.41", "dev", sp.LockfileOnly())
     assert not result.draft and f"postgres:18.7-alpine3.24@{B}" in sp.show(repo.path, result.commit, sp.COMPOSE)
+    assert f"postgres:18.7-alpine3.24@{B}" in sp.show(repo.path, result.commit, "compose.dev.yml")
+    assert sp.forward_paths_ok(repo.path, "dev", result.commit) == []
 
 
 def test_a_retry_builds_the_same_change_for_the_same_pull_request_branch(repo, world, tmp_path: Path) -> None:

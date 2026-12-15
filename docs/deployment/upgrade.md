@@ -136,6 +136,13 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.8.1 to 2.8.2 {#from-2-8-1}
+
+- **Fleet:** check out `v2.8.2` in the Fleet checkout first, then upgrade as usual.
+- **Images:** the release pulls new images for Grafana, PowerDNS, caddy, and the helper containers. Their services
+  restart during the rollout.
+- **Database and configuration:** nothing changes.
+
 ## From 2.8.0 to 2.8.1 {#from-2-8-0}
 
 - **Fleet:** check out `v2.8.1` in the Fleet checkout first, then upgrade as usual. Fleet 2.8.1 verifies the release

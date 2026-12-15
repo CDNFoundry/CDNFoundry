@@ -120,7 +120,7 @@ def main() -> None:
                 '-v', f'{ROOT / "docker/openresty"}:/module:ro',
                 '-v', f'{ROOT / "tests/e2e/mmdb_reload.lua"}:/test.lua:ro',
                 '-e', 'GEOIP_ASN_DATABASE=/tmp/asn.mmdb', '--entrypoint', 'sh',
-                'alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b', '-c',
+                'alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf', '-c',
                 'apk add --no-cache lua5.1 lua5.1-maxminddb >/dev/null && lua5.1 /test.lua')
             print(json.dumps({'qualification': 'mmdb_asn', 'ipv4_ipv6_asn_and_organization': 'passed',
                               'scheduled_update': 'passed', 'wrong_schema_checksum_outage_retention': 'passed',

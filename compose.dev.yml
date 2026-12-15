@@ -354,7 +354,7 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 512m
-    image: powerdns/pdns-auth-51:5.1.4@sha256:bb5b1c133bcca1dd455075321de7d55db4945a8d7f2ba23339e3c7bbe416b205
+    image: powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758
     volumes:
       - ./docker/pdns/primary.conf:/etc/powerdns/pdns.conf:ro
     depends_on:
@@ -374,7 +374,7 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 512m
-    image: powerdns/pdns-auth-51:5.1.4@sha256:bb5b1c133bcca1dd455075321de7d55db4945a8d7f2ba23339e3c7bbe416b205
+    image: powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758
     entrypoint:
       - sh
       - -c
@@ -661,7 +661,7 @@ services:
     logging: *bounded-logging
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
-    image: alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8
+    image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
     command:
       - sh
       - -ec
@@ -676,7 +676,7 @@ services:
   grafana:
     logging: *bounded-logging
     <<: *hardened
-    image: grafana/grafana:12.4.11@sha256:3ea272e5cab64a4a62240c682e2c62433b25614d956d44c299a10cb6994f6f2e
+    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
     ports: ["127.0.0.1:3000:3000"]
     environment:
       GF_SECURITY_ADMIN_USER: admin
@@ -1058,7 +1058,7 @@ services:
 
   edge-gateway-a-state-init:
     logging: *bounded-logging
-    image: alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8
+    image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
     command: [chown, "10101:10101", /state]
     volumes: [edge-a-gateway-state:/state]
     restart: "no"
@@ -1254,7 +1254,7 @@ services:
 
   edge-gateway-b-state-init:
     logging: *bounded-logging
-    image: alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8
+    image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
     command: [chown, "10101:10101", /state]
     volumes: [edge-b-gateway-state:/state]
     restart: "no"
