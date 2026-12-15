@@ -7,7 +7,7 @@ import { expectAccessible } from '../specs/helpers';
  */
 
 const pages = [
-    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['security', '/security'], ['security-patches', '/patches'], ['upgrade', '/upgrade'],
+    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['security', '/security'], ['upgrade', '/upgrade'],
     ['config', '/config'], ['rollback', '/rollback'], ['backups', '/backups'], ['ha', '/ha'], ['secrets', '/secrets'], ['history', '/history'],
     ['node-detail', '/nodes/pop-singapore-a'],
 ] as const;
@@ -57,7 +57,7 @@ test('backup history refresh shows full snapshot IDs and remains usable on a pho
 
 test('navigation reaches every page and marks the current one', async ({ page }) => {
     await page.goto('/');
-    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Security', '/security'], ['Security patches', '/patches'], ['Upgrade', '/upgrade'], ['Config', '/config'], ['Rollback', '/rollback'],
+    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Config', '/config'], ['Rollback', '/rollback'],
         ['Backups', '/backups'], ['HA', '/ha'], ['Secrets', '/secrets'], ['History', '/history'], ['Overview', '/']] as const) {
         await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}$`));
@@ -285,12 +285,13 @@ test('the config plan button answers with the plan or says plainly why it cannot
     await expectAccessible(page);
 });
 
-test('security patches shows a verified patch with its fixes and checks, then its install plan', async ({ page }) => {
+test('the security page shows a verified patch with its fixes and checks, then its install plan', async ({ page }) => {
     const problems = collect(page);
     await page.goto('/fixture/security-patch');
-    await page.getByRole('link', { name: 'Open Security patches' }).click();
+    await page.getByRole('link', { name: 'Open Security' }).click();
+    await expect(page).toHaveURL(/\/security$/);
     const fixes = page.getByRole('region', { name: 'Fixes in the patch' });
-    await expect(page.getByRole('heading', { name: 'v2.0.2', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Security patch v2.0.2', level: 2 })).toBeVisible();
     await expect(page.getByText('Includes v2.0.1, v2.0.2.')).toBeVisible();
     await expect(fixes.getByRole('link', { name: 'GHSA-aaaa-bbbb-cccc' })).toHaveAttribute('href', 'https://github.com/advisories/GHSA-aaaa-bbbb-cccc');
     await expect(fixes.getByText('postgres@eeeeeeeeeeee')).toBeVisible();
@@ -299,6 +300,7 @@ test('security patches shows a verified patch with its fixes and checks, then it
     }
     await expect(page.getByRole('heading', { name: 'Needs attention' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Turn on automatic security patches' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Known vulnerabilities', level: 2 })).toBeVisible();
     await expectAccessible(page);
     await noHorizontalOverflow(page);
     await expect(page).toHaveScreenshot('security-patches-verified.png', { fullPage: true });
@@ -312,8 +314,14 @@ test('security patches shows a verified patch with its fixes and checks, then it
     expect(problems).toEqual([]);
 });
 
-test('turning on automatic security patches asks for a window in the right shape and a private passphrase file', async ({ page }) => {
+test('the old Security patches address opens the Security page', async ({ page }) => {
     await page.goto('/patches');
+    await expect(page).toHaveURL(/\/security$/);
+    await expect(page.locator('nav a[aria-current=page]')).toHaveText('Security');
+});
+
+test('turning on automatic security patches asks for a window in the right shape and a private passphrase file', async ({ page }) => {
+    await page.goto('/security');
     const window = page.getByLabel('Maintenance window');
     await window.fill('2am');
     await page.getByLabel('Vault passphrase file').fill('/nonexistent/fleet-passphrase');

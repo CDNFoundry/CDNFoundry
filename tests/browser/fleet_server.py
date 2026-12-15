@@ -78,7 +78,7 @@ class FixtureWeb(FleetWeb):
         if path == "/fixture/security-patch":
             # A verified patch of a running release, as a check would leave it. No check reaches GitHub or the checkout.
             self.fixture_running, self.patch_found = PATCH_RUNNING, PATCH
-            return 200, self.layout(path, "Fixture", '<p><a href="/patches">Open Security patches</a></p>')
+            return 200, self.layout(path, "Fixture", '<p><a href="/security">Open Security</a></p>')
         if path != "/fixture/rolling-upgrade":
             return super().page(path, query)
         job = self.run_job("Rolling upgrade", self._staged_upgrade, "upgrade")
