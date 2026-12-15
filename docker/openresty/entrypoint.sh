@@ -71,6 +71,8 @@ if [ -n "${EDGE_CACHE_MAX_SIZE:-}" ]; then
         exit 1
     fi
 fi
+# The runtime reports this as the cell's cache size.
+export EDGE_CACHE_SIZE_MIB="$cache_mib"
 cache_area() {
     # name, default size MiB, default keys MiB, keys ceiling MiB, inactive, min_free MiB
     size=$(( $2 * cache_mib / default_cache_mib ))

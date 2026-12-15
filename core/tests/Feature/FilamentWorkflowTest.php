@@ -497,6 +497,7 @@ class FilamentWorkflowTest extends TestCase
                 'memory_limit' => 536870912,
                 'cache_usage' => 10485760,
                 'cache_limit' => 268435456,
+                'cache_size_bytes' => 14227079168,
                 'temporary_storage_usage' => 1048576,
                 'temporary_storage_limit' => 67108864,
             ],
@@ -511,8 +512,9 @@ class FilamentWorkflowTest extends TestCase
         $component()->assertSee('Awaiting agent enrollment')
             ->assertSee($pool->name)
             ->assertSee('64.0 MiB of 512.0 MiB')
+            ->assertSee('13.3 GiB')
+            ->assertDontSee('10.0 MiB of 256.0 MiB')
             ->toggleAllTableColumns()
-            ->assertSee('10.0 MiB of 256.0 MiB')
             ->assertSee('1.00 MiB of 64.0 MiB');
         $this->assertDatabaseHas('edge_cells', [
             'id' => $cell->id,
