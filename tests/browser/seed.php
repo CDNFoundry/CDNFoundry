@@ -26,6 +26,7 @@ use App\Models\SystemSetting;
 use App\Models\SecurityEvent;
 use App\Models\UsageCoverage;
 use App\Models\UsageRollup;
+use App\Models\SecurityPatchRun;
 use App\Models\UpdateRequest;
 use App\Models\UpstreamRelease;
 use App\Support\RulesetPins;
@@ -152,6 +153,11 @@ foreach ([['crs', '4.31.0', str_repeat('c', 40), 'coreruleset/coreruleset', 'v4.
     UpstreamRelease::query()->create(['name' => $name, 'version' => $version, 'reference' => $reference, 'source_url' => "https://github.com/{$repository}/releases/tag/{$tag}",
         'released_at' => '2026-11-20 09:00:00', 'checked_at' => now()->subHours(3)]);
 }
+
+// A rolled-back automatic patch after an installed one, so the section shows the result, its reason and how it started.
+SecurityPatchRun::query()->create(['release' => 'v2.7.1', 'result' => 'installed', 'mode' => 'manual', 'detail' => 'Installed v2.7.1', 'ran_at' => now()->subDays(4)]);
+SecurityPatchRun::query()->create(['release' => 'v2.7.2', 'result' => 'rolled-back', 'mode' => 'automatic',
+    'detail' => 'edge-frankfurt-a:gate failed: health gate failed. Rolled back: edge-frankfurt-a', 'ran_at' => now()->subDays(1)]);
 
 $showcase = $domains['alpha-browser.example'];
 DB::table('domains')->whereIn('id', collect($domains)->pluck('id'))->update(['lifecycle_state' => 'active', 'nameservers_verified_at' => now()]);

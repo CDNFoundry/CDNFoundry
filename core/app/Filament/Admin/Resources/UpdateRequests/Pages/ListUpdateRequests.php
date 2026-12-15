@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources\UpdateRequests\Pages;
 
 use App\Filament\Admin\Resources\UpdateRequests\UpdateRequestResource;
+use App\Models\SecurityPatchRun;
 use App\Models\UpdateRequest;
 use App\Support\FilamentHelp;
 use App\Support\InstalledSecurityVersions;
@@ -37,6 +38,7 @@ class ListUpdateRequests extends ListRecords
         $upstream = InstalledSecurityVersions::upstream($installed);
         $compatibility = InstalledSecurityVersions::compatibility($installed);
         $engine = $compatibility['upload_scanner']['minimum_engine'];
+        $patch = SecurityPatchRun::query()->orderByDesc('ran_at')->orderByDesc('id')->first();
 
         return $schema->components([
             Section::make('Running now')->columns(['default' => 1, 'md' => 2, 'xl' => 4])->schema([
@@ -53,6 +55,15 @@ class ListUpdateRequests extends ListRecords
                     ->helperText($scanner['edges'] === 0 ? null : $scanner['ready'].' of '.$scanner['edges'].' edges ready'),
                 TextEntry::make('signatures')->label('Oldest virus signatures')->state($signatures)->since()->dateTimeTooltip()->placeholder('Not reported'),
             ]),
+            Section::make('Security patches')
+                ->description($patch === null ? 'Fleet has not reported a security patch install.' : 'The latest install Fleet reported.')
+                ->columns(['default' => 1, 'md' => 2, 'xl' => 4])->schema($patch === null ? [] : [
+                    TextEntry::make('patch_release')->label('Patch release')->state($patch->release),
+                    TextEntry::make('patch_result')->label('Result')->state(SecurityPatchRun::RESULTS[$patch->result])->badge()
+                        ->color($patch->result === 'installed' ? 'success' : 'danger')->helperText($patch->result === 'installed' ? null : $patch->detail),
+                    TextEntry::make('patch_mode')->label('Started')->state(SecurityPatchRun::MODES[$patch->mode]),
+                    TextEntry::make('patch_ran_at')->label('Finished')->state($patch->ran_at)->since()->dateTimeTooltip(),
+                ]),
             Section::make('Newest upstream releases')
                 ->description($upstream === [] ? 'Not checked yet. An operator runs cdnfoundry-fleet updates check.' : 'Checked by Fleet '.CarbonImmutable::parse(max(array_column($upstream, 'checked_at')))->diffForHumans().'.')
                 ->columns(['default' => 1, 'md' => 3])->schema(array_map(fn (array $release): TextEntry => TextEntry::make($release['name'])->label($release['label'])

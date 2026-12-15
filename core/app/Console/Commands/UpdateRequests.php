@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\SecurityPatchRun;
 use App\Models\UpdateRequest;
 use App\Models\UpstreamRelease;
 use Carbon\CarbonImmutable;
@@ -14,7 +15,7 @@ use Illuminate\Validation\Rule;
 class UpdateRequests extends Command
 {
     protected $signature = 'cdnf:updates
-        {action : list|report|available}
+        {action : list|report|available|patched}
         {id? : Update request}
         {--status= : deploying|succeeded|failed|rejected|rolled_back}
         {--release= : Release Fleet deployed}
@@ -23,7 +24,7 @@ class UpdateRequests extends Command
         {--ruleset= : Rule engine and rule set commits of a deployed edge image, as JSON}
         {--image= : Digest-pinned image Fleet is deploying}
         {--hosts= : How each host ended up, as JSON}
-        {--data= : Newest upstream releases, as JSON}';
+        {--data= : Newest upstream releases, or a security patch run, as JSON}';
 
     protected $description = 'Read update requests and record what Fleet did and saw upstream (used by cdnfoundry-fleet)';
 
@@ -33,6 +34,7 @@ class UpdateRequests extends Command
             'list' => $this->list(),
             'report' => $this->report(),
             'available' => $this->available(),
+            'patched' => $this->patched(),
             default => $this->fail('Unknown action.'),
         };
     }
@@ -124,6 +126,31 @@ class UpdateRequests extends Command
             ]);
         }
         $this->line((string) count($releases));
+
+        return self::SUCCESS;
+    }
+
+    /** What a security patch install did. Fleet decided and acted already; this only shows it in the panel. */
+    private function patched(): int
+    {
+        $run = json_decode((string) $this->option('data'), true, 2);
+        $validator = Validator::make(['run' => $run], [
+            'run' => ['required', 'array:release,result,detail,mode,at'],
+            'run.release' => ['required', 'regex:/^v\d{1,6}\.\d{1,6}\.\d{1,6}$/'],
+            'run.result' => ['required', Rule::in(array_keys(SecurityPatchRun::RESULTS))],
+            'run.mode' => ['required', Rule::in(array_keys(SecurityPatchRun::MODES))],
+            'run.detail' => ['nullable', 'string', 'max:500'],
+            'run.at' => ['required', 'date_format:Y-m-d\TH:i:sP'],
+        ]);
+        if ($validator->fails()) {
+            $this->error($validator->errors()->first());
+
+            return self::FAILURE;
+        }
+        SecurityPatchRun::query()->create([...Arr::only($run, ['release', 'result', 'mode', 'detail']), 'ran_at' => CarbonImmutable::parse($run['at'])->utc()]);
+        $keep = SecurityPatchRun::query()->orderByDesc('ran_at')->orderByDesc('id')->limit(SecurityPatchRun::KEPT)->pluck('id');
+        SecurityPatchRun::query()->whereNotIn('id', $keep)->delete();
+        $this->line($run['result']);
 
         return self::SUCCESS;
     }

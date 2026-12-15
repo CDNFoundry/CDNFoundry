@@ -36,7 +36,64 @@ None admitted.
 
 ## Open features
 
-None admitted.
+### FEAT-1: automated daily security patches for the latest release
+
+Status: **implemented** on `dev`, local only; the one-time GitHub setup and a live drill are outstanding (see
+[One-time setup](operations/security-patches.md#setup)). Admitted by the owner on 2026-12-14 with fixed design decisions: only the
+latest release is patched; a patch changes only dependencies named in advisories, image patch versions and digests, and
+its own release notes; detection and preparation hold no write rights; the tag is signed by a project machine user and
+the manifest by CI; Fleet requires both proofs and installs unattended only when the operator turns it on.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Every day the latest stable release is checked. A qualifying fix produces a verified patch release `vX.Y.(Z+1)` without maintainer action, `dev` receives the same fix, and Fleet can verify and install it, unattended when the operator allows it, with a canary and automatic rollback. When something cannot be automated, nothing is published and the reason is reported. |
+| Durable state | `security/allowed_signers`; branches `security/X.Y` (created from release tags, never deleted) and the orphan branch `security-status` (one `status.json`); Fleet vault files `releases/patches.json` and the unattended schedule; the report table `security_patch_runs` (last 50 installs Fleet reported, display only). Rolling back a patch is the existing Fleet rollback. |
+| Bounds and permissions | Detection and preparation run with `contents: read` and no secrets. Only the publisher, running default-branch code in the `security-release` environment, holds the signing key. The patch content checker refuses every change other than advisory-named dependencies, image patch or digest moves and the release notes. Unattended mode installs only verified patch releases of the running series, inside the operator's window, never overlapping another Fleet action. |
+| Tests | `tests/fleet/test_release_trust.py`, `test_patch_policy.py`, `test_patches.py`, `test_web_patches.py`, `core/tests/Feature/UpdateRequestTest.php`, `tests/ci/test_security_patches.py`, `test_release_tag_policy.py`; `actionlint`; Fleet browser spec and Fleet docs screenshots for the Security patches page. |
+| Docs | `SECURITY.md`, `docs/development/scripts-and-ci.md`, `docs/operations/security-patches.md`, `docs/operations/fleet-web.md`, `docs/operations/signing-key-rotation.md`, `docs/troubleshooting/by-symptom.md`, the generated Fleet CLI reference. |
+
+Increments: release contract and Fleet verification; enrollment and daily detection (dry run); qualify and publish;
+forward every fix to `dev`; status feed, the Fleet **Security patches** page and unattended installs; setup, handover and
+documentation.
+
+### FEAT-2: an assistant that investigates with read-only tools
+
+Status: **open**, planned for the 2.9 series. Admitted by the owner on 2026-12-14, after FEAT-1. Today every reply is one
+model call over a fixed bundle of evidence, with no tools, so the model can only reword what it is given: a stale
+origin check was reported as a fault, and a slow model timed out on a question the panel could answer itself.
+Groundwork is committed on the local branch `assistant-investigation`: exact figures (traffic totals, status codes,
+502 responses, cache, origin and overall health) are answered without the model, the Session context panel and the
+answers share one health verdict, and code formatting in a reply renders as plain text.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Exact figures and states come from code and always match the Session context panel. For why, how-to and diagnosis questions, the model chooses which read-only tools to call over a few bounded steps (domain state, traffic by hour, request-log aggregates, documentation search) and answers from what they return. A timeout or a refused reply says what failed. |
+| Durable state | None new expected; conversations and turns stay in the existing assistant tables. Rolling back is turning the assistant off, or a release that keeps the single-call reply. |
+| Bounds and permissions | Tools stay read-only and scoped by the existing assistant policies; a domain user's tools see only the selected domain. The same redaction applies to every tool result. Steps, tokens per reply, and the reply deadline stay bounded and count against the daily budget. The assistant never changes state and stays outside the serving plane. |
+| Tests | `core/tests/Feature/AssistantDirectAnswerTest.php`, `AssistantConversationsTest.php`, `PlatformAssistantTest.php`, `core/tests/Unit/AssistantReplyMarkupTest.php`; the assistant browser spec and its screenshots; a qualification run against a real OpenAI-compatible endpoint. |
+| Docs | `docs/guides/assistant.md`, `docs/reference/platform-settings.md`, the assistant sections of the Admin and Domain User handbooks, `docs/operations/assistant-development-qualification.md`. |
+
+### FEAT-3: a clearer challenge page and challenge measurement
+
+Status: **open**, after FEAT-2. Admitted by the owner on 2026-12-15 as the reduced form of a proposed behavioral
+challenge. The proof of work, its keys, tokens, budgets, and difficulty stay as they are; this item changes how the
+check page behaves for a visitor and what operators can measure.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The check page shows progress, and clear timeout, retry, and connection-error states. It works with the keyboard and a screen reader, honors reduced motion, never loops a visitor through the check, and returns the visitor only to the page they asked for on the same domain. A `challenge` rule can run in shadow mode: it records the requests it would challenge without challenging them. Telemetry adds challenge abandonment and solve time next to the existing challenge outcomes. |
+| Durable state | One optional shadow setting on challenge rules, through the existing rule validation, defaulting to off so existing rules behave as today. Rolling back turns shadow off; the page keeps no state of its own. |
+| Bounds and permissions | Everything runs in the cell from its own memory, with no control-plane call per visitor. The page stays self-contained: no external fonts, scripts, or requests, and no platform branding, identifiers, or scores. New telemetry fields add no high-cardinality labels. Domain users change only their own domains' rules. |
+| Tests | The challenge browser specs in `tests/browser/challenge-specs` (states, keyboard, reduced motion, loop and return), the edge runtime tests for shadow rules, the ClickHouse schema checks, and a measured comparison of page size and solve time against the current page. |
+| Docs | `docs/guides/security.md` (challenge), `docs/reference/security-rules.md`, `docs/reference/telemetry-schema.md`, the Grafana reference generated from the dashboard guides, and the Domain User handbook page for firewall rules. |
+
+**Research, gated on measurement.** Behavior signals (pointer, touch, scroll, and focus) are not admitted for
+enforcement: the browser produces them, automation can synthesize them, and a visitor without them must not be refused,
+so they may add friction without stopping a capable bot. A shadow-only study may collect a few aggregated signals, never
+raw movement, typed content, or a fingerprint, and measure whether they separate people from automation on the versioned
+corpora of the [security acceptance thresholds](operations/security-acceptance-thresholds.md). Enforcement needs a new
+owner decision after that measurement, and the study must stay inside the rule that machine learning detection is not
+admitted.
 
 ## Performance and scalability programme
 

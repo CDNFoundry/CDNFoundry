@@ -1,0 +1,13 @@
+# Time-limited exceptions for High or Critical findings that have no upstream fix yet.
+#
+# The daily security patch run reads this file from the default branch only. An entry moves a finding from
+# "blocked" to "accepted until <date>" and is listed in the release notes of every patch published meanwhile.
+# Each entry needs the advisory id, an expiry no more than 90 days ahead, the evidence that the finding cannot be
+# exploited in CDNFoundry, and who approved it. Expired or incomplete entries are ignored and reported.
+#
+# exceptions:
+#   - id: CVE-2026-00000
+#     expires: 2027-01-31
+#     evidence: The vulnerable function is not linked into any shipped binary (see the scan of the edge-agent image).
+#     approved_by: owner
+exceptions: []

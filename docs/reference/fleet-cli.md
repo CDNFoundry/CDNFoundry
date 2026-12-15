@@ -394,6 +394,16 @@ Record how to reach a node over SSH and pin its host key (the node must already 
 | `--ssh-port` `SSH_PORT` | SSH port of the node |
 | `--ssh-user` `SSH_USER` | SSH user for the node |
 
+## patches
+
+Security patches of the running release: check, install, and automatic installs.
+
+| Option | Meaning |
+| --- | --- |
+| `--window` `WINDOW` | maintenance window for auto on, HH:MM-HH:MM in this machine's local time |
+| `--passphrase-file` `PASSPHRASE_FILE` | for auto on: file with the vault passphrase that the timer uses (mode 600) |
+| `--no-fetch` | check without fetching tags from origin |
+
 ## public-key
 
 Print the Fleet SSH public key; add it to root's authorized_keys on every node.
@@ -479,6 +489,7 @@ Adopt a signed release manifest for the first install (deploys nothing).
 | --- | --- |
 | `--manifest` `MANIFEST` | Signed release manifest file (default: Fleet builds it for the release your checkout is on) |
 | `--key-file` `KEY_FILE` | verify with this key instead of the trusted one |
+| `--accept-unverified-release` `REASON` | accept a release published before verified releases, which lacks a signed tag or a CI-signed manifest; the reason is recorded in Fleet history |
 
 ## set-secret
 
@@ -589,6 +600,7 @@ Show, then apply, a rolling upgrade to a signed release manifest.
 | `--manifest` `MANIFEST` | Signed release manifest file (default: Fleet builds it for the release your checkout is on) |
 | `--key-file` `KEY_FILE` | verify with this key instead of the trusted one |
 | `--plan-only` | Show the plan and change nothing |
+| `--accept-unverified-release` `REASON` | accept a release published before verified releases, which lacks a signed tag or a CI-signed manifest; the reason is recorded in Fleet history |
 | `--request` `REQUEST` | Update request from the Admin panel that this upgrade answers; its outcome is reported back. Needs --image |
 | `--component` `COMPONENT` | Update only this component of the running release. Needs --image (one of `managed_waf`, `upload_scanner`) |
 | `--image` `IMAGE` | Digest-pinned image of the component to update (repository@sha256:...) |

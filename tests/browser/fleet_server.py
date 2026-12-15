@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from cdnfoundry_fleet import actions  # noqa: E402
+from cdnfoundry_fleet import actions, patches  # noqa: E402
 from cdnfoundry_fleet.cli import main  # noqa: E402
 from cdnfoundry_fleet.progress import plan_steps  # noqa: E402
 from cdnfoundry_fleet.ssh import Target, save_target, SshTransport, Result  # noqa: E402
@@ -46,6 +46,20 @@ class FixtureTransport(SshTransport):
         return super().run(target, command, **kwargs)
 
 
+IMAGE = "ghcr.io/cdnfoundry/cdnfoundry-{}@sha256:{}"
+PATCH_RUNNING = {"release": "v2.0.0", "env_images": {"CDNF_CORE_IMAGE": IMAGE.format("core", "a" * 64), "CDNF_WEB_IMAGE": IMAGE.format("web", "b" * 64)}}
+PATCH = patches.PatchCheck(
+    "v2.0.0", patch="v2.0.2", chain=["v2.0.1", "v2.0.2"],
+    fixes=[{"id": "GHSA-aaaa-bbbb-cccc", "ecosystem": "composer", "package": "guzzlehttp/psr7", "from": "2.7.0", "to": "2.7.1", "severity": "HIGH",
+            "url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc"},
+           {"id": "CVE-2026-00000", "ecosystem": "image", "package": "docker.io/library/postgres:17.6-alpine3.22",
+            "from": "docker.io/library/postgres@sha256:" + "d" * 64, "to": "docker.io/library/postgres@sha256:" + "e" * 64, "severity": "CRITICAL", "url": ""},
+           {"id": "GO-2026-0000", "ecosystem": "go", "package": "golang.org/x/net", "from": "0.38.0", "to": "0.38.1", "severity": "MODERATE",
+            "url": "https://osv.dev/vulnerability/GO-2026-0000"}],
+    checks={key: (True, "") for key in ("signed", "built", "content", "database", "config")},
+    env_images={**PATCH_RUNNING["env_images"], "CDNF_CORE_IMAGE": IMAGE.format("core", "c" * 64)},
+    status={"run_at": "2026-12-14T03:23:00Z", "result": "published"})
+
 # How long each kind of upgrade step takes in the documentation scene, in seconds.
 STEP_SECONDS = {"prepull": 41.2, "provision": 7.4, "upload": 2.1, "validate": 16.8, "activate": 33.5, "gate": 12.9}
 UPGRADE_RELEASE = "v2.1.0"
@@ -58,11 +72,20 @@ class FixtureWeb(FleetWeb):
     first hosts done, leaves the next step running, and holds the action open so the live view can be captured.
     """
 
+    fixture_running: dict | None = None
+
     def page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
+        if path == "/fixture/security-patch":
+            # A verified patch of a running release, as a check would leave it. No check reaches GitHub or the checkout.
+            self.fixture_running, self.patch_found = PATCH_RUNNING, PATCH
+            return 200, self.layout(path, "Fixture", '<p><a href="/patches">Open Security patches</a></p>')
         if path != "/fixture/rolling-upgrade":
             return super().page(path, query)
         job = self.run_job("Rolling upgrade", self._staged_upgrade, "upgrade")
         return 200, self.layout(path, "Fixture", f'<p><a href="/jobs/{esc(job.id)}">Open the rolling upgrade</a></p>')
+
+    def _patches_page(self, current):
+        return super()._patches_page(current or self.fixture_running)
 
     def _staged_upgrade(self, engine) -> None:
         state = engine.state()

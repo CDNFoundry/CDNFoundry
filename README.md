@@ -38,6 +38,7 @@ anyone who must keep traffic and data on their own network.
 - **Security:** typed firewall rules, managed ModSecurity/OWASP CRS WAF, connection limits, and incident controls. Rate limits count in sliding windows by address, cookie, query value, ASN, country, or a two-part key, can count only failed responses, and can be shared across the cells that serve a domain. Browser challenges use keys issued by the control plane, so a token solved on one cell is accepted on every cell that serves the domain; keys rotate and can be revoked. Difficulty adapts to the client's recent behavior within a cap, and under attack mode lets each domain choose the paths and methods that skip the challenge. Challenge verification works on GET-only domains.
 - **Upload scanning (optional, off by default):** a ClamAV scanner on each edge host checks files sent to the paths a domain names, in Observe or Block mode, before they reach the origin. Each body is limited to 8 MiB.
 - **Security updates:** an administrator asks for a newer managed WAF or scanner in the panel; an operator deploys it with Fleet, one canary host first if wanted. The panel never deploys.
+- **Automatic security patches:** every day the latest release is checked for fixed advisories in its dependencies and images. A fix becomes a signed patch release built and verified by CI, and Fleet checks the signer, the CI signature, and that only dependencies changed before it installs it, by hand or in a maintenance window you choose.
 - **Geolocation:** signed IPFire country and ASN data refreshed daily, with custom MMDB sources supported.
 - **Visibility:** domain analytics with response time percentiles (P50, P95, P99), a previous-period comparison, click-to-filter, and a cache and origin diagnosis. A Request logs page searches individual requests with typed filters and exports them as CSV or NDJSON in a background job; an administrator can turn it off. Alerts fire on jumps in server errors and response time. Redacted logs, revision acknowledgements, and operation status complete the picture.
 - **Account limits:** caps on domains per user, DNS records, proxied records, and rules per domain, and on API writes to one domain each minute, set in Platform settings.
@@ -155,6 +156,9 @@ page asks you to choose the vault passphrase, enter your domains, release, and h
 lets you review the plan and deploy a signed release with digest-pinned images from `ghcr.io/cdnfoundry`. On later runs it asks for the passphrase to unlock. Use `--port 9000` to pick another port. Fleet web listens on your own machine only; to
 use it on a remote workstation, open an SSH tunnel.
 
+Its **Security patches** page installs a verified security patch of the running release, now or every day in a
+maintenance window you set. Automatic installs are off until you turn them on.
+
 Fleet restores edge runtime keys into memory before Docker starts after a host reboot. To install boot
 recovery on an existing fleet and start stopped containers from its current release, update this checkout
 and run `python3 scripts/cdnfoundry-fleet recover` with your existing vault. See
@@ -181,7 +185,7 @@ The [documentation](https://cdnfoundry.github.io/CDNFoundry/) is organized by wh
 - **Something broke?** [Troubleshoot by symptom](https://cdnfoundry.github.io/CDNFoundry/troubleshooting/by-symptom) and the [alert reference](https://cdnfoundry.github.io/CDNFoundry/reference/alerts).
 
 - **Investigating traffic?** [Analytics](https://cdnfoundry.github.io/CDNFoundry/guides/analytics) and [Request logs](https://cdnfoundry.github.io/CDNFoundry/guides/logs).
-- **Scanning uploads or updating security components?** [Upload scanning](https://cdnfoundry.github.io/CDNFoundry/guides/upload-scanning) and [Security updates](https://cdnfoundry.github.io/CDNFoundry/operations/security-updates).
+- **Scanning uploads or updating security components?** [Upload scanning](https://cdnfoundry.github.io/CDNFoundry/guides/upload-scanning), [Security updates](https://cdnfoundry.github.io/CDNFoundry/operations/security-updates), and [Automated security patches](https://cdnfoundry.github.io/CDNFoundry/operations/security-patches).
 - **Changing request behavior?** [Request rules](docs/guides/request-rules.md): redirects, rewrites, headers, and cache rules.
 - **Automating or developing?** [API reference](https://cdnfoundry.github.io/CDNFoundry/reference/api/explorer), [API conventions](https://cdnfoundry.github.io/CDNFoundry/reference/api/), [developer setup](https://cdnfoundry.github.io/CDNFoundry/development/), and [testing](https://cdnfoundry.github.io/CDNFoundry/development/testing).
 

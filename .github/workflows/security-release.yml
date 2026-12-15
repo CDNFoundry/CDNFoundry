@@ -1,0 +1,299 @@
+name: Security release
+
+# Tags a security patch once CI has qualified the head of its security/X.Y branch, and confirms the publication after
+# CI has published the tag. Runs only default-branch code: it reads the candidate with git and never checks it out or
+# runs it. The signing key lives in the security-release environment, which only the default branch may use.
+# See docs/operations/security-patches.md.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: ['security/**', 'v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag the qualified security patch
+    if: >
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'security/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: security-release
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: security-release-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch every release tag and security branch
+        run: git fetch --force --tags origin '+refs/heads/security/*:refs/remotes/origin/security/*'
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - name: Read the image scans of the qualifying CI run
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        continue-on-error: true
+        with:
+          name: release-image-scans
+          path: release-scans
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Decide
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/security_patches.py publish --sha "${SHA}" --branch "${BRANCH}" --scans release-scans --out security-release \
+            | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "action=$(jq -r .action security-release/publish.json)" >> "${GITHUB_OUTPUT}"
+          echo "tag=$(jq -r '.tag // empty' security-release/publish.json)" >> "${GITHUB_OUTPUT}"
+      - name: Sign the tag with the project signer
+        if: steps.decide.outputs.action == 'tag'
+        env:
+          SIGNING_KEY: ${{ secrets.SECURITY_PATCHES_SIGNING_KEY }}
+          SIGNER_NAME: ${{ vars.SECURITY_PATCHES_SIGNER_NAME }}
+          SIGNER_EMAIL: ${{ vars.SECURITY_PATCHES_SIGNER_EMAIL }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          key="${RUNNER_TEMP}/signing-key"
+          trap 'rm -f "${key}"' EXIT
+          umask 077
+          printf '%s\n' "${SIGNING_KEY}" > "${key}"
+          git -c user.name="${SIGNER_NAME}" -c user.email="${SIGNER_EMAIL}" -c gpg.format=ssh -c user.signingkey="${key}" \
+            tag -s "${TAG}" -m "CDNFoundry ${TAG}" "${SHA}"
+          git -c gpg.ssh.allowedSignersFile=security/allowed_signers verify-tag "${TAG}"
+      - name: Get a token that can push the tag
+        id: app
+        if: steps.decide.outputs.action == 'tag'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+      - name: Push the tag; CI publishes the images and the release from it
+        if: steps.decide.outputs.action == 'tag'
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # The app token starts the CI run of the tag; the workflow token would not.
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${TAG}"
+          echo "Pushed ${TAG}. The CI run of the tag publishes the images and the GitHub release." >> "${GITHUB_STEP_SUMMARY}"
+
+  confirm:
+    name: Confirm the published security patch
+    if: >
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      security_patch: ${{ steps.confirm.outputs.security_patch }}
+      published: ${{ steps.confirm.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch every release tag
+        run: git fetch --force --tags origin
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - name: Confirm the tag, the release, its assets, and its images
+        id: confirm
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -uo pipefail
+          # Record the outputs even when the check fails, so the status feed can say the publication failed.
+          python3 scripts/ci/security_patches.py confirm --tag "${TAG}" --out security-release | tee -a "${GITHUB_STEP_SUMMARY}"
+          code=$?
+          {
+            echo "security_patch=$(jq -r .security_patch security-release/confirm.json)"
+            echo "published=$(jq -r '.published // false' security-release/confirm.json)"
+          } >> "${GITHUB_OUTPUT}"
+          exit "${code}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: security-release-confirmation
+          path: security-release/confirm.json
+          retention-days: 90
+
+  status:
+    name: Record the publication in the status feed
+    needs: confirm
+    if: always() && needs.confirm.outputs.security_patch == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: security-release
+    permissions:
+      contents: read
+    concurrency:
+      group: security-status
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: security-release-confirmation
+          path: security-release
+      - name: Build the status commit on top of the security-status branch
+        id: commit
+        run: |
+          set -euo pipefail
+          parent=""
+          if git fetch --no-tags origin '+refs/heads/security-status:refs/remotes/origin/security-status' 2>/dev/null; then
+            parent="$(git rev-parse refs/remotes/origin/security-status)"
+            git show "${parent}:status.json" > previous-status.json || true
+          fi
+          previous=()
+          if [[ -s previous-status.json ]]; then previous=(--previous previous-status.json); fi
+          python3 scripts/ci/security_patches.py status --out security-release --confirmed security-release/confirm.json "${previous[@]}"
+          echo "sha=$(python3 scripts/ci/security_patches.py status-commit --out security-release --parent "${parent}")" >> "${GITHUB_OUTPUT}"
+      - name: Get a token that can write the status branch
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+      - name: Push the status feed without force
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/security-status"
+
+  forward-prepare:
+    name: Regenerate the fixes on dev
+    needs: confirm
+    if: needs.confirm.outputs.security_patch == 'true' && needs.confirm.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      needed: ${{ steps.forward.outputs.needed }}
+      draft: ${{ steps.forward.outputs.draft }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch dev and every release tag
+        run: git fetch --force --tags origin '+refs/heads/dev:refs/remotes/origin/dev'
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.4'
+          tools: composer
+          coverage: none
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: edge-agent/go.mod
+          cache: false
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - name: Build the same targeted updates on dev
+        id: forward
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/security_patches.py forward --tag "${TAG}" --dev origin/dev --out security-forward | tee -a "${GITHUB_STEP_SUMMARY}"
+          {
+            echo "needed=$(jq -r '.commit != null' security-forward/forward.json)"
+            echo "draft=$(jq -r .draft security-forward/forward.json)"
+          } >> "${GITHUB_OUTPUT}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: security-forward
+          path: security-forward/
+          retention-days: 30
+
+  forward-push:
+    name: Open or update the pull request to dev
+    needs: forward-prepare
+    if: needs.forward-prepare.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: security-release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch dev
+        run: git fetch --force origin '+refs/heads/dev:refs/remotes/origin/dev'
+      - name: Install the checker's dependencies
+        run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: security-forward
+          path: security-forward
+      - name: Load and check the change
+        run: |
+          set -euo pipefail
+          git bundle verify security-forward/forward.bundle
+          git fetch --no-tags security-forward/forward.bundle '+refs/security-patches/forward:refs/security-patches/forward'
+          python3 scripts/ci/security_patches.py forward-check --base origin/dev --head refs/security-patches/forward --out security-forward
+      - name: Get a token for the forward branch and its pull request
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SECURITY_PATCHES_APP_ID }}
+          private-key: ${{ secrets.SECURITY_PATCHES_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push the branch and open or update one pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          DRAFT: ${{ needs.forward-prepare.outputs.draft }}
+        run: |
+          set -euo pipefail
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          branch="security-forward/${TAG}"
+          # The branch belongs to this workflow: a retry replaces it with the change regenerated on the current dev.
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/security-patches/forward:refs/heads/${branch}"
+          number=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" --base dev --state open --json number --jq '.[0].number // empty')
+          title="Security patch ${TAG}: forward its fixes to dev"
+          if [[ -n "${number}" ]]; then
+            gh pr edit "${number}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --body-file security-forward/forward.md
+          else
+            flags=()
+            if [[ "${DRAFT}" == "true" ]]; then flags+=(--draft); fi
+            gh pr create --repo "${GITHUB_REPOSITORY}" --base dev --head "${branch}" --title "${title}" --body-file security-forward/forward.md "${flags[@]}"
+          fi

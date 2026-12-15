@@ -88,7 +88,7 @@ cdnfoundry-fleet node-ssh --node pop-1 --host 203.0.113.30
 cdnfoundry-fleet bootstrap --node pop-1 --country DE --continent EU
 ```
 
-`bootstrap` needs a release first. Run `set-release`: Fleet builds it for the release you chose at setup, looks up the image digests in the registry, and signs it with its own key. Pass `--manifest release.json` only if you sign releases yourself.
+`bootstrap` needs a release first. Run `set-release`: Fleet builds it for the release you chose at setup, verifies the tag signer and the CI-signed release manifest, takes the image digests from that manifest, and signs it with its own key ([How Fleet verifies a release](security-patches.md#fleet-verification)). The checkout must be on the release tag. Pass `--manifest release.json` only if you sign releases yourself.
 Bootstrap shows a plan and asks for confirmation. Then it does these steps in order:
 
 1. Pins the host key.
@@ -209,7 +209,8 @@ from the published release evidence. The manifest lists:
 - the known vulnerabilities from the Trivy scan.
 
 By default Fleet builds this manifest itself from your checkout and signs it with a key
-it keeps in the vault. If you sign releases yourself, pin your public key once:
+it keeps in the vault, after it has verified the release tag and the CI-signed release manifest
+([How Fleet verifies a release](security-patches.md#fleet-verification)). If you sign releases yourself, pin your public key once:
 
 ```sh
 cdnfoundry-fleet trust-release-key --key-file release-signing.pub

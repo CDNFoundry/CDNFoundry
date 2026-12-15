@@ -1,0 +1,14 @@
+# CDNFoundry release tag signers, in the git SSH allowed signers format.
+#
+# Fleet and CI verify every release tag against this file with
+#   git -c gpg.ssh.allowedSignersFile=security/allowed_signers tag -v vX.Y.Z
+# and then check that the principal that signed may sign that kind of tag:
+#
+#   release-owner     every release tag; normal releases are tagged on main
+#   security-patches  security patch tags only: a tag on security/X.Y whose release notes
+#                     record a security patch of an earlier tag in the same X.Y series
+#
+# The security-patches key belongs to the project machine user. A changed key reaches Fleet only
+# through a release signed by a key already listed here (docs/operations/signing-key-rotation.md).
+release-owner namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEJ3OoQi/Jh6M9qnqvLLxPvbj4qMv8hbfF4UxxLAolwl
+security-patches namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILeD+hXpE+MME+g+qzpZG/9Ggseuv9g1WwMwpW57zk2d

@@ -13,7 +13,7 @@ import shlex
 from pathlib import Path
 from typing import Any, Callable
 
-from . import actions, databases, impact, manifest as mf, provision as tmpfs_material
+from . import actions, databases, impact, manifest as mf, provision as tmpfs_material, release_trust as trust
 from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .control_cli import Runner, bundle_digest
@@ -26,6 +26,12 @@ from .state import FleetState, validate_management_networks
 
 RELEASES = "releases"
 INVENTORY = "inventory"
+
+
+def _verify_release_online(repo_root: Path, tag: str, signers: Path | None, **options: Any) -> trust.PublishedRelease:
+    from . import release as rel
+
+    return trust.verify_published(repo_root, tag, signers, exists=rel.image_published, **options)
 
 
 class VaultRunner(Runner):
@@ -48,6 +54,7 @@ class FleetEngine:
         self.events: list[dict[str, Any]] = []
         self._prepared: set[str] = set()
         self._geo: tuple[str | None, str | None] = (None, None)
+        self.release_verifier: Callable[..., trust.PublishedRelease] = _verify_release_online
 
     # -- state ------------------------------------------------------------------------------------------
     def state(self) -> dict[str, Any]:
@@ -633,10 +640,37 @@ class FleetEngine:
         tag = subprocess.run(["git", "-C", str(self.repo_root), "describe", "--tags", "--exact-match"], capture_output=True, text=True, check=False)
         return tag.stdout.strip() if tag.returncode == 0 and tag.stdout.strip() else self.state()["global"]["release"]
 
-    def automatic_release(self, release: str | None = None, *, digest: Any = None) -> dict[str, Any]:
-        """Build and sign the manifest for the target release, creating Fleet's own signing key on first use.
+    def signers_file(self) -> Path | None:
+        """The allowed release signers Fleet trusts: pinned in the vault, else the checkout's file on first use."""
+        pinned = self._release_file("allowed_signers")
+        if pinned.exists():
+            return pinned
+        checkout = self.repo_root / trust.SIGNERS_PATH
+        return checkout if checkout.is_file() else None
 
-        The key lives only in the encrypted vault. The signature proves the manifest came from this Fleet and this checkout, not from CI.
+    def verify_published(self, release: str | None = None, *, accept_unverified: str | None = None) -> trust.PublishedRelease:
+        """Check the tag signer and the CI-signed manifest of a published release; the checkout must be on its tag.
+
+        A verified tag's own signers file becomes the pinned one, so a key rotation reaches Fleet only through a release
+        that the keys it already trusts signed.
+        """
+        published = self.release_verifier(self.repo_root, release or self.target_release(), self.signers_file(), accept_unverified=accept_unverified)
+        if published.verified and published.signers_text:
+            pinned = self._release_file("allowed_signers")
+            if not pinned.exists() or pinned.read_text(encoding="utf-8") != published.signers_text:
+                pinned.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                pinned.write_text(published.signers_text, encoding="utf-8")
+                pinned.chmod(0o600)
+        if not published.verified:
+            self.say(f"Release {published.tag} is accepted WITHOUT: {'; '.join(published.missing)}. Reason given: {accept_unverified}")
+            self.events.append({"kind": "unverified-release", "release": published.tag, "missing": published.missing, "reason": accept_unverified})
+        return published
+
+    def automatic_release(self, release: str | None = None, *, accept_unverified: str | None = None) -> dict[str, Any]:
+        """Verify the published target release, then build and sign its manifest, creating Fleet's own signing key on first use.
+
+        The image digests come from the CI-signed release manifest. The key lives only in the encrypted vault; its signature
+        proves the manifest came from this Fleet and this checkout after both release proofs passed.
         """
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -644,14 +678,16 @@ class FleetEngine:
         from . import release as rel
 
         private_file, public_file = self._release_file("signing.key"), self._release_file("trusted.pub")
+        if not private_file.exists() and public_file.exists():
+            raise ValidationError("You pinned your own release key, so Fleet cannot sign for you. Give it the signed manifest (--manifest FILE)")
+        published = self.verify_published(release, accept_unverified=accept_unverified)
         if not private_file.exists():
-            if public_file.exists():
-                raise ValidationError("You pinned your own release key, so Fleet cannot sign for you. Give it the signed manifest (--manifest FILE)")
             key = Ed25519PrivateKey.generate()
             self.trust_release_key(key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode())
             private_file.touch(mode=0o600)
             private_file.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-        manifest = rel.automatic_manifest(self.repo_root, release or self.target_release(), **({"digest": digest} if digest else {}))
+        manifest = rel.build(self.repo_root, release=published.tag, env_images=published.env_images)
+        manifest["verification"] = published.summary()
         return rel.sign_file(manifest, private_file.read_bytes())
 
     def component_release(self, component: str, image: str) -> dict[str, Any]:
@@ -693,6 +729,24 @@ class FleetEngine:
         atomic_json(releases / "current.json", manifest, 0o600)
         self.events.append({"kind": "set-release", "release": manifest["release"]})
         return manifest
+
+    # -- security patches -------------------------------------------------------------------------------------
+    def patch_check(self, *, fetch: bool = True) -> Any:
+        """A security patch of the running release, checked by this Fleet: signer, CI signature, and patch content."""
+        import datetime as dt
+
+        from . import patches
+
+        current = self.release_manifest()
+        if current is None:
+            raise ValidationError("No release is running yet; install the platform first")
+        return patches.check(self.repo_root, current["release"], verify=self.release_verifier, signers=self.signers_file(),
+                             status=self.status_reader(), now=dt.datetime.now(dt.timezone.utc), fetch=fetch)
+
+    def status_reader(self) -> dict[str, Any]:
+        from . import patches
+
+        return patches.read_status()
 
     def held_canary(self) -> dict[str, str] | None:
         """The host that alone runs an unfinished component update, and the digest of that update's manifest."""
@@ -1059,6 +1113,15 @@ class ControlActions:
         rolled = self.e.abandon_canary() if canary else self.e.rollback(None)
         self._report_outcome(request, "rolled_back", hosts=json.dumps({node: "rolled_back" for node in rolled}))
         return rolled
+
+    def report_patch(self, outcome: dict[str, Any]) -> None:
+        """Tell the Admin panel what a security patch run did. An undeliverable report never changes what happened."""
+        data = {k: outcome.get(k) for k in ("release", "result", "detail", "mode") if outcome.get(k) is not None}
+        data["at"] = outcome.get("at") or utc_now()
+        try:
+            self._updates(f"patched --data={shlex.quote(json.dumps(data))}")
+        except FleetError as exc:
+            self.e.say(f"The panel was not told about the security patch run: {exc}")
 
     def report_upstream(self, releases: list[dict[str, Any]]) -> None:
         self._updates(f"available --data={shlex.quote(json.dumps(releases))}")

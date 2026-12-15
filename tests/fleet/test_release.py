@@ -102,20 +102,26 @@ def test_first_install_adopts_a_signed_release_and_bootstrap_refuses_without_one
         engine2.set_release(forged)
 
 
+def _published(env: dict[str, str]):
+    from cdnfoundry_fleet import release_trust as trust
+
+    def verifier(_root: Path, tag: str, _signers: Path | None, **_options: object) -> trust.PublishedRelease:
+        return trust.PublishedRelease(tag, "c" * 40, env, signer="release-owner")
+
+    return verifier
+
+
 def test_automatic_release_builds_signs_and_verifies_without_any_pasted_key(tmp_path: Path) -> None:
     from cdnfoundry_fleet.engine import FleetEngine
 
     engine = FleetEngine(tmp_path / "state", ROOT, tmp_path / "out", transport=object(), say=lambda _m: None)
-    looked_up: list[tuple[str, str]] = []
-
-    def digest(name: str, tag: str) -> str:
-        looked_up.append((name, tag))
-        return "sha256:" + "a" * 64
-
-    document = engine.automatic_release("v2.0.0", digest=digest)
-    assert {name for name, _tag in looked_up} == set(release.IMAGE_NAMES.values())
-    assert engine.verify_release(document)["release"] == "v2.0.0"
-    assert engine.automatic_release("v2.0.0", digest=digest)["signature"] == document["signature"]
+    engine.release_verifier = _published(needed_env())
+    document = engine.automatic_release("v2.0.0")
+    verified = engine.verify_release(document)
+    assert verified["release"] == "v2.0.0" and verified["env_images"] == dict(sorted(needed_env().items()))
+    assert verified["verification"] == {"tag": "v2.0.0", "commit": "c" * 40, "kind": "release", "signer": "release-owner", "base": None,
+                                        "verified": True, "missing": []}
+    assert engine.automatic_release("v2.0.0")["signature"] == document["signature"]
 
 
 def test_automatic_release_refuses_when_the_operator_pinned_their_own_key(tmp_path: Path) -> None:
@@ -124,8 +130,36 @@ def test_automatic_release_refuses_when_the_operator_pinned_their_own_key(tmp_pa
 
     engine = FleetEngine(tmp_path / "state", ROOT, tmp_path / "out", transport=object(), say=lambda _m: None)
     engine.trust_release_key(release.generate_key(tmp_path / "keys")[1].read_text())
+    engine.release_verifier = _published(needed_env())
     with pytest.raises(ValidationError, match="pinned your own release key"):
-        engine.automatic_release("v2.0.0", digest=lambda _n, _t: "sha256:" + "a" * 64)
+        engine.automatic_release("v2.0.0")
+
+
+def test_automatic_release_signs_nothing_when_verification_fails(tmp_path: Path) -> None:
+    from cdnfoundry_fleet.common import ValidationError
+    from cdnfoundry_fleet.engine import FleetEngine
+
+    def refuse(*_a: object, **_k: object):
+        raise ValidationError("The signature of tag v2.0.0 is not from an allowed release signer")
+
+    engine = FleetEngine(tmp_path / "state", ROOT, tmp_path / "out", transport=object(), say=lambda _m: None)
+    engine.release_verifier = refuse
+    with pytest.raises(ValidationError, match="allowed release signer"):
+        engine.automatic_release("v2.0.0")
+    assert not (engine.work / "releases" / "signing.key").exists()
+
+
+def test_image_published_asks_only_for_project_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def digest(name: str, ref: str) -> str:
+        asked.append((name, ref))
+        return ref
+
+    monkeypatch.setattr(release, "registry_digest", digest)
+    assert release.image_published(f"ghcr.io/cdnfoundry/cdnfoundry-core@{D}")
+    assert release.image_published(f"docker.io/library/postgres@{D}")
+    assert asked == [("core", D)]
 
 
 def test_registry_lookup_reports_an_unpublished_image_clearly(monkeypatch: pytest.MonkeyPatch) -> None:

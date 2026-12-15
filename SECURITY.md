@@ -15,12 +15,18 @@ raw telemetry.
 
 | Version | Supported |
 | --- | --- |
-| 2.x | Yes |
+| The latest release | Yes. Security patches are published automatically. |
+| Earlier 2.x releases | No. Upgrade to the latest release. |
 | 1.x | No. v2.0.0 is a breaking release; deploy it from scratch. |
 | 0.x | No |
 
-There is no fixed response SLA. Operators should deploy immutable, verified
-releases and qualify security updates promptly.
+The latest release is the highest stable `vX.Y.Z` tag with a published, verified GitHub release. Each day CI checks it
+for fixed advisories in its dependencies and images. When a qualifying fix exists, CI publishes a patch release
+`vX.Y.(Z+1)` that changes only dependencies, image versions within the same tag line, and digests, with no database or
+configuration change. Fleet can install these patches unattended when the operator turns that on. See
+[Automated security patches](docs/operations/security-patches.md) for what is patched and what is not.
+
+Reporting is unchanged: there is no fixed response SLA for reported vulnerabilities in CDNFoundry's own code.
 
 See the full [security reporting guide](docs/security/reporting.md),
 [deployment hardening](docs/security/hardening.md), and the
