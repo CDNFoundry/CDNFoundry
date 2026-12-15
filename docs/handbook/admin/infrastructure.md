@@ -48,6 +48,11 @@ connections, the latest deployment rejection, the upload
 scanner, and when its identity certificate expires. Below are its **Cells** and
 **Pool endpoints**.
 
+In **Cells**, **Cache size** is the disk the cell's content cache may use, as the
+cell reports it. It reads *Not reported* until the edge runs 2.8.1 or later. To
+raise it, set `EDGE_CACHE_MAX_SIZE` on the edge's node with Fleet; see
+[Raise the cache size](../../reference/limits.md#raise-the-cache-size).
+
 **Enrollment instructions** at the top shows how to enroll the agent of a new
 edge. The **More** menu holds the actions. Each asks for confirmation:
 

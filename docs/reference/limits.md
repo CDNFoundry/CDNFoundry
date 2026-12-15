@@ -139,21 +139,21 @@ the cell's memory limit: raise `EDGE_CELL_MEMORY` to at least `1g` when the cach
 larger than about 50 GiB. Minimum free space and the inactive times stay as in the
 cache guide.
 
-The OpenResty runtime also reserves shared memory for limit state:
+### Raise the cache size {#raise-the-cache-size}
 
-| Shared state | Size |
-| --- | ---: |
-| Runtime limits | 10 MiB |
-| Security limits | 32 MiB |
-| Traffic limits | 16 MiB |
-| Cache limits | 16 MiB |
-| Cache purges | 16 MiB |
-| Domain limits | 8 MiB |
-| Connections per client address | 10 MiB |
-| Connections per hostname | 10 MiB |
-| Request rate per client address | 10 MiB |
+The default is 13.25 GiB for each cell. An edge runs up to eight cells, so the
+host disk needs room for that many times the size, plus the minimum free space.
+For a node named `pop-1` with room for 50 GiB per cell:
 
-Attacker-controlled keys stay bounded in length and lifetime.
+```sh
+cdnfoundry-fleet update-node --node pop-1 --extra-env EDGE_CACHE_MAX_SIZE=50g
+cdnfoundry-fleet apply-config
+```
+
+`apply-config` shows which bundles changed and deploys them. The cells of the node
+start with the new size, and the Admin panel shows it under the edge's **Cells** as
+**Cache size**. A smaller size makes the cache evict the least recently used
+objects until it fits.
 
 ## Analytics and telemetry
 
@@ -176,7 +176,9 @@ Attacker-controlled keys stay bounded in length and lifetime.
 ## Runtime health
 
 Edge capacity health scans at most 1,000 cells. It marks a cell as under
-pressure at 80% of a reported memory, cache, temporary-storage, or connection
-limit. It also reports degraded when more than 1,000 cells exist, because the
+pressure at 80% of a reported memory, temporary-storage, or connection limit.
+The reported cache value is the cell's counter memory for rate limits and
+challenges. It fills by design and frees expired entries when it needs room, so
+it never marks a cell as under pressure. It also reports degraded when more than 1,000 cells exist, because the
 scan is then incomplete. The default fresh-heartbeat threshold is 45 seconds
 (`heartbeat_fresh_seconds` in [Platform settings](platform-settings.md)).
