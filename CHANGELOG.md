@@ -34,6 +34,10 @@ See the [release notes](docs/operations/releases/v2.8.0.md).
   tag in its series, a tag on neither `main` nor `security/X.Y`, or a signer that may not sign that kind of tag.
 - Only the latest release receives security patches (see `SECURITY.md`).
 
+### Security
+
+- Predis is updated to 3.8.1 for advisory GHSA-wv76-v8xg-gx83 (quadratic RESP3 set parsing, low severity).
+
 ## [2.7.0] - 2026-12-13
 
 See the [release notes](docs/operations/releases/v2.7.0.md).
