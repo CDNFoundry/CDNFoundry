@@ -15,7 +15,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[2]
-VALKEY = 'valkey/valkey:9.1.2-alpine3.24@sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b'
+VALKEY = 'valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff'
 
 BOOT = r"""
 require 'vendor/autoload.php';
