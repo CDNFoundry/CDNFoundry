@@ -181,7 +181,9 @@ jobs:
         run: |
           python3 -m pip install --require-hashes -r tests/fleet/requirements.txt
           sudo apt-get update
-          sudo apt-get install -y bind9-dnsutils
+          sudo apt-get install -y bind9-dnsutils openssh-server
+          # The Fleet SSH tests start an unprivileged sshd, which needs its privilege separation directory.
+          sudo install -d -m 0755 /run/sshd
       - name: Qualify Fleet configuration and generated bundles
         run: make fleet-test
       - name: Enforce software supply-chain policy and negative fixtures
