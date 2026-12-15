@@ -16,6 +16,7 @@ Release notes record what was qualified at the time. They are not instructions f
 
 | Release | Date | Summary |
 | --- | --- | --- |
+| [v2.8.3](v2.8.3.md) | Not recorded | Security patch of v2.8.2: 74 fixed advisories, no database or configuration change. |
 | [v2.8.2](v2.8.2.md) | 2026-12-15 | Patched images for 361 advisories, and security patches of the 2.8 series can pass CI again. |
 | [v2.8.1](v2.8.1.md) | 2026-12-15 | Fleet verifies releases without Docker, Fleet web has one Security page, and edge capacity stops raising a false alarm. |
 | [v2.8.0](v2.8.0.md) | 2026-12-14 | Automated daily security patches for the latest release, verified and installed by Fleet, and release verification for every Fleet install. |
