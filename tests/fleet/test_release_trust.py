@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -118,6 +119,32 @@ def test_a_missing_bundle_names_what_is_missing_and_the_override_is_explicit(rep
     accepted = verify(repo, "v9.12.40", github, accept_unverified="old release, checked by hand")
     assert not accepted.verified and accepted.missing == missing.value.missing
     assert accepted.env_images["CDNF_WEB_IMAGE"].endswith("a" * 64)
+
+
+def test_a_fleet_machine_without_docker_is_told_to_install_it_and_cannot_override(repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo.tag("v9.12.40", key=repo.owner)
+    github = FakeGitHub()
+    github.publish("v9.12.40", ci_manifest("v9.12.40", git(repo.path, "rev-parse", "HEAD")))
+    git(repo.path, "checkout", "-q", "v9.12.40")
+    monkeypatch.setattr(trust.shutil, "which", lambda _name: None)
+    for override in (None, "no Docker here"):
+        with pytest.raises(trust.VerifierUnavailable) as unavailable:
+            trust.verify_published(repo.path, "v9.12.40", repo.path / "security/allowed_signers", get=github, accept_unverified=override)
+        assert not isinstance(unavailable.value, trust.MissingProof)
+        assert "Install Docker on the Fleet machine" in str(unavailable.value)
+        assert "published before verified releases" not in str(unavailable.value)
+
+
+def test_docker_that_cannot_run_cosign_is_not_reported_as_a_bad_signature(repo) -> None:
+    repo.tag("v9.12.40", key=repo.owner)
+    github = FakeGitHub()
+    github.publish("v9.12.40", ci_manifest("v9.12.40", git(repo.path, "rev-parse", "HEAD")))
+
+    def no_daemon(command: list[str], **_options) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(command, 125, "", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock")
+
+    with pytest.raises(trust.VerifierUnavailable, match="Cannot connect to the Docker daemon"):
+        verify(repo, "v9.12.40", github, cosign=no_daemon)
 
 
 def test_an_unsigned_or_lightweight_tag_is_reported_as_missing_a_signature(repo) -> None:

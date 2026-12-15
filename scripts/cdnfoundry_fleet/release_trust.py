@@ -38,6 +38,8 @@ OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 COSIGN_IMAGE = "gcr.io/projectsigstore/cosign:v3.0.2@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"
 MANIFEST_ASSET, BUNDLE_ASSET = "release-manifest.json", "release-manifest.sigstore.json"
 MAXIMUM_ASSET_BYTES = 1_048_576
+# `docker run` exits 125 when Docker itself fails (no daemon, no permission, image pull refused), before cosign runs.
+DOCKER_RUN_FAILED = 125
 # Hosts GitHub sends release data and release assets from. Any other redirect is refused.
 GITHUB_HOSTS = {"api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
 STABLE = re.compile(r"^v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$")
@@ -62,6 +64,18 @@ class MissingProof(ValidationError):
             f"Release {tag} cannot be verified because it lacks: {'; '.join(missing)}. Releases published before verified releases "
             "existed lack these proofs. Upgrade to a newer release, or accept the release without them with "
             "--accept-unverified-release \"<reason>\"; the reason is recorded in Fleet history."
+        )
+
+
+class VerifierUnavailable(ValidationError):
+    """The Fleet machine cannot run the signature check. The release is not at fault, and no override skips the check."""
+
+    def __init__(self, tag: str, cause: str) -> None:
+        self.tag = tag
+        super().__init__(
+            f"Fleet cannot check the CI signature of release {tag} on this machine: {cause}. Fleet runs the pinned cosign "
+            "image with Docker to check it. Install Docker on the Fleet machine (or let the user running Fleet use it, "
+            "and make sure it can pull from gcr.io), then retry. --accept-unverified-release does not skip this check."
         )
 
 
@@ -185,7 +199,7 @@ def release_assets(tag: str, get: Get = github_get) -> tuple[dict[str, Any], dic
 def verify_bundle(manifest: bytes, bundle: bytes, tag: str, run: Run = subprocess.run) -> None:
     """Check the keyless Sigstore signature CI made over the manifest, for the project's ci.yml on this tag."""
     if shutil.which("docker") is None and run is subprocess.run:
-        raise MissingProof(tag, ["Docker on the Fleet machine, to run the pinned cosign image that checks the CI signature"])
+        raise VerifierUnavailable(tag, "Docker is not installed")
     with tempfile.TemporaryDirectory(prefix="cdnf-release-") as folder:
         Path(folder, MANIFEST_ASSET).write_bytes(manifest)
         Path(folder, BUNDLE_ASSET).write_bytes(bundle)
@@ -194,6 +208,8 @@ def verify_bundle(manifest: bytes, bundle: bytes, tag: str, run: Run = subproces
                       "--bundle", f"/evidence/{BUNDLE_ASSET}", "--certificate-identity", certificate_identity(tag),
                       "--certificate-oidc-issuer", OIDC_ISSUER, f"/evidence/{MANIFEST_ASSET}"],
                      capture_output=True, text=True, check=False, timeout=300)
+    if result.returncode == DOCKER_RUN_FAILED:
+        raise VerifierUnavailable(tag, "Docker could not run the cosign image: " + (result.stderr or result.stdout).strip()[-300:])
     if result.returncode != 0:
         raise ValidationError(f"The CI signature of the {tag} release manifest does not verify for {certificate_identity(tag)}: "
                               + (result.stderr or result.stdout).strip()[-300:])
