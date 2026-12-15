@@ -61,6 +61,9 @@ checks below.
 
 Show the plan first. It changes nothing.
 
+On first use, Fleet can pause here while it downloads its release verifier.
+If the plan takes time to appear, [check the download progress](../troubleshooting/by-symptom.md#fleet-waits-at-show-the-plan).
+
 ```sh
 ./scripts/cdnfoundry-fleet upgrade --plan-only
 ```

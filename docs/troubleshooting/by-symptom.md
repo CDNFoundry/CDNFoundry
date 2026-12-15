@@ -100,6 +100,49 @@ The site answers `403`, `415` or `503` to a file upload on a domain that uses up
 **Fix:** switch the domain to Observe while you find out why, or change the path's settings.
 Details: [Upload scanning](../guides/upload-scanning.md#refusals).
 
+## Fleet waits at Show the plan
+
+After you choose **Show the plan for vX**, Fleet may need to download Cosign to verify
+the release signature. Fleet web and `upgrade --plan-only` show no download progress.
+The checkout on the machine running Fleet determines which verifier it needs. You can
+see this wait on your first upgrade from 2.7.0 using a 2.8.1 or newer checkout.
+
+On macOS or Linux, leave the plan running. In a second terminal on the same machine,
+run this command twice a few seconds apart:
+
+```sh
+ls -lh "${XDG_CACHE_HOME:-$HOME/.cache}/cdnfoundry-fleet/" | grep cosign
+```
+
+If the `.partial` file grows, let the download finish. Restarting the process discards
+that progress. Fleet checks the file against its pinned SHA-256, renames it, and continues
+preparing the plan. Later runs reuse the verified file. If Fleet prints an error, follow
+[Fleet cannot verify a release](#fleet-cannot-verify-a-release).
+
+If the transfer stalls and you use `python3 scripts/fleet-web.py` on macOS, stop the
+waiting preview with Ctrl+C in the terminal that launched it. From the same checkout,
+run this to retry with a progress meter using Fleet's Python environment:
+
+```sh
+PYTHONPATH=scripts "$HOME/.config/cdnfoundry-fleet/venv/bin/python" - <<'PY'
+import subprocess
+from cdnfoundry_fleet.release_trust import cosign_binary
+
+def download(url, target):
+    subprocess.run([
+        "curl", "--fail", "--location", "--proto", "=https",
+        "--progress-bar", "--retry", "2", "--connect-timeout", "20",
+        "--speed-limit", "1024", "--speed-time", "90",
+        "--output", str(target), url,
+    ], check=True)
+
+print("Verified and cached:", cosign_binary("checkout release", download=download))
+PY
+```
+
+When you see `Verified and cached`, run `python3 scripts/fleet-web.py` and choose
+**Show the plan for vX** again. You can review the plan before applying the upgrade.
+
 ## Fleet cannot verify a release
 
 `upgrade`, `set-release`, or a Fleet web action stops with `Fleet cannot check the CI signature of release vX.Y.Z on
