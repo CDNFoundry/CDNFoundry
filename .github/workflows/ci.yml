@@ -332,7 +332,7 @@ jobs:
       - name: Qualify ClickHouse LTS data upgrade and permissions
         run: python3 tests/e2e/clickhouse_upgrade.py
       - name: Qualify patched Caddy with production configs and real TLS
-        run: python3 tests/e2e/caddy_ingress.py --image caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+        run: python3 tests/e2e/caddy_ingress.py
       - name: Qualify uploaded certificate chains with real TLS clients
         run: python3 tests/e2e/uploaded_tls.py --core-image cdnfoundry/core:ci --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Smoke-test the read-only core image
