@@ -136,6 +136,16 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.7.0 to 2.8.0 {#from-2-7-0}
+
+- **Fleet:** upgrade the Fleet checkout first, then roll out the release as usual. Fleet now verifies the release tag
+  signer and the CI-signed release manifest, so the Fleet machine needs Docker (to run the pinned cosign image) and HTTPS
+  access to `api.github.com` and `ghcr.io`. The first verified release pins `security/allowed_signers` in the vault.
+- **Database:** one control database migration adds the `security_patch_runs` table for the patch reports Fleet sends.
+  It only adds.
+- **Security patches:** nothing to do. Automatic installs stay off until you turn them on; see
+  [Fleet web: Security patches](../operations/fleet-web.md#security-patches).
+
 ## From 2.6.3 to 2.7.0 {#from-2-6-3}
 
 - **Fleet:** upgrade the Fleet checkout first, then roll out the release as usual.
