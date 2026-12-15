@@ -1,4 +1,4 @@
-"""The Security patches page of Fleet web: the patch of the running release, its checks, and the unattended schedule."""
+"""The security patch sections of the Fleet web Security page: the patch of the running release, its checks, and the unattended schedule."""
 from __future__ import annotations
 
 import html
@@ -79,16 +79,17 @@ def runs_table(runs: list[dict[str, Any]], table: Callable[..., str]) -> str:
 
 def patch_section(found: sp.PatchCheck | None, running: str | None, error: str, form: Callable[..., str], table: Callable[..., str]) -> str:
     check = form("/patches/check", "Check for a security patch", primary=found is None or not found.installable, inline=True)
+    title = "<h2>Security patch</h2>"
     if error:
-        return f'<p class="empty" role="alert">The last check failed: {esc(error)}</p><div class="actions">{check}</div>'
+        return title + f'<p class="empty" role="alert">The last check failed: {esc(error)}</p><div class="actions">{check}</div>'
     if running is None:
-        return '<p class="empty">No release is running yet. Install the platform first; security patches follow the running release.</p>'
+        return title + '<p class="empty">No release is running yet. Install the platform first; security patches follow the running release.</p>'
     if found is None:
-        return ('<p class="empty">Fleet has not checked for a security patch since it started. The check reads the release tags and verifies any patch '
+        return title + ('<p class="empty">Fleet has not checked for a security patch since it started. The check reads the release tags and verifies any patch '
                 f'of {esc(running)} it finds. It changes nothing.</p><div class="actions">{check}</div>')
     if found.patch is None:
-        return f'<p class="attention">No security patch of {esc(found.running)} is published.</p><div class="actions">{check}</div>'
-    head = f"<h2>{esc(found.patch)}</h2>"
+        return title + f'<p class="attention">No security patch of {esc(found.running)} is published.</p><div class="actions">{check}</div>'
+    head = f"<h2>Security patch {esc(found.patch)}</h2>"
     chain = f'<p class="hint">Includes {esc(", ".join(found.chain))}.</p>' if len(found.chain) > 1 else ""
     install = (form("/patches/plan", f"Show the plan for {found.patch}", primary=True, inline=True,
                     fields=f'<input type="hidden" name="patch" value="{esc(found.patch)}">') if found.installable else "")

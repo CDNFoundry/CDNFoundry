@@ -41,11 +41,11 @@ from .vault import Vault
 
 ASSETS = Path(__file__).parent / "web_assets"
 LOOPBACK = "127.0.0.1"
-PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/patches", "Security patches"), ("/upgrade", "Upgrade"), ("/config", "Config"),
+PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/config", "Config"),
          ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls", "/nodes"]),
-    ("Operate", ["/inventory", "/upgrade", "/patches", "/config", "/backups", "/ha", "/security"]),
+    ("Operate", ["/inventory", "/upgrade", "/security", "/config", "/backups", "/ha"]),
     ("Protect", ["/rollback", "/secrets", "/history"]),
 ]
 MAX_KEPT_JOBS = 20
@@ -59,8 +59,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/tls": ("Certificates for the control, Grafana, and telemetry names.", "By default Caddy asks Let's Encrypt for them when the control node starts. That fails if the names do not point at the host or ports 80 and 443 are closed. Upload your own certificate to skip that."),
     "/nodes": ("Your hosts and how Fleet logs in to them.", "Add a host here, or open one to change its SSH login or install it alone. Every host must accept the Fleet SSH key shown on the Deploy page."),
     "/inventory": ("The hardware and system of every host.", "Fleet reads each host over SSH: processor, memory, disks, kernel, Docker, time sync, and containers. Findings list what needs attention. Reading is read-only."),
-    "/security": ("Known vulnerabilities in the running release.", "Read this after an upgrade. A fix arrives by upgrading to a newer signed release."),
-    "/patches": ("Install a verified security patch of the running release, now or in a daily maintenance window.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look."),
+    "/security": ("Security patches and known vulnerabilities of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look. A vulnerability without a patch is fixed by upgrading to a newer signed release."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
     "/config": ("Push changed configuration to hosts.", "Use after you change hosts or settings. Fleet shows which bundles changed and swaps them in one host at a time."),
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
@@ -843,17 +842,7 @@ class FleetWeb:
         if path == "/inventory":
             return 200, self.layout(path, "Inventory", self._inventory_page(nodes), flash)
         if path == "/security":
-            rows = classify(current, self.repo_root)
-            if current is None:
-                body = '<p class="empty">No release is recorded yet. Upgrade to a signed manifest first; this page then lists the known vulnerabilities in its images.</p>'
-            elif not rows:
-                body = f'<p class="attention">Release {esc(current["release"])} has no known vulnerabilities in its scan.</p>'
-            else:
-                kind = {"fixed": "ok", "classified": "warn", "no-fix": "warn", "fix-upstream": "bad", "expired": "bad"}
-                body = table(["Severity", "Finding", "Image", "State"], label="Vulnerabilities", rows=[[esc(r["severity"]), esc(r["id"]), esc(r["image"]), state_word(kind[r["state"]], r["detail"])] for r in rows])
-            return 200, self.layout(path, "Security", body, flash)
-        if path == "/patches":
-            return 200, self.layout(path, "Security patches", self._patches_page(current), flash)
+            return 200, self.layout(path, "Security", self._patches_page(current) + "<h2>Known vulnerabilities</h2>" + self._vulnerabilities(current), flash)
         if path == "/upgrade":
             target = self.read(lambda e: e.target_release())
             if current is None:
@@ -1227,6 +1216,15 @@ class FleetWeb:
         return target, flash
 
     # -- security patches -------------------------------------------------------------------------------------
+    def _vulnerabilities(self, current: dict[str, Any] | None) -> str:
+        rows = classify(current, self.repo_root)
+        if current is None:
+            return '<p class="empty">No release is recorded yet. After the first install, this section lists the known vulnerabilities in its images.</p>'
+        if not rows:
+            return f'<p class="attention">Release {esc(current["release"])} has no known vulnerabilities in its scan.</p>'
+        kind = {"fixed": "ok", "classified": "warn", "no-fix": "warn", "fix-upstream": "bad", "expired": "bad"}
+        return table(["Severity", "Finding", "Image", "State"], label="Vulnerabilities", rows=[[esc(r["severity"]), esc(r["id"]), esc(r["image"]), state_word(kind[r["state"]], r["detail"])] for r in rows])
+
     def _patches_page(self, current: dict[str, Any] | None) -> str:
         config, (available, reason) = self.read(lambda e: (sp.load_config(e.work), sp.can_sign(e.work)))
         found = self.patch_found if current and self.patch_found and self.patch_found.running == current["release"] else None
@@ -1269,7 +1267,7 @@ class FleetWeb:
                 raise ValidationError("The check has expired; check for a security patch again")
             current, state = self.read(lambda e: (e.release_manifest() or {}, e.state()))
             order = order_nodes(state["nodes"], ha_standby=(state.get("ha") or {}).get("standby"))
-            raise _Render(self.layout("/patches", f"Install plan for {found.patch}", wp.plan_body(found, current, order, self.action_form)))
+            raise _Render(self.layout("/security", f"Install plan for {found.patch}", wp.plan_body(found, current, order, self.action_form)))
         if path == "/patches/install":
             tag = form["patch"]
             return job(f"Install security patch {tag}", lambda e: self._install_patch(e, tag), "security-patch")
@@ -1283,12 +1281,12 @@ class FleetWeb:
                 said.append(sp.turn_on(e.work, window, secret, schedule, lambda w: sp.unit_files(fleet, vault, repo, secret, w),
                                        lambda w: sp.cron_line(fleet, vault, repo, secret, w)))
 
-            self._sync("security-patch", turn_on, "/patches", f"Automatic security patches on, window {window}")
-            return "/patches", said[0]
+            self._sync("security-patch", turn_on, "/security", f"Automatic security patches on, window {window}")
+            return "/security", said[0]
         if path == "/patches/auto/off":
-            return self._sync("security-patch", lambda e: sp.turn_off(e.work, schedule), "/patches", "Automatic security patches are off.")
+            return self._sync("security-patch", lambda e: sp.turn_off(e.work, schedule), "/security", "Automatic security patches are off.")
         if path == "/patches/auto/resume":
-            return self._sync("security-patch", lambda e: sp.resume(e.work), "/patches", "Automatic security patches resume at the next window.")
+            return self._sync("security-patch", lambda e: sp.resume(e.work), "/security", "Automatic security patches resume at the next window.")
         raise ValidationError("Unknown action")
 
     def _refresh_backups(self, e: FleetEngine) -> str:
@@ -1405,6 +1403,12 @@ def make_server(web: FleetWeb, host: str = LOOPBACK, port: int = 8765) -> http.s
                 if parts[2] == "log.txt":
                     return self._send(200, "\n".join(job.lines) + "\n", "text/plain; charset=utf-8")
                 return self._stream(inner, parts[1], urllib.parse.parse_qs(url.query))
+            if url.path == "/patches":
+                # The page moved into Security; old links and bookmarks still land there.
+                self.send_response(301)
+                self.send_header("Location", "/security" + ("?" + url.query if url.query else ""))
+                self.end_headers()
+                return
             if url.path == "/tls/ca.crt":
                 inner = getattr(web, "web", web)
                 pem = inner.local_ca() if inner is not None and hasattr(inner, "local_ca") else None
