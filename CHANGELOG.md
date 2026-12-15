@@ -7,6 +7,30 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-15
+
+See the [release notes](docs/operations/releases/v2.8.1.md).
+
+### Changed
+
+- **The Fleet machine no longer needs Docker to verify a release.** Fleet downloads the cosign v3.0.2 build for its
+  system from the cosign release on GitHub once, checks it against a pinned SHA-256 before every use, and runs it
+  directly. Fleet 2.8.0 still needs Docker for this check.
+- **Fleet web has one Security page.** The Security patches page moved into **Security**, above the known
+  vulnerabilities. The old `/patches` address opens **Security**.
+- Branch protection on `main` requires the CI jobs to pass before a pull request merges.
+- **Cache size of each cell.** The edge's **Cells** table shows **Cache size**, the disk the cell's content cache may
+  use (`EDGE_CACHE_MAX_SIZE`, 13.25 GiB by default). The old hidden **Cache** column showed the cell's counter memory
+  instead and is gone.
+
+### Fixed
+
+- A Fleet machine that cannot run the signature check now gets an error that names the local cause. Fleet 2.8.0
+  reported it as a release that lacks proofs and offered `--accept-unverified-release`, which could not apply.
+- **Edge capacity false alarm.** **Edge Capacity is degraded** on the Admin overview and the `EdgeCellCapacityPressure`
+  alert fired when a busy cell's counter memory passed 80 percent. That memory fills by design and frees expired entries
+  when it needs room, so it no longer counts as pressure.
+
 ## [2.8.0] - 2026-12-14
 
 See the [release notes](docs/operations/releases/v2.8.0.md).
