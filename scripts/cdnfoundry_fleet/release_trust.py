@@ -14,9 +14,11 @@ overridable.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import platform
 import re
-import shutil
 import subprocess
 import tempfile
 import urllib.error
@@ -34,8 +36,19 @@ from .common import ValidationError
 REPOSITORY = "CDNFoundry/CDNFoundry"
 SIGNERS_PATH = "security/allowed_signers"
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
-# The same pinned image CI signs with, so verification needs nothing installed on the Fleet machine but Docker.
-COSIGN_IMAGE = "gcr.io/projectsigstore/cosign:v3.0.2@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"
+# The cosign release CI signs with, as the upstream static build for this machine, so the Fleet machine needs no Docker.
+COSIGN_VERSION = "v3.0.2"
+COSIGN_DOWNLOAD = f"https://github.com/sigstore/cosign/releases/download/{COSIGN_VERSION}/"
+# SHA-256 of each build, from the cosign_checksums.txt of that release. A download that does not match is never run.
+COSIGN_BUILDS = {
+    ("linux", "amd64"): ("cosign-linux-amd64", "46dbdcb5467a3dfec2526923d0b3365e40c8d9dc00ec23d5aca3437449e8cbfd"),
+    ("linux", "arm64"): ("cosign-linux-arm64", "17fd784737ca54d7d8a343c82da6c5d6dbdee971e66644d923d1b057fb97d7ed"),
+    ("darwin", "amd64"): ("cosign-darwin-amd64", "0fc2b6f16b900abdfda3153b11fc435a8cbe3830e8e820fe8ad5fe4149a5b472"),
+    ("darwin", "arm64"): ("cosign-darwin-arm64", "3823b044de184da21e300bc5e20dd29d3fa9243af3ba70c4a5da1712f3385d46"),
+    ("windows", "amd64"): ("cosign-windows-amd64.exe", "7a137280d8686665ceb4d8565df2a0ac63f28031e014cdcae5d56891a6c8a400"),
+}
+MACHINES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+MAXIMUM_COSIGN_BYTES = 256 * 1024 * 1024
 MANIFEST_ASSET, BUNDLE_ASSET = "release-manifest.json", "release-manifest.sigstore.json"
 MAXIMUM_ASSET_BYTES = 1_048_576
 # Hosts GitHub sends release data and release assets from. Any other redirect is refused.
@@ -62,6 +75,18 @@ class MissingProof(ValidationError):
             f"Release {tag} cannot be verified because it lacks: {'; '.join(missing)}. Releases published before verified releases "
             "existed lack these proofs. Upgrade to a newer release, or accept the release without them with "
             "--accept-unverified-release \"<reason>\"; the reason is recorded in Fleet history."
+        )
+
+
+class VerifierUnavailable(ValidationError):
+    """The Fleet machine cannot run the signature check. The release is not at fault, and no override skips the check."""
+
+    def __init__(self, tag: str, cause: str) -> None:
+        self.tag = tag
+        super().__init__(
+            f"Fleet cannot check the CI signature of release {tag} on this machine: {cause}. Fleet checks it with cosign "
+            f"{COSIGN_VERSION}, which it downloads from github.com once; it needs HTTPS access to github.com and "
+            "tuf-repo-cdn.sigstore.dev. Fix the cause and retry. --accept-unverified-release does not skip this check."
         )
 
 
@@ -182,18 +207,77 @@ def release_assets(tag: str, get: Get = github_get) -> tuple[dict[str, Any], dic
     return info, assets
 
 
-def verify_bundle(manifest: bytes, bundle: bytes, tag: str, run: Run = subprocess.run) -> None:
+def cache_dir() -> Path:
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "cdnfoundry-fleet"
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "cdnfoundry-fleet"
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def cosign_download(url: str, target: Path) -> None:
+    """One bounded HTTPS download of a cosign build. Redirects may only go to GitHub's own release hosts."""
+    from .release import _tls_context
+
+    request = urllib.request.Request(url, headers={"User-Agent": "cdnfoundry-fleet"})
+    with urllib.request.urlopen(request, timeout=120, context=_tls_context()) as response, target.open("wb") as out:
+        if urllib.parse.urlsplit(response.geturl()).hostname not in GITHUB_HOSTS:
+            raise ValidationError(f"{url} redirected to a host that is not GitHub")
+        written = 0
+        for block in iter(lambda: response.read(1 << 20), b""):
+            written += len(block)
+            if written > MAXIMUM_COSIGN_BYTES:
+                raise ValidationError(f"{url} is larger than {MAXIMUM_COSIGN_BYTES} bytes")
+            out.write(block)
+
+
+def cosign_binary(tag: str, *, system: str | None = None, machine: str | None = None, folder: Path | None = None,
+                  download: Callable[[str, Path], None] | None = None) -> Path:
+    """The pinned cosign build for this machine, downloaded once into the cache and checked against its hash before every use."""
+    key = ((system or platform.system()).lower(), MACHINES.get((machine or platform.machine()).lower(), (machine or platform.machine()).lower()))
+    if key not in COSIGN_BUILDS:
+        raise VerifierUnavailable(tag, f"cosign {COSIGN_VERSION} has no build for {key[0]} on {key[1]}")
+    name, expected = COSIGN_BUILDS[key]
+    folder = folder or cache_dir()
+    binary = folder / f"{COSIGN_VERSION}-{name}"
+    if binary.is_file() and _sha256(binary) == expected:
+        return binary
+    folder.mkdir(parents=True, exist_ok=True)
+    partial = binary.with_name(binary.name + ".partial")
+    try:
+        (download or cosign_download)(COSIGN_DOWNLOAD + name, partial)
+        if _sha256(partial) != expected:
+            raise VerifierUnavailable(tag, f"the downloaded {name} does not match its pinned SHA-256, so Fleet did not run it")
+        partial.chmod(0o755)
+        os.replace(partial, binary)
+    except VerifierUnavailable:
+        raise
+    except (ValidationError, urllib.error.URLError, OSError) as exc:
+        raise VerifierUnavailable(tag, f"cosign {COSIGN_VERSION} could not be downloaded: {exc}") from exc
+    finally:
+        partial.unlink(missing_ok=True)
+    return binary
+
+
+def verify_bundle(manifest: bytes, bundle: bytes, tag: str, run: Run = subprocess.run, binary: str | None = None) -> None:
     """Check the keyless Sigstore signature CI made over the manifest, for the project's ci.yml on this tag."""
-    if shutil.which("docker") is None and run is subprocess.run:
-        raise MissingProof(tag, ["Docker on the Fleet machine, to run the pinned cosign image that checks the CI signature"])
+    if binary is None:
+        binary = str(cosign_binary(tag)) if run is subprocess.run else "cosign"
     with tempfile.TemporaryDirectory(prefix="cdnf-release-") as folder:
         Path(folder, MANIFEST_ASSET).write_bytes(manifest)
         Path(folder, BUNDLE_ASSET).write_bytes(bundle)
-        Path(folder).chmod(0o755)
-        result = run(["docker", "run", "--rm", "-v", f"{folder}:/evidence:ro", COSIGN_IMAGE, "verify-blob",
-                      "--bundle", f"/evidence/{BUNDLE_ASSET}", "--certificate-identity", certificate_identity(tag),
-                      "--certificate-oidc-issuer", OIDC_ISSUER, f"/evidence/{MANIFEST_ASSET}"],
-                     capture_output=True, text=True, check=False, timeout=300)
+        try:
+            result = run([binary, "verify-blob", "--bundle", str(Path(folder, BUNDLE_ASSET)), "--certificate-identity", certificate_identity(tag),
+                          "--certificate-oidc-issuer", OIDC_ISSUER, str(Path(folder, MANIFEST_ASSET))],
+                         capture_output=True, text=True, check=False, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise VerifierUnavailable(tag, f"cosign could not run: {exc}") from exc
     if result.returncode != 0:
         raise ValidationError(f"The CI signature of the {tag} release manifest does not verify for {certificate_identity(tag)}: "
                               + (result.stderr or result.stdout).strip()[-300:])

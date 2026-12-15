@@ -156,7 +156,7 @@ page asks you to choose the vault passphrase, enter your domains, release, and h
 lets you review the plan and deploy a signed release with digest-pinned images from `ghcr.io/cdnfoundry`. On later runs it asks for the passphrase to unlock. Use `--port 9000` to pick another port. Fleet web listens on your own machine only; to
 use it on a remote workstation, open an SSH tunnel.
 
-Its **Security patches** page installs a verified security patch of the running release, now or every day in a
+Its **Security** page installs a verified security patch of the running release, now or every day in a
 maintenance window you set. Automatic installs are off until you turn them on.
 
 Fleet restores edge runtime keys into memory before Docker starts after a host reboot. To install boot

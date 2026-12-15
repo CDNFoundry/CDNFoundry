@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,7 +48,7 @@ def test_an_owner_signed_release_with_ci_evidence_verifies(repo) -> None:
     command = cosign.calls[0]
     assert command[command.index("--certificate-identity") + 1] == f"https://github.com/{trust.REPOSITORY}/.github/workflows/ci.yml@refs/tags/v9.12.40"
     assert command[command.index("--certificate-oidc-issuer") + 1] == trust.OIDC_ISSUER
-    assert trust.COSIGN_IMAGE in command
+    assert command[0] == "cosign" and command[1] == "verify-blob"
 
 
 def test_a_first_release_with_a_nonzero_patch_and_large_numbers_verifies(tmp_path: Path) -> None:
@@ -118,6 +120,72 @@ def test_a_missing_bundle_names_what_is_missing_and_the_override_is_explicit(rep
     accepted = verify(repo, "v9.12.40", github, accept_unverified="old release, checked by hand")
     assert not accepted.verified and accepted.missing == missing.value.missing
     assert accepted.env_images["CDNF_WEB_IMAGE"].endswith("a" * 64)
+
+
+def _pin(monkeypatch: pytest.MonkeyPatch, content: bytes) -> None:
+    monkeypatch.setitem(trust.COSIGN_BUILDS, ("linux", "amd64"), ("cosign-linux-amd64", hashlib.sha256(content).hexdigest()))
+
+
+def test_cosign_is_downloaded_once_checked_by_hash_and_needs_no_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _pin(monkeypatch, b"pinned cosign")
+    downloads: list[str] = []
+
+    def download(url: str, target: Path) -> None:
+        downloads.append(url)
+        target.write_bytes(b"pinned cosign")
+
+    first = trust.cosign_binary("v9.12.40", system="Linux", machine="x86_64", folder=tmp_path, download=download)
+    assert downloads == [f"https://github.com/sigstore/cosign/releases/download/{trust.COSIGN_VERSION}/cosign-linux-amd64"]
+    assert first.read_bytes() == b"pinned cosign" and first.stat().st_mode & 0o111
+    assert trust.cosign_binary("v9.12.40", system="Linux", machine="x86_64", folder=tmp_path, download=download) == first
+    assert len(downloads) == 1
+    first.write_bytes(b"tampered")
+    trust.cosign_binary("v9.12.40", system="Linux", machine="x86_64", folder=tmp_path, download=download)
+    assert len(downloads) == 2 and first.read_bytes() == b"pinned cosign"
+
+
+def test_a_cosign_download_that_does_not_match_its_hash_is_never_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _pin(monkeypatch, b"pinned cosign")
+    with pytest.raises(trust.VerifierUnavailable, match="does not match its pinned SHA-256"):
+        trust.cosign_binary("v9.12.40", system="Linux", machine="x86_64", folder=tmp_path, download=lambda _url, target: target.write_bytes(b"other"))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_verifier_that_cannot_run_is_not_overridable_and_does_not_blame_the_release(repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo.tag("v9.12.40", key=repo.owner)
+    github = FakeGitHub()
+    github.publish("v9.12.40", ci_manifest("v9.12.40", git(repo.path, "rev-parse", "HEAD")))
+    git(repo.path, "checkout", "-q", "v9.12.40")
+
+    def offline(_url: str, _target: Path) -> None:
+        raise OSError("network is unreachable")
+
+    monkeypatch.setattr(trust, "cosign_download", offline)
+    monkeypatch.setattr(trust, "cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(trust.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(trust.platform, "machine", lambda: "x86_64")
+    for override in (None, "offline"):
+        with pytest.raises(trust.VerifierUnavailable) as unavailable:
+            trust.verify_published(repo.path, "v9.12.40", repo.path / "security/allowed_signers", get=github, accept_unverified=override)
+        assert not isinstance(unavailable.value, trust.MissingProof)
+        assert "network is unreachable" in str(unavailable.value) and "published before verified releases" not in str(unavailable.value)
+
+
+def test_an_unsupported_machine_is_named(tmp_path: Path) -> None:
+    with pytest.raises(trust.VerifierUnavailable, match="no build for linux on s390x"):
+        trust.cosign_binary("v9.12.40", system="Linux", machine="s390x", folder=tmp_path)
+
+
+def test_cosign_that_cannot_start_is_not_reported_as_a_bad_signature(repo) -> None:
+    repo.tag("v9.12.40", key=repo.owner)
+    github = FakeGitHub()
+    github.publish("v9.12.40", ci_manifest("v9.12.40", git(repo.path, "rev-parse", "HEAD")))
+
+    def broken(command: list[str], **_options) -> subprocess.CompletedProcess:
+        raise PermissionError(13, "Permission denied", command[0])
+
+    with pytest.raises(trust.VerifierUnavailable, match="cosign could not run"):
+        verify(repo, "v9.12.40", github, cosign=broken)
 
 
 def test_an_unsigned_or_lightweight_tag_is_reported_as_missing_a_signature(repo) -> None:
@@ -249,9 +317,10 @@ def test_the_shipped_allowed_signers_file_parses_and_names_only_known_principals
         assert principal in trust.PRINCIPAL_KINDS and options == 'namespaces="git"' and kind == "ssh-ed25519"
 
 
-def test_the_fleet_cosign_image_is_the_one_ci_signs_with() -> None:
+def test_the_fleet_cosign_build_is_the_release_ci_signs_with() -> None:
     root = Path(__file__).resolve().parents[2]
-    assert trust.COSIGN_IMAGE in (root / ".github/workflows/ci.yml").read_text()
+    assert f"gcr.io/projectsigstore/cosign:{trust.COSIGN_VERSION}@sha256:" in (root / ".github/workflows/ci.yml").read_text()
+    assert {system for system, _ in trust.COSIGN_BUILDS} == {"linux", "darwin", "windows"}
 
 
 def test_engine_pins_the_signers_of_a_verified_release_and_adopts_a_rotation_only_through_a_signed_tag(repo, tmp_path: Path) -> None:

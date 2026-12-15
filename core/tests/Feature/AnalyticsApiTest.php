@@ -257,7 +257,7 @@ class AnalyticsApiTest extends TestCase
         Http::fake([
             config('services.clickhouse.url').'*' => Http::response(''),
             'http://vector:9598/metrics' => Http::response(implode("\n", [
-                'vector_component_discarded_events_total{component_id="edge_tls_events",component_kind="transform",intentional="true"} 711',
+                'vector_component_discarded_events_total{component_id="edge_tls_events",component_kind="transform",intentional="true"} 987654',
                 'vector_component_discarded_events_total{component_id="clickhouse_dns",component_kind="sink",intentional="false"} 3',
             ])),
         ]);
@@ -266,7 +266,9 @@ class AnalyticsApiTest extends TestCase
             ->assertSee('Discarded events since start')
             ->assertSee('clickhouse_dns')
             ->assertDontSee('edge_tls_events')
-            ->assertDontSee('711');
+            // Counts render with a thousands separator, which no random token on the page contains.
+            ->assertDontSee('987,654')
+            ->assertDontSee('987,657');
     }
 
     public function test_filament_surfaces_label_telemetry_outage_without_failing(): void

@@ -613,3 +613,26 @@ tests:
         summary: The ClickHouse disk has not been checked for free space for over an hour, so old telemetry would not be dropped if it filled
         runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#telemetry-disk-budget
         dashboard_url: /d/cdnf-telemetry-pipeline
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_cell_capacity_ratio{edge="e1",pop="pop-a",pool="1",cell="cell-01",resource="cache"}
+    values: 0.95x10
+  - series: cdnfoundry_cell_capacity_ratio{edge="e1",pop="pop-a",pool="1",cell="cell-02",resource="memory"}
+    values: 0.9x10
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: EdgeCellCapacityPressure
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: noc
+        dashboard: cdnf-pop-detail
+        edge: e1
+        pop: pop-a
+        pool: "1"
+        cell: cell-02
+        resource: memory
+      exp_annotations:
+        summary: A bounded edge-cell resource is nearing its limit
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#cell-cache-or-compression-pressure
+        dashboard_url: /d/cdnf-pop-detail

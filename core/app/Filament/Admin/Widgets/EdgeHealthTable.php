@@ -86,7 +86,6 @@ class EdgeHealthTable extends TableWidget
         foreach ($edge->cells as $cell) {
             foreach ([
                 ['Memory', 'memory_usage', 'memory_limit', 'memory_bytes'],
-                ['Cache', 'cache_usage', 'cache_limit', 'cache_bytes'],
                 ['Temporary', 'temporary_storage_usage', 'temporary_storage_limit', 'temporary_bytes'],
                 ['Connections', 'active_connections', 'connection_limit', 'connections'],
             ] as [$resource, $used, $limit, $configuredLimit]) {

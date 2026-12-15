@@ -83,9 +83,8 @@ class CellsRelationManager extends RelationManager
                     ->formatStateUsing(fn (mixed $state): string => is_numeric($state) ? number_format(max(0, (float) $state), 1).'%' : 'Not reported'),
                 TextColumn::make('capacity.memory_usage')->label('Memory')->alignEnd()->placeholder('Not reported')
                     ->formatStateUsing(fn (mixed $state, EdgeCell $record): string => self::formatBytes($state).' of '.self::formatBytes(data_get($record->capacity, 'memory_limit', data_get($record->resource_limits, 'memory_bytes')))),
-                TextColumn::make('capacity.cache_usage')->label('Cache')->alignEnd()->placeholder('Not reported')
-                    ->formatStateUsing(fn (mixed $state, EdgeCell $record): string => self::formatBytes($state).' of '.self::formatBytes(data_get($record->capacity, 'cache_limit', data_get($record->resource_limits, 'cache_bytes'))))
-                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('capacity.cache_size_bytes')->label('Cache size')->alignEnd()->placeholder('Not reported')
+                    ->formatStateUsing(fn (mixed $state): string => self::formatBytes($state)),
                 TextColumn::make('capacity.temporary_storage_usage')->label('Temporary storage')->alignEnd()->placeholder('Not reported')
                     ->formatStateUsing(fn (mixed $state, EdgeCell $record): string => self::formatBytes($state).' of '.self::formatBytes(data_get($record->capacity, 'temporary_storage_limit', data_get($record->resource_limits, 'temporary_bytes'))))
                     ->toggleable(isToggledHiddenByDefault: true),

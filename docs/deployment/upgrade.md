@@ -136,6 +136,17 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.8.0 to 2.8.1 {#from-2-8-0}
+
+- **Fleet:** check out `v2.8.1` in the Fleet checkout first, then upgrade as usual. Fleet 2.8.1 verifies the release
+  with a pinned cosign build that it downloads once, so the Fleet machine needs no Docker. It needs HTTPS access to
+  `api.github.com`, `github.com`, `tuf-repo-cdn.sigstore.dev`, and `ghcr.io`. See
+  [Security patches](../operations/security-patches.md#fleet-verification).
+- **Fleet web:** **Security patches** is now part of the **Security** page.
+- **Edges:** the edge **Cells** table shows **Cache size** after each edge runs 2.8.1; until then it reads
+  *Not reported*. **Edge Capacity is degraded** clears once the control node runs 2.8.1.
+- **Database:** no migration.
+
 ## From 2.7.0 to 2.8.0 {#from-2-7-0}
 
 - **Fleet:** upgrade the Fleet checkout first, then roll out the release as usual. Fleet now verifies the release tag

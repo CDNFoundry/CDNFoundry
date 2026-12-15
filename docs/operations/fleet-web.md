@@ -68,9 +68,8 @@ held); try again when it has finished".
 | [Certificates](#certificates) | Use your own certificates, or a local one, for the control, Grafana, and telemetry names |
 | [Nodes](#nodes) | List hosts with their live state and hardware, add one, and install it |
 | [Inventory](#inventory) | See the processor, memory, disks, kernel, Docker, and containers of every host, and what needs attention |
-| [Security](#security) | See known vulnerabilities in the running release |
 | [Upgrade](#upgrade) | Trust a release key, review a plan, and upgrade |
-| [Security patches](#security-patches) | Check for a security patch of the running release, install it, and turn on automatic installs |
+| [Security](#security) | Check for a security patch of the running release, install it, turn on automatic installs, and see known vulnerabilities |
 | [Config](#config) | Set monitoring, central logs, and backups, and deploy changed configuration |
 | [Rollback](#rollback) | Return to the previous release |
 | [Backups](#backups) | Back up now, back up the vault, and restore |
@@ -259,23 +258,6 @@ encrypted credential requirement for edge hosts.
 **If it fails:** the action page names the step that failed. Fleet stops at the failing step. Fix the cause and run the install
 again.
 
-## Security
-
-The page lists the known vulnerabilities in the images of the running release.
-Each row has a severity, the finding, the image, and a state.
-
-| State | Meaning |
-| --- | --- |
-| Fixed | The release already carries the fix |
-| Classified | The team recorded why the finding does not apply, with an expiry date |
-| No fix | No fix exists yet |
-| Fix upstream | A fix exists upstream and the release does not have it yet |
-| Expired | A recorded classification ran out and needs a new decision |
-
-**Expected result:** the page says the release "has no known vulnerabilities in
-its scan", or lists rows. Before the first release is recorded, it asks you to
-upgrade to a signed manifest first.
-
 ## Upgrade
 
 Fleet upgrades to the release your checkout is on. Check out the newer release first
@@ -305,17 +287,22 @@ steps 3 and 4. Show the plan again.
 
 For the same steps in the command line, see [Upgrade](../deployment/upgrade.md).
 
-## Security patches
+## Security
 
-<Screenshot name="fleet-security-patches" alt="The Security patches page with a verified patch, its fixes table, the five passed checks, the Show the plan button, and the Automatic security patches form." />
+**Where:** **Operate → Security**. The old `/patches` address opens this page.
 
-The page shows the security patch of the running release, the checks Fleet made
-on it, and the schedule for automatic installs. Only the latest release gets
-patches; see [Automated security patches](security-patches.md).
+<Screenshot name="fleet-security" alt="The Security page with a verified security patch, its fixes table, the five passed checks, the Show the plan button, the Automatic security patches form, and Known vulnerabilities." />
+
+The page has three sections, top to bottom: **Security patch** (the patch of the
+running release and the checks Fleet made on it), **Automatic security patches**
+(the schedule for unattended installs), and **Known vulnerabilities**. Only the
+latest release gets patches; see [Automated security patches](security-patches.md).
+
+### Security patches {#security-patches}
 
 <div class="steps">
 
-1. Open **Security patches** and choose **Check for a security patch**. Fleet
+1. Open **Security** and choose **Check for a security patch**. Fleet
    reads the release tags and verifies any patch of the running release: the tag
    signer, the CI signature of the release, and that the patch changes only
    dependencies, image digests, and release notes. The check changes nothing.
@@ -375,6 +362,23 @@ with `crontab -e`. **Turn off** removes the timer.
 Automatic installs are unavailable when you pinned your own release key, because
 Fleet cannot sign a release by itself then. Install patches with your own signed
 manifest on [Upgrade](#upgrade).
+
+### Known vulnerabilities {#known-vulnerabilities}
+
+**Known vulnerabilities** lists the findings in the images of the running release.
+Each row has a severity, the finding, the image, and a state.
+
+| State | Meaning |
+| --- | --- |
+| Fixed | The release already carries the fix |
+| Classified | The team recorded why the finding does not apply, with an expiry date |
+| No fix | No fix exists yet |
+| Fix upstream | A fix exists upstream and the release does not have it yet |
+| Expired | A recorded classification ran out and needs a new decision |
+
+The section says the release "has no known vulnerabilities in its scan", or lists
+rows. Before the first release is recorded, it says so. A finding with no patch
+is fixed by upgrading to a newer release on [Upgrade](#upgrade).
 
 ## Config
 

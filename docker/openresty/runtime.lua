@@ -4214,6 +4214,8 @@ function M.passive_failures()
                 cpu_usage = cpu_usage,
                 memory_usage = memory_usage,
                 memory_limit = memory_limit or cjson.null,
+                -- cache_usage and cache_limit are the runtime_limits counter dictionary, not the content cache.
+                cache_size_bytes = (tonumber(os.getenv("EDGE_CACHE_SIZE_MIB")) or 13568) * 1048576,
                 cache_usage = 10 * 1024 * 1024 - cache_free,
                 cache_limit = 10 * 1024 * 1024,
                 cache_free_bytes = cache_free,

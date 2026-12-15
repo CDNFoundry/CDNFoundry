@@ -35,8 +35,10 @@ run `control demote` on it, or confirm that it is powered off.
 ## Cell cache or compression pressure
 
 1. Identify the exact edge, pool, cell, resource, and ratio from the alert.
-2. Confirm whether cache, memory, connections, or temporary storage exceeded
-   80%. Keep a comparison pool under traffic.
+2. Confirm whether memory, connections, or temporary storage exceeded 80%. Keep
+   a comparison pool under traffic. The `cache` ratio is the cell's counter
+   memory, which fills by design, so it never raises this alert. To give a cell
+   more content cache, see [Raise the cache size](../reference/limits.md#raise-the-cache-size).
 3. Drain only the affected cell if it cannot recover. Never create a replacement
    container dynamically.
 4. Add a pre-provisioned slot or capacity only after recording saturation.
