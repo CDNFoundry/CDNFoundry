@@ -459,7 +459,8 @@ class GrafanaContractTest(unittest.TestCase):
         for field in ("request_id", "domain_id", "pop", "edge"):
             self.assertRegex(datasources, rf"- name: {field}\n\s+matcherType: label\n\s+matcherRegex")
         compose = (ROOT / "compose.prod.yml").read_text()
-        self.assertIn("grafana/grafana:12.4.11@sha256:", compose)
+        # A security patch may move Grafana within its 12.4 tag line, so pin the line, not the patch version.
+        self.assertRegex(compose, r"grafana/grafana:12\.4\.\d+@sha256:[0-9a-f]{64}")
         self.assertIn("versions/4.21.3/download", compose)
         self.assertIn("53c0602214e7ca1af1733962779293587386b0b9a8c544ecead80b819e5f560b", compose)
         self.assertNotIn("docker/grafana/Dockerfile", compose)
