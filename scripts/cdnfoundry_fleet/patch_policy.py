@@ -27,6 +27,9 @@ LOCKFILES = {
 COMPOSE = "compose.prod.yml"
 RELEASE_INDEX = "docs/operations/releases/index.md"
 DOCKERFILE = re.compile(r"(^|/)Dockerfile(\.[A-Za-z0-9_.-]+)?$")
+# Files that must name the same images as production (the development stack and the e2e scripts that qualify it). A patch
+# may change them only by repeating, character for character, an image move it already made in compose.prod.yml or a Dockerfile.
+MIRROR = re.compile(r"^(compose\.dev\.yml|tests/e2e/[A-Za-z0-9_]+\.py)$")
 ECOSYSTEMS = {"composer", "npm", "go", "image"}
 # Images whose two-part tags are a language or OS minor line (php 8.5, alpine 3.22): only the digest may move there.
 MINOR_LINES = {"php", "alpine", "golang", "node", "python"}
@@ -197,8 +200,11 @@ class _Check:
             if fix.get("ecosystem") not in ECOSYSTEMS or not fix.get("id") or not fix.get("package"):
                 self.refuse(f"A recorded fix lacks its advisory, package or a known ecosystem: {json.dumps(fix)[:160]}")
         changes = [line.split("\t") for line in _git(self.repo, "diff", "--no-renames", "--name-status", self.base, self.head).splitlines() if line]
+        mirrors = []
         for status, path in ((change[0], change[-1]) for change in changes):
-            if path == notes_path:
+            if MIRROR.match(path) and status == "M":
+                mirrors.append(path)
+            elif path == notes_path:
                 if status != "A":
                     self.refuse(f"{notes_path} must be a new file")
             elif path == RELEASE_INDEX and status == "M":
@@ -209,6 +215,8 @@ class _Check:
                 self.images(path)
             else:
                 self.refuse(f"{path} may not change in a security patch ({'added' if status == 'A' else 'deleted' if status == 'D' else 'changed'})")
+        for path in mirrors:
+            self.mirror(path)
         if notes_path not in {change[-1] for change in changes}:
             self.refuse(f"{notes_path} is missing")
         return self.report
@@ -334,6 +342,23 @@ class _Check:
             strip = lambda services: {name: {k: v for k, v in (svc or {}).items() if k != "image"} for name, svc in services.items()}
             if strip(old_services) != strip(new_services):
                 self.refuse(f"{path} changed more than image references")
+
+    def mirror(self, path: str) -> None:
+        """A mirror file may change only where it repeats an image move this patch already made in a production file."""
+        moves = sorted(set(self.report.images.values()), key=lambda pair: -len(pair[0]))
+        before, after = self.pair(path)
+        old, new = before.splitlines(), after.splitlines()
+        if len(old) != len(new):
+            self.refuse(f"{path} gained or lost lines; only image references may change")
+            return
+        for number, (a, b) in enumerate(zip(old, new), start=1):
+            if a == b:
+                continue
+            moved = a
+            for source, target in moves:
+                moved = moved.replace(source, target)
+            if moved != b:
+                self.refuse(f"{path}:{number} changed more than the image moves of the production files")
 
     @staticmethod
     def image_lines(path: str, a: str, b: str) -> tuple[str, str] | None:
