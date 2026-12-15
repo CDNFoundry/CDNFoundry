@@ -381,7 +381,8 @@ groups:
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#cell-ruleset-differs
           dashboard_url: /d/cdnf-propagation
       - alert: EdgeCellCapacityPressure
-        expr: cdnfoundry_cell_capacity_ratio >= 0.8
+        # resource="cache" is the cell's counter dictionary, which fills by design; it is not pressure.
+        expr: cdnfoundry_cell_capacity_ratio{resource!="cache"} >= 0.8
         for: 5m
         labels: { team: noc, severity: warning, dashboard: cdnf-pop-detail }
         annotations:

@@ -447,9 +447,9 @@ final class SystemHealth
         $truncated = $cells->count() > 1000;
         $pressured = $cells->take(1000)->filter(function (EdgeCell $cell): bool {
             $capacity = $cell->capacity ?? [];
+            // cache_usage is the runtime counter dictionary, which fills by design and evicts expired keys: never pressure.
             foreach ([
                 ['memory_usage', 'memory_limit'],
-                ['cache_usage', 'cache_limit'],
                 ['temporary_storage_usage', 'temporary_storage_limit'],
                 ['active_connections', 'connection_limit'],
             ] as [$usedKey, $limitKey]) {

@@ -107,6 +107,22 @@ class HealthApiTest extends TestCase
         $this->assertStringNotContainsString('private-edge-label', json_encode($assistantSnapshot, JSON_THROW_ON_ERROR));
     }
 
+    public function test_a_full_runtime_counter_dictionary_is_not_edge_capacity_pressure(): void
+    {
+        Http::fake(['*' => Http::response('Ok.', 200)]);
+        $edge = Edge::query()->create(['name' => 'counter-edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true]);
+        $edge->cells()->create(['slot' => 1, 'capacity' => ['cache_usage' => 9_437_184, 'cache_limit' => 10_485_760, 'memory_usage' => 10, 'memory_limit' => 100]]);
+
+        $capacity = app(SystemHealth::class)->components()['edge_capacity'];
+
+        $this->assertSame('healthy', $capacity['status']);
+        $this->assertSame(0, $capacity['details']['pressured_cells']);
+        $this->assertSame(1, $capacity['details']['scanned_cells']);
+
+        $edge->cells()->create(['slot' => 2, 'capacity' => ['active_connections' => 3_500, 'connection_limit' => 4_096]]);
+        $this->assertSame(1, app(SystemHealth::class)->components()['edge_capacity']['details']['pressured_cells']);
+    }
+
     public function test_public_status_page_degrades_without_exposing_cache_errors(): void
     {
         Cache::shouldReceive('get')->once()->andThrow(new RuntimeException('private-cache-address'));
