@@ -1618,7 +1618,8 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
         unexplained = unexplained.replace(allowed, "")
     assert ":-" not in unexplained
     assert "${CDNF_CORE_IMAGE:?" in compose_text
-    assert "grafana/grafana:12.4.11@sha256:" in compose_text
+    # A security patch may move Grafana within its 12.4 tag line, so pin the line, not the patch version.
+    assert re.search(r"grafana/grafana:12\.4\.\d+@sha256:[0-9a-f]{64}", compose_text)
     assert "${CDNF_GRAFANA_IMAGE" not in compose_text
     assert "ghcr.io/cdnfoundry/cdnfoundry-core:${CDNF_RELEASE" not in compose_text
 

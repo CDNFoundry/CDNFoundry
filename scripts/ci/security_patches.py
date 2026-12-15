@@ -524,8 +524,14 @@ class PackageManagers:
                 self.run(["go", "mod", "tidy"], folder)
 
 
+def mirror_paths(tree: Path) -> list[str]:
+    """The development compose file and the e2e scripts, which must name the same images as production."""
+    return sorted(path.relative_to(tree).as_posix() for path in [tree / "compose.dev.yml", *(tree / "tests/e2e").glob("*.py")]
+                  if path.is_file() and patch_policy.MIRROR.match(path.relative_to(tree).as_posix()))
+
+
 def replace_image(tree: Path, old: str, new: str) -> None:
-    for path in (COMPOSE, *DOCKERFILES):
+    for path in (COMPOSE, *DOCKERFILES, *mirror_paths(tree)):
         file = tree / path
         if file.is_file() and old in file.read_text():
             file.write_text(file.read_text().replace(old, new))
@@ -838,11 +844,20 @@ class Forward:
         return "\n".join(lines) + "\n"
 
 
+def mirrored(line: str, moves: set[tuple[str, str]]) -> str:
+    for source, target in sorted(moves, key=lambda pair: -len(pair[0])):
+        line = line.replace(source, target)
+    return line
+
+
 def forward_paths_ok(repo: Path, base: str, head: str) -> list[str]:
     """Problems with a forward change: only lockfiles, image lines, the release notes, and the release index may change."""
-    problems = []
+    problems, moves, mirrors = [], set(), []
     for line in git(repo, "diff", "--no-renames", "--name-status", base, head).splitlines():
         status, path = line.split("\t")[0], line.split("\t")[-1]
+        if patch_policy.MIRROR.match(path) and status == "M":
+            mirrors.append(path)
+            continue
         if re.fullmatch(r"docs/operations/releases/v\d+\.\d+\.\d+\.md", path) and status == "A":
             continue
         if path not in FORWARD_PATHS or status != "M":
@@ -850,8 +865,14 @@ def forward_paths_ok(repo: Path, base: str, head: str) -> list[str]:
             continue
         if path == COMPOSE or path in DOCKERFILES:
             old, new = (show(repo, base, path) or "").splitlines(), (show(repo, head, path) or "").splitlines()
-            if len(old) != len(new) or any(a != b and patch_policy._Check.image_lines(path, a, b) is None for a, b in zip(old, new)):
+            pairs = [patch_policy._Check.image_lines(path, a, b) for a, b in zip(old, new) if a != b]
+            if len(old) != len(new) or None in pairs:
                 problems.append(f"{path} changed more than image references")
+            moves.update(pair for pair in pairs if pair)
+    for path in mirrors:
+        old, new = (show(repo, base, path) or "").splitlines(), (show(repo, head, path) or "").splitlines()
+        if len(old) != len(new) or any(a != b and mirrored(a, moves) != b for a, b in zip(old, new)):
+            problems.append(f"{path} changed more than the image moves of the production files")
     return problems
 
 

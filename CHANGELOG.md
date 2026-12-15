@@ -7,6 +7,20 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-15
+
+See the [release notes](docs/operations/releases/v2.8.2.md).
+
+### Security
+
+- Images move to patched versions within their tag lines: Grafana 12.4.17, PowerDNS 5.1.8, alpine 3.22.8, and new
+  digests for caddy 2.11, php 8.5, node 26, and alpine 3.24. This fixes 361 advisories that the scan of 2.8.1 found.
+
+### Fixed
+
+- The Grafana contract tests pinned the exact patch version, so the automated security patch of 2.8.1 could not pass
+  CI. They now pin the 12.4 tag line, and later security patches of 2.8.2 can move the patch version.
+
 ## [2.8.1] - 2026-12-15
 
 See the [release notes](docs/operations/releases/v2.8.1.md).

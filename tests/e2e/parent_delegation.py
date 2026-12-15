@@ -19,7 +19,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = 'cdnfoundry/dns-parent-qualification'
-BASE = 'alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b'
+BASE = 'alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf'
 PHP = r'''<?php
 require getenv('CDNF_QUALIFICATION_ROOT').'/core/vendor/autoload.php';
 $app = new Illuminate\Foundation\Application(getenv('CDNF_QUALIFICATION_ROOT').'/core');
