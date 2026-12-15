@@ -46,13 +46,18 @@ on, Fleet checks two independent proofs:
 1. **The tag signer.** The tag must be a signed annotated tag, and `git verify-tag` with the allowed signers file must
    name a principal that may sign that kind of tag. The checkout must be on that tag.
 2. **The CI signature.** Fleet downloads `release-manifest.json` and `release-manifest.sigstore.json` from the GitHub
-   release of the tag and checks the bundle with the same pinned cosign image CI signs with, for the identity
+   release of the tag and checks the bundle with the cosign release CI signs with (v3.0.2), for the identity
    `https://github.com/CDNFoundry/CDNFoundry/.github/workflows/ci.yml@refs/tags/<tag>` and the issuer
    `https://token.actions.githubusercontent.com`. The manifest must name the tag and the commit the checkout is on.
 
 Fleet then takes the seven project image digests from that verified manifest, checks that the registry holds each of
-them, and builds and signs its own manifest from the checkout. It no longer looks up image digests by tag. Verification
-needs Docker on the Fleet machine, to run the cosign image, and HTTPS access to `api.github.com` and `ghcr.io`.
+them, and builds and signs its own manifest from the checkout. It no longer looks up image digests by tag.
+
+Verification needs no Docker on the Fleet machine. The first time, Fleet downloads the cosign build for its system
+(Linux, macOS, or Windows, on x86-64 or ARM64; Windows on x86-64 only) from the cosign release on GitHub into
+`~/.cache/cdnfoundry-fleet` (`%LOCALAPPDATA%\cdnfoundry-fleet` on Windows). It checks the file against a SHA-256 pinned
+in Fleet before every use and never runs a file that does not match. The Fleet machine needs HTTPS access to
+`api.github.com`, `github.com`, `tuf-repo-cdn.sigstore.dev`, and `ghcr.io`.
 
 Fleet pins the allowed signers file in its vault the first time a release verifies. After that, it reads signers only
 from the vault. A release whose own `security/allowed_signers` differs replaces the pinned file only after its tag
@@ -68,7 +73,7 @@ Fleet installs a patch only after it checks it again on the Fleet machine. For a
 verifies both proofs above for every patch between the running release and the newest one, and runs the patch content
 rule on its own copy of the history. The daily status feed never makes a patch trusted.
 
-- **By hand:** the **Security patches** page of Fleet web, or `cdnfoundry-fleet patches check` and
+- **By hand:** the **Security** page of Fleet web, or `cdnfoundry-fleet patches check` and
   `cdnfoundry-fleet patches install`. See [Fleet web: Security patches](fleet-web.md#security-patches).
 - **Automatically:** off by default. `cdnfoundry-fleet patches auto on --window 02:00-04:00 --passphrase-file FILE`
   installs a systemd user timer (or prints a cron line) that runs `patches auto run` once a day. It installs only a
@@ -99,6 +104,18 @@ cdnfoundry-fleet upgrade --accept-unverified-release "installed before verified 
 does not provide in the registry, as before. The reason is recorded in Fleet **History** as `unverified-release`. The
 override covers only proofs that are missing. A signature from a key that is not allowed, a manifest built from another
 commit, a CI signature for another identity, a draft or prerelease, or an unpublished image always stops Fleet.
+
+### Fleet cannot run the signature check {#verifier-unavailable}
+
+When Fleet cannot download or start cosign, it stops with:
+
+```text
+Fleet cannot check the CI signature of release v2.8.0 on this machine: cosign v3.0.2 could not be downloaded: ...
+```
+
+The release is not at fault, and `--accept-unverified-release` does not skip this check. Fix the cause the message
+names, then retry. See
+[Fleet cannot verify a release](../troubleshooting/by-symptom.md#fleet-cannot-verify-a-release).
 
 ## The daily run {#daily-run}
 
@@ -151,7 +168,7 @@ A live run writes its result to `status.json` on the `security-status` branch. T
 run adds one commit on top, without force. The release workflow updates the same file after it confirms a patch, and
 records the patch as `latest_patch`. A later daily run keeps `latest_patch` until a newer patch replaces it.
 
-Fleet reads the feed from the GitHub contents API and shows it on the Security patches page. The feed is information
+Fleet reads the feed from the GitHub contents API and shows it on the Fleet web Security page. The feed is information
 only. It can say a run is overdue (no run for more than 3 days), a series is blocked, or a release is superseded. It
 never makes a release trusted: Fleet checks every patch itself, as described in [How Fleet verifies](#fleet-verification).
 A dry run writes no feed.

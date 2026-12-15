@@ -20,6 +20,12 @@ telemetry, operations, upgrade, or recovery changes. UI changes also run the
 Playwright specs under `tests/browser` that cover the changed screens and report
 their results. Run the whole browser suite only before a pull request into `main`.
 
+A pull request into `main` merges only after the CI jobs pass: PHP, contracts, and
+assets; Go test and build; Documentation contracts and production build; Compose
+contracts and production images; Backend and runtime E2E; Bounded DNS dataset and
+mutation scale; the three production image builds; and Assistant browser
+qualification. Branch protection on `main` requires them.
+
 Keep changes bounded and production named. Do not add per-domain processes,
 containers, workers, timers, cache directories, or Nginx server blocks. Preserve
 last-valid runtime state and persistent development volumes.

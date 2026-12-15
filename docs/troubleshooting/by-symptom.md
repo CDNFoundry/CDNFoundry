@@ -100,6 +100,21 @@ The site answers `403`, `415` or `503` to a file upload on a domain that uses up
 **Fix:** switch the domain to Observe while you find out why, or change the path's settings.
 Details: [Upload scanning](../guides/upload-scanning.md#refusals).
 
+## Fleet cannot verify a release
+
+`upgrade`, `set-release`, or a Fleet web action stops with `Fleet cannot check the CI signature of release vX.Y.Z on
+this machine`. Fleet checks the signature with a cosign build it downloads once; Docker is not needed.
+
+1. Read the cause after the colon. `could not be downloaded` means the Fleet machine cannot reach `github.com`.
+   `does not match its pinned SHA-256` means the download was changed on the way; Fleet did not run it.
+   `has no build for` names a system and processor that cosign does not ship for.
+2. Run `curl -sI https://github.com` and `curl -sI https://tuf-repo-cdn.sigstore.dev` on the Fleet machine. Both must
+   answer.
+
+**Fix:** allow HTTPS from the Fleet machine to those hosts, or run Fleet on a supported machine, then retry. The
+`--accept-unverified-release` option does not apply: it covers only releases that lack proofs, and this release has
+them. Details: [Security patches](../operations/security-patches.md#verifier-unavailable).
+
 ## A change does not show up
 
 For a redirect, rewrite, header, or cache-rule change, also check the domain's
@@ -134,9 +149,9 @@ different menus. Check the condition before you suspect a fault:
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |
-| **Show the plan for vX.Y.Z** on the Fleet web **Security patches** page | A check found a security patch of the running release and it passed every check |
-| **Turn on automatic security patches** on the Fleet web **Security patches** page | Fleet signs releases with its own key: you have not pinned your own release key |
-| **Resume** on the Fleet web **Security patches** page | Automatic security patches are on and paused after a failed install |
+| **Show the plan for vX.Y.Z** on the Fleet web **Security** page | A check found a security patch of the running release and it passed every check |
+| **Turn on automatic security patches** on the Fleet web **Security** page | Fleet signs releases with its own key: you have not pinned your own release key |
+| **Resume** on the Fleet web **Security** page | Automatic security patches are on and paused after a failed install |
 
 **Fix:** turn the feature on in the setting named, as an administrator. The
 [Admin handbook](../handbook/admin/index.md#find-your-way-around) and the
