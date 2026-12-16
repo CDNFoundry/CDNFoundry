@@ -188,6 +188,43 @@ def test_cosign_that_cannot_start_is_not_reported_as_a_bad_signature(repo) -> No
         verify(repo, "v9.12.40", github, cosign=broken)
 
 
+def test_cosign_checks_against_the_shipped_trusted_root_and_never_fetches_it(repo) -> None:
+    repo.tag("v9.12.40", key=repo.owner)
+    github = FakeGitHub()
+    github.publish("v9.12.40", ci_manifest("v9.12.40", git(repo.path, "rev-parse", "HEAD")))
+    cosign = FakeCosign()
+    verify(repo, "v9.12.40", github, cosign=cosign)
+    command = cosign.calls[0]
+    assert command[command.index("--trusted-root") + 1] == str(trust.TRUSTED_ROOT)
+    assert hashlib.sha256(trust.TRUSTED_ROOT.read_bytes()).hexdigest() == trust.TRUSTED_ROOT_SHA256
+    root = json.loads(trust.TRUSTED_ROOT.read_text())
+    assert root["mediaType"].startswith("application/vnd.dev.sigstore.trustedroot+json") and root["certificateAuthorities"] and root["tlogs"]
+
+
+def test_an_altered_trusted_root_stops_the_check_without_blaming_the_release(repo, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    repo.tag("v9.12.40", key=repo.owner)
+    github = FakeGitHub()
+    github.publish("v9.12.40", ci_manifest("v9.12.40", git(repo.path, "rev-parse", "HEAD")))
+    altered = tmp_path / "sigstore_trusted_root.json"
+    altered.write_text("{}")
+    monkeypatch.setattr(trust, "TRUSTED_ROOT", altered)
+    with pytest.raises(trust.VerifierUnavailable, match="missing or altered"):
+        verify(repo, "v9.12.40", github)
+
+
+def test_a_blocked_sigstore_download_is_not_reported_as_a_bad_signature(repo) -> None:
+    repo.tag("v9.12.40", key=repo.owner)
+    github = FakeGitHub()
+    github.publish("v9.12.40", ci_manifest("v9.12.40", git(repo.path, "rev-parse", "HEAD")))
+
+    def blocked(command: list[str], **_options) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(command, 1, "", "create TUF client failed to load metadata: tuf refresh failed: "
+                                           "failed to download https://example.test/13.root.json, http status code: 403")
+
+    with pytest.raises(trust.VerifierUnavailable, match="could not load its trust material"):
+        verify(repo, "v9.12.40", github, cosign=blocked)
+
+
 def test_an_unsigned_or_lightweight_tag_is_reported_as_missing_a_signature(repo) -> None:
     repo.tag("v9.12.40")
     github = FakeGitHub()
