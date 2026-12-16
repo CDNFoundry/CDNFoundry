@@ -59,8 +59,10 @@ them, and builds and signs its own manifest from the checkout. It no longer look
 Verification needs no Docker on the Fleet machine. The first time, Fleet downloads the cosign build for its system
 (Linux, macOS, or Windows, on x86-64 or ARM64; Windows on x86-64 only) from the cosign release on GitHub into
 `~/.cache/cdnfoundry-fleet` (`%LOCALAPPDATA%\cdnfoundry-fleet` on Windows). It checks the file against a SHA-256 pinned
-in Fleet before every use and never runs a file that does not match. The Fleet machine needs HTTPS access to
-`api.github.com`, `github.com`, `tuf-repo-cdn.sigstore.dev`, and `ghcr.io`.
+in Fleet before every use and never runs a file that does not match. cosign checks the signature against the Sigstore
+trusted root shipped in the checkout (`scripts/cdnfoundry_fleet/sigstore_trusted_root.json`, also pinned by SHA-256),
+so it never fetches trust material from the Sigstore content network. The Fleet machine needs HTTPS access to
+`api.github.com`, `github.com`, and `ghcr.io`.
 
 Fleet pins the allowed signers file in its vault the first time a release verifies. After that, it reads signers only
 from the vault. A release whose own `security/allowed_signers` differs replaces the pinned file only after its tag

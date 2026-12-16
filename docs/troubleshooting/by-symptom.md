@@ -151,10 +151,14 @@ this machine`. Fleet checks the signature with a cosign build it downloads once;
 1. Read the cause after the colon. `could not be downloaded` means the Fleet machine cannot reach `github.com`.
    `does not match its pinned SHA-256` means the download was changed on the way; Fleet did not run it.
    `has no build for` names a system and processor that cosign does not ship for.
-2. Run `curl -sI https://github.com` and `curl -sI https://tuf-repo-cdn.sigstore.dev` on the Fleet machine. Both must
-   answer.
+   `trusted root ... is missing or altered` means the checkout's `sigstore_trusted_root.json` was changed or removed.
+   `could not load its trust material` means cosign could not read the trusted root. A Fleet checkout from 2.8.3 or
+   earlier instead reports `does not verify ... tuf refresh failed ... 403`: it fetches the root from
+   `tuf-repo-cdn.sigstore.dev`, which some networks block. The release is not at fault.
+2. Run `curl -sI https://github.com` on the Fleet machine. It must answer.
 
-**Fix:** allow HTTPS from the Fleet machine to those hosts, or run Fleet on a supported machine, then retry. The
+**Fix:** allow HTTPS from the Fleet machine to `github.com`, restore the checkout with `git checkout -- scripts/`,
+update the Fleet checkout to a release that ships the trusted root, or run Fleet on a supported machine, then retry. The
 `--accept-unverified-release` option does not apply: it covers only releases that lack proofs, and this release has
 them. Details: [Security patches](../operations/security-patches.md#verifier-unavailable).
 
