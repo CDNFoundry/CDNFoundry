@@ -65,7 +65,7 @@ pushes to `main` and weekly. Both report to **Security → Code scanning**. See
 [Software supply-chain verification](../operations/software-supply-chain.md#code-scanning-and-fuzzing).
 
 `Security patches` (`.github/workflows/security-patches.yml`) runs daily and after every release tag. It finds the
-latest release, plans its `security/X.Y` branch, and looks for fixed advisories with a read-only token. See
+latest release, plans its `autopatch/X.Y` branch, and looks for fixed advisories with a read-only token. See
 [Automated security patches](../operations/security-patches.md#daily-run).
 
 `publish-images` and `deploy-docs` run after `core`, `compose`, `backend-e2e`,
@@ -91,7 +91,7 @@ publish a new patch release with a signed tag instead.
 
 ### Pick the next free version
 
-Security patches of the latest release are tagged automatically on `security/X.Y` (see
+Security patches of the latest release are tagged automatically on `autopatch/X.Y` (see
 [Automated security patches](../operations/security-patches.md)), so a patch number can already be taken when you cut a
 normal release. Before you tag, list the series and pick a number greater than every tag in it:
 
@@ -102,7 +102,7 @@ git tag --list 'vX.Y.*' --sort=-version:refname | head -n 3
 
 After the signature check, `publish-images` runs `scripts/ci/release_tag_policy.py`. It refuses a stable tag that is
 not greater than every other stable tag of its `X.Y` series and names the next free version. It also refuses a tag on
-neither `main` nor `security/X.Y`, a security patch tag on `main`, a tag on `security/X.Y` whose release notes record no
+neither `main` nor `autopatch/X.Y`, a security patch tag on `main`, a tag on `autopatch/X.Y` whose release notes record no
 security patch, and a signer that may not sign that kind of tag. The signers come from `security/allowed_signers` on
 `main`: `release-owner` (the owner's key) signs every release, `security-patches` (the project machine user) signs
 only security patches. Prerelease tags keep the rules above and are not checked by it.

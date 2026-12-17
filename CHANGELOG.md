@@ -7,6 +7,14 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Changed
+
+- **Automatic security patch branches start with `autopatch/`.** Series branches are `autopatch/X.Y`, forward pull
+  requests use `autopatch/forward/vX.Y.Z-YYYYMMDD`, and the status feed is `autopatch/status`. The feed is still
+  published to `security-status` for Fleet 2.8.4 and earlier, and patches already tagged on `security/X.Y` stay valid.
+  The owner adds the `autopatch/` rulesets once; see
+  [Security patches](docs/operations/security-patches.md#branches).
+
 ## [2.8.4] - 2026-12-17
 
 See the [release notes](docs/operations/releases/v2.8.4.md).

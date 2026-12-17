@@ -5,7 +5,7 @@
 # and then check that the principal that signed may sign that kind of tag:
 #
 #   release-owner     every release tag; normal releases are tagged on main
-#   security-patches  security patch tags only: a tag on security/X.Y whose release notes
+#   security-patches  security patch tags only: a tag on autopatch/X.Y whose release notes
 #                     record a security patch of an earlier tag in the same X.Y series
 #
 # The security-patches key belongs to the project machine user. A changed key reaches Fleet only
