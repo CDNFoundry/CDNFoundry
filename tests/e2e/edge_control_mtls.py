@@ -15,7 +15,7 @@ import uuid
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 COMPOSE = os.environ.get('CDNF_COMPOSE_FILE', 'compose.dev.yml')
 NGINX = 'nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7'
-PHP_IMAGE = 'php:8.5-fpm-alpine@sha256:cb7b14ce4f380d9c3785a6a5c88fb1624026bdf6c907c5620605809cc541adc5'
+PHP_IMAGE = 'php:8.5-fpm-alpine@sha256:98137cc24e27c590d48e555151b15083d0c98a1b162acce91f02cec6c2011d8b'
 
 
 def run(*args: str, check: bool = True, **kwargs) -> subprocess.CompletedProcess[str]:
