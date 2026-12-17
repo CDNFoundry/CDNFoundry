@@ -89,19 +89,21 @@ and before the GitHub release is created, when the tag is lightweight or `verifi
 log names the reason GitHub gives, such as `unsigned` or `unknown_key`. A pushed tag is never moved or signed again:
 publish a new patch release with a signed tag instead.
 
-### Pick the next free version
+### Pick the next version
 
-Security patches of the latest release are tagged automatically on `autopatch/X.Y` (see
-[Automated security patches](../operations/security-patches.md)), so a patch number can already be taken when you cut a
-normal release. Before you tag, list the series and pick a number greater than every tag in it:
+Patch numbers belong to the security patches, which are tagged automatically on `autopatch/X.Y` (see
+[Automated security patches](../operations/security-patches.md)). From 2.9.0 on, a normal release from `main` is always
+a new minor or major, `vX.Y.0`, so it never takes a number a security patch is about to use. Before you tag, check that
+the new series is unused:
 
 ```sh
 git fetch --tags origin
-git tag --list 'vX.Y.*' --sort=-version:refname | head -n 3
+git tag --list 'v*' --sort=-version:refname | head -n 3
 ```
 
 After the signature check, `publish-images` runs `scripts/ci/release_tag_policy.py`. It refuses a stable tag that is
-not greater than every other stable tag of its `X.Y` series and names the next free version. It also refuses a tag on
+not greater than every other stable tag of its `X.Y` series, and from 2.9.0 on a tag on `main` whose patch number is not
+0. It also refuses a tag on
 neither `main` nor `autopatch/X.Y`, a security patch tag on `main`, a tag on `autopatch/X.Y` whose release notes record no
 security patch, and a signer that may not sign that kind of tag. The signers come from `security/allowed_signers` on
 `main`: `release-owner` (the owner's key) signs every release, `security-patches` (the project machine user) signs

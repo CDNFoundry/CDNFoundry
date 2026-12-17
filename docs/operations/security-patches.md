@@ -13,6 +13,9 @@ the reason is reported. An older release is never patched instead.
 
 ## What a patch may change {#patch-content}
 
+Patch numbers belong to security patches. From 2.9.0 on, a normal release from `main` is always a new minor or major,
+`vX.Y.0`, so a patch never competes with a normal release for a number.
+
 A security patch `vX.Y.(Z+1)` changes, relative to its base tag, only:
 
 - `core/composer.lock`, `core/package-lock.json`, `edge-agent/go.mod`, `edge-agent/go.sum`, `edge-gateway/go.mod` and
