@@ -6,7 +6,7 @@ on:
       - main
       - dev
       # Security patch candidates qualify with the same jobs as every release.
-      - 'security/*'
+      - 'autopatch/[0-9]*'
     tags:
       - 'v*'
   pull_request:
@@ -639,7 +639,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/security/*:refs/remotes/origin/security/*'
+          git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/autopatch/*:refs/remotes/origin/autopatch/*' '+refs/heads/security/*:refs/remotes/origin/security/*'
           python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
           python3 scripts/ci/release_tag_policy.py "${TAG}"
       - name: Prepare disposable runner space for source image builds
