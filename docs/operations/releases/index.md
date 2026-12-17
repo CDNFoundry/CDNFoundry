@@ -16,6 +16,7 @@ Release notes record what was qualified at the time. They are not instructions f
 
 | Release | Date | Summary |
 | --- | --- | --- |
+| [v2.8.6](v2.8.6.md) | Not recorded | Security patch of v2.8.5: 4 fixed advisories, no database or configuration change. |
 | [v2.8.5](v2.8.5.md) | 2026-12-17 | Automatic security patches use autopatch/ branches and can fix OS packages inside project images again. |
 | [v2.8.4](v2.8.4.md) | 2026-12-17 | Fleet verifies releases where the Sigstore CDN is blocked, and PHP dependencies move to fixed releases. |
 | [v2.8.3](v2.8.3.md) | Not recorded | Security patch of v2.8.2: 74 fixed advisories, no database or configuration change. |

@@ -1,4 +1,4 @@
-FROM php:8.5-fpm-alpine@sha256:cb7b14ce4f380d9c3785a6a5c88fb1624026bdf6c907c5620605809cc541adc5 AS php-dependencies
+FROM php:8.5-fpm-alpine@sha256:98137cc24e27c590d48e555151b15083d0c98a1b162acce91f02cec6c2011d8b AS php-dependencies
 
 RUN apk add --no-cache --upgrade 'curl>=8.22.0-r0' 'libcurl>=8.22.0-r0' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'musl-utils>=1.2.6-r3' 'openssl>=3.5.10-r0' 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' 'libexpat>=2.10.0-r0' 'libxml2>=2.13.9-r5' 'bind-tools>=9.20.29-r0' icu-libs 'libpq>=18.7-r0' 'sqlite-libs>=3.54.1-r1' libzip libmaxminddb nginx supervisor su-exec postgresql-client restic \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev postgresql-dev libzip-dev \
