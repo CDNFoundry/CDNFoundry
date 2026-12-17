@@ -200,6 +200,15 @@ def test_the_release_notes_and_index_must_match_the_tag(repo) -> None:
     assert "may only gain the row of v9.12.41" in text and "name v9.12.39 as the base" in text
 
 
+def test_a_project_image_rebuild_needs_only_the_release_notes(repo) -> None:
+    rebuild = {"id": "CVE-2026-9", "ecosystem": "rebuild", "package": "ghcr.io/cdnfoundry/cdnfoundry-core",
+               "from": "ghcr.io/cdnfoundry/cdnfoundry-core@sha256:" + "a" * 64, "to": "busybox 1.37.0-r33"}
+    report = patch(repo, [rebuild])
+    assert report.ok, report.violations
+    unknown = patch(repo, [{**rebuild, "ecosystem": "apk"}])
+    assert any("known ecosystem" in v for v in unknown.violations)
+
+
 def test_a_candidate_without_a_patch_record_is_refused(repo) -> None:
     repo.notes("v9.12.41")
     head = repo.commit("not a patch")
