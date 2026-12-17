@@ -5,7 +5,8 @@ A stable tag `vX.Y.Z` must be greater than every other stable tag of its X.Y ser
 can never collide with a security patch released from `autopatch/X.Y`. It must come from one of the two places releases
 are made, signed by a principal of the default branch's allowed signers file that may sign it:
 
-* a commit on `main`, signed by the owner (`release-owner`);
+* a commit on `main`, signed by the owner (`release-owner`). From 2.9.0 on it is `vX.Y.0`: patch numbers belong to
+  security patches;
 * a commit on `autopatch/X.Y` (older patches: `security/X.Y`) that records a security patch of an earlier release in the same series, signed by the
   owner or the project signer (`security-patches`).
 
@@ -45,6 +46,10 @@ def stable_tags(repo: Path) -> dict[str, tuple[int, int, int]]:
     return {tag: version for tag in tags if (version := trust.stable_version(tag)) is not None}
 
 
+# From this version on, a normal release from main is always vX.Y.0, so a security patch vX.Y.(Z+1) never collides with it.
+FIRST_MINOR_ONLY = (2, 9, 0)
+
+
 def next_free(tags: dict[str, tuple[int, int, int]], series: tuple[int, int]) -> str:
     patches = [version[2] for version in tags.values() if version[:2] == series]
     return f"v{series[0]}.{series[1]}.{max(patches) + 1 if patches else 0}"
@@ -79,6 +84,9 @@ def check(repo: Path, tag: str, *, main_ref: str = "origin/main", security_prefi
     record = trust.security_patch_record(repo, tag)
     if on_main and record is not None:
         raise PolicyError(f"{tag} is on main but its release notes record a security patch; security patches come only from {branch}")
+    if on_main and record is None and version >= FIRST_MINOR_ONLY and version[2] != 0:
+        raise PolicyError(f"{tag} is a normal release with a patch number. Patch numbers belong to security patches; a normal "
+                          f"release from main is a new minor or major, so the next one is v{version[0]}.{version[1] + 1}.0 or later")
     if not on_main and not on_security:
         raise PolicyError(f"{tag} points at {commit[:12]}, which is on neither main nor {branch}")
     if on_security and not on_main:
