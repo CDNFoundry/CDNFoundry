@@ -255,8 +255,9 @@ After a patch is confirmed, `security-release.yml` brings the same fixes to `dev
 `main` already holds them and merges without conflicts:
 
 1. A job without a token checks, for each recorded fix, whether `dev` already has it (the package at the fixed
-   version or later, or the image at the patched reference or later in its tag line). It regenerates every missing
-   update on `dev`'s own lockfiles and images with the package managers. It never cherry-picks, so a `dev` that has
+   version or later, or the image at the patched reference or later in its tag line). A digest-only move keeps the
+   tag, so `dev` still on the digest the patch replaced needs the fix, and any other digest of that tag is left as it
+   is. It regenerates every missing update on `dev`'s own lockfiles and images with the package managers. It never cherry-picks, so a `dev` that has
    moved on still gets a correct change. It adds the patch's release notes and regenerates the release index with
    `dev`'s own generator.
 2. A second job pushes the change to `security-forward/vX.Y.Z` with the App token and opens one pull request to `dev`
