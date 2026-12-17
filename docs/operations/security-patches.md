@@ -333,6 +333,7 @@ The workflows are inert until the project owner finishes these steps in GitHub. 
    | --- | --- | --- |
    | Branches `autopatch/[0-9]*` | Restrict creations, updates, and deletions; block force pushes | The App |
    | Branch `autopatch/status` | Restrict creations, updates, and deletions; block force pushes | The App |
+   | Branches `security/*`, which hold patches tagged before 2.8.5 | Restrict creations, updates, and deletions; block force pushes | The App |
    | Branch `security-status` | Restrict creations, updates, and deletions; block force pushes | The App |
    | Branches `autopatch/forward/**` | Restrict creations and updates. Leave deletions allowed: the merge workflow deletes the branch after merging | The App |
    | Tags `v*` | Restrict creations, updates, and deletions | The owner and the App |
