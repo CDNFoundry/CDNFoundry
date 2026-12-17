@@ -28,7 +28,7 @@ from .common import FleetError, ValidationError, atomic_json, utc_now
 
 STATUS_SCHEMA = 1
 STATUS_RESULTS = {"no-fix", "fix-available", "not-fully-checked", "blocked", "blocked-fixes", "published", "publish-failed"}
-STATUS_URL = f"https://api.github.com/repos/{trust.REPOSITORY}/contents/status.json?ref=security-status"
+STATUS_URL = f"https://api.github.com/repos/{trust.REPOSITORY}/contents/status.json?ref=autopatch/status"
 STALE_AFTER = dt.timedelta(days=3)
 CONFIG = "patches.json"
 WINDOW = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")

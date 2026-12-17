@@ -2,17 +2,17 @@
 """Refuse a release tag that breaks the release contract, before anything is published from it.
 
 A stable tag `vX.Y.Z` must be greater than every other stable tag of its X.Y series, so a normal release from `main`
-can never collide with a security patch released from `security/X.Y`. It must come from one of the two places releases
+can never collide with a security patch released from `autopatch/X.Y`. It must come from one of the two places releases
 are made, signed by a principal of the default branch's allowed signers file that may sign it:
 
 * a commit on `main`, signed by the owner (`release-owner`);
-* a commit on `security/X.Y` that records a security patch of an earlier release in the same series, signed by the
+* a commit on `autopatch/X.Y` (older patches: `security/X.Y`) that records a security patch of an earlier release in the same series, signed by the
   owner or the project signer (`security-patches`).
 
 Prerelease tags (`vX.Y.Z-suffix`) keep the existing rules and are not checked here.
 
 Usage: release_tag_policy.py TAG [--repo DIR] [--main-ref REF] [--signers-ref REF]
-The remote refs must be fetched first (CI fetches `main`, `security/*` and every tag).
+The remote refs must be fetched first (CI fetches `main`, `autopatch/*`, `security/*` and every tag).
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def is_ancestor(repo: Path, commit: str, ref: str) -> bool:
     return git(repo, "merge-base", "--is-ancestor", commit, ref, check=False).returncode == 0
 
 
-def check(repo: Path, tag: str, *, main_ref: str = "origin/main", security_prefix: str = "origin/security/", signers_ref: str | None = None) -> str:
+def check(repo: Path, tag: str, *, main_ref: str = "origin/main", security_prefix: str = "origin/autopatch/", legacy_prefix: str | None = "origin/security/", signers_ref: str | None = None) -> str:
     """Return the kind of release the tag is, or raise PolicyError saying why it is refused."""
     version = trust.stable_version(tag)
     if version is None:
@@ -71,6 +71,11 @@ def check(repo: Path, tag: str, *, main_ref: str = "origin/main", security_prefi
     on_main = is_ancestor(repo, commit, main_ref)
     branch = f"{security_prefix}{series[0]}.{series[1]}"
     on_security = is_ancestor(repo, commit, branch)
+    if not on_security and legacy_prefix:
+        # Patches tagged before the autopatch/ rename were released from security/X.Y; their tags stay valid.
+        legacy = f"{legacy_prefix}{series[0]}.{series[1]}"
+        if is_ancestor(repo, commit, legacy):
+            on_security, branch = True, legacy
     record = trust.security_patch_record(repo, tag)
     if on_main and record is not None:
         raise PolicyError(f"{tag} is on main but its release notes record a security patch; security patches come only from {branch}")
@@ -102,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("tag")
     parser.add_argument("--repo", default=str(ROOT))
     parser.add_argument("--main-ref", default="origin/main")
-    parser.add_argument("--security-prefix", default="origin/security/")
+    parser.add_argument("--security-prefix", default="origin/autopatch/")
     parser.add_argument("--signers-ref", help="ref whose security/allowed_signers is trusted (default: the main ref)")
     args = parser.parse_args(argv)
     try:

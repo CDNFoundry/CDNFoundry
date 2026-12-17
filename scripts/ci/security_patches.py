@@ -7,7 +7,7 @@ Subcommands, each run by `.github/workflows/security-patches.yml` or `security-r
   prepare    build the candidate commit for plan.json in a scratch worktree and check it; write a git bundle
   publish    decide whether a qualified candidate may be tagged (increment of the release workflow)
   forward    build the same fixes on dev and describe the pull request
-  status     write status.json for the security-status branch and check its schema
+  status     write status.json for the autopatch/status branch and check its schema
 
 Nothing here pushes, tags, or calls a write API. The workflows do that with their own tokens after these checks pass,
 so a run with `--dry-run`, or against `--fixture`, changes no remote state.
@@ -227,6 +227,16 @@ def resolve_latest(repo: Path, world: Any, signers_file: Path) -> Latest:
 
 # -- the security branch ------------------------------------------------------------------------------------------------------------
 
+# Every branch the automatic security patches own starts with autopatch/: the series branches autopatch/X.Y, the forward
+# branches autopatch/forward/vX.Y.Z-YYYYMMDD, and the status feed autopatch/status.
+SERIES_PREFIX = "autopatch/"
+SERIES_BRANCH = re.compile(r"autopatch/\d+\.\d+")
+
+
+def series_branch(series: str) -> str:
+    return f"{SERIES_PREFIX}{series}"
+
+
 def branch_head(repo: Path, remote: str, branch: str) -> str | None:
     out = git(repo, "rev-parse", "--verify", "--quiet", f"{remote}/{branch}", check=False)
     return out or None
@@ -271,10 +281,10 @@ def fix_present(repo: Path, ref: str, fix: dict[str, Any]) -> tuple[bool, str]:
 def enrollment(repo: Path, latest: Latest, remote: str = "origin") -> dict[str, Any]:
     """What the security branch of the latest series needs: create, advance, nothing, or blocked. Older series are superseded."""
     series = series_of(latest.tag)
-    branch = f"security/{series}"
+    branch = series_branch(series)
     head = branch_head(repo, remote, branch)
-    branches = [b.strip().removeprefix(f"{remote}/") for b in git(repo, "branch", "-r", "--list", f"{remote}/security/*").splitlines()]
-    superseded = sorted(b for b in branches if b != branch)
+    branches = [b.strip().removeprefix(f"{remote}/") for b in git(repo, "branch", "-r", "--list", f"{remote}/{SERIES_PREFIX}*").splitlines()]
+    superseded = sorted(b for b in branches if b != branch and SERIES_BRANCH.fullmatch(b))
     plan: dict[str, Any] = {"series": series, "branch": branch, "base": latest.tag, "superseded": superseded}
     if head is None:
         return {**plan, "action": "create", "detail": f"create {branch} from tag {latest.tag}"}
@@ -676,7 +686,7 @@ BOT = {"GIT_AUTHOR_NAME": "CDNFoundry security patches", "GIT_AUTHOR_EMAIL": "se
 
 
 def branch_commit(repo: Path, plan_document: dict[str, Any], candidate: str | None, remote: str = "origin") -> str:
-    """The commit to push to security/X.Y: the enrollment step, then the candidate's tree on top. Never a force push.
+    """The commit to push to autopatch/X.Y: the enrollment step, then the candidate's tree on top. Never a force push.
 
     Advancing makes a merge commit whose tree is the new release's tree, so the branch moves forward without losing the
     patches released from it. The candidate's tree goes on top as a new commit, so an earlier candidate that never
@@ -741,7 +751,7 @@ def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_f
     def stop(action: str, reason: str, **more: Any) -> dict[str, Any]:
         return {"action": action, "sha": sha, "branch": branch, "reason": reason, **more}
 
-    if not re.fullmatch(r"security/\d+\.\d+", branch):
+    if not SERIES_BRANCH.fullmatch(branch):
         return stop("blocked", f"{branch} is not a security branch")
     if branch_head(repo, remote, branch) != sha:
         return stop("stop", f"{sha[:12]} is not the head of {branch}; the newer head qualifies on its own")
@@ -755,7 +765,7 @@ def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_f
         tag, base = candidate_of(repo, sha)
     except Blocked as exc:
         return stop("stop", str(exc))
-    if f"security/{series_of(tag)}" != branch:
+    if series_branch(series_of(tag)) != branch:
         return stop("blocked", f"{tag} does not belong on {branch}")
     report = patch_policy.check(repo, base, sha, tag)
     if not report.ok:
@@ -821,7 +831,16 @@ def confirm_published(repo: Path, world: Any, tag: str) -> dict[str, Any]:
 
 # -- forwarding a published patch to dev ---------------------------------------------------------------------------------
 
-FORWARD_BRANCH = "security-forward/{tag}"
+FORWARD_BRANCH = "autopatch/forward/{tag}-{date}"
+
+
+def forward_branch(repo: Path, tag: str) -> str:
+    """The forward branch of a patch, named by its tag and the UTC day it was tagged, so every retry reuses the same branch."""
+    stamp = git(repo, "for-each-ref", f"refs/tags/{tag}", "--format=%(taggerdate:unix)").strip() or git(repo, "log", "-1", "--format=%ct", f"refs/tags/{tag}")
+    day = dt.datetime.fromtimestamp(int(stamp), tz=dt.timezone.utc).strftime("%Y%m%d")
+    return FORWARD_BRANCH.format(tag=tag, date=day)
+
+
 FORWARD_PATHS = {*patch_policy.LOCKFILES, COMPOSE, *DOCKERFILES, patch_policy.RELEASE_INDEX}
 
 
@@ -1002,10 +1021,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.choices["forward-check"].add_argument("--base", required=True, help="the dev revision the pull request targets")
     sub.choices["forward-check"].add_argument("--head", required=True)
     sub.choices["status"].add_argument("--latest-patch", help="JSON of the latest published patch")
-    sub.choices["status"].add_argument("--previous", help="the status.json now on the security-status branch, carried forward")
+    sub.choices["status"].add_argument("--previous", help="the status.json now on the autopatch/status branch, carried forward")
     sub.choices["status"].add_argument("--confirmed", help="confirm.json of a release that was just checked; updates the previous status")
     sub.choices["status"].add_argument("--result", choices=sorted(RESULTS))
-    sub.choices["status-commit"].add_argument("--parent", help="the security-status branch head, when the branch exists")
+    sub.choices["status-commit"].add_argument("--parent", help="the head of the status branch the commit goes on, when the branch exists")
     args = parser.parse_args(argv)
     repo, out = Path(args.repo), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -1029,7 +1048,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if confirmed["security_patch"] and not confirmed["published"] else 0
     if args.command == "forward":
         result = forward(repo, args.tag, args.dev, LockfileOnly() if args.lockfile_only_fixture else PackageManagers())
-        (out / "forward.json").write_text(json.dumps({"tag": result.tag, "items": result.items, "commit": result.commit, "draft": result.draft}, indent=1) + "\n")
+        (out / "forward.json").write_text(json.dumps({"tag": result.tag, "branch": forward_branch(repo, result.tag), "items": result.items,
+                                                     "commit": result.commit, "draft": result.draft}, indent=1) + "\n")
         (out / "forward.md").write_text(result.description())
         if result.commit:
             git(repo, "update-ref", "refs/security-patches/forward", result.commit)
@@ -1088,7 +1108,7 @@ def write_status(args: argparse.Namespace, out: Path, plan_document: dict[str, A
     return f"wrote {out / 'status.json'}"
 
 
-STATUS_BRANCH = "security-status"
+STATUS_BRANCH = "autopatch/status"
 
 
 def status_commit(repo: Path, status_file: Path, parent: str | None) -> str:

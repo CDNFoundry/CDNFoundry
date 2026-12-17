@@ -73,7 +73,7 @@ def repo(tmp_path: Path):
     git(tmp_path, "init", "-q", "--bare", str(origin))
     git(repo.path, "remote", "add", "origin", str(origin))
     git(repo.path, "push", "-q", "origin", "main", "--tags")
-    git(repo.path, "push", "-q", "origin", "v9.11.5^{commit}:refs/heads/security/9.11")
+    git(repo.path, "push", "-q", "origin", "v9.11.5^{commit}:refs/heads/autopatch/9.11")
     git(repo.path, "fetch", "-q", "origin")
     return repo
 
@@ -94,8 +94,8 @@ def run_plan(repo, world: World, tmp: Path, **options) -> dict:
 def test_a_no_fix_day_patches_nothing_and_says_so(repo, world, tmp_path: Path) -> None:
     document = run_plan(repo, world, tmp_path)
     assert document["result"] == "no-fix" and document["candidate"] is None
-    assert document["latest_release"]["tag"] == "v9.12.40" and document["security_branch"] == "security/9.12"
-    assert document["enrollment"]["action"] == "create" and document["superseded"] == ["security/9.11"]
+    assert document["latest_release"]["tag"] == "v9.12.40" and document["security_branch"] == "autopatch/9.12"
+    assert document["enrollment"]["action"] == "create" and document["superseded"] == ["autopatch/9.11"]
     assert document["sources"] == {"GitHub Advisory Database": "answered", "OSV": "answered", "Trivy": "answered"}
     assert sp.validate_status(sp.status_document(document)) == []
 
@@ -127,7 +127,7 @@ def test_only_the_latest_series_is_patched_and_numbers_compare_as_numbers(repo, 
     world.advisory("OSV", "npm", "axios", "GHSA-dddd-eeee-ffff", "HIGH", ["1.7.4"])
     document = run_plan(repo, world, tmp_path)
     assert document["latest_release"]["tag"] == "v10.0.3" and document["candidate"]["tag"] == "v10.0.4"
-    assert document["superseded"] == ["security/9.11"]
+    assert document["superseded"] == ["autopatch/9.11"]
 
 
 @pytest.mark.parametrize("problem", ["unverified", "lightweight", "draft", "prerelease", "no-bundle", "no-release", "bad-bundle", "unpublished"])
@@ -207,8 +207,8 @@ def test_an_image_finding_with_no_newer_image_in_line_is_blocked(repo, world, tm
 
 
 def test_missed_events_are_recovered_and_the_branch_advances_only_when_patches_are_carried(repo, world, tmp_path: Path) -> None:
-    # The branch exists from an earlier patch: v9.12.41 fixed vendor/library on security/9.12.
-    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/security/9.12")
+    # The branch exists from an earlier patch: v9.12.41 fixed vendor/library on autopatch/9.12.
+    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/autopatch/9.12")
     git(repo.path, "checkout", "-q", "-B", "patching", "v9.12.40")
     fixed = json.loads(json.dumps(COMPOSER))
     fixed["packages"][0]["version"] = "1.4.2"
@@ -216,7 +216,7 @@ def test_missed_events_are_recovered_and_the_branch_advances_only_when_patches_a
     repo.notes("v9.12.41", base="v9.12.40", fixes=[{"id": "GHSA-x", "ecosystem": "composer", "package": "vendor/library", "from": "1.4.0", "to": "1.4.2"}])
     repo.commit("security patch")
     repo.tag("v9.12.41", key=repo.project)
-    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12", "--tags")
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/autopatch/9.12", "--tags")
     git(repo.path, "fetch", "-q", "origin")
     world.publish(repo, "v9.12.41")
     assert run_plan(repo, world, tmp_path)["enrollment"]["action"] == "none"
@@ -240,7 +240,7 @@ def test_missed_events_are_recovered_and_the_branch_advances_only_when_patches_a
 
 def test_status_schema_rejects_malformed_documents() -> None:
     good = sp.status_document({"schema_version": 1, "run_at": "2026-12-14T03:00:00Z", "result": "no-fix", "latest_release": {"tag": "v1.2.3"},
-                               "security_branch": "security/1.2", "fixes": [], "blocked": [], "excepted": [], "sources": {}, "superseded": []},
+                               "security_branch": "autopatch/1.2", "fixes": [], "blocked": [], "excepted": [], "sources": {}, "superseded": []},
                               latest_patch={"tag": "v1.2.3"})
     assert sp.validate_status(good) == []
     for key, value in (("schema_version", 2), ("run_at", "yesterday"), ("result", "fine"), ("latest_release", {"tag": "main"}), ("fixes", "none"),
@@ -271,7 +271,7 @@ def test_the_shipped_exception_file_parses_and_holds_no_stale_entry() -> None:
 
 def test_the_status_feed_carries_the_latest_patch_forward_and_records_a_publication(tmp_path: Path) -> None:
     daily = {"schema_version": 1, "run_at": "2026-12-14T03:00:00Z", "result": "no-fix", "latest_release": {"tag": "v1.2.4"},
-             "security_branch": "security/1.2", "fixes": [], "blocked": [], "excepted": [], "sources": {}, "superseded": []}
+             "security_branch": "autopatch/1.2", "fixes": [], "blocked": [], "excepted": [], "sources": {}, "superseded": []}
     previous = sp.status_document(daily, latest_patch={"tag": "v1.2.4", "base": "v1.2.3"})
     assert sp.status_document(daily, previous=previous)["latest_patch"]["tag"] == "v1.2.4"
     assert sp.status_document(daily, previous={"schema_version": 9})["latest_patch"] is None

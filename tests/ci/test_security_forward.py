@@ -13,7 +13,7 @@ A, B, C = "sha256:" + "a" * 64, "sha256:" + "b" * 64, "sha256:" + "c" * 64
 
 
 def publish_patch(repo, world, tmp_path: Path, *, image: bool = False) -> None:
-    """Publish v9.12.41 from security/9.12 as the workflows would, then return to a dev branch cut from main."""
+    """Publish v9.12.41 from autopatch/9.12 as the workflows would, then return to a dev branch cut from main."""
     if image:
         world.data["scans"][f"postgres:18.6-alpine3.24@{A}"] = [{"id": "CVE-2026-9", "package": "libpq", "fixed": "18.7", "severity": "HIGH", "url": "u", "class": "os-pkgs"}]
         world.data["registry_tags"]["library/postgres"] = ["18.7-alpine3.24"]
@@ -98,7 +98,9 @@ def test_a_retry_builds_the_same_change_for_the_same_pull_request_branch(repo, w
     second = sp.forward(repo.path, "v9.12.41", "dev", sp.LockfileOnly())
     assert git(repo.path, "rev-parse", f"{first.commit}^{{tree}}") == git(repo.path, "rev-parse", f"{second.commit}^{{tree}}")
     assert first.description() == second.description()
-    assert sp.FORWARD_BRANCH.format(tag="v9.12.41") == "security-forward/v9.12.41"
+    tagged = git(repo.path, "for-each-ref", "refs/tags/v9.12.41", "--format=%(taggerdate:unix)")
+    day = sp.dt.datetime.fromtimestamp(int(tagged), tz=sp.dt.timezone.utc).strftime("%Y%m%d")
+    assert sp.forward_branch(repo.path, "v9.12.41") == f"autopatch/forward/v9.12.41-{day}"
 
 
 def test_the_merge_check_refuses_anything_beyond_lockfiles_images_and_notes(repo, world, tmp_path: Path) -> None:

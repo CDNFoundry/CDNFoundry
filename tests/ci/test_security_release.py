@@ -13,19 +13,19 @@ from test_security_patches import TODAY, World, git, release, repo, run_plan, sp
 
 
 def candidate_on_branch(repo, world, tmp_path: Path) -> str:
-    """Plan, prepare, and push a candidate to security/9.12 as the publishing job does. Returns the branch head."""
+    """Plan, prepare, and push a candidate to autopatch/9.12 as the publishing job does. Returns the branch head."""
     world.advisory("OSV", "npm", "axios", "GHSA-dddd-eeee-ffff", "CRITICAL", ["1.7.4"])
     document = run_plan(repo, world, tmp_path)
     detection = sp.Detection(document["fixes"], [], [], document["sources"])
     built = sp.prepare(repo.path, "v9.12.40", "v9.12.41", detection, sp.LockfileOnly(), TODAY)
     commit = sp.branch_commit(repo.path, document, built.commit)
-    git(repo.path, "push", "-q", "origin", f"{commit}:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", f"{commit}:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     return commit
 
 
 def decide(repo, world, tmp_path: Path, sha: str, scans: Path | None = None) -> dict:
-    return sp.publish_decision(repo.path, world.world(tmp_path), sha=sha, branch="security/9.12", signers_file=repo.path / "security/allowed_signers", scans=scans)
+    return sp.publish_decision(repo.path, world.world(tmp_path), sha=sha, branch="autopatch/9.12", signers_file=repo.path / "security/allowed_signers", scans=scans)
 
 
 def test_a_qualified_branch_head_is_tagged_with_the_next_free_version(repo, world, tmp_path: Path) -> None:
@@ -46,7 +46,7 @@ def test_a_commit_that_is_not_the_branch_head_is_not_tagged(repo, world, tmp_pat
     sha = candidate_on_branch(repo, world, tmp_path)
     git(repo.path, "checkout", "-q", "-B", "later", sha)
     repo.commit("a later empty commit")
-    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     decision = decide(repo, world, tmp_path, sha)
     assert decision["action"] == "stop" and "not the head" in decision["reason"]
@@ -57,7 +57,7 @@ def test_a_forbidden_change_after_qualification_is_refused(repo, world, tmp_path
     git(repo.path, "checkout", "-q", "-B", "later", sha)
     repo.write("core/app/Backdoor.php", "<?php\n")
     head = repo.commit("sneak in code")
-    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     decision = decide(repo, world, tmp_path, head)
     assert decision["action"] == "blocked" and "core/app/Backdoor.php may not change" in decision["reason"]
@@ -98,7 +98,7 @@ def test_image_fixes_must_be_gone_from_the_ci_image_scans(repo, world, tmp_path:
     document = run_plan(repo, world, tmp_path)
     built = sp.prepare(repo.path, "v9.12.40", "v9.12.41", sp.Detection(document["fixes"], [], [], {}), sp.LockfileOnly(), TODAY)
     sha = sp.branch_commit(repo.path, document, built.commit)
-    git(repo.path, "push", "-q", "origin", f"{sha}:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", f"{sha}:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     assert decide(repo, world, tmp_path, sha)["action"] == "stop"  # no scans to prove it
     scans = tmp_path / "scans"
@@ -110,9 +110,9 @@ def test_image_fixes_must_be_gone_from_the_ci_image_scans(repo, world, tmp_path:
 
 
 def test_advancing_keeps_the_branch_history_and_takes_the_new_release_tree(repo, world, tmp_path: Path) -> None:
-    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
-    old_head = git(repo.path, "rev-parse", "origin/security/9.12")
+    old_head = git(repo.path, "rev-parse", "origin/autopatch/9.12")
     git(repo.path, "checkout", "-q", "main")
     release(repo, "v9.12.42")
     world.publish(repo, "v9.12.42")
@@ -145,12 +145,12 @@ def test_confirmation_requires_verified_tag_release_assets_and_images(repo, worl
 
 
 def test_an_enrollment_only_push_has_nothing_to_tag(repo, world, tmp_path: Path) -> None:
-    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/autopatch/9.12")
     git(repo.path, "checkout", "-q", "main")
     release(repo, "v9.12.42")
     world.publish(repo, "v9.12.42")
     commit = sp.branch_commit(repo.path, run_plan(repo, world, tmp_path), None)
-    git(repo.path, "push", "-q", "origin", f"{commit}:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", f"{commit}:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     decision = decide(repo, world, tmp_path, commit)
     assert decision["action"] == "stop" and "nothing new to tag" in decision["reason"]

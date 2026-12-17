@@ -23,16 +23,16 @@ def repo(tmp_path: Path):
     git(tmp_path, "init", "-q", "--bare", str(origin))
     git(repo.path, "remote", "add", "origin", str(origin))
     git(repo.path, "push", "-q", "origin", "main", "--tags")
-    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     return repo
 
 
 def security_patch(repo, tag: str, base: str, key) -> None:
-    git(repo.path, "checkout", "-q", "-B", "patching", "origin/security/9.12")
+    git(repo.path, "checkout", "-q", "-B", "patching", "origin/autopatch/9.12")
     repo.notes(tag, base=base)
     repo.commit(f"security patch {tag}")
-    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     repo.tag(tag, key=key)
 
@@ -51,6 +51,19 @@ def test_a_normal_release_from_main_signed_by_the_owner_is_accepted(repo) -> Non
 def test_a_security_patch_on_its_branch_signed_by_the_project_signer_is_accepted(repo) -> None:
     security_patch(repo, "v9.12.41", "v9.12.40", repo.project)
     assert policy.check(repo.path, "v9.12.41") == "security-patch"
+
+
+def test_a_security_patch_released_from_the_old_security_branch_name_stays_valid(repo) -> None:
+    git(repo.path, "push", "-q", "origin", "v9.12.40^{commit}:refs/heads/security/9.12")
+    git(repo.path, "checkout", "-q", "-B", "patching", "v9.12.40")
+    repo.notes("v9.12.41", base="v9.12.40")
+    repo.commit("security patch v9.12.41 before the rename")
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12")
+    git(repo.path, "fetch", "-q", "origin")
+    repo.tag("v9.12.41", key=repo.project)
+    assert policy.check(repo.path, "v9.12.41") == "security-patch"
+    with pytest.raises(policy.PolicyError, match="on neither main nor origin/autopatch/9.12"):
+        policy.check(repo.path, "v9.12.41", legacy_prefix=None)
 
 
 def test_a_main_tag_that_collides_with_a_security_release_is_refused_with_the_next_free_version(repo) -> None:
@@ -89,15 +102,15 @@ def test_a_tag_on_neither_main_nor_the_security_branch_is_refused(repo) -> None:
     repo.notes("v9.12.41", base="v9.12.40")
     repo.commit("unreviewed")
     repo.tag("v9.12.41", key=repo.project)
-    with pytest.raises(policy.PolicyError, match="on neither main nor origin/security/9.12"):
+    with pytest.raises(policy.PolicyError, match="on neither main nor origin/autopatch/9.12"):
         policy.check(repo.path, "v9.12.41")
 
 
 def test_a_security_branch_tag_without_a_patch_record_or_signature_is_refused(repo) -> None:
-    git(repo.path, "checkout", "-q", "-B", "patching", "origin/security/9.12")
+    git(repo.path, "checkout", "-q", "-B", "patching", "origin/autopatch/9.12")
     repo.notes("v9.12.41")
     repo.commit("not a patch")
-    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     repo.tag("v9.12.41", key=repo.project)
     with pytest.raises(policy.PolicyError, match="record no security patch"):
@@ -108,11 +121,11 @@ def test_a_security_branch_tag_without_a_patch_record_or_signature_is_refused(re
 
 
 def test_signers_come_from_the_default_branch_not_the_tag(repo) -> None:
-    git(repo.path, "checkout", "-q", "-B", "patching", "origin/security/9.12")
+    git(repo.path, "checkout", "-q", "-B", "patching", "origin/autopatch/9.12")
     repo.write("security/allowed_signers", f'security-patches namespaces="git" {" ".join(repo.stranger.with_suffix(".pub").read_text().split()[:2])}\n')
     repo.notes("v9.12.41", base="v9.12.40")
     repo.commit("hostile signers")
-    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/security/9.12")
+    git(repo.path, "push", "-q", "origin", "HEAD:refs/heads/autopatch/9.12")
     git(repo.path, "fetch", "-q", "origin")
     repo.tag("v9.12.41", key=repo.stranger)
     with pytest.raises(policy.PolicyError, match="not from an allowed release signer"):
