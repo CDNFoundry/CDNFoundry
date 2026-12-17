@@ -139,6 +139,14 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.8.4 to 2.8.5 {#from-2-8-4}
+
+- **Fleet:** check out `v2.8.5` in the Fleet checkout first, then upgrade as usual. Fleet 2.8.5 reads the security
+  patch status feed from the `autopatch/status` branch.
+- **Images:** the project images are rebuilt, so their services restart during the rollout. No third-party image
+  changes.
+- **Database and configuration:** nothing changes.
+
 ## From 2.8.2 or 2.8.3 to 2.8.4 {#from-2-8-3}
 
 - **Fleet:** check out `v2.8.4` in the Fleet checkout first, then upgrade as usual. Fleet 2.8.4 verifies the release
