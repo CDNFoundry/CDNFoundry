@@ -7,7 +7,7 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: ['security-forward/**']
+    branches: ['autopatch/forward/**']
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
       - name: Check the change with the default branch's checker
         if: >
           steps.pr.outputs.number != '' && steps.pr.outputs.base_ref == 'dev' && steps.pr.outputs.draft == 'false' &&
-          steps.pr.outputs.login == vars.SECURITY_PATCHES_APP_LOGIN && startsWith(steps.pr.outputs.head_ref, 'security-forward/')
+          steps.pr.outputs.login == vars.SECURITY_PATCHES_APP_LOGIN && startsWith(steps.pr.outputs.head_ref, 'autopatch/forward/')
         id: check
         env:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}

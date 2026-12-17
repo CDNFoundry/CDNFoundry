@@ -107,7 +107,7 @@ def test_the_status_feed_is_read_from_the_api_and_checked() -> None:
         raise FileNotFoundError(url)
 
     assert "does not exist yet" in patches.read_status(missing)["unavailable"]
-    assert patches.STATUS_URL.startswith("https://api.github.com/") and "ref=security-status" in patches.STATUS_URL
+    assert patches.STATUS_URL.startswith("https://api.github.com/") and "ref=autopatch/status" in patches.STATUS_URL
 
 
 class FakeEngine:

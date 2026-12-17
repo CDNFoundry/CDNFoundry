@@ -13,6 +13,9 @@ the reason is reported. An older release is never patched instead.
 
 ## What a patch may change {#patch-content}
 
+Patch numbers belong to security patches. From 2.9.0 on, a normal release from `main` is always a new minor or major,
+`vX.Y.0`, so a patch never competes with a normal release for a number.
+
 A security patch `vX.Y.(Z+1)` changes, relative to its base tag, only:
 
 - `core/composer.lock`, `core/package-lock.json`, `edge-agent/go.mod`, `edge-agent/go.sum`, `edge-gateway/go.mod` and
@@ -25,6 +28,10 @@ A security patch `vX.Y.(Z+1)` changes, relative to its base tag, only:
   A line that changes in any other way is refused;
 - one new file, its release notes `docs/operations/releases/vX.Y.(Z+1).md`, and the regenerated release index.
 
+A fix to an OS package inside a project image, such as `busybox` in `cdnfoundry-core`, is recorded with the ecosystem
+`rebuild` and changes no file: CI rebuilds the project images from the same sources, and the image install step picks up
+the fixed package. The release workflow tags the patch only when the scan of the rebuilt images no longer reports it.
+
 `scripts/ci/security_patch_policy.py` refuses anything else: migrations, workflows, scripts, application code, Compose
 topology, configuration, settings, and any dependency no advisory names. A patch therefore needs no database or
 configuration change, and the `VERSION` file stays at the base release.
@@ -36,7 +43,7 @@ configuration change, and the `VERSION` file stays at the base release.
 | Principal | Key | May sign |
 | --- | --- | --- |
 | `release-owner` | The owner's SSH signing key | Every release tag. Normal releases are tagged on `main`. |
-| `security-patches` | The project machine user's SSH signing key | Only security patch tags on `security/X.Y`, whose release notes record the patch and its base. |
+| `security-patches` | The project machine user's SSH signing key | Only security patch tags on `autopatch/X.Y`, whose release notes record the patch and its base. |
 
 The `security-patches` line stays commented out until the owner completes the one-time setup. Until then no security
 patch release verifies.
@@ -122,6 +129,19 @@ The release is not at fault, and `--accept-unverified-release` does not skip thi
 names, then retry. See
 [Fleet cannot verify a release](../troubleshooting/by-symptom.md#fleet-cannot-verify-a-release).
 
+## Branch names {#branches}
+
+Every branch the automation owns starts with `autopatch/`, so it never looks like human release work:
+
+| Branch | Holds | Lifetime |
+| --- | --- | --- |
+| `autopatch/X.Y` | The patches of series X.Y. Patch tags `vX.Y.Z` are signed on it | Created from a release tag, never deleted |
+| `autopatch/forward/vX.Y.Z-YYYYMMDD` | The pull request that forwards patch `vX.Y.Z` to `dev`. The date is the UTC day the patch was tagged | Deleted after the merge |
+| `autopatch/status` | The status feed, one `status.json` | Permanent |
+
+Patches tagged before this naming were released from `security/X.Y`. Those branches and tags stay; the release tag
+check still accepts them. Keep the `security-status` branch too: Fleet 2.8.4 and earlier read the feed there.
+
 ## The daily run {#daily-run}
 
 `.github/workflows/security-patches.yml` runs every day at 03:23 UTC, after every successful CI run of a release tag,
@@ -129,7 +149,7 @@ and on demand. It always runs the code of the default branch, with a read-only t
 
 1. **Find the latest release.** It applies the rules at the top of this page to the highest stable tag. If that tag
    fails a check, the run reports `blocked` with the reason and patches nothing.
-2. **Plan its security branch.** The branch of the latest series is `security/X.Y`:
+2. **Plan its security branch.** The branch of the latest series is `autopatch/X.Y`:
 
    | State | What the run does |
    | --- | --- |
@@ -169,8 +189,9 @@ A day without a qualifying fix changes no branch, tag, or release.
 
 ### The status feed {#status-feed}
 
-A live run writes its result to `status.json` on the `security-status` branch. The branch holds only that file, and each
-run adds one commit on top, without force. The release workflow updates the same file after it confirms a patch, and
+A live run writes its result to `status.json` on the `autopatch/status` branch. The branch holds only that file, and each
+run adds one commit on top, without force. Fleet 2.8.4 and earlier read the feed from the `security-status` branch, so
+every live run publishes the same `status.json` there too. The release workflow updates the same file after it confirms a patch, and
 records the patch as `latest_patch`. A later daily run keeps `latest_patch` until a newer patch replaces it.
 
 Fleet reads the feed from the GitHub contents API and shows it on the Fleet web Security page. The feed is information
@@ -211,17 +232,17 @@ python3 scripts/ci/security_patches.py status --fixture world.json --out /tmp/pa
 A live run (not a dry run) continues after the candidate is prepared:
 
 1. **Push the branch.** The `push` job of `security-patches.yml` checks the candidate again with the default branch's
-   checker and pushes one commit to `security/X.Y` with a GitHub App token that can write only `security/*` branches.
+   checker and pushes one commit to `autopatch/X.Y` with a GitHub App token that can write only `autopatch/` branches.
    It never force-pushes. Creating the branch pushes the release tag's commit. Advancing it pushes a merge commit whose
    tree is the newer release, so the branch keeps the patches released from it. The candidate's tree goes on top as a
    new commit. A concurrency group per series keeps two runs from pushing at once.
-2. **Qualify.** The push starts `ci.yml` on `security/X.Y`, with the same jobs as every release: PHP, Go, the image
+2. **Qualify.** The push starts `ci.yml` on `autopatch/X.Y`, with the same jobs as every release: PHP, Go, the image
    builds and scans, the Compose runtime checks (authoritative DNS through DNSdist, proxying, uploaded TLS, caching and
    purge), the full backend end-to-end run, the scale run, the docs gate, and provenance. CI runs from the branch, so it
    is the workflow of the base release.
 3. **Tag.** `security-release.yml` starts when that CI run succeeds. It runs default-branch code in the
    `security-release` environment and reads the candidate with git only. It tags only when all of these hold:
-   - CI succeeded for the exact commit, and the commit is still the head of `security/X.Y`;
+   - CI succeeded for the exact commit, and the commit is still the head of `autopatch/X.Y`;
    - the patch content rule passes again, and every recorded advisory is resolved: each package is at its fixed version
      or later, and each image advisory is gone from the CI run's image scans;
    - the base is still the latest release and the tag is the next free version. If either moved, it stops and the next
@@ -260,7 +281,7 @@ After a patch is confirmed, `security-release.yml` brings the same fixes to `dev
    is. It regenerates every missing update on `dev`'s own lockfiles and images with the package managers. It never cherry-picks, so a `dev` that has
    moved on still gets a correct change. It adds the patch's release notes and regenerates the release index with
    `dev`'s own generator.
-2. A second job pushes the change to `security-forward/vX.Y.Z` with the App token and opens one pull request to `dev`
+2. A second job pushes the change to `autopatch/forward/vX.Y.Z-YYYYMMDD` (see [Branch names](#branches)) with the App token and opens one pull request to `dev`
    titled "Security patch vX.Y.Z: forward its fixes to dev". The description links the release and says, per
    advisory, "applied" or "already present on dev" with the evidence (the version or digest `dev` has). A retry
    replaces the branch and updates the same pull request; it never opens a second one.
@@ -271,12 +292,12 @@ After a patch is confirmed, `security-release.yml` brings the same fixes to `dev
    patches app, targets `dev`, and changes only lockfiles, image references (in the production files and their copies in `compose.dev.yml` and
    `tests/e2e/`), the release notes, and the release index. `dev`'s existing rules still apply.
 
-A `security/*` branch is never merged into `dev` or `main`. A failure while forwarding never touches the published
+An `autopatch/X.Y` branch is never merged into `dev` or `main`. A failure while forwarding never touches the published
 patch.
 
 Routine Dependabot updates on `dev` are unchanged. A Dependabot security update that merges on `dev` still gets a
 `<version>-secfix` marker tag. That tag marks the fix on `dev`; it is not a release, does not match `v*`, and never
-starts a build. Security releases are the `vX.Y.Z` tags on `security/X.Y`.
+starts a build. Security releases are the `vX.Y.Z` tags on `autopatch/X.Y`.
 
 ## One-time setup {#setup}
 
@@ -313,9 +334,11 @@ The workflows are inert until the project owner finishes these steps in GitHub. 
 
    | Target | Rules | Bypass |
    | --- | --- | --- |
-   | Branches `security/*` | Restrict creations, updates, and deletions; block force pushes | The App |
+   | Branches `autopatch/[0-9]*` | Restrict creations, updates, and deletions; block force pushes | The App |
+   | Branch `autopatch/status` | Restrict creations, updates, and deletions; block force pushes | The App |
+   | Branches `security/*`, which hold patches tagged before 2.8.5 | Restrict creations, updates, and deletions; block force pushes | The App |
    | Branch `security-status` | Restrict creations, updates, and deletions; block force pushes | The App |
-   | Branches `security-forward/*` | Restrict creations and updates. Leave deletions allowed: the merge workflow deletes the branch after merging | The App |
+   | Branches `autopatch/forward/**` | Restrict creations and updates. Leave deletions allowed: the merge workflow deletes the branch after merging | The App |
    | Tags `v*` | Restrict creations, updates, and deletions | The owner and the App |
 
    The App appears under **Add bypass** only after it is installed on the repository (step 3), so install it first.
@@ -328,7 +351,7 @@ The workflows are inert until the project owner finishes these steps in GitHub. 
    assets without credentials.
 8. **First runs.** Open **Actions → Security patches → Run workflow** with **Dry run** selected, and read the summary.
    When it reports the latest release and a result you expect, set `SECURITY_PATCHES_LIVE` to `true`. The next daily
-   run, or the next normal release, creates `security/X.Y`.
+   run, or the next normal release, creates `autopatch/X.Y`.
 
 </div>
 
@@ -340,9 +363,9 @@ on their own Fleet machine; see [Fleet web: Security patches](fleet-web.md#secur
 | Symptom | Cause and action |
 | --- | --- |
 | The daily run reports `not-fully-checked` | A source did not answer. The next run tries again. Nothing was published. |
-| The daily run reports `blocked` for a series | A newer normal release lacks fixes released from `security/X.Y`. Publish a normal release that carries them; the next run advances the branch. |
+| The daily run reports `blocked` for a series | A newer normal release lacks fixes released from `autopatch/X.Y`. Publish a normal release that carries them; the next run advances the branch. |
 | The prepare job fails and names a rule | The fix needs a change the patch content rule forbids. Ship it in a normal release. |
-| CI fails on `security/X.Y` | Nothing is tagged. Read the failed job. The next daily run prepares the candidate again; a fix that needs code goes into a normal release. |
+| CI fails on `autopatch/X.Y` | Nothing is tagged. Read the failed job. The next daily run prepares the candidate again; a fix that needs code goes into a normal release. |
 | The tag job reports a collision | A tag of that name points at another commit. Nothing is pushed. Pick the fix up in the next normal release; never move a pushed tag. |
 | The status feed says `publish-failed` | The release, an asset, or an image is missing. Fleet refuses the tag. Publish a new patch or a normal release; do not repair the release by hand. |
 | The forward pull request is a draft | A fix could not be applied on `dev` safely. A maintainer applies it in a normal pull request and closes the draft. |

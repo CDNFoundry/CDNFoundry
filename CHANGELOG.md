@@ -7,6 +7,28 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.8.5] - 2026-12-17
+
+See the [release notes](docs/operations/releases/v2.8.5.md).
+
+### Changed
+
+- **Automatic security patch branches start with `autopatch/`.** Series branches are `autopatch/X.Y`, forward pull
+  requests use `autopatch/forward/vX.Y.Z-YYYYMMDD`, and the status feed is `autopatch/status`. The feed is still
+  published to `security-status` for Fleet 2.8.4 and earlier, and patches already tagged on `security/X.Y` stay valid.
+  The owner adds the `autopatch/` rulesets once; see
+  [Security patches](docs/operations/security-patches.md#branches).
+- **Patch numbers belong to security patches.** From 2.9.0 on, a normal release from `main` is always a new minor or
+  major (`vX.Y.0`), and the release tag check refuses a normal release with a patch number. A security patch
+  `vX.Y.(Z+1)` can then never collide with a normal release, as one nearly did with 2.8.5.
+
+### Fixed
+
+- **The daily security patch run can fix OS packages inside project images again.** It records such a fix with the
+  ecosystem `rebuild`, but the patch content rule refused that ecosystem, so the run of 17 December 2026 prepared no
+  patch for the busybox and sqlite-libs advisories. The rule now accepts it; the release workflow still tags only after
+  the scan of the rebuilt images is clean.
+
 ## [2.8.4] - 2026-12-17
 
 See the [release notes](docs/operations/releases/v2.8.4.md).

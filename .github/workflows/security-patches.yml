@@ -57,7 +57,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch every release tag and security branch
-        run: git fetch --force --tags origin '+refs/heads/security/*:refs/remotes/origin/security/*'
+        run: git fetch --force --tags origin '+refs/heads/autopatch/*:refs/remotes/origin/autopatch/*'
       - name: Install the checker's dependencies
         run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
       - name: Plan
@@ -151,7 +151,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch every release tag and security branch
-        run: git fetch --force --tags origin '+refs/heads/security/*:refs/remotes/origin/security/*'
+        run: git fetch --force --tags origin '+refs/heads/autopatch/*:refs/remotes/origin/autopatch/*'
       - name: Install the checker's dependencies
         run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -174,7 +174,7 @@ jobs:
             candidate=(--candidate refs/security-patches/candidate)
           fi
           echo "sha=$(python3 scripts/ci/security_patches.py branch-commit --out security-patches "${candidate[@]}")" >> "${GITHUB_OUTPUT}"
-      - name: Get a token that can write only security branches
+      - name: Get a token that can write only autopatch branches
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -188,7 +188,7 @@ jobs:
           BRANCH: ${{ needs.plan.outputs.branch }}
         run: |
           set -euo pipefail
-          [[ "${BRANCH}" =~ ^security/[0-9]+\.[0-9]+$ ]]
+          [[ "${BRANCH}" =~ ^autopatch/[0-9]+\.[0-9]+$ ]]
           git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/${BRANCH}"
           echo "Pushed ${SHA} to ${BRANCH}; CI qualifies it next." >> "${GITHUB_STEP_SUMMARY}"
 
@@ -203,7 +203,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: security-status
+      group: autopatch-status
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -216,19 +216,26 @@ jobs:
         with:
           name: security-patches-plan
           path: security-patches
-      - name: Build the status commit on top of the security-status branch
+      - name: Build the status commit on top of the autopatch/status branch
         id: commit
         run: |
           set -euo pipefail
           parent=""
-          if git fetch --no-tags origin '+refs/heads/security-status:refs/remotes/origin/security-status' 2>/dev/null; then
-            parent="$(git rev-parse refs/remotes/origin/security-status)"
+          legacy=""
+          if git fetch --no-tags origin '+refs/heads/autopatch/status:refs/remotes/origin/autopatch/status' 2>/dev/null; then
+            parent="$(git rev-parse refs/remotes/origin/autopatch/status)"
             git show "${parent}:status.json" > previous-status.json || true
+          fi
+          # Fleet 2.8.4 and earlier read the feed from security-status, so the same status.json is published there too.
+          if git fetch --no-tags origin '+refs/heads/security-status:refs/remotes/origin/security-status' 2>/dev/null; then
+            legacy="$(git rev-parse refs/remotes/origin/security-status)"
+            if [[ ! -s previous-status.json ]]; then git show "${legacy}:status.json" > previous-status.json || true; fi
           fi
           previous=()
           if [[ -s previous-status.json ]]; then previous=(--previous previous-status.json); fi
           python3 scripts/ci/security_patches.py status --out security-patches "${previous[@]}"
           echo "sha=$(python3 scripts/ci/security_patches.py status-commit --out security-patches --parent "${parent}")" >> "${GITHUB_OUTPUT}"
+          echo "legacy_sha=$(python3 scripts/ci/security_patches.py status-commit --out security-patches --parent "${legacy}")" >> "${GITHUB_OUTPUT}"
       - name: Get a token that can write the status branch
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -240,7 +247,9 @@ jobs:
         env:
           TOKEN: ${{ steps.app.outputs.token }}
           SHA: ${{ steps.commit.outputs.sha }}
+          LEGACY_SHA: ${{ steps.commit.outputs.legacy_sha }}
         run: |
           set -euo pipefail
-          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/security-status"
-          echo "Published status.json on security-status." >> "${GITHUB_STEP_SUMMARY}"
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/autopatch/status"
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${LEGACY_SHA}:refs/heads/security-status"
+          echo "Published status.json on autopatch/status and security-status." >> "${GITHUB_STEP_SUMMARY}"

@@ -30,7 +30,8 @@ DOCKERFILE = re.compile(r"(^|/)Dockerfile(\.[A-Za-z0-9_.-]+)?$")
 # Files that must name the same images as production (the development stack and the e2e scripts that qualify it). A patch
 # may change them only by repeating, character for character, an image move it already made in compose.prod.yml or a Dockerfile.
 MIRROR = re.compile(r"^(compose\.dev\.yml|tests/e2e/[A-Za-z0-9_]+\.py)$")
-ECOSYSTEMS = {"composer", "npm", "go", "image"}
+# "rebuild": an OS package inside a project image, fixed by rebuilding the image from the same sources; it changes no file.
+ECOSYSTEMS = {"composer", "npm", "go", "image", "rebuild"}
 # Images whose two-part tags are a language or OS minor line (php 8.5, alpine 3.22): only the digest may move there.
 MINOR_LINES = {"php", "alpine", "golang", "node", "python"}
 # How many modules Go may move with one named module. More is churn, not a security fix.

@@ -1,6 +1,6 @@
 name: Security release
 
-# Tags a security patch once CI has qualified the head of its security/X.Y branch, and confirms the publication after
+# Tags a security patch once CI has qualified the head of its autopatch/X.Y branch, and confirms the publication after
 # CI has published the tag. Runs only default-branch code: it reads the candidate with git and never checks it out or
 # runs it. The signing key lives in the security-release environment, which only the default branch may use.
 # See docs/operations/security-patches.md.
@@ -8,7 +8,7 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: ['security/**', 'v*']
+    branches: ['autopatch/[0-9]*', 'v*']
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
     name: Tag the qualified security patch
     if: >
       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
-      startsWith(github.event.workflow_run.head_branch, 'security/')
+      startsWith(github.event.workflow_run.head_branch, 'autopatch/')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: security-release
@@ -35,7 +35,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch every release tag and security branch
-        run: git fetch --force --tags origin '+refs/heads/security/*:refs/remotes/origin/security/*'
+        run: git fetch --force --tags origin '+refs/heads/autopatch/*:refs/remotes/origin/autopatch/*'
       - name: Install the checker's dependencies
         run: python3 -m pip install --quiet --require-hashes -r tests/fleet/requirements.txt
       - name: Read the image scans of the qualifying CI run
@@ -149,7 +149,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: security-status
+      group: autopatch-status
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,19 +162,26 @@ jobs:
         with:
           name: security-release-confirmation
           path: security-release
-      - name: Build the status commit on top of the security-status branch
+      - name: Build the status commit on top of the autopatch/status branch
         id: commit
         run: |
           set -euo pipefail
           parent=""
-          if git fetch --no-tags origin '+refs/heads/security-status:refs/remotes/origin/security-status' 2>/dev/null; then
-            parent="$(git rev-parse refs/remotes/origin/security-status)"
+          legacy=""
+          if git fetch --no-tags origin '+refs/heads/autopatch/status:refs/remotes/origin/autopatch/status' 2>/dev/null; then
+            parent="$(git rev-parse refs/remotes/origin/autopatch/status)"
             git show "${parent}:status.json" > previous-status.json || true
+          fi
+          # Fleet 2.8.4 and earlier read the feed from security-status, so the same status.json is published there too.
+          if git fetch --no-tags origin '+refs/heads/security-status:refs/remotes/origin/security-status' 2>/dev/null; then
+            legacy="$(git rev-parse refs/remotes/origin/security-status)"
+            if [[ ! -s previous-status.json ]]; then git show "${legacy}:status.json" > previous-status.json || true; fi
           fi
           previous=()
           if [[ -s previous-status.json ]]; then previous=(--previous previous-status.json); fi
           python3 scripts/ci/security_patches.py status --out security-release --confirmed security-release/confirm.json "${previous[@]}"
           echo "sha=$(python3 scripts/ci/security_patches.py status-commit --out security-release --parent "${parent}")" >> "${GITHUB_OUTPUT}"
+          echo "legacy_sha=$(python3 scripts/ci/security_patches.py status-commit --out security-release --parent "${legacy}")" >> "${GITHUB_OUTPUT}"
       - name: Get a token that can write the status branch
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -186,9 +193,11 @@ jobs:
         env:
           TOKEN: ${{ steps.app.outputs.token }}
           SHA: ${{ steps.commit.outputs.sha }}
+          LEGACY_SHA: ${{ steps.commit.outputs.legacy_sha }}
         run: |
           set -euo pipefail
-          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/security-status"
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/autopatch/status"
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${LEGACY_SHA}:refs/heads/security-status"
 
   forward-prepare:
     name: Regenerate the fixes on dev
@@ -201,6 +210,7 @@ jobs:
     outputs:
       needed: ${{ steps.forward.outputs.needed }}
       draft: ${{ steps.forward.outputs.draft }}
+      branch: ${{ steps.forward.outputs.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,6 +243,7 @@ jobs:
           {
             echo "needed=$(jq -r '.commit != null' security-forward/forward.json)"
             echo "draft=$(jq -r .draft security-forward/forward.json)"
+            echo "branch=$(jq -r .branch security-forward/forward.json)"
           } >> "${GITHUB_OUTPUT}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -282,10 +293,12 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ github.event.workflow_run.head_branch }}
           DRAFT: ${{ needs.forward-prepare.outputs.draft }}
+          BRANCH: ${{ needs.forward-prepare.outputs.branch }}
         run: |
           set -euo pipefail
           [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          branch="security-forward/${TAG}"
+          [[ "${BRANCH}" =~ ^autopatch/forward/v[0-9]+\.[0-9]+\.[0-9]+-[0-9]{8}$ ]]
+          branch="${BRANCH}"
           # The branch belongs to this workflow: a retry replaces it with the change regenerated on the current dev.
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/security-patches/forward:refs/heads/${branch}"
           number=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" --base dev --state open --json number --jq '.[0].number // empty')
