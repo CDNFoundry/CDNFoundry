@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-var version = "2.8.2"
+var version = "2.8.4"
 
 var logger = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
