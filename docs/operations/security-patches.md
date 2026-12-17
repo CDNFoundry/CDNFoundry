@@ -25,6 +25,10 @@ A security patch `vX.Y.(Z+1)` changes, relative to its base tag, only:
   A line that changes in any other way is refused;
 - one new file, its release notes `docs/operations/releases/vX.Y.(Z+1).md`, and the regenerated release index.
 
+A fix to an OS package inside a project image, such as `busybox` in `cdnfoundry-core`, is recorded with the ecosystem
+`rebuild` and changes no file: CI rebuilds the project images from the same sources, and the image install step picks up
+the fixed package. The release workflow tags the patch only when the scan of the rebuilt images no longer reports it.
+
 `scripts/ci/security_patch_policy.py` refuses anything else: migrations, workflows, scripts, application code, Compose
 topology, configuration, settings, and any dependency no advisory names. A patch therefore needs no database or
 configuration change, and the `VERSION` file stays at the base release.
