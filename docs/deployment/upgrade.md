@@ -139,6 +139,15 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.8.2 or 2.8.3 to 2.8.4 {#from-2-8-3}
+
+- **Fleet:** check out `v2.8.4` in the Fleet checkout first, then upgrade as usual. Fleet 2.8.4 verifies the release
+  with the Sigstore trusted root in the checkout, so the Fleet machine no longer needs to reach
+  `tuf-repo-cdn.sigstore.dev`. It still needs HTTPS access to `api.github.com`, `github.com`, and `ghcr.io`.
+- **Images:** from 2.8.2, the release pulls new images for valkey, loki, and postgres, as 2.8.3 did. From 2.8.3, no
+  image changes. The core image is rebuilt with the updated PHP dependencies, so the control services restart.
+- **Database and configuration:** nothing changes.
+
 ## From 2.8.1 to 2.8.2 {#from-2-8-1}
 
 - **Fleet:** check out `v2.8.2` in the Fleet checkout first, then upgrade as usual.

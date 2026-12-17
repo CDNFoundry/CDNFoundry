@@ -7,6 +7,27 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.8.4] - 2026-12-17
+
+See the [release notes](docs/operations/releases/v2.8.4.md).
+
+### Fixed
+
+- **Fleet verifies a release on networks that block the Sigstore CDN.** Fleet checks the CI signature of a release
+  manifest against a Sigstore trusted root shipped in the checkout, pinned by SHA-256, so it no longer downloads
+  trust data from `tuf-repo-cdn.sigstore.dev`. Where that site answers 403, Fleet 2.8.3 and earlier reported a valid
+  release as a signature that does not verify. When cosign cannot load its trust material, Fleet now says the
+  verifier is unavailable instead of blaming the release.
+- The forward of a security patch to `dev` missed image moves that change only the digest, so `dev` kept the postgres
+  image that 2.8.3 had replaced. 2.8.4 ships the 2.8.3 postgres digest, and later forwards carry such moves.
+
+### Security
+
+- PHP dependencies move to fixed releases for advisories reported on 16 December 2026: symfony/error-handler,
+  html-sanitizer, http-foundation, http-kernel, mailer, mime and routing, guzzlehttp/guzzle, nette/php-generator, and
+  vlucas/phpdotenv.
+- Carries every image fix of the 2.8.3 security patch.
+
 ## [2.8.2] - 2026-12-15
 
 See the [release notes](docs/operations/releases/v2.8.2.md).

@@ -158,7 +158,7 @@ this machine`. Fleet checks the signature with a cosign build it downloads once;
 2. Run `curl -sI https://github.com` on the Fleet machine. It must answer.
 
 **Fix:** allow HTTPS from the Fleet machine to `github.com`, restore the checkout with `git checkout -- scripts/`,
-update the Fleet checkout to a release that ships the trusted root, or run Fleet on a supported machine, then retry. The
+check out `v2.8.4` or later in the Fleet checkout (it ships the trusted root), or run Fleet on a supported machine, then retry. The
 `--accept-unverified-release` option does not apply: it covers only releases that lack proofs, and this release has
 them. Details: [Security patches](../operations/security-patches.md#verifier-unavailable).
 
