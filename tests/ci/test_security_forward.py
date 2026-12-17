@@ -83,6 +83,15 @@ def test_dev_on_the_old_image_moves_to_the_patched_one(repo, world, tmp_path: Pa
     assert sp.forward_paths_ok(repo.path, "dev", result.commit) == []
 
 
+def test_dev_on_the_old_digest_of_the_same_tag_moves_to_the_patched_digest(repo, world, tmp_path: Path) -> None:
+    fix = {"id": "CVE-2026-9", "ecosystem": "image", "package": "postgres", "from": f"postgres:18.6-alpine3.24@{A}", "to": f"postgres:18.6-alpine3.24@{B}"}
+    present, evidence = sp.fix_present(repo.path, "HEAD", fix)
+    assert not present and evidence == f"postgres:18.6-alpine3.24@{A}"
+    repo.write(sp.COMPOSE, f"services:\n  database:\n    image: postgres:18.6-alpine3.24@{C}\n")
+    repo.commit("dev on a later digest")
+    assert sp.fix_present(repo.path, "HEAD", fix)[0]
+
+
 def test_a_retry_builds_the_same_change_for_the_same_pull_request_branch(repo, world, tmp_path: Path) -> None:
     publish_patch(repo, world, tmp_path)
     first = sp.forward(repo.path, "v9.12.41", "dev", sp.LockfileOnly())
