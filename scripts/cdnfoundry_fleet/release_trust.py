@@ -52,6 +52,13 @@ MAXIMUM_COSIGN_BYTES = 256 * 1024 * 1024
 MANIFEST_ASSET, BUNDLE_ASSET = "release-manifest.json", "release-manifest.sigstore.json"
 MAXIMUM_ASSET_BYTES = 1_048_576
 # Hosts GitHub sends release data and release assets from. Any other redirect is refused.
+# The Sigstore public-good trusted root (Fulcio CAs, Rekor and CT logs, timestamp authority), shipped with Fleet so
+# verification works offline and never depends on tuf-repo-cdn.sigstore.dev, which some networks block. It comes from
+# github.com/sigstore/root-signing targets/trusted_root.json; replace it, and this hash, when Sigstore rotates its keys.
+TRUSTED_ROOT = Path(__file__).with_name("sigstore_trusted_root.json")
+TRUSTED_ROOT_SHA256 = "6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66"
+# cosign output that means the verifier could not reach or load its trust material, not that the signature is wrong.
+VERIFIER_FAILURES = ("tuf", "trusted root is required", "failed to download", "dial tcp", "no such host", "i/o timeout")
 GITHUB_HOSTS = {"api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
 STABLE = re.compile(r"^v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$")
 # What each principal of the allowed signers file may sign.
@@ -85,8 +92,8 @@ class VerifierUnavailable(ValidationError):
         self.tag = tag
         super().__init__(
             f"Fleet cannot check the CI signature of release {tag} on this machine: {cause}. Fleet checks it with cosign "
-            f"{COSIGN_VERSION}, which it downloads from github.com once; it needs HTTPS access to github.com and "
-            "tuf-repo-cdn.sigstore.dev. Fix the cause and retry. --accept-unverified-release does not skip this check."
+            f"{COSIGN_VERSION}, which it downloads from github.com once, and the Sigstore trusted root shipped in the checkout. "
+            "Fix the cause and retry. --accept-unverified-release does not skip this check."
         )
 
 
@@ -269,15 +276,20 @@ def verify_bundle(manifest: bytes, bundle: bytes, tag: str, run: Run = subproces
     """Check the keyless Sigstore signature CI made over the manifest, for the project's ci.yml on this tag."""
     if binary is None:
         binary = str(cosign_binary(tag)) if run is subprocess.run else "cosign"
+    if not TRUSTED_ROOT.is_file() or _sha256(TRUSTED_ROOT) != TRUSTED_ROOT_SHA256:
+        raise VerifierUnavailable(tag, f"the Sigstore trusted root {TRUSTED_ROOT.name} in the checkout is missing or altered")
     with tempfile.TemporaryDirectory(prefix="cdnf-release-") as folder:
         Path(folder, MANIFEST_ASSET).write_bytes(manifest)
         Path(folder, BUNDLE_ASSET).write_bytes(bundle)
         try:
-            result = run([binary, "verify-blob", "--bundle", str(Path(folder, BUNDLE_ASSET)), "--certificate-identity", certificate_identity(tag),
+            result = run([binary, "verify-blob", "--trusted-root", str(TRUSTED_ROOT), "--bundle", str(Path(folder, BUNDLE_ASSET)), "--certificate-identity", certificate_identity(tag),
                           "--certificate-oidc-issuer", OIDC_ISSUER, str(Path(folder, MANIFEST_ASSET))],
                          capture_output=True, text=True, check=False, timeout=300)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise VerifierUnavailable(tag, f"cosign could not run: {exc}") from exc
+    output = (result.stderr or result.stdout).strip()
+    if result.returncode != 0 and any(marker in output.lower() for marker in VERIFIER_FAILURES):
+        raise VerifierUnavailable(tag, f"cosign could not load its trust material: {output[-300:]}")
     if result.returncode != 0:
         raise ValidationError(f"The CI signature of the {tag} release manifest does not verify for {certificate_identity(tag)}: "
                               + (result.stderr or result.stdout).strip()[-300:])

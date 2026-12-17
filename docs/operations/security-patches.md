@@ -59,8 +59,10 @@ them, and builds and signs its own manifest from the checkout. It no longer look
 Verification needs no Docker on the Fleet machine. The first time, Fleet downloads the cosign build for its system
 (Linux, macOS, or Windows, on x86-64 or ARM64; Windows on x86-64 only) from the cosign release on GitHub into
 `~/.cache/cdnfoundry-fleet` (`%LOCALAPPDATA%\cdnfoundry-fleet` on Windows). It checks the file against a SHA-256 pinned
-in Fleet before every use and never runs a file that does not match. The Fleet machine needs HTTPS access to
-`api.github.com`, `github.com`, `tuf-repo-cdn.sigstore.dev`, and `ghcr.io`.
+in Fleet before every use and never runs a file that does not match. cosign checks the signature against the Sigstore
+trusted root shipped in the checkout (`scripts/cdnfoundry_fleet/sigstore_trusted_root.json`, also pinned by SHA-256),
+so it never fetches trust material from the Sigstore content network. The Fleet machine needs HTTPS access to
+`api.github.com`, `github.com`, and `ghcr.io`.
 
 Fleet pins the allowed signers file in its vault the first time a release verifies. After that, it reads signers only
 from the vault. A release whose own `security/allowed_signers` differs replaces the pinned file only after its tag
@@ -253,8 +255,9 @@ After a patch is confirmed, `security-release.yml` brings the same fixes to `dev
 `main` already holds them and merges without conflicts:
 
 1. A job without a token checks, for each recorded fix, whether `dev` already has it (the package at the fixed
-   version or later, or the image at the patched reference or later in its tag line). It regenerates every missing
-   update on `dev`'s own lockfiles and images with the package managers. It never cherry-picks, so a `dev` that has
+   version or later, or the image at the patched reference or later in its tag line). A digest-only move keeps the
+   tag, so `dev` still on the digest the patch replaced needs the fix, and any other digest of that tag is left as it
+   is. It regenerates every missing update on `dev`'s own lockfiles and images with the package managers. It never cherry-picks, so a `dev` that has
    moved on still gets a correct change. It adds the patch's release notes and regenerates the release index with
    `dev`'s own generator.
 2. A second job pushes the change to `security-forward/vX.Y.Z` with the App token and opens one pull request to `dev`

@@ -100,6 +100,49 @@ The site answers `403`, `415` or `503` to a file upload on a domain that uses up
 **Fix:** switch the domain to Observe while you find out why, or change the path's settings.
 Details: [Upload scanning](../guides/upload-scanning.md#refusals).
 
+## Fleet waits at Show the plan
+
+After you choose **Show the plan for vX**, Fleet may need to download Cosign to verify
+the release signature. Fleet web and `upgrade --plan-only` show no download progress.
+The checkout on the machine running Fleet determines which verifier it needs. You can
+see this wait on your first upgrade from 2.7.0 using a 2.8.1 or newer checkout.
+
+On macOS or Linux, leave the plan running. In a second terminal on the same machine,
+run this command twice a few seconds apart:
+
+```sh
+ls -lh "${XDG_CACHE_HOME:-$HOME/.cache}/cdnfoundry-fleet/" | grep cosign
+```
+
+If the `.partial` file grows, let the download finish. Restarting the process discards
+that progress. Fleet checks the file against its pinned SHA-256, renames it, and continues
+preparing the plan. Later runs reuse the verified file. If Fleet prints an error, follow
+[Fleet cannot verify a release](#fleet-cannot-verify-a-release).
+
+If the transfer stalls and you use `python3 scripts/fleet-web.py` on macOS, stop the
+waiting preview with Ctrl+C in the terminal that launched it. From the same checkout,
+run this to retry with a progress meter using Fleet's Python environment:
+
+```sh
+PYTHONPATH=scripts "$HOME/.config/cdnfoundry-fleet/venv/bin/python" - <<'PY'
+import subprocess
+from cdnfoundry_fleet.release_trust import cosign_binary
+
+def download(url, target):
+    subprocess.run([
+        "curl", "--fail", "--location", "--proto", "=https",
+        "--progress-bar", "--retry", "2", "--connect-timeout", "20",
+        "--speed-limit", "1024", "--speed-time", "90",
+        "--output", str(target), url,
+    ], check=True)
+
+print("Verified and cached:", cosign_binary("checkout release", download=download))
+PY
+```
+
+When you see `Verified and cached`, run `python3 scripts/fleet-web.py` and choose
+**Show the plan for vX** again. You can review the plan before applying the upgrade.
+
 ## Fleet cannot verify a release
 
 `upgrade`, `set-release`, or a Fleet web action stops with `Fleet cannot check the CI signature of release vX.Y.Z on
@@ -108,10 +151,14 @@ this machine`. Fleet checks the signature with a cosign build it downloads once;
 1. Read the cause after the colon. `could not be downloaded` means the Fleet machine cannot reach `github.com`.
    `does not match its pinned SHA-256` means the download was changed on the way; Fleet did not run it.
    `has no build for` names a system and processor that cosign does not ship for.
-2. Run `curl -sI https://github.com` and `curl -sI https://tuf-repo-cdn.sigstore.dev` on the Fleet machine. Both must
-   answer.
+   `trusted root ... is missing or altered` means the checkout's `sigstore_trusted_root.json` was changed or removed.
+   `could not load its trust material` means cosign could not read the trusted root. A Fleet checkout from 2.8.3 or
+   earlier instead reports `does not verify ... tuf refresh failed ... 403`: it fetches the root from
+   `tuf-repo-cdn.sigstore.dev`, which some networks block. The release is not at fault.
+2. Run `curl -sI https://github.com` on the Fleet machine. It must answer.
 
-**Fix:** allow HTTPS from the Fleet machine to those hosts, or run Fleet on a supported machine, then retry. The
+**Fix:** allow HTTPS from the Fleet machine to `github.com`, restore the checkout with `git checkout -- scripts/`,
+check out `v2.8.4` or later in the Fleet checkout (it ships the trusted root), or run Fleet on a supported machine, then retry. The
 `--accept-unverified-release` option does not apply: it covers only releases that lack proofs, and this release has
 them. Details: [Security patches](../operations/security-patches.md#verifier-unavailable).
 

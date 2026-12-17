@@ -269,7 +269,7 @@ Fleet upgrades to the release your checkout is on. Check out the newer release f
 2. Choose **Show the plan for vX**. On a new fleet, choose **Use release vX for the
    first install** instead. Fleet looks up the published images and signs the release
    itself. If you sign releases yourself, open **I sign releases myself** and paste your
-   key and manifest.
+   key and manifest. If the plan takes time to appear, [check the verifier download](../troubleshooting/by-symptom.md#fleet-waits-at-show-the-plan).
 3. Read the page. It shows the release, its profile, whether it holds an
    irreversible migration, each image or config that changes, and the ordered
    plan. Services that do not change are listed as "Unchanged, not restarted".

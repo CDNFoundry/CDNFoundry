@@ -256,8 +256,12 @@ def fix_present(repo: Path, ref: str, fix: dict[str, Any]) -> tuple[bool, str]:
         refs = [r for r in have["images"] if (patch_policy.image_parts(r) or ("",))[0] == package]
         if not refs:
             return True, f"{package} is no longer used"
+        source = str(fix.get("from", ""))
         for found in refs:
-            if found == wanted or patch_policy.image_move_allowed(wanted, found) is None:
+            if found == wanted:
+                continue
+            # A digest-only move keeps the tag, so the tag cannot say which digest is later: the release's old digest still needs the fix.
+            if found != source and patch_policy.image_move_allowed(wanted, found) is None:
                 continue
             return False, found
         return True, refs[0]
