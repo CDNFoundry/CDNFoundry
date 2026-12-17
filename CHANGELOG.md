@@ -26,7 +26,9 @@ See the [release notes](docs/operations/releases/v2.8.4.md).
 - PHP dependencies move to fixed releases for advisories reported on 16 December 2026: symfony/error-handler,
   html-sanitizer, http-foundation, http-kernel, mailer, mime and routing, guzzlehttp/guzzle, nette/php-generator, and
   vlucas/phpdotenv.
-- vite, used to build the panel assets, moves to 8.3.7 for a critical advisory in its development server.
+- vite moves to 8.3.7 for the panel assets and to 6.4.6 for the documentation site, for a critical advisory in its
+  development server.
+- The core image installs sqlite-libs 3.54.1-r1 for CVE-2026-119586.
 - Carries every image fix of the 2.8.3 security patch.
 
 ## [2.8.2] - 2026-12-15

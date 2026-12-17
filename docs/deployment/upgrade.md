@@ -145,7 +145,7 @@ are coming from a release older than 2.3.0.
   with the Sigstore trusted root in the checkout, so the Fleet machine no longer needs to reach
   `tuf-repo-cdn.sigstore.dev`. It still needs HTTPS access to `api.github.com`, `github.com`, and `ghcr.io`.
 - **Images:** from 2.8.2, the release pulls new images for valkey, loki, and postgres, as 2.8.3 did. From 2.8.3, no
-  image changes. The core image is rebuilt with the updated PHP dependencies, so the control services restart.
+  image changes. The core image is rebuilt with the updated PHP dependencies and sqlite-libs, so the control services restart.
 - **Database and configuration:** nothing changes.
 
 ## From 2.8.1 to 2.8.2 {#from-2-8-1}
