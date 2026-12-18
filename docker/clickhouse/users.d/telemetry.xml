@@ -16,7 +16,8 @@
       <constraints>
         <max_execution_time><min>1</min><max>60</max></max_execution_time>
         <max_rows_to_read><max>50000000</max></max_rows_to_read>
-        <max_result_rows><max>10001</max></max_result_rows>
+        <!-- Pages answer at most 10,001 rows; a request log export reads up to 100,000 rows and one more in one query. -->
+        <max_result_rows><max>100001</max></max_result_rows>
         <max_memory_usage><max>2147483648</max></max_memory_usage>
       </constraints>
     </cdnf_reader>
