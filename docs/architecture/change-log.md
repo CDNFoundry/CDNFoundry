@@ -5,7 +5,7 @@ description: One ordered, signed log of immutable objects that the control plane
 
 # The change log
 
-The change log is one ordered list of changes to the objects that edges serve. The control plane writes each changed object once. It does not write a copy for each edge. A signed segment of the log, and the objects it names, are stored in a private object store.
+The change log is one ordered list of changes to the objects that edges serve. The control plane writes each changed object once. It does not write a copy for each edge. A signed segment of the log, and the objects it names, are stored in a private object store: one service, a cluster of nodes, or an external S3-compatible service.
 
 This page describes what the control plane writes today. Edge agents do not read the log yet: delivery to edges still uses the per-edge artifacts, which are unchanged. The log is written in parallel so it can be proven first.
 

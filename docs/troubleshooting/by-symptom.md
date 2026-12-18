@@ -175,6 +175,26 @@ menu still show the base release, such as 2.8.5. Edges show the patch number.
 **Fix:** none is needed for serving or security. The panels show the patch number from the next release on. Details:
 [Security patches](../operations/security-patches.md#patch-content).
 
+## Fleet refuses an object store change
+
+`object-store add`, `remove`, `replace`, `configure-object-store`, `update-node` or `remove-node` stops with a message
+about masters, copies, or nodes. Fleet refuses before it contacts any host, so nothing changed.
+
+1. `is a Raft master`: the node is one of the three masters of the distributed [object store](../operations/object-store.md).
+   Removing, disabling or re-roling it would risk the master quorum.
+2. `needs at least 3 enabled object-store nodes`, `needs 3 serving nodes`, or `at least 2 object-store nodes that are not
+   draining`: the store keeps two copies of every volume and must still place both after one node fails.
+3. `already serves requests`: the node is already in the balancer. Add a new node with `add-node --role object-store`
+   (a distributed store holds it out of the balancer until `object-store add` activates it).
+4. `is already a master` or `cannot replace itself`: choose a new node that is not a master, and a different node.
+5. `No master answered`, `Timed out after 600s waiting for ... to join the cluster`, or `still under-replicated`:
+   the change started and a step failed. Fleet restored the previous inventory and activated it again; the message says
+   so. Read the cause after the colon, fix it (host reachable, firewall allowlist applied, disk free), then run the
+   change again. If the message says the rollback did not finish, run `object-store rollback` once the cause is fixed.
+
+**Fix:** follow the procedure in [The object store](../operations/object-store.md#add-a-node): add the replacement or
+extra node first, then remove or replace the old one.
+
 ## A change does not show up
 
 For a redirect, rewrite, header, or cache-rule change, also check the domain's

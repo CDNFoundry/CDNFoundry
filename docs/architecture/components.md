@@ -26,7 +26,7 @@ management outage from becoming a serving outage.
 | `control-db` | PostgreSQL 18 | Authoritative desired and operational state |
 | `redis` | Valkey 9 | Queues, sessions, locks (append-only file, no eviction) |
 | `cache` | Valkey 9 | Application cache (no persistence, least-recently-used eviction) |
-| `object-store` | SeaweedFS | Private S3-compatible store for the signed [change log](change-log.md). Derived from PostgreSQL and rebuildable. See [the object store](../operations/object-store.md) |
+| `object-store` | SeaweedFS | Private S3-compatible store for the signed [change log](change-log.md), as one service on the control node, as a cluster of `object-store-node` services behind an `object-store-balancer`, or replaced by your own S3-compatible service. Derived from PostgreSQL and rebuildable. See [the object store](../operations/object-store.md) |
 | `edge-control` | Nginx plus the core image | Mutual-TLS entry point for edge agents |
 | `caddy` | Caddy 2.11 | Public HTTPS ingress for the browser and API. Terminates TLS and forwards to `web` |
 | `migrate` | Core image, one-shot | Runs the Laravel migrations on purpose. Starting `core` never migrates |

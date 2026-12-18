@@ -71,6 +71,9 @@ Health marks a queue degraded when its depth is above 1,000 or its oldest job is
 | One object | The per-domain artifact limit, `max_domain_artifact_bytes` (2 MiB by default); a larger object fails the compile |
 | Object store memory and processes (when on) | 1 GiB, 512 processes |
 | Object store capacity | 100 volumes of 1 GiB |
+| Object-store node (distributed) | 2 GiB, 1024 processes, 100 volumes of 1 GiB; two copies of each volume, so usable capacity is half of the sum |
+| Distributed store size | At least 3 enabled object-store nodes and 2 nodes in the balancer; 3 or 5 Raft masters |
+| Balancer | 256 MiB; a request body up to 32 MiB is buffered so a failed node can be retried; retries for up to 20 s; health check every 3 s with a 2 s timeout |
 | Publisher | One at a time, on the `edge` lane |
 
 See [the change log](../architecture/change-log.md).

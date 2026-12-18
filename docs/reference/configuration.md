@@ -109,8 +109,8 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `BACKUP_KEEP_WEEKLY` | configured backup | Weekly snapshots kept by the prune; default 8 |
 | `BACKUP_KEEP_MONTHLY` | configured backup | Monthly snapshots kept by the prune; default 6 |
 | `OBJECT_STORE_ENABLED` | control | `true` turns the optional [object store](../operations/object-store.md) on; default `false`. Fleet renders it from the object store mode |
-| `OBJECT_STORE_ENDPOINT` | control | S3 endpoint of the object store when it is on; production `http://object-store:8333`. Empty with the store off |
-| `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | control, when the store is on | The one identity of the object store. Fleet generates them only when the store is on |
+| `OBJECT_STORE_ENDPOINT` | control | S3 endpoint of the object store when it is on: `http://object-store:8333` for the single node and the distributed store (the balancer), the `https` endpoint of an external service. Empty with the store off |
+| `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | control, when the store is on | The one identity of the object store. Fleet generates them for the single node and the distributed store, and reads them from the vault (`object-store-external-access-key`, `object-store-external-secret-key`) for an external service |
 | `EDGE_HUBS` | edge | Ordered list of at most two hubs, `<hub edge id>=https://<host>[:port]`, separated by commas. Empty means the agent follows no change log. Fleet renders it |
 | `EDGE_RUNTIME_STORE` | edge agent | `true` makes the agent write the [runtime store](../architecture/runtime-store.md) and publish small pointer files for cells; default `false`. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true` |
 | `EDGE_STORE_DIR` | edge agent | Directory of the runtime store; Compose sets `/var/lib/cdnfoundry/store`, a memory-backed volume in production |
@@ -126,8 +126,11 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_HUB_INDEX_LIMIT` | hub | Entries of the verified index; default 200000 |
 | `EDGE_HUB_MEMORY`, `EDGE_HUB_CPUS` | hub | Container limits; defaults 512m and 1 |
 | `OBJECT_STORE_BUCKET` | control | Bucket of the change log; default `cdnfoundry-change-log` |
-| `OBJECT_STORE_REGION` | optional | S3 region name; default `us-east-1` |
-| `OBJECT_STORE_S3_CONFIG_FILE` | control | Identity file the `object-store` service mounts at `/run/secrets/object-store-s3.json`; Fleet writes it with mode 0640 and group 1000 |
+| `OBJECT_STORE_REGION` | control | S3 region name; default `us-east-1`. Fleet renders it. Cloudflare R2 uses `auto` |
+| `OBJECT_STORE_PATH_STYLE` | control | `true` addresses the bucket as `endpoint/BUCKET` (default and required by SeaweedFS), `false` as `BUCKET.endpoint`. Fleet renders it; `configure-object-store --virtual-host-style` sets `false` for an external service |
+| `OBJECT_STORE_NODE_ADDRESS`, `OBJECT_STORE_NODE_NAME`, `OBJECT_STORE_MASTERS`, `OBJECT_STORE_RUN_MASTER`, `OBJECT_STORE_VOLUME_MAX` | object-store node | The node's advertised address, its rack name, the comma-separated `address:9333` master list, `true` on the three masters, and the volume bound (100). Fleet renders them from the inventory |
+| `OBJECT_STORE_TLS_CERTIFICATE`, `OBJECT_STORE_TLS_PRIVATE_KEY` | object-store node | The certificate and key files of the node's S3 gateway; Fleet copies the node certificate of the fleet CA to `secrets/` with group 1000 |
+| `OBJECT_STORE_S3_CONFIG_FILE` | control, object-store node | Identity file the `object-store` and `object-store-node` services mount at `/run/secrets/object-store-s3.json`; Fleet writes it with mode 0640 and group 1000 |
 | `BACKUP_RESTORE_ALLOWED` | restore executor | Must be true in explicit maintenance context; default false |
 
 ## Managed TLS

@@ -33,7 +33,7 @@ Run two hubs per region. One hub works, and an agent falls back to the control r
 4. Repeat for the second hub of the region.
 5. Render and upgrade the edge hosts. Fleet gives each edge host the enrolled hubs of its region first, then the others, at most two, in `EDGE_HUBS`. A hub that is not yet enrolled is not offered.
 
-Adding the first hub turns on the optional [object store](object-store.md) in `auto` mode. Run `configure-object-store --mode disabled` to keep the log in PostgreSQL only.
+Adding the first hub turns on the optional single-node [object store](object-store.md) in `auto` mode. Run `configure-object-store --mode disabled` to keep the log in PostgreSQL only.
 
 ## Check that it works
 
