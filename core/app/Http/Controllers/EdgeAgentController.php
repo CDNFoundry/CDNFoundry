@@ -147,8 +147,9 @@ class EdgeAgentController extends Controller
             'agent_version' => ['required', 'string', 'max:40'], 'certificate_request' => ['required', 'string', 'max:8192'],
         ]);
         $newlyRegistered = false;
-        $identity = DB::transaction(function () use ($data, &$newlyRegistered): array {
-            $edge = Edge::query()->lockForUpdate()->findOrFail($data['edge_id']);
+        $hub = false;
+        $identity = DB::transaction(function () use ($data, &$newlyRegistered, &$hub): array {
+            $edge = Edge::withHubs()->lockForUpdate()->findOrFail($data['edge_id']);
             $tokenMatches = $edge->bootstrap_token_hash !== null
                 && hash_equals($edge->bootstrap_token_hash, hash('sha256', $data['bootstrap_token']));
             abort_unless($tokenMatches, 401, 'The bootstrap token is invalid or already used.');
@@ -183,6 +184,7 @@ class EdgeAgentController extends Controller
                 'identity_revoked_at' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
             ]);
             $newlyRegistered = true;
+            $hub = $edge->isHub();
 
             return [
                 'edge_id' => $edge->id, 'identity_certificate' => $signed['certificate'],
@@ -191,7 +193,8 @@ class EdgeAgentController extends Controller
             ];
         });
 
-        if ($newlyRegistered) {
+        // A hub serves no domain, so enrolling one changes no artifact.
+        if ($newlyRegistered && ! $hub) {
             $operation = Operation::query()->where('type', 'edge.global_reconcile')->whereIn('status', ['pending', 'running'])->first()
                 ?? Operation::query()->create(['actor_id' => null, 'type' => 'edge.global_reconcile', 'status' => 'pending', 'input' => ['reason' => 'edge_registered']]);
             ReconcileAllEdgeDomains::dispatch($operation->id)->afterCommit();
@@ -211,7 +214,7 @@ class EdgeAgentController extends Controller
         $edge = $request->attributes->get('edge');
         $data = $request->validate(['certificate_request' => ['required', 'string', 'max:8192']]);
         $identity = DB::transaction(function () use ($edge, $data): array {
-            $locked = Edge::query()->lockForUpdate()->findOrFail($edge->id);
+            $locked = Edge::withHubs()->lockForUpdate()->findOrFail($edge->id);
             $csrHash = hash('sha256', $data['certificate_request']);
             if ($locked->pending_identity_certificate !== null && hash_equals((string) $locked->pending_identity_csr_hash, $csrHash)
                 && $locked->pending_identity_certificate_expires_at?->isFuture()) {
@@ -269,6 +272,7 @@ class EdgeAgentController extends Controller
             'runtime_versions.normal_cell' => ['required_with:runtime_versions', 'string', 'max:255'],
             'runtime_versions.waf_cell' => ['required_with:runtime_versions', 'string', 'max:255'],
             'active_sequence' => ['required', 'integer', 'min:0'], 'cells' => ['required', 'array', 'max:32'],
+            'change_log_verified_sequence' => ['sometimes', 'integer', 'min:0'],
             'identity_expires_at' => ['sometimes', 'integer', 'min:0'],
             'control_addresses_checksum' => ['sometimes', 'string', 'size:64'],
             'dns' => ['sometimes', 'array', 'max:8'],
@@ -399,6 +403,8 @@ class EdgeAgentController extends Controller
                 'upload_scanner' => $scanner,
             ]),
             ...(isset($data['runtime_versions']) ? ['runtime_versions' => $data['runtime_versions'], 'runtime_versions_reported_at' => now()] : []),
+            // The last change log sequence this agent verified. Reported only; serving still follows the artifacts.
+            ...(isset($data['change_log_verified_sequence']) ? ['change_log_verified_sequence' => $data['change_log_verified_sequence']] : []),
         ]);
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
         $edge->refresh();

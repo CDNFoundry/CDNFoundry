@@ -8,5 +8,14 @@ return [
     // Segments cut in one publisher run; a longer backlog continues in the next run.
     'segments_per_run' => 20,
     // The publisher does nothing until the object store is configured.
+    // Delivery to regional hubs and to agents that fall back to the control region.
+    'delivery' => [
+        // The longest a segment list request may wait for a new segment. The edge-control nginx allows 60 s.
+        'wait_maximum_seconds' => 20,
+        'poll_interval_milliseconds' => 500,
+        'segments_per_response' => 50,
+        // Requests per minute and identity on the change log routes. Objects are fetched one by one.
+        'requests_per_minute' => 12000,
+    ],
     'enabled' => (bool) env('OBJECT_STORE_ENDPOINT'),
 ];
