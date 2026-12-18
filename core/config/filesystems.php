@@ -60,6 +60,19 @@ return [
             'report' => false,
         ],
 
+        // Private S3-compatible object store for the change log. Derived from PostgreSQL and rebuildable.
+        'change_log' => [
+            'driver' => 's3',
+            'key' => env('OBJECT_STORE_ACCESS_KEY'),
+            'secret' => env('OBJECT_STORE_SECRET_KEY'),
+            'region' => env('OBJECT_STORE_REGION', 'us-east-1'),
+            'bucket' => env('OBJECT_STORE_BUCKET', 'cdnfoundry-change-log'),
+            'endpoint' => env('OBJECT_STORE_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*
