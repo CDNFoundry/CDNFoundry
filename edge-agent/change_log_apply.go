@@ -52,6 +52,15 @@ type applyResult struct {
 	Entries, Fetched, Tombstones int
 	Duration                     time.Duration
 	AlreadyApplied               bool
+	// Rejected are the entries that failed validation. They are not applied; the object keeps its previous record.
+	Rejected []rejectedEntry
+}
+
+type rejectedEntry struct {
+	Sequence uint64
+	Kind     string
+	Key      string
+	Reason   string
 }
 
 func openLogApplier(directory string) (*logApplier, error) {
@@ -252,6 +261,19 @@ func (a *logApplier) applySegment(segment verifiedSegment, assigned func(string)
 	defer read.abort()
 	result := applyResult{Entries: len(segment.Entries)}
 
+	// An entry that fails validation is left out and the object keeps its previous record; the rest of the segment
+	// still applies, because one bad record must not freeze every other domain on this host.
+	sequences := map[string]uint64{}
+	for _, entry := range segment.Entries {
+		sequences[objectID(entry.Kind, entry.Key)] = entry.Sequence
+	}
+	reject := func(id, reason string) {
+		kind, key, _ := strings.Cut(id, "\x00")
+		result.Rejected = append(result.Rejected, rejectedEntry{Sequence: sequences[id], Kind: kind, Key: key, Reason: reason})
+		delete(view.heads, id)
+		delete(view.bodies, id)
+		delete(view.memo, id)
+	}
 	var downloads []logWant
 	queued := map[string]bool{}
 	queue := func(kind, key, digest string) {
@@ -266,7 +288,9 @@ func (a *logApplier) applySegment(segment verifiedSegment, assigned func(string)
 	for _, entry := range segment.Entries {
 		id := objectID(entry.Kind, entry.Key)
 		if !knownLogKind(entry.Kind) {
-			return result, logRejection{fmt.Sprintf("entry %d names the unknown object kind %q", entry.Sequence, entry.Kind)}
+			// A kind a newer control plane added: this host does not apply it and keeps following the log.
+			result.Rejected = append(result.Rejected, rejectedEntry{Sequence: entry.Sequence, Kind: entry.Kind, Key: entry.Key, Reason: "this agent does not know the object kind"})
+			continue
 		}
 		if entry.Kind != kindDomain {
 			changedShared = true
@@ -304,7 +328,8 @@ func (a *logApplier) applySegment(segment verifiedSegment, assigned func(string)
 		}
 		references, err := referencedObjects(body)
 		if err != nil {
-			return result, logRejection{"a domain record is unreadable: " + err.Error()}
+			reject(id, "the domain record is unreadable: "+err.Error())
+			continue
 		}
 		for _, reference := range references {
 			if reference[0] != kindCertificate {
@@ -323,22 +348,22 @@ func (a *logApplier) applySegment(segment verifiedSegment, assigned func(string)
 	if err := a.download(view, certificates, fetch, &result); err != nil {
 		return result, err
 	}
-	for id, body := range view.bodies {
+	for _, id := range sortedKeys(view.bodies) {
 		kind, key, _ := strings.Cut(id, "\x00")
 		if kind == kindDomain {
 			continue
 		}
-		if err := validateSharedObject(kind, key, body); err != nil {
-			return result, logRejection{fmt.Sprintf("the %s %q is invalid: %v", kind, key, err)}
+		if err := validateSharedObject(kind, key, view.bodies[id]); err != nil {
+			reject(id, err.Error())
 		}
 	}
-	for id, body := range view.bodies {
+	for _, id := range sortedKeys(view.bodies) {
 		kind, key, _ := strings.Cut(id, "\x00")
 		if kind != kindDomain {
 			continue
 		}
-		if err := validateDomainRecord(key, body, view); err != nil {
-			return result, logRejection{fmt.Sprintf("the domain %q is invalid: %v", key, err)}
+		if err := validateDomainRecord(key, view.bodies[id], view); err != nil {
+			reject(id, err.Error())
 		}
 	}
 

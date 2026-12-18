@@ -64,6 +64,8 @@ type logApplyState struct {
 	pendingSignature string
 	dirty            bool
 	rejection        string
+	rejected         uint64
+	lastRejected     string
 	retryAt          time.Time
 	retryCount       int
 	segments         uint64
@@ -162,6 +164,12 @@ func (c *client) applyLogSegment(source relaySource, segment verifiedSegment) er
 	state.rejection, state.retryCount, state.dirty = "", 0, true
 	state.segments++
 	state.lastApply = result
+	for _, entry := range result.Rejected {
+		state.rejected++
+		state.lastRejected = fmt.Sprintf("sequence %d, %s %q: %s", entry.Sequence, entry.Kind, entry.Key, entry.Reason)
+		logger.Error("change log entry rejected; the object keeps its previous record", "event", "change_log_entry_rejected", "edge_id", c.id.EdgeID,
+			"error_code", "change_log_entry_rejected", "sequence", entry.Sequence, "kind", entry.Kind, "key", entry.Key, "error", entry.Reason)
+	}
 	logger.Info("change log segment applied", "event", "change_log_segment_applied", "edge_id", c.id.EdgeID, "first_sequence", segment.First, "last_sequence", segment.Last,
 		"entries", result.Entries, "objects_fetched", result.Fetched, "tombstones", result.Tombstones, "apply_milliseconds", result.Duration.Milliseconds())
 	return nil
@@ -470,8 +478,11 @@ func (c *client) logStatus() map[string]any {
 		"compared": report.Compared, "equal": report.Equal, "artifact_ahead": report.ArtifactAhead, "log_ahead": report.LogAhead,
 		"missing": report.Missing, "invalid": report.Invalid, "differences": report.Differences,
 	}
+	status["entries_rejected"] = state.rejected
 	if state.rejection != "" {
 		status["rejection"] = truncateText(state.rejection, 500)
+	} else if state.lastRejected != "" {
+		status["rejection"] = truncateText(state.lastRejected, 500)
 	}
 	if len(report.Samples) > 0 {
 		status["samples"] = report.Samples

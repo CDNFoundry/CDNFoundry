@@ -429,7 +429,7 @@ func TestSegmentsMustFollowTheAppliedPosition(t *testing.T) {
 	}
 }
 
-func TestAnInvalidEntryLeavesTheStoreAtTheLastAppliedSequence(t *testing.T) {
+func TestAnInvalidEntryKeepsItsPreviousRecordAndTheRestOfTheSegmentApplies(t *testing.T) {
 	defaults := platformDefaults("x-cdnf", false)
 	fixture := newLogFixture(t)
 	applier := applierFor(t)
@@ -437,25 +437,34 @@ func TestAnInvalidEntryLeavesTheStoreAtTheLastAppliedSequence(t *testing.T) {
 	if _, err := applier.applySegment(fixture.verified(fixture.cut(good.split(defaults)...)), everyone, fixture.fetch); err != nil {
 		t.Fatal(err)
 	}
-	before := applier.position()
 	goodBefore, _ := heldDomain(t, applier, "good.test")
-	// A segment that changes the good domain and adds a domain whose origin has no host.
-	changed := domainFixture{Name: "good.test", ID: 1, Hostnames: []string{"www.good.test"}, Origin: "origin-changed", Inherits: true}
+	// One segment: a valid change to one domain, a domain whose origin has no host, and a good domain's record
+	// turned invalid.
+	other := domainFixture{Name: "other.test", ID: 3, Hostnames: []string{"www.other.test"}, Origin: "origin-b", Inherits: true}
 	bad := domainFixture{Name: "bad.test", ID: 2, Hostnames: []string{"www.bad.test"}, Origin: "origin-a", Inherits: true}
-	record := bad.split(defaults)
-	domain := record[len(record)-1].Body.(map[string]any)
-	domain["hostnames"] = []any{map[string]any{"hostname": "www.bad.test", "type": "A", "ttl": 60, "tls_certificate_id": nil, "origin": map[string]any{"port": 80}}}
-	segment := fixture.verified(fixture.cut(append(changed.split(defaults)[6:], record[6])...))
-	_, err := applier.applySegment(segment, everyone, fixture.fetch)
-	if !isLogRejection(err) {
-		t.Fatalf("expected a rejection, got %v", err)
+	record := bad.split(defaults)[6]
+	record.Body.(map[string]any)["hostnames"] = []any{map[string]any{"hostname": "www.bad.test", "type": "A", "ttl": 60, "tls_certificate_id": nil, "origin": map[string]any{"port": 80}}}
+	broken := good.split(defaults)[6]
+	broken.Body.(map[string]any)["hostnames"] = []any{map[string]any{"hostname": "www.good.test", "origin": map[string]any{}}}
+	segment := fixture.verified(fixture.cut(other.split(defaults)[6], record, broken))
+	result, err := applier.applySegment(segment, everyone, fixture.fetch)
+	if err != nil {
+		t.Fatalf("an invalid entry must not stop the log: %v", err)
 	}
-	after, _ := heldDomain(t, applier, "good.test")
-	if applier.position() != before || after != goodBefore {
-		t.Fatal("a rejected segment must leave every record and the position as they were")
+	if len(result.Rejected) != 2 || result.Rejected[0].Kind != kindDomain {
+		t.Fatalf("both invalid entries must be reported: %+v", result.Rejected)
+	}
+	if after, _ := heldDomain(t, applier, "good.test"); after != goodBefore {
+		t.Fatal("a rejected update must leave the previous record in place")
 	}
 	if _, ok := heldDomain(t, applier, "bad.test"); ok {
-		t.Fatal("the invalid domain must not be held")
+		t.Fatal("a rejected new domain must not be held")
+	}
+	if _, ok := heldDomain(t, applier, "other.test"); !ok {
+		t.Fatal("the valid entry of the same segment must be applied")
+	}
+	if applier.position().Sequence != 10 {
+		t.Fatalf("the applied position must move past the segment: %+v", applier.position())
 	}
 }
 
@@ -693,7 +702,7 @@ func TestACertificateRenewalReplacesTheHeldCertificate(t *testing.T) {
 	}
 }
 
-func TestARejectedSegmentStallsTheApplyAndKeepsServing(t *testing.T) {
+func TestARejectedEntryIsReportedAndTheArtifactsKeepServing(t *testing.T) {
 	defaults := platformDefaults("x-cdnf", false)
 	fixture := newLogFixture(t)
 	c := agentWithLog(t, fixture)
@@ -702,24 +711,41 @@ func TestARejectedSegmentStallsTheApplyAndKeepsServing(t *testing.T) {
 	s := artifactState(t, defaults, 1, d)
 	c.noteAssignments(s)
 	c.followChangeLog(time.Now())
-	good := c.logApply.applier.position()
+	c.effectiveState(s)
 	fixture.cut(logChange{Kind: kindPlatformDefaults, Key: "proxy", Body: map[string]any{"proxy_defaults": map[string]any{}}})
 	c.followChangeLog(time.Now())
-	if c.logApply.applier.position() != good {
-		t.Fatal("the rejected segment must not be applied")
-	}
-	if c.logApply.rejection == "" || !c.logApplyBackoff(time.Now()) {
-		t.Fatal("the rejection must be recorded and retried later")
-	}
-	if sequence, _ := c.changeLogVerifiedSequence(); sequence != good.Sequence {
-		t.Fatalf("the verified position must not move past a segment that was not applied: %d", sequence)
+	if c.logApply.applier.position().Sequence != fixture.last {
+		t.Fatal("the position moves past a segment whose only entry was rejected")
 	}
 	effective := c.effectiveState(s)
 	if string(effective.Domains["1"]) != string(s.Domains["1"]) {
-		t.Fatal("the artifacts keep serving")
+		t.Fatal("the platform defaults keep their previous record, so the domain is unchanged")
 	}
-	if status := c.logStatus(); status["rejection"] == nil {
-		t.Fatal("the rejection must be reported")
+	status := c.logStatus()
+	if status["entries_rejected"] != uint64(1) || status["rejection"] == nil || !strings.Contains(status["rejection"].(string), kindPlatformDefaults) {
+		t.Fatalf("the rejection must be reported: %v", status)
+	}
+}
+
+func TestASegmentThatSkipsItsPredecessorStallsTheApplyAndBacksOff(t *testing.T) {
+	defaults := platformDefaults("x-cdnf", false)
+	fixture := newLogFixture(t)
+	c := agentWithLog(t, fixture)
+	d := domainFixture{Name: "one.test", ID: 1, Hostnames: []string{"www.one.test"}, Origin: "origin-a", Inherits: true}
+	fixture.cut(d.split(defaults)...)
+	c.followChangeLog(time.Now())
+	good := c.logApply.applier.position()
+	// The control plane's list jumps over a segment: the one in the middle is never offered.
+	fixture.cut(logChange{Kind: kindPlatformDefaults, Key: "proxy", Body: platformDefaults("x-skipped", false)})
+	fixture.list = fixture.list[:1]
+	fixture.cut(logChange{Kind: kindPlatformDefaults, Key: "proxy", Body: platformDefaults("x-later", false)})
+	fixture.list = []segmentRange{fixture.list[len(fixture.list)-1]}
+	c.followChangeLog(time.Now())
+	if c.logApply.applier.position() != good {
+		t.Fatal("a segment that does not follow the applied position must not be applied")
+	}
+	if sequence, _ := c.changeLogVerifiedSequence(); sequence != good.Sequence {
+		t.Fatalf("the verified position must not move past a segment that was not applied: %d", sequence)
 	}
 }
 
