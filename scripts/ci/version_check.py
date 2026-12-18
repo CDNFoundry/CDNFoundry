@@ -34,7 +34,7 @@ def main() -> int:
         "scripts/cdnfoundry_fleet/__init__.py": regex("scripts/cdnfoundry_fleet/__init__.py", r'^__version__ = "([^"]+)"'),
         "docs/public/openapi.json": json.loads((ROOT / "docs/public/openapi.json").read_text())["info"]["version"],
         "supply-chain/release-manifest.example.json": json.loads((ROOT / "supply-chain/release-manifest.example.json").read_text())["release_version"],
-        "core/config/release.php": regex("core/config/release.php", r"'version' => '([^']+)'"),
+        "core/config/release.php": regex("core/config/release.php", r"^\$source = '([^']+)';"),
         "edge-agent/main.go": regex("edge-agent/main.go", r'^var version = "([^"]+)"'),
         "edge-gateway/main.go": regex("edge-gateway/main.go", r'^var version = "([^"]+)"'),
         "docs/reference/api/index.md": regex("docs/reference/api/index.md", r"/CDNFoundry/v(\d+\.\d+\.\d+)/docs/public/openapi\.json"),

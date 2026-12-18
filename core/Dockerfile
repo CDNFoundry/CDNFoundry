@@ -82,7 +82,7 @@ COPY --from=assistant-docs /handbook /opt/cdnfoundry/docs/handbook
 COPY --from=assistant-docs /troubleshooting /opt/cdnfoundry/docs/troubleshooting
 COPY --from=assistant-docs /operations/backup-and-recovery.md /operations/runbooks.md /operations/scaling.md /operations/monitoring.md /operations/fleet-rollouts.md /operations/dns-nodes.md /operations/security-updates.md /operations/signing-key-rotation.md /opt/cdnfoundry/docs/operations/
 COPY --from=assistant-docs /deployment/upgrade.md /deployment/production-fleet-operator-guide.md /opt/cdnfoundry/docs/deployment/
-ENV ASSISTANT_DOCUMENTATION_PATH=/opt/cdnfoundry/docs ASSISTANT_DOCUMENTATION_VERSION=${RELEASE_VERSION}
+ENV ASSISTANT_DOCUMENTATION_PATH=/opt/cdnfoundry/docs ASSISTANT_DOCUMENTATION_VERSION=${RELEASE_VERSION} CDNF_RELEASE_VERSION=${RELEASE_VERSION}
 LABEL org.opencontainers.image.source="https://github.com/CDNFoundry/CDNFoundry" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" org.opencontainers.image.version="${RELEASE_VERSION}" \
       org.opencontainers.image.created="${BUILD_DATE}" org.opencontainers.image.description="CDNFoundry Laravel control plane" \

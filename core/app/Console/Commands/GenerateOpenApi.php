@@ -210,7 +210,7 @@ class GenerateOpenApi extends Command
             'openapi' => '3.1.0',
             'info' => [
                 'title' => 'CDNFoundry Control Plane API',
-                'version' => config('release.version'),
+                'version' => config('release.source_version'),
                 'description' => implode("\n\n", [
                     'The control-plane API of a CDNFoundry installation. Every domain and platform task in the panels is available here, under the same policies.',
                     'Authenticate with a bearer token created on the **API tokens** page of either panel. A domain user\'s token reaches only the domains assigned to that account; an administrator\'s token also reaches the `/admin` endpoints.',
