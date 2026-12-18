@@ -10,7 +10,9 @@ use App\Ai\DomainAssistant;
 use App\Ai\PlatformAssistant;
 use App\Ai\Tools\InspectAssistantDomain;
 use App\Ai\Tools\InspectAssistantDomainTraffic;
+use App\Ai\Tools\InspectAssistantDomainTrafficByHour;
 use App\Ai\Tools\InspectAssistantPlatformHealth;
+use App\Ai\Tools\InspectAssistantRequestLogs;
 use App\Ai\Tools\SearchAssistantDocumentation;
 use App\Enums\AssistantTopic;
 use App\Enums\UserType;
@@ -47,7 +49,7 @@ class PlatformAssistantTest extends TestCase
         $this->assertInstanceOf(AdminAssistant::class, $platform);
         $this->assertInstanceOf(DomainAssistant::class, $customer);
         $this->assertSame([SearchAssistantDocumentation::class, InspectAssistantPlatformHealth::class], array_map(get_class(...), $platform->tools()));
-        $this->assertSame([SearchAssistantDocumentation::class, InspectAssistantDomain::class, InspectAssistantDomainTraffic::class], array_map(get_class(...), $customer->tools()));
+        $this->assertSame([SearchAssistantDocumentation::class, InspectAssistantDomain::class, InspectAssistantDomainTraffic::class, InspectAssistantDomainTrafficByHour::class, InspectAssistantRequestLogs::class], array_map(get_class(...), $customer->tools()));
         $this->assertSame([SearchAssistantDocumentation::class], array_map(get_class(...), PlatformAssistant::forPanelUser($actor)->tools()));
 
         $this->expectException(NotFoundHttpException::class);
@@ -285,7 +287,7 @@ class PlatformAssistantTest extends TestCase
         $this->assertSame('The selected domain is active.', $response->text);
         Http::assertSentCount(2);
         Http::assertSent(fn (HttpRequest $request): bool => array_column(array_column($request['tools'] ?? [], 'function'), 'name')
-            === ['SearchAssistantDocumentation', 'InspectAssistantDomain', 'InspectAssistantDomainTraffic']);
+            === ['SearchAssistantDocumentation', 'InspectAssistantDomain', 'InspectAssistantDomainTraffic', 'InspectAssistantDomainTrafficByHour', 'InspectAssistantRequestLogs']);
         Http::assertSent(fn (HttpRequest $request): bool => collect($request['messages'])->contains(
             fn (array $message): bool => $message['role'] === 'tool' && str_contains($message['content'], $domain->name),
         ));

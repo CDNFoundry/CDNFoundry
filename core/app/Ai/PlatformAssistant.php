@@ -4,7 +4,9 @@ namespace App\Ai;
 
 use App\Ai\Tools\InspectAssistantDomain;
 use App\Ai\Tools\InspectAssistantDomainTraffic;
+use App\Ai\Tools\InspectAssistantDomainTrafficByHour;
 use App\Ai\Tools\InspectAssistantPlatformHealth;
+use App\Ai\Tools\InspectAssistantRequestLogs;
 use App\Ai\Tools\SearchAssistantDocumentation;
 use App\Enums\AssistantTopic;
 use App\Models\Domain;
@@ -55,6 +57,8 @@ abstract class PlatformAssistant implements Agent, HasTools
         if ($this->scope->domainId !== null) {
             $tools[] = new InspectAssistantDomain($this->scope);
             $tools[] = new InspectAssistantDomainTraffic($this->scope, app(AnalyticsStore::class));
+            $tools[] = new InspectAssistantDomainTrafficByHour($this->scope, app(AnalyticsStore::class));
+            $tools[] = new InspectAssistantRequestLogs($this->scope, app(AnalyticsStore::class));
         }
 
         return $tools;
