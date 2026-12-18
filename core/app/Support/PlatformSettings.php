@@ -101,12 +101,12 @@ final class PlatformSettings
     public function valueOrDefault(string $group, string $key): mixed
     {
         $field = $this->definition($group)['fields'][$key] ?? throw new RuntimeException("Platform setting '{$group}.{$key}' is not defined.");
-        $row = $this->loaded[$group] ?? SystemSetting::query()->find($group);
-        if ($row === null || ! array_key_exists($key, $row->values)) {
+        if (! isset($this->loaded[$group]) && SystemSetting::query()->find($group) === null) {
             return $field['default'];
         }
+        $values = $this->values($group);
 
-        return $this->get($group, $key);
+        return array_key_exists($key, $values) ? $values[$key] : $field['default'];
     }
 
     public function integer(string $group, string $key): int
