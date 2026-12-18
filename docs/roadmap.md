@@ -276,8 +276,8 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** with 1,000,000 generated domains and 330 simulated hosts: a one-domain change is published in a
   signed segment within 1 s of commit; a platform setting change is one log entry; `change_log` plus objects stay
   below 50 GB with 3 revisions kept.
-- **Status (18 December 2026): implemented in part, scale gate open.** Commits `282c38a3`, `ab59d495`, `43a33ac4`,
-  `920ff017`, `9625ce45`, `d7da26c8`, `a85081e0`, then the documentation. Done: the `change_log`, `change_log_objects`,
+- **Status (18 December 2026): implemented in part, scale gate open.** Commits `df7194c1`, `0041c5f8`, `0b15d3f9`,
+  `c952e3de`, `f9b50611`, `30e827bc`, `4249b0b0`, then the documentation. Done: the `change_log`, `change_log_objects`,
   `change_log_heads` and `change_log_segments` tables (one PostgreSQL sequence, immutable rows, check constraints);
   compile appends the domain record and the shared objects it names (platform defaults, pool, cache and compression
   profiles, WAF profile and rule set, certificates) in the transaction that marks the revision compiled, and an
@@ -288,7 +288,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   the development, test-stack and production Compose files, with Fleet keys and configuration file. The per-edge
   artifacts still run unchanged beside the log. Design choices: a domain record names a shared object by kind and key,
   not by digest, because a digest reference would rewrite every domain record on one platform setting change and break
-  the one-entry rule. Sequence numbers can skip after a rolled-back transaction; the chain of segment digests proves
+  the one-entry rule. The owner accepted this, and the publisher on the `edge` lane, on 2026-12-18. Sequence numbers can skip after a rolled-back transaction; the chain of segment digests proves
   completeness. Tests run: `ChangeLogAppendTest`, `ChangeLogPublisherTest`, `ReconcileEdgeDomainCostTest`,
   `DatasetClassInventoryTest` (PHP, isolated SQLite); `tests/fleet/test_object_store.py` and the Fleet suite;
   `tests/e2e/change_log_publish.py` on real PostgreSQL and the real object store: a segment was published and verified
