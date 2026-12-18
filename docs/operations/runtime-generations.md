@@ -137,7 +137,7 @@ You need an edge host that runs images of this release. Fleet does not render th
 <div class="steps">
 
 1. Make sure the edge-agent and edge-runtime images are of the release that has the store. A cell image without it refuses the pointer files and keeps serving its last valid state.
-2. In the host `.env`, set `EDGE_RUNTIME_STORE=true`. Set `EDGE_STORE_SIZE` to the ceiling of the memory-backed store volume. Plan about 12 GB per 1,000,000 domains (an estimate from the design, not yet measured at that size); the default `2g` is a ceiling and is not reserved.
+2. Run `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true`, then deploy the node. Add `--extra-env EDGE_STORE_SIZE=...` for the ceiling of the memory-backed store volume. Plan about 12 GB per 1,000,000 domains (an estimate from the design, not yet measured at that size); the default `2g` is a ceiling and is not reserved.
 3. Run `docker compose --env-file .env -f compose.prod.yml up -d` for the edge services. The agent writes the store at its next activation, then publishes the generation. Each cell loads the pointer within a second.
 4. Check a cell: its status reports the same `active_generation` as the agent, and its log has no `runtime store unavailable` warning.
 
@@ -145,7 +145,7 @@ You need an edge host that runs images of this release. Fleet does not render th
 
 ### Turn it off again
 
-Set `EDGE_RUNTIME_STORE=false` and recreate the agent. The next activation writes whole cell files again, because the cell identity includes the mode, so no pointer file is reused. Cells reload the whole files. The store volume can stay; it is rebuilt from the agent state the next time the switch is on.
+Run `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=false` and deploy the node, which recreates the agent. The next activation writes whole cell files again, because the cell identity includes the mode, so no pointer file is reused. Cells reload the whole files. The store volume can stay; it is rebuilt from the agent state the next time the switch is on.
 
 ### Settings
 
