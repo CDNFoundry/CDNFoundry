@@ -302,7 +302,9 @@ def control(task_id: str, active: bool, actions: list[str], expires_at: int | No
 def main() -> None:
     run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "--force-recreate", "origin-http")
     run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "mmdb-updater")
-    qualify_profile_control_plane()
+    # The control-plane part needs the development stack on CDNF_BASE_URL; the cell part below does not.
+    if not os.environ.get("CDNF_SKIP_CONTROL_PLANE"):
+        qualify_profile_control_plane()
     if not os.environ.get("CDNF_SKIP_IMAGE_BUILD"):
         run("docker", "build", "-f", "docker/openresty/Dockerfile", "-t", RUNTIME_IMAGE, ".")
     with tempfile.TemporaryDirectory(prefix="cdnf-e2e-") as directory:

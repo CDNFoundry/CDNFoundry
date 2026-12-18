@@ -45,6 +45,8 @@ def publish_runtime(directory: pathlib.Path, name: str, document: str) -> None:
     if not STORE_MODE or not valid:
         target.write_text(document)  # an invalid file stays invalid in both modes; the store is not touched
         target.chmod(0o644)
+        # A cell polls the stamp of a file; with no stamp it reads the file again on every tick, as the JSON path does.
+        (directory / f"{name}.stamp").unlink(missing_ok=True)
         return
     full = directory / f"{name}.full"
     full.write_text(document)
