@@ -727,6 +727,9 @@ local function enforce_challenge(config, incident, client, trusted)
         -- A solved challenge is rare (one per visitor per token lifetime), so its log line may carry the client key. It lets the
         -- control plane see a client that was blocked and then proved to be a person; the request itself stays allowed.
         ngx.var.cdn_security_reason = "challenge_solved"
+        -- How long the visitor took from the page being issued to the answer, by this cell's clock: the solve time telemetry reports.
+        ngx.var.cdn_challenge_stage = "solved"
+        ngx.var.cdn_challenge_solve_ms = tostring(math.max(0, math.min(600000, math.floor((ngx.now() - tonumber(issued)) * 1000))))
         REP.trace()
         ngx.status = 204
         return ngx.exit(ngx.HTTP_NO_CONTENT)
@@ -766,6 +769,8 @@ local function enforce_challenge(config, incident, client, trusted)
     local seed = signing_id .. "." .. tostring(config.domain_id or 0) .. "." .. issued .. "." .. tostring(bits) .. "." .. nonce .. "." .. hmac_sha256_hex("seed|" .. signing_id .. "|" .. tostring(config.domain_id or 0) .. "|" .. issued .. "|" .. tostring(bits) .. "|" .. nonce .. "|" .. binding, signing_secret)
     local nonce = ngx.var.request_id or ngx.md5(seed)
     ngx.ctx.reject_body = challenge_page(seed, nonce, bits)
+    -- A page that is issued and never answered is an abandoned check; telemetry counts both.
+    ngx.var.cdn_challenge_stage = "page"
     ngx.ctx.reject_csp = "default-src 'none'; script-src 'nonce-" .. nonce .. "'; style-src 'nonce-" .. nonce .. "'; connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'"
     return security_reject(403, "challenge_required")
 end

@@ -240,6 +240,12 @@ transforms:
       # The shadow rules that matched, as references like the one above joined by commas (r3,5), at most eight; anything else is dropped.
       .shadow_rule = slice!(to_string(.shadow_rule) ?? "", 0, 128)
       if !match(.shadow_rule, r'^r?[0-9]{1,20}(,r?[0-9]{1,20}){0,7}$') { .shadow_rule = "" }
+      # The challenge step this request was (page: the check page was served; solved: an accepted answer) and, for an answer,
+      # the milliseconds since its page was issued, capped at ten minutes; anything else is dropped.
+      .challenge_stage = to_string(.challenge_stage) ?? ""
+      if !includes(["page", "solved"], .challenge_stage) { .challenge_stage = "" }
+      .challenge_solve_ms = to_int(.challenge_solve_ms) ?? 0
+      if .challenge_stage != "solved" || .challenge_solve_ms < 0 || .challenge_solve_ms > 600000 { .challenge_solve_ms = 0 }
       # The keyed hash of the client key a mitigated request met (twelve hex characters), and the snapshot sequence it was judged under.
       .client_key = slice!(to_string(.client_key) ?? "", 0, 12)
       if !match(.client_key, r'^[0-9a-f]{12}$') { .client_key = "" }
@@ -679,6 +685,35 @@ tests:
           - type: vrl
             source: |-
               if .path == "/forged" { assert_eq!(.client_key, ""); assert_eq!(.snapshot_sequence, 0) } else { assert_eq!(.client_key, "0123456789ab"); assert_eq!(.snapshot_sequence, 42) }
+  - name: keep_challenge_steps_and_drop_anything_else
+    inputs:
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          path: /solved
+          challenge_stage: solved
+          challenge_solve_ms: 1850
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          path: /page
+          challenge_stage: page
+          challenge_solve_ms: 900
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          path: /forged
+          challenge_stage: "<script>"
+          challenge_solve_ms: 99999999
+    outputs:
+      - extract_from: safe_edge_events
+        conditions:
+          - type: vrl
+            source: |-
+              if .path == "/solved" { assert_eq!(.challenge_stage, "solved"); assert_eq!(.challenge_solve_ms, 1850) } else if .path == "/page" { assert_eq!(.challenge_stage, "page"); assert_eq!(.challenge_solve_ms, 0) } else { assert_eq!(.challenge_stage, ""); assert_eq!(.challenge_solve_ms, 0) }
   - name: keep_inspection_codes_and_drop_anything_else
     inputs:
       - insert_at: safe_edge_events

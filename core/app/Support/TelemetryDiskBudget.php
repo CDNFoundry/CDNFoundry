@@ -33,7 +33,7 @@ final class TelemetryDiskBudget
     /** @var array<string, list<string>> Tiers in the order they give up space. */
     public const TIERS = [
         'raw' => ['edge_events', 'dns_events', 'edge_traffic_1m', 'edge_volume_1m', 'dns_traffic_1m'],
-        'hourly' => ['edge_hourly', 'security_hourly', 'rule_matches_hourly', 'dns_hourly', 'dns_top_names', 'edge_traffic_hourly',
+        'hourly' => ['edge_hourly', 'security_hourly', 'rule_matches_hourly', 'challenge_hourly', 'dns_hourly', 'dns_top_names', 'edge_traffic_hourly',
             'edge_usage_5m', 'edge_usage_hourly', 'edge_volume_hourly', 'tls_failures_hourly'],
         'daily' => ['edge_daily', 'dns_daily', 'edge_traffic_daily'],
     ];
