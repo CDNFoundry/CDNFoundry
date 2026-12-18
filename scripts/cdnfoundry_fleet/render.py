@@ -23,6 +23,7 @@ from .compose import (
     required_env,
     select_services,
 )
+from . import object_store as store_module
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -143,6 +144,7 @@ class Renderer:
             origin_probe=self._origin_probe_enabled(state, node),
             upload_scanner=self._upload_scanner_enabled(state, node),
             object_store=node["role"] == "control" and object_store_enabled(state),
+            object_store_balancer=node["role"] == "control" and store_module.kind(state) == "distributed",
         )
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
@@ -464,14 +466,10 @@ class Renderer:
             "REDIS_HOST": "redis",
             "REDIS_CACHE_HOST": "cache",
             "VALKEY_CONFIG_FILE": "./secrets/valkey.conf",
-            # The private object store of the change log, on the control node's own network.
-            "OBJECT_STORE_S3_CONFIG_FILE": "./secrets/object-store-s3.json",
-            # Explicit values in both modes: Compose allows no inline defaults. Off means no key exists and the log is served from PostgreSQL.
-            "OBJECT_STORE_ENABLED": "true" if object_store_enabled(state) else "false",
-            "OBJECT_STORE_ENDPOINT": "http://object-store:8333" if object_store_enabled(state) else "",
-            "OBJECT_STORE_ACCESS_KEY": self._store_secret(state, node, "object-store-access-key"),
-            "OBJECT_STORE_SECRET_KEY": self._store_secret(state, node, "object-store-secret-key"),
-            "OBJECT_STORE_BUCKET": "cdnfoundry-change-log" if object_store_enabled(state) else "",
+            # The private object store of the change log: a single service on the control node, a cluster of object-store
+            # nodes behind a balancer, or an external service.
+            # Explicit values in every mode: Compose allows no inline defaults. Off means no key exists and the log is served from PostgreSQL.
+            **self._object_store_environment(state, node),
             # Regional hubs: the hubs an edge host tries first, and the limits of a hub node.
             "EDGE_HUBS": self._hub_list(state, node),
             "EDGE_HUB_PORT": str(HUB_PORT),
@@ -635,6 +633,8 @@ class Renderer:
             always |= {"PDNS_DB_PASSWORD", "PDNS_API_KEY", "USAGE_DB_PASSWORD"} | ha.always_variables(state, node)
         if node["role"] == "usage":
             always |= {"USAGE_DB_PASSWORD"}
+        if node["role"] == store_module.STORE_ROLE:
+            always |= {"OBJECT_STORE_NODE_ADDRESS", "OBJECT_STORE_NODE_NAME", "OBJECT_STORE_MASTERS", "OBJECT_STORE_RUN_MASTER", "OBJECT_STORE_VOLUME_MAX"}
         if state["features"]["logs"]["mode"] == "centralized":
             always |= {
                 "LOG_ROLE", "LOG_HOST", "LOG_COLLECTOR_ID", "LOKI_ENDPOINT",
@@ -659,12 +659,54 @@ class Renderer:
         return self.store.read_secret(name, node=node)
 
     def _store_secret(self, state: dict[str, Any], node: dict[str, Any], name: str) -> str:
-        """An object store key, created the first time the store is on; empty while it is off and on every other role."""
-        if node["role"] != "control" or not object_store_enabled(state):
+        """An object store key, created the first time the store is on; empty while it is off and on every other role.
+
+        The keys of an external service are the operator's: they are read, never created.
+        """
+        kind = store_module.kind(state)
+        if node["role"] != "control" or kind == "off":
             return ""
+        if kind == "external":
+            external = f"{name.replace('object-store-', 'object-store-external-', 1)}"
+            if self.dry_run:
+                return f"dry-run-{external}-placeholder"
+            if not self.store.secret_path(external).exists():
+                raise RenderError(f"The object store is external; store its keys with `set-secret --secret {store_module.EXTERNAL_SECRETS[0]} --from-file <file>` and `--secret {store_module.EXTERNAL_SECRETS[1]}`")
+            return self.store.read_secret(external)
         if not self.dry_run:
             self.store.ensure_secret(name)
         return self._secret(name)
+
+    def _object_store_environment(self, state: dict[str, Any], node: dict[str, Any]) -> dict[str, str]:
+        """What the control plane needs to reach the store, and what a store node needs to join the cluster."""
+        kind = store_module.kind(state)
+        section = store_module.entry(state)
+        values = {
+            "OBJECT_STORE_S3_CONFIG_FILE": "./secrets/object-store-s3.json",
+            "OBJECT_STORE_TLS_CERTIFICATE": "./secrets/object-store-tls.crt",
+            "OBJECT_STORE_TLS_PRIVATE_KEY": "./secrets/object-store-tls.key",
+            "OBJECT_STORE_ENABLED": "true" if kind != "off" else "false",
+            "OBJECT_STORE_ENDPOINT": {"single": "http://object-store:8333", "distributed": "http://object-store:8333", "external": section.get("endpoint", "")}.get(kind, ""),
+            "OBJECT_STORE_ACCESS_KEY": self._store_secret(state, node, "object-store-access-key"),
+            "OBJECT_STORE_SECRET_KEY": self._store_secret(state, node, "object-store-secret-key"),
+            "OBJECT_STORE_BUCKET": section.get("bucket", store_module.DEFAULT_BUCKET) if kind != "off" else "",
+            "OBJECT_STORE_REGION": section.get("region", store_module.DEFAULT_REGION),
+            "OBJECT_STORE_PATH_STYLE": "true" if section.get("path_style", True) else "false",
+        }
+        if node["role"] == store_module.STORE_ROLE:
+            chosen = store_module.masters(state)
+            if not chosen:
+                # Before the mode is distributed, a node is rendered as a master only if it will be one.
+                chosen = store_module.choose_masters(state)
+            by_name = {n["name"]: n for n in state["nodes"].values()}
+            values.update({
+                "OBJECT_STORE_NODE_ADDRESS": node["public_ipv4"],
+                "OBJECT_STORE_NODE_NAME": node["name"],
+                "OBJECT_STORE_MASTERS": ",".join(f"{by_name[name]['public_ipv4']}:{store_module.MASTER_PORT}" for name in chosen if name in by_name),
+                "OBJECT_STORE_RUN_MASTER": "true" if node["name"] in chosen else "false",
+                "OBJECT_STORE_VOLUME_MAX": "100",
+            })
+        return values
 
     def _optional_node_secret(self, name: str, node: dict[str, Any]) -> str:
         path = self.store.secret_path(name, node=node["name"])
@@ -795,6 +837,37 @@ class Renderer:
             elif candidate.is_file():
                 candidate.chmod(current_mode | 0o444)
 
+    def _object_store_balancer(self, state: dict[str, Any]) -> str:
+        """The one stable address of a distributed store: the first healthy node takes every request, the next one takes over on a failure."""
+        upstreams = " ".join(f"https://{n['public_ipv4']}:{store_module.S3_PORT}" for n in store_module.serving_nodes(state))
+        return f"""# Rendered by cdnfoundry-fleet. Do not edit.
+{{
+	auto_https off
+}}
+
+:{store_module.S3_PORT} {{
+	reverse_proxy {upstreams} {{
+		# One node takes every request, so a read after a write meets the same filer; the others wait for it to fail.
+		lb_policy first
+		lb_try_duration 20s
+		lb_try_interval 250ms
+		fail_duration 30s
+		max_fails 1
+		health_uri /status
+		health_interval 3s
+		health_timeout 2s
+		health_status 2xx
+		# A request body is buffered, so a retry on the next node can send it again.
+		request_buffers 32MiB
+		transport http {{
+			tls_trust_pool file /etc/caddy/fleet-ca.crt
+			dial_timeout 3s
+			response_header_timeout 60s
+		}}
+	}}
+}}
+"""
+
     def _object_store_config(self) -> str:
         """The object store's one identity: the access key and secret key the control node's workers use."""
         identity = {
@@ -813,6 +886,13 @@ class Renderer:
         secrets_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         if node["role"] == "usage":
             atomic_write(destination / "usage" / "pg_hba.conf", self._usage_hba(state), 0o644)
+        if node["role"] == store_module.STORE_ROLE and not self.dry_run:
+            self.store.ensure_secret("object-store-access-key")
+            self.store.ensure_secret("object-store-secret-key")
+            atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(), 0o640)
+            # The S3 gateway reads the node certificate of the fleet CA; it runs as another user, so the pair is copied to a group-readable path.
+            atomic_write(secrets_dir / "object-store-tls.crt", (destination / "pki" / "node.crt").read_bytes(), 0o644)
+            atomic_write(secrets_dir / "object-store-tls.key", (destination / "pki" / "node.key").read_bytes(), 0o640)
         if (node["role"] == "control" or monitoring_host) and not self.dry_run:
             databases.copy_ca_files(state, self.store.state_dir, destination)
         if node["role"] == "control" or monitoring_host:
@@ -827,6 +907,8 @@ class Renderer:
             ha.write_files(self.store, self.repo_root, state, node, destination)
             if object_store_enabled(state):
                 atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(), 0o640)
+            if store_module.kind(state) == "distributed":
+                atomic_write(destination / "generated" / "object-store" / "Caddyfile", self._object_store_balancer(state), 0o644)
             # nginx includes this file as-is; PHP reads the secret from the same file.
             secret = self.store.read_secret("edge-proxy-secret")
             atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
@@ -1183,6 +1265,8 @@ After successful validation and the retention period, securely remove obsolete t
             rows.append("| TCP/UDP 5300 | DNS node addresses only (TSIG-signed zone transfers from the hidden primary) |")
         if role == "usage":
             rows.append("| TCP 5432 | Control nodes only: TLS and a password; the firewall admits fleet addresses |")
+        if role == store_module.STORE_ROLE:
+            rows.append("| TCP 8333, 8888, 9333, 8080 and the gRPC ports 18888, 19333, 18080 | Other object-store nodes and the control nodes only: the firewall admits fleet addresses; the S3 port speaks TLS |")
         if role == "hub":
             rows.append(f"| TCP {HUB_PORT} | Edge hosts only: mutual TLS with an edge identity certificate; the firewall admits fleet addresses |")
         rows.append("| TCP 9100 | Monitoring host/private monitoring network only |")
@@ -1332,6 +1416,10 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("hub")
         if node["role"] == "control" and object_store_enabled(state):
             profiles.append("object-store")
+        if node["role"] == "control" and store_module.kind(state) == "distributed":
+            profiles.append("object-store-balancer")
+        if node["role"] == store_module.STORE_ROLE:
+            profiles.append("object-store-node")
         if self._is_monitoring_host(state, node) or ha.is_watcher(state, node):
             profiles.append("telemetry")
         if state["features"]["logs"]["mode"] == "centralized":
@@ -1444,6 +1532,11 @@ chmod 0640 secrets/object-store-s3.json
             if state['features']['backups']['mode'] != 'disabled':
                 key_permissions += """chown 0:82 secrets/restic-password
 chmod 0640 secrets/restic-password
+"""
+        if node["role"] == store_module.STORE_ROLE:
+            key_permissions += """chown 0:1000 secrets/object-store-s3.json secrets/object-store-tls.key secrets/object-store-tls.crt
+chmod 0640 secrets/object-store-s3.json secrets/object-store-tls.key
+chmod 0644 secrets/object-store-tls.crt
 """
         dns_preparation = shlex.join(['./prepare-dns.sh', node['role'], node.get('bind_ipv4') or '0.0.0.0', node.get('bind_ipv6') or '']) if node['role'] in {'dns', 'dns-edge'} else ''
         return f"""#!/usr/bin/env sh

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import databases, ha
+from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store  # noqa: F401
 from .common import (
     StateError,
     ValidationError,
@@ -31,14 +32,12 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
 ORIGIN_PROBE_MODES = {"disabled", "enabled"}
 UPLOAD_SCANNER_MODES = {"disabled", "enabled"}
-# auto turns the optional object store on when a hub node exists and leaves it off otherwise.
-OBJECT_STORE_MODES = {"auto", "enabled", "disabled"}
 NULLABLE_NODE_ADDRESSES = {"public_ipv6", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6"}
 
 GLOBAL_SECRET_NAMES = {
@@ -65,7 +64,8 @@ GLOBAL_SECRET_NAMES = {
 # Created only when a standby control node is added; a single-node fleet does not hold them.
 # `usage-db-password` is the password of a remote usage database the operator supplies.
 # `object-store-*` are created only while the optional object store is on.
-OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key"}
+# `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
+OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -230,6 +230,12 @@ class FleetState:
         for path in entries[keep:]:
             path.unlink(missing_ok=True)
 
+    def restore(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        """Write an earlier inventory back after a failed change; it is validated like any other write."""
+        candidate = copy.deepcopy(snapshot)
+        self._write(candidate)
+        return candidate
+
     def transaction(self) -> "StateTransaction":
         return StateTransaction(self)
 
@@ -256,8 +262,6 @@ class FleetState:
             raise ValidationError("Invalid origin probe mode")
         if features.get("upload_scanner", {"mode": "disabled"}).get("mode") not in UPLOAD_SCANNER_MODES:
             raise ValidationError("Invalid upload scanner mode")
-        if features.get("object_store", {"mode": "auto"}).get("mode") not in OBJECT_STORE_MODES:
-            raise ValidationError("Invalid object store mode")
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -299,6 +303,7 @@ class FleetState:
 
         ha.validate(state)
         databases.validate(state)
+        validate_object_store(state)
         if sum(1 for node in state.get("nodes", {}).values() if node.get("role") == "usage") > 1:
             raise ValidationError("At most one usage-role node is supported")
         if monitoring.get("mode") == "dedicated":
@@ -478,7 +483,13 @@ class FleetState:
             mode = config["mode"]
             if mode not in OBJECT_STORE_MODES:
                 raise ValidationError("Invalid object store mode")
-            candidate["features"][feature] = {"mode": mode}
+            previous = candidate["features"].get("object_store", {})
+            section: dict[str, Any] = {"mode": mode}
+            if mode == "external":
+                section.update(normalize_external(config, previous))
+            if mode == "distributed":
+                section["masters"] = list(config.get("masters") or previous.get("masters") or choose_masters(candidate))
+            candidate["features"][feature] = section
         else:
             raise ValidationError(f"Unknown feature: {feature}")
         self.validate(candidate, require_secrets=False)
@@ -634,11 +645,3 @@ class StateTransaction:
         if exc_type is None and self.candidate is not None:
             self.store._write(self.candidate)
         return False
-
-
-def object_store_enabled(state: dict[str, Any]) -> bool:
-    """The optional object store runs when the operator asks for it, or in `auto` mode while a hub node exists."""
-    mode = state.get("features", {}).get("object_store", {}).get("mode", "auto")
-    if mode == "auto":
-        return any(node.get("role") == "hub" and node.get("enabled", True) for node in state.get("nodes", {}).values())
-    return mode == "enabled"

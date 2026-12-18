@@ -27,7 +27,8 @@ from .validators import validate_node_config
 
 # Telemetry and monitoring go last: serving never depends on them.
 # The usage database starts before the control plane, whose migration step connects to it.
-ROLE_ORDER = ["dns", "dns-edge", "edge", "usage", "control", "monitoring"]
+# The object store nodes start before the control plane, which writes the change log to them.
+ROLE_ORDER = ["dns", "dns-edge", "edge", "usage", "object-store", "control", "monitoring"]
 REMOTE_ROOT = "/opt/cdnfoundry"
 # First starts pull images and run migrations, so activation and pre-pull get long, explicit bounds.
 LONG_STEP_SECONDS = 1800

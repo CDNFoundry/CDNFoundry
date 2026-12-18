@@ -11,6 +11,8 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
+from .object_store import NODE_PORTS
+
 # Internal listeners and the roles that publish them. Ports are published by Docker (forwarded path)
 # unless listed in HOST_NETWORK_PORTS, which belong to a host-network service.
 FORWARDED_PORTS: dict[str, tuple[tuple[int, str], ...]] = {
@@ -51,6 +53,8 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
         published["usage_database"] = ((5432, "tcp"),)
     if node["role"] == "hub":
         published["hub_relay"] = ((HUB_PORT, "tcp"),)
+    if node["role"] == "object-store":
+        published["object_store_node"] = NODE_PORTS
     forwarded = [f"{port}/{proto}" for ports in published.values() for port, proto in ports]
     host = [f"{port}/{proto}" for ports in HOST_NETWORK_PORTS.values() for port, proto in ports]
     return f"""#!/usr/bin/env sh

@@ -23,6 +23,7 @@ ROLE_PROFILES = {
     "monitoring": {"telemetry"},
     "usage": {"usage"},
     "hub": {"hub"},
+    "object-store": {"object-store-node"},
 }
 
 
@@ -111,6 +112,7 @@ def select_services(
     origin_probe: bool = False,
     upload_scanner: bool = False,
     object_store: bool = False,
+    object_store_balancer: bool = False,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
         raise ValidationError(f"Unsupported role: {role}")
@@ -127,6 +129,8 @@ def select_services(
         active_profiles.add("origin-probe")
     if object_store and "control" in active_profiles:
         active_profiles.add("object-store")
+    if object_store_balancer and "control" in active_profiles:
+        active_profiles.add("object-store-balancer")
     if upload_scanner and "edge" in active_profiles:
         active_profiles.add("upload-scanner")
 
