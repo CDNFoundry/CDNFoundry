@@ -7,7 +7,6 @@ return [
     'segment_entries' => 1000,
     // Segments cut in one publisher run; a longer backlog continues in the next run.
     'segments_per_run' => 20,
-    // The publisher does nothing until the object store is configured.
     // Delivery to regional hubs and to agents that fall back to the control region.
     'delivery' => [
         // The longest a segment list request may wait for a new segment. The edge-control nginx allows 60 s.
@@ -17,5 +16,7 @@ return [
         // Requests per minute and identity on the change log routes. Objects are fetched one by one.
         'requests_per_minute' => 12000,
     ],
-    'enabled' => (bool) env('OBJECT_STORE_ENDPOINT'),
+    // The optional object store: off unless it is turned on and has an endpoint. While it is off, segments stay in
+    // PostgreSQL and delivery reads them there.
+    'store_enabled' => filter_var(env('OBJECT_STORE_ENABLED', false), FILTER_VALIDATE_BOOLEAN) && (string) env('OBJECT_STORE_ENDPOINT', '') !== '',
 ];

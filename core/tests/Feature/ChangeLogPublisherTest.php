@@ -26,6 +26,27 @@ class ChangeLogPublisherTest extends TestCase
         Queue::fake();
     }
 
+    public function test_the_object_store_is_used_only_when_it_is_turned_on_and_has_an_endpoint(): void
+    {
+        $read = function (array $environment): bool {
+            foreach ($environment as $key => $value) {
+                putenv($value === null ? $key : "{$key}={$value}");
+                $_ENV[$key] = $_SERVER[$key] = $value;
+            }
+
+            return (require config_path('change_log.php'))['store_enabled'];
+        };
+
+        try {
+            $this->assertFalse($read(['OBJECT_STORE_ENABLED' => null, 'OBJECT_STORE_ENDPOINT' => null]), 'off by default');
+            $this->assertFalse($read(['OBJECT_STORE_ENABLED' => 'false', 'OBJECT_STORE_ENDPOINT' => 'http://object-store:8333']));
+            $this->assertFalse($read(['OBJECT_STORE_ENABLED' => 'true', 'OBJECT_STORE_ENDPOINT' => '']));
+            $this->assertTrue($read(['OBJECT_STORE_ENABLED' => 'true', 'OBJECT_STORE_ENDPOINT' => 'http://object-store:8333']));
+        } finally {
+            $read(['OBJECT_STORE_ENABLED' => null, 'OBJECT_STORE_ENDPOINT' => null]);
+        }
+    }
+
     public function test_segments_chain_by_digest_and_verify_with_the_platform_key(): void
     {
         $this->compile($this->domain('first.example.test'));
