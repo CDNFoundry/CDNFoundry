@@ -1053,6 +1053,7 @@ services:
       - ${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro
       - ${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro
+      - edge-store-memory:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - cell-01-cache:/var/cache/nginx
       - upload-scanner-socket:/run/clamav:ro
@@ -1069,6 +1070,7 @@ services:
       - ${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro
       - ${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro
+      - edge-store-memory:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - cell-02-cache:/var/cache/nginx
       - upload-scanner-socket:/run/clamav:ro
@@ -1081,42 +1083,42 @@ services:
     <<: *edge-cell
     ports: ["127.0.0.1:18083:8081", "127.0.0.1:18446:8444", "127.0.0.1:19083:9080"]
     environment: { EDGE_CELL_NAME: cell-03, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-03.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-03-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-03-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-04:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18084:8081", "127.0.0.1:18447:8444", "127.0.0.1:19084:9080"]
     environment: { EDGE_CELL_NAME: cell-04, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-04.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-04-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-04-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-05:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18085:8081", "127.0.0.1:18448:8444", "127.0.0.1:19085:9080"]
     environment: { EDGE_CELL_NAME: cell-05, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-05.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-05-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-05-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-06:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18086:8081", "127.0.0.1:18449:8444", "127.0.0.1:19086:9080"]
     environment: { EDGE_CELL_NAME: cell-06, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-06.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-06-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-06-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-07:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18087:8081", "127.0.0.1:18450:8444", "127.0.0.1:19087:9080"]
     environment: { EDGE_CELL_NAME: cell-07, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-07.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-07-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-07-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-08:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18088:8081", "127.0.0.1:18451:8444", "127.0.0.1:19088:9080"]
     environment: { EDGE_CELL_NAME: cell-08, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-08.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-08-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-08-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   edge-agent:
     logging: *bounded-logging
@@ -1134,6 +1136,8 @@ services:
       EDGE_IDENTITY_CA_CERTIFICATE: /run/secrets/edge-identity-ca.crt
       EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
+      # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
+      EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
       EDGE_STATE_ENCRYPTION_KEY_FILE: /run/secrets/edge-state-encryption.key
       EDGE_GATEWAY_STATUS_URL: ${EDGE_GATEWAY_STATUS_URL}
       EDGE_TELEMETRY_URL: http://vector:8686
@@ -1152,6 +1156,7 @@ services:
       - origin-probe-socket:/run/probe
       - edge-agent-state:/var/lib/cdnfoundry/agent
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime
+      - edge-store-memory:/var/lib/cdnfoundry/store
       - ${EDGE_STATE_ENCRYPTION_KEY_FILE:?EDGE_STATE_ENCRYPTION_KEY_FILE is required}:/run/secrets/edge-state-encryption.key:ro
       - ${EDGE_CONTROL_CA_CERTIFICATE:?EDGE_CONTROL_CA_CERTIFICATE is required}:/run/secrets/edge-control-ca.crt:ro
       - ${EDGE_IDENTITY_CA_CERTIFICATE:?EDGE_IDENTITY_CA_CERTIFICATE is required}:/run/secrets/edge-identity-ca.crt:ro
@@ -1444,6 +1449,12 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: size=512m,uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
+  # The runtime store holds certificate private keys, so it is memory too. The size is a ceiling, not a reservation.
+  edge-store-memory:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=${EDGE_STORE_SIZE:-2g},uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
   edge-agent-state: {}
   hub-state: {}
   hub-cache: {}

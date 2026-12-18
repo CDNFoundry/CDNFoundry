@@ -239,6 +239,12 @@ func main() {
 		if err := syscall.Statfs(c.runtimeDir, &filesystem); err != nil || filesystem.Type != tmpfsMagic {
 			fatal(errors.New("active edge runtime must be on tmpfs"))
 		}
+		// The store holds certificate private keys, so with memory-only key handling it is memory too.
+		if c.storeDir != "" {
+			if err := syscall.Statfs(c.storeDir, &filesystem); err != nil || filesystem.Type != tmpfsMagic {
+				fatal(errors.New("the runtime store must be on tmpfs"))
+			}
+		}
 	}
 	if err := c.loadOrRegister(); err != nil {
 		fatal(err)
