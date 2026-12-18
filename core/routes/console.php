@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\PublishChangeLogSegments;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\IdempotencyKey;
 use App\Support\ControlPlane;
@@ -30,6 +31,7 @@ Schedule::command('cdnf:edge:promote-placements')->everyMinute()->withoutOverlap
 Schedule::command('cdnf:edge:reconcile-stale-placements')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:edge:dispatch-origin-checks')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:edge:expire-origin-probes')->everyMinute()->withoutOverlapping();
+Schedule::job(new PublishChangeLogSegments)->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:edge:prune-revisions')->dailyAt('02:30')->withoutOverlapping();
 Schedule::job(new ReconcilePlatformDnsIdentity)->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:tls:dispatch-maintenance')->hourly()->withoutOverlapping();

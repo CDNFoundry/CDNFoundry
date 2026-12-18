@@ -32,6 +32,26 @@ final class ArtifactSigner
         return self::sign("{$scope}|{$checksum}|{$sequence}|{$expiresAt}");
     }
 
+    /** Sign one change log segment: its digest, its sequence range, and the digest of the segment before it. */
+    public static function signSegment(string $digest, int $firstSequence, int $lastSequence, ?string $previousDigest): string
+    {
+        return self::sign(self::segmentMessage($digest, $firstSequence, $lastSequence, $previousDigest));
+    }
+
+    /** Check a segment signature against a public key (hex); the key defaults to this platform's. */
+    public static function verifySegment(string $signature, string $digest, int $firstSequence, int $lastSequence, ?string $previousDigest, ?string $publicKey = null): bool
+    {
+        $signatureBytes = sodium_hex2bin($signature);
+        $key = sodium_hex2bin($publicKey ?? self::publicKey());
+
+        return sodium_crypto_sign_verify_detached($signatureBytes, self::segmentMessage($digest, $firstSequence, $lastSequence, $previousDigest), $key);
+    }
+
+    private static function segmentMessage(string $digest, int $firstSequence, int $lastSequence, ?string $previousDigest): string
+    {
+        return "change-log-segment|{$digest}|{$firstSequence}|{$lastSequence}|".($previousDigest ?? '');
+    }
+
     public static function publicKey(): string
     {
         return sodium_bin2hex(sodium_crypto_sign_publickey(self::keyPair()));
