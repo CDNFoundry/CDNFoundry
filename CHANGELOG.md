@@ -15,6 +15,15 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **An optional memory-mapped runtime store for edge hosts.** With `EDGE_RUNTIME_STORE=true` the edge agent writes every
+  cell's hostnames, certificates, and IP lists into one LMDB store in a single transaction per activation, and cells
+  read the record a request needs instead of loading the whole runtime file into every worker. A cell with 50,000 TLS
+  hostnames, which the 64 MiB JSON file cannot hold, loaded and served in a local test. A missing, damaged, or older
+  store keeps the last valid state. Off by default; with it off nothing changes. New settings: `EDGE_RUNTIME_STORE`,
+  `EDGE_STORE_DIR`, `EDGE_STORE_MAP_BYTES`, `EDGE_STORE_SIZE`, `EDGE_STORE_ROOT`, `EDGE_STORE_CACHE_ENTRIES`. The
+  edge-agent image is now built with cgo and links `lmdb`. See [the runtime store](docs/architecture/runtime-store.md)
+  and [runtime generations](docs/operations/runtime-generations.md#the-runtime-store).
+
 - **Regional hubs relay the signed change log.** A `hub` role runs the edge agent in relay mode: it reads the log
   through the control plane, verifies every segment against the platform key and the chain, keeps a bounded disk cache,
   and serves the edge hosts of its region over mutual TLS. Agents follow an ordered list of two hubs, then the control

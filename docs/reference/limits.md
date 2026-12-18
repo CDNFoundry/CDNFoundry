@@ -136,6 +136,19 @@ Measured on a staging fleet from one client address:
 | One header field above 8 KB on HTTP/1.1, or about 16 KB on HTTP/2, or more than about 32 KB of headers in total | HTTP/1.1: `400`. HTTP/2: the connection is closed without a status. A request line above 8 KB answers `414`. |
 | Many concurrent uncached requests to a slow origin | `504` after the origin timeout; the cell stays up and cached objects keep answering. |
 
+## Runtime store
+
+These bounds apply when the optional [runtime store](../architecture/runtime-store.md) is on.
+
+| Limit | Value |
+| --- | --- |
+| One record (host, certificate, or IP list) | 1 MiB; a larger one fails the activation and the previous state keeps serving |
+| Cells in one store | 32 |
+| Decoded host records one worker keeps | 4,096 (`EDGE_STORE_CACHE_ENTRIES`) |
+| Decoded certificate records one worker keeps | 512 |
+| Largest size of the store | 64 GiB of address space (`EDGE_STORE_MAP_BYTES`); the memory-backed volume is capped by `EDGE_STORE_SIZE` (default 2g) |
+| Runtime file a cell loads when the store is off | 64 MiB, about 10,900 TLS hostnames |
+
 ## Standard cell resources
 
 Compose sets these limits in `compose.prod.yml`. Every OpenResty cell uses the

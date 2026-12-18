@@ -115,3 +115,60 @@ Structured events distinguish activation start/success/failure, candidate
 validation failure, recovery, reader mismatch, cleanup, and rollback. They
 contain identities and reason codes, never runtime contents, signatures, or TLS
 private keys.
+
+## The runtime store
+
+The [runtime store](../architecture/runtime-store.md) is an optional second way to give cells their hostnames. It is off by default. With it on, the agent writes every cell's hostnames, certificates, and IP lists into one memory-mapped store, and each cell file in the generation becomes a small pointer (schema version 2) instead of the whole runtime. A cell then reads one record per hostname when a request needs it, so it is no longer limited to about 10,900 TLS hostnames.
+
+The generation protocol is unchanged. The store sits beside the runtime directory, outside the generations, because LMDB updates it in place:
+
+```text
+store/                        EDGE_STORE_DIR, on its own volume
+  data.mdb                    records of every cell
+  lock.mdb                    reader table (cells need write access to this file)
+```
+
+The agent commits the store first, then publishes the generation. A crash between the two leaves the store one activation ahead of `current`, which cells accept. Rollback of `current` is still the pointer swap described above. The store itself is rewritten by the next activation.
+
+### Turn the runtime store on
+
+You need an edge host that runs images of this release. Fleet does not render the setting yet, so set it in the edge host's `.env` (a Fleet bundle that is rendered again replaces that file) and restart the edge services.
+
+<div class="steps">
+
+1. Make sure the edge-agent and edge-runtime images are of the release that has the store. A cell image without it refuses the pointer files and keeps serving its last valid state.
+2. In the host `.env`, set `EDGE_RUNTIME_STORE=true`. Set `EDGE_STORE_SIZE` to the ceiling of the memory-backed store volume. Plan about 12 GB per 1,000,000 domains (an estimate from the design, not yet measured at that size); the default `2g` is a ceiling and is not reserved.
+3. Run `docker compose --env-file .env -f compose.prod.yml up -d` for the edge services. The agent writes the store at its next activation, then publishes the generation. Each cell loads the pointer within a second.
+4. Check a cell: its status reports the same `active_generation` as the agent, and its log has no `runtime store unavailable` warning.
+
+</div>
+
+### Turn it off again
+
+Set `EDGE_RUNTIME_STORE=false` and recreate the agent. The next activation writes whole cell files again, because the cell identity includes the mode, so no pointer file is reused. Cells reload the whole files. The store volume can stay; it is rebuilt from the agent state the next time the switch is on.
+
+### Settings
+
+| Setting | Where | Meaning |
+| --- | --- | --- |
+| `EDGE_RUNTIME_STORE` | agent | `true` turns the store on. Default `false` |
+| `EDGE_STORE_DIR` | agent | Directory of the store; Compose sets `/var/lib/cdnfoundry/store` |
+| `EDGE_STORE_MAP_BYTES` | agent | Largest size the store can grow to; default 64 GiB of address space, not memory. Minimum 64 MiB |
+| `EDGE_STORE_SIZE` | Compose | Size ceiling of the memory-backed store volume; default `2g` |
+| `EDGE_STORE_ROOT` | cell | Where the cell finds the store; default `/var/lib/cdnfoundry/store` |
+| `EDGE_STORE_CACHE_ENTRIES` | cell | Decoded host records one worker keeps; default 4,096 |
+
+With `EDGE_STATE_ENCRYPTION_KEY_FILE` set, the agent refuses to start with the store off tmpfs, because the store holds certificate private keys.
+
+### If a cell does not load the store
+
+| Sign | Cause and fix |
+| --- | --- |
+| `runtime store unavailable: open: No such file or directory` | The cell does not mount the store volume, or the agent has not written it yet. Check that the cell and the agent share `edge-store-memory` |
+| `runtime store unavailable: ...: Permission denied` | The cell cannot write `lock.mdb`. Mount the store volume read-write in the cell |
+| `runtime store is older than the cell file` | The store was replaced or restored. The next agent activation writes it again |
+| `runtime store identity differs from the cell file` | The store was recreated after the pointer was written. The next activation corrects it |
+| `runtime store: ... digest mismatch` in the cell log | A record is damaged. The cell does not serve it. Stop the agent and the cells, empty the store volume, and start them again. The agent rebuilds every record at its next activation, because an unchanged digest is not rewritten |
+| `Environment mapsize limit reached` in the agent log | `EDGE_STORE_SIZE` or `EDGE_STORE_MAP_BYTES` is too small. The previous state keeps serving |
+
+Mixed versions are safe in one direction only: a cell image without the store refuses the pointer files. Upgrade the cells before you turn the switch on.

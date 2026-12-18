@@ -28,6 +28,8 @@ only.
 
 Upstream software is not built, scanned, or signed by this project. This covers Caddy, PostgreSQL, Vector, Prometheus, Alertmanager, node-exporter, Grafana, Loki, ClickHouse, PowerDNS, and dnsdist. Compose references each upstream image by its readable tag and exact registry digest, for example `prom/prometheus:v3.13.3@sha256:...`. It mounts the configuration files that CDNFoundry owns. The publishers maintain those images. To upgrade one, change its pinned digest in Compose and qualify the result.
 
+The runtime store links the `lmdb` library (OpenLDAP Public License) of the Alpine package index. The edge-agent build stage installs `lmdb-dev` and the final image installs `lmdb`; the edge-runtime image already carries `lmdb` for ModSecurity and reads the store through it. The Alpine base images are pinned by digest, so the library version moves only with a base image change. The store adds no Go module and no Lua rock. See [the runtime store](../architecture/runtime-store.md#libraries-and-licences).
+
 PostgreSQL uses the official image and entrypoint with its data directory unchanged. Make a verified backup before you upgrade an existing installation.
 
 Vector uses the official `timberio/vector` image. Vector 0.58 disables environment interpolation by default. The two operator-controlled Vector services set `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true` for their endpoint, authentication, and metadata variables. Keep those configuration files operator-owned and read-only to workloads. Never load tenant-supplied configuration into Vector.

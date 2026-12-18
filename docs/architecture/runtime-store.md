@@ -1,0 +1,77 @@
+---
+title: The runtime store
+description: A memory-mapped store on each edge host that cells read on demand, so a cell no longer loads every hostname into every worker.
+---
+
+# The runtime store
+
+The runtime store is an optional, memory-mapped database on each edge host. The edge agent writes every cell's hostnames, certificates, and IP lists into it. OpenResty cells read the one record a request needs, when it needs it. It is off by default. With it off, every cell loads its whole JSON runtime file exactly as before.
+
+## What it changes
+
+Without the store, each worker of a cell decodes the whole runtime file into memory. One worker spends about 1.2 CPU-seconds and 112 MiB on 10,000 hostnames, and the 64 MiB file limit holds about 10,900 TLS hostnames per cell. With the store, a worker holds only the records it recently served, so a cell can carry many more hostnames. The records stay in the operating system page cache, which every worker and cell on the host shares.
+
+The control plane, the signed artifacts, and the [atomic runtime generations](../operations/runtime-generations.md) do not change. The store is derived data: the agent rebuilds it from its verified state at every activation.
+
+## Layout
+
+The store is one [LMDB](https://www.symas.com/lmdb) environment per host (`data.mdb` and `lock.mdb`) with these databases:
+
+| Database | Key | Value |
+| --- | --- | --- |
+| `hosts` | hostname | The compiled host record: domain, settings, cache, security, WAF, rules, TLS reference, origin. Shared by every cell that serves the hostname |
+| `certs` | certificate ID | Certificate, chain, and private key |
+| `lists` | domain ID | The IP lists of the domain |
+| `index:<cell>` | hostname | The digest of the host record. The names a cell serves are exactly the keys of its index |
+| `meta` | `store`, `cell:<cell>` | The identity of the store, and for each cell the content identity, sequence, and host count it should be serving |
+
+Every record starts with a 16-byte digest of its kind, key, and body. A cell checks the digest on every read, so a record moved under another key, a torn page, or a flipped bit is refused instead of served. A cell checks the digest in the index against the record as well.
+
+A cell reads only the keys of its own index. A hostname that is not in its index is unknown to that cell, even when another cell serves it.
+
+## How an activation writes it
+
+<div class="steps">
+
+1. The agent compiles the runtime as before and validates every record (size, schema, one record per hostname).
+2. It opens the environment and starts one write transaction. It writes only the records whose digest changed, deletes the records no cell serves any more, and updates the cell indexes and meta entries.
+3. It commits. LMDB makes the commit atomic: a reader sees all of the new records or none of them. A failure before the commit aborts the transaction, and the previous records stay.
+4. Only then does the agent publish the runtime generation. Each cell file in it is a small pointer (schema version 2) that names the store, the cell, the store identity, and the content identity.
+
+</div>
+
+A change to one domain writes that domain's record and its index entries, not the whole store. The agent still compiles the whole runtime on each activation today; applying the change log segment by segment is a later step.
+
+## How a cell reads it
+
+1. A worker reads the pointer file when its stamp changes, as it reads a runtime file today. It opens the store read-only, reads the cell's meta entry, and checks that the store identity and the content identity match the pointer.
+2. `state.hosts`, `state.certificates`, and `state.ip_lists` become lookups into the store. A request opens a short read transaction, copies one record, and closes it. A reader never blocks the agent's write transaction.
+3. The worker keeps decoded records in bounded least-recently-used caches: `EDGE_STORE_CACHE_ENTRIES` host records (default 4,096) and 512 certificate records. When the pointer names new content, every cached record is treated as stale and is read again on its next use.
+4. Certificate selection (`select_certificate`) reads the host record and its certificate through the same lookups. The converted certificate (DER) cache stays bounded at 512 entries.
+
+## Failure behavior
+
+The store never replaces a valid state with a worse one.
+
+| Situation | What the cell does |
+| --- | --- |
+| The store is missing, cannot be opened, or is not a valid LMDB file | The pointer file is refused. A cell that never had a valid state serves no hostname (`421`) and stays up. A cell that had one keeps serving it. The warning `runtime store unavailable` is logged every second |
+| The store is older than the pointer file (a restored or replaced store) | The pointer file is refused with `runtime store is older than the cell file`, and the cell keeps its last valid state |
+| The store is ahead of the pointer file | Accepted. The agent commits the store before it publishes the generation, so this is the normal short window of an activation |
+| The store was replaced by a new one (its identity differs) | The worker opens the new environment once. If the identity still differs, the file is refused |
+| A record fails its digest or does not decode | The record is refused and an error is logged (rate limited, and counted in the `capacity:store_errors` counter). The worker serves the record it last verified for that name, or none. It never serves another name's record |
+| The agent cannot write (full map, failed validation, an injected fault) | The transaction aborts, the generation is not published, and cells keep the previous state |
+| An older cell image meets a pointer file | It refuses the schema version 2 file and keeps its last valid state, so a mixed-version upgrade never serves an empty cell as healthy |
+
+## Turn it on and off
+
+See [Turn the runtime store on](../operations/runtime-generations.md#the-runtime-store).
+
+## Libraries and licences
+
+| Component | Used for | Licence |
+| --- | --- | --- |
+| LMDB 0.9.35 (`lmdb` package of the Alpine base image) | The store format. The agent links it through cgo, and OpenResty calls it through LuaJIT FFI | OpenLDAP Public License (OSI approved, free) |
+| `resty.lrucache`, `resty.sha256` (part of the OpenResty image) | The per-worker cache and the record digest | BSD-2-Clause |
+
+The agent has no new Go module: its cgo wrapper is about 200 lines in `edge-agent/store_lmdb.go` over the system library. The OpenResty image has no new native module either. `lua-resty-lmdb` and the Go bindings `bmatsuo/lmdb-go` and `PowerDNS/lmdb-go` were considered. `lua-resty-lmdb` needs a custom OpenResty build and keeps one environment per nginx configuration. A Go binding adds a module to patch and vendors another copy of LMDB, which could differ from the version the cells read. Using the one system library on both sides keeps the file format identical by construction and adds nothing to the dependency list. The image sets are in [Software supply-chain verification](../operations/software-supply-chain.md).

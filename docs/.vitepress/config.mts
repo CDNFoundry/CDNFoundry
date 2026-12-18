@@ -349,6 +349,7 @@ const architecture = [
       { text: 'Data model', link: '/architecture/data-model' },
       { text: 'The change log', link: '/architecture/change-log' },
       { text: 'Regional hubs', link: '/architecture/regional-hubs' },
+      { text: 'The runtime store', link: '/architecture/runtime-store' },
       { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' }
     ]
   },

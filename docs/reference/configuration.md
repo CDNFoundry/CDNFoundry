@@ -112,6 +112,12 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `OBJECT_STORE_ENDPOINT` | control | S3 endpoint of the object store when it is on; production `http://object-store:8333`. Empty with the store off |
 | `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | control, when the store is on | The one identity of the object store. Fleet generates them only when the store is on |
 | `EDGE_HUBS` | edge | Ordered list of at most two hubs, `<hub edge id>=https://<host>[:port]`, separated by commas. Empty means the agent follows no change log. Fleet renders it |
+| `EDGE_RUNTIME_STORE` | edge agent | `true` makes the agent write the [runtime store](../architecture/runtime-store.md) and publish small pointer files for cells; default `false`. Set it in the host `.env` |
+| `EDGE_STORE_DIR` | edge agent | Directory of the runtime store; Compose sets `/var/lib/cdnfoundry/store`, a memory-backed volume in production |
+| `EDGE_STORE_MAP_BYTES` | edge agent | Largest size the store can grow to, in bytes, at least 64 MiB; default 64 GiB of address space |
+| `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, not reserved up front |
+| `EDGE_STORE_ROOT` | cell | Directory where the cell finds the runtime store; default `/var/lib/cdnfoundry/store` |
+| `EDGE_STORE_CACHE_ENTRIES` | cell | Decoded host records one worker keeps in memory when the store is on; default 4096 |
 | `EDGE_IDENTITY_CA_CERTIFICATE` | edge, hub | Path of the public edge identity authority certificate the agent and hub verify peers with. Fleet copies the public certificate only |
 | `EDGE_HUB_PORT` | hub | Published TCP port of the hub; default 8443 |
 | `EDGE_HUB_CACHE_MAX_BYTES` | hub | Upper bound of the hub cache on disk; default 8589934592 (8 GiB), minimum 1048576 |
