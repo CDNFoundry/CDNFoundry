@@ -30,6 +30,8 @@ class ReconcileEdgeDomainCostTest extends TestCase
             $this->assertCount(1, array_filter($queries, fn (string $query): bool => str_contains($query, $table)), "{$table} was read more than once");
         }
         // 33 queries on this domain without an edge when this test was written; the bound leaves room, not a regression.
-        $this->assertLessThanOrEqual(36, count($queries), implode("\n", $queries));
+        // The first compile of a domain also appends its change log entries: one read, one insert of the new objects,
+        // and one insert per entry (7 here, so the log keeps its order); an unchanged recompile appends one read only.
+        $this->assertLessThanOrEqual(46, count($queries), implode("\n", $queries));
     }
 }

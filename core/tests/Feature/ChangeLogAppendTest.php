@@ -1,0 +1,130 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ChangeLogEntry;
+use App\Models\ChangeLogObject;
+use App\Models\EdgeRevision;
+use App\Support\PlatformSettings;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use RuntimeException;
+use Tests\Concerns\CompilesChangeLogDomains;
+use Tests\TestCase;
+
+/** Compiling a domain appends to the ordered change log, and only what changed. */
+class ChangeLogAppendTest extends TestCase
+{
+    use CompilesChangeLogDomains;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Queue::fake();
+    }
+
+    public function test_compiling_a_domain_appends_its_record_and_the_shared_objects_in_order(): void
+    {
+        $domain = $this->domain();
+        $this->compile($domain);
+
+        $entries = ChangeLogEntry::query()->orderBy('sequence')->get();
+        $kinds = $entries->pluck('kind')->all();
+        $this->assertSame(['platform_defaults', 'pool', 'cache_profile', 'compression_profile', 'waf_profile', 'waf_ruleset', 'domain'], $kinds);
+        $this->assertSame($entries->pluck('sequence')->sort()->values()->all(), $entries->pluck('sequence')->all());
+        $this->assertSame('domain', $entries->last()->kind, 'the domain record follows the objects it references');
+        $record = json_decode(ChangeLogObject::query()->findOrFail($entries->last()->digest)->body, true);
+        $this->assertSame($domain->name, $record['domain']);
+        $this->assertArrayNotHasKey('revision', $record);
+        foreach (['platform_defaults', 'pool', 'cache_profile', 'compression_profile', 'waf_profile', 'waf_ruleset'] as $reference) {
+            $this->assertSame($entries->firstWhere('kind', $reference)->key, $record['references'][$reference], 'a record names the shared object by kind and key');
+        }
+        $this->assertFalse($entries->contains('tombstone', true));
+    }
+
+    public function test_recompiling_unchanged_objects_appends_nothing(): void
+    {
+        $domain = $this->domain();
+        $this->compile($domain);
+        $count = ChangeLogEntry::query()->count();
+
+        $this->compile($domain);
+
+        $this->assertSame($count, ChangeLogEntry::query()->count());
+    }
+
+    public function test_a_second_domain_appends_only_its_own_record(): void
+    {
+        $this->compile($this->domain('first.example.test'));
+        $before = ChangeLogEntry::query()->count();
+
+        $this->compile($this->domain('second.example.test'));
+
+        $new = ChangeLogEntry::query()->where('sequence', '>', $before)->get();
+        $this->assertSame(['domain'], $new->pluck('kind')->all());
+        $this->assertSame('second.example.test', $new->first()->key);
+    }
+
+    public function test_a_platform_setting_change_is_one_shared_entry_for_every_domain(): void
+    {
+        $first = $this->domain('first.example.test');
+        $second = $this->domain('second.example.test');
+        $this->compile($first);
+        $this->compile($second);
+        $before = (int) ChangeLogEntry::query()->max('sequence');
+
+        $row = app(PlatformSettings::class)->row('public_headers');
+        $row->update(['values' => [...$row->values, 'prefix' => 'x-changed-test']]);
+        // The snapshot checksum changed without a customer edit: each domain compiles once more at a new revision.
+        foreach ([$first, $second] as $domain) {
+            $this->compile($domain);
+            $this->compile($domain->refresh());
+        }
+
+        $new = ChangeLogEntry::query()->where('sequence', '>', $before)->get();
+        $this->assertSame(['platform_defaults'], $new->pluck('kind')->all());
+        $this->assertSame(1, $new->count());
+        $this->assertNotNull($new->first()->previous_digest);
+    }
+
+    public function test_a_domain_without_proxied_records_appends_one_tombstone(): void
+    {
+        $domain = $this->domain();
+        $this->compile($domain);
+        $domain->dnsRecords()->update(['mode' => 'dns_only']);
+        $domain->update(['revision' => 2]);
+
+        $this->compile($domain->refresh());
+        $this->compile($domain->refresh());
+
+        $tombstones = ChangeLogEntry::query()->where('tombstone', true)->get();
+        $this->assertCount(1, $tombstones);
+        $this->assertSame($domain->name, $tombstones->first()->key);
+        $this->assertNull($tombstones->first()->digest);
+        $this->assertNotNull($tombstones->first()->previous_digest);
+    }
+
+    public function test_a_domain_that_was_never_proxied_appends_no_tombstone(): void
+    {
+        $this->compile($this->domain('plain.example.test', proxied: false));
+
+        $this->assertSame(0, ChangeLogEntry::query()->where('tombstone', true)->count());
+    }
+
+    public function test_an_oversized_object_is_refused_and_nothing_is_appended(): void
+    {
+        config(['change_log.maximum_object_bytes' => 100]);
+        $domain = $this->domain();
+
+        try {
+            $this->compile($domain);
+            $this->fail('The oversized object was accepted.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('change log object limit', $exception->getMessage());
+        }
+
+        $this->assertSame(0, ChangeLogEntry::query()->count());
+        $this->assertSame(0, EdgeRevision::query()->count(), 'the revision is not marked compiled without its log entries');
+    }
+}

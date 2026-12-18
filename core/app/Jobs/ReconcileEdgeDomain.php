@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Actions\AppendDomainChangeLogEntries;
 use App\Actions\ChangeAutomaticSecurityState;
 use App\Actions\PlanDomainEdgeCells;
 use App\Actions\PromoteReadyEdgePlacements;
@@ -213,7 +214,7 @@ class ReconcileEdgeDomain implements ShouldBeUniqueUntilProcessing, ShouldQueue
             ->merge(EdgeArtifact::query()->where('domain_id', $domain->id)->pluck('edge_id'))->unique();
         $activeEdgesQuery->whereIn('id', $deliveryEdgeIds);
         $activeEdges = $activeEdgesQuery->get();
-        $published = DB::transaction(function () use ($activeEdges, $checksum, $domain, $operation, $publicHeaders, $records, $revision, $snapshot): bool {
+        $published = DB::transaction(function () use ($activeEdges, $checksum, $domain, $operation, $publicHeaders, $records, $revision, $snapshot, $targetPool): bool {
             $currentDomain = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             if ($currentDomain->revision !== $revision) {
                 return false;
@@ -269,6 +270,8 @@ class ReconcileEdgeDomain implements ShouldBeUniqueUntilProcessing, ShouldQueue
                 unset($candidate['payload']);
                 EdgeArtifact::query()->firstOrCreate($candidate, ['payload' => $payload, 'signature' => ArtifactSigner::sign($candidate['checksum'])]);
             }
+            // Last, so the log's single writer lock is held only for the final statements of the transaction.
+            AppendDomainChangeLogEntries::execute($currentDomain, $snapshot, $targetPool, $records->isEmpty());
 
             return true;
         });
