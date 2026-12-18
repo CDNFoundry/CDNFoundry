@@ -68,7 +68,8 @@ return [
             'region' => env('OBJECT_STORE_REGION', 'us-east-1'),
             'bucket' => env('OBJECT_STORE_BUCKET', 'cdnfoundry-change-log'),
             'endpoint' => env('OBJECT_STORE_ENDPOINT'),
-            'use_path_style_endpoint' => true,
+            // SeaweedFS needs path style; an external service may want the bucket in the host name.
+            'use_path_style_endpoint' => filter_var(env('OBJECT_STORE_PATH_STYLE', true), FILTER_VALIDATE_BOOLEAN),
             'throw' => true,
             'report' => false,
         ],

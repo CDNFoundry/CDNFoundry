@@ -98,6 +98,8 @@ x-core-env: &core-env
   OBJECT_STORE_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY}
   OBJECT_STORE_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY}
   OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET}
+  OBJECT_STORE_REGION: ${OBJECT_STORE_REGION}
+  OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE}
 
 x-edge-cell: &edge-cell
   logging: *bounded-logging
@@ -434,6 +436,79 @@ services:
       timeout: 3s
       retries: 12
       start_period: 30s
+
+  # One member of the distributed object store: a SeaweedFS master (Raft, on the first three nodes only), volume server,
+  # filer and S3 gateway in one process. Volumes keep two copies on two different nodes. The ports are published for the
+  # other store nodes and the control nodes only: Fleet's firewall admits fleet addresses and drops everything else. The
+  # S3 gateway speaks TLS with the node certificate of the fleet CA. Fleet renders every value and starts the profile
+  # on `object-store` nodes only.
+  object-store-node:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    mem_limit: 2g
+    pids_limit: 1024
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    profiles: [object-store-node]
+    command:
+      - server
+      - -dir=/data
+      - -ip=${OBJECT_STORE_NODE_ADDRESS:?OBJECT_STORE_NODE_ADDRESS is required}
+      - -ip.bind=0.0.0.0
+      - -master=${OBJECT_STORE_RUN_MASTER:?OBJECT_STORE_RUN_MASTER is required}
+      - -master.peers=${OBJECT_STORE_MASTERS:?OBJECT_STORE_MASTERS is required}
+      - -master.volumeSizeLimitMB=1024
+      - -master.defaultReplication=010
+      - -master.telemetry=false
+      - -volume.max=${OBJECT_STORE_VOLUME_MAX:?OBJECT_STORE_VOLUME_MAX is required}
+      - -dataCenter=cdnfoundry
+      - -rack=${OBJECT_STORE_NODE_NAME:?OBJECT_STORE_NODE_NAME is required}
+      - -filer
+      - -s3
+      - -s3.config=/run/secrets/object-store-s3.json
+      - -s3.cert.file=/run/secrets/object-store-tls.crt
+      - -s3.key.file=/run/secrets/object-store-tls.key
+    ports: ["9333:9333", "19333:19333", "8080:8080", "18080:18080", "8888:8888", "18888:18888", "8333:8333"]
+    volumes:
+      - object-store-node:/data
+      - ${OBJECT_STORE_S3_CONFIG_FILE:?OBJECT_STORE_S3_CONFIG_FILE is required}:/run/secrets/object-store-s3.json:ro
+      - ${OBJECT_STORE_TLS_CERTIFICATE:?OBJECT_STORE_TLS_CERTIFICATE is required}:/run/secrets/object-store-tls.crt:ro
+      - ${OBJECT_STORE_TLS_PRIVATE_KEY:?OBJECT_STORE_TLS_PRIVATE_KEY is required}:/run/secrets/object-store-tls.key:ro
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    networks: [egress]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: [CMD-SHELL, "wget -q --no-check-certificate -O /dev/null https://127.0.0.1:8333/status && wget -q -O /dev/null http://127.0.0.1:8080/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  # The one stable address of a distributed object store: `object-store:8333` on the control network, on every control
+  # node. It sends each request to the first healthy store node (so a read right after a write reads the same filer)
+  # and, when a node fails, to the next one. Active health checks take a failed node out in seconds. Fleet renders the
+  # node list into generated/object-store/Caddyfile.
+  object-store-balancer:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 256m
+    image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [object-store-balancer]
+    environment:
+      XDG_CONFIG_HOME: /config
+      XDG_DATA_HOME: /data
+    volumes:
+      - ./generated/object-store/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./pki/fleet-ca.crt:/etc/caddy/fleet-ca.crt:ro
+    networks:
+      control: { aliases: [object-store] }
+      egress: {}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /config, /data]
+    healthcheck: { test: [CMD, wget, -qO-, http://127.0.0.1:2019/config/], interval: 10s, timeout: 3s, retries: 10 }
 
   redis:
     logging: *bounded-logging
@@ -1433,6 +1508,7 @@ volumes:
   control-db: {}
   usage-db: {}
   object-store: {}
+  object-store-node: {}
   redis: {}
   pdns-db: {}
   pdns-node: {}
