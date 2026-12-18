@@ -122,6 +122,8 @@ def control(action: str, task_id: str, container: str = NAME) -> dict:
         f"--post-data={json.dumps({'task_id': task_id, 'action': action}, separators=(',', ':'))}",
         "http://127.0.0.1:9080/control",
     )
+    # Workers keep a copy of the drained flag and the emergency actions, refreshed every half second.
+    time.sleep(0.7)
     return json.loads(response.stdout)["data"]
 
 
@@ -155,6 +157,8 @@ def compression_emergency(task_id: str, active: bool) -> dict:
         f"--post-data={json.dumps(payload, separators=(',', ':'))}",
         "http://127.0.0.1:9080/control",
     )
+    # Workers keep a copy of the drained flag and the emergency actions, refreshed every half second.
+    time.sleep(0.7)
     return json.loads(response.stdout)["data"]
 
 

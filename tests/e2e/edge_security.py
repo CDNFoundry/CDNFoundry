@@ -292,6 +292,8 @@ def status(response: subprocess.CompletedProcess[str], expected: int, reason: st
 def control(task_id: str, active: bool, actions: list[str], expires_at: int | None = None) -> dict:
     payload = {"task_id": task_id, "action": "emergency_mode", "active": active, "actions": actions, "expires_at": expires_at}
     response = run("docker", "exec", NAME, "wget", "-q", "-O-", "--header=X-Edge-Status-Token: runtime-test-token", "--header=Content-Type: application/json", f"--post-data={json.dumps(payload, separators=(',', ':'))}", "http://127.0.0.1:9080/control")
+    # Workers keep a copy of the emergency actions, refreshed every half second.
+    time.sleep(0.7)
     return json.loads(response.stdout)["data"]
 
 

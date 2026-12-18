@@ -46,6 +46,55 @@ function M.request_host()
     return host
 end
 
+-- Cell-wide counters that every request adds to are kept in the worker and added to the shared dictionary once a second, so a
+-- request does not take the dictionary lock for them. A counter that carries a lifetime (the per-second request count) keeps it.
+M.PENDING_COUNTS, M.PENDING_LIFETIMES = {}, {}
+function M.count_cell(key, lifetime)
+    local pending = M.PENDING_COUNTS
+    pending[key] = (pending[key] or 0) + 1
+    if lifetime then M.PENDING_LIFETIMES[key] = lifetime end
+end
+function M.flush_cell_counts(premature)
+    if premature then return end
+    local dictionary = ngx.shared.runtime_limits
+    local pending, lifetimes = M.PENDING_COUNTS, M.PENDING_LIFETIMES
+    if next(pending) == nil then return end
+    M.PENDING_COUNTS, M.PENDING_LIFETIMES = {}, {}
+    for key, amount in pairs(pending) do dictionary:incr(key, amount, 0, lifetimes[key]) end
+end
+
+-- The emergency actions and the drained flag are set by control commands in the shared dictionary. Each worker keeps a copy,
+-- refreshed twice a second (and at once in the worker that handled the command), so a request reads no dictionary key for them.
+M.CONTROL = {actions = {}, expires = 0, drained = false, raw = false}
+function M.sync_control()
+    local dictionary, control = ngx.shared.runtime_limits, M.CONTROL
+    control.drained = dictionary:get("control:drained") == true
+    local raw = dictionary:get("emergency:active")
+    control.expires = tonumber(dictionary:get("emergency:expires_at")) or 0
+    if not raw then control.raw, control.actions = false, {}; return end
+    if raw == control.raw then return end
+    local decoded = cjson.decode(raw)
+    local actions = {}
+    if type(decoded) == "table" then for _, action in ipairs(decoded) do actions[action] = true end end
+    control.raw, control.actions = raw, actions
+end
+
+-- The set of allowed methods of a domain, built once per loaded security table.
+M.METHOD_SETS = setmetatable({}, {__mode = "k"})
+function M.method_set(security)
+    local list = security.allowed_methods
+    if type(list) ~= "table" then return M.DEFAULT_METHOD_SET end
+    local set = M.METHOD_SETS[list]
+    if not set then
+        set = {}
+        for _, method in ipairs(list) do set[method] = true end
+        M.METHOD_SETS[list] = set
+    end
+    return set
+end
+M.DEFAULT_METHOD_SET = {}
+for _, method in ipairs(M.DEFAULT_METHODS) do M.DEFAULT_METHOD_SET[method] = true end
+
 -- A JSON null decodes to the truthy cjson.null userdata. Optional origin blocks (backup, failover) are stored as null when
 -- unset, so a plain truthiness test treats them as present and the next field access raises. This is a module field, not a
 -- local, because the file is at LuaJIT's limit of 200 locals in the main chunk.
@@ -298,7 +347,7 @@ end
 
 -- Counts a security event for the reason and, when the request belongs to a domain, queues it for the next heartbeat.
 local function record_security_event(reason)
-    ngx.shared.runtime_limits:incr("security:reason:" .. reason, 1, 0)
+    M.count_cell("security:reason:" .. reason)
     REP.trace()
     if ngx.ctx.security_domain then
         local events = ngx.shared.security_limits
@@ -369,7 +418,7 @@ function M.error_response(status, retry_after)
 end
 
 local function security_reject(status, reason)
-    ngx.shared.runtime_limits:incr("capacity:rejected_requests", 1, 0)
+    M.count_cell("capacity:rejected_requests")
     record_security_event(reason)
     if diagnostic_headers_enabled() then ngx.header["X-CDNF-Security-Reason"] = reason else ngx.header["Server"] = nil end
     ngx.var.cdn_security_reason = reason
@@ -1129,6 +1178,11 @@ function M.start()
     local ok, err = ngx.timer.every(1, refresh)
     if not ok then ngx.log(ngx.ERR, "runtime refresh timer failed: ", err) end
     restart_generation = ngx.shared.runtime_limits:get("control:restart_generation") or 0
+    M.sync_control()
+    ok, err = ngx.timer.every(1, M.flush_cell_counts)
+    if not ok then ngx.log(ngx.ERR, "cell counter flush timer failed: ", err) end
+    ok, err = ngx.timer.every(0.5, function(premature) if not premature then M.sync_control() end end)
+    if not ok then ngx.log(ngx.ERR, "control copy timer failed: ", err) end
     ok, err = ngx.timer.every(0.5, function(premature)
         if premature then return end
         local dictionary = ngx.shared.runtime_limits
@@ -1136,6 +1190,7 @@ function M.start()
         if resume_at and ngx.now() >= resume_at then
             dictionary:delete("control:restart_resume_at")
             dictionary:delete("control:drained")
+            M.sync_control()
         end
         local current = dictionary:get("control:restart_generation") or 0
         if current > restart_generation then
@@ -2763,17 +2818,15 @@ local function matching_cache_rule(rules, request)
 end
 
 local function emergency_actions(dictionary)
-    local raw = dictionary:get("emergency:active")
-    local expires = tonumber(dictionary:get("emergency:expires_at")) or 0
-    if not raw or (expires > 0 and expires <= ngx.time()) then
-        if raw then dictionary:delete("emergency:active"); dictionary:delete("emergency:expires_at") end
-        return {}
+    local control = M.CONTROL
+    if not control.raw then return control.actions end
+    if control.expires > 0 and control.expires <= ngx.time() then
+        -- An expired mode ends in the shared dictionary too, so every worker's next refresh drops it.
+        dictionary:delete("emergency:active"); dictionary:delete("emergency:expires_at")
+        M.sync_control()
+        return control.actions
     end
-    local decoded = cjson.decode(raw)
-    if type(decoded) ~= "table" then return {} end
-    local actions = {}
-    for _, action in ipairs(decoded) do actions[action] = true end
-    return actions
+    return control.actions
 end
 
 local function body_size()
@@ -3218,8 +3271,8 @@ function M.access()
     ngx.req.clear_header("X-CDN-Cache-Rule")
     ngx.var.cdn_telemetry_proof = telemetry_proof_value()
     local dictionary = ngx.shared.runtime_limits
-    dictionary:incr("capacity:requests:" .. ngx.time(), 1, 0, 2)
-    if dictionary:get("control:drained") == true then return security_reject(503, "edge_emergency_mode") end
+    M.count_cell("capacity:requests:" .. ngx.time(), 4)
+    if M.CONTROL.drained then return security_reject(503, "edge_emergency_mode") end
     local host = M.request_host()
     local config = state.hosts[host]
     if not config then return security_reject(421, "unknown_host") end
@@ -3270,10 +3323,7 @@ function M.access()
         end
         if not incident_allows then return security_reject(405, "incident_method") end
     end
-    local method_allowed = false
-    for _, allowed_method in ipairs(security.allowed_methods or M.DEFAULT_METHODS) do
-        if method == allowed_method then method_allowed = true; break end
-    end
+    local method_allowed = M.method_set(security)[method] == true
     if not method_allowed and not challenge_submission then return security_reject(405, "invalid_method") end
     if request_header_size() > (tonumber(limits.maximum_header_size) or 32768) then return security_reject(431, "header_too_large") end
     local size = body_size()
@@ -4214,8 +4264,10 @@ function M.passive_failures()
     local probe_headroom = cpu_measured == true and cpu_quota ~= nil and cpu_quota > 0
         and cpu_period ~= nil and cpu_period > 0 and cpu_usage < 80 * cpu_quota / cpu_period
         and active_connections < 0.8 * connection_limit
-    local requests_per_second = (ngx.shared.runtime_limits:get("capacity:requests:" .. now) or 0)
-        + (ngx.shared.runtime_limits:get("capacity:requests:" .. (now - 1)) or 0)
+    -- Workers add their counts once a second, so the two newest seconds that are complete are the ones to report.
+    M.flush_cell_counts()
+    local requests_per_second = (ngx.shared.runtime_limits:get("capacity:requests:" .. (now - 1)) or 0)
+        + (ngx.shared.runtime_limits:get("capacity:requests:" .. (now - 2)) or 0)
     ngx.header["Content-Type"] = "application/json"
     local drained = ngx.shared.runtime_limits:get("control:drained") == true
     ngx.say(cjson.encode({
@@ -4437,6 +4489,7 @@ function M.control()
             end
         end
         dictionary:set("control:last_task_id", command.task_id)
+        M.sync_control()
     end
     ngx.header["Content-Type"] = "application/json"
     ngx.say(cjson.encode({data = {accepted = true, replayed = replayed, action = command.action, applied_keys = command.cache_keys and #command.cache_keys or 0}}))
