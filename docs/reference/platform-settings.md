@@ -105,7 +105,9 @@ both panels and the assistant queue.
 
 Connection probes reserve 1,024 tokens against the daily budget. Queued
 conversation replies reserve 12,288 tokens and share the same request and
-per-user limits. Since 2.4.1 the assistant settings alone decide who sees the
+per-user limits. One reply makes at most three model calls; **Request timeout**
+applies to each call, and the whole reply must finish within 60 seconds. See
+[How it investigates](../guides/assistant.md#investigates). Since 2.4.1 the assistant settings alone decide who sees the
 page on a deployed platform. Production fleet qualification is still open.
 
 ## Display

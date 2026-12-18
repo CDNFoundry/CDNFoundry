@@ -55,8 +55,9 @@ save the change, test again, and turn it back on.
 Request, token, and timeout limits are listed with their defaults in
 [Platform settings](../reference/platform-settings.md#assistant-provider). With
 the default budget of 100,000 tokens a day, each reply reserves 12,288, so the
-whole platform gets about eight replies a day. Raise **Daily token budget** if
-more people use it.
+whole platform gets about eight replies a day. A reply never offers the model a
+lookup unless the lookup's result and the answer still fit in those 12,288 tokens.
+Raise **Daily token budget** if more people use it.
 
 ## Ask a question {#ask}
 
@@ -100,9 +101,31 @@ about a domain reads both its settings and its traffic, so **Domain health** and
 | **Domain health** and **Domain traffic** | Verification, deployed revision, certificate expiry, cache and compression, DNS record counts and summaries, origin health, firewall rule counts by action, request rule counts by type, log push, notifications; request, DNS, cache, status code, top five countries, origin error and response time, and security totals for the last 24 complete UTC hours and the 24 before them | Anyone with access to that domain. Only the first 20 DNS records are summarized. Without ClickHouse, the reply uses partial hourly accounting totals. |
 | **Platform health** | Published health categories, edge and DNS counts, pressured edges, drift, failed operations, backup status, and traffic totals across all domains for this and the previous 24 hours | Administrators only. An out-of-date health snapshot is not used. |
 
-The assistant works from totals. It cannot trace one request or name the root
-cause of a failure. Check a suggested cause with the
-[incident guide](incident-response.md) or the [logs](analytics.md).
+### How it investigates {#investigates}
+
+A question that a figure answers, such as how many requests returned 502, gets the
+figure straight from the panel's data. A question that asks why, which path, or
+when goes to the model, which may read more before it answers. Over at most three
+model calls, the first two may each run up to three of these read-only lookups:
+
+| Lookup | What it reads | Who |
+| --- | --- | --- |
+| Domain state | The domain settings listed in the table above | Anyone with access to that domain |
+| Domain traffic | The 24-hour totals listed in the table above | Anyone with access to that domain |
+| Traffic by hour | Requests, 4xx and 5xx responses, cache hits, origin errors, and average origin response time for each of the last 1 to 24 complete UTC hours | Anyone with access to that domain |
+| Request logs | Counts from the request logs: origin error reasons and the paths that returned 5xx, cache results and the paths that miss or bypass the cache, or status codes, countries, and the busiest paths. Path tables cover the last 1 to 6 hours | Anyone with access to that domain |
+| Documentation search | Excerpts that match the model's own search words | Everyone. Your role decides which pages |
+| Platform health | The published health listed in the table above | Administrators only |
+
+A lookup sees only the domain selected in the panel, returns counts and never
+single requests, client addresses, or hostnames, and is redacted like the question.
+One lookup returns at most 4 KiB and all lookups of one reply together at most
+8 KiB. A reply that needs more stops with a message instead. The whole reply must
+finish within 60 seconds, and each model call within the **Request timeout**.
+
+The assistant works from counts. It cannot trace one request. Check a suggested
+cause with the [incident guide](incident-response.md) or the
+[logs](analytics.md).
 
 ## It does not change anything {#changes}
 
@@ -117,7 +140,9 @@ The configured endpoint receives:
 - your question, and the last three questions and answers of the conversation,
   so a follow-up such as "and yesterday?" keeps its meaning;
 - the documentation excerpts that match the question, and a bounded summary of
-  the topic's figures.
+  the topic's figures;
+- the results of the lookups the model asks for, described under
+  [How it investigates](#investigates).
 
 Before anything is sent, URLs become `[url]`, IP addresses and networks become
 `[address]`, the selected domain and its hostnames become `[your domain]`, and
@@ -150,7 +175,13 @@ job removes conversations with no activity for 30 days, up to 100 a day.
 | **This conversation has reached 12 questions** | The conversation is full | Choose **New conversation** |
 | **Ask a CDNFoundry question for the selected topic** | The question holds instructions to the assistant, encoded text, markup, or something that looks like a credential | Ask the question in plain words |
 | **Select the domain named in your question** | The question names a domain other than the selected one | Choose that domain first |
-| **The configured model did not respond** | The endpoint failed or took longer than the timeout | Choose **Edit and retry**, then test the connection |
+| **The configured model did not respond** | The endpoint could not be reached or answered with an error | Choose **Edit and retry**, then test the connection |
+| **The model did not answer within its time limit** | One model call took longer than the **Request timeout** | Choose **Edit and retry**. An administrator can raise **Request timeout** or use a faster model |
+| **The reply ran out of time while reading the figures** | The reply's lookups and model calls together passed 60 seconds | Ask about one thing at a time |
+| **The question needs more data than one reply may send** | The figures, the conversation, or the lookups would not fit in the reply's token reservation | Ask about one thing at a time, or start a **New conversation** |
+| **The model stopped before its answer was complete** | The answer reached its length limit | Ask a narrower question |
+| **The answer was withheld because it contained text the assistant may not show** | The answer held something that looks like a credential, markup, or an instruction | Ask the question again in other words |
+| **The model asked for something the assistant cannot do, so no answer was shown** | The model asked for a lookup it does not have, or for one more lookup when it had to answer | Choose **Edit and retry** |
 | **Current data for this topic is unavailable** | The figures are missing or out of date | Check [monitoring](../operations/monitoring.md), then try later |
 | **Name the CDNFoundry resource or behavior** | The question names a domain that is not the selected one | Select that domain, or ask without naming it |
 

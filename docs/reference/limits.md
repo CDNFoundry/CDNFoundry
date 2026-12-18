@@ -56,7 +56,7 @@ their documented bounds. The per-user and per-domain caps are under
 | `purge` | 1 | 128 MiB | 3 | 120 s |
 | `bulk_maintenance` | 1 | 192 MiB | 2 | 300 s |
 | `log_exports` | 1 | 192 MiB | 1 | 300 s |
-| `assistant` | 1 | 128 MiB | 1 | 45 s |
+| `assistant` | 1 | 128 MiB | 1 | 75 s |
 
 Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
 
