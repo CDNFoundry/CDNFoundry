@@ -288,6 +288,8 @@ class DomainDeliveryStatusTest extends TestCase
         $this->edge('edge-internal-one');
         (new ReconcileEdgeDomain($domain->id))->handle();
         $this->publishDns($domain);
+        // The compile above queues the change log publisher; only what the reads below queue counts.
+        Queue::fake();
         $count = function () use ($domain): int {
             DB::flushQueryLog();
             DB::enableQueryLog();
