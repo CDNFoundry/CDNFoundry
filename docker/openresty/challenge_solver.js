@@ -70,14 +70,16 @@
 
     var api = { search: search };
     if (typeof self !== "undefined" && typeof self.postMessage === "function" && typeof window === "undefined") {
-        // Inside a worker: search the counters of this worker's lane in chunks, so a message can end the search.
+        // Inside a worker: search the counters of this worker's lane in chunks, so a message can end the search. Each chunk without
+        // an answer is reported as {tried}, so the page can show progress; the answer comes as {found}.
         self.onmessage = function (event) {
             var job = event.data, found = -1, c = job.start, chunk = 20000;
             while (found < 0) {
                 found = search(job.seed, job.bits, c, job.step, chunk);
                 c += chunk * job.step;
+                if (found < 0) self.postMessage({ tried: chunk });
             }
-            self.postMessage(found);
+            self.postMessage({ found: found });
         };
     }
     if (typeof module !== "undefined" && module.exports) module.exports = api;
