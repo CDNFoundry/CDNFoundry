@@ -128,14 +128,17 @@ class ChangeLogPublisherTest extends TestCase
         $this->assertSame($pending->digest, json_decode($real->get('head.json'), true)['digest']);
     }
 
-    public function test_the_publisher_does_nothing_until_the_object_store_is_configured(): void
+    public function test_without_an_object_store_the_publisher_cuts_and_signs_but_uploads_nothing(): void
     {
-        config(['change_log.enabled' => false]);
+        config(['change_log.store_enabled' => false]);
+        Storage::shouldReceive('disk')->never();
         $this->compile($this->domain());
 
         (new PublishChangeLogSegments)->handle();
 
-        $this->assertSame(0, ChangeLogSegment::query()->count());
+        $segment = ChangeLogSegment::query()->firstOrFail();
+        $this->assertNotNull($segment->published_at);
+        $this->assertTrue(ArtifactSigner::verifySegment($segment->signature, $segment->digest, $segment->first_sequence, $segment->last_sequence, $segment->previous_digest));
         $this->assertGreaterThan(0, ChangeLogEntry::query()->count());
     }
 

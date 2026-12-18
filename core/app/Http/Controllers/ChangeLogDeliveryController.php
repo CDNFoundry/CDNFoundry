@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\PublishChangeLogSegments;
+use App\Models\ChangeLogObject;
 use App\Models\ChangeLogSegment;
 use App\Models\Edge;
 use App\Support\ArtifactSigner;
@@ -14,7 +16,7 @@ use Throwable;
 /**
  * Serves the signed change log to regional hubs, and to agents that fall back to the control region. Everything
  * served is immutable and already signed, so a reader verifies it and trusts nothing about this server. The routes
- * read PostgreSQL and the object store only: no request waits on a runtime change, and a long poll waits only for
+ * read PostgreSQL, or the optional object store when it is on, and nothing else: no request waits on a runtime change, and a long poll waits only for
  * the next published segment, at most the configured number of seconds.
  */
 class ChangeLogDeliveryController extends Controller
@@ -22,9 +24,6 @@ class ChangeLogDeliveryController extends Controller
     /** Published segments after a sequence, oldest first. A long poll answers 304 when nothing newer appears in time. */
     public function segments(Request $request): JsonResponse|Response
     {
-        if (! config('change_log.enabled')) {
-            return $this->unavailable();
-        }
         $data = $request->validate([
             'after' => ['sometimes', 'integer', 'min:0'],
             'wait' => ['sometimes', 'integer', 'min:0'],
@@ -67,13 +66,13 @@ class ChangeLogDeliveryController extends Controller
         $segment = ChangeLogSegment::query()->whereNotNull('published_at')->where('first_sequence', (int) $first)->first();
         abort_if($segment === null, 404, 'The segment is not published.');
 
-        return $this->immutable($request, $segment->digest, $segment->objectKey());
+        return $this->immutable($request, $segment->digest, $segment->objectKey(), fn (): ?string => PublishChangeLogSegments::segmentFile($segment));
     }
 
     /** One object, named by its digest. The reader checks the digest of what it receives. */
     public function object(Request $request, string $digest): Response|JsonResponse
     {
-        return $this->immutable($request, $digest, 'objects/'.substr($digest, 0, 2).'/'.$digest);
+        return $this->immutable($request, $digest, 'objects/'.substr($digest, 0, 2).'/'.$digest, fn (): ?string => ChangeLogObject::query()->whereKey($digest)->value('body'));
     }
 
     /** A hub reports how far its verified cache reaches and how full it is. */
@@ -100,24 +99,30 @@ class ChangeLogDeliveryController extends Controller
         return response()->json(['data' => ['head_sequence' => (int) ChangeLogSegment::query()->whereNotNull('published_at')->max('last_sequence')]]);
     }
 
-    private function immutable(Request $request, string $digest, string $key): Response|JsonResponse
+    /**
+     * Serves the object store's copy when the store is on, and PostgreSQL's otherwise. Both hold the same bytes.
+     *
+     * @param  \Closure(): ?string  $fromDatabase
+     */
+    private function immutable(Request $request, string $digest, string $key, \Closure $fromDatabase): Response|JsonResponse
     {
-        if (! config('change_log.enabled')) {
-            return $this->unavailable();
-        }
         $tag = '"'.$digest.'"';
         if ($request->header('If-None-Match') === $tag) {
             return response('', 304)->header('ETag', $tag);
         }
         try {
-            $disk = Storage::disk((string) config('change_log.disk'));
-            $body = $disk->exists($key) ? $disk->get($key) : null;
+            if (config('change_log.store_enabled')) {
+                $disk = Storage::disk((string) config('change_log.disk'));
+                $body = $disk->exists($key) ? $disk->get($key) : null;
+            } else {
+                $body = $fromDatabase();
+            }
         } catch (Throwable $exception) {
             report($exception);
 
             return $this->unavailable();
         }
-        abort_if($body === null, 404, 'The change log object is not in the store.');
+        abort_if($body === null, 404, 'The change log object is not held.');
 
         return response($body, 200, ['Content-Type' => 'application/json', 'ETag' => $tag, 'Cache-Control' => 'private, immutable, max-age=31536000']);
     }

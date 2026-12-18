@@ -282,9 +282,7 @@ class ReconcileEdgeDomain implements ShouldBeUniqueUntilProcessing, ShouldQueue
             return;
         }
         // Cut and publish what the transaction appended; one coalesced job covers every domain that changed meanwhile.
-        if (config('change_log.enabled')) {
-            PublishChangeLogSegments::dispatch();
-        }
+        PublishChangeLogSegments::dispatch();
         $operation?->update([
             'status' => $records->isEmpty() && $activeEdges->isEmpty() ? 'succeeded' : 'running',
             'result' => ['revision' => $revision, 'edges' => $activeEdges->count(), 'awaiting_acknowledgements' => true],

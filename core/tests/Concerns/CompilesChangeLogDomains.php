@@ -25,7 +25,7 @@ trait CompilesChangeLogDomains
 
     protected function publishableDisk(): void
     {
-        config(['change_log.enabled' => true, 'change_log.disk' => 'change_log']);
+        config(['change_log.store_enabled' => true, 'change_log.disk' => 'change_log']);
         Storage::fake('change_log');
     }
 }

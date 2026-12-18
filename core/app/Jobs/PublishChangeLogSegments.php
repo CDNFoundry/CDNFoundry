@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
- * Cuts the pending change log into signed segments and writes each segment and the objects it names to the
- * object store. Coalesced: a dispatch while one is queued is dropped, and one dispatched while it runs queues
+ * Cuts the pending change log into signed segments and, when the optional object store is on, writes each segment
+ * and the objects it names to it. Coalesced: a dispatch while one is queued is dropped, and one dispatched while it runs queues
  * another, so no entry waits for the next scheduled run. Idempotent: objects are named by digest, a segment
  * is written under its sequence range, and the segment is marked published only after every write succeeded.
  * A failed write leaves the previous published state untouched and the same segment is written again.
@@ -46,10 +46,7 @@ class PublishChangeLogSegments implements ShouldBeUniqueUntilProcessing, ShouldQ
 
     public function handle(): void
     {
-        if (! config('change_log.enabled')) {
-            return;
-        }
-        $disk = Storage::disk((string) config('change_log.disk'));
+        $disk = config('change_log.store_enabled') ? Storage::disk((string) config('change_log.disk')) : null;
         for ($run = 0; $run < (int) config('change_log.segments_per_run'); $run++) {
             $segment = ChangeLogSegment::query()->whereNull('published_at')->orderBy('first_sequence')->first()
                 ?? CutChangeLogSegment::execute();
@@ -57,13 +54,16 @@ class PublishChangeLogSegments implements ShouldBeUniqueUntilProcessing, ShouldQ
                 return;
             }
             try {
-                try {
-                    self::write($disk, $segment);
-                } catch (Throwable $exception) {
-                    if (! self::createMissingBucket($disk, $exception)) {
-                        throw $exception;
+                // Without a store the segment already is in PostgreSQL, where delivery reads it, so there is nothing to upload.
+                if ($disk !== null) {
+                    try {
+                        self::write($disk, $segment);
+                    } catch (Throwable $exception) {
+                        if (! self::createMissingBucket($disk, $exception)) {
+                            throw $exception;
+                        }
+                        self::write($disk, $segment);
                     }
-                    self::write($disk, $segment);
                 }
             } catch (Throwable $exception) {
                 $segment->update(['failed_attempts' => $segment->failed_attempts + 1, 'last_error' => mb_substr($exception->getMessage(), 0, 500)]);

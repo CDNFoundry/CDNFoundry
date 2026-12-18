@@ -111,12 +111,24 @@ class ChangeLogDeliveryTest extends TestCase
         $this->withHeaders($headers)->getJson('/edge/v1/change-log/segments/'.$segment->first_sequence)->assertStatus(503)->assertJsonPath('error.code', 'change_log_unavailable');
     }
 
-    public function test_the_log_is_unavailable_while_no_object_store_is_configured(): void
+    public function test_without_an_object_store_segments_and_objects_come_from_postgresql(): void
     {
-        config(['change_log.enabled' => false]);
+        $this->compile($this->domain());
+        config(['change_log.store_enabled' => false]);
+        Storage::shouldReceive('disk')->never();
+        (new PublishChangeLogSegments)->handle();
+        $segment = ChangeLogSegment::query()->orderBy('first_sequence')->firstOrFail();
+        $this->assertNotNull($segment->published_at, 'a segment in PostgreSQL is delivered');
         $headers = $this->identity($this->enrol('hub'));
 
-        $this->withHeaders($headers)->getJson('/edge/v1/change-log/segments')->assertStatus(503)->assertJsonPath('error.code', 'change_log_unavailable');
+        $list = $this->withHeaders($headers)->getJson('/edge/v1/change-log/segments?after=0')->assertOk();
+        $this->assertSame($segment->digest, $list->json('data.0.digest'));
+        $served = $this->withHeaders($headers)->get('/edge/v1/change-log/segments/'.$segment->first_sequence)->assertOk();
+        $this->assertSame(PublishChangeLogSegments::segmentFile($segment), $served->getContent());
+        $digest = collect(json_decode($segment->document, true)['entries'])->pluck('digest')->filter()->first();
+        $object = $this->withHeaders($headers)->get('/edge/v1/change-log/objects/'.$digest)->assertOk();
+        $this->assertSame($digest, hash('sha256', $object->getContent()));
+        $this->withHeaders($headers)->get('/edge/v1/change-log/objects/'.str_repeat('b', 64))->assertNotFound();
     }
 
     public function test_a_pop_agent_may_read_the_log_as_its_fallback(): void
