@@ -111,12 +111,13 @@ admitted.
 
 ## Performance and scalability programme
 
-Status: **proposed**, except the Foundations milestone. The owner asked for this programme on 2026-12-10 and widened it
-the same day: it must carry a real CDN of **1,000,000 domains on 150 PoPs**, and it may change code, logic and
-architecture. The owner admitted the Foundations milestone on 2026-12-10; its status is in
-[Foundations status](#foundations-status). Every other `PERF-n` item becomes `open` only when the owner admits it here.
-Items that change the contract in `AGENTS.md`, data accuracy or the deferred scope say so in
-[Contract changes this needs](#contract-changes-this-needs) and need an explicit owner decision first.
+Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
+real CDN of **1,000,000 domains on 150 PoPs**, and it may change code, logic and architecture. The owner admitted the
+Foundations milestone on 2026-12-10; its status is in [Foundations status](#foundations-status). On 2026-12-18 the
+owner admitted every other `PERF-n` item and every row of
+[Contract changes this needs](#contract-changes-this-needs), to be built one item at a time in stage order. PERF-28
+keeps its own choice of which raw rows to store, decided when it is reached. An acceptance test that needs hardware
+this repository does not have (330 hosts, 2 × 25 GbE hosts, the benchmark host) stays an open gate on its item.
 
 The measurements behind this programme are in the
 [performance audit of 2026-12-10](operations/performance-audit-2026-12-10.md). Every number on this page is marked:
@@ -905,7 +906,7 @@ before the next starts.
 #### Foundations status
 
 `implemented` means the code and documentation are committed; `done` means the item's own tests ran in this pass too.
-The milestone is **not complete**: PERF-5 and PERF-40 are open. Its exit condition was measured on the benchmark host
+The milestone is **not complete**: PERF-5 is open and one PERF-40 acceptance line is not met. Its exit condition was measured on the benchmark host
 on 11 December and is not met: cached CPU per request is 280 to 310 µs with a 1-CPU cell and 344 to 497 µs from 1 to 32
 workers, above 250 µs, and a cell at saturation is throttled. Release 2.5.1 runs on staging and is not qualified; see the
 [10 December record](operations/staging-qualification-2026-12-10.md). The defects it found are fixed in release 2.5.2,
@@ -922,7 +923,7 @@ which staging runs since 10 December. Short post-upgrade checks passed; this is 
 | PERF-19 | done | `223c803f`..`10e2f46b` | `ControlPlaneMetricsTest`, `DnsDeploymentHealthTest`, `EdgeRevisionHistoryTest` and `OriginMonitoringPolicyTest` passed. Not measured: cycle times at 1,000,000 domains |
 | PERF-38 | done | `268ccb7f`..`5d161701`, `61041c58`, `a4ba0b1b` | `AnalyticsRangeTest`, Grafana contract (33 passed), `analytics_parity.py`: 200 ranges equal on panel, API, Grafana, hourly rollup and raw events. Found and fixed: Grafana read the emptied 1-minute rollup for a short range that started more than 48 hours ago |
 | PERF-39 | done | `a4081f50`..`75df7ccb`, `af2e2947`, `c86368b8` | `AnalyticsScopeTest`, `analytics_scale.py` (5,000 domains, slowest query 247 ms, at most 13.5 MiB, totals equal) and the browser check of the bound message in all four projects |
-| PERF-40 | in progress | `09757598`..`f27ca303`, `c86368b8` | `RequestLogExportTest`, `request_log_queries.py` and the browser check of the outcome messages passed. One acceptance line is not met: exports of 2,000,000 events read 41 to 44 rows per exported row, not at most 3. A 2,500-row page passed 128 MiB, so meeting it needs another read design or an owner decision to change the target |
+| PERF-40 | implemented | `09757598`..`f27ca303`, `c86368b8`, `a2c82a49`..`3c7ddc4e` | `RequestLogExportTest`, `request_log_queries.py` and the browser check of the outcome messages passed. An export now reads once along the table key and goes on from its last row. Measured on 18 December, 2,000,000 events plus 20,000 small domains: 4.4 rows read per row written for three domains over 24 hours and 5.7 for every domain over 15 minutes (41 to 44 before), and 13.8 for every domain over 2 minutes. The target of at most 3 is not met: every part costs at least one 8,192-row granule, and the `(domain_id, occurred_at)` key cannot skip rows outside a short window for many small domains. Meeting it needs a time-ordered projection of `edge_events` or a changed target. `request_log_queries.py` still fails on `challenge_stage` and `challenge_solve_ms`, which request logs do not select yet (a FEAT-3 defect being fixed) |
 | PERF-41 | done | `ab4d08b3`, `9275513b`..`696fab12` | `AnalyticsPageCostTest`, `ReconcileEdgeDomainCostTest`; Analytics render from 39 to 9 PostgreSQL queries |
 | PERF-42 | done | `357984c3`..`174bd138` | `LogPushTest`, `LogPushPanelTest`, `log_push.py` on the dev stack, `log-push.spec.ts` in all four browser projects |
 | PERF-43 | done | `c5e6f3d5`..`eb276c19` | `telemetry_count_parity.py`: 60 requests equal on 13 surfaces across a ClickHouse outage, IPv4 and IPv6. Found and fixed: cells never delivered failed TLS handshakes (no resolver for Lua sockets) |
