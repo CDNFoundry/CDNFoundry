@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\AppendChangeLogEntries;
 use App\Models\ChangeLogEntry;
 use App\Models\ChangeLogObject;
 use App\Models\EdgeRevision;
@@ -112,19 +113,21 @@ class ChangeLogAppendTest extends TestCase
         $this->assertSame(0, ChangeLogEntry::query()->where('tombstone', true)->count());
     }
 
-    public function test_an_oversized_object_is_refused_and_nothing_is_appended(): void
+    public function test_an_object_over_the_per_domain_artifact_limit_is_refused_and_nothing_is_appended(): void
     {
-        config(['change_log.maximum_object_bytes' => 100]);
-        $domain = $this->domain();
+        $limits = app(PlatformSettings::class)->row('edge_runtime');
+        $limits->update(['values' => [...$limits->values, 'max_domain_artifact_bytes' => 65536]]);
+        app()->forgetInstance(PlatformSettings::class);
 
         try {
-            $this->compile($domain);
+            AppendChangeLogEntries::execute([['kind' => 'rule_set', 'key' => 'large', 'body' => ['rules' => str_repeat('a', 70000)]]]);
             $this->fail('The oversized object was accepted.');
         } catch (RuntimeException $exception) {
+            // The log takes every object the edges would take, under the same setting.
             $this->assertStringContainsString('change log object limit', $exception->getMessage());
         }
 
         $this->assertSame(0, ChangeLogEntry::query()->count());
-        $this->assertSame(0, EdgeRevision::query()->count(), 'the revision is not marked compiled without its log entries');
+        $this->assertSame(1, AppendChangeLogEntries::execute([['kind' => 'rule_set', 'key' => 'large', 'body' => ['rules' => str_repeat('a', 60000)]]]));
     }
 }

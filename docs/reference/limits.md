@@ -68,7 +68,7 @@ Health marks a queue degraded when its depth is above 1,000 or its oldest job is
 | --- | --- |
 | Entries in one segment | 1,000 (`change_log.segment_entries`) |
 | Segments written in one publisher run | 20, then the job queues itself again |
-| One object | 2 MiB (`change_log.maximum_object_bytes`); a larger object fails the compile |
+| One object | The per-domain artifact limit, `max_domain_artifact_bytes` (2 MiB by default); a larger object fails the compile |
 | Object store memory and processes | 1 GiB, 512 processes |
 | Object store capacity | 100 volumes of 1 GiB |
 | Publisher | One at a time, on the `edge` lane |

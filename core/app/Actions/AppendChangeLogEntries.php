@@ -4,6 +4,7 @@ namespace App\Actions;
 
 use App\Models\ChangeLogObject;
 use App\Support\ArtifactSigner;
+use App\Support\PlatformSettings;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -42,7 +43,8 @@ final class AppendChangeLogEntries
                 $digest = null;
                 if ($object['body'] !== null) {
                     $canonical = ArtifactSigner::encode($object['body']);
-                    if (strlen($canonical) > (int) config('change_log.maximum_object_bytes')) {
+                    // The same limit as a per-domain edge artifact, so the log never refuses a domain the edges would take.
+                    if (strlen($canonical) > app(PlatformSettings::class)->integer('edge_runtime', 'max_domain_artifact_bytes')) {
                         throw new RuntimeException("The {$object['kind']} object {$object['key']} exceeds the change log object limit.");
                     }
                     $digest = hash('sha256', $canonical);
