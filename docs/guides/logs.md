@@ -57,6 +57,8 @@ Each field allows only the operators that make sense for it. A request with no r
 
 Choose a row to see every stored field you may see. Fields without a value are listed by name under the others. **Columns** picks the optional columns for your session; phones show the time, request and status. **Older** and **Newer** move 50 requests at a time. Edge, cell, point of presence and region names are shown to administrators only.
 
+The **Security** group of an opened row shows **Check stage** and **Check solve time (ms)** for a request that met the browser check: the stage is `page` for the check page and `solved` for an accepted answer, and the solve time is set only on `solved`. See [Measuring the check](./security.md#challenge).
+
 If ClickHouse is down or a query exceeds its limits, the chart and the table say that analytics is unavailable. Serving is not affected. Choose a shorter window or one domain and try again. Over **All domains**, a very large 24-hour window can reach the query row limit.
 
 ## Export requests
