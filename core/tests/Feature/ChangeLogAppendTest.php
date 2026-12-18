@@ -48,6 +48,26 @@ class ChangeLogAppendTest extends TestCase
         $this->assertFalse($entries->contains('tombstone', true));
     }
 
+    public function test_a_domain_record_names_its_certificates_by_the_identifier_of_the_certificate_object(): void
+    {
+        $domain = $this->domain();
+        $certificate = $domain->tlsCertificates()->create([
+            'kind' => 'custom', 'status' => 'active', 'certificate_pem' => 'cert', 'chain_pem' => '', 'private_key_ciphertext' => 'key',
+            'names' => [$domain->name, "www.{$domain->name}"], 'fingerprint_sha256' => str_repeat('a', 64), 'not_before' => now()->subDay(), 'expires_at' => now()->addMonth(),
+        ]);
+        $domain->update(['tls_mode' => 'custom', 'active_tls_certificate_id' => $certificate->id]);
+
+        $this->compile($domain->refresh());
+
+        $entries = ChangeLogEntry::query()->orderBy('sequence')->get();
+        $record = json_decode(ChangeLogObject::query()->findOrFail($entries->last()->digest)->body, true);
+        $this->assertSame($certificate->id, $record['tls']['certificate']);
+        $this->assertSame([$certificate->id], $record['tls']['certificates'], 'a reader resolves each identifier to a certificate entry, so it must be the identifier and not a number');
+        $object = $entries->firstWhere('kind', 'certificate');
+        $this->assertSame($certificate->id, $object->key);
+        $this->assertStringNotContainsString('private_key', ChangeLogObject::query()->findOrFail($object->digest)->body, 'a private key is never in the log');
+    }
+
     public function test_recompiling_unchanged_objects_appends_nothing(): void
     {
         $domain = $this->domain();

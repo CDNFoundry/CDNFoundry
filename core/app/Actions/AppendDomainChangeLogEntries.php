@@ -78,8 +78,8 @@ final class AppendDomainChangeLogEntries
         unset($record['waf']['ruleset']);
         $record['tls'] = [
             'mode' => $snapshot['tls']['mode'],
-            'certificate' => $snapshot['tls']['certificate']['id'] ?? null,
-            'certificates' => array_map(fn (array $certificate): int => (int) $certificate['id'], $snapshot['tls']['certificates']),
+            'certificate' => isset($snapshot['tls']['certificate']['id']) ? (string) $snapshot['tls']['certificate']['id'] : null,
+            'certificates' => array_map(fn (array $certificate): string => (string) $certificate['id'], $snapshot['tls']['certificates']),
         ];
         $record['references'] = $references;
 
