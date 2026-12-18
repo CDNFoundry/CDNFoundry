@@ -50,7 +50,7 @@ def php(script: pathlib.Path, work: pathlib.Path, *arguments: str, detach: bool 
     environment = {
         "APP_ENV": "local", "APP_DEBUG": "true", "APP_KEY": APP_KEY, "DB_CONNECTION": "pgsql", "DB_HOST": DATABASE,
         "DB_PORT": "5432", "DB_DATABASE": "cdnf", "DB_USERNAME": "cdnf", "DB_PASSWORD": DB_PASSWORD, "CACHE_STORE": "array", "SESSION_DRIVER": "array",
-        "QUEUE_CONNECTION": "sync", "OBJECT_STORE_ENDPOINT": f"http://{STORE}:8333", "OBJECT_STORE_ACCESS_KEY": ACCESS_KEY,
+        "QUEUE_CONNECTION": "sync", "OBJECT_STORE_ENABLED": "true", "OBJECT_STORE_ENDPOINT": f"http://{STORE}:8333", "OBJECT_STORE_ACCESS_KEY": ACCESS_KEY,
         "OBJECT_STORE_SECRET_KEY": SECRET_KEY, "LOG_CHANNEL": "stderr",
     }
     flags = [item for key, value in environment.items() for item in ("-e", f"{key}={value}")]
