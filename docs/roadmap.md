@@ -32,7 +32,18 @@ Record implementation, documentation, automated and runtime qualification, and b
 
 ## Open fixes
 
-None admitted.
+### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
+
+Status: **open**. Admitted by the owner on 2026-12-18. Builds after PERF-22, which changes the same Fleet and Compose
+files.
+
+| Field | Content |
+| --- | --- |
+| Requirement | `ACME_CONTACT_EMAIL`, `ACME_ORDER_BUDGET_PER_HOUR`, `ACME_RENEW_BEFORE_DAYS`, `ACME_CHALLENGE_LIFETIME_MINUTES`, `ACME_DNS_TTL`, `ACME_INITIAL_JITTER_SECONDS` and `TLS_EXPIRY_ALERT_DAYS` become a **Certificates** group in Platform settings, and `MMDB_STALE_HOURS` joins **Telemetry**. Fleet no longer renders them. Secrets, addresses, images, the certificate authority URL, TLS verification, the DNS probe server, edge identity, backups and settings read by other processes stay in the environment. |
+| Durable state | Platform setting rows with typed validation. A migration seeds each value from the environment when it is set, else the current default, so an upgrade changes nothing. Rolling back reads the environment again. |
+| Bounds and permissions | Administrators only, audited like every platform setting, with the ranges the code enforces today. |
+| Tests | Platform settings feature tests (validation, seeding from the environment, the jobs reading the setting), Fleet tests that the keys are no longer rendered, the Platform settings browser spec. |
+| Docs | Platform settings reference, configuration reference, the Admin handbook Platform settings page and its screenshots, the TLS guide. |
 
 ## Open features
 
