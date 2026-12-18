@@ -112,6 +112,18 @@ class AnalyticsApiTest extends TestCase
         Http::assertSent(fn ($request): bool => str_contains($request->body(), 'LIMIT 101') && str_contains($request->body(), 'event_type = \'request\''));
     }
 
+    public function test_raw_logs_select_and_return_the_browser_check_timing_fields(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $row = ['occurred_at' => '2026-07-20 10:00:00.000', 'event_id' => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'domain_id' => $domain->id, 'hostname' => $domain->name, 'method' => 'POST', 'path' => '/check', 'status' => 200, 'client_ip' => '192.0.2.123',
+            'challenge_stage' => 'solved', 'challenge_solve_ms' => 1840];
+        Http::fake([config('services.clickhouse.url').'*' => Http::response(json_encode($row))]);
+
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/logs/requests")
+            ->assertOk()->assertJsonPath('data.0.challenge_stage', 'solved')->assertJsonPath('data.0.challenge_solve_ms', 1840);
+        Http::assertSent(fn ($request): bool => str_contains(urldecode($request->body()), 'challenge_stage, challenge_solve_ms'));
+    }
+
     public function test_compression_analytics_are_domain_scoped_raw_and_bounded(): void
     {
         [$user, $domain] = $this->ownedDomain();

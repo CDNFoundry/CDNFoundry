@@ -27,7 +27,7 @@ trait QueriesLogs
         'status', 'bytes_out', 'bytes_sent', 'request_time_ms', 'compression_encoding', 'compression_ratio', 'compression_profile', 'compression_fallback',
         'cache_status',
         'origin_latency_ms', 'upstream_connect_ms', 'upstream_header_ms', 'origin_error', 'origin_role', 'origin_transition',
-        'security_action', 'security_reason', 'security_rule', 'shadow_rule', 'security_class', 'attack_score', 'attack_score_sqli', 'attack_score_xss', 'attack_score_rce',
+        'security_action', 'security_reason', 'security_rule', 'shadow_rule', 'security_class', 'challenge_stage', 'challenge_solve_ms', 'attack_score', 'attack_score_sqli', 'attack_score_xss', 'attack_score_rce',
         'waf_profile', 'waf_action', 'waf_rule_id', 'waf_rule_ids', 'waf_score', 'waf_processing_us', 'waf_body_limit', 'waf_exclusion_id', 'waf_engine',
         'upload_verdict', 'upload_reason', 'upload_engine', 'tls_error', 'snapshot_sequence',
     ];
