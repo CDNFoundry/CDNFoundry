@@ -28,6 +28,7 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
         Route::get('/change-log/segments', [ChangeLogDeliveryController::class, 'segments']);
         Route::get('/change-log/segments/{first}', [ChangeLogDeliveryController::class, 'segment'])->whereNumber('first');
         Route::get('/change-log/objects/{digest}', [ChangeLogDeliveryController::class, 'object'])->where('digest', '[0-9a-f]{64}');
+        Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
         Route::post('/hub/heartbeat', [ChangeLogDeliveryController::class, 'hubHeartbeat']);
     });
     Route::middleware(['edge.auth', 'edge.serving', 'throttle:edge-agent'])->group(function (): void {
@@ -41,7 +42,6 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
         Route::get('/dns/transfer', [EdgeAgentController::class, 'dnsTransfer']);
         Route::get('/dns/changes', [EdgeAgentController::class, 'dnsChanges']);
         Route::get('/origin-policy', [EdgeAgentController::class, 'originPolicy']);
-        Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
         Route::get('/config/manifest', [EdgeAgentController::class, 'manifest']);
         Route::get('/config/artifacts/{checksum}', [EdgeAgentController::class, 'artifact']);
         Route::get('/certificates/{certificate}/key', [EdgeAgentController::class, 'certificateKey']);
