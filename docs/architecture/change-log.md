@@ -70,7 +70,7 @@ The publisher writes the objects first, then the segment, then `head.json`. A se
 
 ## The publisher
 
-`PublishChangeLogSegments` runs on the `edge` queue. It is unique until it starts, so many changes in a short time share one run, and a change that commits while it runs queues the next. Compiling a domain dispatches it after the commit, and the scheduler dispatches it every minute as a safety net. It does nothing while `OBJECT_STORE_ENDPOINT` is empty, and the log still collects entries.
+`PublishChangeLogSegments` runs on the `edge` queue. It is unique until it starts, so many changes in a short time share one run, and a change that commits while it runs queues the next. Compiling a domain dispatches it after the commit, and the scheduler dispatches it every minute as a safety net. With the [object store](../operations/object-store.md) off (the default), it still cuts and signs segments and marks them published, but uploads nothing, and the control plane serves the log from PostgreSQL. With the store on, it writes the objects, the segment, and the head to the store as described here.
 
 A run writes at most 20 segments and then queues itself again if more are pending. On the first write to a new store it creates the bucket if the store reports it missing.
 

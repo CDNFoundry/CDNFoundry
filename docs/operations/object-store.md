@@ -5,7 +5,25 @@ description: The private S3-compatible service that holds the signed change log,
 
 # The object store
 
-The object store is a private S3-compatible service on the control node. It holds the [change log](../architecture/change-log.md): signed segments and the objects they name. Laravel writes to it through the standard S3 filesystem driver, the `change_log` disk. Nothing else reads or writes it yet.
+The object store is an optional, private S3-compatible service on the control node. **It is off by default.** When it is on, it holds a copy of the [change log](../architecture/change-log.md): signed segments and the objects they name. Laravel writes to it through the standard S3 filesystem driver, the `change_log` disk, and serves the log to hubs and agents from it. Nothing else reads or writes it.
+
+## Off or on
+
+With the store off, PostgreSQL alone holds the log. The publisher still cuts and signs segments and records them as published, but uploads nothing, and the control plane serves segments, objects, and the head straight from PostgreSQL through the same authorized endpoints. Readers cannot tell the difference, because they verify the same signed content. Use the off mode for a small fleet or any fleet without [regional hubs](regional-hubs.md).
+
+Turn the store on when the control plane's database should not carry the read traffic of a large fleet. Fleet decides by mode:
+
+| Mode | Effect |
+| --- | --- |
+| `auto` (default) | On when at least one enabled hub node exists, off otherwise |
+| `enabled` | On whatever the fleet holds |
+| `disabled` | Off, even with hubs |
+
+```bash
+scripts/cdnfoundry-fleet configure-object-store --mode enabled
+```
+
+Fleet generates the store keys and writes `OBJECT_STORE_*` and the identity file only when the store is on. When the store is off, Fleet renders `OBJECT_STORE_ENABLED=false` and an empty endpoint, and the `object-store` service does not start (it is in the `object-store` Compose profile). After turning it on, upgrade the control node and run `cdnf:change-log:republish` once so the new store holds the existing log. Turning it off needs no data step.
 
 The store holds **derived data**. PostgreSQL has every segment and object, so a lost store is rebuilt from PostgreSQL, not restored from a backup.
 
@@ -13,7 +31,7 @@ The store holds **derived data**. PostgreSQL has every segment and object, so a 
 
 | Item | Value |
 | --- | --- |
-| Compose service | `object-store`, profile `control` in `compose.prod.yml`, and in `compose.dev.yml` |
+| Compose service | `object-store`, profile `object-store` in `compose.prod.yml` and `compose.dev.yml`. Fleet starts the profile only when the store is on |
 | Image | `chrislusf/seaweedfs`, pinned by tag and digest like every other image |
 | Network | `control` only, which is internal. No published port |
 | Listener | The S3 API on port 8333 inside the network. Health is `GET /status` |
@@ -35,7 +53,8 @@ SeaweedFS publishes a numbered image (4.58 on 15 December 2026) and daily builds
 
 | Variable | Meaning |
 | --- | --- |
-| `OBJECT_STORE_ENDPOINT` | The S3 endpoint. Empty turns the publisher off. Production uses `http://object-store:8333` |
+| `OBJECT_STORE_ENABLED` | `true` or `false`. Default `false`. Fleet renders it |
+| `OBJECT_STORE_ENDPOINT` | The S3 endpoint. Used only when the store is enabled, and an empty endpoint also keeps it off. Production uses `http://object-store:8333` |
 | `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | The identity of the control plane |
 | `OBJECT_STORE_BUCKET` | The bucket. Default `cdnfoundry-change-log`. The publisher creates it if the store reports it missing |
 | `OBJECT_STORE_REGION` | The S3 region name. Default `us-east-1`. SeaweedFS ignores it |
@@ -57,8 +76,8 @@ The command writes every segment and object again, in order. Check progress with
 
 ## Not done yet
 
-The store runs as one node. A cluster of three or more nodes, and a store reachable by edges and hubs, belong to later work. A single store failing stops publication but never serving or compiling: the log keeps collecting entries and the publisher catches up when the store returns.
+The store runs as one node. A cluster of three or more nodes belongs to later work. Hubs and agents never reach the store: they read through the control plane. A store that fails stops publication and the delivery endpoints that read from it, which answer `503 change_log_unavailable`, but never serving or compiling: the log keeps collecting entries and the publisher catches up when the store returns.
 
 ## Qualification
 
-`tests/e2e/change_log_publish.py` starts this image and the pinned PostgreSQL on a disposable network and checks publication within one second of the commit, the chain and signatures read back from the store alone, the behaviour when the store stops, and a rebuild into a new store.
+`tests/e2e/change_log_hubs.py` runs delivery through two hubs, fallback, and a tampered segment against the control plane with the store off (default) and with `--store on`. `tests/e2e/change_log_publish.py` starts this image and the pinned PostgreSQL on a disposable network and checks publication within one second of the commit, the chain and signatures read back from the store alone, the behaviour when the store stops, and a rebuild into a new store.

@@ -19,10 +19,12 @@ profile of `compose.prod.yml`.
 
 | Profile | Services |
 | --- | --- |
-| `control` | `caddy`, `core`, `web`, `edge-control`, `horizon`, `notifier`, `log-pusher`, `scheduler`, `control-db`, `redis`, `cache`, `object-store`, `pdns-db`, `pdns-primary`, `mmdb-updater`, `node-exporter` |
+| `control` | `caddy`, `core`, `web`, `edge-control`, `horizon`, `notifier`, `log-pusher`, `scheduler`, `control-db`, `redis`, `cache`, `pdns-db`, `pdns-primary`, `mmdb-updater`, `node-exporter` |
 | `dns` | `pdns-auth`, `dnsdist`, `vector`, `node-exporter`, `mmdb-updater` |
 | `telemetry` | `telemetry-gateway`, `clickhouse`, `vector`, `loki`, `prometheus`, `grafana`, `alertmanager`, `blackbox`, `node-exporter`, and one-shot setup services (`loki-data-init`, `grafana-plugins-init`, `grafana-control-db-provision`, `grafana-bootstrap`) |
 | `edge` | `cell-01` through `cell-08`, `edge-agent`, `edge-gateway`, `edge-gateway-state-init`, `vector`, `node-exporter`, `mmdb-updater` |
+| `hub` | The optional `hub` (the edge-agent image started with `--hub`) on its own host. It relays the signed change log to edge hosts, publishes TCP `${EDGE_HUB_PORT}` (8443) to fleet addresses only, and joins `egress`. It has volumes `hub-state` and `hub-cache`. See [Regional hubs](../architecture/regional-hubs.md) |
+| `object-store` | The optional `object-store` on the control node. Off by default. See [The object store](../operations/object-store.md) |
 | `logs` | `log-collector` and `docker-socket-proxy` on the current host. Combine it once with a role profile |
 | `origin-probe` | The optional `origin-probe` worker (the edge-agent image started with `--origin-probe-worker`), beside the edge profile on the same host. It has no published port, joins only `egress`, and talks to `edge-agent` over the `origin-probe-socket` volume. Fleet starts and stops it from the platform's origin monitoring policy |
 | `upload-scanner` | The optional ClamAV `upload-scanner`, beside the edge profile on the same host. It has no published port, joins only `egress` for daily signature updates, and cells reach it over the `upload-scanner-socket` volume. See [Upload scanning](../guides/upload-scanning.md) |
@@ -87,7 +89,7 @@ firewalls.
 ## Durable volumes
 
 `compose.prod.yml` defines these volumes: `core-storage`, `control-db`,
-`object-store`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
+`object-store` (only when the store is on), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
 `grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-gateway-state`,
 `mmdb`, `origin-probe-socket` (the Unix socket shared by `edge-agent` and the
