@@ -38,8 +38,11 @@ None admitted.
 
 ### FEAT-1: automated daily security patches for the latest release
 
-Status: **implemented** on `dev`, local only; the one-time GitHub setup and a live drill are outstanding (see
-[One-time setup](operations/security-patches.md#setup)). Admitted by the owner on 2026-12-14 with fixed design decisions: only the
+Status: **done**. Released in 2.8.0 and refined through 2.8.5. The one-time GitHub setup is complete: machine user, GitHub App,
+`security-release` environment, variables with `SECURITY_PATCHES_LIVE=true`, rulesets for `autopatch/`, `security/`,
+both status branches, the forward branches and `v*` tags, and public images. Live drill: the workflows built, qualified
+and tagged `v2.8.6` on 2026-12-17 (signed by the machine user, **Verified**, manifest signed by CI), forwarded its fix
+to `dev` (#100), and Fleet installed it on staging on 2026-12-18. Admitted by the owner on 2026-12-14 with fixed design decisions: only the
 latest release is patched; a patch changes only dependencies named in advisories, image patch versions and digests, and
 its own release notes; detection and preparation hold no write rights; the tag is signed by a project machine user and
 the manifest by CI; Fleet requires both proofs and installs unattended only when the operator turns it on.
