@@ -34,7 +34,8 @@ func (c *client) configureRuntimeStore() error {
 
 // runStoreBuild builds the store of one cell from a whole runtime file and writes the pointer file a cell reads
 // beside it. It is the same code path an activation uses, and serves the qualification scripts, which have no
-// agent: edge-agent --store-build RUNTIME_FILE STORE_DIR CELL POINTER_FILE.
+// agent. Each cell gets its own environment in a subdirectory of STORE_DIR, named in the pointer file, so building
+// one cell never removes the records of another: edge-agent --store-build RUNTIME_FILE STORE_DIR CELL POINTER_FILE.
 func runStoreBuild(runtimeFile, storeDir, cell, pointerFile string) error {
 	body, err := os.ReadFile(runtimeFile)
 	if err != nil {
@@ -54,11 +55,11 @@ func runStoreBuild(runtimeFile, storeDir, cell, pointerFile string) error {
 		return err
 	}
 	plan.AllowSequenceRegression = true
-	storeID, _, err := applyRuntimeStore(storeDir, 0, plan)
+	storeID, _, err := applyRuntimeStore(filepath.Join(storeDir, cell), 0, plan)
 	if err != nil {
 		return err
 	}
-	pointer, err := json.Marshal(storeCellPointer(runtime, cell, identity, storeID, uint64(sequence), plan.Meta[cell].HostCount))
+	pointer, err := json.Marshal(storeCellPointer(runtime, cell, identity, storeID, cell, uint64(sequence), plan.Meta[cell].HostCount))
 	if err != nil {
 		return err
 	}

@@ -1511,7 +1511,7 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 				_ = os.Remove(runtimeStampPath(file))
 			}
 		}
-		body, err := json.Marshal(storeCellPointer(runtime, cell.Name, cell.Identity, storeID, cell.Sequence, plan.Meta[cell.Name].HostCount))
+		body, err := json.Marshal(storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount))
 		if err != nil {
 			return err
 		}

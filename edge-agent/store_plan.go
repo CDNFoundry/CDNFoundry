@@ -177,11 +177,14 @@ func cellRuntimeIdentity(runtime map[string]any, storeMode bool) (string, error)
 
 // storeCellPointer is the small file a cell reads instead of its whole runtime when the store is on. Its
 // schema version is 2, so a cell image that does not know the store refuses it and keeps its last valid state.
-func storeCellPointer(runtime map[string]any, cell, identity, storeID string, sequence uint64, hostCount int) map[string]any {
+func storeCellPointer(runtime map[string]any, cell, identity, storeID, subdirectory string, sequence uint64, hostCount int) map[string]any {
 	pointer := map[string]any{
 		"schema_version": 2, "sequence": sequence, "generation_id": identity,
 		"hosts": map[string]any{}, "certificates": map[string]any{}, "ip_lists": map[string]any{},
 		"store": map[string]any{"cell": cell, "store_id": storeID, "host_count": hostCount},
+	}
+	if subdirectory != "" {
+		pointer["store"].(map[string]any)["path"] = subdirectory
 	}
 	if versions, ok := runtime["dataset_versions"]; ok {
 		pointer["dataset_versions"] = versions
