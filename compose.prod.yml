@@ -98,6 +98,11 @@ x-core-env: &core-env
   CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-enforce}
   CONTROL_NODE_NAME: ${CONTROL_NODE_NAME}
   CONTROL_PEER_ADDRESSES: ${CONTROL_PEER_ADDRESSES}
+  # The private object store that receives the signed change log segments and their objects.
+  OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:?OBJECT_STORE_ENDPOINT is required}
+  OBJECT_STORE_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY:?OBJECT_STORE_ACCESS_KEY is required}
+  OBJECT_STORE_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY:?OBJECT_STORE_SECRET_KEY is required}
+  OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:-cdnfoundry-change-log}
 
 x-edge-cell: &edge-cell
   logging: *bounded-logging
@@ -409,6 +414,30 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # Private S3-compatible object store for the change log: signed segments, their objects, and later snapshots. It holds
+  # derived data only; PostgreSQL is the source, so the contents can be rebuilt. Reachable on the control network alone,
+  # with one access key. Capacity is bounded: 100 volumes of 1 GiB.
+  object-store:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    mem_limit: 1g
+    pids_limit: 512
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    profiles: [control]
+    command: [server, -dir=/data, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=1024, -volume.max=100, -filer, -s3, -s3.config=/run/secrets/object-store-s3.json]
+    volumes: [object-store:/data, "${OBJECT_STORE_S3_CONFIG_FILE:?OBJECT_STORE_S3_CONFIG_FILE is required}:/run/secrets/object-store-s3.json:ro"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    networks: [control]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8333/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
 
   redis:
     logging: *bounded-logging
@@ -1349,6 +1378,7 @@ volumes:
   core-storage: {}
   control-db: {}
   usage-db: {}
+  object-store: {}
   redis: {}
   pdns-db: {}
   pdns-node: {}

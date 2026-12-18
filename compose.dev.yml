@@ -19,6 +19,9 @@ x-core-env: &core-env
   DB_DATABASE: cdnf
   DB_USERNAME: cdnf
   DB_PASSWORD: cdnf-dev-only
+  OBJECT_STORE_ENDPOINT: http://object-store:8333
+  OBJECT_STORE_ACCESS_KEY: cdnf-dev-object-store
+  OBJECT_STORE_SECRET_KEY: cdnf-dev-object-store-secret-only
   CACHE_STORE: redis
   SESSION_DRIVER: redis
   QUEUE_CONNECTION: redis
@@ -294,6 +297,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # Private S3-compatible object store for the change log (derived from PostgreSQL, rebuildable). Development keys only.
+  object-store:
+    restart: unless-stopped
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    mem_limit: 1g
+    pids_limit: 512
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    command: [server, -dir=/data, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=256, -volume.max=40, -filer, -s3, -s3.config=/run/secrets/object-store-s3.json]
+    volumes:
+      - object-store:/data
+      - ./docker/object-store/dev-s3.json:/run/secrets/object-store-s3.json:ro
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    networks: [control]
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8333/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
 
   redis:
     restart: unless-stopped
@@ -1381,6 +1407,7 @@ volumes:
   core-storage: {}
   core-bootstrap-cache: {}
   control-db: {}
+  object-store: {}
   redis: {}
   pdns-db: {}
   pdns-node: {}
