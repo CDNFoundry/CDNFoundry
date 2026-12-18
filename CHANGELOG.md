@@ -15,6 +15,17 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **A distributed object store, and an external S3 service, for the change log.** Fleet has an `object-store` role:
+  three or more nodes run SeaweedFS with Raft masters, two copies of every volume on two nodes, S3 over TLS, and a
+  firewall that admits fleet addresses only. Every control node keeps one endpoint, `object-store:8333`, through a
+  Caddy balancer that fails over between nodes. `object-store plan`, `add`, `remove`, `replace` and `rollback` change
+  the nodes with a plan first, a node held out of the balancer until it is ready, a drain before a stop, refusals that
+  protect the copies and the master quorum, and a rollback of the inventory. `configure-object-store` gains
+  `--mode distributed` and `--mode external` (`--endpoint`, `--bucket`, `--region`, `--virtual-host-style`; keys in
+  the vault as `object-store-external-access-key` and `object-store-external-secret-key`); Amazon S3 and Cloudflare R2
+  are documented. New settings: `OBJECT_STORE_REGION`, `OBJECT_STORE_PATH_STYLE`, and the object-store node values
+  Fleet renders. The store stays optional and off by default. See [the object store](docs/operations/object-store.md).
+
 - **An optional memory-mapped runtime store for edge hosts.** With `EDGE_RUNTIME_STORE=true` the edge agent writes every
   cell's hostnames, certificates, and IP lists into one LMDB store in a single transaction per activation, and cells
   read the record a request needs instead of loading the whole runtime file into every worker. A cell with 50,000 TLS
