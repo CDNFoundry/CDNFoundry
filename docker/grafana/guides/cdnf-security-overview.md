@@ -13,12 +13,12 @@ The SOC. It is the home of the `soc` team.
 - How many requests did the edge block, and why?
 - Is any domain in emergency (under attack) mode?
 - Which hostnames are attacked most?
-- What do attack scores, challenge outcomes, and firewall rule matches show?
+- What do attack scores, challenge outcomes, and firewall rule matches show? How many visitors abandon the check page, and how long does solving it take?
 - Are shadow rules, expiring rules, challenge keys, and reputation reporting in the expected state?
 
 ## Empty panels
 
-Counts from ClickHouse (**Blocked requests**, **WAF matches**) show their empty text when no event matched in the range, which on a quiet platform is normal. **Challenges solved** is empty when no challenge was shown. The **Protection features** row reads the control database: **Reputation report age** with no value means no cell has ever reported, which is not the same as a healthy fleet. **Not measured yet** lists signals nothing records; no panel draws them from a stand-in.
+Counts from ClickHouse (**Blocked requests**, **WAF matches**) show their empty text when no event matched in the range, which on a quiet platform is normal. **Challenges solved** is empty when no challenge was shown. **Challenge pages abandoned**, **Average solve time** and **Challenge solve time** read the hourly challenge rollup, which starts empty when the platform is upgraded to a release that records it; they are empty until a check page is served. The **Protection features** row reads the control database: **Reputation report age** with no value means no cell has ever reported, which is not the same as a healthy fleet. **Not measured yet** lists signals nothing records; no panel draws them from a stand-in.
 
 ## Investigate
 

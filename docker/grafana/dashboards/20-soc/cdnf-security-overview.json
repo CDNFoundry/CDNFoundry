@@ -1313,14 +1313,238 @@
       "type": "stat"
     },
     {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Share of check pages served in the selected range that no accepted answer followed. Counted from the hourly challenge rollup of the selected domains. A visitor who reloads before solving counts as one abandoned page, and an answer can arrive after the range ends, so a short range reads high. Empty when no check page was served. Follows the domain filter; does not follow region, pop, edge, pool, hostname.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [
+            {
+              "options": {
+                "match": "null+nan",
+                "result": {
+                  "color": "text",
+                  "text": "No matching records"
+                }
+              },
+              "type": "special"
+            }
+          ],
+          "noValue": "No matching records",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 45
+      },
+      "id": 16,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT if(pages = 0, NULL, greatest(pages - solved, 0) / pages) AS ratio FROM (SELECT sumIf(requests, stage = 'page') AS pages, sumIf(requests, stage = 'solved') AS solved FROM cdnf.challenge_hourly WHERE $__timeFilter(interval_start) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain))",
+          "refId": "A"
+        }
+      ],
+      "title": "Challenge pages abandoned",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Average time from a check page being issued to its accepted answer, in the selected range. Measured by the cell that accepted the answer, from the issue time in the signed seed, so it includes the visitor's network and device time. Follows the domain filter; does not follow region, pop, edge, pool, hostname.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [
+            {
+              "options": {
+                "match": "null+nan",
+                "result": {
+                  "color": "text",
+                  "text": "No matching records"
+                }
+              },
+              "type": "special"
+            }
+          ],
+          "noValue": "No matching records",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 8,
+        "y": 45
+      },
+      "id": 17,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT if(solved = 0, NULL, solve_ms / solved / 1000) AS seconds FROM (SELECT sumIf(requests, stage = 'solved') AS solved, sumIf(solve_ms, stage = 'solved') AS solve_ms FROM cdnf.challenge_hourly WHERE $__timeFilter(interval_start) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain))",
+          "refId": "A"
+        }
+      ],
+      "title": "Average solve time",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Accepted answers by how long they took from the check page being issued, in the selected range: under 2 s, 2 to 5 s, 5 to 15 s, 15 to 60 s, and over 60 s. Follows the domain filter; does not follow region, pop, edge, pool, hostname.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "options": {
+                "match": "null+nan",
+                "result": {
+                  "color": "text",
+                  "text": "No matching records"
+                }
+              },
+              "type": "special"
+            }
+          ],
+          "min": 0,
+          "noValue": "No matching records",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 45
+      },
+      "id": 18,
+      "options": {
+        "displayMode": "gradient",
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "showUnfilled": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT solve_band AS band, sum(requests) AS answers FROM cdnf.challenge_hourly WHERE $__timeFilter(interval_start) AND stage = 'solved' AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY band ORDER BY indexOf(['under 2 s', '2 to 5 s', '5 to 15 s', '15 to 60 s', 'over 60 s'], band)",
+          "refId": "A"
+        }
+      ],
+      "title": "Challenge solve time",
+      "type": "bargauge"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 45
+        "y": 53
       },
-      "id": 16,
+      "id": 19,
       "panels": [],
       "title": "Protection features",
       "type": "row"
@@ -1366,9 +1590,9 @@
         "h": 4,
         "w": 5,
         "x": 0,
-        "y": 46
+        "y": 54
       },
-      "id": 17,
+      "id": 20,
       "options": {
         "colorMode": "value",
         "graphMode": "none",
@@ -1440,9 +1664,9 @@
         "h": 4,
         "w": 6,
         "x": 5,
-        "y": 46
+        "y": 54
       },
-      "id": 18,
+      "id": 21,
       "options": {
         "colorMode": "value",
         "graphMode": "none",
@@ -1514,9 +1738,9 @@
         "h": 4,
         "w": 6,
         "x": 11,
-        "y": 46
+        "y": 54
       },
-      "id": 19,
+      "id": 22,
       "options": {
         "colorMode": "value",
         "graphMode": "none",
@@ -1588,9 +1812,9 @@
         "h": 4,
         "w": 7,
         "x": 17,
-        "y": 46
+        "y": 54
       },
-      "id": 20,
+      "id": 23,
       "options": {
         "colorMode": "value",
         "graphMode": "none",
@@ -1663,9 +1887,9 @@
         "h": 8,
         "w": 9,
         "x": 0,
-        "y": 50
+        "y": 58
       },
-      "id": 21,
+      "id": 24,
       "options": {
         "displayMode": "gradient",
         "namePlacement": "auto",
@@ -1736,9 +1960,9 @@
         "h": 8,
         "w": 7,
         "x": 9,
-        "y": 50
+        "y": 58
       },
-      "id": 22,
+      "id": 25,
       "options": {
         "colorMode": "value",
         "graphMode": "none",
@@ -1810,9 +2034,9 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 50
+        "y": 58
       },
-      "id": 23,
+      "id": 26,
       "options": {
         "colorMode": "value",
         "graphMode": "none",
@@ -1864,9 +2088,9 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 58
+        "y": 66
       },
-      "id": 24,
+      "id": 27,
       "options": {
         "content": "**Unsupported signals.** Each of these has no source today, so no panel claims it:\n\n- **Challenge key acknowledgement per edge:** the control plane records no acknowledgement of a key by an edge.\n- **Shared and long-window rate-limit report age and keys over threshold:** no report table exists in the control plane.\n- **JWT rejections, IP-list hits and incident-profile denials by cell and version:** the events carry a reason but not the list or profile version, and no per-cell counter exists.\n- **Cell shared-memory and descriptor use:** cells do not report them.\n\nWhen a source exists the signal moves into the rows above.",
         "mode": "markdown"
@@ -1879,9 +2103,9 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 72
       },
-      "id": 25,
+      "id": 28,
       "libraryPanel": {
         "name": "Firing alerts",
         "uid": "cdnf-lib-firing-alerts"
