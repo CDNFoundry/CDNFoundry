@@ -217,6 +217,10 @@ failure reasons such as `cell_not_found`, `control_request_failed`,
 `cache_purge_capacity_exceeded`. Cache purge tasks carry a `purge_id`, which the
 cells store as the URL generation.
 
+Each OpenResty worker keeps its own copy of the drained flag and the emergency actions. The worker that receives a
+control command updates its copy at once, and every other worker of the cell follows within half a second. Until
+then, requests on another worker are served as before the command.
+
 A `security_overlay` task carries `domain_id`, `domain`, `overlay_sequence`, `state`
 (`normal`, `suspected`, `restricted`, or `recovering`), and `limits` (stricter limit
 values, or `null`). The agent stores the newest sequence per domain, removes the
