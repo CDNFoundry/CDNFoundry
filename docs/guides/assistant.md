@@ -70,8 +70,10 @@ more people use it.
    current status of the selected domain (status, certificate, origin, cache,
    security, and DNS record count), or for an administrator the published health
    of each platform service. A warning list above the conversation names anything
-   that needs attention. This panel reads the same figures the assistant can read
-   and sends nothing to the model provider.
+   that needs attention. **Origin** shows **Not checked recently** when no proxied
+   record has a recent health check; that is not a fault. This panel reads the
+   same figures the assistant can read, gives the same health verdict as its
+   answers, and sends nothing to the model provider.
 3. Choose a **Topic**. Domain topics need a **Domain**.
 4. Choose one of the three suggested questions to send it at once, or type a
    question of up to 240 characters and press Enter or choose **Send question**.
@@ -121,8 +123,12 @@ Before anything is sent, URLs become `[url]`, IP addresses and networks become
 `[address]`, the selected domain and its hostnames become `[your domain]`, and
 any other hostname becomes `[hostname]`. Paths and country codes are kept. The
 endpoint never receives domain names, DNS record names or values, firewall rule
-values, origin addresses, raw logs, or credentials. Certificate-expiry questions
-about the selected domain are answered without calling the model. Platform health
+values, origin addresses, raw logs, or credentials. Some questions about the
+selected domain are answered from its figures without calling the model, so the
+answer is exact and matches **Session context**: certificate expiry, request
+totals, responses by status code, 502 responses, whether caching is on, origin
+health, and overall health. A question that asks how or why still goes to the
+model, and so does a traffic question while analytics is unavailable. Platform health
 figures include edge IDs and totals across all domains.
 
 With a public endpoint, this data goes to a third party. That is why it needs the
