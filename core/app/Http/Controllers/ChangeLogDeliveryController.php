@@ -66,7 +66,7 @@ class ChangeLogDeliveryController extends Controller
         $segment = ChangeLogSegment::query()->whereNotNull('published_at')->where('first_sequence', (int) $first)->first();
         abort_if($segment === null, 404, 'The segment is not published.');
 
-        return $this->immutable($request, $segment->digest, $segment->objectKey(), fn (): ?string => PublishChangeLogSegments::segmentFile($segment));
+        return $this->immutable($request, $segment->digest, $segment->objectKey(), fn (): string => PublishChangeLogSegments::segmentFile($segment));
     }
 
     /** One object, named by its digest. The reader checks the digest of what it receives. */
