@@ -295,8 +295,11 @@ This stage removes the walls. Nothing else reaches the target without it.
   from the store alone 72 ms after the commit, 4 concurrent writers left no gap, a store outage kept the previous head
   and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
   acceptance (needs hardware this repository does not have); the 6-hour full snapshot; placement overrides as log
-  objects; retention of 3 revisions and the 50 GB bound; sealed certificates (PERF-26); a three-node store; edge agents
-  applying the log (PERF-3). See [the change log](architecture/change-log.md) and
+  objects; retention of 3 revisions and the 50 GB bound; sealed certificates (PERF-26); edge agents applying the log
+  (PERF-3); and the object store choices the owner set on 2026-12-18: the store is optional and off by default, with
+  PostgreSQL serving segments when it is off (with PERF-22); Fleet can build a distributed SeaweedFS of three or more
+  nodes with replication, add and replace a node, and qualifies the loss of one node; and an external S3-compatible
+  service (for example Amazon S3 or Cloudflare R2) is a supported setting that Fleet configures but does not run. See [the change log](architecture/change-log.md) and
   [the object store](operations/object-store.md).
 
 ##### PERF-22: regional hubs relay the log and snapshots
