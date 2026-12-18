@@ -15,6 +15,7 @@ use App\Models\EdgePool;
 use App\Models\EmergencyMode;
 use App\Models\Operation;
 use App\Models\User;
+use App\Support\PlatformSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -79,7 +80,7 @@ class OperationsApiTest extends TestCase
         file_put_contents($mmdb, 'qualified-mmdb-placeholder');
         touch($mmdb, now()->subHours(49)->timestamp);
         config(['services.geoip.database' => $mmdb]);
-        app(\App\Support\PlatformSettings::class)->update('telemetry', ['mmdb_stale_hours' => 48]);
+        app(PlatformSettings::class)->update('telemetry', ['mmdb_stale_hours' => 48]);
 
         try {
             $admin = User::factory()->admin()->create();
