@@ -123,6 +123,10 @@ type client struct {
 	tlsFailures                        tlsFailureReporter
 	probeObservations                  originProbeReporter
 	probeHeadroomAt                    time.Time
+	// relay is set only while the binary runs as a regional hub.
+	relay *hub
+	// hubs and changeLog follow the signed change log through regional hubs; both stay empty unless EDGE_HUBS is set.
+	changeLog changeLogFollower
 }
 type manifest struct {
 	Sequence                              uint64  `json:"sequence"`
@@ -148,9 +152,14 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheck(env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent")))
 	}
+	hubMode := len(os.Args) == 2 && os.Args[1] == "--hub"
+	runtimeDir := env("EDGE_RUNTIME_DIR", "")
+	if !hubMode {
+		runtimeDir = required("EDGE_RUNTIME_DIR")
+	}
 	c := &client{
 		base: strings.TrimRight(required("EDGE_CONTROL_URL"), "/"), dir: env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent"),
-		runtimeDir: required("EDGE_RUNTIME_DIR"), statusToken: env("EDGE_STATUS_TOKEN", ""),
+		runtimeDir: runtimeDir, statusToken: env("EDGE_STATUS_TOKEN", ""),
 		gatewayBindings:  env("EDGE_GATEWAY_BINDINGS", ""),
 		gatewayStatusURL: env("EDGE_GATEWAY_STATUS_URL", ""),
 		telemetryURL:     env("EDGE_TELEMETRY_URL", ""),
@@ -225,6 +234,19 @@ func main() {
 	if err := c.configureMutualTLS(); err != nil {
 		fatal(err)
 	}
+	if hubMode {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		c.lifetime = ctx
+		logger.Info("edge agent started", "event", "service_started", "edge_id", c.id.EdgeID, "version", version, "mode", "hub")
+		if err := c.runHub(ctx); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	if err := c.configureChangeLog(); err != nil {
+		fatal(err)
+	}
 	if err := c.restoreBackup(); err != nil {
 		logger.Error("encrypted runtime recovery failed", "event", "runtime_recovery_failed", "edge_id", c.id.EdgeID, "error_code", "runtime_recovery_failed", "error", err.Error())
 	}
@@ -259,6 +281,7 @@ func main() {
 			logger.Info("edge synchronization recovered", "event", "edge_sync_recovered", "edge_id", c.id.EdgeID)
 			lastFailure = ""
 		}
+		c.followChangeLog(time.Now())
 		if err := c.processTasks(); err != nil {
 			failed = true
 			logger.Error("edge task polling failed", "event", "edge_task_poll_failed", "edge_id", c.id.EdgeID, "error_code", "edge_task_poll_failed", "error", err.Error())
@@ -1915,6 +1938,9 @@ func (c *client) heartbeat(sequence uint64) error {
 	}
 	if versions := runtimeVersions(); len(versions) == 4 {
 		payload["runtime_versions"] = versions
+	}
+	if verified, following := c.changeLogVerifiedSequence(); following {
+		payload["change_log_verified_sequence"] = verified
 	}
 	if c.controlRoute.Checksum != "" {
 		payload["control_addresses_checksum"] = c.controlRoute.Checksum
