@@ -238,7 +238,7 @@ def parser() -> argparse.ArgumentParser:
 
     store_command = sub.add_parser("configure-object-store", parents=[command_common], help="Choose where the change log is stored: PostgreSQL only, one service on the control node, an object-store cluster, or an external S3 service")
     store_command.add_argument("--mode", choices=sorted(OBJECT_STORE_MODES), required=True, help="auto runs one service on the control node while a hub node exists; enabled always runs it; disabled never does (the log is served from PostgreSQL); distributed uses three or more object-store nodes behind one address; external uses your own S3-compatible service")
-    store_command.add_argument("--endpoint", help="external mode: the https endpoint of the service, for example https://s3.eu-central-1.amazonaws.com")
+    store_command.add_argument("--endpoint", help="external mode: the https endpoint of the service, for example `https://s3.eu-central-1.amazonaws.com`")
     store_command.add_argument("--bucket", help="external mode: the bucket that holds the change log (default cdnfoundry-change-log)")
     store_command.add_argument("--region", help="external mode: the S3 region name (default us-east-1; Cloudflare R2 uses auto)")
     store_command.add_argument("--virtual-host-style", action="store_true", help="external mode: address the bucket as BUCKET.endpoint instead of endpoint/BUCKET")
