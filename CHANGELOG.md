@@ -15,6 +15,12 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **One ordered, signed change log, written beside the per-edge artifacts.** Compiling a domain now appends its record
+  and the shared objects it names to a log in PostgreSQL, and a publisher writes signed, chained segments and their
+  objects to a new private object store (`object-store`, SeaweedFS). An unchanged object appends nothing, and a
+  platform setting change is one entry. Edges do not read the log yet. New setting: `OBJECT_STORE_ENDPOINT` and its
+  keys, written by Fleet; new command: `cdnf:change-log:republish`. See [the change log](docs/architecture/change-log.md).
+
 - **The assistant answers exact domain figures without the model.** Request totals, status codes, 502 responses,
   caching, origin health, and overall health come from the domain's figures and match **Session context**, which
   now shows **Not checked recently** for an origin without a recent health check instead of a fault.

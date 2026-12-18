@@ -276,6 +276,28 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** with 1,000,000 generated domains and 330 simulated hosts: a one-domain change is published in a
   signed segment within 1 s of commit; a platform setting change is one log entry; `change_log` plus objects stay
   below 50 GB with 3 revisions kept.
+- **Status (18 December 2026): implemented in part, scale gate open.** Commits `282c38a3`, `ab59d495`, `43a33ac4`,
+  `920ff017`, `9625ce45`, `d7da26c8`, `a85081e0`, then the documentation. Done: the `change_log`, `change_log_objects`,
+  `change_log_heads` and `change_log_segments` tables (one PostgreSQL sequence, immutable rows, check constraints);
+  compile appends the domain record and the shared objects it names (platform defaults, pool, cache and compression
+  profiles, WAF profile and rule set, certificates) in the transaction that marks the revision compiled, and an
+  unchanged object appends nothing; a unique, coalesced publisher on the `edge` lane cuts segments of at most 1,000
+  entries, signs each once with the artifact signing key, chains it to the previous segment, and writes objects,
+  segment and head to the private object store; a failed write keeps the last published state and writes the same
+  segment again; `cdnf:change-log:republish` rebuilds an emptied store; the `object-store` service (SeaweedFS, pinned) in
+  the development, test-stack and production Compose files, with Fleet keys and configuration file. The per-edge
+  artifacts still run unchanged beside the log. Design choices: a domain record names a shared object by kind and key,
+  not by digest, because a digest reference would rewrite every domain record on one platform setting change and break
+  the one-entry rule. Sequence numbers can skip after a rolled-back transaction; the chain of segment digests proves
+  completeness. Tests run: `ChangeLogAppendTest`, `ChangeLogPublisherTest`, `ReconcileEdgeDomainCostTest`,
+  `DatasetClassInventoryTest` (PHP, isolated SQLite); `tests/fleet/test_object_store.py` and the Fleet suite;
+  `tests/e2e/change_log_publish.py` on real PostgreSQL and the real object store: a segment was published and verified
+  from the store alone 72 ms after the commit, 4 concurrent writers left no gap, a store outage kept the previous head
+  and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
+  acceptance (needs hardware this repository does not have); the 6-hour full snapshot; placement overrides as log
+  objects; retention of 3 revisions and the 50 GB bound; sealed certificates (PERF-26); a three-node store; edge agents
+  applying the log (PERF-3). See [the change log](architecture/change-log.md) and
+  [the object store](operations/object-store.md).
 
 ##### PERF-22: regional hubs relay the log and snapshots
 
