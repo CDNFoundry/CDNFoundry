@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Exception\ResponseTimeoutException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -861,6 +862,57 @@ final class AnalyticsStore
 
     private function query(string $sql, array $parameters, array $settings = []): array
     {
+        $body = trim($this->send($sql, $parameters, $settings)->body());
+        try {
+            $rows = $body === '' ? [] : collect(explode("\n", $body))->map(fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR))->all();
+        } catch (Throwable $exception) {
+            throw new AnalyticsUnavailableException(previous: $exception);
+        }
+        // ClickHouse can report a failure as the last line of an answer that already started as successful.
+        if ($rows !== [] && isset($rows[count($rows) - 1]['exception'])) {
+            throw new AnalyticsUnavailableException;
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The rows of one query as they arrive, for an answer too large to hold at once. Only whole lines are returned: an answer
+     * that is cut off ends early instead of returning half a row, so the caller reads again from the last row it received.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function stream(string $sql, array $parameters, array $settings, float $timeout): \Generator
+    {
+        $body = $this->send($sql, $parameters, $settings, $timeout, true)->toPsrResponse()->getBody();
+        $buffer = '';
+        try {
+            while (! $body->eof()) {
+                $buffer .= $body->read(65536);
+                $offset = 0;
+                while (($end = strpos($buffer, "\n", $offset)) !== false) {
+                    $row = json_decode(substr($buffer, $offset, $end - $offset), true, flags: JSON_THROW_ON_ERROR);
+                    $offset = $end + 1;
+                    // ClickHouse reports a failure after rows it already sent, as a line of its own.
+                    if (! is_array($row) || isset($row['exception'])) {
+                        throw new AnalyticsUnavailableException;
+                    }
+                    yield $row;
+                }
+                $buffer = substr($buffer, $offset);
+            }
+        } catch (AnalyticsUnavailableException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            throw new AnalyticsUnavailableException(previous: $exception);
+        } finally {
+            $body->close();
+        }
+    }
+
+    /** One query to ClickHouse under the store's limits. A timeout given here replaces the page's one, for a background reader. */
+    private function send(string $sql, array $parameters, array $settings = [], ?float $timeout = null, bool $stream = false): Response
+    {
         $configuration = config('services.clickhouse');
         $failureKey = 'analytics:unavailable:'.hash('sha256', json_encode([$configuration['url'], $configuration['database'], $configuration['username']], JSON_THROW_ON_ERROR));
         $unavailable = false;
@@ -872,7 +924,7 @@ final class AnalyticsStore
         if ($unavailable) {
             throw new AnalyticsUnavailableException;
         }
-        $timeout = $this->widgetDeadline === null
+        $timeout ??= $this->widgetDeadline === null
             ? $configuration['timeout']
             : min($configuration['timeout'], ($this->widgetDeadline - hrtime(true)) / 1_000_000_000);
         if ($timeout < 0.001) {
@@ -885,7 +937,7 @@ final class AnalyticsStore
         }
         try {
             $response = Http::withBasicAuth($configuration['username'], $configuration['password'])
-                ->connectTimeout(min($configuration['connect_timeout'], $timeout))->timeout($timeout)
+                ->connectTimeout(min($configuration['connect_timeout'], $timeout))->timeout($timeout)->withOptions(['stream' => $stream])
                 ->withQueryParameters($query)->withBody($sql.' FORMAT JSONEachRow', 'text/plain')
                 ->post(rtrim($configuration['url'], '/'));
         } catch (Throwable $exception) {
@@ -906,18 +958,8 @@ final class AnalyticsStore
 
             throw new AnalyticsUnavailableException;
         }
-        $body = trim($response->body());
-        try {
-            $rows = $body === '' ? [] : collect(explode("\n", $body))->map(fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR))->all();
-        } catch (Throwable $exception) {
-            throw new AnalyticsUnavailableException(previous: $exception);
-        }
-        // ClickHouse can report a failure as the last line of an answer that already started as successful.
-        if ($rows !== [] && isset($rows[count($rows) - 1]['exception'])) {
-            throw new AnalyticsUnavailableException;
-        }
 
-        return $rows;
+        return $response;
     }
 
     private function widgetQueryTimedOut(ConnectionException $exception): bool

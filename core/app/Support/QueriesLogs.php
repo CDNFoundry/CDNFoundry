@@ -6,11 +6,18 @@ use App\Models\Domain;
 
 /**
  * The Request logs page queries of AnalyticsStore: one page of stored request events with every field the viewer may see,
- * and the outcomes of the same filtered events over time. Both are bounded by the caller's range (24 hours at most).
+ * the same events read as one stream for an export, and the outcomes of the same filtered events over time. All are bounded
+ * by the caller's range (24 hours at most).
  */
 trait QueriesLogs
 {
     public const LOG_PAGE = 50;
+
+    /**
+     * The longest one export read may run before it is cut off and read on from its last row: under the 60 seconds the reader
+     * account allows a query.
+     */
+    private const EXPORT_SECONDS = 55;
 
     /** Every stored request field a domain user may see, in the order of the detail view. */
     private const LOG_COLUMNS = [
@@ -52,17 +59,39 @@ trait QueriesLogs
     }
 
     /**
-     * The domains with matching requests in a window, in id order, so an export of every domain can read one domain's rows at
-     * a time along the table's key. Requests without a domain have id 0.
+     * The matching requests of an export in one query, as they arrive, in the reverse of the table's key: highest domain id
+     * first, newest first within a domain. Reading along the key means the export reads about the rows it writes once,
+     * instead of a granule from every part for each page. After a cut-off or failed read the caller passes the last row it
+     * received as $after and reads on from there.
      *
-     * @return list<int>
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @param  array{domain_id: int, occurred_at: string, event_id: string}|null  $after
+     * @return \Generator<int, array<string, mixed>>
      */
-    public function logDomainIds(array $range, LogFilters $filters, int $limit): array
+    public function exportLogEvents(Domain|array|null $domain, array $range, LogFilters $filters, ?array $after, bool $internal, int $limit): \Generator
     {
-        $rows = $this->query("SELECT DISTINCT domain_id FROM cdnf.edge_events WHERE {$this->logWhere(null, $filters)} ORDER BY domain_id LIMIT {limit:UInt32}",
-            [...$this->parameters($range, null), ...$filters->parameters(), 'limit' => $limit]);
-
-        return array_map(fn (array $row): int => (int) $row['domain_id'], $rows);
+        $columns = implode(', ', $internal ? [...self::LOG_COLUMNS, ...self::INTERNAL_LOG_COLUMNS] : self::LOG_COLUMNS);
+        $parameters = [...$this->parameters($range, $domain), ...$filters->parameters(), 'limit' => $limit];
+        $resume = '1';
+        if ($after !== null) {
+            // The plain bounds let the key skip what was already read; the tuple alone does not.
+            $resume = '(domain_id < {after_domain:UInt64} OR (domain_id = {after_domain:UInt64} AND occurred_at <= {after_time:DateTime64})) AND (domain_id, occurred_at, event_id) < ({after_domain:UInt64}, {after_time:DateTime64}, {after_id:UUID})';
+            $parameters = [...$parameters, 'after_domain' => $after['domain_id'], 'after_time' => $after['occurred_at'], 'after_id' => $after['event_id']];
+        }
+        $rows = $this->stream(
+            "SELECT {$columns} FROM cdnf.edge_events WHERE {$this->logWhere($domain, $filters)} AND {$resume} ORDER BY domain_id DESC, occurred_at DESC, event_id DESC LIMIT {limit:UInt32}",
+            $parameters,
+            // Small blocks, one thread and formatting as rows go out keep what ClickHouse reads ahead, and its memory, near what
+            // the export takes: parallel formatting holds several blocks of every field and passed the 128 MiB query limit. A read
+            // the export breaks off when its file is full stops at once instead of reading on.
+            ['max_execution_time' => self::EXPORT_SECONDS, 'max_result_rows' => $limit, 'max_block_size' => 8192, 'max_threads' => 1, 'output_format_parallel_formatting' => 0,
+                'optimize_read_in_order' => 1, 'cancel_http_readonly_queries_on_client_close' => 1, 'log_comment' => 'request_log_export'],
+            self::EXPORT_SECONDS + 5,
+        );
+        foreach ($rows as $row) {
+            $row['client_ip'] = $this->maskAddress((string) ($row['client_ip'] ?? ''));
+            yield $row;
+        }
     }
 
     /**
