@@ -24,7 +24,7 @@ final class AcmeClient
     public function account(): AcmeAccount
     {
         $directoryUrl = (string) config('services.acme.directory_url');
-        $email = trim((string) config('services.acme.contact_email'));
+        $email = trim((string) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_contact_email'));
         if (! config('services.acme.enabled') || $email === '') {
             throw new RuntimeException('Managed TLS is unavailable until ACME is enabled with a contact email.');
         }

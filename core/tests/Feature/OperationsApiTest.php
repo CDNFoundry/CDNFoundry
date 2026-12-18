@@ -78,7 +78,8 @@ class OperationsApiTest extends TestCase
         $mmdb = tempnam(sys_get_temp_dir(), 'cdnf-mmdb-health-');
         file_put_contents($mmdb, 'qualified-mmdb-placeholder');
         touch($mmdb, now()->subHours(49)->timestamp);
-        config(['services.geoip.database' => $mmdb, 'services.geoip.stale_hours' => 48]);
+        config(['services.geoip.database' => $mmdb]);
+        app(\App\Support\PlatformSettings::class)->update('telemetry', ['mmdb_stale_hours' => 48]);
 
         try {
             $admin = User::factory()->admin()->create();

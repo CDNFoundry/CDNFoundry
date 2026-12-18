@@ -214,7 +214,7 @@ final class SystemHealth
         $components['authoritative_dns'] = $this->state($enabledClusters === 0 ? 'degraded' : (($badClusters + $dnsDrift) > 0 ? 'degraded' : 'healthy'), ['enabled_clusters' => $enabledClusters, 'unhealthy_clusters' => $badClusters, 'drifted_deployments' => $dnsDrift]);
         $components['dns_deployments'] = $this->state($dnsDrift > 0 ? 'degraded' : 'healthy', ['drifted' => $dnsDrift, 'customer_rejected' => $customerRejected]);
 
-        $expiring = TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) config('services.acme.expiry_alert_days')))->count();
+        $expiring = TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))->count();
         $failedOrders = TlsOrder::query()->platformFailed()->count();
         $components['tls'] = $this->state(($expiring + $failedOrders) > 0 ? 'degraded' : 'healthy', ['expiring_certificates' => $expiring, 'failed_orders' => $failedOrders, 'customer_failed_orders' => TlsOrder::query()->customerFailed()->count()]);
 
@@ -422,7 +422,7 @@ final class SystemHealth
     private function mmdb(): array
     {
         $path = (string) config('services.geoip.database');
-        $maximumAgeHours = (int) config('services.geoip.stale_hours', 48);
+        $maximumAgeHours = (int) app(PlatformSettings::class)->valueOrDefault('telemetry', 'mmdb_stale_hours');
         clearstatcache(true, $path);
         if (! is_file($path) || ! is_readable($path) || filesize($path) === 0) {
             return $this->state('unavailable', ['error_code' => 'mmdb_missing']);

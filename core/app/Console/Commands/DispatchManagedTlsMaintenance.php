@@ -14,6 +14,7 @@ use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
 use App\Models\User;
 use App\Support\Notifications\EventPublisher;
+use App\Support\PlatformSettings;
 use Filament\Notifications\Notification;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -58,7 +59,7 @@ class DispatchManagedTlsMaintenance extends Command
         $admins = User::query()->where('type', UserType::Admin)->whereNull('disabled_at')->get();
         if ($admins->isNotEmpty()) {
             TlsCertificate::query()->where('status', 'active')->whereNull('alerted_at')
-                ->where('expires_at', '<=', now()->addDays((int) config('services.acme.expiry_alert_days')))
+                ->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))
                 ->orderBy('expires_at')->limit($limit)->get()->each(function (TlsCertificate $certificate) use ($admins): void {
                     Notification::make()->danger()->title('TLS certificate expiring')
                         ->body("Domain {$certificate->domain->name}: certificate {$certificate->id} expires {$certificate->expires_at->toIso8601String()}.")

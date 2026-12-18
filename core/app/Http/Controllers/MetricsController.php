@@ -245,7 +245,7 @@ class MetricsController extends Controller
         $lines[] = '# TYPE cdnfoundry_update_requests_stalled gauge';
         $lines[] = 'cdnfoundry_update_requests_stalled '.UpdateRequest::query()->where('status', 'deploying')->where('updated_at', '<', now()->subHours(4))->count();
         $lines[] = 'cdnfoundry_fleet_rollouts_paused '.FleetRollout::query()->where('status', 'paused')->count();
-        $lines[] = 'cdnfoundry_tls_certificates_expiring '.TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) config('services.acme.expiry_alert_days')))->count();
+        $lines[] = 'cdnfoundry_tls_certificates_expiring '.TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))->count();
 
         return response(implode("\n", $lines)."\n", 200, ['Content-Type' => 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control' => 'no-store']);
     }

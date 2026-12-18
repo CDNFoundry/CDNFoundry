@@ -94,6 +94,21 @@ final class PlatformSettings
         return $values[$key];
     }
 
+    /**
+     * A setting that an older schema may not hold yet. While the additive migration is pending, it answers the default
+     * from the definition, so a rolling upgrade never fails on a missing row.
+     */
+    public function valueOrDefault(string $group, string $key): mixed
+    {
+        $field = $this->definition($group)['fields'][$key] ?? throw new RuntimeException("Platform setting '{$group}.{$key}' is not defined.");
+        $row = $this->loaded[$group] ?? SystemSetting::query()->find($group);
+        if ($row === null || ! array_key_exists($key, $row->values)) {
+            return $field['default'];
+        }
+
+        return $this->get($group, $key);
+    }
+
     public function integer(string $group, string $key): int
     {
         return (int) $this->get($group, $key);
@@ -161,7 +176,7 @@ final class PlatformSettings
         foreach ($definition['fields'] as $key => $field) {
             $validated[$key] = match ($field['type']) {
                 'integer' => (int) $validated[$key],
-                'text' => (string) ($validated[$key] ?? ''),
+                'text', 'email' => (string) ($validated[$key] ?? ''),
                 'boolean' => (bool) $validated[$key],
                 'cidr_list', 'ip_list' => array_values(array_map(fn (string $value): string => strtolower(trim($value)), $validated[$key])),
                 'choice_list' => array_values($validated[$key]),

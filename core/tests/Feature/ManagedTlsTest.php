@@ -19,6 +19,7 @@ use App\Models\TlsOrder;
 use App\Models\User;
 use App\Support\AcmeClient;
 use App\Support\AcmeDnsPropagation;
+use App\Support\PlatformSettings;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -37,7 +38,7 @@ class ManagedTlsTest extends TestCase
     public function test_acme_jwk_left_pads_short_p256_coordinates(): void
     {
         config()->set('services.acme.enabled', true);
-        config()->set('services.acme.contact_email', 'admin@example.test');
+        app(PlatformSettings::class)->update('certificates', ['acme_contact_email' => 'admin@example.test']);
         config()->set('services.acme.directory_url', 'https://acme.test/directory');
         AcmeAccount::query()->create([
             'directory_url' => 'https://acme.test/directory',
@@ -83,7 +84,7 @@ PEM,
     public function test_acme_reuses_the_replay_nonce_from_each_response_and_honors_retry_after(): void
     {
         config()->set('services.acme.enabled', true);
-        config()->set('services.acme.contact_email', 'admin@example.test');
+        app(PlatformSettings::class)->update('certificates', ['acme_contact_email' => 'admin@example.test']);
         config()->set('services.acme.directory_url', 'https://acme.test/directory');
         $nonceFetches = 0;
         $serial = 0;
@@ -122,7 +123,7 @@ PEM,
     public function test_the_acme_account_is_registered_once_even_when_requested_repeatedly(): void
     {
         config()->set('services.acme.enabled', true);
-        config()->set('services.acme.contact_email', 'admin@example.test');
+        app(PlatformSettings::class)->update('certificates', ['acme_contact_email' => 'admin@example.test']);
         config()->set('services.acme.directory_url', 'https://acme.test/directory');
         $registrations = 0;
         Http::fake(function (Request $request) use (&$registrations) {
@@ -186,7 +187,7 @@ PEM,
         $this->app->instance(AcmeDnsPropagation::class, $propagation);
         Queue::fake();
         config()->set('services.acme.enabled', true);
-        config()->set('services.acme.contact_email', 'admin@example.test');
+        app(PlatformSettings::class)->update('certificates', ['acme_contact_email' => 'admin@example.test']);
         config()->set('services.acme.directory_url', 'https://acme.test/directory');
         $domain = $this->proxiedDomain();
         $cluster = DnsCluster::query()->create([
@@ -262,7 +263,7 @@ PEM,
     {
         Queue::fake();
         config()->set('services.acme.enabled', true);
-        config()->set('services.acme.contact_email', 'admin@example.test');
+        app(PlatformSettings::class)->update('certificates', ['acme_contact_email' => 'admin@example.test']);
         config()->set('services.acme.directory_url', 'https://acme.test/directory');
         $domain = $this->proxiedDomain();
         (new EnsureManagedCertificates($domain->id))->handle();
@@ -323,7 +324,7 @@ PEM,
     {
         Queue::fake();
         config()->set('services.acme.enabled', true);
-        config()->set('services.acme.contact_email', 'admin@example.test');
+        app(PlatformSettings::class)->update('certificates', ['acme_contact_email' => 'admin@example.test']);
         config()->set('services.acme.directory_url', 'https://acme.test/directory');
         $domain = $this->proxiedDomain();
         (new EnsureManagedCertificates($domain->id))->handle();

@@ -11,6 +11,7 @@ use App\Support\CachePolicy;
 use App\Support\CompressionPolicy;
 use App\Support\ManagedWaf;
 use App\Support\OriginHealth;
+use App\Support\PlatformSettings;
 use App\Support\SecurityConfig;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
@@ -61,7 +62,7 @@ final readonly class InspectAssistantDomain implements Tool
             'origin_needs_attention' => $recordSummaries->contains(fn (array $record): bool => in_array($record['origin_status'], ['unhealthy', 'degraded'], true)),
             'active_certificate_expired' => $certificateExpired,
             'active_certificate_expiring' => $expiresAt !== null && ! $certificateExpired
-                && $expiresAt->lte($summarizedAt->copy()->addDays((int) config('services.acme.expiry_alert_days'))),
+                && $expiresAt->lte($summarizedAt->copy()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days'))),
             'security_state_active' => $securityState !== 'normal',
             'cache_policy_review' => ! $cache['enabled']
                 && $recordSummaries->contains(fn (array $record): bool => $record['origin_status'] === 'healthy'),

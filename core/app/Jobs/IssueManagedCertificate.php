@@ -13,6 +13,7 @@ use App\Support\AcmeClient;
 use App\Support\AcmeDnsPropagation;
 use App\Support\ManagedCertificateNames;
 use App\Support\Notifications\EventPublisher;
+use App\Support\PlatformSettings;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -52,7 +53,7 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
         if ($order === null || in_array($order->status, ['succeeded', 'failed', 'obsolete'], true)) {
             return;
         }
-        $maximumOrderMinutes = max(60, (int) config('services.acme.challenge_lifetime_minutes') + 30);
+        $maximumOrderMinutes = max(60, (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_challenge_lifetime_minutes') + 30);
         if ($order->created_at->lte(now()->subMinutes($maximumOrderMinutes))) {
             $this->failed(new RuntimeException('Managed certificate issuance exceeded its bounded order lifetime.'));
 
@@ -138,7 +139,7 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
         $allowed = false;
         RateLimiter::attempt(
             'acme:new-order',
-            max(1, (int) config('services.acme.order_budget_per_hour')),
+            max(1, (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_order_budget_per_hour')),
             function () use (&$allowed): void {
                 $allowed = true;
             },
@@ -176,7 +177,7 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
                 'last_error' => null, 'next_poll_at' => now()->addSeconds(5),
             ])->save();
             foreach ($challenges as $challenge) {
-                $locked->challenges()->create([...$challenge, 'status' => 'published', 'expires_at' => now()->addMinutes((int) config('services.acme.challenge_lifetime_minutes'))]);
+                $locked->challenges()->create([...$challenge, 'status' => 'published', 'expires_at' => now()->addMinutes((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_challenge_lifetime_minutes'))]);
             }
             if ($challenges !== []) {
                 Operation::coalesceDomain('dns.zone_reconcile', $domain->id);
