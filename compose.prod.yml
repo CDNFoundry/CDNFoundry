@@ -1137,7 +1137,7 @@ services:
       EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
       # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
-      EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
+      EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:?EDGE_RUNTIME_STORE is required}
       EDGE_STATE_ENCRYPTION_KEY_FILE: /run/secrets/edge-state-encryption.key
       EDGE_GATEWAY_STATUS_URL: ${EDGE_GATEWAY_STATUS_URL}
       EDGE_TELEMETRY_URL: http://vector:8686
@@ -1454,7 +1454,7 @@ volumes:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: size=${EDGE_STORE_SIZE:-2g},uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
+      o: size=${EDGE_STORE_SIZE:?EDGE_STORE_SIZE is required},uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
   edge-agent-state: {}
   hub-state: {}
   hub-cache: {}

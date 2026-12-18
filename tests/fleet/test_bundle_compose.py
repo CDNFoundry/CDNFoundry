@@ -249,3 +249,22 @@ def test_certificate_and_geoip_tunables_are_not_rendered_and_the_contact_email_s
         assert key not in (ROOT / "compose.prod.yml").read_text()
     # The contact email stays: the ingress proxy's own certificate account and the first value of the setting come from it.
     assert "ACME_CONTACT_EMAIL=acme@example.test" in rendered
+
+
+def test_the_runtime_store_is_rendered_off_and_one_node_can_turn_it_on(tmp_path: Path) -> None:
+    store = FleetState(tmp_path / "state")
+    state = store.init({"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v2.0.0", "acme_email": "acme@example.test"})
+    state = store.add_node(state, {"name": "control-1", "role": "control", "public_ipv4": "93.184.216.10", "extra_env": images()})
+    state = store.add_node(state, {"name": "pop-1", "role": "edge", "public_ipv4": "93.184.216.13", "extra_env": images()})
+    state = store.add_node(state, {"name": "pop-2", "role": "edge", "public_ipv4": "93.184.216.14", "extra_env": {**images(), "EDGE_RUNTIME_STORE": "true", "EDGE_STORE_SIZE": "8g"}})
+    out = tmp_path / "bundles"
+    Renderer(ROOT, store, out).render(store.load())
+
+    def env(name: str) -> dict[str, str]:
+        return dict(line.split("=", 1) for line in (out / name / ".env.prod").read_text().splitlines() if "=" in line and not line.startswith("#"))
+
+    assert (env("pop-1")["EDGE_RUNTIME_STORE"], env("pop-1")["EDGE_STORE_SIZE"]) == ("false", "2g"), "off by default"
+    assert (env("pop-2")["EDGE_RUNTIME_STORE"], env("pop-2")["EDGE_STORE_SIZE"]) == ("true", "8g"), "the node's own setting wins and survives a re-render"
+    for name in ("pop-1", "pop-2"):
+        done = subprocess.run(["docker", "compose", "--env-file", ".env.prod", "--profile", "*", "config", "--quiet"], cwd=out / name, capture_output=True, text=True, check=False)
+        assert done.returncode == 0, done.stderr[-400:]

@@ -498,6 +498,9 @@ class Renderer:
             "EDGE_RUNTIME_VERSIONS": "{}",
             "EDGE_GATEWAY_METRICS_ADDRESS": "0.0.0.0:9105",
             "EDGE_GATEWAY_MAX_CONNECTIONS": "8192",
+            # The runtime store stays off until an operator turns it on for a node with update-node --extra-env.
+            "EDGE_RUNTIME_STORE": "false",
+            "EDGE_STORE_SIZE": "2g",
             "EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS": "256",
             "EDGE_GATEWAY_IDLE_TIMEOUT_SECONDS": "120",
             "EDGE_GATEWAY_HALF_CLOSE_TIMEOUT_SECONDS": "30",
