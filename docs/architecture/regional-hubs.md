@@ -1,0 +1,70 @@
+---
+title: Regional hubs
+description: A hub is the edge agent in relay mode. It caches the signed change log near the hosts that read it and takes load off the control region.
+---
+
+# Regional hubs
+
+A regional hub is a host that runs the edge agent binary in relay mode. It reads the [change log](change-log.md) from the control plane once, verifies it, keeps a bounded copy on disk, and serves that copy to the edge hosts of its region over mutual TLS. Hubs are optional. Without one, every agent reads the control region directly, as before.
+
+A hub is a cache, not a source of truth. It holds no signing key, runs no cell, serves no domain traffic, and holds no domain secret. Everything it stores is immutable, signed content that the reader verifies again.
+
+## How the log reaches a host
+
+```text
+control plane  ->  hub (2 per region)  ->  edge agent
+   (signs)        (verifies, caches)       (verifies, records)
+```
+
+1. The control plane cuts and signs segments of the log. It serves them from PostgreSQL, or from the [object store](../operations/object-store.md) when that is on.
+2. Each hub asks the control plane for segments after the last one it verified. When none are new, the control plane holds the request for up to 20 seconds and answers `304`. This is a long poll. A new segment ends the wait at once.
+3. The hub checks each segment: the digest of the signed document, the signature against the platform public key, and the chain to the segment before it. A segment that fails any check is refused and is never cached.
+4. The hub fetches the objects the segment names and checks each against its digest. It does this in the background, a few at a time. An object nobody has asked for yet is read through from the control plane when an agent asks for it.
+5. An agent asks its first hub for segments after the last one it verified. If that hub does not answer, it asks the second hub, then the control region. It verifies every segment itself, whichever source answered.
+
+The agent records the last sequence it verified and reports it in its heartbeat. In this release the agent does not yet apply the log to serving. The per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host.
+
+## Why a hub reads through the control plane
+
+A hub does not read the object store. It uses the same authorized edge endpoints as an agent, with its own edge identity. That keeps the object store private to the control region, keeps one place where access is decided, and lets the log be served from PostgreSQL when the store is off. The control plane serves about as many hub connections as there are hubs, not one per host.
+
+## Trust
+
+| Link | Protection |
+| --- | --- |
+| Hub to control plane | The hub's edge identity certificate, over the edge-control listener |
+| Agent to hub | Mutual TLS. The hub accepts only certificates the edge identity authority signed. The agent accepts only the certificate of the hub it was configured with: it must come from the same authority and carry the hub's edge ID as its common name |
+| Content | A signature by the platform key over each segment, and a digest for each object. A hub or a network path cannot change either without being refused |
+
+A hub certificate is an ordinary edge identity certificate, so a hub renews it the same way an agent does. The authority issues client-authentication certificates only, so agents check the hub's certificate for that usage and for the hub's edge ID, not as a general web server certificate. A hub does not look up revocation: it admits any unexpired certificate from the authority, and revoking an edge takes effect at the control plane. The content a hub serves is signed, so this admits no forged data.
+
+## The hub list
+
+An agent is given an ordered list of at most two hubs. Fleet puts the hubs of the agent's region first. An agent with no list does not follow the log.
+
+## Failure behavior
+
+| Event | Effect |
+| --- | --- |
+| A hub stops | Agents skip it and read from the second hub, then the control region. Delivery slows by at most one connection attempt per agent, and a failed hub is not tried again for 30 seconds, doubling to 5 minutes |
+| Both hubs of a region stop | Agents read from the control region. Latency rises, and nothing is lost |
+| The control region is unreachable | Hubs keep serving what they verified. An object not yet cached answers `503` |
+| A hub's disk is full | The cache evicts the least recently used file within its byte bound. The newest segment stays |
+| A segment fails verification | The reader refuses it, records it, sets that source aside, and tries the next source. The verified position does not move |
+| A hub's cache is altered on disk | The next agent that reads the altered segment refuses it and takes the log from another source |
+
+## Bounds
+
+See [Limits](../reference/limits.md#regional-hubs) for the cache size, the index, the waiting readers, and the request sizes.
+
+## Not done yet
+
+- **Agents do not apply the log.** They verify and record it. Serving still follows the per-edge artifacts.
+- **No full snapshots.** A new hub reads the log from the first segment. The snapshot for new hosts is later work.
+- **The scale acceptance is open.** The test with 330 simulated hosts, the commit-to-applied latency, and the control-region egress need hardware this repository does not have. Local qualification shows delivery through a hub, fallback, and refusal of a tampered segment.
+
+## Related pages
+
+- [The change log](change-log.md)
+- [Run a regional hub](../operations/regional-hubs.md)
+- [The object store](../operations/object-store.md)

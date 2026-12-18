@@ -248,6 +248,7 @@ const operate = [
       { text: 'Runtime generations', link: '/operations/runtime-generations' },
       { text: 'Signing-key rotation', link: '/operations/signing-key-rotation' },
       { text: 'The object store', link: '/operations/object-store' },
+      { text: 'Run a regional hub', link: '/operations/regional-hubs' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
       { text: 'Security acceptance thresholds', link: '/operations/security-acceptance-thresholds' },
@@ -347,6 +348,7 @@ const architecture = [
       { text: 'Data flows', link: '/architecture/data-flows' },
       { text: 'Data model', link: '/architecture/data-model' },
       { text: 'The change log', link: '/architecture/change-log' },
+      { text: 'Regional hubs', link: '/architecture/regional-hubs' },
       { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' }
     ]
   },
