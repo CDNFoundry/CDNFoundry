@@ -60,6 +60,8 @@ type verifiedSegment struct {
 	segmentRange
 	// ObjectDigests are the objects the segment's entries name, once each, in entry order.
 	ObjectDigests []string
+	// Entries are the segment's entries in order, for a reader that applies them.
+	Entries []segmentEntry
 }
 
 // segmentMessage is what the platform signs: the document digest, the sequence range, and the previous digest.
@@ -146,7 +148,7 @@ func summarize(envelope segmentEnvelope, document segmentDocument) verifiedSegme
 	if document.PreviousDigest != nil {
 		previous = *document.PreviousDigest
 	}
-	summary := verifiedSegment{segmentRange: segmentRange{First: document.FirstSequence, Last: document.LastSequence, Digest: envelope.Digest, Previous: previous}}
+	summary := verifiedSegment{segmentRange: segmentRange{First: document.FirstSequence, Last: document.LastSequence, Digest: envelope.Digest, Previous: previous}, Entries: document.Entries}
 	seen := map[string]bool{}
 	for _, entry := range document.Entries {
 		if entry.Digest != nil && !seen[*entry.Digest] {

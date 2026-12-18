@@ -130,6 +130,8 @@ type client struct {
 	relay *hub
 	// hubs and changeLog follow the signed change log through regional hubs; both stay empty unless EDGE_HUBS is set.
 	changeLog changeLogFollower
+	// logApply is set only when the store is filled from the change log (EDGE_STORE_FROM_CHANGE_LOG).
+	logApply *logApplyState
 }
 type manifest struct {
 	Sequence                              uint64  `json:"sequence"`
@@ -265,6 +267,9 @@ func main() {
 	if err := c.configureChangeLog(); err != nil {
 		fatal(err)
 	}
+	if err := c.configureLogApply(); err != nil {
+		fatal(err)
+	}
 	if err := c.restoreBackup(); err != nil {
 		logger.Error("encrypted runtime recovery failed", "event", "runtime_recovery_failed", "edge_id", c.id.EdgeID, "error_code", "runtime_recovery_failed", "error", err.Error())
 	}
@@ -300,6 +305,7 @@ func main() {
 			lastFailure = ""
 		}
 		c.followChangeLog(time.Now())
+		c.refreshFromLog()
 		if err := c.processTasks(); err != nil {
 			failed = true
 			logger.Error("edge task polling failed", "event", "edge_task_poll_failed", "edge_id", c.id.EdgeID, "error_code", "edge_task_poll_failed", "error", err.Error())
@@ -1385,7 +1391,8 @@ func (c *client) activate(s state) error {
 	if s.Domains == nil || len(s.Domains) > 100000 {
 		return errors.New("invalid domain count")
 	}
-	keys, err := c.certificateKeys(s)
+	// With the store filled from the change log, the certificates of a domain the log changed are needed too.
+	keys, err := c.certificateKeys(c.effectiveState(s))
 	if err != nil {
 		return err
 	}
@@ -1399,7 +1406,7 @@ func (c *client) activate(s state) error {
 func (c *client) activateWithKeys(s state, keys map[string]string) error {
 	logger.Info("runtime generation activation started", "event", "runtime_generation_activation_started", "edge_id", c.id.EdgeID, "revision_id", s.Sequence)
 	manifest, err := replaceGeneration(c.runtimeDir, c.gatewayActiveRevision(s.Sequence), func(candidate, generationID string) error {
-		runtime, pools, err := compileRuntime(s, keys)
+		runtime, pools, err := compileRuntime(c.effectiveState(s), keys)
 		if err != nil {
 			return candidateError{err}
 		}
@@ -1446,6 +1453,7 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 		c.lastBackup = time.Now()
 	}
 	c.derivedEnsured = true
+	c.afterActivation()
 	logger.Info("runtime generation activation succeeded", "event", "runtime_generation_activation_succeeded", "edge_id", c.id.EdgeID, "generation_id", manifest.GenerationID, "revision_id", manifest.Revision)
 	return nil
 }
@@ -2045,6 +2053,10 @@ func (c *client) heartbeat(sequence uint64) error {
 	}
 	if verified, following := c.changeLogVerifiedSequence(); following {
 		payload["change_log_verified_sequence"] = verified
+	}
+	if applied, applying := c.logAppliedSequence(); applying {
+		payload["change_log_applied_sequence"] = applied
+		payload["change_log_shadow"] = c.logStatus()
 	}
 	if c.controlRoute.Checksum != "" {
 		payload["control_addresses_checksum"] = c.controlRoute.Checksum

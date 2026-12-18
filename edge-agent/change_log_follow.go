@@ -48,6 +48,9 @@ type changeLogFollower struct {
 	lastRefusal string
 }
 
+// A store filled from the log applies each verified segment before the position moves, so the position is the
+// applied position and a segment that cannot be applied is fetched again.
+
 func (f *changeLogFollower) enabled() bool { return len(f.hubs) > 0 }
 
 // configureChangeLog reads EDGE_HUBS and the identity authority certificate used to check hub certificates.
@@ -81,6 +84,7 @@ func (c *client) loadChangeLogPosition() {
 		return
 	}
 	f.loaded = true
+	defer c.resumePosition()
 	body, err := os.ReadFile(filepath.Join(c.dir, changeLogPositionFile))
 	if err != nil {
 		return
@@ -88,6 +92,14 @@ func (c *client) loadChangeLogPosition() {
 	var stored chainPosition
 	if json.Unmarshal(body, &stored) == nil && (stored.Digest == "" || hexDigest.MatchString(stored.Digest)) {
 		f.position = stored
+	}
+}
+
+// resumePosition starts reading where the applied log ends, which is behind the verified position when the
+// mode was just turned on or the agent stopped between applying a segment and recording it.
+func (c *client) resumePosition() {
+	if c.logApplyEnabled() {
+		c.changeLog.position = c.logAppliedPosition()
 	}
 }
 
@@ -125,6 +137,9 @@ func (c *client) followChangeLog(now time.Time) {
 		return
 	}
 	c.loadChangeLogPosition()
+	if c.logApplyBackoff(now) {
+		return
+	}
 	if f.fixed {
 		// sources were set directly
 	} else if err := c.prepareSources(); err != nil {
@@ -144,6 +159,11 @@ func (c *client) followChangeLog(now time.Time) {
 	order = append(order, attempt{f.control, relayRequestTimeout})
 	for _, next := range order {
 		err := c.followFrom(next.source, next.timeout)
+		if err != nil && isLogRejection(err) {
+			// Every source holds the same signed bytes, so another source cannot help and none is blamed.
+			logger.Warn("change log segment not applied; the store keeps the last applied sequence", "event", "change_log_apply_stalled", "edge_id", c.id.EdgeID, "source", next.source.name(), "error", err.Error())
+			return
+		}
 		if err == nil {
 			delete(f.failures, next.source.name())
 			if f.lastSource != next.source.name() {
@@ -171,6 +191,7 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 		return err
 	}
 	if response.Status == http.StatusNotModified {
+		c.noteLogHead(f.position.Sequence)
 		return nil
 	}
 	var list segmentList
@@ -181,6 +202,9 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 		if err := c.noteRotation(list.KeyRotation.PublicKey, list.KeyRotation.Endorsement); err != nil {
 			logger.Warn("change log signing key endorsement refused", "event", "change_log_endorsement_refused", "edge_id", c.id.EdgeID, "error", err.Error())
 		}
+	}
+	if list.Head != nil {
+		c.noteLogHead(list.Head.LastSequence)
 	}
 	for _, descriptor := range list.Data {
 		if err := checkChain(f.position, descriptor); err != nil {
@@ -201,6 +225,16 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 		}
 		if err := checkChain(f.position, segment.segmentRange); err != nil {
 			return c.refuse(source, descriptor.First, err)
+		}
+		if c.logApplyEnabled() {
+			if err := c.applyLogSegment(source, segment); err != nil {
+				if isLogRejection(err) {
+					c.noteLogRejection(time.Now())
+					// The segment is valid and signed; it is this host's records that cannot take it. Another source holds the same bytes.
+					return fmt.Errorf("segment %d was not applied: %w", descriptor.First, err)
+				}
+				return err
+			}
 		}
 		next := chainPosition{Sequence: segment.Last, Digest: segment.Digest}
 		if err := atomicJSON(filepath.Join(c.dir, changeLogPositionFile), next); err != nil {
