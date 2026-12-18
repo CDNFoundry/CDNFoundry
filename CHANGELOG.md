@@ -19,6 +19,22 @@ single source of truth; `make version-check` enforces it.
   caching, origin health, and overall health come from the domain's figures and match **Session context**, which
   now shows **Not checked recently** for an origin without a recent health check instead of a fault.
 
+- **The assistant investigates with read-only lookups.** For why, how-to, and diagnosis questions the model may look
+  up the domain's state, its traffic by hour, request-log aggregates, and the documentation over a few bounded steps,
+  then answers from what it found. Hostnames and edge IDs never reach the model.
+
+- **Challenge measurement.** Request logs record when a browser check page was served and how long an accepted answer
+  took. The **Security overview** dashboard shows **Challenge pages abandoned**, **Average solve time**, and
+  **Challenge solve time** from the new `challenge_hourly` rollup.
+
+### Changed
+
+- **A clearer browser check page.** The page shows progress, says when the check was refused, could not reach the
+  site, took too long, or needs cookies, and offers **Try again** with the keyboard focus on it. It never loops a
+  visitor through the check and returns only to the page that was asked for.
+- **The assistant says what failed.** A reply that timed out, was cut short, was refused, or came back in an unexpected
+  form shows its own message instead of one general error. The reply deadline is now 60 seconds.
+
 ## [2.8.5] - 2026-12-17
 
 See the [release notes](docs/operations/releases/v2.8.5.md).

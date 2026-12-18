@@ -61,12 +61,14 @@ documentation.
 
 ### FEAT-2: an assistant that investigates with read-only tools
 
-Status: **open**, planned for the 2.9 series. Admitted by the owner on 2026-12-14, after FEAT-1. Today every reply is one
-model call over a fixed bundle of evidence, with no tools, so the model can only reword what it is given: a stale
-origin check was reported as a fault, and a slow model timed out on a question the panel could answer itself.
-Groundwork is on `dev`: exact figures (traffic totals, status codes,
-502 responses, cache, origin and overall health) are answered without the model, the Session context panel and the
-answers share one health verdict, and code formatting in a reply renders as plain text.
+Status: **implemented on `dev`**, ships with 2.9.0. Admitted by the owner on 2026-12-14, after FEAT-1. Exact figures
+(traffic totals, status codes, 502 responses, cache, origin and overall health) are answered without the model and
+share one health verdict with the Session context panel. For other questions the model may run up to three read-only
+lookups per step over three steps (domain state, traffic by hour, request-log aggregates without hostnames or edge IDs,
+documentation search) inside a 60 second deadline and the reply token budget, and a timeout, truncated, refused, or
+unexpected reply says what failed. Evidence: the assistant PHP tests (82 passed), `tests/e2e/assistant_provider.py --queue`,
+`tests/e2e/assistant_traffic_outage.py`, and a development run against a real OpenAI-compatible model that chose one to
+two lookups and answered in about 42 seconds. Open gate: the same qualification on staging, which needs the 2.9.0 release.
 
 | Field | Content |
 | --- | --- |
@@ -78,9 +80,18 @@ answers share one health verdict, and code formatting in a reply renders as plai
 
 ### FEAT-3: a clearer challenge page and challenge measurement
 
-Status: **open**, after FEAT-2. Admitted by the owner on 2026-12-15 as the reduced form of a proposed behavioral
-challenge. The proof of work, its keys, tokens, budgets, and difficulty stay as they are; this item changes how the
-check page behaves for a visitor and what operators can measure.
+Status: **implemented on `dev`**, ships with 2.9.0. Admitted by the owner on 2026-12-15 as the reduced form of a proposed
+behavioral challenge. The proof of work, its keys, tokens, budgets, and difficulty are unchanged. The check page shows
+progress, a refused, unreachable, too slow, cookies off, or cookie not kept state with a focused **Try again**, honors
+reduced motion, and returns only by reloading the page that was asked for. Shadow mode for `challenge` rules already
+existed (`custom_rule_would_challenge`, covered by `tests/e2e/shadow_and_expiring_rules.py`), so no new setting was
+needed. Request logs carry `challenge_stage` and `challenge_solve_ms`, the `challenge_hourly` rollup counts pages,
+answers, and solve time bands, and the Security overview dashboard shows abandonment and solve time. Evidence: the
+challenge browser suite in all four projects, the Vector unit tests, `tests/e2e/clickhouse_upgrade.py`, the Grafana
+contract, and a measured page of about 10 KB (7.6 KB before) with one worker solving 17 bits in 1.1 to 1.2 s at the
+95th percentile, as before. Open gate: the throttled-thread timing test passed at 2.86 s on a quiet host and failed at
+3.25 and 3.51 s while the host was loaded; the solver itself did not change (same hash rate side by side), so it needs a
+rerun on a quiet host before the release.
 
 | Field | Content |
 | --- | --- |
