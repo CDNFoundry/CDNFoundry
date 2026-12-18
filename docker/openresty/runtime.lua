@@ -118,7 +118,11 @@ local function hosts_on_cell()
     local count = counted_hosts[state]
     if not count then
         count = 0
-        for _ in pairs(state.hosts) do count = count + 1 end
+        if state.store then
+            count = tonumber(state.store.host_count) or 0
+        else
+            for _ in pairs(state.hosts) do count = count + 1 end
+        end
         counted_hosts[state] = count
     end
     return count
@@ -937,19 +941,126 @@ local function blocked(ip, networks, blocked_networks, denied)
     return false
 end
 
+-- The runtime store (docker/openresty/runtime_store.lua). When the cell file points at it, state.hosts,
+-- state.certificates and state.ip_lists are lookups into the store, so every place that reads
+-- state.hosts[name] works unchanged. Each worker keeps decoded records in bounded least-recently-used caches
+-- and drops them when the cell file names new content. A record that cannot be read or does not verify is never
+-- served in place of another: the worker keeps the last record it verified for that name, or serves none.
+M.STORE = {
+    root = os.getenv("EDGE_STORE_ROOT") or "/var/lib/cdnfoundry/store",
+    host_entries = tonumber(os.getenv("EDGE_STORE_CACHE_ENTRIES")) or 4096,
+    certificate_entries = 512, epoch = 0, errors = 0, logged_at = 0,
+}
+
+function M.store_detach()
+    local S = M.STORE
+    S.active, S.cell = nil, nil
+end
+
+function M.store_error(message)
+    local S = M.STORE
+    S.errors = S.errors + 1
+    ngx.shared.runtime_limits:incr("capacity:store_errors", 1, 0)
+    if ngx.now() - S.logged_at >= 5 then
+        S.logged_at = ngx.now()
+        ngx.log(ngx.ERR, "runtime store: ", tostring(message))
+    end
+end
+
+function M.store_attach(decoded)
+    local S = M.STORE
+    local info = decoded.store
+    if type(info.cell) ~= "string" or not info.cell:match("^[%w_-]+$") or #info.cell > 100
+        or type(info.store_id) ~= "string" or #info.store_id > 64 then
+        return nil, "invalid runtime store reference"
+    end
+    local runtime_store = require "runtime_store"
+    -- Only the qualification tool puts a store in a subdirectory; an agent writes one environment at the root.
+    local directory = S.root
+    if info.path ~= nil then
+        if type(info.path) ~= "string" or not info.path:match("^[%w_-]+$") then return nil, "invalid runtime store reference" end
+        directory = S.root .. "/" .. info.path
+    end
+    local function read_meta()
+        if not S.handle then
+            local handle, open_error = runtime_store.open(directory)
+            if not handle then return nil, open_error end
+            S.handle = handle
+        end
+        local meta, meta_error = S.handle:cell_meta(info.cell)
+        if not meta then return nil, meta_error end
+        return meta
+    end
+    local meta, meta_error = read_meta()
+    if (meta and meta.store_id ~= info.store_id) or (not meta and S.handle) then
+        -- The store was replaced, or cannot be read: open it again once before refusing the file.
+        S.handle:close()
+        S.handle = nil
+        meta, meta_error = read_meta()
+    end
+    if not meta then return nil, "runtime store unavailable: " .. tostring(meta_error) end
+    if meta.store_id ~= info.store_id then return nil, "runtime store identity differs from the cell file" end
+    -- The agent commits the store before it publishes the cell file, so the store is the same or ahead. Behind means
+    -- an older store than the file: refuse it and keep serving what this worker already verified.
+    local sequence = tonumber(decoded.sequence) or 0
+    if (tonumber(meta.sequence) or 0) < sequence
+        or ((tonumber(meta.sequence) or 0) == sequence and meta.identity ~= decoded.generation_id) then
+        return nil, "runtime store is older than the cell file"
+    end
+    if not S.hosts then
+        local lrucache = require "resty.lrucache"
+        S.hosts = lrucache.new(S.host_entries)
+        S.lists = lrucache.new(S.host_entries)
+        S.certificates = lrucache.new(S.certificate_entries)
+    end
+    S.active, S.cell = true, info.cell
+    S.epoch = S.epoch + 1
+    local function lookup(kind, reader)
+        return function(_, key)
+            if not S.active or type(key) ~= "string" or #key > 253 then return nil end
+            local cache = S[kind]
+            local entry = cache:get(key)
+            if entry and entry.epoch == S.epoch then return entry.value end
+            local value, read_error = reader(key)
+            if read_error then
+                M.store_error(read_error)
+                return entry and entry.value or nil
+            end
+            if value == nil then
+                if entry then cache:delete(key) end
+                return nil
+            end
+            cache:set(key, {epoch = S.epoch, value = value})
+            return value
+        end
+    end
+    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key) return S.handle:host(S.cell, key) end)})
+    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key) return S.handle:certificate(key) end)})
+    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key) return S.handle:ip_list(key) end)})
+    return true
+end
+
 local function load()
     local file = io.open(path, "rb")
     if not file then return nil, "runtime state unavailable" end
     local raw = file:read("*a"); file:close()
     if #raw > 64 * 1024 * 1024 then return nil, "runtime state exceeds limit" end
     local decoded = cjson.decode(raw)
-    if not decoded or decoded.schema_version ~= 1 or type(decoded.hosts) ~= "table"
+    -- Version 2 is the small file a cell reads when the runtime store is on: its hostnames live in the store.
+    local from_store = type(decoded) == "table" and decoded.schema_version == 2 and type(decoded.store) == "table"
+    if not decoded or (decoded.schema_version ~= 1 and not from_store) or type(decoded.hosts) ~= "table"
         or type(decoded.generation_id) ~= "string" or #decoded.generation_id > 64 then
         return nil, "invalid runtime state"
     end
     if decoded.certificates == nil then decoded.certificates = {} end
     if type(decoded.certificates) ~= "table" then return nil, "invalid runtime certificates" end
-    if decoded.sequence ~= state.sequence then
+    if from_store then
+        local attached, attach_error = M.store_attach(decoded)
+        if not attached then return nil, attach_error end
+    else
+        M.store_detach()
+    end
+    if decoded.sequence ~= state.sequence or decoded.generation_id ~= state.generation_id then
         certificate_cache = {}
         certificate_cache_order = {}
     end
@@ -4124,13 +4235,26 @@ local function security_report()
     local events = ngx.shared.security_limits
     local now = ngx.time()
     local seen, domains = {}, {}
-    for _, config in pairs(state.hosts) do
+    local function note_domain(config)
         local id = config.domain_id
         if id and not seen[id] then
             seen[id] = true
             local at = events:get("act:" .. id)
             if at and now - at <= SECURITY_REPORT_ACTIVE_SECONDS then domains[#domains + 1] = {id = id, at = at} end
         end
+    end
+    if state.store then
+        -- With the store on, only domains this cell has recently seen events for are worth a record read.
+        for _, key in ipairs(events:get_keys(4096)) do
+            local id = tonumber(key:match("^act:(%d+)$"))
+            if id and not seen[id] then
+                seen[id] = true
+                local at = events:get(key)
+                if at and now - at <= SECURITY_REPORT_ACTIVE_SECONDS then domains[#domains + 1] = {id = id, at = at} end
+            end
+        end
+    else
+        for _, config in pairs(state.hosts) do note_domain(config) end
     end
     table.sort(domains, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.id < b.id end)
     local queues = {}
@@ -4201,8 +4325,7 @@ function M.passive_failures()
     local security_events, security_dropped = security_report()
     local assigned = 0
     local origins = {}
-    for hostname, config in pairs(state.hosts) do
-        assigned = assigned + 1
+    local function note_failover(hostname, config)
         if config.origin and M.present(config.origin.backup) and #origins < 100 then
             local prefix = "origin:failover:" .. hostname
             origins[#origins + 1] = {
@@ -4211,6 +4334,20 @@ function M.passive_failures()
                 reason = ngx.shared.runtime_limits:get(prefix .. ":reason") or "none",
                 failback_at = ngx.shared.runtime_limits:get(prefix .. ":failback_at"),
             }
+        end
+    end
+    if state.store then
+        assigned = tonumber(state.store.host_count) or 0
+        -- Only names with a failover state in the counters can be reported, so the store is asked for those alone.
+        for _, key in ipairs(ngx.shared.runtime_limits:get_keys(4096)) do
+            local hostname = key:match("^origin:failover:(.+):active$")
+            local config = hostname and state.hosts[hostname]
+            if config then note_failover(hostname, config) end
+        end
+    else
+        for hostname, config in pairs(state.hosts) do
+            assigned = assigned + 1
+            note_failover(hostname, config)
         end
     end
     local memory_usage = 0
