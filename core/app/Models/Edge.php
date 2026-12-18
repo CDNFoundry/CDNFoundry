@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Jobs\ReconcileAllEdgeDomains;
+use App\Models\Scopes\ServingEdgesScope;
 use App\Support\PlatformSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -30,8 +31,14 @@ class Edge extends Model
 
     protected $hidden = ['bootstrap_token_hash', 'identity_hash', 'identity_csr_hash', 'identity_certificate', 'pending_identity_certificate', 'pending_identity_csr_hash'];
 
+    public const KIND_POP = 'pop';
+
+    /** A regional hub: it relays the change log and holds no cells, so no serving query includes it. */
+    public const KIND_HUB = 'hub';
+
     protected static function booted(): void
     {
+        static::addGlobalScope(new ServingEdgesScope);
         static::updated(function (Edge $edge): void {
             if (! $edge->wasChanged('country_code')) {
                 return;
@@ -42,6 +49,21 @@ class Edge extends Model
             ]);
             ReconcileAllEdgeDomains::dispatch($operation->id)->afterCommit();
         });
+    }
+
+    /**
+     * Every enrolled host of either kind, for the identity and relay endpoints and the hub list.
+     *
+     * @return Builder<Edge>
+     */
+    public static function withHubs(): Builder
+    {
+        return self::query()->withoutGlobalScope(ServingEdgesScope::class);
+    }
+
+    public function isHub(): bool
+    {
+        return $this->kind === self::KIND_HUB;
     }
 
     public function cells(): HasMany

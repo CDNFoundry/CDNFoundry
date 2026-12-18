@@ -13,9 +13,9 @@ use Illuminate\Validation\ValidationException;
 
 class EnrollEdge extends Command
 {
-    protected $signature = 'cdnf:edges:enroll {name : Edge name} {--country= : ISO country code} {--continent= : Continent code} {--ipv4= : Public IPv4 service address} {--ipv6= : Public IPv6 service address}';
+    protected $signature = 'cdnf:edges:enroll {name : Edge name} {--country= : ISO country code} {--continent= : Continent code} {--ipv4= : Public IPv4 service address} {--ipv6= : Public IPv6 service address} {--hub : Enroll a regional hub that relays the change log, with no cells, pool, or service address}';
 
-    protected $description = 'Register a PoP, put its cells in the default shared pool, and print its edge ID and one-time bootstrap token as JSON for Fleet';
+    protected $description = 'Register a PoP (or, with --hub, a regional hub), put the cells of a PoP in the default shared pool, and print its edge ID and one-time bootstrap token as JSON for Fleet';
 
     public function handle(CreateEdge $create, AssignCellToPool $assign, CreatePoolEndpoint $endpoints): int
     {
@@ -27,10 +27,16 @@ class EnrollEdge extends Command
 
             return self::FAILURE;
         }
-        if (Edge::query()->where('name', $name)->exists()) {
+        if (Edge::withHubs()->where('name', $name)->exists()) {
             $this->error('An edge with this name already exists.');
 
             return self::FAILURE;
+        }
+        if ($this->option('hub')) {
+            [$hub, $token] = $create->handle(['name' => $name, 'country_code' => $country, 'continent_code' => $continent, 'kind' => Edge::KIND_HUB], null, null);
+            $this->line(json_encode(['edge_id' => $hub->id, 'bootstrap_token' => $token, 'pool_id' => null, 'endpoint_id' => null], JSON_UNESCAPED_SLASHES));
+
+            return self::SUCCESS;
         }
         $pool = EdgePool::defaultShared();
         if ($pool === null) {
