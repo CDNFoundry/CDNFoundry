@@ -18,7 +18,7 @@ control database, and written to the audit log.
 <Screenshot name="admin-platform-settings" alt="The Platform settings page with its groups of typed fields, each with its default shown beside it." caption="Platform settings. Each field shows its default and refuses a value outside its limits." />
 
 The page lists its groups on the left (**Setting categories**): Display,
-Operations and recovery, Telemetry retention and privacy, Observability links,
+Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
 logs, Log push, Account limits, API rate limits, Edge runtime, Origin destination safety,
 Active origin monitoring, Public response headers, and Proxy defaults. **Search
@@ -39,6 +39,14 @@ settings** finds a field by name.
 per user, DNS records, proxied records, firewall rules, and request rules per
 domain, and API writes to one domain each minute. A lowered cap keeps what a
 domain already has and refuses only new items.
+
+**Certificates** holds the managed certificate tunables: the certificate
+authority contact email, new orders per hour, the renewal window, the DNS
+challenge lifetime and TTL, the spread of first orders, and the expiry warning.
+Managed issuance stays off while the contact email is empty. A change applies to
+the next order, renewal run or health check, and certificates already issued
+are kept. The GeoIP database stale threshold is under **Telemetry retention and
+privacy**.
 
 Some settings switch whole screens on or off for domain users: **Request logs**
 shows the **Request logs** page, **Log push** shows the **Log push** tab, and

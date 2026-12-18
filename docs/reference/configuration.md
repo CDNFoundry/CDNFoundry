@@ -129,17 +129,27 @@ object storage; other Restic backends need their own credential/mount wiring.
 | Variable | Required | Meaning and default |
 | --- | --- | --- |
 | `ACME_ENABLED` | control | Compose sets true |
-| `ACME_CONTACT_EMAIL` | control | ACME account contact |
+| `ACME_CONTACT_EMAIL` | control | Contact of the ingress proxy's certificate account. It also seeds the **Certificates** setting once, when the migration first runs; afterwards the setting in Platform settings is the only source for managed issuance |
 | `ACME_DIRECTORY_URL` | control | Let's Encrypt production directory by default |
-| `ACME_ORDER_BUDGET_PER_HOUR` | control | New-order ceiling; default `20` |
 | `TLS_UPLOAD_TRUST_FILE` | control | Optional PEM bundle of root certificates that replaces the system store when validating uploaded certificate chains. Leave empty to trust the operating system roots; set it for a private PKI. `compose.prod.yml` passes the variable to the containers but does not mount a file. Add a read-only mount of the bundle with a Compose override, and set the variable to the path inside the container. |
 | `ACME_VERIFY_TLS` | optional | Verify ACME directory TLS; default true, false only for local Pebble |
-| `ACME_RENEW_BEFORE_DAYS` | optional | Renewal window; default `30` |
-| `ACME_DNS_TTL` | optional | Challenge TTL; default `30` seconds |
 | `ACME_DNS_PROBE_SERVER` | optional | Direct DNSdist probe hostname for test or private installations; production defaults to each enabled cluster's nameservers |
-| `ACME_CHALLENGE_LIFETIME_MINUTES` | optional | Challenge expiry; default `30` |
-| `ACME_INITIAL_JITTER_SECONDS` | optional | Initial spread; default `300` |
-| `TLS_EXPIRY_ALERT_DAYS` | optional | Administrator expiry warning; default `14` |
+
+The order budget, renewal window, challenge lifetime and TTL, first-order spread,
+expiry warning and the GeoIP stale threshold are Platform settings. Fleet no
+longer writes these variables. The migration that creates the setting reads each
+one once, from the process that runs it, and keeps it when it is valid; after
+that the variable is ignored. See [Platform settings](platform-settings.md#certificates).
+
+| Variable | Seeds the setting | Default |
+| --- | --- | --- |
+| `ACME_ORDER_BUDGET_PER_HOUR` | New orders per hour | `20` |
+| `ACME_RENEW_BEFORE_DAYS` | Renew before expiry (days) | `30` |
+| `ACME_DNS_TTL` | Challenge record TTL (seconds) | `30` |
+| `ACME_CHALLENGE_LIFETIME_MINUTES` | Challenge lifetime (minutes) | `30` |
+| `ACME_INITIAL_JITTER_SECONDS` | First order spread (seconds) | `300` |
+| `TLS_EXPIRY_ALERT_DAYS` | Expiry warning (days) | `14` |
+| `MMDB_STALE_HOURS` | GeoIP database stale threshold (hours) | `48` |
 
 ## Managed WAF
 
@@ -188,7 +198,6 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `LOKI_URL` | optional control | Default `http://loki:3100`. The health page checks Loki readiness here. |
 | `ALERTMANAGER_URL` | optional control | Default `http://alertmanager:9093`. The health page reads the running configuration from it to report whether alerts have a receiver |
 | `VECTOR_METRICS_URL` | optional control | Vector metrics probe URL when overridden |
-| `MMDB_STALE_HOURS` | optional control | Health threshold; default `48` |
 | `MMDB_PROVIDER` | updater | `ipfire` (default, verified with the bundled IPFire public key), `dbip-npm` (verified against the registry's SHA-512), `dbip-jsdelivr`, `dbip-official`, `ip66`, or `generic`. Production accepts a download only when it is verified: `ipfire` and `dbip-npm` verify themselves; other providers need `MMDB_EXPECTED_SHA256` or `MMDB_CHECKSUM_URL`. `generic` needs `MMDB_DOWNLOAD_URL`. IPFire supplies country, continent and ASN for IPv4/IPv6 without credentials. Custom MMDB URLs override either output independently |
 | `MMDB_IPFIRE_DOWNLOAD_URL` | updater | Optional mirror of the signed IPFire download. Signature verification always uses the bundled IPFire public key |
 | `MMDB_TARGET_FILE` | updater | Default `GeoLite2-City.mmdb` |

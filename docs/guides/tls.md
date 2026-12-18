@@ -131,7 +131,13 @@ references the certificate by id (edges fetch the key separately), and
 cleans challenge records. New orders are globally bounded per hour and initial
 work is jittered.
 
-Hourly maintenance renews certificates inside `ACME_RENEW_BEFORE_DAYS`, retries
+Managed issuance needs the certificate authority contact email in **Settings →
+Platform settings → Certificates**. Fleet's `acme_email` fills it when the control
+node first migrates; change it later in the panel. The other certificate tunables
+(order budget, challenge lifetime, spread of first orders, expiry warning) are in
+the same group, see [Platform settings](../reference/platform-settings.md#certificates).
+
+Hourly maintenance renews certificates inside the **Renew before expiry (days)** window of **Certificates** in Platform settings (30 by default), retries
 eligible orders, removes expired challenge state, and creates deduplicated
 administrator alerts for failures or impending expiry.
 

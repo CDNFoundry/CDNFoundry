@@ -30,7 +30,7 @@ requests or scheduled work. They do not rewrite every domain.
 
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
-`operations`, `telemetry`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
+`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
 `account_limits`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
@@ -163,6 +163,11 @@ queues no edge operation. It does not change the timezone of an external Grafana
 | `finalization_delay_minutes` | 15 | 5–1,440 |
 | `ipv4_mask_bits` | 24 | 8–32 |
 | `ipv6_mask_bits` | 48 | 16–64 |
+| `mmdb_stale_hours` | 48 | 1–720 |
+
+`mmdb_stale_hours` is the age at which the health page reports the GeoIP
+database file as degraded. It replaces the `MMDB_STALE_HOURS` environment
+variable; an upgrade keeps the value the environment held when it was valid.
 
 The masking and finalization fields are active application policy.
 `finalization_delay_minutes` labels intervals newer than the delay as
@@ -200,6 +205,44 @@ contract test fails if they drift.
 The 5-minute usage rollup (`edge_usage_5m`) is kept as long as the hourly
 rollup, because 95th-percentile billing needs every 5-minute interval of a
 month.
+
+## Certificates
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `acme_contact_email` | empty | A valid email address, up to 254 characters, or empty |
+| `acme_order_budget_per_hour` | 20 | 1–300 |
+| `acme_renew_before_days` | 30 | 7–60 |
+| `acme_challenge_lifetime_minutes` | 30 | 5–240 |
+| `acme_dns_ttl` | 30 | 1–300 |
+| `acme_initial_jitter_seconds` | 300 | 0–3,600 |
+| `tls_expiry_alert_days` | 14 | 1–60 |
+
+- `acme_contact_email`: the contact address of the certificate authority
+  account. Managed issuance reports itself unavailable while it is empty. The
+  ingress proxy keeps its own certificate account, which still reads the
+  `ACME_CONTACT_EMAIL` environment variable.
+- `acme_order_budget_per_hour`: the ceiling on new certificate orders, shared by
+  all workers.
+- `acme_renew_before_days`: hourly maintenance renews a managed certificate that
+  expires inside this window.
+- `acme_challenge_lifetime_minutes` and `acme_dns_ttl`: how long a published DNS
+  challenge record stays, and the TTL of its TXT record. An order that outlives
+  the challenge lifetime by 30 minutes, or 60 minutes at the least, fails.
+- `acme_initial_jitter_seconds`: a first order starts after a random delay up to
+  this long.
+- `tls_expiry_alert_days`: active certificates that expire inside this window
+  raise the administrator notification, the expiring-certificates count on the
+  health page and `cdnfoundry_tls_certificates_expiring`.
+
+These replace the environment variables `ACME_ORDER_BUDGET_PER_HOUR`,
+`ACME_RENEW_BEFORE_DAYS`, `ACME_CHALLENGE_LIFETIME_MINUTES`, `ACME_DNS_TTL`,
+`ACME_INITIAL_JITTER_SECONDS` and `TLS_EXPIRY_ALERT_DAYS`. The migration that
+adds the group copies each value the environment held when it was valid, else the
+default above, so an upgrade changes nothing. After that the stored setting is
+the only source, and the environment variables are ignored. The directory URL,
+TLS verification and the DNS probe server stay in the environment. See
+[Managed TLS](../guides/tls.md).
 
 ## Observability links
 
