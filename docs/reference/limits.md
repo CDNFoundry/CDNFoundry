@@ -69,11 +69,28 @@ Health marks a queue degraded when its depth is above 1,000 or its oldest job is
 | Entries in one segment | 1,000 (`change_log.segment_entries`) |
 | Segments written in one publisher run | 20, then the job queues itself again |
 | One object | The per-domain artifact limit, `max_domain_artifact_bytes` (2 MiB by default); a larger object fails the compile |
-| Object store memory and processes | 1 GiB, 512 processes |
+| Object store memory and processes (when on) | 1 GiB, 512 processes |
 | Object store capacity | 100 volumes of 1 GiB |
 | Publisher | One at a time, on the `edge` lane |
 
 See [the change log](../architecture/change-log.md).
+
+## Regional hubs
+
+| Limit | Value |
+| --- | --- |
+| Hubs in an agent's list | 2, then the control region |
+| Long poll wait | 20 seconds at most, polled every 500 ms |
+| Segments in one answer | 50 |
+| Delivery requests per client certificate | 12,000 a minute (`change-log-delivery` limiter) |
+| Hub cache | `EDGE_HUB_CACHE_MAX_BYTES`, 8 GiB by default; least recently used files go first, the newest segment stays |
+| Verified index | `EDGE_HUB_INDEX_LIMIT`, 200,000 entries |
+| Waiting long polls on one hub | 2,000 |
+| Concurrent reads from the control plane by one hub | 8, with 4 background object fetches |
+| Attempt timeout | 4 seconds for a hub, 10 seconds for the control region |
+| Retry of a failed source | After 30 seconds, doubling to 5 minutes |
+
+See [Regional hubs](../architecture/regional-hubs.md).
 
 ## Security profiles
 

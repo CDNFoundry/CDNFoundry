@@ -33,7 +33,7 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `monitoring`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--hostname` `HOSTNAME` | Public host name of the node |
@@ -57,7 +57,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `monitoring`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -160,6 +160,14 @@ Set up monitoring.
 | --- | --- |
 | `--mode` `MODE` | How the feature is set up (one of `colocated`, `dedicated`, `disabled`; required) |
 | `--host` `HOST` | Host name or address |
+
+## configure-object-store
+
+Choose whether the control node runs the optional object store for the change log.
+
+| Option | Meaning |
+| --- | --- |
+| `--mode` `MODE` | auto runs it only while a hub node exists, enabled always runs it, disabled never runs it; without it the change log is served from PostgreSQL (one of `auto`, `disabled`, `enabled`; required) |
 
 ## configure-origin-probe
 
@@ -566,7 +574,7 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `monitoring`, `usage`) |
+| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--hostname` `HOSTNAME` | Public host name of the node |

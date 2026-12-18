@@ -26,6 +26,10 @@ enabled edge.
 | `POST` | `/heartbeat` | Report sequence, listener readiness, bounded gateway and cell capacity, origin health, and security |
 | `GET` | `/gateway/config` | Fetch the listener addresses to bind and the cells behind each one |
 | `GET` | `/control-addresses?checksum=` | Fetch the signed list of control-plane addresses. Returns only `unchanged` while the checksum matches |
+| `GET` | `/change-log/segments?after=&wait=` | Fetch up to 50 signed segments after the sequence `after`, oldest first. With `wait` (seconds, at most 20) and nothing new, the request waits, then answers `304` with the head digest as `ETag`. A pop and a hub may call it |
+| `GET` | `/change-log/segments/{first}` | Fetch one signed segment (`digest`, `signature`, `document`). Immutable: `ETag` and `If-None-Match` answer `304` |
+| `GET` | `/change-log/objects/{digest}` | Fetch one object body by digest. Immutable, same caching |
+| `POST` | `/hub/heartbeat` | A [hub](../../architecture/regional-hubs.md) reports its version and the last change log sequence it verified |
 | `GET` | `/dns/changes?cursor=` | Fetch up to 200 zones that changed on the DNS primary after the cursor, oldest first. A zone that changes again moves to the end. A deleted zone is reported with `deleted: true` |
 | `GET` | `/dns/transfer` | Fetch how to pull zones: the primary's address and port, the catalog zone, the TSIG key name, and the TSIG secret sealed to this edge's identity key |
 | `GET` | `/origin-policy?checksum=` | Fetch the signed platform origin destination policy (blocked addresses and networks, private allowlist). Returns only `unchanged` while the checksum matches |
@@ -96,6 +100,8 @@ agent, since the agent requires the scoped signature. During a signing-key rotat
 a `key_rotation` object with the next public key and an endorsement signed by
 the current key. The agent accepts the next key only after it verifies that
 endorsement. See [Signing-key rotation](../../operations/signing-key-rotation.md).
+
+The change log routes answer from the object store when it is on and from PostgreSQL when it is off, with the same bytes. They answer `503 change_log_unavailable` when the store cannot be read, never `500`. A hub may call only these routes, `/register`, `/identity/renew`, `/control-addresses`, and `/hub/heartbeat`; every other route answers `403` for a hub. Delivery requests are limited to 12,000 a minute per client certificate.
 
 The control-address list uses the same delivery signature with the
 `control-addresses` scope.

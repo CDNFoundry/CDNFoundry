@@ -108,8 +108,17 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `BACKUP_KEEP_DAILY` | configured backup | Daily snapshots kept by the prune; default 14 |
 | `BACKUP_KEEP_WEEKLY` | configured backup | Weekly snapshots kept by the prune; default 8 |
 | `BACKUP_KEEP_MONTHLY` | configured backup | Monthly snapshots kept by the prune; default 6 |
-| `OBJECT_STORE_ENDPOINT` | control | S3 endpoint of the private [object store](../operations/object-store.md); production `http://object-store:8333`. Empty turns change log publication off |
-| `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | control | The one identity of the object store. Fleet generates them |
+| `OBJECT_STORE_ENABLED` | control | `true` turns the optional [object store](../operations/object-store.md) on; default `false`. Fleet renders it from the object store mode |
+| `OBJECT_STORE_ENDPOINT` | control | S3 endpoint of the object store when it is on; production `http://object-store:8333`. Empty with the store off |
+| `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | control, when the store is on | The one identity of the object store. Fleet generates them only when the store is on |
+| `EDGE_HUBS` | edge | Ordered list of at most two hubs, `<hub edge id>=https://<host>[:port]`, separated by commas. Empty means the agent follows no change log. Fleet renders it |
+| `EDGE_IDENTITY_CA_CERTIFICATE` | edge, hub | Path of the public edge identity authority certificate the agent and hub verify peers with. Fleet copies the public certificate only |
+| `EDGE_HUB_PORT` | hub | Published TCP port of the hub; default 8443 |
+| `EDGE_HUB_CACHE_MAX_BYTES` | hub | Upper bound of the hub cache on disk; default 8589934592 (8 GiB), minimum 1048576 |
+| `EDGE_HUB_CACHE_DIR` | hub | Directory of the hub cache and index; Compose sets `/var/lib/cdnfoundry/hub` |
+| `EDGE_HUB_LISTEN` | hub | Listen address of the hub inside the container; Compose sets `:8443` |
+| `EDGE_HUB_INDEX_LIMIT` | hub | Entries of the verified index; default 200000 |
+| `EDGE_HUB_MEMORY`, `EDGE_HUB_CPUS` | hub | Container limits; defaults 512m and 1 |
 | `OBJECT_STORE_BUCKET` | control | Bucket of the change log; default `cdnfoundry-change-log` |
 | `OBJECT_STORE_REGION` | optional | S3 region name; default `us-east-1` |
 | `OBJECT_STORE_S3_CONFIG_FILE` | control | Identity file the `object-store` service mounts at `/run/secrets/object-store-s3.json`; Fleet writes it with mode 0640 and group 1000 |
