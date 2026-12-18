@@ -33,7 +33,7 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--hostname` `HOSTNAME` | Public host name of the node |
@@ -57,7 +57,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -163,11 +163,15 @@ Set up monitoring.
 
 ## configure-object-store
 
-Choose whether the control node runs the optional object store for the change log.
+Choose where the change log is stored: PostgreSQL only, one service on the control node, an object-store cluster, or an external S3 service.
 
 | Option | Meaning |
 | --- | --- |
-| `--mode` `MODE` | auto runs it only while a hub node exists, enabled always runs it, disabled never runs it; without it the change log is served from PostgreSQL (one of `auto`, `disabled`, `enabled`; required) |
+| `--mode` `MODE` | auto runs one service on the control node while a hub node exists; enabled always runs it; disabled never does (the log is served from PostgreSQL); distributed uses three or more object-store nodes behind one address; external uses your own S3-compatible service (one of `auto`, `disabled`, `distributed`, `enabled`, `external`; required) |
+| `--endpoint` `ENDPOINT` | external mode: the https endpoint of the service, for example `https://s3.eu-central-1.amazonaws.com` |
+| `--bucket` `BUCKET` | external mode: the bucket that holds the change log (default cdnfoundry-change-log) |
+| `--region` `REGION` | external mode: the S3 region name (default us-east-1; Cloudflare R2 uses auto) |
+| `--virtual-host-style` | external mode: address the bucket as BUCKET.endpoint instead of endpoint/BUCKET |
 
 ## configure-origin-probe
 
@@ -402,6 +406,17 @@ Record how to reach a node over SSH and pin its host key (the node must already 
 | `--ssh-port` `SSH_PORT` | SSH port of the node |
 | `--ssh-user` `SSH_USER` | SSH user for the node |
 
+## object-store
+
+Show the distributed object store (`status`), show a change first (`plan`), add, remove or replace a node (`add`, `remove`, `replace`), or restore the inventory from before the last change (`rollback`).
+
+| Option | Meaning |
+| --- | --- |
+| `--node` `NODE` | the node to add, remove or replace |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place; it must already be in the plan (add-node --role object-store) |
+| `--failed` | replace: the old node is dead; do not contact it and rebuild its copies from the others |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`) |
+
 ## patches
 
 Security patches of the running release: check, install, and automatic installs.
@@ -574,7 +589,7 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `usage`) |
+| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--hostname` `HOSTNAME` | Public host name of the node |
