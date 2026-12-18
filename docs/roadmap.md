@@ -307,10 +307,11 @@ This stage removes the walls. Nothing else reaches the target without it.
   and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
   acceptance (needs hardware this repository does not have); the 6-hour full snapshot; placement overrides as log
   objects; retention of 3 revisions and the 50 GB bound; sealed certificates (PERF-26); edge agents applying the log
-  (PERF-3); and the object store choices the owner set on 2026-12-18: the store is optional and off by default, with
-  PostgreSQL serving segments when it is off (with PERF-22); Fleet can build a distributed SeaweedFS of three or more
-  nodes with replication, add and replace a node, and qualifies the loss of one node; and an external S3-compatible
-  service (for example Amazon S3 or Cloudflare R2) is a supported setting that Fleet configures but does not run. See [the change log](architecture/change-log.md) and
+  (PERF-3); and the rest of the object store choices the owner set on 2026-12-18. Done: the store is optional and off
+  by default, and with it off the control plane serves the log from PostgreSQL through the same endpoints. Open: Fleet
+  can build a distributed SeaweedFS of three or more nodes with replication, add and replace a node, and qualifies the
+  loss of one node; and an external S3-compatible service (for example Amazon S3 or Cloudflare R2) is a supported
+  setting that Fleet configures but does not run. See [the change log](architecture/change-log.md) and
   [the object store](operations/object-store.md).
 
 ##### PERF-22: regional hubs relay the log and snapshots
@@ -328,6 +329,16 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** with 330 simulated hosts: p95 from commit to applied on 99 % of hosts below 5 s; stopping both hubs
   of a region raises that region's p95 below 15 s; control-region egress for log delivery below 50 Mbit/s at 200
   changes per second.
+- **Status (18 December 2026):** implemented and qualified locally, acceptance open. The agent binary has a hub mode
+  (`--hub`) with a bounded disk cache that verifies every segment against the platform key and the chain before
+  caching; edge agents hold an ordered list of two hubs, then the control region, verify each segment and report the
+  last verified sequence. Hubs read through authorized control plane endpoints, so the object store stays private and
+  optional. `compose.prod.yml` has the `hub` profile; Fleet has the `hub` role. `tests/e2e/change_log_hubs.py` proves
+  delivery through two hubs, fallback with both hubs stopped, and refusal of a tampered segment, with the store off and
+  on. **Open:** the 330-host, p95 and egress acceptance (needs hardware this repository does not have); agents apply
+  the log to serving (PERF-3); full snapshots; hub revocation checks of agent certificates; encrypting a hub's identity
+  at rest; a Fleet web form for the object store mode (CLI only). See [Regional hubs](architecture/regional-hubs.md)
+  and [Run a regional hub](operations/regional-hubs.md).
 
 ##### PERF-2: a memory-mapped store on every edge host
 

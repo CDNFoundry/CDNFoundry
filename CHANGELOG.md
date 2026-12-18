@@ -15,6 +15,18 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Regional hubs relay the signed change log.** A `hub` role runs the edge agent in relay mode: it reads the log
+  through the control plane, verifies every segment against the platform key and the chain, keeps a bounded disk cache,
+  and serves the edge hosts of its region over mutual TLS. Agents follow an ordered list of two hubs, then the control
+  region, verify the log, and report the last verified sequence; they do not apply it yet. New settings: `EDGE_HUBS`,
+  `EDGE_HUB_*`, `EDGE_IDENTITY_CA_CERTIFICATE`; new option: `cdnf:edges:enroll --hub`; new Fleet role: `hub`. See
+  [Regional hubs](docs/architecture/regional-hubs.md).
+
+- **The object store is optional and off by default.** Without it, the control plane serves the change log from
+  PostgreSQL through the same endpoints. Fleet turns it on when hubs exist (`auto`) or on request:
+  `configure-object-store --mode auto|enabled|disabled`. New setting: `OBJECT_STORE_ENABLED`. See
+  [the object store](docs/operations/object-store.md).
+
 - **One ordered, signed change log, written beside the per-edge artifacts.** Compiling a domain now appends its record
   and the shared objects it names to a log in PostgreSQL, and a publisher writes signed, chained segments and their
   objects to a new private object store (`object-store`, SeaweedFS). An unchanged object appends nothing, and a
