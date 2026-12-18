@@ -230,6 +230,10 @@ def main() -> None:
             assert '"source":"control"' in fresh_log
             document = json.loads(sh("docker", "exec", fresh, "cat", "/state/change-log-position.json").stdout)
             assert document["sequence"] == head and document["digest"] == scalar("SELECT digest FROM change_log_segments ORDER BY last_sequence DESC LIMIT 1")
+            if store_on:
+                # The store really holds the log: its head names the newest segment, read through the filer of the store itself.
+                stored = json.loads(sh("docker", "exec", STORE, "wget", "-q", "-O", "-", "http://127.0.0.1:8888/buckets/cdnfoundry-change-log/head.json").stdout)
+                assert stored["last_sequence"] == head, stored
             print("e2e change log hubs passed (store " + ("on" if store_on else "off") + ")")
         finally:
             sh("docker", "rm", "-f", *containers, DATABASE, check=False)
