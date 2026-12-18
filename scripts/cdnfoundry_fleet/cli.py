@@ -13,7 +13,6 @@ from . import control_cli
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
 from .databases import TARGETS as DATABASE_TARGETS
-from . import object_store
 from .render import Renderer
 from .state import (
     BACKUP_MODES,
@@ -244,7 +243,7 @@ def parser() -> argparse.ArgumentParser:
     store_command.add_argument("--region", help="external mode: the S3 region name (default us-east-1; Cloudflare R2 uses auto)")
     store_command.add_argument("--virtual-host-style", action="store_true", help="external mode: address the bucket as BUCKET.endpoint instead of endpoint/BUCKET")
 
-    object_store = sub.add_parser("object-store", parents=[command_common], help="Plan, add, remove and replace a node of the distributed object store, and read its state")
+    object_store = sub.add_parser("object-store", parents=[command_common], help="Show the distributed object store (`status`), show a change first (`plan`), add, remove or replace a node (`add`, `remove`, `replace`), or restore the inventory from before the last change (`rollback`)")
     object_store.add_argument("object_store_action", choices=["status", "plan", "add", "remove", "replace", "rollback"], help="status shows masters, nodes and replication; plan shows what a change would do; add, remove and replace run it; rollback restores the inventory from before the last change")
     object_store.add_argument("--node", help="the node to add, remove or replace")
     object_store.add_argument("--with-node", help="replace: the node that takes its place; it must already be in the plan (add-node --role object-store)")
@@ -505,7 +504,8 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         payload["extra_env"] = extra
     if getattr(args, "disabled", None) is not None:
         payload["enabled"] = not args.disabled
-    if getattr(args, "draining", None) is not None:
+    # On a new node `--draining` is a switch that is off unless given, so only an explicit request is passed on and the state decides the default.
+    if getattr(args, "draining", None) is not None and (update or args.draining):
         payload["draining"] = args.draining
     if not update and not args.non_interactive:
         payload["name"] = _prompt(payload.get("name"), "Node name")
@@ -877,11 +877,7 @@ def execute(args: argparse.Namespace) -> int:
 
         state = store.load()
         if args.command == "add-node":
-            payload = _node_payload(args, config)
-            if payload.get("role") == "object-store" and object_store.kind(state) == "distributed":
-                # A node of a running cluster receives no request until it holds its share: `object-store add` activates it.
-                payload["draining"] = True
-            state = store.add_node(state, payload)
+            state = store.add_node(state, _node_payload(args, config))
             print(json.dumps({"status": "added", "node": args.node or config.get("name")}))
         elif args.command == "update-node":
             changes = _node_payload(args, config, update=True)

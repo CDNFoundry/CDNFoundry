@@ -287,3 +287,21 @@ def test_the_other_modes_still_render_explicit_region_and_path_style(store: Flee
     add(store, node("control-1", "control", "192.0.2.10"))
     env = env_values(render(store, source_repo, tmp_path) / "control-1/.env.prod")
     assert env["OBJECT_STORE_ENABLED"] == "false" and env["OBJECT_STORE_REGION"] == "us-east-1" and env["OBJECT_STORE_PATH_STYLE"] == "true"
+
+
+def test_a_new_node_of_a_running_cluster_is_held_out_of_the_balancer_until_it_is_activated(store: FleetState) -> None:  # noqa: F811
+    cluster(store, 3)
+    with store.locked():
+        store.add_node(store.load(), node("store-4", "object-store", "192.0.2.24"))
+        store.add_node(store.load(), {**node("store-5", "object-store", "192.0.2.25"), "draining": False})
+    nodes = store.load()["nodes"]
+    assert nodes["store-4"]["draining"] is True and nodes["store-5"]["draining"] is False
+
+
+def test_the_cli_does_not_turn_a_default_into_an_explicit_serving_node(store: FleetState, source_repo: Path, tmp_path: Path) -> None:  # noqa: F811
+    from cdnfoundry_fleet.cli import execute, parser
+
+    cluster(store, 3)
+    arguments = parser().parse_args(["--state-dir", str(store.state_dir), "--non-interactive", "add-node", "--node", "store-4", "--role", "object-store", "--region", "eu", "--location", "fra", "--public-ipv4", "192.0.2.24"])
+    assert execute(arguments) == 0
+    assert store.load()["nodes"]["store-4"]["draining"] is True

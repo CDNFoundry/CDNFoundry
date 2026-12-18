@@ -111,7 +111,7 @@ def test_adding_a_node_deploys_it_held_out_then_fills_it_and_only_then_activates
 
 def test_adding_a_node_that_already_serves_is_refused(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
     cluster(store, 3)
-    add(store, node("store-4", "object-store", "192.0.2.24"))
+    add(store, {**node("store-4", "object-store", "192.0.2.24"), "draining": False})
     ops, _ = make_ops(store, tmp_path, THREE())
     with pytest.raises(ValidationError, match="already serves"):
         ops.add("store-4")

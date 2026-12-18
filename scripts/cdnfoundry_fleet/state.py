@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import databases, ha
-from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store  # noqa: F401
+from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
 from .common import (
     StateError,
     ValidationError,
@@ -349,6 +349,9 @@ class FleetState:
         name = validate_node_name(node["name"])
         if name in state["nodes"]:
             raise ValidationError(f"Node already exists: {name}")
+        if node.get("role") == "object-store" and object_store_kind(state) == "distributed":
+            # A node of a running cluster receives no request until it holds its share: `object-store add` activates it.
+            node = {**node, "draining": node.get("draining", True)}
         clean = self._normalize_node(state, node)
         candidate = copy.deepcopy(state)
         candidate.update(copy.deepcopy(top_level or {}))
