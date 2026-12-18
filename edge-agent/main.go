@@ -123,6 +123,9 @@ type client struct {
 	tlsFailures                        tlsFailureReporter
 	probeObservations                  originProbeReporter
 	probeHeadroomAt                    time.Time
+	// storeDir is set only when the runtime store is on (EDGE_RUNTIME_STORE); cells then read their hostnames from it.
+	storeDir      string
+	storeMapBytes uint64
 	// relay is set only while the binary runs as a regional hub.
 	relay *hub
 	// hubs and changeLog follow the signed change log through regional hubs; both stay empty unless EDGE_HUBS is set.
@@ -138,6 +141,12 @@ type manifest struct {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		fmt.Println(version)
+		return
+	}
+	if len(os.Args) == 6 && os.Args[1] == "--store-build" {
+		if err := runStoreBuild(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil {
+			fatal(err)
+		}
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--origin-probe-worker" {
@@ -167,6 +176,9 @@ func main() {
 		dnsAPIURL: env("EDGE_DNS_API_URL", ""), dnsAPIKey: env("EDGE_DNS_API_KEY", ""), dnsHTTP: &http.Client{Timeout: 10 * time.Second},
 	}
 	c.gatewayBindingsConfigured = c.gatewayBindings != ""
+	if err := c.configureRuntimeStore(); err != nil {
+		fatal(err)
+	}
 	if seed := splitNonempty(env("EDGE_CONTROL_ADDRESSES", "")); len(seed) > 0 {
 		addresses, err := parseControlAddresses(seed)
 		if err != nil {
@@ -1433,7 +1445,8 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 }
 
 func (c *client) writeCellRuntimesAt(directory string, sequence uint64, pools map[string]map[string]any) error {
-	for cellName, poolName := range c.resolvedCellAssignments(pools) {
+	assignments := c.resolvedCellAssignments(pools)
+	for cellName, poolName := range assignments {
 		runtime := pools[cellName]
 		if runtime == nil {
 			runtime = pools[poolName]
@@ -1442,11 +1455,96 @@ func (c *client) writeCellRuntimesAt(directory string, sequence uint64, pools ma
 			runtime = map[string]any{"schema_version": 1, "sequence": sequence, "hosts": map[string]any{}, "certificates": map[string]any{}}
 		}
 		pools[cellName] = runtime
-		if err := c.writeCellRuntime(directory, cellName, sequence, runtime); err != nil {
+		if c.storeDir == "" {
+			if err := c.writeCellRuntime(directory, cellName, sequence, runtime); err != nil {
+				return err
+			}
+		}
+	}
+	if c.storeDir == "" {
+		return nil
+	}
+	return c.writeCellStore(directory, sequence, assignments, pools)
+}
+
+// writeCellStore applies every cell's records to the runtime store in one write transaction, then writes the
+// small file each cell reads to learn that its content changed. The records are validated first, and the
+// transaction either commits whole or leaves the store as it was, so a failure here keeps the previous state;
+// the generation is published only after this returns, so cells never see a pointer to records that are not there.
+func (c *client) writeCellStore(directory string, sequence uint64, assignments map[string]string, pools map[string]map[string]any) error {
+	names := sortedKeys(assignments)
+	cells := make([]storeCell, 0, len(names))
+	for _, cellName := range names {
+		runtime := pools[cellName]
+		identity, err := cellRuntimeIdentity(runtime, true)
+		if err != nil {
+			return err
+		}
+		changedAt := sequence
+		if directory != c.runtimeDir {
+			if carried, ok := c.carriedPointer(cellName, identity); ok {
+				changedAt = carried.Sequence
+			}
+		}
+		cells = append(cells, storeCell{Name: cellName, Identity: identity, Sequence: changedAt, Runtime: runtime})
+	}
+	plan, err := buildStorePlan(cells)
+	if err != nil {
+		return candidateError{err}
+	}
+	storeID, changed, err := applyRuntimeStore(c.storeDir, c.storeMapBytes, plan)
+	if err != nil {
+		return err
+	}
+	logger.Info("runtime store updated", "event", "runtime_store_updated", "edge_id", c.id.EdgeID, "revision_id", sequence, "records_changed", changed, "cells", len(cells))
+	for _, cell := range cells {
+		file := filepath.Join(directory, cell.Name+".json")
+		runtime := cell.Runtime
+		runtime["generation_id"], runtime["sequence"] = cell.Identity, cell.Sequence
+		if directory != c.runtimeDir {
+			if carried, ok := c.carriedPointer(cell.Name, cell.Identity); ok && carried.Store.StoreID == storeID {
+				previous := filepath.Join(c.runtimeDir, "current", cell.Name+".json")
+				if os.Link(previous, file) == nil && os.Link(runtimeStampPath(previous), runtimeStampPath(file)) == nil {
+					continue
+				}
+				_ = os.Remove(file)
+				_ = os.Remove(runtimeStampPath(file))
+			}
+		}
+		body, err := json.Marshal(storeCellPointer(runtime, cell.Name, cell.Identity, storeID, cell.Sequence, plan.Meta[cell.Name].HostCount))
+		if err != nil {
+			return err
+		}
+		if err := writeAtomic(file, body); err != nil {
+			return err
+		}
+		if err := writeAtomic(runtimeStampPath(file), []byte(cell.Identity+"\n")); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type carriedStorePointer struct {
+	Sequence uint64 `json:"sequence"`
+	Store    struct {
+		StoreID string `json:"store_id"`
+	} `json:"store"`
+}
+
+// carriedPointer returns the previous generation's pointer file of a cell when it holds the same content.
+func (c *client) carriedPointer(cellName, identity string) (carriedStorePointer, bool) {
+	previous := filepath.Join(c.runtimeDir, "current", cellName+".json")
+	stamp, err := os.ReadFile(runtimeStampPath(previous))
+	if err != nil || strings.TrimSpace(string(stamp)) != identity {
+		return carriedStorePointer{}, false
+	}
+	var carried carriedStorePointer
+	body, err := os.ReadFile(previous)
+	if err != nil || json.Unmarshal(body, &carried) != nil || carried.Store.StoreID == "" {
+		return carriedStorePointer{}, false
+	}
+	return carried, true
 }
 
 // writeCellRuntime writes one cell's runtime file and its stamp. The stamp is the cell's content
