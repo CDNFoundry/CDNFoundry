@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 const { search } = createRequire(import.meta.url)('../../docker/openresty/challenge_solver.js');
 const lead = (seed, counter) => { const d = createHash('sha256').update(`${seed}:${counter}`).digest(); let n = 0; for (const b of d) { if (b === 0) { n += 8; continue; } return n + Math.clz32(b) - 24; } return n; };
@@ -34,3 +36,22 @@ const started = performance.now();
 let done = 0;
 while (performance.now() - started < 1500) { search(seed, 16, done * 1000, 1, 1000); done++; }
 console.log(`solver checked ${checked} searches; ${(done * 1000 / 1.5).toFixed(0)} hashes per second on this host`);
+
+// Inside a worker the solver reports each chunk it searched without an answer as {tried}, so the page can show progress, and then
+// the answer as {found}. The reported work adds up to the lane's position when the answer came.
+const messages = [];
+const worker = { postMessage: (message) => messages.push(message) };
+worker.self = worker;
+vm.runInNewContext(readFileSync(new URL('../../docker/openresty/challenge_solver.js', import.meta.url), 'utf8'), worker);
+// This seed's first 16 bit answer is counter 48849, so the worker searches two chunks without an answer first.
+const slowSeed = 'k1.801.1700000000.16.aabbccddeeff.03' + 'f'.repeat(62);
+const job = { seed: slowSeed, bits: 16, start: 0, step: 1 };
+worker.onmessage({ data: job });
+const answer = messages.at(-1);
+assert.equal(typeof answer.found, 'number');
+assert.equal(answer.found, 48849);
+assert.ok(lead(slowSeed, answer.found) >= 16);
+const reports = messages.slice(0, -1);
+assert.ok(reports.every((message) => message.tried === 20000));
+assert.equal(reports.length, 2);
+console.log(`worker reported progress ${reports.length} times before its answer`);
