@@ -17,6 +17,7 @@ from .render import Renderer
 from .state import (
     BACKUP_MODES,
     ORIGIN_PROBE_MODES,
+    OBJECT_STORE_MODES,
     UPLOAD_SCANNER_MODES,
     GLOBAL_SECRET_NAMES,
     OPTIONAL_GLOBAL_SECRET_NAMES,
@@ -48,6 +49,7 @@ SETUP_FEATURE_FIELDS = {
     "backups": {"mode", "repository", "region"},
     "origin_probe": {"mode"},
     "upload_scanner": {"mode"},
+    "object_store": {"mode"},
     "databases": {"control", "usage"},
 }
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
@@ -233,6 +235,9 @@ def parser() -> argparse.ArgumentParser:
 
     scanner = sub.add_parser("configure-upload-scanner", parents=[command_common], help="Run the upload scanner on every edge host")
     scanner.add_argument("--mode", choices=sorted(UPLOAD_SCANNER_MODES), required=True, help="enabled starts one ClamAV container on each edge host (about 1 GiB of memory); disabled leaves it out of the next deploy")
+
+    store_command = sub.add_parser("configure-object-store", parents=[command_common], help="Choose whether the control node runs the optional object store for the change log")
+    store_command.add_argument("--mode", choices=sorted(OBJECT_STORE_MODES), required=True, help="auto runs it only while a hub node exists, enabled always runs it, disabled never runs it; without it the change log is served from PostgreSQL")
 
     render = sub.add_parser("render", parents=[command_common], help="Generate the host bundles")
     render.add_argument("--node", help="Node name")
@@ -873,8 +878,8 @@ def execute(args: argparse.Namespace) -> int:
         elif args.command == "configure-edge-registration":
             if args.node not in state["nodes"]:
                 raise ValidationError(f"Unknown node: {args.node}")
-            if state["nodes"][args.node]["role"] not in {"edge", "dns-edge"}:
-                raise ValidationError("Edge registration is valid only for edge-capable nodes")
+            if state["nodes"][args.node]["role"] not in {"edge", "dns-edge", "hub"}:
+                raise ValidationError("Edge registration is valid only for edge-capable nodes and hubs")
             from uuid import UUID
 
             try:
@@ -966,6 +971,9 @@ def execute(args: argparse.Namespace) -> int:
         elif args.command == "configure-upload-scanner":
             store.configure_feature(state, "upload_scanner", {"mode": args.mode})
             print(json.dumps({"status": "configured", "feature": "upload_scanner", "mode": args.mode}))
+        elif args.command == "configure-object-store":
+            store.configure_feature(state, "object_store", {"mode": args.mode})
+            print(json.dumps({"status": "configured", "feature": "object_store", "mode": args.mode, "next": "render and upgrade the control node"}))
         elif args.command in {"render", "validate"}:
             renderer = Renderer(Path(args.repo_root), store, output_dir, dry_run=args.dry_run)
             store.validate(state, require_secrets=not args.dry_run)

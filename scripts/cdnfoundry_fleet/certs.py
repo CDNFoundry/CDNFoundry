@@ -204,6 +204,9 @@ class PKI:
         if str(node.get("role")) == "control":
             shutil.copy2(self.root / "edge-identity-ca.crt", destination / "edge-identity-ca.crt")
             shutil.copy2(self.root / "edge-identity-ca.key", destination / "edge-identity-ca.key")
+        elif str(node.get("role")) in {"edge", "dns-edge", "hub"}:
+            # The public certificate only: hosts check hub certificates with it, and hubs check agent certificates.
+            shutil.copy2(self.root / "edge-identity-ca.crt", destination / "edge-identity-ca.crt")
 
         for path in destination.iterdir():
             path.chmod(0o600 if path.suffix == ".key" else 0o644)

@@ -31,12 +31,14 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
 ORIGIN_PROBE_MODES = {"disabled", "enabled"}
 UPLOAD_SCANNER_MODES = {"disabled", "enabled"}
+# auto turns the optional object store on when a hub node exists and leaves it off otherwise.
+OBJECT_STORE_MODES = {"auto", "enabled", "disabled"}
 NULLABLE_NODE_ADDRESSES = {"public_ipv6", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6"}
 
 GLOBAL_SECRET_NAMES = {
@@ -58,13 +60,12 @@ GLOBAL_SECRET_NAMES = {
     "backup-access-key",
     "backup-secret-key",
     "log-auth-token",
-    "object-store-access-key",
-    "object-store-secret-key",
 }
 
 # Created only when a standby control node is added; a single-node fleet does not hold them.
 # `usage-db-password` is the password of a remote usage database the operator supplies.
-OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password"}
+# `object-store-*` are created only while the optional object store is on.
+OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key"}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -178,6 +179,7 @@ class FleetState:
                 "backups": {"mode": "disabled", "repository": None, "region": None},
                 "origin_probe": {"mode": "disabled"},
                 "upload_scanner": {"mode": "disabled"},
+                "object_store": {"mode": "auto"},
             },
             "nodes": {},
             "metadata": {
@@ -254,6 +256,8 @@ class FleetState:
             raise ValidationError("Invalid origin probe mode")
         if features.get("upload_scanner", {"mode": "disabled"}).get("mode") not in UPLOAD_SCANNER_MODES:
             raise ValidationError("Invalid upload scanner mode")
+        if features.get("object_store", {"mode": "auto"}).get("mode") not in OBJECT_STORE_MODES:
+            raise ValidationError("Invalid object store mode")
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -470,6 +474,11 @@ class FleetState:
             if mode not in UPLOAD_SCANNER_MODES:
                 raise ValidationError("Invalid upload scanner mode")
             candidate["features"][feature] = {"mode": mode}
+        elif feature == "object_store":
+            mode = config["mode"]
+            if mode not in OBJECT_STORE_MODES:
+                raise ValidationError("Invalid object store mode")
+            candidate["features"][feature] = {"mode": mode}
         else:
             raise ValidationError(f"Unknown feature: {feature}")
         self.validate(candidate, require_secrets=False)
@@ -625,3 +634,11 @@ class StateTransaction:
         if exc_type is None and self.candidate is not None:
             self.store._write(self.candidate)
         return False
+
+
+def object_store_enabled(state: dict[str, Any]) -> bool:
+    """The optional object store runs when the operator asks for it, or in `auto` mode while a hub node exists."""
+    mode = state.get("features", {}).get("object_store", {}).get("mode", "auto")
+    if mode == "auto":
+        return any(node.get("role") == "hub" and node.get("enabled", True) for node in state.get("nodes", {}).values())
+    return mode == "enabled"

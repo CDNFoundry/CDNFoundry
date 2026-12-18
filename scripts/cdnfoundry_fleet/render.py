@@ -14,7 +14,7 @@ from . import databases, ha, management as mg
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
-from .firewall import fleet_addresses, render_firewall_script
+from .firewall import HUB_PORT, fleet_addresses, render_firewall_script
 from .compose import (
     bind_mount_sources,
     dump_yaml,
@@ -23,7 +23,7 @@ from .compose import (
     required_env,
     select_services,
 )
-from .state import FleetState
+from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
 targets = set(sys.argv[1].split())
@@ -142,6 +142,7 @@ class Renderer:
             monitoring_host=monitoring_host or watcher,
             origin_probe=self._origin_probe_enabled(state, node),
             upload_scanner=self._upload_scanner_enabled(state, node),
+            object_store=node["role"] == "control" and object_store_enabled(state),
         )
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
@@ -465,10 +466,18 @@ class Renderer:
             "VALKEY_CONFIG_FILE": "./secrets/valkey.conf",
             # The private object store of the change log, on the control node's own network.
             "OBJECT_STORE_S3_CONFIG_FILE": "./secrets/object-store-s3.json",
-            "OBJECT_STORE_ENDPOINT": "http://object-store:8333",
-            "OBJECT_STORE_ACCESS_KEY": self._secret("object-store-access-key"),
-            "OBJECT_STORE_SECRET_KEY": self._secret("object-store-secret-key"),
-            "OBJECT_STORE_BUCKET": "cdnfoundry-change-log",
+            # Explicit values in both modes: Compose allows no inline defaults. Off means no key exists and the log is served from PostgreSQL.
+            "OBJECT_STORE_ENABLED": "true" if object_store_enabled(state) else "false",
+            "OBJECT_STORE_ENDPOINT": "http://object-store:8333" if object_store_enabled(state) else "",
+            "OBJECT_STORE_ACCESS_KEY": self._store_secret(state, node, "object-store-access-key"),
+            "OBJECT_STORE_SECRET_KEY": self._store_secret(state, node, "object-store-secret-key"),
+            "OBJECT_STORE_BUCKET": "cdnfoundry-change-log" if object_store_enabled(state) else "",
+            # Regional hubs: the hubs an edge host tries first, and the limits of a hub node.
+            "EDGE_HUBS": self._hub_list(state, node),
+            "EDGE_HUB_PORT": str(HUB_PORT),
+            "EDGE_HUB_CACHE_MAX_BYTES": str(8 << 30),
+            "EDGE_HUB_MEMORY": "512m",
+            "EDGE_HUB_CPUS": "1",
             "REDIS_PORT": "6379",
             "ACME_DIRECTORY_URL": "https://acme-v02.api.letsencrypt.org/directory",
             "ACME_ORDER_BUDGET_PER_HOUR": "20",
@@ -559,7 +568,7 @@ class Renderer:
                     values[key] = value
                     derived_env.add(key)
         values.update(explicit_env)
-        if node["role"] in {"edge", "dns-edge"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
+        if node["role"] in {"edge", "dns-edge", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
             raise RenderError(
                 f"Node {node['name']} has an edge bootstrap token but no EDGE_ID; configure both credentials together"
             )
@@ -652,6 +661,14 @@ class Renderer:
         if self.dry_run:
             return f"dry-run-{name}-placeholder"
         return self.store.read_secret(name, node=node)
+
+    def _store_secret(self, state: dict[str, Any], node: dict[str, Any], name: str) -> str:
+        """An object store key, created the first time the store is on; empty while it is off and on every other role."""
+        if node["role"] != "control" or not object_store_enabled(state):
+            return ""
+        if not self.dry_run:
+            self.store.ensure_secret(name)
+        return self._secret(name)
 
     def _optional_node_secret(self, name: str, node: dict[str, Any]) -> str:
         path = self.store.secret_path(name, node=node["name"])
@@ -812,7 +829,8 @@ class Renderer:
         if node["role"] == "control":
             atomic_write(secrets_dir / "valkey.conf", ha.valkey_config(state, node, self.store.read_secret("valkey-password")), 0o640)
             ha.write_files(self.store, self.repo_root, state, node, destination)
-            atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(), 0o640)
+            if object_store_enabled(state):
+                atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(), 0o640)
             # nginx includes this file as-is; PHP reads the secret from the same file.
             secret = self.store.read_secret("edge-proxy-secret")
             atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
@@ -1169,8 +1187,22 @@ After successful validation and the retention period, securely remove obsolete t
             rows.append("| TCP/UDP 5300 | DNS node addresses only (TSIG-signed zone transfers from the hidden primary) |")
         if role == "usage":
             rows.append("| TCP 5432 | Control nodes only: TLS and a password; the firewall admits fleet addresses |")
+        if role == "hub":
+            rows.append(f"| TCP {HUB_PORT} | Edge hosts only: mutual TLS with an edge identity certificate; the firewall admits fleet addresses |")
         rows.append("| TCP 9100 | Monitoring host/private monitoring network only |")
         return "\n".join(rows)
+
+    def _hub_list(self, state: dict[str, Any], node: dict[str, Any]) -> str:
+        """The hubs an edge host tries before the control region: the enrolled hubs of its region first, then the others, at most two."""
+        if node["role"] not in {"edge", "dns-edge"}:
+            return ""
+        hubs = [n for n in state["nodes"].values() if n["role"] == "hub" and n.get("enabled", True) and n.get("extra_env", {}).get("EDGE_ID")]
+        hubs.sort(key=lambda hub: (hub["region"] != node["region"], hub["name"]))
+        entries = []
+        for hub in hubs[:2]:
+            host = hub["public_ipv4"]
+            entries.append(f"{hub['extra_env']['EDGE_ID']}=https://{host}:{HUB_PORT}")
+        return ",".join(entries)
 
     @staticmethod
     def _stop_script() -> str:
@@ -1300,6 +1332,10 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("dns")
         if node["role"] == "usage":
             profiles.append("usage")
+        if node["role"] == "hub":
+            profiles.append("hub")
+        if node["role"] == "control" and object_store_enabled(state):
+            profiles.append("object-store")
         if self._is_monitoring_host(state, node) or ha.is_watcher(state, node):
             profiles.append("telemetry")
         if state["features"]["logs"]["mode"] == "centralized":
@@ -1402,10 +1438,12 @@ chmod 0640 secrets/metrics-token
             key_permissions += ha.permissions_snippet(state, node)
             key_permissions += """chown 0:1000 secrets/valkey.conf
 chmod 0640 secrets/valkey.conf
-chown 0:1000 secrets/object-store-s3.json
-chmod 0640 secrets/object-store-s3.json
 chown 0:82 secrets/edge-proxy-secret.conf
 chmod 0640 secrets/edge-proxy-secret.conf
+"""
+            if object_store_enabled(state):
+                key_permissions += """chown 0:1000 secrets/object-store-s3.json
+chmod 0640 secrets/object-store-s3.json
 """
             if state['features']['backups']['mode'] != 'disabled':
                 key_permissions += """chown 0:82 secrets/restic-password

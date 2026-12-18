@@ -22,6 +22,7 @@ ROLE_PROFILES = {
     "dns-edge": {"dns", "edge"},
     "monitoring": {"telemetry"},
     "usage": {"usage"},
+    "hub": {"hub"},
 }
 
 
@@ -109,6 +110,7 @@ def select_services(
     monitoring_host: bool,
     origin_probe: bool = False,
     upload_scanner: bool = False,
+    object_store: bool = False,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
         raise ValidationError(f"Unsupported role: {role}")
@@ -123,6 +125,8 @@ def select_services(
         active_profiles.add("logs")
     if origin_probe and "edge" in active_profiles:
         active_profiles.add("origin-probe")
+    if object_store and "control" in active_profiles:
+        active_profiles.add("object-store")
     if upload_scanner and "edge" in active_profiles:
         active_profiles.add("upload-scanner")
 

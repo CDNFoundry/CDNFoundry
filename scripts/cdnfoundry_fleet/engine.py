@@ -465,7 +465,7 @@ class FleetEngine:
     # -- actions ----------------------------------------------------------------------------------------
     def _needs_enrollment(self, state: dict[str, Any], name: str) -> bool:
         node = state["nodes"][name]
-        return node["role"] in {"edge", "dns-edge"} and "EDGE_ID" not in node.get("extra_env", {})
+        return node["role"] in {"edge", "dns-edge", "hub"} and "EDGE_ID" not in node.get("extra_env", {})
 
     def bootstrap_plan(self, name: str) -> actions.Plan:
         state = self.state()
@@ -542,11 +542,13 @@ class FleetEngine:
         if control is None or control not in targets:
             return False, "no control node with stored SSH access to enroll against"
         country, continent = self._geo
-        r = self.transport.run(
-            targets[control],
-            f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:edges:enroll {shlex.quote(name)} --country={shlex.quote(country or '')} --continent={shlex.quote(continent or '')}"
-            f" --ipv4={shlex.quote(state['nodes'][name]['public_ipv4'])}" + (f" --ipv6={shlex.quote(state['nodes'][name]['public_ipv6'])}" if state['nodes'][name].get('public_ipv6') else ""),
-        )
+        command = (f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:edges:enroll {shlex.quote(name)} --country={shlex.quote(country or '')} --continent={shlex.quote(continent or '')}")
+        if state["nodes"][name]["role"] == "hub":
+            # A hub relays the change log. It has no cells, no pool, and no service address.
+            command += " --hub"
+        else:
+            command += f" --ipv4={shlex.quote(state['nodes'][name]['public_ipv4'])}" + (f" --ipv6={shlex.quote(state['nodes'][name]['public_ipv6'])}" if state['nodes'][name].get('public_ipv6') else "")
+        r = self.transport.run(targets[control], command)
         if not r.ok:
             return False, (r.stderr or r.stdout).strip()[-300:]
         try:
