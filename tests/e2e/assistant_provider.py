@@ -38,6 +38,12 @@ try {
 """
 
 
+READ_ONLY_TOOLS = {
+    'SearchAssistantDocumentation', 'InspectAssistantDomain', 'InspectAssistantDomainTraffic',
+    'InspectAssistantDomainTrafficByHour', 'InspectAssistantRequestLogs', 'InspectAssistantPlatformHealth',
+}
+
+
 class Fixture(http.server.BaseHTTPRequestHandler):
     seen = []
 
@@ -64,9 +70,12 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         answer = 'ready'
         if queue and payload['messages'][-1]['content'] != 'Reply with exactly: ready':
             text = payload['messages'][-1]['content']
-            if 'previous_answers' in text or payload.get('tools'):
+            # Replies may offer the read-only lookups, and nothing else.
+            offered = {tool.get('function', {}).get('name') for tool in payload.get('tools', [])}
+            if 'previous_answers' in text or not offered <= READ_ONLY_TOOLS:
                 self.send_error(400)
                 return
+            self.seen.append('tools:' + ','.join(sorted(offered)))
             context = json.loads(text)
             if 'signal' in context:
                 if context != {'topic': 'traffic', 'signal': 'upstream availability'} or payload.get('max_tokens') != 16:
@@ -81,7 +90,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 return
             if 'traffic' in evidence:
                 if (evidence['traffic'].get('reason') != 'analytics_unavailable'
-                        or [record.get('origin_status') for record in evidence['domain']['dns_records']] != ['unknown']
+                        or [record.get('origin_status') for record in evidence['domain']['dns_records']] != ['not_checked_recently']
                         or 'assistant-origin.example.test' in text or '192.0.2.1' in text
                         or context.get('question') not in ('Why is this domain returning 502?', 'Check upstream availability?')):
                     self.send_error(400)
