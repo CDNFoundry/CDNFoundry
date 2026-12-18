@@ -120,6 +120,20 @@ corpora of the [security acceptance thresholds](operations/security-acceptance-t
 owner decision after that measurement, and the study must stay inside the rule that machine learning detection is not
 admitted.
 
+### FEAT-4: change any production node without interrupting traffic or the control plane
+
+Status: **open**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
+(hub, object store node, ClickHouse node, application node) lands with its Fleet lifecycle, and the rest is built
+with PERF-34.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Fleet can add a node, remove a node, and add or remove any role on a node (edge, DNS, hub, control, object store, ClickHouse, logs, monitoring) through the CLI and the local web page, while visitors see no failed requests and the control plane stays available. Every change shows a plan first, activates the target before it drains the source, drains before it stops, refuses a change that would leave a role below its safe minimum (for example the last control node, the last DNS node of a cluster, a store or ClickHouse quorum), and can be rolled back to the previous state. |
+| Durable state | Fleet inventory and vault; the release manifests it signs. CDN state stays in PostgreSQL and the panels. Rolling back restores the previous inventory and release. |
+| Bounds and permissions | Fleet only, on management networks; panels never get node control. Bounded parallelism and a halt on error rate, latency or store lag, as PERF-34 sets. |
+| Tests | Fleet unit tests for every plan and refusal; an e2e that adds, removes and re-roles edge, DNS, hub and object store nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6 and counts zero failed requests; a control switchover with the panels and API answering throughout. |
+| Docs | The Fleet operations guide (one procedure per change), the Fleet CLI reference (generated), the Fleet web docs and screenshots, troubleshooting for a refused change. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
@@ -335,7 +349,9 @@ This stage removes the walls. Nothing else reaches the target without it.
   last verified sequence. Hubs read through authorized control plane endpoints, so the object store stays private and
   optional. `compose.prod.yml` has the `hub` profile; Fleet has the `hub` role. `tests/e2e/change_log_hubs.py` proves
   delivery through two hubs, fallback with both hubs stopped, and refusal of a tampered segment, with the store off and
-  on. **Open:** the 330-host, p95 and egress acceptance (needs hardware this repository does not have); agents apply
+  on. The owner accepted on 2026-12-18 that hubs are `edges` rows with a `kind`, that the hub port 8443 is open
+  to fleet addresses only, and that the public edge identity CA certificate (never its key) is copied to edge and hub
+  hosts. **Open:** the 330-host, p95 and egress acceptance (needs hardware this repository does not have); agents apply
   the log to serving (PERF-3); full snapshots; hub revocation checks of agent certificates; encrypting a hub's identity
   at rest; a Fleet web form for the object store mode (CLI only). See [Regional hubs](architecture/regional-hubs.md)
   and [Run a regional hub](operations/regional-hubs.md).
