@@ -185,6 +185,14 @@ This approval does not accept a running affected Tempo server, and it does not w
 
 ## Updating dependencies and bases
 
+Every dependency, image and service must be open source and free to use in
+production with no subscription, paid plan or licence key. A project that also
+sells a separate paid edition is acceptable only when the open-source build we
+pin carries an OSI-approved licence and we use none of the paid features. The
+object store is SeaweedFS under Apache-2.0 on that basis. Check the licence in
+the image labels or the source repository before adding or replacing one, and
+name it in the page that documents the service.
+
 1. Resolve the exact multi-platform manifest digest from the upstream registry
    and review the publisher/release notes.
 2. Change the readable tag and `@sha256:` together. Never update a digest alone
