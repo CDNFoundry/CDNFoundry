@@ -61,7 +61,7 @@ documentation.
 Status: **open**, planned for the 2.9 series. Admitted by the owner on 2026-12-14, after FEAT-1. Today every reply is one
 model call over a fixed bundle of evidence, with no tools, so the model can only reword what it is given: a stale
 origin check was reported as a fault, and a slow model timed out on a question the panel could answer itself.
-Groundwork is committed on the local branch `assistant-investigation`: exact figures (traffic totals, status codes,
+Groundwork is on `dev`: exact figures (traffic totals, status codes,
 502 responses, cache, origin and overall health) are answered without the model, the Session context panel and the
 answers share one health verdict, and code formatting in a reply renders as plain text.
 
