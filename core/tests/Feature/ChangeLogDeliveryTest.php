@@ -207,7 +207,7 @@ class ChangeLogDeliveryTest extends TestCase
 
     private function enrol(string $kind): Edge
     {
-        $edge = Edge::query()->create(['name' => $kind.'-'.bin2hex(random_bytes(3)), 'country_code' => 'DE', 'continent_code' => 'EU', 'enabled' => true, 'registered_at' => now(), 'kind' => $kind, 'cell_slot_count' => $kind === 'hub' ? 0 : 8]);
+        $edge = Edge::query()->create(['name' => $kind.'-'.bin2hex(random_bytes(3)), 'country_code' => 'DE', 'continent_code' => 'EU', 'enabled' => true, 'registered_at' => now(), 'kind' => $kind, 'cell_slot_count' => 8]);
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         $csr = openssl_csr_new(['commonName' => $edge->id], $key, ['digest_alg' => 'sha256']);
         openssl_csr_export($csr, $csrPem);
