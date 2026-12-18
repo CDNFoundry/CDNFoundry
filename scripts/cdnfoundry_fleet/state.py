@@ -58,6 +58,8 @@ GLOBAL_SECRET_NAMES = {
     "backup-access-key",
     "backup-secret-key",
     "log-auth-token",
+    "object-store-access-key",
+    "object-store-secret-key",
 }
 
 # Created only when a standby control node is added; a single-node fleet does not hold them.

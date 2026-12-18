@@ -463,6 +463,12 @@ class Renderer:
             "REDIS_HOST": "redis",
             "REDIS_CACHE_HOST": "cache",
             "VALKEY_CONFIG_FILE": "./secrets/valkey.conf",
+            # The private object store of the change log, on the control node's own network.
+            "OBJECT_STORE_S3_CONFIG_FILE": "./secrets/object-store-s3.json",
+            "OBJECT_STORE_ENDPOINT": "http://object-store:8333",
+            "OBJECT_STORE_ACCESS_KEY": self._secret("object-store-access-key"),
+            "OBJECT_STORE_SECRET_KEY": self._secret("object-store-secret-key"),
+            "OBJECT_STORE_BUCKET": "cdnfoundry-change-log",
             "REDIS_PORT": "6379",
             "ACME_DIRECTORY_URL": "https://acme-v02.api.letsencrypt.org/directory",
             "ACME_ORDER_BUDGET_PER_HOUR": "20",
@@ -776,6 +782,17 @@ class Renderer:
             elif candidate.is_file():
                 candidate.chmod(current_mode | 0o444)
 
+    def _object_store_config(self) -> str:
+        """The object store's one identity: the access key and secret key the control node's workers use."""
+        identity = {
+            "identities": [{
+                "name": "cdnfoundry",
+                "credentials": [{"accessKey": self.store.read_secret("object-store-access-key"), "secretKey": self.store.read_secret("object-store-secret-key")}],
+                "actions": ["Admin", "Read", "Write", "List"],
+            }]
+        }
+        return json.dumps(identity, indent=2) + "\n"
+
     def _write_generated_configs(
         self, state: dict[str, Any], node: dict[str, Any], destination: Path, monitoring_host: bool
     ) -> None:
@@ -795,6 +812,7 @@ class Renderer:
         if node["role"] == "control":
             atomic_write(secrets_dir / "valkey.conf", ha.valkey_config(state, node, self.store.read_secret("valkey-password")), 0o640)
             ha.write_files(self.store, self.repo_root, state, node, destination)
+            atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(), 0o640)
             # nginx includes this file as-is; PHP reads the secret from the same file.
             secret = self.store.read_secret("edge-proxy-secret")
             atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
@@ -1384,6 +1402,8 @@ chmod 0640 secrets/metrics-token
             key_permissions += ha.permissions_snippet(state, node)
             key_permissions += """chown 0:1000 secrets/valkey.conf
 chmod 0640 secrets/valkey.conf
+chown 0:1000 secrets/object-store-s3.json
+chmod 0640 secrets/object-store-s3.json
 chown 0:82 secrets/edge-proxy-secret.conf
 chmod 0640 secrets/edge-proxy-secret.conf
 """
