@@ -225,7 +225,7 @@ return [
         'bulk-maintenance' => ['connection' => 'redis', 'queue' => ['bulk_maintenance'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 192, 'tries' => 2, 'timeout' => 300],
         // Request log exports have their own lane so a long export never delays bulk maintenance; one process runs them in turn.
         'log-exports' => ['connection' => 'redis', 'queue' => ['log_exports'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 192, 'tries' => 1, 'timeout' => 300],
-        'assistant' => ['connection' => 'redis', 'queue' => ['assistant'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 128, 'tries' => 1, 'timeout' => 45, 'nice' => 5],
+        'assistant' => ['connection' => 'redis', 'queue' => ['assistant'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 128, 'tries' => 1, 'timeout' => 75, 'nice' => 5],
     ],
 
     'environments' => [

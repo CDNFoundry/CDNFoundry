@@ -124,6 +124,12 @@
                                             $turn->error === 'assistant_scope_unclear' || ($turn->error === 'assistant_evidence_unavailable' && $turn->topic === \App\Enums\AssistantTopic::Documentation)
                                                 => __('Name the CDNFoundry resource or behavior you want to check. For example, “:example”', ['example' => $turn->topic->exampleQuestion()]),
                                             $turn->error === 'assistant_provider_unavailable' => __('The configured model did not respond. You can try the question again.'),
+                                            $turn->error === 'assistant_provider_timeout' => __('The model did not answer within its time limit. You can try the question again.'),
+                                            $turn->error === 'assistant_context_timeout' => __('The reply ran out of time while reading the figures. Ask about one thing at a time.'),
+                                            $turn->error === 'assistant_context_limit' => __('The question needs more data than one reply may send. Ask about one thing at a time.'),
+                                            $turn->error === 'assistant_reply_truncated' => __('The model stopped before its answer was complete. Ask a narrower question.'),
+                                            $turn->error === 'assistant_reply_refused' => __('The answer was withheld because it contained text the assistant may not show.'),
+                                            $turn->error === 'assistant_unexpected_response' => __('The model asked for something the assistant cannot do, so no answer was shown.'),
                                             $turn->error === 'assistant_evidence_unavailable' => __('Current data for this topic is unavailable. Try again after it refreshes.'),
                                             default => __('The assistant could not complete this reply.'),
                                         } }}</p>

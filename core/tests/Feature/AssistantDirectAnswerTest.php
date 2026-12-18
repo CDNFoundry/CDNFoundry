@@ -68,19 +68,26 @@ class AssistantDirectAnswerTest extends TestCase
 
     public function test_no_bad_gateway_responses_is_said_plainly(): void
     {
-        $answer = AssistantDirectAnswer::for('Why are requests returning 502?', $this->domain(), $this->traffic());
+        $answer = AssistantDirectAnswer::for('How many requests returned 502?', $this->domain(), $this->traffic());
 
         $this->assertSame('No requests returned 502 from 2026-12-13 08:00 UTC to 2026-12-14 08:00 UTC.', $answer);
     }
 
     public function test_bad_gateway_responses_come_with_origin_figures_and_where_to_look(): void
     {
-        $answer = AssistantDirectAnswer::for('Why are requests returning 502?', $this->domain(), $this->traffic(250));
+        $answer = AssistantDirectAnswer::for('How many requests returned 502?', $this->domain(), $this->traffic(250));
 
         $this->assertStringStartsWith('250 requests (0.2% of all requests) returned 502 from 2026-12-13 08:00 UTC', $answer);
         $this->assertStringContainsString('- **Origin health**: not checked recently', $answer);
         $this->assertStringContainsString('- **Average origin response time**: 182.4 ms', $answer);
         $this->assertStringContainsString('Open **Request logs** and filter on status 502', $answer);
+    }
+
+    public function test_why_which_path_and_when_questions_go_to_the_model_and_its_tools(): void
+    {
+        foreach (['Why are requests returning 502?', 'Which paths return 502?', 'When did the 502 responses start?', 'Which pages return error status codes?'] as $question) {
+            $this->assertNull(AssistantDirectAnswer::for($question, $this->domain(), $this->traffic(250)), $question);
+        }
     }
 
     public function test_traffic_volume_compares_with_the_day_before(): void

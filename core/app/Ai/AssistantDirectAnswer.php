@@ -29,6 +29,10 @@ final class AssistantDirectAnswer
         }
         $analytics = ($traffic['availability'] ?? null) === 'available' && ($traffic['source'] ?? null) === 'analytics' ? $traffic : null;
 
+        // Which paths, when, or why is an investigation for the model and its tools, not a total.
+        if (array_intersect($words, ['why', 'path', 'paths', 'url', 'urls', 'page', 'pages', 'when', 'start', 'started']) !== []) {
+            return null;
+        }
         $codes = in_array('codes', $words, true) || (in_array('code', $words, true) && in_array('status', $words, true));
         if ($codes) {
             return $analytics === null ? null : self::statusCodes($analytics);

@@ -515,7 +515,7 @@ class AssistantConversationsTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_a_vague_diagnostic_phrase_is_answered_in_one_call_with_the_domain_evidence(): void
+    public function test_a_vague_diagnostic_phrase_offers_the_read_only_tools_and_is_answered_in_one_call(): void
     {
         $actor = User::factory()->create();
         $domain = Domain::query()->create(['name' => 'scope.example.test', 'display_name' => 'Scope', 'lifecycle_state' => 'active']);
@@ -530,7 +530,7 @@ class AssistantConversationsTest extends TestCase
         $this->assertSame('succeeded', $turn->refresh()->status);
         Http::assertSentCount(1);
         $request = Http::recorded()->first()[0];
-        $this->assertEmpty($request['tools'] ?? []);
+        $this->assertContains('InspectAssistantRequestLogs', array_column(array_column($request['tools'] ?? [], 'function'), 'name'));
         $this->assertStringContainsString('Check upstream availability?', $request->body());
         $this->assertStringNotContainsString($domain->name, $request->body());
     }
@@ -538,17 +538,17 @@ class AssistantConversationsTest extends TestCase
     public static function unsafeProviderChoices(): array
     {
         return [
-            'truncated' => [['finish_reason' => 'length']],
+            'truncated' => [['finish_reason' => 'length'], 'assistant_reply_truncated'],
             'unexpected tool' => [['message' => ['tool_calls' => [[
                 'id' => 'call_fixture', 'type' => 'function',
                 'function' => ['name' => 'unexpected_fixture_action', 'arguments' => '{}'],
-            ]]]]],
-            'credential' => [['message' => ['content' => 'Authorization: Bearer synthetic_key_for_tests_only']]],
+            ]]]], 'assistant_unexpected_response'],
+            'credential' => [['message' => ['content' => 'Authorization: Bearer synthetic_key_for_tests_only']], 'assistant_reply_refused'],
         ];
     }
 
     #[DataProvider('unsafeProviderChoices')]
-    public function test_it_never_publishes_an_unsafe_provider_reply(array $choice): void
+    public function test_it_never_publishes_an_unsafe_provider_reply(array $choice, string $error): void
     {
         $actor = User::factory()->create();
         $service = app(AssistantConversations::class);
@@ -561,7 +561,7 @@ class AssistantConversationsTest extends TestCase
         app()->call([new GenerateAssistantReply($turn->id), 'handle']);
 
         $this->assertSame('failed', $turn->refresh()->status);
-        $this->assertSame('assistant_unexpected_response', $turn->error);
+        $this->assertSame($error, $turn->error);
         $this->assertNull($turn->answer);
         Http::assertSentCount(1);
     }
