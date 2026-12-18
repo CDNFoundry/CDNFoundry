@@ -13,6 +13,7 @@ from . import control_cli
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
 from .databases import TARGETS as DATABASE_TARGETS
+from . import object_store
 from .render import Renderer
 from .state import (
     BACKUP_MODES,
@@ -33,7 +34,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -49,7 +50,7 @@ SETUP_FEATURE_FIELDS = {
     "backups": {"mode", "repository", "region"},
     "origin_probe": {"mode"},
     "upload_scanner": {"mode"},
-    "object_store": {"mode"},
+    "object_store": {"mode", "endpoint", "bucket", "region", "path_style"},
     "databases": {"control", "usage"},
 }
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
@@ -236,8 +237,19 @@ def parser() -> argparse.ArgumentParser:
     scanner = sub.add_parser("configure-upload-scanner", parents=[command_common], help="Run the upload scanner on every edge host")
     scanner.add_argument("--mode", choices=sorted(UPLOAD_SCANNER_MODES), required=True, help="enabled starts one ClamAV container on each edge host (about 1 GiB of memory); disabled leaves it out of the next deploy")
 
-    store_command = sub.add_parser("configure-object-store", parents=[command_common], help="Choose whether the control node runs the optional object store for the change log")
-    store_command.add_argument("--mode", choices=sorted(OBJECT_STORE_MODES), required=True, help="auto runs it only while a hub node exists, enabled always runs it, disabled never runs it; without it the change log is served from PostgreSQL")
+    store_command = sub.add_parser("configure-object-store", parents=[command_common], help="Choose where the change log is stored: PostgreSQL only, one service on the control node, an object-store cluster, or an external S3 service")
+    store_command.add_argument("--mode", choices=sorted(OBJECT_STORE_MODES), required=True, help="auto runs one service on the control node while a hub node exists; enabled always runs it; disabled never does (the log is served from PostgreSQL); distributed uses three or more object-store nodes behind one address; external uses your own S3-compatible service")
+    store_command.add_argument("--endpoint", help="external mode: the https endpoint of the service, for example https://s3.eu-central-1.amazonaws.com")
+    store_command.add_argument("--bucket", help="external mode: the bucket that holds the change log (default cdnfoundry-change-log)")
+    store_command.add_argument("--region", help="external mode: the S3 region name (default us-east-1; Cloudflare R2 uses auto)")
+    store_command.add_argument("--virtual-host-style", action="store_true", help="external mode: address the bucket as BUCKET.endpoint instead of endpoint/BUCKET")
+
+    object_store = sub.add_parser("object-store", parents=[command_common], help="Plan, add, remove and replace a node of the distributed object store, and read its state")
+    object_store.add_argument("object_store_action", choices=["status", "plan", "add", "remove", "replace", "rollback"], help="status shows masters, nodes and replication; plan shows what a change would do; add, remove and replace run it; rollback restores the inventory from before the last change")
+    object_store.add_argument("--node", help="the node to add, remove or replace")
+    object_store.add_argument("--with-node", help="replace: the node that takes its place; it must already be in the plan (add-node --role object-store)")
+    object_store.add_argument("--failed", action="store_true", help="replace: the old node is dead; do not contact it and rebuild its copies from the others")
+    object_store.add_argument("--change", choices=["add", "remove", "replace"], help="plan: which change to show")
 
     render = sub.add_parser("render", parents=[command_common], help="Generate the host bundles")
     render.add_argument("--node", help="Node name")
@@ -865,7 +877,11 @@ def execute(args: argparse.Namespace) -> int:
 
         state = store.load()
         if args.command == "add-node":
-            state = store.add_node(state, _node_payload(args, config))
+            payload = _node_payload(args, config)
+            if payload.get("role") == "object-store" and object_store.kind(state) == "distributed":
+                # A node of a running cluster receives no request until it holds its share: `object-store add` activates it.
+                payload["draining"] = True
+            state = store.add_node(state, payload)
             print(json.dumps({"status": "added", "node": args.node or config.get("name")}))
         elif args.command == "update-node":
             changes = _node_payload(args, config, update=True)
@@ -972,8 +988,19 @@ def execute(args: argparse.Namespace) -> int:
             store.configure_feature(state, "upload_scanner", {"mode": args.mode})
             print(json.dumps({"status": "configured", "feature": "upload_scanner", "mode": args.mode}))
         elif args.command == "configure-object-store":
-            store.configure_feature(state, "object_store", {"mode": args.mode})
-            print(json.dumps({"status": "configured", "feature": "object_store", "mode": args.mode, "next": "render and upgrade the control node"}))
+            settings = {"mode": args.mode}
+            for field in ("endpoint", "bucket", "region"):
+                if getattr(args, field):
+                    settings[field] = getattr(args, field)
+            if args.virtual_host_style:
+                settings["path_style"] = False
+            state = store.configure_feature(state, "object_store", settings)
+            note = "render and upgrade the control node"
+            if args.mode == "external":
+                note = "store the service keys with set-secret (object-store-external-access-key and object-store-external-secret-key), then apply-config"
+            elif args.mode == "distributed":
+                note = "run apply-config: the object-store nodes start first, then the control nodes get the balancer"
+            print(json.dumps({"status": "configured", "feature": "object_store", "mode": args.mode, "masters": state["features"]["object_store"].get("masters"), "next": note}))
         elif args.command in {"render", "validate"}:
             renderer = Renderer(Path(args.repo_root), store, output_dir, dry_run=args.dry_run)
             store.validate(state, require_secrets=not args.dry_run)
@@ -1183,6 +1210,38 @@ def _engine_command(args: argparse.Namespace, store: FleetState, output_dir: Pat
             return _engine_command_body(args, store, output_dir, tracker)
         finally:
             bar.close()
+
+
+def _object_store(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.object_store_ops()
+    action = args.object_store_action
+    if action == "status":
+        print(json.dumps(ops.status(), indent=2))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Restore the inventory from before the last object store change and activate it")
+        print(json.dumps(ops.rollback()))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not args.node:
+        raise ValidationError(f"object-store {action} needs --node")
+    if change == "replace" and not args.with_node:
+        raise ValidationError("replace needs --with-node, the node that takes its place")
+    plan = ops.plan(change, args.node, args.with_node)
+    print("\n".join(plan.describe()))
+    if plan.refusal:
+        return EXIT_VALIDATION
+    if action == "plan":
+        return EXIT_OK
+    _confirm(args, f"{change.capitalize()} object-store node {args.node}" + (f" with {args.with_node}" if change == "replace" else ""))
+    if change == "add":
+        result = ops.add(args.node)
+    elif change == "remove":
+        result = ops.remove(args.node)
+    else:
+        result = ops.replace(args.node, args.with_node, failed=args.failed)
+    print(json.dumps(result))
+    return EXIT_OK
 
 
 def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir: Path, tracker: Any) -> int:
@@ -1416,6 +1475,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         print(json.dumps(ControlActions(engine).update_requests(), indent=2))
     elif args.command == "reconcile-origin-probe":
         return outcome(engine.reconcile_origin_probe())
+    elif args.command == "object-store":
+        return _object_store(args, engine)
     elif args.command == "apply-config":
         plan, digests = engine.config_plan()
         print("\n".join(plan.describe()))

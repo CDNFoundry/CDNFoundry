@@ -17,6 +17,7 @@ from . import actions, databases, impact, manifest as mf, provision as tmpfs_mat
 from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .control_cli import Runner, bundle_digest
+from .object_store_ops import ObjectStoreOps
 from .inventory import collect as collect_inventory, redact
 from .progress import Tracker, plan_steps
 from .render import Renderer
@@ -594,6 +595,19 @@ class FleetEngine:
         self._missing_access(state, [s.node for s in plan.steps])
         current = self.release_manifest() or {"release": state["global"]["release"], "roles": {}, "images": {}}
         return self._engine(state).apply(plan, current, log=log or self.say)
+
+    def object_store_ops(self) -> "ObjectStoreOps":
+        """The node lifecycle of the distributed object store, wired to this engine's deploys and SSH logins."""
+        def run(node: dict[str, Any], command: str, stdin: str | None) -> str:
+            target = self.targets().get(node["name"])
+            if target is None:
+                raise FleetError(f"No SSH login saved for {node['name']}")
+            result = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && {command}", stdin=stdin.encode() if stdin is not None else None, timeout=3600)
+            if not result.ok:
+                raise FleetError(f"{node['name']}: `{command.split(' exec ')[-1][:80]}` failed ({result.code}): {(result.stderr or result.stdout).strip()[-300:]}")
+            return result.stdout
+
+        return ObjectStoreOps(self.store, self.work, run, self.apply_config, say=self.say)
 
     def reconcile_origin_probe(self) -> actions.Outcome:
         """Apply changes to the optional worker using the installed release and recorded service hashes."""
