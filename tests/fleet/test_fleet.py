@@ -766,6 +766,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "configure-logs",
         "configure-backups",
         "configure-database",
+        "configure-object-store",
         "move-control-database",
         "configure-origin-probe",
         "configure-upload-scanner",
