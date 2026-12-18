@@ -98,11 +98,13 @@ x-core-env: &core-env
   CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-enforce}
   CONTROL_NODE_NAME: ${CONTROL_NODE_NAME}
   CONTROL_PEER_ADDRESSES: ${CONTROL_PEER_ADDRESSES}
-  # The private object store that receives the signed change log segments and their objects.
-  OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:?OBJECT_STORE_ENDPOINT is required}
-  OBJECT_STORE_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY:?OBJECT_STORE_ACCESS_KEY is required}
-  OBJECT_STORE_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY:?OBJECT_STORE_SECRET_KEY is required}
-  OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:?OBJECT_STORE_BUCKET is required}
+  # The optional private object store that receives the signed change log segments and their objects. Fleet renders
+  # OBJECT_STORE_ENABLED=false and empty values while it is off, and the change log is then served from PostgreSQL.
+  OBJECT_STORE_ENABLED: ${OBJECT_STORE_ENABLED}
+  OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT}
+  OBJECT_STORE_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY}
+  OBJECT_STORE_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY}
+  OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET}
 
 x-edge-cell: &edge-cell
   logging: *bounded-logging
@@ -415,9 +417,10 @@ services:
       timeout: 3s
       retries: 20
 
-  # Private S3-compatible object store for the change log: signed segments, their objects, and later snapshots. It holds
-  # derived data only; PostgreSQL is the source, so the contents can be rebuilt. Reachable on the control network alone,
-  # with one access key. Capacity is bounded: 100 volumes of 1 GiB.
+  # Optional private S3-compatible object store for the change log: signed segments, their objects, and later snapshots.
+  # Off by default: without it the control plane serves the log from PostgreSQL. Fleet adds the object-store profile when
+  # regional hubs exist or the operator asks. It holds derived data only; PostgreSQL is the source, so the contents can be
+  # rebuilt. Reachable on the control network alone, with one access key. Capacity is bounded: 100 volumes of 1 GiB.
   object-store:
     logging: *bounded-logging
     <<: *hardened
@@ -426,7 +429,7 @@ services:
     mem_limit: 1g
     pids_limit: 512
     image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
-    profiles: [control]
+    profiles: [object-store]
     command: [server, -dir=/data, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=1024, -volume.max=100, -filer, -s3, -s3.config=/run/secrets/object-store-s3.json]
     volumes: [object-store:/data, "${OBJECT_STORE_S3_CONFIG_FILE:?OBJECT_STORE_S3_CONFIG_FILE is required}:/run/secrets/object-store-s3.json:ro"]
     tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
@@ -1133,6 +1136,9 @@ services:
       EDGE_CONTROL_CA_CERTIFICATE: /run/secrets/edge-control-ca.crt
       EDGE_ID: ${EDGE_ID}
       EDGE_BOOTSTRAP_TOKEN: ${EDGE_BOOTSTRAP_TOKEN}
+      # Regional hubs, in the order they are tried before the control region. Empty means the agent does not follow the change log.
+      EDGE_HUBS: ${EDGE_HUBS}
+      EDGE_IDENTITY_CA_CERTIFICATE: /run/secrets/edge-identity-ca.crt
       EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
       EDGE_STATE_ENCRYPTION_KEY_FILE: /run/secrets/edge-state-encryption.key
@@ -1155,6 +1161,7 @@ services:
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime
       - ${EDGE_STATE_ENCRYPTION_KEY_FILE:?EDGE_STATE_ENCRYPTION_KEY_FILE is required}:/run/secrets/edge-state-encryption.key:ro
       - ${EDGE_CONTROL_CA_CERTIFICATE:?EDGE_CONTROL_CA_CERTIFICATE is required}:/run/secrets/edge-control-ca.crt:ro
+      - ${EDGE_IDENTITY_CA_CERTIFICATE:?EDGE_IDENTITY_CA_CERTIFICATE is required}:/run/secrets/edge-identity-ca.crt:ro
     networks:
       edge:
         aliases: [edge-agent]
@@ -1180,6 +1187,55 @@ services:
           memory: "${EDGE_AGENT_MEMORY:-1g}"
           cpus: "${EDGE_AGENT_CPUS:-1}"
           pids: 64
+
+  # A regional hub (role `hub`): the edge agent binary in relay mode. It long-polls the control plane for signed change
+  # log segments, verifies each with the platform public key before caching it on disk within a byte bound, and serves the
+  # segments and objects to the agents of its region over mutual TLS on one port. It holds no signing key, runs no cell,
+  # and serves no domain traffic. Losing it only makes agents fall back to the next hub and then the control region.
+  hub:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
+    profiles: [hub]
+    command: [--hub]
+    environment:
+      EDGE_CONTROL_URL: ${EDGE_CONTROL_URL:?EDGE_CONTROL_URL is required}
+      EDGE_CONTROL_CA_CERTIFICATE: /run/secrets/edge-control-ca.crt
+      EDGE_IDENTITY_CA_CERTIFICATE: /run/secrets/edge-identity-ca.crt
+      EDGE_ID: ${EDGE_ID}
+      EDGE_BOOTSTRAP_TOKEN: ${EDGE_BOOTSTRAP_TOKEN}
+      EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
+      EDGE_HUB_CACHE_DIR: /var/lib/cdnfoundry/hub
+      EDGE_HUB_CACHE_MAX_BYTES: ${EDGE_HUB_CACHE_MAX_BYTES}
+      EDGE_HUB_LISTEN: ":8443"
+    volumes:
+      - hub-state:/var/lib/cdnfoundry/agent
+      - hub-cache:/var/lib/cdnfoundry/hub
+      - ${EDGE_CONTROL_CA_CERTIFICATE:?EDGE_CONTROL_CA_CERTIFICATE is required}:/run/secrets/edge-control-ca.crt:ro
+      - ${EDGE_IDENTITY_CA_CERTIFICATE:?EDGE_IDENTITY_CA_CERTIFICATE is required}:/run/secrets/edge-identity-ca.crt:ro
+    # Agents authenticate with their edge identity certificate. The host firewall admits the fleet's addresses only.
+    ports: ["${EDGE_HUB_PORT:?EDGE_HUB_PORT is required}:8443"]
+    networks: [egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/edge-agent, --healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: ${EDGE_HUB_MEMORY}
+    cpus: ${EDGE_HUB_CPUS}
+    pids_limit: 256
+    deploy:
+      resources:
+        limits:
+          memory: "${EDGE_HUB_MEMORY}"
+          cpus: "${EDGE_HUB_CPUS}"
+          pids: 256
 
   # The optional upload scanner: one per edge host, started only when upload scanning is on (Fleet adds the upload-scanner
   # profile). Cells reach it through a unix socket on a volume only they share; it publishes no port. Its egress network is
@@ -1396,6 +1452,8 @@ volumes:
       device: tmpfs
       o: size=512m,uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
   edge-agent-state: {}
+  hub-state: {}
+  hub-cache: {}
   origin-probe-socket: {}
   upload-scanner-socket: {}
   upload-scanner-signatures: {}

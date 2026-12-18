@@ -19,7 +19,9 @@ x-core-env: &core-env
   DB_DATABASE: cdnf
   DB_USERNAME: cdnf
   DB_PASSWORD: cdnf-dev-only
-  OBJECT_STORE_ENDPOINT: http://object-store:8333
+  # The object store is optional: start it with `--profile object-store` and set OBJECT_STORE_ENABLED=true OBJECT_STORE_ENDPOINT=http://object-store:8333.
+  OBJECT_STORE_ENABLED: ${OBJECT_STORE_ENABLED:-false}
+  OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
   OBJECT_STORE_ACCESS_KEY: cdnf-dev-object-store
   OBJECT_STORE_SECRET_KEY: cdnf-dev-object-store-secret-only
   CACHE_STORE: redis
@@ -300,6 +302,7 @@ services:
 
   # Private S3-compatible object store for the change log (derived from PostgreSQL, rebuildable). Development keys only.
   object-store:
+    profiles: [object-store]
     restart: unless-stopped
     logging: *bounded-logging
     <<: *hardened
