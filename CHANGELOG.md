@@ -47,6 +47,15 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **Certificate and GeoIP tunables moved from the environment to Platform settings.** A new **Certificates** group holds
+  the certificate authority contact email, new orders per hour, the renewal window, the DNS challenge lifetime and TTL,
+  the spread of first orders and the expiry warning; **Telemetry retention and privacy** gains the GeoIP stale
+  threshold. The migration copies each value the environment held, else the previous default, so an upgrade changes
+  nothing. Fleet no longer renders `ACME_ORDER_BUDGET_PER_HOUR`, `ACME_RENEW_BEFORE_DAYS`,
+  `ACME_CHALLENGE_LIFETIME_MINUTES`, `ACME_DNS_TTL`, `ACME_INITIAL_JITTER_SECONDS`, `TLS_EXPIRY_ALERT_DAYS` or
+  `MMDB_STALE_HOURS`; the variables are ignored after the migration. `ACME_CONTACT_EMAIL` stays for the ingress proxy and
+  the first value. See [Platform settings](docs/reference/platform-settings.md#certificates).
+
 - **Request log exports read the window once.** An export reads its rows in one query along the table's key and
   goes on from the last row written after a failure, instead of reading 1,000 rows a page. Measured on 2,000,000
   events, it reads 4 to 6 rows for each row written over whole domains, down from 41 to 44. Files now list the most recently added domain

@@ -34,8 +34,11 @@ Record implementation, documentation, automated and runtime qualification, and b
 
 ### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
 
-Status: **open**. Admitted by the owner on 2026-12-18. Builds after PERF-22, which changes the same Fleet and Compose
-files.
+Status: **done** on `dev` (2026-12-18). Admitted by the owner on 2026-12-18. The Certificates group and `telemetry.mmdb_stale_hours`
+are stored settings read by every job and health check; Fleet and `compose.prod.yml` no longer carry the seven keys.
+`ACME_CONTACT_EMAIL` stays in the environment because the ingress proxy's own certificate account reads it, and it
+seeds the setting on the first migration. Evidence: `CertificateSettingsTest`, the Fleet bundle test, and the Platform
+settings browser spec.
 
 | Field | Content |
 | --- | --- |
