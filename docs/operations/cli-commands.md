@@ -131,6 +131,7 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:notifications:traffic-jumps` | Reads the one-minute traffic rollup and queues one `server.errors_high` or `response_time.high` notification for each domain whose 5xx share or P95 response time over five minutes jumped against the hour before, above the platform minimums. It sends none again while the condition lasts. Reads telemetry only. | Every five minutes |
 | `cdnf:security:expire-incidents {--limit=200}` | Ends incident profiles whose time is up, in a bounded batch, and sends the end overlay. | Every minute |
 | `cdnf:log-push:dispatch` | Queues one bounded push on the `log-push` lane for each active destination that is due, while the administrator switch is on. Retrying destinations wait for their backoff. It stores nothing. | Every minute |
+| `cdnf:change-log:republish` | Marks every change log segment unpublished and queues the publisher, which writes every segment and object to the object store again in order. Use it after the store was lost or replaced, and after promoting a standby control node. Safe to repeat. See [the object store](object-store.md). | On demand |
 | `cdnf:edge:prune-revisions {--limit=100000} {--seconds=600}` | Permanently removes expired derived edge revisions and artifacts while retaining active and rollback-protected state. One run deletes at most `--limit` revisions (1 to 1,000,000) and stops after `--seconds` (1 to 3,600). It visits domains in order and the next run starts after the last domain it reached, so every domain is reached in turn. The time one full pass takes is `cdnfoundry_sweep_cycle_seconds{sweep="revision_prune"}`. | Daily at 02:30 |
 | `cdnf:scheduler:check {--max-age=150}` | Exits non-zero unless the scheduler recorded its heartbeat within the allowed seconds. Used as the scheduler container health check. | Every 30 seconds by Compose |
 | `cdnf:edge:promote-placements {--chunk=100} {--chunks=50}` | Promotes deploying placements whose healthy PoPs have acknowledged (the quorum), paging through every deploying placement in chunks. A PoP that has not acknowledged within the promotion grace window stops counting and catches up on its own. | Every minute |
@@ -210,6 +211,7 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:log-push:dispatch` | Every minute | Queue due log pushes |
 | `cdnf:log-exports:prune` | Hourly | Delete expired request log export files |
 | `cdnf:edge:prune-revisions` | Daily at 02:30 | Remove expired derived revision history |
+| `PublishChangeLogSegments` (a job, not a command) | Every minute | Cut and publish pending change log segments. Compiling a domain also queues it |
 | `cdnf:health:publish` | Every minute | Refresh the sanitized public status page snapshot |
 | `cdnf:tls:dispatch-maintenance` | Hourly | Maintain managed certificates and alerts |
 | `cdnf:tls:dispatch-maintenance --orders-only` | Every 5 minutes | Advance certificate orders and challenges |

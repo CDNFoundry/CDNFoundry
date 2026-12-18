@@ -58,9 +58,22 @@ their documented bounds. The per-user and per-domain caps are under
 | `log_exports` | 1 | 192 MiB | 1 | 300 s |
 | `assistant` | 1 | 128 MiB | 1 | 75 s |
 
-Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
+Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
 
 Health marks a queue degraded when its depth is above 1,000 or its oldest job is older than 900 seconds.
+
+## Change log
+
+| Limit | Value |
+| --- | --- |
+| Entries in one segment | 1,000 (`change_log.segment_entries`) |
+| Segments written in one publisher run | 20, then the job queues itself again |
+| One object | 2 MiB (`change_log.maximum_object_bytes`); a larger object fails the compile |
+| Object store memory and processes | 1 GiB, 512 processes |
+| Object store capacity | 100 volumes of 1 GiB |
+| Publisher | One at a time, on the `edge` lane |
+
+See [the change log](../architecture/change-log.md).
 
 ## Security profiles
 

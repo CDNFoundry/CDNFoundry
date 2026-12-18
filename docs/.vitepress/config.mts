@@ -247,6 +247,7 @@ const operate = [
       { text: 'Simple Anycast', link: '/operations/simple-anycast' },
       { text: 'Runtime generations', link: '/operations/runtime-generations' },
       { text: 'Signing-key rotation', link: '/operations/signing-key-rotation' },
+      { text: 'The object store', link: '/operations/object-store' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
       { text: 'Security acceptance thresholds', link: '/operations/security-acceptance-thresholds' },
@@ -345,6 +346,7 @@ const architecture = [
       { text: 'Components', link: '/architecture/components' },
       { text: 'Data flows', link: '/architecture/data-flows' },
       { text: 'Data model', link: '/architecture/data-model' },
+      { text: 'The change log', link: '/architecture/change-log' },
       { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' }
     ]
   },

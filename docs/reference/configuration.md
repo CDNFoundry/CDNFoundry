@@ -108,6 +108,11 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `BACKUP_KEEP_DAILY` | configured backup | Daily snapshots kept by the prune; default 14 |
 | `BACKUP_KEEP_WEEKLY` | configured backup | Weekly snapshots kept by the prune; default 8 |
 | `BACKUP_KEEP_MONTHLY` | configured backup | Monthly snapshots kept by the prune; default 6 |
+| `OBJECT_STORE_ENDPOINT` | control | S3 endpoint of the private [object store](../operations/object-store.md); production `http://object-store:8333`. Empty turns change log publication off |
+| `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | control | The one identity of the object store. Fleet generates them |
+| `OBJECT_STORE_BUCKET` | control | Bucket of the change log; default `cdnfoundry-change-log` |
+| `OBJECT_STORE_REGION` | optional | S3 region name; default `us-east-1` |
+| `OBJECT_STORE_S3_CONFIG_FILE` | control | Identity file the `object-store` service mounts at `/run/secrets/object-store-s3.json`; Fleet writes it with mode 0640 and group 1000 |
 | `BACKUP_RESTORE_ALLOWED` | restore executor | Must be true in explicit maintenance context; default false |
 
 ## Managed TLS

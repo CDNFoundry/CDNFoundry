@@ -50,6 +50,7 @@ command or route prefix; that shows a test exists, not that it passes. Passing i
 | `cdnf:control:observe` | `ObserveControlReplication.php` | **none** |
 | `cdnf:edge:promote-placements` | `PromoteEdgePlacements.php` | `PlacementResilienceTest.php` |
 | `cdnf:audit:prune` | `PruneAuditLogs.php` | `OperationsApiTest.php` |
+| `cdnf:change-log:republish` | `RepublishChangeLog.php` | `ChangeLogTest.php`, `change_log_publish.py` |
 | `cdnf:edge:prune-revisions` | `PruneEdgeRevisionHistory.php` | `EdgeRevisionHistoryTest.php` |
 | `cdnf:history:prune` | `PruneFinishedHistory.php` | `AssistantConversationsTest.php`, `DataRetentionTest.php` |
 | `cdnf:log-exports:prune` | `PruneLogExports.php` | `RequestLogExportTest.php` |
