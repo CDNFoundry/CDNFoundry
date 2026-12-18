@@ -29,6 +29,10 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **Request log exports read the window once.** An export reads its rows in one query along the table's key and
+  goes on from the last row written after a failure, instead of reading 1,000 rows a page. Measured on 2,000,000
+  events, it reads 4 to 6 rows for each row written, down from 41 to 44. Files now list the most recently added domain
+  first, and **domains complete** counts every domain the export covers.
 - **A clearer browser check page.** The page shows progress, says when the check was refused, could not reach the
   site, took too long, or needs cookies, and offers **Try again** with the keyboard focus on it. It never loops a
   visitor through the check and returns only to the page that was asked for.
