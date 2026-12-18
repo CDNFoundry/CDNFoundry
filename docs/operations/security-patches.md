@@ -34,7 +34,8 @@ the fixed package. The release workflow tags the patch only when the scan of the
 
 `scripts/ci/security_patch_policy.py` refuses anything else: migrations, workflows, scripts, application code, Compose
 topology, configuration, settings, and any dependency no advisory names. A patch therefore needs no database or
-configuration change, and the `VERSION` file stays at the base release.
+configuration change, and the `VERSION` file stays at the base release. The images carry the patch tag, so the
+panels, edges, and the update API report the patch number, such as 2.8.6, not the base release.
 
 ## Who signs a release tag {#signers}
 

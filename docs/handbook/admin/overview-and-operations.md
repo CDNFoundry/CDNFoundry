@@ -27,7 +27,9 @@ Read it from the top:
 3. **The KPI tiles**: requests, cache hit ratio, errors, and healthy PoPs, each
    compared with the period before.
 4. **Platform inventory**: domains, proxied hostnames, certificates, ready cells,
-   and WAF-protected domains.
+   and WAF-protected domains. **Release** is the release the control plane runs,
+   including a security patch such as 2.8.6 of 2.8.5. The version at the bottom
+   of the menu shows the same release.
 5. **Traffic and egress** and **Errors and origin latency** charts, from hourly
    aggregates.
 6. **Active conditions**: what needs attention now, such as unresolved failed

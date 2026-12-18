@@ -7,6 +7,18 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The panels show the security patch the platform runs.** **Release** on the Overview, the menu footer, and the
+  update API read the tag the core image was built from, so a security patch such as 2.8.6 no longer shows its base
+  release 2.8.5. `VERSION` still stays at the base release in a patch.
+
+### Added
+
+- **The assistant answers exact domain figures without the model.** Request totals, status codes, 502 responses,
+  caching, origin health, and overall health come from the domain's figures and match **Session context**, which
+  now shows **Not checked recently** for an origin without a recent health check instead of a fault.
+
 ## [2.8.5] - 2026-12-17
 
 See the [release notes](docs/operations/releases/v2.8.5.md).

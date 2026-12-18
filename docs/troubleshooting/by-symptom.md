@@ -162,6 +162,19 @@ check out `v2.8.4` or later in the Fleet checkout (it ships the trusted root), o
 `--accept-unverified-release` option does not apply: it covers only releases that lack proofs, and this release has
 them. Details: [Security patches](../operations/security-patches.md#verifier-unavailable).
 
+## The panel shows the base release after a security patch
+
+After an upgrade to a security patch such as 2.8.6, **Release** on the Overview and the version at the bottom of the
+menu still show the base release, such as 2.8.5. Edges show the patch number.
+
+1. Open **Infrastructure → Edges** and then an edge. **Agent version** shows the patch number, so the patch is
+   installed.
+2. Compare the patch with the release that fixed the display. Security patches of 2.8.6 and earlier report the base
+   release. Their images and fixes are the patch; only the number shown is old.
+
+**Fix:** none is needed for serving or security. The panels show the patch number from the next release on. Details:
+[Security patches](../operations/security-patches.md#patch-content).
+
 ## A change does not show up
 
 For a redirect, rewrite, header, or cache-rule change, also check the domain's
