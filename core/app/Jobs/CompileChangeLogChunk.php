@@ -39,7 +39,7 @@ class CompileChangeLogChunk implements ShouldBeUniqueUntilProcessing, ShouldQueu
 
     public function __construct(public int $chunkId)
     {
-        $this->onQueue((string) config('change_log.recompile.queue'));
+        $this->onQueue('change_log_recompile');
         $this->tries = (int) config('change_log.recompile.chunk_tries');
     }
 

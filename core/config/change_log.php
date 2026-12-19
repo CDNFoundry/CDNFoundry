@@ -18,8 +18,6 @@ return [
     ],
     // The batched recompile that writes every domain record again when the record format is raised.
     'recompile' => [
-        // Its own bounded lane (a Horizon supervisor), so it never queues ahead of a customer's compile on the edge lane.
-        'queue' => 'change_log_recompile',
         // Tries for one chunk. A chunk that fails them all is marked failed; resume runs it again.
         'chunk_tries' => 3,
         // A pending or running chunk with no change for this long is dispatched again, for a job that was lost with the queue.
