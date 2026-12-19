@@ -40,7 +40,7 @@ EXCEPTIONS_PATH = "security/patch-exceptions.yaml"
 EXCEPTION_MAX_DAYS = 90
 LOCK_SOURCES = {"composer": "core/composer.lock", "npm": "core/package-lock.json"}
 GO_MODULES = ("edge-agent/go.mod", "edge-gateway/go.mod")
-DOCKERFILES = ("core/Dockerfile", "docker/mmdb-updater/Dockerfile", "docker/nginx/Dockerfile.production", "docker/openresty/Dockerfile",
+DOCKERFILES = ("core/Dockerfile", "docker/mmdb-updater/Dockerfile", "docker/lightning-stream/Dockerfile", "docker/nginx/Dockerfile.production", "docker/openresty/Dockerfile",
                "edge-agent/Dockerfile", "edge-gateway/Dockerfile")
 COMPOSE = "compose.prod.yml"
 

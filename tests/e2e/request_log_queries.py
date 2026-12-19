@@ -96,15 +96,19 @@ foreach (['one domain' => $domains[0], 'twenty domains' => $domains, 'all domain
 }
 """
 
-# Real exports through the job, without a queue: a set of three domains for 24 hours (stopped by a size limit) and every
-# domain for the last 15 minutes. Rows read come from ClickHouse's own query log for the time each export ran.
+# Real exports through the job, without a queue: a set of three domains for 24 hours (stopped by a limit), every domain of a
+# set of more than 20,000 for the last 15 minutes (stopped by a limit) and for the last 2 minutes (complete). Rows read
+# come from ClickHouse's own query log for the time each export ran.
 EXPORTS = r"""
 use App\Jobs\ExportRequestLogs;
 use App\Models\Operation;
 use App\Models\User;
 $domains = array_map($domain, range(1, 20));
+foreach (array_chunk(range(%(first)d, %(first)d + %(domains)d - 1), 500) as $chunk) {
+    Domain::query()->insert(array_map(fn (int $id): array => ['id' => $id, 'name' => "d{$id}.example.test", 'display_name' => "d{$id}", 'revision' => 1, 'created_at' => now()->subDays(30), 'updated_at' => now()->subDays(30)], $chunk));
+}
 $admin = User::query()->forceCreate(['name' => 'export', 'email' => 'export@example.test', 'password' => bcrypt(Illuminate\Support\Str::random(32)), 'type' => 'admin']);
-foreach (['three domains, 24 hours' => [[1, 2, 3], 1440], 'all domains, 15 minutes' => [null, 15]] as $name => [$ids, $minutes]) {
+foreach (['three domains, 24 hours' => [[1, 2, 3], 1440], 'all domains, 15 minutes' => [null, 15], 'all domains, 2 minutes' => [null, 2]] as $name => [$ids, $minutes]) {
     $operation = Operation::query()->create(['actor_id' => $admin->id, 'type' => ExportRequestLogs::TYPE, 'status' => 'pending', 'input' => [
         'user_id' => $admin->id, 'domain_ids' => $ids, 'format' => 'ndjson', 'internal' => true,
         'from' => $to->subMinutes($minutes)->toIso8601String(), 'to' => $to->toIso8601String(), 'filters' => [],
@@ -120,9 +124,11 @@ foreach (['three domains, 24 hours' => [[1, 2, 3], 1440], 'all domains, 15 minut
         for ($lines = 0, $handle = fopen($file, 'rb'); fgets($handle) !== false; $lines++);
         fclose($handle);
     }
-    echo 'EXPORT ' . json_encode(['name' => $name, 'status' => $operation->status, 'error' => $operation->error, 'result' => $operation->result, 'lines' => $lines,
+    echo 'EXPORT ' . json_encode(['name' => $name, 'minutes' => $minutes, 'all' => $ids === null, 'status' => $operation->status, 'error' => $operation->error, 'result' => $operation->result, 'lines' => $lines,
         'ms' => (int) ((hrtime(true) - $started) / 1e6), 'peak_mib' => round((memory_get_peak_usage(true) - $base) / 1048576), 'from' => $operation->started_at?->format('Y-m-d H:i:s'), 'to' => now('UTC')->addSecond()->format('Y-m-d H:i:s')]) . "\n";
     Illuminate\Support\Facades\Storage::disk('local')->delete(ExportRequestLogs::path($operation));
+    // The next export starts in a later second, so the query log keeps the two apart.
+    sleep(2);
 }
 """
 
@@ -271,6 +277,7 @@ def cases() -> list[dict]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--events', type=int, default=2_000_000, help='raw events in the last 24 hours for the timing run')
+    parser.add_argument('--export-domains', type=int, default=20_000, help='domains with requests in the last 15 minutes for the export run')
     options = parser.parse_args()
 
     image = yaml.safe_load((ROOT / 'compose.prod.yml').read_text())['services']['clickhouse']['image']
@@ -383,29 +390,41 @@ def main() -> None:
         failed = [line for line in timings if '|FAIL' in line]
         assert not failed, f'queries over the page deadline or refused by a query limit: {failed}'
 
-        exports = [json.loads(line.removeprefix('EXPORT ')) for line in tinker(EXPORTS).splitlines() if line.startswith('EXPORT ')]
-        assert len(exports) == 2, exports
+        # The export set: many small domains with requests in the last 15 minutes, 10 rows each, beside the 20 large ones.
+        first = 100_001
+        query('INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, cache_status, country, edge_id, event_type, server_protocol, request_time_ms, client_ip, user_agent, request_id, security_action) '
+              f"SELECT now64(3) - toIntervalMillisecond(cityHash64(number, 5) % 900000), {first} + number % {options.export_domains}, concat('s', toString(number % {options.export_domains}), '.example.test'), 'GET', "
+              "concat('/s/', toString(number)), 200, 'HIT', 'DE', concat('edge-', toString(number % 8)), 'request', 'h2', 4, '198.51.100.7', 'curl/8.0', toString(generateUUIDv4()), 'allow' "
+              f"FROM numbers({options.export_domains * 10})")
+        exports = [json.loads(line.removeprefix('EXPORT ')) for line in tinker(EXPORTS % {'first': first, 'domains': options.export_domains}).splitlines() if line.startswith('EXPORT ')]
+        assert len(exports) == 3, exports
         query('SYSTEM FLUSH LOGS')
         parts = int(query("SELECT count() FROM system.parts WHERE database = 'cdnf' AND table = 'edge_events' AND active"))
         print(f'edge_events parts: {parts}')
-        print('export|rows|stopped by|domains complete|rows read|read per row|milliseconds|added MiB')
+        print('export|rows|stopped by|domains complete|reads|rows read|read per row|milliseconds|added MiB')
         for export in exports:
             result = export['result'] or {}
             assert export['status'] == 'succeeded', export
             assert export['lines'] == result['rows'] > 0, export
-            read = int(query("SELECT sum(read_rows) FROM system.query_log WHERE type = 'QueryFinish' AND user = 'cdnf_reader' "
-                             f"AND has(tables, 'cdnf.edge_events') AND event_time BETWEEN '{export['from']}' AND '{export['to']}'"))
-            print(f"{export['name']}|{result['rows']}|{result['stopped_by']}|{result['domains_complete']} of {result['domains_total']}|{read}|{read / result['rows']:.2f}|{export['ms']}|{export['peak_mib']}")
-            # Each page reads about its own rows along the (domain_id, occurred_at) key: at most three rows read per row written.
-            # ClickHouse reads whole granules of 8,192 rows, and a page needs one from every part that holds the domain's
-            # window, so a page of 1,000 rows cannot read fewer than that. Along the (domain_id, occurred_at) key it reads no
-            # more than one granule per part plus one: it never rescans the window.
-            pages = -(-result['rows'] // 1000) + result['domains_total']
-            assert read <= pages * (parts + 1) * 8192, f"{export['name']} read {read} rows in about {pages} pages over {parts} parts"
+            # Reads that the export broke off when the file was full count as well.
+            read, reads = map(int, query("SELECT sum(read_rows), count() FROM system.query_log WHERE type IN ('QueryFinish', 'ExceptionWhileProcessing') AND user = 'cdnf_reader' "
+                                         f"AND log_comment = 'request_log_export' AND event_time BETWEEN '{export['from']}' AND '{export['to']}'").split())
+            print(f"{export['name']}|{result['rows']}|{result['stopped_by']}|{result['domains_complete']} of {result['domains_total']}|{reads}|{read}|{read / result['rows']:.2f}|{export['ms']}|{export['peak_mib']}")
+            # One read along the (domain_id, occurred_at) key, and one more from the last row when the first ends without
+            # filling the file. The read never goes over a row twice, but two costs stay: ClickHouse starts with at least one
+            # granule of 8,192 rows from every part, and for many small domains the key cannot skip rows outside the window,
+            # so a short window reads every stored row of the domains it reaches. Measured on 18 December: 4.4 and 5.7 rows
+            # read per row written when the window holds the domains' rows, 13.8 for 2 minutes of 20,000 small domains.
+            outside = int(query(f"SELECT count() FROM cdnf.edge_events WHERE domain_id >= {first} AND occurred_at < now64(3) - toIntervalMinute({export['minutes']})")) if export['all'] else 0
+            limit = 3 * result['rows'] + outside + 4 * (parts + 1) * 8192
+            assert read <= limit, f"{export['name']} read {read} rows for {result['rows']} written, more than {limit}"
+            assert reads <= 2, f"{export['name']} took {reads} reads"
             # Memory the export itself adds, on top of the framework; the worker has 192 MiB.
             assert export['peak_mib'] <= 64, export
         assert exports[0]['result']['truncated'] is True and exports[0]['result']['stopped_by'] in ('rows', 'bytes'), exports[0]
-        assert exports[1]['result']['truncated'] is False and exports[1]['result']['domains_total'] >= 20, exports[1]
+        assert exports[1]['result']['truncated'] is True and exports[1]['result']['stopped_by'] in ('rows', 'bytes'), exports[1]
+        assert exports[1]['result']['domains_total'] == options.export_domains + 20 and 0 < exports[1]['result']['domains_complete'] < options.export_domains, exports[1]
+        assert exports[2]['result']['truncated'] is False and exports[2]['result']['domains_complete'] == exports[2]['result']['domains_total'], exports[2]
         print('exports passed')
         print('e2e request log queries passed')
     finally:

@@ -49,6 +49,9 @@ jobs:
         with:
           go-version: '1.26.12'
           cache: false
+      - if: matrix.language == 'go'
+        name: Install the LMDB headers the edge agent's runtime store builds against
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends liblmdb-dev
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}

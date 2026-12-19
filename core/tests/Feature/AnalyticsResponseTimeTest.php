@@ -116,7 +116,7 @@ class AnalyticsResponseTimeTest extends TestCase
     /** @return array<string, array{0: string, 1: string}> */
     public static function administratorBreakdowns(): array
     {
-        return ['hostname' => ['hostname', 'GROUP BY hostname '], 'country' => ['country', 'GROUP BY country '], 'edge' => ['edge', 'GROUP BY edge_id '], 'path' => ['path', 'GROUP BY hostname, path ']];
+        return ['hostname' => ['hostname', 'GROUP BY hostname '], 'country' => ['country', 'GROUP BY country '], 'edge' => ['edge', 'GROUP BY edge_id ']];
     }
 
     #[DataProvider('administratorBreakdowns')]
@@ -127,6 +127,15 @@ class AnalyticsResponseTimeTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())->getJson("/api/admin/analytics/response-time?by={$by}")->assertOk()->assertJsonPath('data', []);
 
         Http::assertSent(fn (Request $request): bool => str_contains($request->body(), $grouping) && ! str_contains($request->body(), 'domain_id'));
+    }
+
+    public function test_the_administrator_api_refuses_paths_across_every_domain(): void
+    {
+        Http::fake(['clickhouse.test*' => Http::response('')]);
+
+        $this->actingAs(User::factory()->admin()->create())->getJson('/api/admin/analytics/response-time?by=path')->assertUnprocessable()->assertJsonPath('errors.domain_id.0', 'Paths are read for one domain at a time. Select one domain.');
+
+        Http::assertNothingSent();
     }
 
     public function test_an_unreachable_store_answers_with_a_stable_error(): void

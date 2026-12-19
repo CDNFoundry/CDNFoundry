@@ -31,6 +31,11 @@ platform's own health over time, use [Grafana](../grafana.md).
 3. **Global usage CSV** under **Finalized usage** downloads the stored usage
    totals.
 
+**Compression savings** shows the hourly totals of the selected range when no
+domain is chosen, and the latest hours of one domain's events when you choose a domain.
+The path and event-level tables of **Cache and origin** and **Response time** read one
+domain, so with **Domain** empty they say to select one.
+
 Each section reports its own failure, so one failed query leaves the others on
 screen.
 

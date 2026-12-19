@@ -13,6 +13,8 @@ import urllib.request
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+RUNTIME_IMAGE = os.environ.get("CDNF_RUNTIME_IMAGE", "cdnfoundry/edge-runtime:e2e")
+from runtime_store_support import prepare, publish_runtime, store_mount  # noqa: E402
 BASE_URL = os.environ.get("CDNF_BASE_URL", "http://localhost:8080").rstrip("/")
 COMPOSE_FILE = os.environ.get("CDNF_COMPOSE_FILE", "compose.dev.yml")
 NAME = "cdnf-e2e-security-e2e"
@@ -292,14 +294,19 @@ def status(response: subprocess.CompletedProcess[str], expected: int, reason: st
 def control(task_id: str, active: bool, actions: list[str], expires_at: int | None = None) -> dict:
     payload = {"task_id": task_id, "action": "emergency_mode", "active": active, "actions": actions, "expires_at": expires_at}
     response = run("docker", "exec", NAME, "wget", "-q", "-O-", "--header=X-Edge-Status-Token: runtime-test-token", "--header=Content-Type: application/json", f"--post-data={json.dumps(payload, separators=(',', ':'))}", "http://127.0.0.1:9080/control")
+    # Workers keep a copy of the emergency actions, refreshed every half second.
+    time.sleep(0.7)
     return json.loads(response.stdout)["data"]
 
 
 def main() -> None:
     run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "--force-recreate", "origin-http")
     run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "mmdb-updater")
-    qualify_profile_control_plane()
-    run("docker", "build", "-f", "docker/openresty/Dockerfile", "-t", "cdnfoundry/edge-runtime:e2e", ".")
+    # The control-plane part needs the development stack on CDNF_BASE_URL; the cell part below does not.
+    if not os.environ.get("CDNF_SKIP_CONTROL_PLANE"):
+        qualify_profile_control_plane()
+    if not os.environ.get("CDNF_SKIP_IMAGE_BUILD"):
+        run("docker", "build", "-f", "docker/openresty/Dockerfile", "-t", RUNTIME_IMAGE, ".")
     with tempfile.TemporaryDirectory(prefix="cdnf-e2e-") as directory:
         os.chmod(directory, 0o755)
         temporary = pathlib.Path(directory)
@@ -317,7 +324,8 @@ def main() -> None:
         }
         state = {"schema_version": 1, "sequence": 1, "generation_id": "e2e-generation-1", "certificates": {}, "hosts": hosts}
         runtime = temporary / "active.json"
-        runtime.write_text(json.dumps(state, separators=(",", ":")))
+        prepare(temporary)
+        publish_runtime(temporary, "active", json.dumps(state, separators=(",", ":")))
         for file in (runtime, temporary / "tls.key", temporary / "tls.crt"):
             file.chmod(0o644)
         run("docker", "run", "-d", "--name", NAME, "--network", EDGE_NETWORK,
@@ -327,7 +335,7 @@ def main() -> None:
             "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", "EDGE_STATUS_TOKEN=runtime-test-token", "-e", "EDGE_ACCESS_LOG_STDOUT=true",
             "-e", "GEOIP_DATABASE=/mmdb/GeoLite2-City.mmdb", "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro",
             "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
-            "-v", f"{MMDB_VOLUME}:/mmdb:ro", "cdnfoundry/edge-runtime:e2e")
+            "-v", f"{MMDB_VOLUME}:/mmdb:ro", *store_mount(temporary), RUNTIME_IMAGE)
         try:
             run("docker", "exec", NAME, "sh", "-c", "if test -f /var/lib/nginx/tmp/nginx-without-syslog.conf; then openresty -t -c /var/lib/nginx/tmp/nginx-without-syslog.conf; else openresty -t; fi")
             time.sleep(1.2)
@@ -392,7 +400,7 @@ def main() -> None:
             assert capacity["memory_limit"] == 512 * 1024 * 1024, decoded["cell"]
             assert capacity["memory_usage"] <= capacity["memory_limit"], decoded["cell"]
 
-            runtime.write_text('{"schema_version":1,"hosts":"invalid"}')
+            publish_runtime(temporary, "active", '{"schema_version":1,"hosts":"invalid"}')
             time.sleep(1.2)
             status(curl("healthy.example"), 200)
             logs = run("docker", "logs", NAME, check=False).stdout + run("docker", "logs", NAME, check=False).stderr

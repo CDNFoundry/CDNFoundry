@@ -21,12 +21,14 @@ run; the workflow does not assemble it by hand.
 Mutable channel tags are convenience aliases only. Deploy the `image` digest
 from `release-manifest.json`.
 
-The release contains only the seven CDNFoundry-built images: `core`, `web`,
-`edge-control`, `edge-runtime`, `edge-agent`, `edge-gateway`, and `mmdb-updater`.
+The release contains only the eight CDNFoundry-built images: `core`, `web`,
+`edge-control`, `edge-runtime`, `edge-agent`, `edge-gateway`, `mmdb-updater`, and `lightning-stream`.
 Supply-chain verification, scanning, signing, and provenance cover these images
 only.
 
-Upstream software is not built, scanned, or signed by this project. This covers Caddy, PostgreSQL, Vector, Prometheus, Alertmanager, node-exporter, Grafana, Loki, ClickHouse, PowerDNS, and dnsdist. Compose references each upstream image by its readable tag and exact registry digest, for example `prom/prometheus:v3.13.3@sha256:...`. It mounts the configuration files that CDNFoundry owns. The publishers maintain those images. To upgrade one, change its pinned digest in Compose and qualify the result.
+Upstream software is not built, scanned, or signed by this project. This covers Caddy, PostgreSQL, Vector, Prometheus, Alertmanager, node-exporter, Grafana, Loki, ClickHouse, PowerDNS, and dnsdist. PowerDNS Lightning Stream is the exception: it has no published image, so the project builds it from one pinned upstream commit (see below). Compose references each upstream image by its readable tag and exact registry digest, for example `prom/prometheus:v3.13.3@sha256:...`. It mounts the configuration files that CDNFoundry owns. The publishers maintain those images. To upgrade one, change its pinned digest in Compose and qualify the result.
+
+The runtime store links the `lmdb` library (OpenLDAP Public License) of the Alpine package index. The edge-agent build stage installs `lmdb-dev` and the final image installs `lmdb`; the edge-runtime image already carries `lmdb` for ModSecurity and reads the store through it. The Alpine base images are pinned by digest, so the library version moves only with a base image change. The store adds no Go module and no Lua rock. See [the runtime store](../architecture/runtime-store.md#libraries-and-licences).
 
 PostgreSQL uses the official image and entrypoint with its data directory unchanged. Make a verified backup before you upgrade an existing installation.
 
@@ -69,7 +71,7 @@ cosign verify-blob \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   release-manifest.json
 jq -e --arg commit "$CDNF_SOURCE_COMMIT" '.source_commit == $commit and
-  (.images | length == 7 and all(.image | test("@sha256:[0-9a-f]{64}$")))' release-manifest.json
+  (.images | length == 8 and all(.image | test("@sha256:[0-9a-f]{64}$")))' release-manifest.json
 ```
 
 For every digest in the manifest:
@@ -118,7 +120,7 @@ fleet = json.loads(Path('fleet.json').read_text())
 commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
 require(manifest['source_commit'] == commit, 'Manifest source differs from checkout')
 components = {'core', 'web', 'edge-control', 'edge-runtime', 'edge-agent',
-              'edge-gateway', 'mmdb-updater'}
+              'edge-gateway', 'mmdb-updater', 'lightning-stream'}
 rows = manifest['images']
 require(len(rows) == len(components) and {r['component'] for r in rows} == components,
         'Manifest components are missing or duplicated')
@@ -179,11 +181,19 @@ Each classification matches only the Grafana backend at `usr/share/grafana/bin/g
 | CVE-2026-21728 | [Frontend configuration](https://github.com/grafana/tempo/blob/525d1bab07e0/modules/frontend/config.go) sets the search maximum to 256 × 1024. The pinned changelog includes the 2.10.2 fix. |
 | CVE-2026-28377 | [S3 configuration](https://github.com/grafana/tempo/blob/525d1bab07e0/tempodb/backend/s3/config.go) uses `flagext.Secret` for the customer encryption key. The pinned changelog includes the 2.10.3 fix. |
 
-This approval does not accept a running affected Tempo server, and it does not waive any other Grafana or plugin finding. Grafana is an upstream image that Compose pins by digest. The seven images this project builds do not ship it, so these classifications only matter if a scanned image contains that exact binary.
+This approval does not accept a running affected Tempo server, and it does not waive any other Grafana or plugin finding. Grafana is an upstream image that Compose pins by digest. The eight images this project builds do not ship it, so these classifications only matter if a scanned image contains that exact binary.
 
 `python3 tests/e2e/trivy_classifications.py` exercises the pinned scanner. Matching findings are classified. Different versions, paths, or packages, unapproved findings, an expired approval, and an end-of-life OS still fail.
 
 ## Updating dependencies and bases
+
+Every dependency, image and service must be open source and free to use in
+production with no subscription, paid plan or licence key. A project that also
+sells a separate paid edition is acceptable only when the open-source build we
+pin carries an OSI-approved licence and we use none of the paid features. The
+object store is SeaweedFS under Apache-2.0 on that basis. Check the licence in
+the image labels or the source repository before adding or replacing one, and
+name it in the page that documents the service.
 
 1. Resolve the exact multi-platform manifest digest from the upstream registry
    and review the publisher/release notes.
@@ -264,6 +274,10 @@ If a dependency, workflow, action, or image is suspected:
 Run `make supply-chain-check` locally to reject mutable production bases,
 floating Git inputs/actions, missing checksums/labels/lockfiles, and incomplete
 release evidence controls.
+
+## Lightning Stream image
+
+The optional [Lightning Stream DNS distribution](dns-nodes.md#distribute-zones-with-lightning-stream) needs PowerDNS Lightning Stream, which its authors publish as source only. `docker/lightning-stream/Dockerfile` builds it from the upstream tag `v1.0.5` at commit `143e640f9953969f2381ab8c2219db0f895457ad` (MIT licence) with a Go toolchain and a Debian base that are both pinned by digest. The runtime image is assembled from scratch and holds only the binary, the Debian glibc it links against (LMDB file locks must match the PowerDNS image's libc), bash for the health check, and the CA bundle, so no package manager or unused Debian package ships in it. Dependencies of the pinned release that have published advisories are moved to their first fixed versions during the build; the Dockerfile lists each one. The build is a CDNFoundry image: CI scans, signs, and attests it like the other seven, and the release manifest carries it as `lightning-stream`. A release made before this image existed has no such entry. Fleet still verifies it, and the image is needed only when the Lightning Stream mode is on. To move to a newer upstream release, change the commit and the digests in the Dockerfile and qualify the result.
 
 ## Image registry
 

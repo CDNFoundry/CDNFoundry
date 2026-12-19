@@ -50,7 +50,7 @@ The suite covers policies, validation, idempotency, lifecycle, DNS, Geo-DNS, the
 
 ## Go modules
 
-CI checks formatting, vet, tests, and build in both Go modules, `edge-agent` and `edge-gateway`. It also runs `govulncheck`. Run the same checks in each module:
+CI checks formatting, vet, tests, and build in both Go modules, `edge-agent` and `edge-gateway`. It also runs `govulncheck`. The edge agent's runtime store uses cgo and the LMDB C library, so install its headers first (`liblmdb-dev` on Debian and Ubuntu, `lmdb-dev` on Alpine); CI installs them the same way. Run the same checks in each module:
 
 ```sh
 cd edge-agent

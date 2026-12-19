@@ -7,6 +7,7 @@ use App\Enums\UserType;
 use App\Jobs\EnsureManagedCertificates;
 use App\Jobs\IssueManagedCertificate;
 use App\Jobs\ReconcileDnsZone;
+use App\Jobs\RefreshRenewalWindows;
 use App\Models\AcmeChallenge;
 use App\Models\Domain;
 use App\Models\Operation;
@@ -14,6 +15,9 @@ use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
 use App\Models\User;
 use App\Support\Notifications\EventPublisher;
+use App\Support\PlatformSettings;
+use App\Support\RenewalSchedule;
+use App\Support\SharedKeyEpochs;
 use Filament\Notifications\Notification;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -52,13 +56,15 @@ class DispatchManagedTlsMaintenance extends Command
                     ReconcileDnsZone::dispatch($domain->id)->afterCommit();
                 });
             });
+        $this->scheduleRenewals($limit);
         $this->queueDomains($limit);
         $this->recoverOrders($limit);
+        SharedKeyEpochs::prune();
 
         $admins = User::query()->where('type', UserType::Admin)->whereNull('disabled_at')->get();
         if ($admins->isNotEmpty()) {
             TlsCertificate::query()->where('status', 'active')->whereNull('alerted_at')
-                ->where('expires_at', '<=', now()->addDays((int) config('services.acme.expiry_alert_days')))
+                ->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))
                 ->orderBy('expires_at')->limit($limit)->get()->each(function (TlsCertificate $certificate) use ($admins): void {
                     Notification::make()->danger()->title('TLS certificate expiring')
                         ->body("Domain {$certificate->domain->name}: certificate {$certificate->id} expires {$certificate->expires_at->toIso8601String()}.")
@@ -78,6 +84,29 @@ class DispatchManagedTlsMaintenance extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Gives certificates issued before the renewal spread was turned on a fixed renewal time, and asks the authority for its
+     * renewal window when ACME Renewal Information is on. Both are bounded per run and repeat safely.
+     */
+    private function scheduleRenewals(int $limit): void
+    {
+        $settings = app(PlatformSettings::class);
+        $window = (int) $settings->valueOrDefault('certificates', 'acme_renewal_window_days');
+        if ($window > 0) {
+            $renewBefore = (int) $settings->valueOrDefault('certificates', 'acme_renew_before_days');
+            TlsCertificate::query()->where('kind', 'managed')->where('status', 'active')->whereNull('renew_at')->where('expires_at', '>', now())
+                ->orderBy('expires_at')->limit($limit)->get()->each(fn (TlsCertificate $certificate) => $certificate->forceFill([
+                    'renew_at' => RenewalSchedule::spread($certificate->id, $certificate->expires_at, $renewBefore, $window),
+                ])->saveQuietly());
+        }
+        if ($settings->valueOrDefault('certificates', 'acme_ari_enabled')) {
+            TlsCertificate::query()->where('kind', 'managed')->where('status', 'active')->where('expires_at', '>', now())
+                ->where(fn ($query) => $query->whereNull('renewal_info_checked_at')->orWhere('renewal_info_checked_at', '<=', now()->subDay()))
+                ->orderBy('renewal_info_checked_at')->limit($limit)->pluck('id')->chunk(RefreshRenewalWindows::CHUNK)
+                ->each(fn ($ids) => RefreshRenewalWindows::dispatch($ids->values()->all()));
+        }
     }
 
     private function recoverOrders(int $limit): void

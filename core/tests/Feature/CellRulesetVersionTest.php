@@ -43,7 +43,7 @@ class CellRulesetVersionTest extends TestCase
         config(['services.metrics.token' => 'metrics-test-token']);
         $this->app['auth']->forgetGuards();
 
-        return $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+        return $this->scrapeMetrics('metrics-test-token')->assertOk()->getContent();
     }
 
     public function test_dataset_versions_are_bounded_and_invalid_reports_preserve_the_last_report(): void

@@ -6,6 +6,7 @@ use App\Models\SystemSetting;
 use App\Support\PlatformSettings;
 use Filament\Navigation\NavigationManager;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
@@ -22,6 +23,14 @@ abstract class TestCase extends BaseTestCase
         app()->forgetInstance(NavigationManager::class);
 
         return parent::call($method, $uri, $parameters, $cookies, $files, $server, $content);
+    }
+
+    /** The endpoint serves the stored gauges, so a test that changes state builds a fresh snapshot the way the scheduler does. */
+    protected function scrapeMetrics(string $token): TestResponse
+    {
+        Artisan::call('cdnf:metrics:snapshot');
+
+        return $this->withToken($token)->get('/metrics');
     }
 
     /** Active origin monitoring is off for a new installation; tests that exercise checks turn it on the way an administrator would. */

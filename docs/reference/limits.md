@@ -55,12 +55,65 @@ their documented bounds. The per-user and per-domain caps are under
 | `tls` | 2 | 128 MiB | 3 | 120 s |
 | `purge` | 1 | 128 MiB | 3 | 120 s |
 | `bulk_maintenance` | 1 | 192 MiB | 2 | 300 s |
+| `change_log_recompile` | 4 for each Horizon container | 256 MiB | 3 | 600 s |
 | `log_exports` | 1 | 192 MiB | 1 | 300 s |
-| `assistant` | 1 | 128 MiB | 1 | 45 s |
+| `assistant` | 1 | 128 MiB | 1 | 75 s |
 
-Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
+Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. A platform-wide recompile of the change log runs on `change_log_recompile`, which no other work uses. A lane is degraded when it holds more than 1,000 jobs or its oldest waiting job is older than 15 minutes; `change_log_recompile` queues one job per chunk, so it has no depth bound and is degraded only when a chunk has waited more than an hour. `CDNFoundryQueueBacklog` uses the same bounds. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
 
 Health marks a queue degraded when its depth is above 1,000 or its oldest job is older than 900 seconds.
+
+## Change log
+
+| Limit | Value |
+| --- | --- |
+| Entries in one segment | 1,000 (`change_log.segment_entries`) |
+| Segments written in one publisher run | 20, then the job queues itself again |
+| One object | The per-domain artifact limit, `max_domain_artifact_bytes` (2 MiB by default); a larger object fails the compile |
+| Object store memory and processes (when on) | 1 GiB, 512 processes |
+| Object store capacity | 100 volumes of 1 GiB |
+| Object-store node (distributed) | 2 GiB, 1024 processes, 100 volumes of 1 GiB; two copies of each volume, so usable capacity is half of the sum |
+| Distributed store size | At least 3 enabled object-store nodes and 2 nodes in the balancer; 3 or 5 Raft masters |
+| Balancer | 256 MiB; a request body up to 32 MiB is buffered so a failed node can be retried; retries for up to 20 s; health check every 3 s with a 2 s timeout |
+| Publisher | One at a time, on the `edge` lane |
+| Recompile chunk | 1,000 domains by default, 500 to 2,000 (**Recompile chunk (domains)** in the Change log settings); one job each, 3 tries, on the `change_log_recompile` lane |
+| Rows in one multi-row append statement | 1,000 |
+| Domains appended under one hold of the writer lock by a recompile | 250 |
+| Recompile chunk not moving | Dispatched again after 15 minutes (`change_log.recompile.stale_minutes`) |
+
+See [the change log](../architecture/change-log.md).
+
+### An agent applying the log
+
+These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
+
+| Limit | Value |
+| --- | --- |
+| One segment | 1,000 entries from the publisher; the agent accepts up to 5,000 entries and 8 MiB |
+| One object fetched | 4 MiB, checked against its digest |
+| Parallel object fetches while applying a segment | 8 |
+| Domain records and certificates it holds | Only the domains this host serves, and the certificates they name; other domains keep a digest of 64 bytes |
+| Environment size | 8 GiB of address space in `change-log-state` of the agent state directory, not memory |
+| Retry of a segment that does not follow the applied position | After 30 seconds, doubling to 5 minutes |
+| Samples of a difference in the heartbeat | 5, each at most 300 characters; the rejection text at most 500 |
+| A difference counts as one after | 30 seconds, while the log is fully applied |
+
+## Regional hubs
+
+| Limit | Value |
+| --- | --- |
+| Hubs in an agent's list | 2, then the control region |
+| Long poll wait | 20 seconds at most, polled every 500 ms |
+| Segments in one answer | 50 |
+| Delivery requests per client certificate | 12,000 a minute (`change-log-delivery` limiter) |
+| Hub cache | `EDGE_HUB_CACHE_MAX_BYTES`, 8 GiB by default; least recently used files go first, the newest segment stays |
+| Verified index | `EDGE_HUB_INDEX_LIMIT`, 200,000 entries |
+| Waiting long polls on one hub | 2,000 |
+| Concurrent reads from the control plane by one hub | 8, with 4 background object fetches |
+| Attempt timeout | 4 seconds for a hub, 10 seconds for the control region |
+| Retry of a failed source | After 30 seconds, doubling to 5 minutes |
+
+See [Regional hubs](../architecture/regional-hubs.md).
 
 ## Security profiles
 
@@ -105,6 +158,19 @@ Measured on a staging fleet from one client address:
 | A request whose body is not complete within the maximum request seconds, for example one sent a byte at a time | `408` with the reason `request_duration_exceeded`. |
 | One header field above 8 KB on HTTP/1.1, or about 16 KB on HTTP/2, or more than about 32 KB of headers in total | HTTP/1.1: `400`. HTTP/2: the connection is closed without a status. A request line above 8 KB answers `414`. |
 | Many concurrent uncached requests to a slow origin | `504` after the origin timeout; the cell stays up and cached objects keep answering. |
+
+## Runtime store
+
+These bounds apply when the optional [runtime store](../architecture/runtime-store.md) is on.
+
+| Limit | Value |
+| --- | --- |
+| One record (host, certificate, or IP list) | 1 MiB; a larger one fails the activation and the previous state keeps serving |
+| Cells in one store | 32 |
+| Decoded host records one worker keeps | 4,096 (`EDGE_STORE_CACHE_ENTRIES`) |
+| Decoded certificate records one worker keeps | 512 |
+| Largest size of the store | 64 GiB of address space (`EDGE_STORE_MAP_BYTES`); the memory-backed volume is capped by `EDGE_STORE_SIZE` (default 2g) |
+| Runtime file a cell loads when the store is off | 64 MiB, about 10,900 TLS hostnames |
 
 ## Standard cell resources
 
@@ -161,6 +227,8 @@ objects until it fits.
 | --- | --- |
 | Aggregate query range | 90 days |
 | Raw query range | 24 hours |
+| Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log reads events across domains |
+| Metrics gauge snapshot | Rebuilt every minute; a scrape runs no database query |
 | Domains in one Analytics or log view | 5,000 |
 | Vector batch, request and DNS sinks | 1,000 events or 2 seconds |
 | Vector batch, security sink | 500 events or 1 second |

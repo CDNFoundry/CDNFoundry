@@ -80,3 +80,7 @@ func (c *client) verifySigned(encoded, checksum, signature, scope string, sequen
 	}
 	return nil, failure
 }
+
+func (c *client) persistIdentity() error {
+	return c.writeAgentSecret(filepath.Join(c.dir, "identity.json"), c.id)
+}

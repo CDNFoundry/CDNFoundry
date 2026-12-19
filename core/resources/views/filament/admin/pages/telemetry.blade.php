@@ -143,7 +143,7 @@
                 </x-filament::section>
             </div>
 
-            <x-filament::section heading="Compression savings" :description="'Latest ' . $state['meta']['raw_window_hours'] . ' hours'" icon="phosphor-arrows-in" data-testid="telemetry-compression">
+            <x-filament::section heading="Compression savings" :description="$state['filters']['domain'] === null ? 'Hourly totals for the selected range' : 'Latest ' . $state['meta']['raw_window_hours'] . ' hours'" icon="phosphor-arrows-in" data-testid="telemetry-compression">
                 @if (isset($failed['compression']))
                     <x-ui.empty-state title="Compression analytics unavailable" />
                 @else
@@ -177,7 +177,7 @@
                                 <td class="px-3 py-2 text-right tabular-nums">{{ number_format(((float) ($row['savings_ratio'] ?? 0)) * 100, 1) }}%</td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="px-3 py-6 text-center text-gray-500">No compression events were recorded in the latest {{ $state['meta']['raw_window_hours'] }} hours.</td></tr>
+                            <tr><td colspan="6" class="px-3 py-6 text-center text-gray-500">{{ $state['filters']['domain'] === null ? 'No compression events were recorded in the selected range.' : 'No compression events were recorded in the latest ' . $state['meta']['raw_window_hours'] . ' hours.' }}</td></tr>
                         @endforelse
                     </x-ui.data-table>
                     @if ($state['compression']['has_more'] || $state['compression']['expanded'])

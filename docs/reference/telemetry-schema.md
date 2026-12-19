@@ -39,6 +39,8 @@ from the collector's own settings and never reads them from the event.
 | `security_reason` | low-cardinality string, 64 characters |
 | `request_rule` | Up to eight comma-separated `redirect:id`, `rewrite:id`, `header:id`, or `cache:id` entries; at most 256 characters. Empty when no rule acted or the value failed validation |
 | `shadow_rule` | Up to eight comma-separated references (`r3` for a domain rule, `5` for a platform rule) of the shadow rules that matched the request; at most 128 characters. Empty when none matched or the value failed validation. The hourly table `rule_matches_hourly` counts these and the enforced `security_rule` by rule and mode |
+| `challenge_stage` | `page` when the request was answered with the browser check page, `solved` when it was an accepted answer to the check, empty otherwise and on rows written before the column existed. Anything else fails validation and is emptied |
+| `challenge_solve_ms` | For a `solved` request, the milliseconds from its check page being issued to the answer, by the clock of the cell that accepted it, at most 600,000; 0 for every other request |
 | `client_key` | A keyed hash (12 lowercase hexadecimal characters) of the client key a mitigated or shadow-matched request was counted by, derived with the node secret, so it differs on every edge and is not the address. Empty for other requests and for rows written before the column existed; anything else fails validation and is emptied |
 | `snapshot_sequence` | The sequence of the signed snapshot the cell judged a mitigated or shadow-matched request under; 0 for other requests and older rows |
 | `edge_id` | the edge host: the collector sets it, so a cell name is never an edge identity. 64 characters |
@@ -156,12 +158,14 @@ ClickHouse materialized views roll raw events into smaller tables as they arrive
 | Raw `edge_events` and `dns_events` | one row per event | 7 days |
 | Edge hourly (`edge_hourly`) | domain, hour, hostname, status, cache status, geography, edge | 400 days |
 | Edge daily (`edge_daily`) | the same keys, per day | 3 years |
+| Compression hourly (`edge_compression_hourly`) | domain, hour, encoding, profile, fallback. Counters: requests, compressed bytes and the identity bytes they stand for. The platform compression view reads it. It has no backfill, so history starts at the hour it was created | 400 days |
 | Edge usage hourly (`edge_usage_hourly`) | domain, hour. Counters: allowed requests, `bytes_in`, `bytes_out` (bytes sent) and cache hits, the same definitions as the cell counters. Blocked requests and other events are not counted. `edge_usage_hourly_start` records the first hour it holds in full | 400 days |
 | Traffic 1-minute (`edge_traffic_1m`) | domain, PoP, region, edge, method, protocol, IP version, status, cache status, origin role, WAF action, security class, country. It has no hostname, so it stays small | 48 hours |
 | Traffic hourly and daily (`edge_traffic_hourly`, `edge_traffic_daily`) | the 1-minute keys plus hostname and TLS version and cipher | 400 days, 3 years |
 | Volume 1-minute and hourly (`edge_volume_1m`, `edge_volume_hourly`) | domain, PoP, region, edge, cell, country. Counters: requests, `bytes_in` (upload) and `bytes_sent` (download). Nothing per hostname, path, or client | 48 hours, 400 days |
 | DNS hourly (`dns_hourly`) | domain, zone, hour, type, response code, geography, cluster | 400 days |
 | Rule matches (`rule_matches_hourly`) | requests per rule reference and mode (`enforce` or `shadow`), per domain and hour | 400 days |
+| Challenge hourly (`challenge_hourly`) | domain, hour, challenge stage (`page` or `solved`), and for answers a solve time band (`under 2 s`, `2 to 5 s`, `5 to 15 s`, `15 to 60 s`, `over 60 s`). Counters: requests and the sum of `challenge_solve_ms`. Pages without a matching answer are abandoned checks. Nothing per visitor, client, or path | 400 days |
 | DNS daily (`dns_daily`) | the same keys, per day | 3 years |
 | DNS 1-minute (`dns_traffic_1m`) | live DNS view | 48 hours |
 | DNS top names (`dns_top_names`) | the 20 busiest query names for each hour and zone | 400 days |

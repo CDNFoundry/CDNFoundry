@@ -717,3 +717,37 @@ def test_hostile_forms_and_requests_always_get_an_answer(served, capfd):
     # The server still serves after all of it, and nothing printed a Python traceback.
     assert get(port, "/")[0] == 200
     assert "Traceback" not in capfd.readouterr().err
+
+
+def test_the_plan_lists_the_waves_and_the_inventory_groups_hosts_by_region_and_pop(served, tmp_path: Path) -> None:
+    web, port = served
+    add_node(web, port, "pop-1", "edge", "203.0.113.9")
+    private, public = release.generate_key(tmp_path / "keys")
+    post(port, "/upgrade/trust", {"csrf": web.csrf, "key": public.read_text()})
+    import re
+
+    env = {n: f"ghcr.io/o/{n.lower()}@sha256:{'a' * 64}" for n in set(re.findall(r"\$\{(CDNF_[A-Z_]+_IMAGE)", (ROOT / "compose.prod.yml").read_text()))}
+    doc = release.sign_file(release.build(ROOT, release="v2.0.1", env_images=env), private.read_bytes())
+    body = post(port, "/upgrade/plan", {"csrf": web.csrf, "manifest": json.dumps(doc)})[1]
+    assert "<h2>Waves</h2>" in body and "canary" in body and 'name="waves"' in body
+    inventory = get(port, "/inventory")[1]
+    assert "Regions and PoPs" in inventory and "pop-1" in inventory
+
+
+def test_rollout_settings_are_saved_and_a_bad_value_is_refused(served) -> None:
+    web, port = served
+    add_node(web, port)
+    fields = {"csrf": web.csrf, "mode": "waves", "parallel_total": "20", "pop_share_percent": "34", "soak_seconds": "60",
+              "error_rate_percent": "1.5", "p95_latency_ms": "1500", "store_lag_seconds": "90"}
+    assert post(port, "/rollout/settings", fields)[0] == 303
+    assert "Rollout settings" in get(port, "/upgrade")[1] and 'value="20"' in get(port, "/upgrade")[1]
+    status, body, _ = post(port, "/rollout/settings", {**fields, "parallel_total": "999"})
+    assert status == 400 and "parallel_total" in body
+
+
+def test_resuming_without_a_held_rollout_fails_the_job_with_a_reason(served) -> None:
+    web, port = served
+    add_node(web, port)
+    status, _body, response = post(port, "/rollout/resume", {"csrf": web.csrf})
+    assert status == 303
+    assert "No rollout in waves is held" in wait_job(port, response.getheader("Location"))

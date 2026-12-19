@@ -8,7 +8,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import databases, ha
+from . import databases, ha, rollout
+from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
+from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
 from .common import (
     StateError,
     ValidationError,
@@ -31,7 +33,7 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
@@ -62,7 +64,9 @@ GLOBAL_SECRET_NAMES = {
 
 # Created only when a standby control node is added; a single-node fleet does not hold them.
 # `usage-db-password` is the password of a remote usage database the operator supplies.
-OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password"}
+# `object-store-*` are created only while the optional object store is on.
+# `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
+OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -152,6 +156,10 @@ class FleetState:
 
     def load(self) -> dict[str, Any]:
         state = load_json(self.state_file)
+        # Migration of an inventory written before PoPs were recorded: each host is its own PoP until the operator groups it.
+        # The value is written with the next change to the inventory.
+        for name, node in state.get("nodes", {}).items():
+            node.setdefault("pop", name)
         self.validate(state, require_secrets=False)
         return state
 
@@ -176,6 +184,8 @@ class FleetState:
                 "backups": {"mode": "disabled", "repository": None, "region": None},
                 "origin_probe": {"mode": "disabled"},
                 "upload_scanner": {"mode": "disabled"},
+                "object_store": {"mode": "auto"},
+                "dns_distribution": {"mode": "axfr", "packet_cache_entries": 0, "packet_cache_max_ttl": 3},
             },
             "nodes": {},
             "metadata": {
@@ -226,6 +236,12 @@ class FleetState:
         for path in entries[keep:]:
             path.unlink(missing_ok=True)
 
+    def restore(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        """Write an earlier inventory back after a failed change; it is validated like any other write."""
+        candidate = copy.deepcopy(snapshot)
+        self._write(candidate)
+        return candidate
+
     def transaction(self) -> "StateTransaction":
         return StateTransaction(self)
 
@@ -252,6 +268,7 @@ class FleetState:
             raise ValidationError("Invalid origin probe mode")
         if features.get("upload_scanner", {"mode": "disabled"}).get("mode") not in UPLOAD_SCANNER_MODES:
             raise ValidationError("Invalid upload scanner mode")
+        rollout.normalize_settings(features.get("rollout"))
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -270,6 +287,7 @@ class FleetState:
                 raise ValidationError(f"Invalid role for {name}: {node.get('role')}")
             validate_region(node.get("region", ""))
             validate_region(node.get("location", ""), "location")
+            validate_region(node.get("pop") or name, "pop")
             hostname = validate_hostname(node.get("hostname", ""))
             if hostname in hostnames:
                 raise ValidationError(f"Duplicate hostname: {hostname}")
@@ -293,6 +311,8 @@ class FleetState:
 
         ha.validate(state)
         databases.validate(state)
+        validate_object_store(state)
+        validate_dns_distribution(state)
         if sum(1 for node in state.get("nodes", {}).values() if node.get("role") == "usage") > 1:
             raise ValidationError("At most one usage-role node is supported")
         if monitoring.get("mode") == "dedicated":
@@ -338,6 +358,9 @@ class FleetState:
         name = validate_node_name(node["name"])
         if name in state["nodes"]:
             raise ValidationError(f"Node already exists: {name}")
+        if node.get("role") == "object-store" and object_store_kind(state) == "distributed":
+            # A node of a running cluster receives no request until it holds its share: `object-store add` activates it.
+            node = {**node, "draining": node.get("draining", True)}
         clean = self._normalize_node(state, node)
         candidate = copy.deepcopy(state)
         candidate.update(copy.deepcopy(top_level or {}))
@@ -400,6 +423,8 @@ class FleetState:
             "role": role,
             "region": validate_region(node.get("region", "global")),
             "location": validate_region(node.get("location", node.get("region", "global")), "location"),
+            # The site that holds the host. An inventory written before PoPs were recorded has none: each host is then its own PoP.
+            "pop": validate_region(node.get("pop") or name, "pop"),
             "hostname": validate_hostname(hostname),
             "public_ipv4": validate_ip(node.get("public_ipv4"), required=True),
             "public_ipv6": validate_ip(node.get("public_ipv6")),
@@ -447,6 +472,8 @@ class FleetState:
                 "repository": config.get("repository"),
                 "region": config.get("region") or "us-east-1",
             }
+        elif feature == "rollout":
+            candidate["features"][feature] = rollout.normalize_settings(config)
         elif feature == "databases":
             target = config.get("target")
             entry = databases.normalize(str(target), config)
@@ -468,9 +495,27 @@ class FleetState:
             if mode not in UPLOAD_SCANNER_MODES:
                 raise ValidationError("Invalid upload scanner mode")
             candidate["features"][feature] = {"mode": mode}
+        elif feature == "object_store":
+            mode = config["mode"]
+            if mode not in OBJECT_STORE_MODES:
+                raise ValidationError("Invalid object store mode")
+            previous = candidate["features"].get("object_store", {})
+            section: dict[str, Any] = {"mode": mode}
+            if mode == "external":
+                section.update(normalize_external(config, previous))
+            if mode == "distributed":
+                section["masters"] = list(config.get("masters") or previous.get("masters") or choose_masters(candidate))
+            candidate["features"][feature] = section
+        elif feature == "dns_distribution":
+            candidate["features"][feature] = normalize_dns_distribution(config, candidate["features"].get("dns_distribution", {}))
         else:
             raise ValidationError(f"Unknown feature: {feature}")
         self.validate(candidate, require_secrets=False)
+        if feature == "dns_distribution" and candidate["features"][feature]["mode"] == "lightning_stream" and not self.dry_run \
+                and object_store_kind(candidate) != "external":
+            # The nodes' read-only key pair of a Fleet-run object store; an external store's pair is the operator's.
+            for name in READER_SECRETS:
+                self.ensure_secret(name)
         self._write(candidate)
         return candidate
 

@@ -69,7 +69,7 @@ Fleet rejects any field that is not listed on this page.
 | `operator_domain` | Domain for the control panel, `edge-control`, and node names. Host it at an independent DNS provider |
 | `platform_domain` | Domain that holds the platform nameserver names |
 | `release` | Exact tag or commit label. Moving names such as `latest`, `main`, and `master` are rejected |
-| `acme_email` | Contact address for certificate issuance |
+| `acme_email` | Contact address for certificate issuance. It seeds the Certificates setting on the first migration; change it later in Platform settings |
 | `ipv6` | `true` plans IPv6 on every node. Use a JSON boolean |
 
 The global fields may also sit at the top level of the file.

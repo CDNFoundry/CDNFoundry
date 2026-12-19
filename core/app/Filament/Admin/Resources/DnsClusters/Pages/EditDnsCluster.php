@@ -4,7 +4,7 @@ namespace App\Filament\Admin\Resources\DnsClusters\Pages;
 
 use App\Enums\DomainLifecycleState;
 use App\Filament\Admin\Resources\DnsClusters\DnsClusterResource;
-use App\Jobs\ReconcileDnsZone;
+use App\Jobs\ReconcileDnsZoneBatch;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Jobs\TestDnsCluster;
 use App\Models\AuditLog;
@@ -37,7 +37,7 @@ class EditDnsCluster extends EditRecord
         if ($this->record->wasChanged('enabled') && $this->record->enabled) {
             ReconcilePlatformDnsIdentity::dispatch();
             Domain::query()->where('lifecycle_state', DomainLifecycleState::Active->value)->orderBy('id')
-                ->chunkById(100, fn ($domains) => $domains->each(fn ($domain) => ReconcileDnsZone::dispatch($domain->id)));
+                ->chunkById((int) config('dns.bulk_batch_size'), fn ($domains) => ReconcileDnsZoneBatch::dispatch($domains->pluck('id')->all()));
         }
     }
 }

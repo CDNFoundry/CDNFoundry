@@ -15,6 +15,7 @@ use App\Models\EdgePool;
 use App\Models\EmergencyMode;
 use App\Models\Operation;
 use App\Models\User;
+use App\Support\PlatformSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -69,7 +70,7 @@ class OperationsApiTest extends TestCase
         foreach (['queue_workers', 'mmdb', 'edge_listeners', 'edge_cells', 'service_pools', 'edge_configuration', 'edge_placements', 'edge_capacity', 'emergency_modes', 'dns_deployments', 'purges'] as $component) {
             $this->assertContains($response->json("data.components.{$component}.status"), ['healthy', 'degraded', 'unavailable']);
         }
-        $this->assertSame(['interactive', 'dns', 'edge', 'verification', 'tls', 'purge', 'bulk_maintenance', 'log_exports', 'assistant', 'notifications', 'log-push'], array_keys($response->json('data.queues')));
+        $this->assertSame(['interactive', 'dns', 'edge', 'verification', 'tls', 'purge', 'bulk_maintenance', 'log_exports', 'assistant', 'notifications', 'log-push', 'change_log_recompile'], array_keys($response->json('data.queues')));
     }
 
     public function test_component_health_detects_runtime_drift_pressure_and_stale_mmdb(): void
@@ -78,7 +79,8 @@ class OperationsApiTest extends TestCase
         $mmdb = tempnam(sys_get_temp_dir(), 'cdnf-mmdb-health-');
         file_put_contents($mmdb, 'qualified-mmdb-placeholder');
         touch($mmdb, now()->subHours(49)->timestamp);
-        config(['services.geoip.database' => $mmdb, 'services.geoip.stale_hours' => 48]);
+        config(['services.geoip.database' => $mmdb]);
+        app(PlatformSettings::class)->update('telemetry', ['mmdb_stale_hours' => 48]);
 
         try {
             $admin = User::factory()->admin()->create();
@@ -195,7 +197,7 @@ class OperationsApiTest extends TestCase
             ]],
         ]);
         $this->get('/metrics')->assertNotFound();
-        $response = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->assertHeader('content-type', 'text/plain; version=0.0.4; charset=utf-8');
+        $response = $this->scrapeMetrics('metrics-test-token')->assertOk()->assertHeader('content-type', 'text/plain; version=0.0.4; charset=utf-8');
         $response->assertSee('cdnfoundry_component_health')
             ->assertSee('cdnfoundry_edge_gateway_activations_total{edge="'.$edge->id.'",pop="metrics-edge"} 4', false)
             ->assertSee('cdnfoundry_edge_gateway_connections_accepted_total{edge="'.$edge->id.'",pop="metrics-edge"} 10', false)

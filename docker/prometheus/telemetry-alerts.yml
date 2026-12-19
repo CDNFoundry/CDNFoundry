@@ -123,6 +123,15 @@ groups:
           summary: The ClickHouse disk has not been checked for free space for over an hour, so old telemetry would not be dropped if it filled
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#telemetry-disk-budget
           dashboard_url: /d/cdnf-telemetry-pipeline
+      - alert: ControlPlaneMetricsSnapshotStale
+        # cdnf:metrics:snapshot builds the control-plane gauges every minute; /metrics only serves the stored copy and reports its age.
+        expr: cdnfoundry_metrics_snapshot_age_seconds > 300 or cdnfoundry_metrics_snapshot_ready == 0
+        for: 5m
+        labels: { team: platform, severity: warning, dashboard: cdnf-control-plane }
+        annotations:
+          summary: The control-plane health gauges have not been refreshed for over five minutes, so alerts built on them may be reading old values
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#metrics-snapshot-stale
+          dashboard_url: /d/cdnf-control-plane
       - alert: UsageFinalizationStale
         # The finalizer builds every hour without coverage, hourly. A newest built hour older than three hours means it is not running.
         expr: cdnfoundry_usage_coverage_age_seconds > 10800
@@ -143,7 +152,7 @@ groups:
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#backup-stale
           dashboard_url: /d/cdnf-backups
       - alert: CDNFoundryQueueBacklog
-        expr: cdnfoundry_queue_depth > 1000 or cdnfoundry_queue_oldest_job_age_seconds > 900
+        expr: cdnfoundry_queue_depth{queue!="change_log_recompile"} > 1000 or cdnfoundry_queue_oldest_job_age_seconds{queue!="change_log_recompile"} > 900 or cdnfoundry_queue_oldest_job_age_seconds{queue="change_log_recompile"} > 3600
         for: 5m
         labels: { team: platform, severity: warning, dashboard: cdnf-control-plane }
         annotations:
@@ -172,6 +181,14 @@ groups:
         labels: { team: noc, severity: critical, dashboard: cdnf-dns-authoritative }
         annotations:
           summary: DNSdist authoritative ingress is unavailable
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#dns-cluster-failure
+          dashboard_url: /d/cdnf-dns-authoritative
+      - alert: DNSLightningStreamLag
+        expr: max by (lmdb) (lightningstream_syncer_snapshots_generated_last_unix_seconds{job="dns-lightning",role="dns-primary"}) - on (lmdb) group_right () lightningstream_receiver_snapshots_last_received_seconds{job="dns-lightning",role=~"dns|dns-edge",syncer_instance!=""} > 60
+        for: 3m
+        labels: { team: noc, severity: warning, dashboard: cdnf-dns-authoritative }
+        annotations:
+          summary: A DNS node is more than a minute behind the newest zone snapshot of the DNS primary
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#dns-cluster-failure
           dashboard_url: /d/cdnf-dns-authoritative
       - alert: EdgeGatewayUnready

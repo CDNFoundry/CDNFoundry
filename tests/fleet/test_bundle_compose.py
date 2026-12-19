@@ -234,3 +234,38 @@ def test_probe_policy_reconciliation_uses_only_the_installed_worker_plan(tmp_pat
     assert result.ok and len(result.done) == 4
     result = engine.reconcile_origin_probe()
     assert result.ok and result.done == []
+
+
+def test_certificate_and_geoip_tunables_are_not_rendered_and_the_contact_email_still_is(tmp_path: Path) -> None:
+    store = FleetState(tmp_path / "state")
+    state = store.init({"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v2.0.0", "acme_email": "acme@example.test"})
+    state = store.add_node(state, {"name": "control-1", "role": "control", "public_ipv4": "93.184.216.10", "extra_env": images()})
+    out = tmp_path / "bundles"
+    Renderer(ROOT, store, out).render(store.load())
+    rendered = (out / "control-1" / ".env.prod").read_text()
+    for key in ("ACME_ORDER_BUDGET_PER_HOUR", "ACME_RENEW_BEFORE_DAYS", "ACME_DNS_TTL", "ACME_CHALLENGE_LIFETIME_MINUTES",
+                "ACME_INITIAL_JITTER_SECONDS", "TLS_EXPIRY_ALERT_DAYS", "MMDB_STALE_HOURS"):
+        assert f"{key}=" not in rendered, f"{key} is a Platform setting now"
+        assert key not in (ROOT / "compose.prod.yml").read_text()
+    # The contact email stays: the ingress proxy's own certificate account and the first value of the setting come from it.
+    assert "ACME_CONTACT_EMAIL=acme@example.test" in rendered
+
+
+def test_the_runtime_store_is_rendered_off_and_one_node_can_turn_it_on(tmp_path: Path) -> None:
+    store = FleetState(tmp_path / "state")
+    state = store.init({"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v2.0.0", "acme_email": "acme@example.test"})
+    state = store.add_node(state, {"name": "control-1", "role": "control", "public_ipv4": "93.184.216.10", "extra_env": images()})
+    state = store.add_node(state, {"name": "pop-1", "role": "edge", "public_ipv4": "93.184.216.13", "extra_env": images()})
+    state = store.add_node(state, {"name": "pop-2", "role": "edge", "public_ipv4": "93.184.216.14", "extra_env": {**images(), "EDGE_RUNTIME_STORE": "true", "EDGE_STORE_SIZE": "8g", "EDGE_STORE_FROM_CHANGE_LOG": "true"}})
+    out = tmp_path / "bundles"
+    Renderer(ROOT, store, out).render(store.load())
+
+    def env(name: str) -> dict[str, str]:
+        return dict(line.split("=", 1) for line in (out / name / ".env.prod").read_text().splitlines() if "=" in line and not line.startswith("#"))
+
+    assert (env("pop-1")["EDGE_RUNTIME_STORE"], env("pop-1")["EDGE_STORE_SIZE"]) == ("false", "2g"), "off by default"
+    assert (env("pop-2")["EDGE_RUNTIME_STORE"], env("pop-2")["EDGE_STORE_SIZE"]) == ("true", "8g"), "the node's own setting wins and survives a re-render"
+    assert (env("pop-1")["EDGE_STORE_FROM_CHANGE_LOG"], env("pop-2")["EDGE_STORE_FROM_CHANGE_LOG"]) == ("false", "true"), "filling the store from the change log is off unless a node turns it on"
+    for name in ("pop-1", "pop-2"):
+        done = subprocess.run(["docker", "compose", "--env-file", ".env.prod", "--profile", "*", "config", "--quiet"], cwd=out / name, capture_output=True, text=True, check=False)
+        assert done.returncode == 0, done.stderr[-400:]

@@ -29,4 +29,14 @@ MARKDOWN)->toHtml();
         self::assertStringNotContainsString('<span>', $markup);
         self::assertStringNotContainsString('<img', $markup);
     }
+
+    public function test_code_formatting_renders_as_plain_text(): void
+    {
+        $markup = AssistantReplyMarkup::render("Verify the zone with `dig`.\n\n```\ndig NS <host>\n```")->toHtml();
+
+        self::assertStringContainsString('Verify the zone with dig.', $markup);
+        self::assertStringContainsString('<p>dig NS &lt;host&gt;</p>', $markup);
+        self::assertStringNotContainsString('<code', $markup);
+        self::assertStringNotContainsString('<pre', $markup);
+    }
 }

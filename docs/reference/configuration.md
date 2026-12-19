@@ -33,6 +33,7 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | `APP_URL` | control | Canonical public control-panel URL |
 | `ASSISTANT_DOCUMENTATION_PATH` | image-managed | Local assistant documentation corpus. The production image bundles the guides and reference pages. Development reads the checkout. |
 | `ASSISTANT_DOCUMENTATION_VERSION` | image-managed | Version returned with each documentation result. The production build supplies the release version. Development reads the checkout's `VERSION` file. |
+| `CDNF_RELEASE_VERSION` | image-managed | Release tag the core image was built from, such as `v2.8.6`. The panels, **Release** on the Overview, and the update API report it, so a security patch shows its own number while `VERSION` stays at the base release. A build without a release tag, such as development, reports the checkout's `VERSION`. |
 | `CDNF_BROWSER_ASSISTANT` | disposable browser qualification | Enable the seeded assistant conversation fixture with `true`. Production ignores this setting. |
 | `SESSION_SECURE_COOKIE` | HTTPS control | Secure-cookie flag; production default `true` |
 | `CONTROL_BIND` | control | Host publication for web; default `127.0.0.1:8080` |
@@ -101,12 +102,37 @@ object storage; other Restic backends need their own credential/mount wiring.
 | --- | --- | --- |
 | `RESTIC_REPOSITORY` | optional control | Restic storage location, such as `s3:https://endpoint/bucket/prefix`; empty disables built-in backups |
 | `RESTIC_PASSWORD_FILE` | configured backup | Absolute file containing the separate Restic encryption password |
+| `RESTIC_CACHE_DIR` | optional | Restic's local metadata cache; default `storage/restic-cache`, because the root filesystem is read only |
 | `BACKUP_ACCESS_KEY_ID` | configured S3 backup | Bucket/prefix-scoped access key |
 | `BACKUP_SECRET_ACCESS_KEY` | configured S3 backup | Bucket/prefix-scoped secret |
 | `BACKUP_DEFAULT_REGION` | S3 repository | Default `us-east-1` |
 | `BACKUP_KEEP_DAILY` | configured backup | Daily snapshots kept by the prune; default 14 |
 | `BACKUP_KEEP_WEEKLY` | configured backup | Weekly snapshots kept by the prune; default 8 |
 | `BACKUP_KEEP_MONTHLY` | configured backup | Monthly snapshots kept by the prune; default 6 |
+| `OBJECT_STORE_ENABLED` | control | `true` turns the optional [object store](../operations/object-store.md) on; default `false`. Fleet renders it from the object store mode |
+| `OBJECT_STORE_ENDPOINT` | control | S3 endpoint of the object store when it is on: `http://object-store:8333` for the single node and the distributed store (the balancer), the `https` endpoint of an external service. Empty with the store off |
+| `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY` | control, when the store is on | The one identity of the object store. Fleet generates them for the single node and the distributed store, and reads them from the vault (`object-store-external-access-key`, `object-store-external-secret-key`) for an external service |
+| `EDGE_HUBS` | edge | Ordered list of at most two hubs, `<hub edge id>=https://<host>[:port]`, separated by commas. Empty means the agent follows no change log. Fleet renders it |
+| `EDGE_RUNTIME_STORE` | edge agent | `true` makes the agent write the [runtime store](../architecture/runtime-store.md) and publish small pointer files for cells; default `false`. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true` |
+| `EDGE_STORE_FROM_CHANGE_LOG` | edge agent | `true` makes the agent apply the verified [change log](../architecture/change-log.md#how-an-agent-applies-the-log) and build the runtime store from it as well as from the artifacts; default `false`. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`, and the agent refuses to start without them. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=true` |
+| `EDGE_STORE_DIR` | edge agent | Directory of the runtime store; Compose sets `/var/lib/cdnfoundry/store`, a memory-backed volume in production |
+| `EDGE_STORE_MAP_BYTES` | edge agent | Largest size the store can grow to, in bytes, at least 64 MiB; default 64 GiB of address space |
+| `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, rendered by Fleet and changed per node with `--extra-env`, not reserved up front |
+| `EDGE_STORE_ROOT` | cell | Directory where the cell finds the runtime store; default `/var/lib/cdnfoundry/store` |
+| `EDGE_STORE_CACHE_ENTRIES` | cell | Decoded host records one worker keeps in memory when the store is on; default 4096 |
+| `EDGE_IDENTITY_CA_CERTIFICATE` | edge, hub | Path of the public edge identity authority certificate the agent and hub verify peers with. Fleet copies the public certificate only |
+| `EDGE_HUB_PORT` | hub | Published TCP port of the hub; default 8443 |
+| `EDGE_HUB_CACHE_MAX_BYTES` | hub | Upper bound of the hub cache on disk; default 8589934592 (8 GiB), minimum 1048576 |
+| `EDGE_HUB_CACHE_DIR` | hub | Directory of the hub cache and index; Compose sets `/var/lib/cdnfoundry/hub` |
+| `EDGE_HUB_LISTEN` | hub | Listen address of the hub inside the container; Compose sets `:8443` |
+| `EDGE_HUB_INDEX_LIMIT` | hub | Entries of the verified index; default 200000 |
+| `EDGE_HUB_MEMORY`, `EDGE_HUB_CPUS` | hub | Container limits; defaults 512m and 1 |
+| `OBJECT_STORE_BUCKET` | control | Bucket of the change log; default `cdnfoundry-change-log` |
+| `OBJECT_STORE_REGION` | control | S3 region name; default `us-east-1`. Fleet renders it. Cloudflare R2 uses `auto` |
+| `OBJECT_STORE_PATH_STYLE` | control | `true` addresses the bucket as `endpoint/BUCKET` (default and required by SeaweedFS), `false` as `BUCKET.endpoint`. Fleet renders it; `configure-object-store --virtual-host-style` sets `false` for an external service |
+| `OBJECT_STORE_NODE_ADDRESS`, `OBJECT_STORE_NODE_NAME`, `OBJECT_STORE_MASTERS`, `OBJECT_STORE_RUN_MASTER`, `OBJECT_STORE_VOLUME_MAX` | object-store node | The node's advertised address, its rack name, the comma-separated `address:9333` master list, `true` on the three masters, and the volume bound (100). Fleet renders them from the inventory |
+| `OBJECT_STORE_TLS_CERTIFICATE`, `OBJECT_STORE_TLS_PRIVATE_KEY` | object-store node | The certificate and key files of the node's S3 gateway; Fleet copies the node certificate of the fleet CA to `secrets/` with group 1000 |
+| `OBJECT_STORE_S3_CONFIG_FILE` | control, object-store node | Identity file the `object-store` and `object-store-node` services mount at `/run/secrets/object-store-s3.json`; Fleet writes it with mode 0640 and group 1000 |
 | `BACKUP_RESTORE_ALLOWED` | restore executor | Must be true in explicit maintenance context; default false |
 
 ## Managed TLS
@@ -114,17 +140,28 @@ object storage; other Restic backends need their own credential/mount wiring.
 | Variable | Required | Meaning and default |
 | --- | --- | --- |
 | `ACME_ENABLED` | control | Compose sets true |
-| `ACME_CONTACT_EMAIL` | control | ACME account contact |
+| `ACME_CONTACT_EMAIL` | control | Contact of the ingress proxy's certificate account. It also seeds the **Certificates** setting once, when the migration first runs; afterwards the setting in Platform settings is the only source for managed issuance |
 | `ACME_DIRECTORY_URL` | control | Let's Encrypt production directory by default |
-| `ACME_ORDER_BUDGET_PER_HOUR` | control | New-order ceiling; default `20` |
 | `TLS_UPLOAD_TRUST_FILE` | control | Optional PEM bundle of root certificates that replaces the system store when validating uploaded certificate chains. Leave empty to trust the operating system roots; set it for a private PKI. `compose.prod.yml` passes the variable to the containers but does not mount a file. Add a read-only mount of the bundle with a Compose override, and set the variable to the path inside the container. |
+| `ACME_ZEROSSL_EAB_KID`, `ACME_ZEROSSL_EAB_HMAC_KEY`, `ACME_GOOGLE_EAB_KID`, `ACME_GOOGLE_EAB_HMAC_KEY` | optional, secret | External account binding of ZeroSSL and Google Trust Services. An authority listed in Platform settings without both of its values is never used |
 | `ACME_VERIFY_TLS` | optional | Verify ACME directory TLS; default true, false only for local Pebble |
-| `ACME_RENEW_BEFORE_DAYS` | optional | Renewal window; default `30` |
-| `ACME_DNS_TTL` | optional | Challenge TTL; default `30` seconds |
 | `ACME_DNS_PROBE_SERVER` | optional | Direct DNSdist probe hostname for test or private installations; production defaults to each enabled cluster's nameservers |
-| `ACME_CHALLENGE_LIFETIME_MINUTES` | optional | Challenge expiry; default `30` |
-| `ACME_INITIAL_JITTER_SECONDS` | optional | Initial spread; default `300` |
-| `TLS_EXPIRY_ALERT_DAYS` | optional | Administrator expiry warning; default `14` |
+
+The order budget, renewal window, challenge lifetime and TTL, first-order spread,
+expiry warning and the GeoIP stale threshold are Platform settings. Fleet no
+longer writes these variables. The migration that creates the setting reads each
+one once, from the process that runs it, and keeps it when it is valid; after
+that the variable is ignored. See [Platform settings](platform-settings.md#certificates).
+
+| Variable | Seeds the setting | Default |
+| --- | --- | --- |
+| `ACME_ORDER_BUDGET_PER_HOUR` | New orders per hour | `20` |
+| `ACME_RENEW_BEFORE_DAYS` | Renew before expiry (days) | `30` |
+| `ACME_DNS_TTL` | Challenge record TTL (seconds) | `30` |
+| `ACME_CHALLENGE_LIFETIME_MINUTES` | Challenge lifetime (minutes) | `30` |
+| `ACME_INITIAL_JITTER_SECONDS` | First order spread (seconds) | `300` |
+| `TLS_EXPIRY_ALERT_DAYS` | Expiry warning (days) | `14` |
+| `MMDB_STALE_HOURS` | GeoIP database stale threshold (hours) | `48` |
 
 ## Managed WAF
 
@@ -139,6 +176,13 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `PDNS_DB_PASSWORD` | control | PowerDNS PostgreSQL password for the primary |
 | `PDNS_API_KEY` | control, DNS | PowerDNS API credential: the primary's on the control host, the local node's on each DNS node |
 | `DNS_BIND_V4` | DNS | DNSdist IPv4 publication; default `0.0.0.0` |
+| `DNS_DISTRIBUTION` | control | How zones reach DNS nodes: `axfr` (default; catalog and transfers) or `lightning_stream` (LMDB and the object store). Fleet renders it from `configure-dns-distribution`. See [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream) |
+| `DNSDIST_PACKET_CACHE_ENTRIES` | DNS | Bound on the DNSdist packet cache; `0` (default) is off, at most `5000000` |
+| `DNSDIST_PACKET_CACHE_MAX_TTL` | DNS | Ceiling in seconds for any cached answer, `1` to `30`, default `3`. `_acme-challenge.` names are never cached |
+| `CDNF_LIGHTNING_STREAM_IMAGE` | DNS, control | The digest-pinned Lightning Stream image of the release. Needed only with `DNS_DISTRIBUTION=lightning_stream` |
+| `DNS_LIGHTNING_BUCKET`, `DNS_LIGHTNING_REGION`, `DNS_LIGHTNING_INSTANCE` | DNS, control | The bucket (`cdnfoundry-dns-lightning`), the S3 region, and the instance name of this host in Lightning Stream. Fleet renders them |
+| `DNS_LIGHTNING_PRIMARY_ENDPOINT`, `DNS_LIGHTNING_NODE_ENDPOINT` | control, DNS | The S3 endpoint the primary uses (the store balancer or the external endpoint) and the one DNS nodes use. Fleet renders a placeholder while the mode is off, because Compose refuses an empty required value |
+| `PROMETHEUS_DNS_LIGHTNING_TARGETS_FILE` | telemetry | Generated file_sd targets for the Lightning Stream metrics on port `8500`; an empty list while the mode is off |
 | `EDGE_GATEWAY_BINDINGS` | edge agent | Optional rollout override. When absent, the agent fetches the bounded, revisioned edge/pool endpoint candidate over mTLS; when set, this static JSON remains authoritative. |
 | `EDGE_CELL_TARGETS` | edge agent | Optional development-only JSON map from stable cell names to private container HTTP/HTTPS endpoints; production host-network cells use control-plane loopback targets |
 | `EDGE_GATEWAY_ADDRESSES` | edge agent | Optional development-only JSON array of at most two gateway listener IPs; never set in production |
@@ -173,7 +217,6 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `LOKI_URL` | optional control | Default `http://loki:3100`. The health page checks Loki readiness here. |
 | `ALERTMANAGER_URL` | optional control | Default `http://alertmanager:9093`. The health page reads the running configuration from it to report whether alerts have a receiver |
 | `VECTOR_METRICS_URL` | optional control | Vector metrics probe URL when overridden |
-| `MMDB_STALE_HOURS` | optional control | Health threshold; default `48` |
 | `MMDB_PROVIDER` | updater | `ipfire` (default, verified with the bundled IPFire public key), `dbip-npm` (verified against the registry's SHA-512), `dbip-jsdelivr`, `dbip-official`, `ip66`, or `generic`. Production accepts a download only when it is verified: `ipfire` and `dbip-npm` verify themselves; other providers need `MMDB_EXPECTED_SHA256` or `MMDB_CHECKSUM_URL`. `generic` needs `MMDB_DOWNLOAD_URL`. IPFire supplies country, continent and ASN for IPv4/IPv6 without credentials. Custom MMDB URLs override either output independently |
 | `MMDB_IPFIRE_DOWNLOAD_URL` | updater | Optional mirror of the signed IPFire download. Signature verification always uses the bundled IPFire public key |
 | `MMDB_TARGET_FILE` | updater | Default `GeoLite2-City.mmdb` |

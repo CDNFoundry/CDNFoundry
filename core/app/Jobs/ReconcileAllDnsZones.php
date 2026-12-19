@@ -33,10 +33,10 @@ class ReconcileAllDnsZones implements ShouldBeUniqueUntilProcessing, ShouldQueue
         $ids = Domain::query()->where('lifecycle_state', DomainLifecycleState::Active->value)
             ->where('id', '>', $cursor)->orderBy('id')->limit(500)->pluck('id');
         $operation->update(['status' => 'running', 'started_at' => $operation->started_at ?? now(), 'attempts' => $operation->attempts + 1]);
-        foreach ($ids as $id) {
-            ReconcileDnsZone::dispatch($id);
-            $dispatched++;
-            $cursor = $id;
+        foreach ($ids->chunk((int) config('dns.bulk_batch_size')) as $batch) {
+            ReconcileDnsZoneBatch::dispatch($batch->values()->all());
+            $dispatched += $batch->count();
+            $cursor = (int) $batch->last();
         }
         $hasMore = $ids->count() === 500 && Domain::query()->where('lifecycle_state', DomainLifecycleState::Active->value)->where('id', '>', $cursor)->exists();
         $operation->update([

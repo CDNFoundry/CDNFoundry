@@ -47,8 +47,12 @@ x-core-env: &core-env
   GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb
   ACME_ENABLED: "true"
   ACME_DIRECTORY_URL: ${ACME_DIRECTORY_URL}
+  # Optional external account bindings of the extra certificate authorities; an authority without one is never used.
+  ACME_ZEROSSL_EAB_KID: ${ACME_ZEROSSL_EAB_KID}
+  ACME_ZEROSSL_EAB_HMAC_KEY: ${ACME_ZEROSSL_EAB_HMAC_KEY}
+  ACME_GOOGLE_EAB_KID: ${ACME_GOOGLE_EAB_KID}
+  ACME_GOOGLE_EAB_HMAC_KEY: ${ACME_GOOGLE_EAB_HMAC_KEY}
   ACME_CONTACT_EMAIL: ${ACME_CONTACT_EMAIL:?ACME_CONTACT_EMAIL is required}
-  ACME_ORDER_BUDGET_PER_HOUR: ${ACME_ORDER_BUDGET_PER_HOUR}
   EDGE_IDENTITY_CA_CERTIFICATE: /run/secrets/edge-identity-ca.crt
   EDGE_PROXY_SECRET_FILE: /run/secrets/edge-proxy-secret.conf
   # PHP-FPM listens only on this address of the private fpm network, not on the control network.
@@ -75,18 +79,12 @@ x-core-env: &core-env
   GRAFANA_EXPLORE_URL: ${GRAFANA_EXPLORE_URL}
   # Operator tunables. .env.prod holds every value; the template and Fleet write the application defaults.
   ACME_VERIFY_TLS: ${ACME_VERIFY_TLS}
-  ACME_RENEW_BEFORE_DAYS: ${ACME_RENEW_BEFORE_DAYS}
-  ACME_DNS_TTL: ${ACME_DNS_TTL}
   ACME_DNS_PROBE_SERVER: ${ACME_DNS_PROBE_SERVER}
-  ACME_CHALLENGE_LIFETIME_MINUTES: ${ACME_CHALLENGE_LIFETIME_MINUTES}
-  ACME_INITIAL_JITTER_SECONDS: ${ACME_INITIAL_JITTER_SECONDS}
-  TLS_EXPIRY_ALERT_DAYS: ${TLS_EXPIRY_ALERT_DAYS}
   TLS_UPLOAD_TRUST_FILE: ${TLS_UPLOAD_TRUST_FILE}
   BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY}
   BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY}
   BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY}
   BACKUP_RESTORE_ALLOWED: ${BACKUP_RESTORE_ALLOWED}
-  MMDB_STALE_HOURS: ${MMDB_STALE_HOURS}
   VECTOR_METRICS_URL: ${VECTOR_METRICS_URL}
   WAF_RULESET_VERSION: ${WAF_RULESET_VERSION}
   EDGE_IDENTITY_VALIDITY_DAYS: ${EDGE_IDENTITY_VALIDITY_DAYS}
@@ -98,6 +96,17 @@ x-core-env: &core-env
   CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-enforce}
   CONTROL_NODE_NAME: ${CONTROL_NODE_NAME}
   CONTROL_PEER_ADDRESSES: ${CONTROL_PEER_ADDRESSES}
+  # The optional private object store that receives the signed change log segments and their objects. Fleet renders
+  # OBJECT_STORE_ENABLED=false and empty values while it is off, and the change log is then served from PostgreSQL.
+  OBJECT_STORE_ENABLED: ${OBJECT_STORE_ENABLED}
+  OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT}
+  # How zones reach the DNS nodes: axfr, or lightning_stream through the object store.
+  DNS_DISTRIBUTION: ${DNS_DISTRIBUTION:?DNS_DISTRIBUTION is required}
+  OBJECT_STORE_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY}
+  OBJECT_STORE_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY}
+  OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET}
+  OBJECT_STORE_REGION: ${OBJECT_STORE_REGION}
+  OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE}
 
 x-edge-cell: &edge-cell
   logging: *bounded-logging
@@ -410,6 +419,104 @@ services:
       timeout: 3s
       retries: 20
 
+  # Optional private S3-compatible object store for the change log: signed segments, their objects, and later snapshots.
+  # Off by default: without it the control plane serves the log from PostgreSQL. Fleet adds the object-store profile when
+  # regional hubs exist or the operator asks. It holds derived data only; PostgreSQL is the source, so the contents can be
+  # rebuilt. Reachable on the control network alone, with one access key. Capacity is bounded: 100 volumes of 1 GiB.
+  object-store:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    mem_limit: 1g
+    pids_limit: 512
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    profiles: [object-store]
+    command: [server, -dir=/data, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=1024, -volume.max=100, -filer, -s3, -s3.config=/run/secrets/object-store-s3.json]
+    volumes: [object-store:/data, "${OBJECT_STORE_S3_CONFIG_FILE:?OBJECT_STORE_S3_CONFIG_FILE is required}:/run/secrets/object-store-s3.json:ro"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    networks: [control]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8333/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  # One member of the distributed object store: a SeaweedFS master (Raft, on the first three nodes only), volume server,
+  # filer and S3 gateway in one process. Volumes keep two copies on two different nodes. The ports are published for the
+  # other store nodes and the control nodes only: Fleet's firewall admits fleet addresses and drops everything else. The
+  # S3 gateway speaks TLS with the node certificate of the fleet CA. Fleet renders every value and starts the profile
+  # on `object-store` nodes only.
+  object-store-node:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    mem_limit: 2g
+    pids_limit: 1024
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    profiles: [object-store-node]
+    command:
+      - server
+      - -dir=/data
+      - -ip=${OBJECT_STORE_NODE_ADDRESS:?OBJECT_STORE_NODE_ADDRESS is required}
+      - -ip.bind=0.0.0.0
+      - -master=${OBJECT_STORE_RUN_MASTER:?OBJECT_STORE_RUN_MASTER is required}
+      - -master.peers=${OBJECT_STORE_MASTERS:?OBJECT_STORE_MASTERS is required}
+      - -master.volumeSizeLimitMB=1024
+      - -master.defaultReplication=010
+      - -master.telemetry=false
+      - -volume.max=${OBJECT_STORE_VOLUME_MAX:?OBJECT_STORE_VOLUME_MAX is required}
+      - -dataCenter=cdnfoundry
+      - -rack=${OBJECT_STORE_NODE_NAME:?OBJECT_STORE_NODE_NAME is required}
+      - -filer
+      - -s3
+      - -s3.config=/run/secrets/object-store-s3.json
+      - -s3.cert.file=/run/secrets/object-store-tls.crt
+      - -s3.key.file=/run/secrets/object-store-tls.key
+    ports: ["9333:9333", "19333:19333", "8080:8080", "18080:18080", "8888:8888", "18888:18888", "8333:8333"]
+    volumes:
+      - object-store-node:/data
+      - ${OBJECT_STORE_S3_CONFIG_FILE:?OBJECT_STORE_S3_CONFIG_FILE is required}:/run/secrets/object-store-s3.json:ro
+      - ${OBJECT_STORE_TLS_CERTIFICATE:?OBJECT_STORE_TLS_CERTIFICATE is required}:/run/secrets/object-store-tls.crt:ro
+      - ${OBJECT_STORE_TLS_PRIVATE_KEY:?OBJECT_STORE_TLS_PRIVATE_KEY is required}:/run/secrets/object-store-tls.key:ro
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    networks: [egress]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: [CMD-SHELL, "wget -q --no-check-certificate -O /dev/null https://127.0.0.1:8333/status && wget -q -O /dev/null http://127.0.0.1:8080/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  # The one stable address of a distributed object store: `object-store:8333` on the control network, on every control
+  # node. It sends each request to the first healthy store node (so a read right after a write reads the same filer)
+  # and, when a node fails, to the next one. Active health checks take a failed node out in seconds. Fleet renders the
+  # node list into generated/object-store/Caddyfile.
+  object-store-balancer:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 256m
+    image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [object-store-balancer]
+    environment:
+      XDG_CONFIG_HOME: /config
+      XDG_DATA_HOME: /data
+    volumes:
+      - ./generated/object-store/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./pki/fleet-ca.crt:/etc/caddy/fleet-ca.crt:ro
+    networks:
+      control: { aliases: [object-store] }
+      egress: {}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /config, /data]
+    healthcheck: { test: [CMD, wget, -qO-, http://127.0.0.1:2019/config/], interval: 10s, timeout: 3s, retries: 10 }
+
   redis:
     logging: *bounded-logging
     <<: *hardened
@@ -492,6 +599,8 @@ services:
     volumes:
       - ./docker/pdns/primary.conf:/etc/powerdns/pdns.conf:ro
       - ./docker/pdns/production-start.sh:/usr/local/bin/pdns-production-start:ro
+      # The LMDB database of the Lightning Stream distribution; empty and unused with the catalog and transfer distribution.
+      - pdns-lmdb:/var/lib/powerdns-lmdb
     depends_on:
       pdns-db: { condition: service_healthy }
     # The API is reachable only through control and dns-private; ingress carries the published
@@ -523,6 +632,7 @@ services:
       - ./docker/pdns/production-start.sh:/usr/local/bin/pdns-production-start:ro
       - ./docker/pdns/geoip-zones.yml:/etc/powerdns/geoip-zones.yml:ro
       - pdns-node:/var/lib/powerdns
+      - pdns-lmdb:/var/lib/powerdns-lmdb
       - mmdb:/mmdb:ro
     depends_on:
       mmdb-updater: { condition: service_healthy }
@@ -533,6 +643,79 @@ services:
     healthcheck:
       test: [CMD, pdns_control, rping]
       interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # PowerDNS Lightning Stream on the control node (profile dns-lightning-primary, started only with the Lightning Stream
+  # distribution): it reads every change of the primary's LMDB database and stores it in the object store as a snapshot.
+  pdns-lightning-primary:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 1g
+    image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
+    command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", sync]
+    init: true
+    profiles: [dns-lightning-primary]
+    environment:
+      LIGHTNING_STREAM_INSTANCE: primary
+      LIGHTNING_STREAM_ENDPOINT: ${DNS_LIGHTNING_PRIMARY_ENDPOINT:?DNS_LIGHTNING_PRIMARY_ENDPOINT is required}
+      LIGHTNING_STREAM_BUCKET: ${DNS_LIGHTNING_BUCKET:?DNS_LIGHTNING_BUCKET is required}
+      LIGHTNING_STREAM_REGION: ${DNS_LIGHTNING_REGION:?DNS_LIGHTNING_REGION is required}
+      LIGHTNING_STREAM_ACCESS_KEY_FILE: /run/secrets/dns-lightning-access-key
+      LIGHTNING_STREAM_SECRET_KEY_FILE: /run/secrets/dns-lightning-secret-key
+      LIGHTNING_STREAM_CREATE_BUCKET: "true"
+      LIGHTNING_STREAM_CLEANUP: "true"
+    volumes:
+      - pdns-lmdb:/var/lib/powerdns-lmdb
+      - ./docker/lightning-stream/lightningstream.yaml:/etc/lightningstream.yaml:ro
+      - ./secrets/dns-lightning-access-key:/run/secrets/dns-lightning-access-key:ro
+      - ./secrets/dns-lightning-secret-key:/run/secrets/dns-lightning-secret-key:ro
+      - ./pki/fleet-ca.crt:/etc/ssl/certs/fleet-ca.pem:ro
+    depends_on:
+      pdns-primary: { condition: service_healthy }
+    # control reaches the object store (or its balancer); egress reaches an external one. Nothing is published.
+    networks: [control, egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8500 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  # PowerDNS Lightning Stream on a DNS node (profile dns-lightning-node): it only receives. It loads each snapshot the primary
+  # writes into the node's own LMDB database, never writes to the object store, and keeps serving the last valid database
+  # whenever the store or a snapshot is bad. The key pair it holds can list and read the DNS bucket and write nothing.
+  pdns-lightning-node:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 1g
+    image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
+    command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", receive]
+    init: true
+    profiles: [dns-lightning-node]
+    environment:
+      LIGHTNING_STREAM_INSTANCE: ${DNS_LIGHTNING_INSTANCE:?DNS_LIGHTNING_INSTANCE is required}
+      LIGHTNING_STREAM_ENDPOINT: ${DNS_LIGHTNING_NODE_ENDPOINT:?DNS_LIGHTNING_NODE_ENDPOINT is required}
+      LIGHTNING_STREAM_BUCKET: ${DNS_LIGHTNING_BUCKET:?DNS_LIGHTNING_BUCKET is required}
+      LIGHTNING_STREAM_REGION: ${DNS_LIGHTNING_REGION:?DNS_LIGHTNING_REGION is required}
+      LIGHTNING_STREAM_ACCESS_KEY_FILE: /run/secrets/dns-lightning-access-key
+      LIGHTNING_STREAM_SECRET_KEY_FILE: /run/secrets/dns-lightning-secret-key
+      LIGHTNING_STREAM_CREATE_BUCKET: "false"
+      LIGHTNING_STREAM_CLEANUP: "false"
+    volumes:
+      - pdns-lmdb:/var/lib/powerdns-lmdb
+      - ./docker/lightning-stream/lightningstream.yaml:/etc/lightningstream.yaml:ro
+      - ./secrets/dns-lightning-access-key:/run/secrets/dns-lightning-access-key:ro
+      - ./secrets/dns-lightning-secret-key:/run/secrets/dns-lightning-secret-key:ro
+      - ./pki/fleet-ca.crt:/etc/ssl/certs/fleet-ca.pem:ro
+    depends_on:
+      pdns-auth: { condition: service_healthy }
+    # The node's metrics are scraped on dns-private; egress reaches the object store.
+    networks: [dns-private, egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8500 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"]
+      interval: 10s
       timeout: 3s
       retries: 20
 
@@ -560,6 +743,10 @@ services:
     command: [--supervised, --disable-syslog]
     init: true
     profiles: [dns]
+    environment:
+      # The packet cache is off while the entry count is 0. The ceiling is the longest any answer is kept.
+      DNSDIST_PACKET_CACHE_ENTRIES: ${DNSDIST_PACKET_CACHE_ENTRIES:?DNSDIST_PACKET_CACHE_ENTRIES is required}
+      DNSDIST_PACKET_CACHE_MAX_TTL: ${DNSDIST_PACKET_CACHE_MAX_TTL:?DNSDIST_PACKET_CACHE_MAX_TTL is required}
     ports:
       - "${DNS_BIND_V4}:53:53/udp"
       - "${DNS_BIND_V4}:53:53/tcp"
@@ -795,6 +982,7 @@ services:
       - ${PROMETHEUS_CONTROL_TARGETS_FILE}:/etc/prometheus/control-targets.yml:ro
       - ${PROMETHEUS_NODE_TARGETS_FILE}:/etc/prometheus/node-targets.yml:ro
       - ${PROMETHEUS_DNS_TARGETS_FILE}:/etc/prometheus/dns-targets.yml:ro
+      - ${PROMETHEUS_DNS_LIGHTNING_TARGETS_FILE:?PROMETHEUS_DNS_LIGHTNING_TARGETS_FILE is required}:/etc/prometheus/dns-lightning-targets.yml:ro
       - ${PROMETHEUS_EDGE_TARGETS_FILE}:/etc/prometheus/edge-targets.yml:ro
       - ${PROMETHEUS_LOG_TARGETS_FILE}:/etc/prometheus/operational-log-targets.yml:ro
       - ${METRICS_TOKEN_FILE:?METRICS_TOKEN_FILE is required}:/run/secrets/metrics-token:ro
@@ -1028,6 +1216,7 @@ services:
       - ${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro
       - ${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro
+      - edge-store-memory:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - cell-01-cache:/var/cache/nginx
       - upload-scanner-socket:/run/clamav:ro
@@ -1044,6 +1233,7 @@ services:
       - ${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro
       - ${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro
+      - edge-store-memory:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - cell-02-cache:/var/cache/nginx
       - upload-scanner-socket:/run/clamav:ro
@@ -1056,42 +1246,42 @@ services:
     <<: *edge-cell
     ports: ["127.0.0.1:18083:8081", "127.0.0.1:18446:8444", "127.0.0.1:19083:9080"]
     environment: { EDGE_CELL_NAME: cell-03, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-03.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-03-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-03-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-04:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18084:8081", "127.0.0.1:18447:8444", "127.0.0.1:19084:9080"]
     environment: { EDGE_CELL_NAME: cell-04, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-04.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-04-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-04-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-05:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18085:8081", "127.0.0.1:18448:8444", "127.0.0.1:19085:9080"]
     environment: { EDGE_CELL_NAME: cell-05, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-05.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-05-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-05-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-06:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18086:8081", "127.0.0.1:18449:8444", "127.0.0.1:19086:9080"]
     environment: { EDGE_CELL_NAME: cell-06, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-06.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-06-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-06-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-07:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18087:8081", "127.0.0.1:18450:8444", "127.0.0.1:19087:9080"]
     environment: { EDGE_CELL_NAME: cell-07, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-07.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-07-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-07-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-08:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18088:8081", "127.0.0.1:18451:8444", "127.0.0.1:19088:9080"]
     environment: { EDGE_CELL_NAME: cell-08, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-08.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
-    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, cell-08-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
+    volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-08-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   edge-agent:
     logging: *bounded-logging
@@ -1104,8 +1294,15 @@ services:
       EDGE_CONTROL_CA_CERTIFICATE: /run/secrets/edge-control-ca.crt
       EDGE_ID: ${EDGE_ID}
       EDGE_BOOTSTRAP_TOKEN: ${EDGE_BOOTSTRAP_TOKEN}
+      # Regional hubs, in the order they are tried before the control region. Empty means the agent does not follow the change log.
+      EDGE_HUBS: ${EDGE_HUBS}
+      EDGE_IDENTITY_CA_CERTIFICATE: /run/secrets/edge-identity-ca.crt
       EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
+      # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
+      EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:?EDGE_RUNTIME_STORE is required}
+      # Fill the store from the verified change log instead of only from the artifacts (needs the store and EDGE_HUBS). Off by default.
+      EDGE_STORE_FROM_CHANGE_LOG: ${EDGE_STORE_FROM_CHANGE_LOG:?EDGE_STORE_FROM_CHANGE_LOG is required}
       EDGE_STATE_ENCRYPTION_KEY_FILE: /run/secrets/edge-state-encryption.key
       EDGE_GATEWAY_STATUS_URL: ${EDGE_GATEWAY_STATUS_URL}
       EDGE_TELEMETRY_URL: http://vector:8686
@@ -1124,8 +1321,10 @@ services:
       - origin-probe-socket:/run/probe
       - edge-agent-state:/var/lib/cdnfoundry/agent
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime
+      - edge-store-memory:/var/lib/cdnfoundry/store
       - ${EDGE_STATE_ENCRYPTION_KEY_FILE:?EDGE_STATE_ENCRYPTION_KEY_FILE is required}:/run/secrets/edge-state-encryption.key:ro
       - ${EDGE_CONTROL_CA_CERTIFICATE:?EDGE_CONTROL_CA_CERTIFICATE is required}:/run/secrets/edge-control-ca.crt:ro
+      - ${EDGE_IDENTITY_CA_CERTIFICATE:?EDGE_IDENTITY_CA_CERTIFICATE is required}:/run/secrets/edge-identity-ca.crt:ro
     networks:
       edge:
         aliases: [edge-agent]
@@ -1151,6 +1350,55 @@ services:
           memory: "${EDGE_AGENT_MEMORY:-1g}"
           cpus: "${EDGE_AGENT_CPUS:-1}"
           pids: 64
+
+  # A regional hub (role `hub`): the edge agent binary in relay mode. It long-polls the control plane for signed change
+  # log segments, verifies each with the platform public key before caching it on disk within a byte bound, and serves the
+  # segments and objects to the agents of its region over mutual TLS on one port. It holds no signing key, runs no cell,
+  # and serves no domain traffic. Losing it only makes agents fall back to the next hub and then the control region.
+  hub:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
+    profiles: [hub]
+    command: [--hub]
+    environment:
+      EDGE_CONTROL_URL: ${EDGE_CONTROL_URL:?EDGE_CONTROL_URL is required}
+      EDGE_CONTROL_CA_CERTIFICATE: /run/secrets/edge-control-ca.crt
+      EDGE_IDENTITY_CA_CERTIFICATE: /run/secrets/edge-identity-ca.crt
+      EDGE_ID: ${EDGE_ID}
+      EDGE_BOOTSTRAP_TOKEN: ${EDGE_BOOTSTRAP_TOKEN}
+      EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
+      EDGE_HUB_CACHE_DIR: /var/lib/cdnfoundry/hub
+      EDGE_HUB_CACHE_MAX_BYTES: ${EDGE_HUB_CACHE_MAX_BYTES}
+      EDGE_HUB_LISTEN: ":8443"
+    volumes:
+      - hub-state:/var/lib/cdnfoundry/agent
+      - hub-cache:/var/lib/cdnfoundry/hub
+      - ${EDGE_CONTROL_CA_CERTIFICATE:?EDGE_CONTROL_CA_CERTIFICATE is required}:/run/secrets/edge-control-ca.crt:ro
+      - ${EDGE_IDENTITY_CA_CERTIFICATE:?EDGE_IDENTITY_CA_CERTIFICATE is required}:/run/secrets/edge-identity-ca.crt:ro
+    # Agents authenticate with their edge identity certificate. The host firewall admits the fleet's addresses only.
+    ports: ["${EDGE_HUB_PORT:?EDGE_HUB_PORT is required}:8443"]
+    networks: [egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/edge-agent, --healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: ${EDGE_HUB_MEMORY}
+    cpus: ${EDGE_HUB_CPUS}
+    pids_limit: 256
+    deploy:
+      resources:
+        limits:
+          memory: "${EDGE_HUB_MEMORY}"
+          cpus: "${EDGE_HUB_CPUS}"
+          pids: 256
 
   # The optional upload scanner: one per edge host, started only when upload scanning is on (Fleet adds the upload-scanner
   # profile). Cells reach it through a unix socket on a volume only they share; it publishes no port. Its egress network is
@@ -1349,9 +1597,12 @@ volumes:
   core-storage: {}
   control-db: {}
   usage-db: {}
+  object-store: {}
+  object-store-node: {}
   redis: {}
   pdns-db: {}
   pdns-node: {}
+  pdns-lmdb: {}
   clickhouse: {}
   vector-data: {}
   operational-vector-data: {}
@@ -1365,7 +1616,15 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: size=512m,uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
+  # The runtime store holds certificate private keys, so it is memory too. The size is a ceiling, not a reservation.
+  edge-store-memory:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=${EDGE_STORE_SIZE:?EDGE_STORE_SIZE is required},uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
   edge-agent-state: {}
+  hub-state: {}
+  hub-cache: {}
   origin-probe-socket: {}
   upload-scanner-socket: {}
   upload-scanner-signatures: {}

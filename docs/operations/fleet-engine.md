@@ -237,7 +237,7 @@ confirmation and then applies the plan. Nodes whose images and configs do not ch
 
 <div class="steps">
 
-1. Order: DNS hosts, then combined DNS and edge hosts, then PoPs, then the usage database host, then control (a standby
+1. Order: DNS hosts, then combined DNS and edge hosts, then PoPs, then the usage database host, then the object-store nodes, then control (a standby
    first, then a planned switchover, then the old active node), then monitoring. The first node of the first changed role is the canary. Nodes go one at a time.
 2. Pre-pull fetches every new image and verifies its digest before anything restarts.
 3. The new bundle is uploaded next to the active one and validated on the node. Validation refuses a host whose
@@ -266,6 +266,9 @@ confirmation and then applies the plan. Nodes whose images and configs do not ch
 whole fleet. A rollback restarts the previous bundle and then runs the same health gate on it; a node that restarts but
 fails the gate is reported as failed, not rolled back. A rollback never reverses a database migration. If a release holds an irreversible migration, you
 cannot roll it back. Restore from backup instead.
+
+For a fleet of many hosts, `cdnfoundry-fleet upgrade --waves` changes the hosts in waves, with bounded parallelism and an
+automatic halt on a failure or a limit. See [Roll a release out in waves](fleet-waves.md).
 
 Major versions of PostgreSQL, ClickHouse, and Valkey are not part of an ordinary upgrade; follow the guided upgrade
 procedures for them.

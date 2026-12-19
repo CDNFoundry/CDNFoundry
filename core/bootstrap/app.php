@@ -14,6 +14,7 @@ use App\Http\Middleware\EnsureHorizonAdmin;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\IdempotentRequest;
 use App\Http\Middleware\RecordRequestMetrics;
+use App\Http\Middleware\RequireServingEdge;
 use App\Http\Middleware\RestrictToManagementNetworks;
 use App\Http\Middleware\SendContentSecurityPolicy;
 use Illuminate\Auth\AuthenticationException;
@@ -57,6 +58,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'idempotent' => IdempotentRequest::class,
             'horizon.admin' => EnsureHorizonAdmin::class,
             'edge.auth' => AuthenticateEdge::class,
+            'edge.serving' => RequireServingEdge::class,
             'control.epoch' => ControlEpoch::class,
         ]);
         $middleware->validateCsrfTokens(except: ['edge/v1/*']);

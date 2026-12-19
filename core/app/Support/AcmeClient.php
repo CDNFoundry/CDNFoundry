@@ -2,8 +2,11 @@
 
 namespace App\Support;
 
+use App\Exceptions\AcmeAuthorityUnavailableException;
 use App\Exceptions\AcmeRetryLaterException;
 use App\Models\AcmeAccount;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -12,37 +15,46 @@ use RuntimeException;
 
 final class AcmeClient
 {
-    /** @var array<string, string>|null */
-    private ?array $directory = null;
+    /** @var array<string, array<string, mixed>> Directory documents by URL. */
+    private array $directories = [];
 
-    /** Replay-Nonce values the server handed back with earlier responses, each usable once. */
+    /** Replay-Nonce values each server handed back with earlier responses, by directory URL, each usable once. */
     private array $nonces = [];
 
     /** Seconds from the last response's Retry-After header, bounded; null when absent. */
     private ?int $lastRetryAfter = null;
 
+    /** The account of the primary authority, as before several authorities existed. */
     public function account(): AcmeAccount
     {
-        $directoryUrl = (string) config('services.acme.directory_url');
-        $email = trim((string) config('services.acme.contact_email'));
-        if (! config('services.acme.enabled') || $email === '') {
+        return $this->accountFor('primary', 0);
+    }
+
+    /** The account in one slot of one authority, registered on first use. */
+    public function accountFor(string $authorityName, int $slot): AcmeAccount
+    {
+        $authority = AcmeAuthorities::definition($authorityName);
+        $email = trim((string) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_contact_email'));
+        if (! config('services.acme.enabled') || $email === '' || $authority === null) {
             throw new RuntimeException('Managed TLS is unavailable until ACME is enabled with a contact email.');
         }
+        $directoryUrl = $authority['directory_url'];
 
         // Several workers can start together on a new install; only one may register the account.
-        return Cache::lock('acme-account:'.sha1($directoryUrl), 60)->block(30, function () use ($directoryUrl, $email): AcmeAccount {
-            $account = AcmeAccount::query()->firstOrCreate(['directory_url' => $directoryUrl], [
-                'contact_email' => $email,
+        return Cache::lock('acme-account:'.sha1($directoryUrl).':'.$slot, 60)->block(30, function () use ($authority, $directoryUrl, $email, $slot): AcmeAccount {
+            $account = AcmeAccount::query()->firstOrCreate(['directory_url' => $directoryUrl, 'slot' => $slot], [
+                'contact_email' => $email, 'authority' => $authority['name'],
                 'private_key_ciphertext' => $this->newPrivateKey(),
             ]);
             if ($account->contact_email !== $email) {
                 $account->update(['contact_email' => $email]);
             }
             if ($account->account_url === null) {
-                $response = $this->signedRequest($this->directory()['newAccount'], [
-                    'termsOfServiceAgreed' => true,
-                    'contact' => ['mailto:'.$email],
-                ], $account, true);
+                $payload = ['termsOfServiceAgreed' => true, 'contact' => ['mailto:'.$email]];
+                if ($authority['eab_kid'] !== null && $authority['eab_hmac_key'] !== null) {
+                    $payload['externalAccountBinding'] = $this->externalAccountBinding($account, $authority['eab_kid'], $authority['eab_hmac_key'], $this->directory($directoryUrl)['newAccount']);
+                }
+                $response = $this->signedRequest($this->directory($directoryUrl)['newAccount'], $payload, $account, true);
                 $location = $response->header('Location');
                 if (! is_string($location) || $location === '') {
                     throw new RuntimeException('The ACME server did not return an account URL.');
@@ -54,11 +66,72 @@ final class AcmeClient
         });
     }
 
-    /** @param list<string> $names */
-    public function createOrder(AcmeAccount $account, array $names): array
+    /** RFC 8555 section 7.3.4: the account key, signed with the HMAC key the authority issued for this operator. */
+    private function externalAccountBinding(AcmeAccount $account, string $keyIdentifier, string $hmacKey, string $newAccountUrl): array
     {
-        $response = $this->signedRequest($this->directory()['newOrder'], [
+        $key = base64_decode(strtr($hmacKey, '-_', '+/'), true);
+        if ($key === false || $key === '') {
+            throw new RuntimeException('The external account binding key is not valid base64url.');
+        }
+        $protected = $this->base64Url(json_encode(['alg' => 'HS256', 'kid' => $keyIdentifier, 'url' => $newAccountUrl], JSON_THROW_ON_ERROR));
+        $payload = $this->base64Url(json_encode($this->jwk($account), JSON_THROW_ON_ERROR));
+
+        return ['protected' => $protected, 'payload' => $payload, 'signature' => $this->base64Url(hash_hmac('sha256', $protected.'.'.$payload, $key, true))];
+    }
+
+    /**
+     * The renewal window an authority suggests for a certificate (RFC 9773), or null when it offers no renewal information.
+     *
+     * @return array{start:CarbonImmutable,end:CarbonImmutable}|null
+     */
+    public function renewalWindow(string $directoryUrl, string $certificatePem): ?array
+    {
+        $base = $this->directory($directoryUrl)['renewalInfo'] ?? null;
+        $identifier = self::certificateIdentifier($certificatePem);
+        if (! is_string($base) || $identifier === null) {
+            return null;
+        }
+        $response = $this->http()->acceptJson()->timeout(15)->connectTimeout(5)->get(rtrim($base, '/').'/'.$identifier);
+        if (! $response->successful()) {
+            return null;
+        }
+        $start = strtotime((string) $response->json('suggestedWindow.start'));
+        $end = strtotime((string) $response->json('suggestedWindow.end'));
+        if ($start === false || $end === false || $end < $start) {
+            return null;
+        }
+
+        return ['start' => CarbonImmutable::createFromTimestampUTC($start), 'end' => CarbonImmutable::createFromTimestampUTC($end)];
+    }
+
+    /** The RFC 9773 certificate identifier: the base64url authority key identifier, a dot, and the base64url serial number. */
+    public static function certificateIdentifier(string $certificatePem): ?string
+    {
+        $parsed = openssl_x509_parse($certificatePem, false);
+        $authorityKey = is_array($parsed) ? (string) ($parsed['extensions']['authorityKeyIdentifier'] ?? '') : '';
+        if (! preg_match('/(?:keyid:)?((?:[0-9A-F]{2}:)*[0-9A-F]{2})/i', $authorityKey, $match) || ! isset($parsed['serialNumberHex'])) {
+            return null;
+        }
+        $serial = hex2bin(strlen($parsed['serialNumberHex']) % 2 === 1 ? '0'.$parsed['serialNumberHex'] : $parsed['serialNumberHex']);
+        $keyIdentifier = hex2bin(str_replace(':', '', $match[1]));
+        if ($serial === false || $keyIdentifier === false || $serial === '') {
+            return null;
+        }
+        if (ord($serial[0]) >= 0x80) {
+            $serial = "\0".$serial;
+        }
+
+        return rtrim(strtr(base64_encode($keyIdentifier), '+/', '-_'), '=').'.'.rtrim(strtr(base64_encode($serial), '+/', '-_'), '=');
+    }
+
+    /** @param list<string> $names */
+    public function createOrder(AcmeAccount $account, array $names, ?string $replaces = null): array
+    {
+        $directory = $this->directory($account->directory_url);
+        $response = $this->signedRequest($directory['newOrder'], [
             'identifiers' => array_map(fn (string $name): array => ['type' => 'dns', 'value' => $name], $names),
+            // RFC 9773: naming the certificate this order replaces lets the authority treat it as a renewal.
+            ...($replaces !== null && isset($directory['renewalInfo']) ? ['replaces' => $replaces] : []),
         ], $account);
         $body = $response->json();
         foreach (['authorizations', 'finalize'] as $required) {
@@ -159,7 +232,7 @@ final class AcmeClient
 
     private function signedRequest(string $url, mixed $payload, AcmeAccount $account, bool $useJwk = false, bool $retryNonce = true): Response
     {
-        $protected = ['alg' => 'ES256', 'nonce' => $this->nonce(), 'url' => $url];
+        $protected = ['alg' => 'ES256', 'nonce' => $this->nonce($account), 'url' => $url];
         $protected[$useJwk ? 'jwk' : 'kid'] = $useJwk ? $this->jwk($account) : $account->account_url;
         $protected64 = $this->base64Url(json_encode($protected, JSON_THROW_ON_ERROR));
         $payload64 = $payload === null ? '' : $this->base64Url(json_encode($payload, JSON_THROW_ON_ERROR));
@@ -170,8 +243,12 @@ final class AcmeClient
         $body = json_encode([
             'protected' => $protected64, 'payload' => $payload64, 'signature' => $this->base64Url($this->ecdsaDerToRaw($signature)),
         ], JSON_THROW_ON_ERROR);
-        $response = $this->http()->withBody($body, 'application/jose+json')->accept('application/json')->timeout(20)->connectTimeout(5)->post($url);
-        $this->rememberNonce($response);
+        try {
+            $response = $this->http()->withBody($body, 'application/jose+json')->accept('application/json')->timeout(20)->connectTimeout(5)->post($url);
+        } catch (ConnectionException $exception) {
+            throw new AcmeAuthorityUnavailableException('The ACME server could not be reached: '.mb_substr($exception->getMessage(), 0, 300), 0, $exception);
+        }
+        $this->rememberNonce($response, $account->directory_url);
         $this->lastRetryAfter = self::retryAfter($response);
         if ($response->successful()) {
             return $response;
@@ -183,30 +260,37 @@ final class AcmeClient
         if (in_array($response->status(), [429, 503], true) && $this->lastRetryAfter !== null) {
             throw new AcmeRetryLaterException('ACME server asked to retry later: '.mb_substr((string) $detail, 0, 500), $this->lastRetryAfter);
         }
+        if ($response->status() === 429 || $response->status() >= 500) {
+            throw new AcmeAuthorityUnavailableException('ACME request failed: '.mb_substr((string) $detail, 0, 1000));
+        }
         throw new RuntimeException('ACME request failed: '.mb_substr((string) $detail, 0, 1000));
     }
 
-    /** @return array<string, string> */
-    private function directory(): array
+    /** @return array<string, mixed> */
+    private function directory(string $url): array
     {
-        if ($this->directory === null) {
-            $body = $this->http()->acceptJson()->timeout(15)->connectTimeout(5)->get((string) config('services.acme.directory_url'))->throw()->json();
+        if (! isset($this->directories[$url])) {
+            try {
+                $body = $this->http()->acceptJson()->timeout(15)->connectTimeout(5)->get($url)->throw()->json();
+            } catch (ConnectionException $exception) {
+                throw new AcmeAuthorityUnavailableException('The ACME directory could not be reached: '.mb_substr($exception->getMessage(), 0, 300), 0, $exception);
+            }
             foreach (['newNonce', 'newAccount', 'newOrder'] as $key) {
                 if (! is_string($body[$key] ?? null)) {
                     throw new RuntimeException("The ACME directory omitted {$key}.");
                 }
             }
-            $this->directory = $body;
+            $this->directories[$url] = $body;
         }
 
-        return $this->directory;
+        return $this->directories[$url];
     }
 
-    private function rememberNonce(Response $response): void
+    private function rememberNonce(Response $response, string $directoryUrl): void
     {
         $nonce = $response->header('Replay-Nonce');
         if (is_string($nonce) && $nonce !== '') {
-            $this->nonces = [...array_slice($this->nonces, -7), $nonce];
+            $this->nonces[$directoryUrl] = [...array_slice($this->nonces[$directoryUrl] ?? [], -7), $nonce];
         }
     }
 
@@ -222,13 +306,13 @@ final class AcmeClient
         return $seconds === null ? null : max(1, min(3600, $seconds));
     }
 
-    private function nonce(): string
+    private function nonce(AcmeAccount $account): string
     {
         // Every ACME response carries a fresh nonce; use it before asking for another.
-        if ($this->nonces !== []) {
-            return array_pop($this->nonces);
+        if (($this->nonces[$account->directory_url] ?? []) !== []) {
+            return array_pop($this->nonces[$account->directory_url]);
         }
-        $response = $this->http()->timeout(10)->connectTimeout(5)->head($this->directory()['newNonce']);
+        $response = $this->http()->timeout(10)->connectTimeout(5)->head($this->directory($account->directory_url)['newNonce']);
         $nonce = $response->header('Replay-Nonce');
         if (! $response->successful() || ! is_string($nonce) || $nonce === '') {
             throw new RuntimeException('The ACME server did not provide a replay nonce.');

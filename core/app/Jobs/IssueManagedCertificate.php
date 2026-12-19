@@ -3,21 +3,26 @@
 namespace App\Jobs;
 
 use App\Enums\DomainLifecycleState;
+use App\Exceptions\AcmeAuthorityUnavailableException;
 use App\Exceptions\AcmeRetryLaterException;
 use App\Models\AcmeAccount;
 use App\Models\DnsCluster;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
+use App\Support\AcmeAuthorities;
 use App\Support\AcmeClient;
 use App\Support\AcmeDnsPropagation;
 use App\Support\ManagedCertificateNames;
 use App\Support\Notifications\EventPublisher;
+use App\Support\PlatformSettings;
+use App\Support\RenewalSchedule;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -52,7 +57,7 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
         if ($order === null || in_array($order->status, ['succeeded', 'failed', 'obsolete'], true)) {
             return;
         }
-        $maximumOrderMinutes = max(60, (int) config('services.acme.challenge_lifetime_minutes') + 30);
+        $maximumOrderMinutes = max(60, (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_challenge_lifetime_minutes') + 30);
         if ($order->created_at->lte(now()->subMinutes($maximumOrderMinutes))) {
             $this->failed(new RuntimeException('Managed certificate issuance exceeded its bounded order lifetime.'));
 
@@ -135,29 +140,40 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
 
     private function create(TlsOrder $order, AcmeClient $client): void
     {
-        $allowed = false;
-        RateLimiter::attempt(
-            'acme:new-order',
-            max(1, (int) config('services.acme.order_budget_per_hour')),
-            function () use (&$allowed): void {
-                $allowed = true;
-            },
-            3600,
-        );
-        if (! $allowed) {
-            $order->update(['available_at' => now()->addSeconds(300 + random_int(0, 300)), 'last_error' => 'The global ACME order budget is currently exhausted.']);
-            $this->release(300 + random_int(0, 300));
+        $attempted = (array) ($order->attempted_authorities ?? []);
+        $failure = null;
+        while (true) {
+            $reservation = AcmeAuthorities::reserve($order->id.$order->domain_id, $attempted);
+            if ($reservation === null) {
+                if ($failure !== null && $attempted !== []) {
+                    // Every authority failed for this order. The normal retry backoff tries them again, in order.
+                    $order->update(['attempted_authorities' => null]);
+                    throw $failure;
+                }
+                $order->update(['available_at' => now()->addSeconds(300 + random_int(0, 300)), 'last_error' => 'The global ACME order budget is currently exhausted.']);
+                $this->release(300 + random_int(0, 300));
 
-            return;
-        }
-        $account = $client->account();
-        $remote = $client->createOrder($account, $order->names);
-        $challenges = [];
-        foreach ($remote['authorization_urls'] as $authorizationUrl) {
-            $challenge = $client->dnsChallenge($account, $authorizationUrl);
-            if (! ($challenge['already_valid'] ?? false)) {
-                unset($challenge['already_valid']);
-                $challenges[] = $challenge;
+                return;
+            }
+            $authority = $reservation['authority']['name'];
+            try {
+                $account = $client->accountFor($authority, $reservation['slot']);
+                $remote = $client->createOrder($account, $order->names, $this->replacedCertificateId($order));
+                $challenges = [];
+                foreach ($remote['authorization_urls'] as $authorizationUrl) {
+                    $challenge = $client->dnsChallenge($account, $authorizationUrl);
+                    if (! ($challenge['already_valid'] ?? false)) {
+                        unset($challenge['already_valid']);
+                        $challenges[] = $challenge;
+                    }
+                }
+                break;
+            } catch (AcmeAuthorityUnavailableException $exception) {
+                $failure = $exception;
+                AcmeAuthorities::cool($authority, $exception instanceof AcmeRetryLaterException ? max(60, $exception->retryAfterSeconds) : null);
+                $attempted[] = $authority;
+                $order->update(['attempted_authorities' => array_values(array_unique($attempted))]);
+                Log::warning('certificate authority unavailable; trying the next one', ['order_id' => $order->id, 'authority' => $authority, 'error' => mb_substr($exception->getMessage(), 0, 300)]);
             }
         }
         DB::transaction(function () use ($order, $account, $remote, $challenges): void {
@@ -176,7 +192,7 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
                 'last_error' => null, 'next_poll_at' => now()->addSeconds(5),
             ])->save();
             foreach ($challenges as $challenge) {
-                $locked->challenges()->create([...$challenge, 'status' => 'published', 'expires_at' => now()->addMinutes((int) config('services.acme.challenge_lifetime_minutes'))]);
+                $locked->challenges()->create([...$challenge, 'status' => 'published', 'expires_at' => now()->addMinutes((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_challenge_lifetime_minutes'))]);
             }
             if ($challenges !== []) {
                 Operation::coalesceDomain('dns.zone_reconcile', $domain->id);
@@ -184,6 +200,18 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
             }
         });
         $this->release(5);
+    }
+
+    /** The certificate this order renews, named so the authority can treat it as a renewal (RFC 9773). */
+    private function replacedCertificateId(TlsOrder $order): ?string
+    {
+        if (! app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_ari_enabled')) {
+            return null;
+        }
+        $previous = TlsCertificate::query()->where('domain_id', $order->domain_id)->where('kind', 'managed')->where('status', 'active')
+            ->latest('expires_at')->get()->first(fn (TlsCertificate $certificate): bool => $certificate->names === $order->names);
+
+        return $previous === null ? null : AcmeClient::certificateIdentifier($previous->certificate_pem);
     }
 
     private function publish(TlsOrder $order, AcmeClient $client, AcmeDnsPropagation $propagation): void
@@ -344,6 +372,9 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
                 'not_before' => now()->setTimestamp($parsed['validFrom_time_t']), 'expires_at' => now()->setTimestamp($parsed['validTo_time_t']),
                 'activated_at' => now(),
             ]);
+            if ($certificate instanceof TlsCertificate) {
+                $this->scheduleRenewal($certificate);
+            }
             $domain->tlsCertificates()->where('kind', 'managed')->where('id', '!=', $certificate->id)->where('status', 'active')->get()
                 ->filter(fn ($other): bool => $other->names === $certificate->names)->each->update(['status' => 'superseded']);
             if ($domain->tls_mode === 'managed' && in_array($domain->name, $locked->names, true)) {
@@ -366,6 +397,19 @@ class IssueManagedCertificate implements ShouldBeUnique, ShouldQueue
             ReconcileEdgeDomain::dispatch($domain->id)->afterCommit();
             EventPublisher::publish('certificate.issued', $domain, "Certificate issued for {$domain->name}", 'Expires '.$certificate->expires_at->toDateString().'.');
         });
+    }
+
+    /** Fixes the renewal time of a new certificate when renewals are spread; otherwise it stays derived from the renew-before setting. */
+    private function scheduleRenewal(TlsCertificate $certificate): void
+    {
+        $settings = app(PlatformSettings::class);
+        $window = (int) $settings->valueOrDefault('certificates', 'acme_renewal_window_days');
+        if ($window === 0) {
+            return;
+        }
+        $certificate->forceFill(['renew_at' => RenewalSchedule::spread(
+            $certificate->id, $certificate->expires_at, (int) $settings->valueOrDefault('certificates', 'acme_renew_before_days'), $window,
+        )])->save();
     }
 
     private function obsolete(TlsOrder $order): void

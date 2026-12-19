@@ -216,6 +216,7 @@ def start(args: argparse.Namespace, directory: pathlib.Path) -> None:
     time.sleep(2)  # Vector's dnstap listener
     run("docker", "run", "-d", "--name", DNSDIST, "--network", NETWORK, "--cpus", str(args.dnsdist_cpus), "--memory", "512m",
         "--ulimit", "nofile=65536:65536",
+        "-e", f"DNSDIST_PACKET_CACHE_ENTRIES={args.packet_cache_entries}", "-e", f"DNSDIST_PACKET_CACHE_MAX_TTL={args.packet_cache_max_ttl}",
         "-v", f"{directory / 'dnsdist.conf'}:/etc/dnsdist/dnsdist.conf:ro", "--entrypoint", "/usr/local/bin/dnsdist",
         DNSDIST_IMAGE, "--supervised", "--disable-syslog")
     run("docker", "run", "-d", "--name", LOAD, "--network", NETWORK, "--cpus", str(args.loadgen_cpus), "--entrypoint", "sleep",
@@ -303,6 +304,8 @@ def main() -> None:
     parser.add_argument("--mmdb-volume", default="cdnfoundry-dev_mmdb", help="GeoIP volume, or an empty value for SQLite zones only")
     parser.add_argument("--lift-source-limit", action="store_true", help="raise MaxQPSIPRule(500) so one load generator is not truncated")
     parser.add_argument("--lift-global-limit", action="store_true", help="raise MaxQPSRule(50000) to measure past the platform ceiling")
+    parser.add_argument("--packet-cache-entries", type=int, default=0, help="DNSDIST_PACKET_CACHE_ENTRIES; 0 keeps the packet cache off")
+    parser.add_argument("--packet-cache-max-ttl", type=int, default=3, help="DNSDIST_PACKET_CACHE_MAX_TTL in seconds")
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     cleanup()
@@ -315,7 +318,7 @@ def main() -> None:
                            "docker": run("docker", "version", "--format", "{{.Server.Version}}").stdout.strip(),
                            "dnsdist_cpus": args.dnsdist_cpus, "pdns_cpus": args.pdns_cpus,
                            "lift_source_limit": args.lift_source_limit, "lift_global_limit": args.lift_global_limit,
-                           "pdns_args": args.pdns_arg, "dnsdist_conf": args.dnsdist_conf or "docker/dnsdist/dnsdist.conf"}
+                           "pdns_args": args.pdns_arg, "packet_cache_entries": args.packet_cache_entries, "packet_cache_max_ttl": args.packet_cache_max_ttl, "dnsdist_conf": args.dnsdist_conf or "docker/dnsdist/dnsdist.conf"}
             for profile in args.profiles.split(","):
                 for rate in (int(item) for item in args.rates.split(",")):
                     result = measure(args, rate, profile)

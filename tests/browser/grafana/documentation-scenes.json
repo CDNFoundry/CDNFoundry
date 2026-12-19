@@ -594,27 +594,27 @@
       {
         "name": "grafana-security-overview-3",
         "top": 29,
-        "height": 308,
+        "height": 612,
         "anchor": {
           "id": 12,
           "y": 29
         },
         "panels": [
           12,
-          13
+          13,
+          14,
+          15
         ]
       },
       {
         "name": "grafana-security-overview-4",
-        "top": 37,
+        "top": 45,
         "height": 802,
         "anchor": {
-          "id": 14,
-          "y": 37
+          "id": 16,
+          "y": 45
         },
         "panels": [
-          14,
-          15,
           16,
           17,
           18,
@@ -622,20 +622,23 @@
           20,
           21,
           22,
-          23
+          23,
+          24,
+          25,
+          26
         ]
       },
       {
         "name": "grafana-security-overview-5",
-        "top": 58,
+        "top": 66,
         "height": 536,
         "anchor": {
-          "id": 24,
-          "y": 58
+          "id": 27,
+          "y": 66
         },
         "panels": [
-          24,
-          25
+          27,
+          28
         ]
       }
     ]

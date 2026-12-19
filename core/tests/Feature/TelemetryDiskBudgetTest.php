@@ -131,7 +131,7 @@ class TelemetryDiskBudgetTest extends TestCase
         $this->artisan('cdnf:telemetry:enforce-disk-budget')->expectsOutputToContain('dropped 1 partition(s)')->assertSuccessful();
 
         config(['services.metrics.token' => 'metrics-test-token']);
-        $response = $this->withToken('metrics-test-token')->get('/metrics')->assertOk();
+        $response = $this->scrapeMetrics('metrics-test-token')->assertOk();
 
         foreach (['cdnfoundry_telemetry_disk_free_ratio 0.05', 'cdnfoundry_telemetry_disk_minimum_free_ratio 0.15', 'cdnfoundry_telemetry_partitions_dropped_total 1', 'cdnfoundry_telemetry_disk_budget_exhausted 0'] as $line) {
             $this->assertStringContainsString($line, $response->getContent());

@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 94 alerts.
+There are 96 alerts.
 
 ## Team: noc
 
@@ -40,6 +40,7 @@ There are 94 alerts.
 | `UploadScannerUnavailable` | critical | 5m | An edge that offers upload scanning has no working scanner, so protected uploads are refused | [Runbook](../operations/runbooks.md#upload-scanner-unavailable) | Security overview |
 | `AcmeIssuanceFailing` | warning | 15m | Managed certificate orders are failing as often as they succeed | [Runbook](../operations/runbooks.md#acme-failure) | TLS posture |
 | `CellRulesetDiffers` | warning | 2m | A cell runs a WAF engine or rule set that differs from the pinned version, or does not report it | [Runbook](../operations/runbooks.md#cell-ruleset-differs) | Config & purge propagation |
+| `DNSLightningStreamLag` | warning | 3m | A DNS node is more than a minute behind the newest zone snapshot of the DNS primary | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `DnsSerialPropagationSlow` | warning | 2m | A DNS deployment has waited over five minutes to reach its desired serial | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `EdgeCacheHitCollapse` | warning | 15m | The cache hit ratio fell below half of its value at the same time yesterday | [Runbook](../operations/runbooks.md#cache-hit-collapse) | Cache |
 | `EdgeCellCapacityPressure` | warning | 5m | A bounded edge-cell resource is nearing its limit | [Runbook](../operations/runbooks.md#cell-cache-or-compression-pressure) | PoP detail |
@@ -81,6 +82,7 @@ There are 94 alerts.
 | `CDNFoundryQueueBacklog` | warning | 5m | A bounded CDNFoundry worker lane has excessive depth or age | [Runbook](../operations/runbooks.md#queue-backlog) | Control plane |
 | `ConfigPropagationSlow` | warning | 2m | A published edge configuration has waited over five minutes to be applied by a PoP | [Runbook](../operations/runbooks.md#stale-edge-map-or-endpoint-mismatch) | Config & purge propagation |
 | `ControlPlaneLatencyHigh` | warning | 10m | The 95th-percentile API request time is over 2.5 seconds | [Runbook](../operations/runbooks.md#control-plane-latency) | Control plane |
+| `ControlPlaneMetricsSnapshotStale` | warning | 5m | The control-plane health gauges have not been refreshed for over five minutes, so alerts built on them may be reading old values | [Runbook](../operations/runbooks.md#metrics-snapshot-stale) | Control plane |
 | `ControlReplicationLagHigh` | warning | 2m | Control database replication lag exceeds ten seconds | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
 | `ControlValkeyReplicationBroken` | warning | 5m | The Valkey replica is not linked to the active node | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
 | `EdgeGatewayCandidateRejected` | warning | 1m | An edge gateway rejected a routing-map candidate and retained its last valid map | [Runbook](../operations/runbooks.md#gateway-candidate-rejected) | PoP detail |

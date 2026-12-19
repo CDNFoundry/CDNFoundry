@@ -17,14 +17,22 @@ async function holdAnswer(page: Page): Promise<void> {
     await page.route('**/.chk/verify', () => undefined);
 }
 
-test('the check page says what is happening and fits every width', async ({ page }) => {
+test('the check page says what is happening, shows progress, and fits every width', async ({ page }) => {
     await holdAnswer(page);
     await page.goto(`${base}/`);
     await expect(page.getByRole('heading', { name: 'Checking your browser' })).toBeVisible();
-    await expect(page.getByRole('status')).toHaveText('This takes a few seconds. The page continues on its own.');
+    await expect(page.getByRole('status')).toHaveText(/This takes a few seconds. The page continues on its own.|Confirming with the site./);
+    const progress = page.getByRole('progressbar', { name: 'Progress of the check' });
+    await expect(progress).toBeVisible();
+    // The bar never claims the check is complete before the site accepted the answer. How it moves with the work is checked in
+    // challenge_solver.test.mjs, since a lucky search finds the answer before the first progress report.
+    expect(Number(await progress.getAttribute('value'))).toBeLessThanOrEqual(95);
+    await expect(page.getByRole('alert')).toBeHidden();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await expectAccessible(page);
+    await expect(page.getByRole('status')).toHaveText('Confirming with the site.');
+    await progress.evaluate((element) => { (element as HTMLProgressElement).value = 50; });
     await expect(page).toHaveScreenshot('checking.png');
 });
 
@@ -37,18 +45,81 @@ test('the page solves the check on its own and lands on the site with a token co
     expect(await page.evaluate(() => document.cookie)).not.toContain('_chk');
 });
 
-test('a refused answer is said plainly and the page stays usable', async ({ page }) => {
-    await page.route('**/.chk/verify', (route) => route.fulfill({ status: 403, body: '' }));
-    await page.goto(`${base}/`);
-    await expect(page.getByRole('status')).toHaveText('Verification failed. Reload the page to try again.');
-    await expectAccessible(page);
-    await expect(page).toHaveScreenshot('refused.png');
+test('after the check the visitor lands on the page they asked for, on the same site', async ({ page }) => {
+    const asked = `${base}/catalog/shoes?size=42&colour=blue`;
+    await page.goto(asked);
+    await expect(page.getByRole('heading', { name: 'Origin reached' })).toBeVisible();
+    expect(page.url()).toBe(asked);
 });
 
-test('a site that cannot be reached says so instead of waiting forever', async ({ page }) => {
-    await page.route('**/.chk/verify', (route) => route.abort());
+test('a refused answer is said plainly and Try again is ready for the keyboard', async ({ page }) => {
+    let refusals = 0;
+    await page.route('**/.chk/verify', (route) => { refusals++; return refusals === 1 ? route.fulfill({ status: 403, body: '' }) : route.continue(); });
     await page.goto(`${base}/`);
-    await expect(page.getByRole('status')).toHaveText('The check could not reach the site. Reload the page to try again.');
+    await expect(page.getByRole('alert')).toHaveText('The site did not accept the check. Choose Try again to start a new one.');
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await expect(retry).toBeFocused();
+    await expect(page.getByRole('progressbar')).toBeHidden();
+    await expectAccessible(page);
+    await expect(page).toHaveScreenshot('refused.png');
+    // Enter on the focused button starts a new check, which is accepted this time.
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Origin reached' })).toBeVisible({ timeout: 30_000 });
+});
+
+test('a site that cannot be reached says so and Try again sends the answer again', async ({ page }) => {
+    let attempts = 0;
+    await page.route('**/.chk/verify', (route) => { attempts++; return attempts === 1 ? route.abort() : route.continue(); });
+    await page.goto(`${base}/`);
+    await expect(page.getByRole('alert')).toHaveText('The check could not reach the site. Check your connection, then choose Try again.');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Origin reached' })).toBeVisible({ timeout: 30_000 });
+    expect(attempts).toBe(2);
+});
+
+test('a check that takes too long stops and offers Try again', async ({ page }) => {
+    await page.clock.install();
+    // Workers that never answer, so the page waits until its own time limit.
+    await page.addInitScript(() => {
+        Object.defineProperty(window, 'Worker', { value: class { onmessage = null; onerror = null; postMessage() {} terminate() {} } });
+    });
+    await page.goto(`${base}/`);
+    await expect(page.getByRole('status')).toHaveText('This takes a few seconds. The page continues on its own.');
+    await page.clock.runFor(31_000);
+    await expect(page.getByRole('alert')).toHaveText('This is taking longer than it should. Choose Try again to start a new check.');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
+    await expectAccessible(page);
+});
+
+test('a browser that does not keep the token is told why instead of being sent round the check again', async ({ page }) => {
+    // The page records a passed check for the tab; a check page that opens again a moment later means the cookie was not kept.
+    await page.addInitScript(() => { sessionStorage.setItem('chk-passed', String(Date.now())); });
+    await page.goto(`${base}/`);
+    await expect(page.getByRole('alert')).toHaveText('Your browser did not keep the result of the check, so the site asked again. Allow cookies for this site, then choose Try again.');
+    await expect(page.getByRole('progressbar')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
+});
+
+test('a browser with cookies turned off is told what to change', async ({ page }) => {
+    await page.addInitScript(() => { Object.defineProperty(navigator, 'cookieEnabled', { value: false }); });
+    await page.goto(`${base}/`);
+    await expect(page.getByRole('alert')).toHaveText('This check needs cookies. Allow cookies for this site, then choose Try again.');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
+});
+
+test('with reduced motion the page runs no animation and still finishes', async ({ browser }) => {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    const held = await context.newPage();
+    await holdAnswer(held);
+    await held.goto(`${base}/`);
+    await expect(held.getByRole('progressbar')).toBeVisible();
+    expect(await held.evaluate(() => document.getAnimations().length)).toBe(0);
+    await held.close();
+    const page = await context.newPage();
+    await page.goto(`${base}/`);
+    await expect(page.getByRole('heading', { name: 'Origin reached' })).toBeVisible({ timeout: 30_000 });
+    await context.close();
 });
 
 test('without JavaScript the page says why it needs it and what to do', async ({ browser }) => {

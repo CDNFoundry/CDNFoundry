@@ -232,7 +232,7 @@ class DnsDeploymentHealthTest extends TestCase
         $this->reconcile($this->domain('metric.example', 'active'), 422);
         config(['services.metrics.token' => 'metrics-test-token']);
         $this->app['auth']->forgetGuards();
-        $body = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+        $body = $this->scrapeMetrics('metrics-test-token')->assertOk()->getContent();
 
         $this->assertStringContainsString("cdnfoundry_dns_deployments_drifted 0\n", $body);
         $this->assertStringContainsString("cdnfoundry_dns_deployments_customer_rejected 1\n", $body);

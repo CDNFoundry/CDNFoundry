@@ -117,7 +117,7 @@ class SafeUploadTest extends TestCase
     {
         config()->set('services.metrics.token', 'scanner-metrics');
 
-        return (string) $this->withToken('scanner-metrics')->get('/metrics')->assertOk()->getContent();
+        return (string) $this->scrapeMetrics('scanner-metrics')->assertOk()->getContent();
     }
 
     private function capableSharedPool(): EdgePool

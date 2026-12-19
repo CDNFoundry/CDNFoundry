@@ -5,7 +5,8 @@ import { adminPassword, expectAccessible, settle, signIn, userPassword } from '.
 
 test('the security card shows each breakdown with its mitigated share', async ({ page }) => {
     await signIn(page, 'app', 'user@browser.test', userPassword);
-    await page.goto('/app/analytics');
+    // Paths and user agents are read for one domain, so the card is opened on the first of the user's domains.
+    await page.goto('/app/analytics?domain=1');
     await settle(page);
     const card = page.getByTestId('analytics-security');
     await expect(card.getByRole('heading', { name: 'Security' })).toBeVisible();
@@ -29,6 +30,18 @@ test('the security card shows each breakdown with its mitigated share', async ({
     await expect(card.getByText('Paths and user agents cover the last 24 hours')).toBeVisible();
     await expect(card.locator('table tbody tr').filter({ hasText: 'No user agent' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await expectAccessible(page);
+});
+
+test('paths and user agents ask for one domain when several are selected', async ({ page }) => {
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/analytics');
+    await settle(page);
+    const card = page.getByTestId('analytics-security');
+    await page.getByTestId('analytics-security-paths').click();
+    await settle(page);
+    await expect(card.getByText('Paths and user agents are read for one domain at a time. Select one domain to see them.')).toBeVisible();
+    await expect(card.locator('table tbody tr')).toHaveCount(0);
     await expectAccessible(page);
 });
 

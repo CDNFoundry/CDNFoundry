@@ -115,3 +115,89 @@ Structured events distinguish activation start/success/failure, candidate
 validation failure, recovery, reader mismatch, cleanup, and rollback. They
 contain identities and reason codes, never runtime contents, signatures, or TLS
 private keys.
+
+## The runtime store
+
+The [runtime store](../architecture/runtime-store.md) is an optional second way to give cells their hostnames. It is off by default. With it on, the agent writes every cell's hostnames, certificates, and IP lists into one memory-mapped store, and each cell file in the generation becomes a small pointer (schema version 2) instead of the whole runtime. A cell then reads one record per hostname when a request needs it, so it is no longer limited to about 10,900 TLS hostnames.
+
+The generation protocol is unchanged. The store sits beside the runtime directory, outside the generations, because LMDB updates it in place:
+
+```text
+store/                        EDGE_STORE_DIR, on its own volume
+  data.mdb                    records of every cell
+  lock.mdb                    reader table (cells need write access to this file)
+```
+
+The agent commits the store first, then publishes the generation. A crash between the two leaves the store one activation ahead of `current`, which cells accept. Rollback of `current` is still the pointer swap described above. The store itself is rewritten by the next activation.
+
+### Turn the runtime store on
+
+You need an edge host that runs images of this release. Fleet does not render the setting yet, so set it in the edge host's `.env` (a Fleet bundle that is rendered again replaces that file) and restart the edge services.
+
+<div class="steps">
+
+1. Make sure the edge-agent and edge-runtime images are of the release that has the store. A cell image without it refuses the pointer files and keeps serving its last valid state.
+2. Run `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true`, then deploy the node. Add `--extra-env EDGE_STORE_SIZE=...` for the ceiling of the memory-backed store volume. Plan about 12 GB per 1,000,000 domains (an estimate from the design, not yet measured at that size); the default `2g` is a ceiling and is not reserved.
+3. Run `docker compose --env-file .env -f compose.prod.yml up -d` for the edge services. The agent writes the store at its next activation, then publishes the generation. Each cell loads the pointer within a second.
+4. Check a cell: its status reports the same `active_generation` as the agent, and its log has no `runtime store unavailable` warning.
+
+</div>
+
+### Turn it off again
+
+Run `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=false` and deploy the node, which recreates the agent. The next activation writes whole cell files again, because the cell identity includes the mode, so no pointer file is reused. Cells reload the whole files. The store volume can stay; it is rebuilt from the agent state the next time the switch is on.
+
+### Fill the store from the change log
+
+This is for one node at a time, after the [runtime store](#the-runtime-store) is on and the node reads the log through a [regional hub](regional-hubs.md). It is off by default. With it on, the agent applies the signed change log and builds the host records from it, and the per-edge artifacts keep running beside it. See [how an agent applies the log](../architecture/change-log.md#how-an-agent-applies-the-log).
+
+<div class="steps">
+
+1. Check that the node already has `EDGE_RUNTIME_STORE=true` and a non-empty `EDGE_HUBS` (the edge host's `.env`), and that its heartbeat reports a `change_log_verified_sequence` equal to the newest published segment.
+2. Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=true`, then deploy the node. The agent refuses to start with `EDGE_STORE_FROM_CHANGE_LOG requires ...` when the store or the hubs are missing.
+3. The agent applies the log from the first segment and then follows it. Look for `change_log_segment_applied` events in the agent log, with `apply_milliseconds` for each segment.
+4. Wait for `edges.change_log_applied_sequence` of the node to reach the newest published sequence. Then check the comparison in the node's heartbeat (`capacity.change_log_shadow`): `compared` is the number of domains, `differences` and `invalid` are 0, and `equal` is the number of domains once the artifacts have caught up with the log.
+
+</div>
+
+A `change_log_shadow_difference` event means the log and the artifacts built different records for one domain. The artifact keeps serving that domain. Keep the node on, collect the event, and report it as a defect: it must be zero before the artifacts can be retired.
+
+### Turn the log mode off
+
+Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=false` and deploy the node. The next activation builds every record from the artifacts alone and the node serves exactly as it did before. The `change-log-state` directory in the agent state volume can stay; the agent catches up from it when the switch is on again, or you can delete it to start from the first segment.
+
+### What the agent does when the log is wrong
+
+| Sign | Meaning and action |
+| --- | --- |
+| `change_log_entry_rejected` | One entry failed validation. That object keeps its previous record on this node, the rest of the segment applied, and the reason is in the log and in `capacity.change_log_shadow.rejection`. Fix the object in the control plane; the next valid entry for it is applied |
+| `change_log_apply_stalled` | A verified segment does not follow the applied position, so the agent cannot apply it. It tries again after 30 seconds, doubling to 5 minutes, and the artifacts keep serving. If it persists, stop the agent, delete `change-log-state` from the state volume, and start it |
+| `change_log_apply_failed` | A fetch or the write failed, for example an object that does not match its digest. Nothing was applied. The agent tries the next source |
+| `change_log_segment_refused` | The segment failed signature or chain verification, as for any agent following the log |
+
+### Settings
+
+| Setting | Where | Meaning |
+| --- | --- | --- |
+| `EDGE_RUNTIME_STORE` | agent | `true` turns the store on. Default `false` |
+| `EDGE_STORE_FROM_CHANGE_LOG` | agent | `true` fills the store from the verified change log as well as the artifacts. Needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`. Default `false` |
+| `EDGE_STORE_DIR` | agent | Directory of the store; Compose sets `/var/lib/cdnfoundry/store` |
+| `EDGE_STORE_MAP_BYTES` | agent | Largest size the store can grow to; default 64 GiB of address space, not memory. Minimum 64 MiB |
+| `EDGE_STORE_SIZE` | Compose | Size ceiling of the memory-backed store volume; default `2g` |
+| `EDGE_STORE_ROOT` | cell | Where the cell finds the store; default `/var/lib/cdnfoundry/store` |
+| `EDGE_STORE_CACHE_ENTRIES` | cell | Decoded host records one worker keeps; default 4,096 |
+
+With `EDGE_STATE_ENCRYPTION_KEY_FILE` set, the agent refuses to start with the store off tmpfs, because the store holds certificate private keys.
+
+### If a cell does not load the store
+
+| Sign | Cause and fix |
+| --- | --- |
+| `runtime store unavailable: open: No such file or directory` | The cell does not mount the store volume, or the agent has not written it yet. Check that the cell and the agent share `edge-store-memory` |
+| `runtime store unavailable: ...: Permission denied` | The cell cannot write `lock.mdb`. Mount the store volume read-write in the cell |
+| `runtime store is older than the cell file` | The store was replaced or restored. The next agent activation writes it again |
+| `runtime store identity differs from the cell file` | The store was recreated after the pointer was written. The next activation corrects it |
+| `runtime store: ... digest mismatch` in the cell log | A record is damaged. The cell does not serve it. Stop the agent and the cells, empty the store volume, and start them again. The agent rebuilds every record at its next activation, because an unchanged digest is not rewritten |
+| `Environment mapsize limit reached` in the agent log | `EDGE_STORE_SIZE` or `EDGE_STORE_MAP_BYTES` is too small. The previous state keeps serving |
+
+Mixed versions are safe in one direction only: a cell image without the store refuses the pointer files. Upgrade the cells before you turn the switch on.

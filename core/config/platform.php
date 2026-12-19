@@ -43,6 +43,26 @@ return [
                 'finalization_delay_minutes' => ['type' => 'integer', 'label' => 'Finalization delay (minutes)', 'default' => 15, 'description' => 'Intervals newer than this delay are labelled provisional.', 'rules' => ['required', 'integer', 'between:5,1440']],
                 'ipv4_mask_bits' => ['type' => 'integer', 'label' => 'IPv4 display mask', 'default' => 24, 'description' => 'Prefix retained in normal views and exports.', 'rules' => ['required', 'integer', 'between:8,32']],
                 'ipv6_mask_bits' => ['type' => 'integer', 'label' => 'IPv6 display mask', 'default' => 48, 'description' => 'Prefix retained in normal views and exports.', 'rules' => ['required', 'integer', 'between:16,64']],
+                'mmdb_stale_hours' => ['type' => 'integer', 'label' => 'GeoIP database stale threshold (hours)', 'default' => 48, 'description' => 'Health reports the GeoIP database as stale when its file is older than this. The nodes refresh it on their own schedule.', 'rules' => ['required', 'integer', 'between:1,720']],
+            ],
+        ],
+        'certificates' => [
+            'label' => 'Certificates',
+            'description' => 'Managed certificate issuance and renewal. A change applies to the next order, renewal run or health check; certificates already issued are kept.',
+            'fields' => [
+                'acme_contact_email' => ['type' => 'email', 'label' => 'Certificate authority contact email', 'default' => '', 'description' => 'Contact address of the certificate authority account. Managed issuance stays off while it is empty.', 'rules' => ['nullable', 'email:rfc', 'max:254']],
+                'acme_order_budget_per_hour' => ['type' => 'integer', 'label' => 'New orders per hour', 'default' => 20, 'description' => 'Ceiling on new certificate orders per hour for each authority account, shared by all workers.', 'rules' => ['required', 'integer', 'between:1,300']],
+                'acme_renew_before_days' => ['type' => 'integer', 'label' => 'Renew before expiry (days)', 'default' => 30, 'description' => 'Hourly maintenance renews a managed certificate inside this window.', 'rules' => ['required', 'integer', 'between:7,60']],
+                'acme_challenge_lifetime_minutes' => ['type' => 'integer', 'label' => 'Challenge lifetime (minutes)', 'default' => 30, 'description' => 'How long a published DNS challenge record stays before it expires.', 'rules' => ['required', 'integer', 'between:5,240']],
+                'acme_dns_ttl' => ['type' => 'integer', 'label' => 'Challenge record TTL (seconds)', 'default' => 30, 'description' => 'TTL of the temporary DNS challenge records.', 'rules' => ['required', 'integer', 'between:1,300']],
+                'acme_initial_jitter_seconds' => ['type' => 'integer', 'label' => 'First order spread (seconds)', 'default' => 300, 'description' => 'A first order starts after a random delay up to this long, so many new hostnames do not order at once.', 'rules' => ['required', 'integer', 'between:0,3600']],
+                'tls_expiry_alert_days' => ['type' => 'integer', 'label' => 'Expiry warning (days)', 'default' => 14, 'description' => 'Active certificates that expire inside this window raise the expiring-certificates warning and alert.', 'rules' => ['required', 'integer', 'between:1,60']],
+                'acme_authorities' => ['type' => 'choice_list', 'label' => 'Certificate authorities', 'default' => ['primary'], 'description' => 'Authorities that may issue managed certificates, tried in the order primary, ZeroSSL, Google Trust Services. When one fails or its order budget is spent, the next one issues. ZeroSSL and Google Trust Services need an external account binding in the control plane environment; one without it is skipped.', 'rules' => ['required', 'array', 'min:1', 'max:3'], 'options' => ['primary' => 'Primary (the configured ACME directory, Let\'s Encrypt by default)', 'zerossl' => 'ZeroSSL', 'google' => 'Google Trust Services']],
+                'acme_accounts_per_authority' => ['type' => 'integer', 'label' => 'Accounts per authority', 'default' => 1, 'description' => 'Each authority counts orders per account, so more accounts raise the hourly total. Domains are spread over the accounts by a stable hash.', 'rules' => ['required', 'integer', 'between:1,10']],
+                'acme_ari_enabled' => ['type' => 'boolean', 'label' => 'Use ACME renewal information', 'default' => false, 'description' => 'Ask the authority when to renew each certificate (RFC 9773) and renew inside the window it suggests. An authority that offers none uses the renewal window below.', 'rules' => ['required', 'boolean']],
+                'acme_renewal_window_days' => ['type' => 'integer', 'label' => 'Renewal spread window (days)', 'default' => 0, 'description' => 'Renewals start when a certificate is the renew-before number of days from expiry and are spread over this many days after that. The spread is capped so no certificate waits closer than 7 days to expiry. 0 renews every certificate as soon as it enters the renew-before window.', 'rules' => ['required', 'integer', 'between:0,23']],
+                'tls_shared_key_sealing' => ['type' => 'boolean', 'label' => 'Seal certificate keys once per certificate', 'default' => false, 'description' => 'Seal each private key once to a rotated key that every enrolled host can open, instead of once per host. Hosts that predate the feature keep receiving per-host envelopes. Revoking or removing a host rotates the key.', 'rules' => ['required', 'boolean']],
+                'tls_key_epoch_rotation_days' => ['type' => 'integer', 'label' => 'Shared key rotation (days)', 'default' => 30, 'description' => 'How often the shared sealing key is replaced while sealing is on. Certificates move to the new key the next time a host fetches them.', 'rules' => ['required', 'integer', 'between:1,365']],
             ],
         ],
         'observability' => [
@@ -204,6 +224,13 @@ return [
                 'max_domain_artifact_bytes' => ['type' => 'integer', 'label' => 'Maximum domain artifact bytes', 'default' => 2097152, 'description' => 'Hard byte limit for one canonical per-domain edge artifact before signing and distribution.', 'rules' => ['required', 'integer', 'between:65536,16777216']],
             ],
         ],
+        'change_log' => [
+            'label' => 'Change log',
+            'description' => 'How the platform writes every domain to the change log again when the record format changes.',
+            'fields' => [
+                'recompile_chunk_domains' => ['type' => 'integer', 'label' => 'Recompile chunk (domains)', 'default' => 1000, 'description' => 'Domains one job compiles and writes to the change log in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer; a smaller one spreads the work over more workers.', 'rules' => ['required', 'integer', 'between:500,2000']],
+            ],
+        ],
         'origin_safety' => [
             'label' => 'Origin destination safety',
             'description' => 'Additional network policy applied in both the control plane and edge agent after DNS resolution.',
@@ -254,5 +281,18 @@ return [
                 'retry_count' => ['type' => 'integer', 'label' => 'Default origin retry count', 'default' => 0, 'description' => 'Retries for a failed idempotent origin connection; bounded to avoid retry amplification.', 'rules' => ['required', 'integer', 'between:0,2']],
             ],
         ],
+    ],
+
+    // Read once by the migration that creates the Certificates group and adds the GeoIP threshold, so an upgrade keeps the
+    // value an operator had set. After that the stored setting is the only source.
+    'environment_seed' => [
+        'acme_contact_email' => env('ACME_CONTACT_EMAIL'),
+        'acme_order_budget_per_hour' => env('ACME_ORDER_BUDGET_PER_HOUR'),
+        'acme_renew_before_days' => env('ACME_RENEW_BEFORE_DAYS'),
+        'acme_challenge_lifetime_minutes' => env('ACME_CHALLENGE_LIFETIME_MINUTES'),
+        'acme_dns_ttl' => env('ACME_DNS_TTL'),
+        'acme_initial_jitter_seconds' => env('ACME_INITIAL_JITTER_SECONDS'),
+        'tls_expiry_alert_days' => env('TLS_EXPIRY_ALERT_DAYS'),
+        'mmdb_stale_hours' => env('MMDB_STALE_HOURS'),
     ],
 ];

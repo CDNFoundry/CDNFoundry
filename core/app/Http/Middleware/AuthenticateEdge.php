@@ -20,7 +20,7 @@ class AuthenticateEdge
         // A renewed certificate is accepted beside the current one until the
         // edge authenticates with it, which proves it holds the new key.
         $edge = $verified === 'SUCCESS' && $serial !== ''
-            ? Edge::query()->whereNull('identity_revoked_at')->where(fn ($query) => $query
+            ? Edge::withHubs()->whereNull('identity_revoked_at')->where(fn ($query) => $query
                 ->where(fn ($current) => $current->where('identity_certificate_serial', $serial)->where('identity_certificate_expires_at', '>', now()))
                 ->orWhere(fn ($pending) => $pending->where('pending_identity_certificate_serial', $serial)->where('pending_identity_certificate_expires_at', '>', now())))->first()
             : null;

@@ -47,6 +47,12 @@ scrape_configs:
     file_sd_configs:
       - files: [/etc/prometheus/dns-targets.yml]
         refresh_interval: 30s
+  # PowerDNS Lightning Stream on the DNS primary and on every DNS node of the Lightning Stream distribution. The list is
+  # empty with the catalog and transfer distribution.
+  - job_name: dns-lightning
+    file_sd_configs:
+      - files: [/etc/prometheus/dns-lightning-targets.yml]
+        refresh_interval: 30s
   - job_name: alertmanager
     static_configs:
       - targets: [alertmanager:9093]

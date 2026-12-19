@@ -13,7 +13,7 @@ use the [production quick start](production-quick-start.md) with Fleet instead.
 **You need:**
 
 - three Linux hosts in separate failure domains (see the table below);
-- a signed release manifest with the seven image digests (see
+- a signed release manifest with the eight image digests (see
   [software supply chain](../operations/software-supply-chain.md));
 - a DNS provider for the operator zone, and a registrar for the platform zone;
 - a protected administration host where you create the private certificate
@@ -279,7 +279,7 @@ Set the same release and the same installation-wide secrets on all hosts:
 CDNF_RELEASE=v2.0.0
 CDNF_CORE_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-core@sha256:REPLACE_FROM_RELEASE_MANIFEST
 CDNF_WEB_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-web@sha256:REPLACE_FROM_RELEASE_MANIFEST
-# Set all seven CDNF_*_IMAGE entries from release-manifest.json in the same way.
+# Set all eight CDNF_*_IMAGE entries from release-manifest.json in the same way.
 APP_KEY=base64:REPLACE_WITH_32_BYTE_BASE64_VALUE
 EDGE_ARTIFACT_SIGNING_KEY=REPLACE_WITH_UNIQUE_VALUE
 APP_URL=https://control.ops.example.com
@@ -292,7 +292,7 @@ METRICS_TOKEN_FILE=/etc/cdnfoundry/secrets/metrics-token
 ```
 
 `CDNF_RELEASE` records which release you installed. Compose pulls the images
-named in the separate `CDNF_*_IMAGE` keys. In production, set those seven keys to
+named in the separate `CDNF_*_IMAGE` keys. In production, set those eight keys to
 the verified `@sha256` references from `release-manifest.json`. Do not build the
 references from tags yourself.
 

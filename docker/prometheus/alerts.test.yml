@@ -384,6 +384,27 @@ tests:
         runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#usage-coverage
         dashboard_url: /d/cdnf-control-plane
 - interval: 1m
+  input_series:
+  - series: cdnfoundry_metrics_snapshot_ready
+    values: 1+0x20
+  - series: cdnfoundry_metrics_snapshot_age_seconds
+    values: 30+0x4 400+0x20
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: ControlPlaneMetricsSnapshotStale
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: ControlPlaneMetricsSnapshotStale
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        dashboard: cdnf-control-plane
+      exp_annotations:
+        summary: The control-plane health gauges have not been refreshed for over five minutes, so alerts built on them may be reading old values
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#metrics-snapshot-stale
+        dashboard_url: /d/cdnf-control-plane
+- interval: 1m
   # Monitoring off: a stale probe series is not an alert.
   input_series:
   - series: cdnfoundry_origin_monitoring_enabled
@@ -636,3 +657,28 @@ tests:
         summary: A bounded edge-cell resource is nearing its limit
         runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#cell-cache-or-compression-pressure
         dashboard_url: /d/cdnf-pop-detail
+- interval: 1m
+  input_series:
+  - series: lightningstream_syncer_snapshots_generated_last_unix_seconds{job="dns-lightning",role="dns-primary",lmdb="shard",instance="primary"}
+    values: 1000+60x9
+  - series: lightningstream_receiver_snapshots_last_received_seconds{job="dns-lightning",role="dns",lmdb="shard",syncer_instance="primary",instance="pop-a"}
+    values: 1000+60x9
+  - series: lightningstream_receiver_snapshots_last_received_seconds{job="dns-lightning",role="dns",lmdb="shard",syncer_instance="primary",instance="pop-b"}
+    values: 1000+0x9
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: DNSLightningStreamLag
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        lmdb: shard
+        instance: pop-b
+        job: dns-lightning
+        role: dns
+        syncer_instance: primary
+        team: noc
+        dashboard: cdnf-dns-authoritative
+      exp_annotations:
+        summary: A DNS node is more than a minute behind the newest zone snapshot of the DNS primary
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#dns-cluster-failure
+        dashboard_url: /d/cdnf-dns-authoritative

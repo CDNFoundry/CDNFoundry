@@ -149,3 +149,15 @@ def inventory_table(rows_data: list[dict[str, Any]], table: Any) -> str:
                      esc(i.get("cpu_cores") or "-"), esc(memory(i.get("mem_total_mb"))), gauge(r["name"], "memory", i.get("mem_used_pct")), gauge(r["name"], "disk", disk["used_pct"] if disk else None),
                      esc(i.get("kernel") or "-"), esc(i.get("docker") or "-"), esc(i.get("virt") or "-"), esc(uptime(i.get("uptime_s")))])
     return table(["Host", "Role", "State", "Cores", "Memory", "Memory used", "Fullest disk", "Kernel", "Docker", "Platform", "Uptime"], rows, numeric={3, 4}, label="Hardware of every host")
+
+
+def groups_table(nodes: dict[str, Any], table: Any) -> str:
+    """Enabled hosts by region and PoP, one row per PoP. A PoP is where a rollout in waves groups hosts."""
+    from . import rollout
+
+    rows = []
+    for region, pops in rollout.group_hosts(nodes).items():
+        for pop, hosts in pops.items():
+            links = ", ".join(f'<a href="/nodes/{esc(h)}">{esc(h)}</a>' for h in hosts[:8]) + (f" and {len(hosts) - 8} more" if len(hosts) > 8 else "")
+            rows.append([esc(region), esc(pop), esc(len(hosts)), links])
+    return table(["Region", "PoP", "Hosts", "Names"], rows, numeric={2}, label="Hosts by region and PoP")

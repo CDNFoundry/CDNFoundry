@@ -94,9 +94,24 @@ class ResticBackupRepository
         if (! $this->configured()) {
             throw new RuntimeException('Encrypted off-host backup repository is not configured.');
         }
+        $process = new Process($command, null, $this->environment());
+        $process->setTimeout($timeout)->mustRun();
+
+        return $process->getOutput();
+    }
+
+    /**
+     * The environment restic and the backup scripts run with.
+     *
+     * @return array<string, string|null>
+     */
+    public function environment(): array
+    {
         $environment = [
             'RESTIC_REPOSITORY' => config('services.backups.repository'),
             'RESTIC_PASSWORD_FILE' => config('services.backups.password_file'),
+            // The root filesystem is read only, and restic 0.20 refuses to run without a writable cache, so it lives in storage.
+            'RESTIC_CACHE_DIR' => (string) config('services.backups.cache_dir'),
             'AWS_ACCESS_KEY_ID' => config('services.backups.access_key'),
             'AWS_SECRET_ACCESS_KEY' => config('services.backups.secret_key'),
             'AWS_DEFAULT_REGION' => config('services.backups.region'),
@@ -111,10 +126,8 @@ class ResticBackupRepository
         if (config('database.connections.pgsql.sslrootcert')) {
             $environment['PGSSLROOTCERT'] = (string) config('database.connections.pgsql.sslrootcert');
         }
-        $process = new Process($command, null, $environment);
-        $process->setTimeout($timeout)->mustRun();
 
-        return $process->getOutput();
+        return $environment;
     }
 
     private function assertSnapshot(string $snapshotId): void

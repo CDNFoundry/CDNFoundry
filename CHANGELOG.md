@@ -7,6 +7,158 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-19
+
+See the [release notes](docs/operations/releases/v2.9.0.md).
+
+### Fixed
+
+- **Backups run again on 2.8.6.** The 2.8.6 image installs restic 0.20, which stops when it cannot create its cache in
+  the read-only home directory, so every scheduled backup and prune failed. Restic now keeps its cache in
+  `storage/restic-cache` (`RESTIC_CACHE_DIR`). See [Backup and recovery](docs/operations/backup-and-recovery.md).
+- **A logged domain record names its certificates by identifier.** The record cast certificate identifiers to
+  integers, which turned a UUID into a number no reader could resolve. Records are corrected the next time a domain
+  compiles.
+- **The panels show the security patch the platform runs.** **Release** on the Overview, the menu footer, and the
+  update API read the tag the core image was built from, so a security patch such as 2.8.6 no longer shows its base
+  release 2.8.5. `VERSION` still stays at the base release in a patch.
+
+### Added
+
+- **Certificates for very large fleets.** The **Certificates** group of Platform settings gains six settings, all off by
+  default so an upgrade changes nothing: several certificate authorities (ZeroSSL and Google Trust Services next to the
+  configured one, each needing its external account binding in the environment) with automatic failover, several
+  accounts per authority with a per-account order budget, ACME Renewal Information (RFC 9773), a renewal spread window,
+  and sealing of each certificate key once to a rotated shared key instead of once per host. Revoking or removing a host
+  rotates the shared key, so that host can open no key sealed afterwards. Hosts that predate the feature keep receiving
+  their own envelopes. See [Managed TLS](docs/guides/tls.md#spreading-renewals-and-authorities).
+
+- **Roll a release out in waves.** `upgrade --waves` (or `configure-rollout --mode waves`) changes the serving hosts as
+  a canary host, the rest of its PoP, 5 percent, 25 percent, and the rest, then the hosts that hold state one at a
+  time. Hosts of a wave run side by side within a total and a share of each pool (one role in one PoP, the hubs of a
+  region), and a pool of two or more never loses its last host. After each wave Fleet waits a soak period and reads the
+  error rate, the 95th percentile latency, and the lag of the changed hosts from Prometheus; a failed step or a limit
+  passed halts the rollout with every later host untouched. `rollout status`, `resume`, `rollback` and `groups` run it
+  from the command line, and **Upgrade** and **Inventory** in Fleet web show the same. Nodes gain a `pop` field, and an
+  older inventory loads with each host as its own PoP. See [Roll a release out in waves](docs/operations/fleet-waves.md).
+
+- **An optional Lightning Stream DNS distribution, batched zone writes, and a DNSdist packet cache.** `configure-dns-distribution
+  --mode lightning_stream` stores the zones of the hidden primary in the PowerDNS LMDB backend and copies them through the
+  object store to every DNS node with PowerDNS Lightning Stream, so a change reaches the nodes without NOTIFY, AXFR, a catalog
+  zone, or the agent's DNS loop. It needs a distributed or external object store, adds the `pdns-lightning-primary` and
+  `pdns-lightning-node` services, the read-only store identity `dns-node-reader`, a project-built `lightning-stream` image,
+  the `DNSLightningStreamLag` alert, and the settings `DNS_DISTRIBUTION`, `DNSDIST_PACKET_CACHE_ENTRIES`,
+  `DNSDIST_PACKET_CACHE_MAX_TTL` and `DNS_LIGHTNING_*`. The catalog and transfer distribution stays the default. Global
+  reconciles and restores write zones in batches of 50 on the bulk lane in both modes. The DNSdist packet cache is off by
+  default, bounded by entries and a 1 to 30 second ceiling, and never caches `_acme-challenge.` names. See
+  [DNS nodes](docs/operations/dns-nodes.md#distribute-zones-with-lightning-stream).
+
+- **A batched recompile of the change log, on its own lane.** When the record format of the change log changes,
+  `cdnf:change-log:recompile` (run every five minutes by the scheduler, and by hand with `--force`, `--retry-failed`
+  and `--status`) writes every domain again in chunks. One job compiles 500 to 2,000 domains (the **Recompile chunk
+  (domains)** setting in the new **Change log** group, 1,000 by default) and appends them with multi-row statements. The
+  jobs run on the `change_log_recompile` queue, which only they use, so they never queue ahead of a customer's change on
+  `edge`. The plan is stored in PostgreSQL (`change_log_recompiles` and `change_log_recompile_chunks`), so a run resumes
+  after lost workers, a chunk that runs twice appends nothing, a domain whose revision moved is left to its own
+  reconcile, one oversize domain is refused alone, and a failed run keeps the log it had. Appending to the log also uses
+  multi-row statements for every compile now. See [the change log](docs/architecture/change-log.md).
+
+- **A distributed object store, and an external S3 service, for the change log.** Fleet has an `object-store` role:
+  three or more nodes run SeaweedFS with Raft masters, two copies of every volume on two nodes, S3 over TLS, and a
+  firewall that admits fleet addresses only. Every control node keeps one endpoint, `object-store:8333`, through a
+  Caddy balancer that fails over between nodes. `object-store plan`, `add`, `remove`, `replace` and `rollback` change
+  the nodes with a plan first, a node held out of the balancer until it is ready, a drain before a stop, refusals that
+  protect the copies and the master quorum, and a rollback of the inventory. `configure-object-store` gains
+  `--mode distributed` and `--mode external` (`--endpoint`, `--bucket`, `--region`, `--virtual-host-style`; keys in
+  the vault as `object-store-external-access-key` and `object-store-external-secret-key`); Amazon S3 and Cloudflare R2
+  are documented. New settings: `OBJECT_STORE_REGION`, `OBJECT_STORE_PATH_STYLE`, and the object-store node values
+  Fleet renders. The store stays optional and off by default. See [the object store](docs/operations/object-store.md).
+
+- **An optional mode where the edge agent fills its runtime store from the change log.** With
+  `EDGE_STORE_FROM_CHANGE_LOG=true` (needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`) the agent applies each verified
+  segment in one write transaction, resolves a domain record with the shared objects it names, and builds the same
+  per-hostname records the artifacts give. One platform default change is one log entry and reaches every hosted
+  domain. The artifact path keeps running beside it and a shadow comparison reports any difference in the heartbeat and in a
+  `change_log_shadow_difference` log event. An invalid entry keeps the previous record and the rest of its segment
+  applies. The heartbeat reports the applied sequence, which the control plane stores. Off by default; with it off
+  nothing changes. Fleet renders the switch and a node overrides it with `--extra-env`. See
+  [the change log](docs/architecture/change-log.md) and
+  [runtime generations](docs/operations/runtime-generations.md#fill-the-store-from-the-change-log).
+
+- **An optional memory-mapped runtime store for edge hosts.** With `EDGE_RUNTIME_STORE=true` the edge agent writes every
+  cell's hostnames, certificates, and IP lists into one LMDB store in a single transaction per activation, and cells
+  read the record a request needs instead of loading the whole runtime file into every worker. A cell with 50,000 TLS
+  hostnames, which the 64 MiB JSON file cannot hold, loaded and served in a local test. A missing, damaged, or older
+  store keeps the last valid state. Off by default; with it off nothing changes. New settings: `EDGE_RUNTIME_STORE`,
+  `EDGE_STORE_DIR`, `EDGE_STORE_MAP_BYTES`, `EDGE_STORE_SIZE`, `EDGE_STORE_ROOT`, `EDGE_STORE_CACHE_ENTRIES`. The
+  edge-agent image is now built with cgo and links `lmdb`. See [the runtime store](docs/architecture/runtime-store.md)
+  and [runtime generations](docs/operations/runtime-generations.md#the-runtime-store).
+
+- **Regional hubs relay the signed change log.** A `hub` role runs the edge agent in relay mode: it reads the log
+  through the control plane, verifies every segment against the platform key and the chain, keeps a bounded disk cache,
+  and serves the edge hosts of its region over mutual TLS. Agents follow an ordered list of two hubs, then the control
+  region, verify the log, and report the last verified sequence; they do not apply it yet. New settings: `EDGE_HUBS`,
+  `EDGE_HUB_*`, `EDGE_IDENTITY_CA_CERTIFICATE`; new option: `cdnf:edges:enroll --hub`; new Fleet role: `hub`. See
+  [Regional hubs](docs/architecture/regional-hubs.md).
+
+- **The object store is optional and off by default.** Without it, the control plane serves the change log from
+  PostgreSQL through the same endpoints. Fleet turns it on when hubs exist (`auto`) or on request:
+  `configure-object-store --mode auto|enabled|disabled`. New setting: `OBJECT_STORE_ENABLED`. See
+  [the object store](docs/operations/object-store.md).
+
+- **One ordered, signed change log, written beside the per-edge artifacts.** Compiling a domain now appends its record
+  and the shared objects it names to a log in PostgreSQL, and a publisher writes signed, chained segments and their
+  objects to a new private object store (`object-store`, SeaweedFS). An unchanged object appends nothing, and a
+  platform setting change is one entry. Edges do not read the log yet. New setting: `OBJECT_STORE_ENDPOINT` and its
+  keys, written by Fleet; new command: `cdnf:change-log:republish`. See [the change log](docs/architecture/change-log.md).
+
+- **The assistant answers exact domain figures without the model.** Request totals, status codes, 502 responses,
+  caching, origin health, and overall health come from the domain's figures and match **Session context**, which
+  now shows **Not checked recently** for an origin without a recent health check instead of a fault.
+
+- **The assistant investigates with read-only lookups.** For why, how-to, and diagnosis questions the model may look
+  up the domain's state, its traffic by hour, request-log aggregates, and the documentation over a few bounded steps,
+  then answers from what it found. Hostnames and edge IDs never reach the model.
+
+- **Challenge measurement.** Request logs record when a browser check page was served and how long an accepted answer
+  took. The **Security overview** dashboard shows **Challenge pages abandoned**, **Average solve time**, and
+  **Challenge solve time** from the new `challenge_hourly` rollup.
+
+### Changed
+
+- **Certificate and GeoIP tunables moved from the environment to Platform settings.** A new **Certificates** group holds
+  the certificate authority contact email, new orders per hour, the renewal window, the DNS challenge lifetime and TTL,
+  the spread of first orders and the expiry warning; **Telemetry retention and privacy** gains the GeoIP stale
+  threshold. The migration copies each value the environment held, else the previous default, so an upgrade changes
+  nothing. Fleet no longer renders `ACME_ORDER_BUDGET_PER_HOUR`, `ACME_RENEW_BEFORE_DAYS`,
+  `ACME_CHALLENGE_LIFETIME_MINUTES`, `ACME_DNS_TTL`, `ACME_INITIAL_JITTER_SECONDS`, `TLS_EXPIRY_ALERT_DAYS` or
+  `MMDB_STALE_HOURS`; the variables are ignored after the migration. `ACME_CONTACT_EMAIL` stays for the ingress proxy and
+  the first value. See [Platform settings](docs/reference/platform-settings.md#certificates).
+
+- **Request log exports read the window once.** An export reads its rows in one query along the table's key and
+  goes on from the last row written after a failure, instead of reading 1,000 rows a page. Measured on 2,000,000
+  events, it reads 4 to 6 rows for each row written over whole domains, down from 41 to 44. Files now list the most recently added domain
+  first, and **domains complete** counts every domain the export covers.
+- **A clearer browser check page.** The page shows progress, says when the check was refused, could not reach the
+  site, took too long, or needs cookies, and offers **Try again** with the keyboard focus on it. It never loops a
+  visitor through the check and returns only to the page that was asked for.
+- **The assistant says what failed.** A reply that timed out, was cut short, was refused, or came back in an unexpected
+  form shows its own message instead of one general error. The reply deadline is now 60 seconds.
+
+- **Views across domains read rollups only.** The platform Compression savings card and
+  `/api/admin/analytics/compression` read a new hourly rollup (`edge_compression_hourly`, up to 90 days; history
+  starts when the rollup is created). Paths, user agents, response time by path and the event-level cache, origin and
+  DNS tables read request events for one domain only. With several domains or none selected, the cards say
+  **Select one domain**, and the API answers 422 with `errors.domain_id`; `GET /api/admin/analytics/response-time?by=path`
+  now returns that 422. A guard test fails when a store call reads raw events across domains.
+- **The control-plane `/metrics` gauges come from a snapshot.** `cdnf:metrics:snapshot` computes them every minute and
+  a scrape runs no database query. `cdnfoundry_metrics_snapshot_ready`, `_age_seconds`, `_duration_seconds` and
+  `_failed_builds` show its state, and the new `ControlPlaneMetricsSnapshotStale` alert fires after five minutes.
+- **Security charts in Grafana follow the dashboard range.** Attack score bands, Blocks and logs by reason, Challenge
+  outcomes, Challenges solved and both Top ASNs panels read the hourly security rollup instead of 7 days of raw events.
+  Run the ClickHouse migration (`make prod-clickhouse-migrate`) and reload the ClickHouse users so the Grafana reader
+  can read `security_hourly`.
+
 ## [2.8.5] - 2026-12-17
 
 See the [release notes](docs/operations/releases/v2.8.5.md).

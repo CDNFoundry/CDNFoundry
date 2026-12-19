@@ -19,6 +19,11 @@ x-core-env: &core-env
   DB_DATABASE: cdnf
   DB_USERNAME: cdnf
   DB_PASSWORD: cdnf-dev-only
+  # The object store is optional: start it with `--profile object-store` and set OBJECT_STORE_ENABLED=true OBJECT_STORE_ENDPOINT=http://object-store:8333.
+  OBJECT_STORE_ENABLED: ${OBJECT_STORE_ENABLED:-false}
+  OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
+  OBJECT_STORE_ACCESS_KEY: cdnf-dev-object-store
+  OBJECT_STORE_SECRET_KEY: cdnf-dev-object-store-secret-only
   CACHE_STORE: redis
   SESSION_DRIVER: redis
   QUEUE_CONNECTION: redis
@@ -294,6 +299,30 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # Private S3-compatible object store for the change log (derived from PostgreSQL, rebuildable). Development keys only.
+  object-store:
+    profiles: [object-store]
+    restart: unless-stopped
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    mem_limit: 1g
+    pids_limit: 512
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    command: [server, -dir=/data, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=256, -volume.max=40, -filer, -s3, -s3.config=/run/secrets/object-store-s3.json]
+    volumes:
+      - object-store:/data
+      - ./docker/object-store/dev-s3.json:/run/secrets/object-store-s3.json:ro
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    networks: [control]
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8333/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
 
   redis:
     restart: unless-stopped
@@ -632,6 +661,7 @@ services:
       - ./docker/prometheus/control-targets.dev.yml:/etc/prometheus/control-targets.yml:ro
       - ./docker/prometheus/node-targets.dev.yml:/etc/prometheus/node-targets.yml:ro
       - ./docker/prometheus/dns-targets.dev.yml:/etc/prometheus/dns-targets.yml:ro
+      - ./docker/prometheus/dns-lightning-targets.dev.yml:/etc/prometheus/dns-lightning-targets.yml:ro
       - ./docker/prometheus/edge-targets.dev.yml:/etc/prometheus/edge-targets.yml:ro
       - ./docker/prometheus/operational-log-targets.dev.yml:/etc/prometheus/operational-log-targets.yml:ro
       - ./docker/prometheus/dev-metrics-token:/run/secrets/metrics-token:ro
@@ -879,6 +909,7 @@ services:
     volumes:
       - dev-pki:/run/edge:ro
       - edge-a-state:/var/lib/cdnfoundry/runtime:ro
+      - edge-a-store:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - upload-scanner-socket:/run/clamav:ro
       - edge-a-cell-01-cache:/var/cache/nginx
@@ -917,6 +948,7 @@ services:
     volumes:
       - dev-pki:/run/edge:ro
       - edge-a-state:/var/lib/cdnfoundry/runtime:ro
+      - edge-a-store:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - upload-scanner-socket:/run/clamav:ro
       - edge-a-cell-02-cache:/var/cache/nginx
@@ -937,37 +969,37 @@ services:
   edge-a-cell-03: &edge-a-extra-cell
     <<: *dev-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-03, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-03.json }
-    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-03-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, edge-a-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-03-cache:/var/cache/nginx]
 
   edge-a-cell-04:
     logging: *bounded-logging
     <<: *edge-a-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-04, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-04.json }
-    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-04-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, edge-a-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-04-cache:/var/cache/nginx]
 
   edge-a-cell-05:
     logging: *bounded-logging
     <<: *edge-a-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-05, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-05.json }
-    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-05-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, edge-a-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-05-cache:/var/cache/nginx]
 
   edge-a-cell-06:
     logging: *bounded-logging
     <<: *edge-a-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-06, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-06.json }
-    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-06-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, edge-a-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-06-cache:/var/cache/nginx]
 
   edge-a-cell-07:
     logging: *bounded-logging
     <<: *edge-a-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-07, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-07.json }
-    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-07-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, edge-a-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-07-cache:/var/cache/nginx]
 
   edge-a-cell-08:
     logging: *bounded-logging
     <<: *edge-a-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-08, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-08.json }
-    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-08-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-a-state:/var/lib/cdnfoundry/runtime:ro, edge-a-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-a-cell-08-cache:/var/cache/nginx]
 
   edge-agent-a:
     logging: *bounded-logging
@@ -979,6 +1011,8 @@ services:
       EDGE_BOOTSTRAP_TOKEN: ${CDNF_DEV_EDGE_A_BOOTSTRAP_TOKEN:-}
       EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
+      # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
+      EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-a:9105/metrics
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.10.10","fd00:cd0f:10::10"]'
@@ -991,6 +1025,7 @@ services:
     volumes:
       - edge-a-agent-state:/var/lib/cdnfoundry/agent
       - edge-a-state:/var/lib/cdnfoundry/runtime
+      - edge-a-store:/var/lib/cdnfoundry/store
       - dev-pki:/run/dev-pki:ro
     networks: [control, edge, gateway-status, dns]
     depends_on:
@@ -1078,6 +1113,7 @@ services:
     volumes:
       - dev-pki:/run/edge:ro
       - edge-b-state:/var/lib/cdnfoundry/runtime:ro
+      - edge-b-store:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - upload-scanner-socket:/run/clamav:ro
       - edge-b-cell-01-cache:/var/cache/nginx
@@ -1116,6 +1152,7 @@ services:
     volumes:
       - dev-pki:/run/edge:ro
       - edge-b-state:/var/lib/cdnfoundry/runtime:ro
+      - edge-b-store:/var/lib/cdnfoundry/store
       - mmdb:/mmdb:ro
       - upload-scanner-socket:/run/clamav:ro
       - edge-b-cell-02-cache:/var/cache/nginx
@@ -1136,37 +1173,37 @@ services:
   edge-b-cell-03: &edge-b-extra-cell
     <<: *dev-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-03, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-03.json }
-    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-03-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, edge-b-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-03-cache:/var/cache/nginx]
 
   edge-b-cell-04:
     logging: *bounded-logging
     <<: *edge-b-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-04, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-04.json }
-    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-04-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, edge-b-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-04-cache:/var/cache/nginx]
 
   edge-b-cell-05:
     logging: *bounded-logging
     <<: *edge-b-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-05, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-05.json }
-    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-05-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, edge-b-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-05-cache:/var/cache/nginx]
 
   edge-b-cell-06:
     logging: *bounded-logging
     <<: *edge-b-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-06, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-06.json }
-    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-06-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, edge-b-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-06-cache:/var/cache/nginx]
 
   edge-b-cell-07:
     logging: *bounded-logging
     <<: *edge-b-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-07, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-07.json }
-    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-07-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, edge-b-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-07-cache:/var/cache/nginx]
 
   edge-b-cell-08:
     logging: *bounded-logging
     <<: *edge-b-extra-cell
     environment: { <<: *dev-cell-env, EDGE_CELL_NAME: cell-08, EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-08.json }
-    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-08-cache:/var/cache/nginx]
+    volumes: [dev-pki:/run/edge:ro, edge-b-state:/var/lib/cdnfoundry/runtime:ro, edge-b-store:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, upload-scanner-socket:/run/clamav:ro, edge-b-cell-08-cache:/var/cache/nginx]
 
   edge-agent-b:
     logging: *bounded-logging
@@ -1178,6 +1215,8 @@ services:
       EDGE_BOOTSTRAP_TOKEN: ${CDNF_DEV_EDGE_B_BOOTSTRAP_TOKEN:-}
       EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
+      # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
+      EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-b:9105/metrics
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.20.10"]'
@@ -1188,6 +1227,7 @@ services:
     volumes:
       - edge-b-agent-state:/var/lib/cdnfoundry/agent
       - edge-b-state:/var/lib/cdnfoundry/runtime
+      - edge-b-store:/var/lib/cdnfoundry/store
       - dev-pki:/run/dev-pki:ro
     networks: [control, edge, gateway-status]
     depends_on:
@@ -1381,6 +1421,7 @@ volumes:
   core-storage: {}
   core-bootstrap-cache: {}
   control-db: {}
+  object-store: {}
   redis: {}
   pdns-db: {}
   pdns-node: {}
@@ -1395,9 +1436,11 @@ volumes:
   mmdb: {}
   dev-pki: {}
   edge-a-state: {}
+  edge-a-store: {}
   edge-a-agent-state: {}
   edge-a-gateway-state: {}
   edge-b-state: {}
+  edge-b-store: {}
   edge-b-agent-state: {}
   edge-b-gateway-state: {}
   edge-a-cell-01-cache: {}

@@ -30,16 +30,38 @@ Add one section per admitted item, using this shape, and keep it short:
 An item is `open`, `in progress`, `blocked` (say on what) or `done` (say the commit range and which tests ran).
 Record implementation, documentation, automated and runtime qualification, and browser results separately.
 
+**Release 2.9.0 (19 December 2026).** The owner chose to release before the whole programme is finished. 2.9.0
+ships FIX-1, FEAT-1 to FEAT-3, and the parts of PERF-2, PERF-3, PERF-5, PERF-15, PERF-18, PERF-21, PERF-22, PERF-26,
+PERF-34, PERF-37 and PERF-40 that their status notes record, every new capability off by default. Each item's open
+gates stay listed under it. Every other item of the programme, and FEAT-4, is still open and continues on `dev` after 2.9.0.
+
 ## Open fixes
 
-None admitted.
+### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
+
+Status: **done** on `dev` (2026-12-18). Admitted by the owner on 2026-12-18. The Certificates group and `telemetry.mmdb_stale_hours`
+are stored settings read by every job and health check; Fleet and `compose.prod.yml` no longer carry the seven keys.
+`ACME_CONTACT_EMAIL` stays in the environment because the ingress proxy's own certificate account reads it, and it
+seeds the setting on the first migration. Evidence: `CertificateSettingsTest`, the Fleet bundle test, and the Platform
+settings browser spec.
+
+| Field | Content |
+| --- | --- |
+| Requirement | `ACME_CONTACT_EMAIL`, `ACME_ORDER_BUDGET_PER_HOUR`, `ACME_RENEW_BEFORE_DAYS`, `ACME_CHALLENGE_LIFETIME_MINUTES`, `ACME_DNS_TTL`, `ACME_INITIAL_JITTER_SECONDS` and `TLS_EXPIRY_ALERT_DAYS` become a **Certificates** group in Platform settings, and `MMDB_STALE_HOURS` joins **Telemetry**. Fleet no longer renders them. Secrets, addresses, images, the certificate authority URL, TLS verification, the DNS probe server, edge identity, backups and settings read by other processes stay in the environment. |
+| Durable state | Platform setting rows with typed validation. A migration seeds each value from the environment when it is set, else the current default, so an upgrade changes nothing. Rolling back reads the environment again. |
+| Bounds and permissions | Administrators only, audited like every platform setting, with the ranges the code enforces today. |
+| Tests | Platform settings feature tests (validation, seeding from the environment, the jobs reading the setting), Fleet tests that the keys are no longer rendered, the Platform settings browser spec. |
+| Docs | Platform settings reference, configuration reference, the Admin handbook Platform settings page and its screenshots, the TLS guide. |
 
 ## Open features
 
 ### FEAT-1: automated daily security patches for the latest release
 
-Status: **implemented** on `dev`, local only; the one-time GitHub setup and a live drill are outstanding (see
-[One-time setup](operations/security-patches.md#setup)). Admitted by the owner on 2026-12-14 with fixed design decisions: only the
+Status: **done**. Released in 2.8.0 and refined through 2.8.5. The one-time GitHub setup is complete: machine user, GitHub App,
+`security-release` environment, variables with `SECURITY_PATCHES_LIVE=true`, rulesets for `autopatch/`, `security/`,
+both status branches, the forward branches and `v*` tags, and public images. Live drill: the workflows built, qualified
+and tagged `v2.8.6` on 2026-12-17 (signed by the machine user, **Verified**, manifest signed by CI), forwarded its fix
+to `dev` (#100), and Fleet installed it on staging on 2026-12-18. Admitted by the owner on 2026-12-14 with fixed design decisions: only the
 latest release is patched; a patch changes only dependencies named in advisories, image patch versions and digests, and
 its own release notes; detection and preparation hold no write rights; the tag is signed by a project machine user and
 the manifest by CI; Fleet requires both proofs and installs unattended only when the operator turns it on.
@@ -58,12 +80,14 @@ documentation.
 
 ### FEAT-2: an assistant that investigates with read-only tools
 
-Status: **open**, planned for the 2.9 series. Admitted by the owner on 2026-12-14, after FEAT-1. Today every reply is one
-model call over a fixed bundle of evidence, with no tools, so the model can only reword what it is given: a stale
-origin check was reported as a fault, and a slow model timed out on a question the panel could answer itself.
-Groundwork is committed on the local branch `assistant-investigation`: exact figures (traffic totals, status codes,
-502 responses, cache, origin and overall health) are answered without the model, the Session context panel and the
-answers share one health verdict, and code formatting in a reply renders as plain text.
+Status: **implemented on `dev`**, ships with 2.9.0. Admitted by the owner on 2026-12-14, after FEAT-1. Exact figures
+(traffic totals, status codes, 502 responses, cache, origin and overall health) are answered without the model and
+share one health verdict with the Session context panel. For other questions the model may run up to three read-only
+lookups per step over three steps (domain state, traffic by hour, request-log aggregates without hostnames or edge IDs,
+documentation search) inside a 60 second deadline and the reply token budget, and a timeout, truncated, refused, or
+unexpected reply says what failed. Evidence: the assistant PHP tests (82 passed), `tests/e2e/assistant_provider.py --queue`,
+`tests/e2e/assistant_traffic_outage.py`, and a development run against a real OpenAI-compatible model that chose one to
+two lookups and answered in about 42 seconds. Open gate: the same qualification on staging, which needs the 2.9.0 release.
 
 | Field | Content |
 | --- | --- |
@@ -75,9 +99,18 @@ answers share one health verdict, and code formatting in a reply renders as plai
 
 ### FEAT-3: a clearer challenge page and challenge measurement
 
-Status: **open**, after FEAT-2. Admitted by the owner on 2026-12-15 as the reduced form of a proposed behavioral
-challenge. The proof of work, its keys, tokens, budgets, and difficulty stay as they are; this item changes how the
-check page behaves for a visitor and what operators can measure.
+Status: **implemented on `dev`**, ships with 2.9.0. Admitted by the owner on 2026-12-15 as the reduced form of a proposed
+behavioral challenge. The proof of work, its keys, tokens, budgets, and difficulty are unchanged. The check page shows
+progress, a refused, unreachable, too slow, cookies off, or cookie not kept state with a focused **Try again**, honors
+reduced motion, and returns only by reloading the page that was asked for. Shadow mode for `challenge` rules already
+existed (`custom_rule_would_challenge`, covered by `tests/e2e/shadow_and_expiring_rules.py`), so no new setting was
+needed. Request logs carry `challenge_stage` and `challenge_solve_ms`, the `challenge_hourly` rollup counts pages,
+answers, and solve time bands, and the Security overview dashboard shows abandonment and solve time. Evidence: the
+challenge browser suite in all four projects, the Vector unit tests, `tests/e2e/clickhouse_upgrade.py`, the Grafana
+contract, and a measured page of about 10 KB (7.6 KB before) with one worker solving 17 bits in 1.1 to 1.2 s at the
+95th percentile, as before. Open gate: the throttled-thread timing test passed at 2.86 s on a quiet host and failed at
+3.25 and 3.51 s while the host was loaded; the solver itself did not change (same hash rate side by side), so it needs a
+rerun on a quiet host before the release.
 
 | Field | Content |
 | --- | --- |
@@ -95,14 +128,35 @@ corpora of the [security acceptance thresholds](operations/security-acceptance-t
 owner decision after that measurement, and the study must stay inside the rule that machine learning detection is not
 admitted.
 
+### FEAT-4: change any production node without interrupting traffic or the control plane
+
+Status: **open**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
+(hub, object store node, ClickHouse node, application node) lands with its Fleet lifecycle, and the rest is built
+with PERF-34.
+
+Progress (19 December 2026): the **object store node** role has its lifecycle. `object-store plan`, `add`, `remove`,
+`replace` and `rollback` show a plan first, hold a new node out of the balancer until it is ready, drain before they
+stop, refuse a change below three nodes, two serving nodes or the master quorum, and restore the previous inventory
+when a step fails; tests are listed under PERF-21. The edge, DNS, hub and control roles, the web page for the lifecycle,
+and the e2e under steady HTTP and DNS load are open.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Fleet can add a node, remove a node, and add or remove any role on a node (edge, DNS, hub, control, object store, ClickHouse, logs, monitoring) through the CLI and the local web page, while visitors see no failed requests and the control plane stays available. Every change shows a plan first, activates the target before it drains the source, drains before it stops, refuses a change that would leave a role below its safe minimum (for example the last control node, the last DNS node of a cluster, a store or ClickHouse quorum), and can be rolled back to the previous state. |
+| Durable state | Fleet inventory and vault; the release manifests it signs. CDN state stays in PostgreSQL and the panels. Rolling back restores the previous inventory and release. |
+| Bounds and permissions | Fleet only, on management networks; panels never get node control. Bounded parallelism and a halt on error rate, latency or store lag, as PERF-34 sets. |
+| Tests | Fleet unit tests for every plan and refusal; an e2e that adds, removes and re-roles edge, DNS, hub and object store nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6 and counts zero failed requests; a control switchover with the panels and API answering throughout. |
+| Docs | The Fleet operations guide (one procedure per change), the Fleet CLI reference (generated), the Fleet web docs and screenshots, troubleshooting for a refused change. |
+
 ## Performance and scalability programme
 
-Status: **proposed**, except the Foundations milestone. The owner asked for this programme on 2026-12-10 and widened it
-the same day: it must carry a real CDN of **1,000,000 domains on 150 PoPs**, and it may change code, logic and
-architecture. The owner admitted the Foundations milestone on 2026-12-10; its status is in
-[Foundations status](#foundations-status). Every other `PERF-n` item becomes `open` only when the owner admits it here.
-Items that change the contract in `AGENTS.md`, data accuracy or the deferred scope say so in
-[Contract changes this needs](#contract-changes-this-needs) and need an explicit owner decision first.
+Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
+real CDN of **1,000,000 domains on 150 PoPs**, and it may change code, logic and architecture. The owner admitted the
+Foundations milestone on 2026-12-10; its status is in [Foundations status](#foundations-status). On 2026-12-18 the
+owner admitted every other `PERF-n` item and every row of
+[Contract changes this needs](#contract-changes-this-needs), to be built one item at a time in stage order. PERF-28
+keeps its own choice of which raw rows to store, decided when it is reached. An acceptance test that needs hardware
+this repository does not have (330 hosts, 2 × 25 GbE hosts, the benchmark host) stays an open gate on its item.
 
 The measurements behind this programme are in the
 [performance audit of 2026-12-10](operations/performance-audit-2026-12-10.md). Every number on this page is marked:
@@ -261,6 +315,50 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** with 1,000,000 generated domains and 330 simulated hosts: a one-domain change is published in a
   signed segment within 1 s of commit; a platform setting change is one log entry; `change_log` plus objects stay
   below 50 GB with 3 revisions kept.
+- **Status (18 December 2026): implemented in part, scale gate open.** Commits `df7194c1`, `0041c5f8`, `0b15d3f9`,
+  `c952e3de`, `f9b50611`, `30e827bc`, `4249b0b0`, then the documentation. Done: the `change_log`, `change_log_objects`,
+  `change_log_heads` and `change_log_segments` tables (one PostgreSQL sequence, immutable rows, check constraints);
+  compile appends the domain record and the shared objects it names (platform defaults, pool, cache and compression
+  profiles, WAF profile and rule set, certificates) in the transaction that marks the revision compiled, and an
+  unchanged object appends nothing; a unique, coalesced publisher on the `edge` lane cuts segments of at most 1,000
+  entries, signs each once with the artifact signing key, chains it to the previous segment, and writes objects,
+  segment and head to the private object store; a failed write keeps the last published state and writes the same
+  segment again; `cdnf:change-log:republish` rebuilds an emptied store; the `object-store` service (SeaweedFS, pinned) in
+  the development, test-stack and production Compose files, with Fleet keys and configuration file. The per-edge
+  artifacts still run unchanged beside the log. Design choices: a domain record names a shared object by kind and key,
+  not by digest, because a digest reference would rewrite every domain record on one platform setting change and break
+  the one-entry rule. The owner accepted this, and the publisher on the `edge` lane, on 2026-12-18. Sequence numbers can skip after a rolled-back transaction; the chain of segment digests proves
+  completeness. Tests run: `ChangeLogAppendTest`, `ChangeLogPublisherTest`, `ReconcileEdgeDomainCostTest`,
+  `DatasetClassInventoryTest` (PHP, isolated SQLite); `tests/fleet/test_object_store.py` and the Fleet suite;
+  `tests/e2e/change_log_publish.py` on real PostgreSQL and the real object store: a segment was published and verified
+  from the store alone 72 ms after the commit, 4 concurrent writers left no gap, a store outage kept the previous head
+  and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
+  acceptance (needs hardware this repository does not have); the 6-hour full snapshot; placement overrides as log
+  objects; retention of 3 revisions and the 50 GB bound; sealed certificates (PERF-26); edge agents applying the log
+  (PERF-3); and the rest of the object store choices the owner set on 2026-12-18. Done: the store is optional and off
+  by default, and with it off the control plane serves the log from PostgreSQL through the same endpoints.
+
+  **Object store choices (19 December 2026): done.** Fleet has an `object-store` role. Three or more nodes form a
+  distributed SeaweedFS: Raft masters on the first three nodes, volume servers and filers on all, S3 gateways over
+  TLS, two copies of every volume on two nodes (placement `010`), keys generated by Fleet, deployed through the same
+  signed release as every other service, and reachable only from fleet addresses. Filer metadata replicates between
+  the filers, so no database and no paid component is needed. Laravel keeps one endpoint, `http://object-store:8333`,
+  served on every control node by a Caddy balancer (the pinned gateway image) that sends each request to the first
+  healthy node and fails over in seconds; one node at a time takes requests so a read after a write meets the same
+  filer. `object-store plan|add|remove|replace|rollback|status` run the node lifecycle of FEAT-4 for this role: a
+  plan first, the new node held out of the balancer until it holds its share, drain before stop, refusal of a change
+  that leaves fewer than three nodes, fewer than two serving nodes or breaks the master quorum, a master seat moved
+  with the Raft group, and the previous inventory restored when a step fails. `configure-object-store --mode
+  external` points Laravel at an S3-compatible service you run or rent (https only, bucket, region, keys from the
+  vault) and Fleet runs no store; Amazon S3 and Cloudflare R2 are documented, with the egress costs. Commits are in the
+  branch history under `feat: add the object-store ...`. Tests run: `tests/fleet/test_object_store_cluster.py`,
+  `tests/fleet/test_object_store_lifecycle.py` and the full Fleet suite; `tests/e2e/object_store_cluster.py` on the
+  real images, measured on 19 December 2026 on one Docker host (three nodes, one balancer, a disposable PostgreSQL): a domain was published through the balancer 78 ms after its commit; while one node (a master and a volume server) was killed, one writer and two readers made 531 operations with 0 errors, no segment was lost (90 segments and 96 objects verified), and the node's volumes were back to two copies 49 s after the kill once it restarted; adding a fourth node took 47 s and removing it with 3 volumes of data on it took 54 s, with every volume left on two copies; replacing a failed master took 157 s and left three Raft voters; the whole log (125 segments) still verified; and an external S3 service over TLS published in 113 ms. **Open:** the traffic between the SeaweedFS processes (gRPC ports) is not encrypted, only the
+  S3 gateways use TLS and the firewall limits every port to fleet addresses; the Fleet web page can add the role but
+  not run `object-store add|remove|replace`; the master set stays three and does not grow with the cluster; volume
+  balancing moves data only when the imbalance is large, so a new node fills as new volumes are created; no run on
+  hardware or at scale. See [the change log](architecture/change-log.md) and
+  [the object store](operations/object-store.md).
 
 ##### PERF-22: regional hubs relay the log and snapshots
 
@@ -277,6 +375,18 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** with 330 simulated hosts: p95 from commit to applied on 99 % of hosts below 5 s; stopping both hubs
   of a region raises that region's p95 below 15 s; control-region egress for log delivery below 50 Mbit/s at 200
   changes per second.
+- **Status (18 December 2026):** implemented and qualified locally, acceptance open. The agent binary has a hub mode
+  (`--hub`) with a bounded disk cache that verifies every segment against the platform key and the chain before
+  caching; edge agents hold an ordered list of two hubs, then the control region, verify each segment and report the
+  last verified sequence. Hubs read through authorized control plane endpoints, so the object store stays private and
+  optional. `compose.prod.yml` has the `hub` profile; Fleet has the `hub` role. `tests/e2e/change_log_hubs.py` proves
+  delivery through two hubs, fallback with both hubs stopped, and refusal of a tampered segment, with the store off and
+  on. The owner accepted on 2026-12-18 that hubs are `edges` rows with a `kind`, that the hub port 8443 is open
+  to fleet addresses only, and that the public edge identity CA certificate (never its key) is copied to edge and hub
+  hosts. **Open:** the 330-host, p95 and egress acceptance (needs hardware this repository does not have); agents apply
+  the log to serving (PERF-3); full snapshots; hub revocation checks of agent certificates; encrypting a hub's identity
+  at rest; a Fleet web form for the object store mode (CLI only). See [Regional hubs](architecture/regional-hubs.md)
+  and [Run a regional hub](operations/regional-hubs.md).
 
 ##### PERF-2: a memory-mapped store on every edge host
 
@@ -301,6 +411,35 @@ This stage removes the walls. Nothing else reaches the target without it.
   the store lookup, no worker blocked more than 5 ms by applying a segment of 1,000 entries, OpenResty resident
   memory below 4 GiB on top of the page cache, and the cached p99 under constant load unchanged during 200 changes
   per second.
+- **Status (18 December 2026): implemented in part, scale gates open.** The agent writes one LMDB environment per host
+  (databases `hosts`, `certs`, `lists`, one `index:<cell>` per cell, and `meta`) in one write transaction per
+  activation, before it publishes the generation; records whose digest did not change are not rewritten, a failed
+  validation or commit keeps the previous records, and a lower sequence is refused. Cells read it behind
+  `EDGE_RUNTIME_STORE` (agent), default off, through a bounded per-worker cache; the cell file becomes a small pointer
+  (schema version 2, which older cell images refuse). A missing, damaged, or older store keeps the last valid state and
+  a record that fails its digest is never served as another host. Design choices: the libraries are the system LMDB (OpenLDAP
+  Public License) called by cgo in the agent and by LuaJIT FFI in OpenResty, not `lua-resty-lmdb` (needs a custom
+  OpenResty build) and not a Go binding (a second copy of LMDB); the store has one index per cell, so a cell reads
+  only its own hostnames; invalidation is per pointer change (the whole worker cache is stale when the cell content
+  changes), not per record digest. Measured locally on one 32-core host, one cell with 2 workers, not at the
+  acceptance scale: a cell with 50,000 TLS hostnames (each with its own certificate record; the runtime is 118.6 MiB,
+  which the JSON path refuses at its 64 MiB limit) loaded and served every hostname over IPv4 and IPv6; the store is
+  202.8 MiB and the agent builds it in 35.8 s (including parsing the JSON file of the test tool); each worker holds 66 MiB
+  private memory idle and 174 and 154 MiB after it served all 50,000 hostnames, and 178 and 157 MiB after 4,000 more
+  random ones, so growth is bounded by the cache; 286 MiB of file pages are shared. Client-side request time
+  (Python, through the cell to a local origin) was p50 5.7 ms and p99 16.8 ms; it does not isolate the lookup. Tests run: Go unit tests
+  (`store_test.go`, and the whole agent suite during the image build, cgo on); `tests/e2e/openresty_runtime.py` and
+  `tests/e2e/edge_security.py` (cell part, with `CDNF_SKIP_CONTROL_PLANE=1`, because the shared development stack timed out on login) each with the store off and on, all four passed; the contract tests; `docker compose config` for the development and production files; `tests/e2e/runtime_store.py` (28 identical responses over
+  IPv4 and IPv6 against the JSON path, certificate selection by SNI, change, older, corrupt, damaged and missing store,
+  50,000 hostnames). **Open:** the 1,000,000-domain, 3,000,000-hostname acceptance, the 1 ms cold lookup, the 5 ms
+  apply bound and the 4 GiB memory bound (all need hardware this repository does not have); the agent fills the store
+  from the change log (PERF-3), so each activation still compiles the whole runtime; invalidation per record digest;
+  one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
+  cells share (a compromised cell could write it; a per-cell volume is open); a Fleet setting (the switch is a host
+  `.env` value); a revoked host's key issuance rule; and the status and metrics of the store in the cell report. See
+  [the runtime store](architecture/runtime-store.md).
+
+#### Stage: edge host and request path
 
 ##### PERF-3: the agent applies the log instead of recompiling state
 
@@ -315,6 +454,21 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** at 1,000,000 domains: idle agent CPU below 0.01 core; 200 changes per second applied with less
   than 0.2 core; agent memory below 512 MiB; an empty host serves all domains within 15 minutes of enrollment over a
   1 Gbit/s link to its hub.
+- **Status (19 December 2026): implemented in part, scale gate open.** Commits `78920d2e`, `a571ea03`, `76fc467e`,
+  `92be58a6`, `3ab6a60d`, then the end-to-end test and the documentation. Done: an optional mode,
+  `EDGE_STORE_FROM_CHANGE_LOG`, off by default and refused without `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`. The agent
+  applies each verified segment in one LMDB write transaction in a separate log environment, resolves a domain record
+  with the shared objects it names, and builds the per-hostname records the artifacts give. A platform default change
+  is one log entry. The artifact path runs beside it, and a shadow comparison reports differences in the heartbeat and
+  in the `change_log_shadow_difference` event. An invalid entry keeps the previous record and the rest of its segment
+  applies. The heartbeat carries the applied sequence and the control plane stores it. Fleet renders the switch.
+  A bug found on the way is fixed: logged domain records named certificates by a cast integer instead of the
+  identifier. **Open:** the 1,000,000-domain, 330-host acceptance; each activation still compiles the whole runtime, so
+  work is not yet proportional to the entries; placement and the public country header still come from the artifact
+  (PERF-4 computes placement and publishes both as log objects); full snapshots for a new host; retiring the
+  artifacts. Tests run: Go unit tests with and without cgo, `ChangeLogAppendTest`, `ChangeLogDeliveryTest`,
+  `ChangeLogPublisherTest`, the Fleet suite, `tests/e2e/change_log_apply.py`, and `openresty_runtime.py` and
+  `runtime_store.py` with the mode off. See [the change log](architecture/change-log.md).
 
 ##### PERF-4: acknowledgement by sequence, placement by computation
 
@@ -362,6 +516,8 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** with 1,000,000 domains: panel and API p95 below 300 ms at 2,000 requests per second (assumption for
   the peak), compile lane queue age below 5 s at 200 changes per second, and losing one application node raises
   neither.
+- **Owner decision (19 December 2026):** measure Laravel Octane; ship it only as an optional mode, off by
+  default, if it clearly lowers p95 latency. PHP-FPM stays the default.
 
 ##### PERF-31: PostgreSQL at a million domains
 
@@ -378,6 +534,9 @@ This stage removes the walls. Nothing else reaches the target without it.
   operations and audit about 100 GB: **about 200 to 300 GB**.
 - **Acceptance:** failover with no committed change lost and writes back within 30 s; p99 of log and heartbeat
   queries below 10 ms; replication lag below 1 s during a platform-wide recompile.
+- **Owner decision (19 December 2026):** automatic failover is optional and off by default. Build the failover test
+  for both Patroni with a 3-member etcd and `pg_auto_failover`, and keep the one that loses no commit and is back
+  for writes fastest.
 
 ##### PERF-37: compile work in batches
 
@@ -385,6 +544,27 @@ Carried over from the first draft of PERF-4: a platform-wide recompile is chunke
 domains and writes their objects in one insert), runs on its own bounded pool, and with shared objects (rule 3)
 it is needed only when the record format itself changes. Acceptance: 1,000,000 domains recompiled in under 30
 minutes on 64 workers, with the interactive compile lane's queue age unchanged.
+
+- **Status (19 December 2026): implemented, scale gate open.** Commits `c668baa5`, `33f9385e`, `3269949d`, `70cc6d81`,
+  `5aaac959`, then the documentation. Done: the compiled snapshot is one action shared by the reconcile and the
+  recompile; appending to the log uses multi-row statements; `cdnf:change-log:recompile` plans a durable run of
+  chunks (500 to 2,000 domains, 1,000 by default, the **Recompile chunk (domains)** setting), one `CompileChangeLogChunk`
+  job per chunk on the `change_log_recompile` queue with its own Horizon supervisor, started by the scheduler only when
+  `RECORD_FORMAT` is newer than the last completed run. A chunk is idempotent, skips a domain whose revision moved,
+  refuses one oversize domain alone, and a failed run keeps the log and waits for `--retry-failed`. Qualified locally
+  by `tests/e2e/change_log_recompile.py` with real queue workers on a disposable PostgreSQL on a 32-CPU machine that
+  also runs the development stack: 50,000 domains (100,000 proxied hostnames), 8 workers: 121 s wall, 414 domains a
+  second, 52 a second for each worker (one worker alone: 69 a second). The customer lane's queue age was unchanged
+  (p99 199 ms against 204 ms with nothing running, maximum 207 ms against 208 ms). Killing the workers after 16 of 50
+  chunks and resuming wrote every domain once, none twice. A second recompile appended 0 entries, and a domain
+  compiled by its own reconcile appended 0 after the recompile, so the batched compile writes the same bytes. The
+  writer lock is held for one batch of 250 domains, at most 261 ms per chunk (an earlier version held it for a whole
+  chunk, 1.2 s to 8 s, and the customer lane's queue p99 rose to 2.6 s and the change-to-log time p95 to 8.2 s; that is
+  why it is batched). **Open:** the measurement is 50,000 domains, not 1,000,000. The arithmetic from one worker alone
+  (12.8 ms of compile for each domain, 204 ms of lock for each 1,000 domains) is about 200 s of compile on 64 workers
+  and 204 s of serial lock time, so about 3.4 minutes; at the 75 % efficiency measured with 8 workers it is about 5
+  minutes. It assumes the 64 workers do not slow each other and PostgreSQL absorbs about 1,000,000 entries and 3 GB of
+  bodies, which is not measured. The 1,000,000-domain run on 64 workers needs hardware this repository does not have.
 
 ##### PERF-19: scheduled sweeps sized to the domain count
 
@@ -410,8 +590,12 @@ minutes on 64 workers, with the interactive compile lane's queue age unchanged.
   authorities' limits, not CPU.
 - **Acceptance:** a simulated renewal wave of 100,000 certificates completes inside its window with no certificate
   closer than 20 days to expiry; a revoked host can open no key issued after its revocation.
-
-#### Stage: edge host and request path
+- **Status (2026-12-19):** built, off by default. The settings, the failover across authorities and accounts, ARI
+  and the spread window, shared key sealing with rotation on revocation, and the agent change are in place. Tested
+  against a simulated clock only: 100,000 certificates issued together renew no closer than 20.00 days to expiry through
+  a 48 hour outage of the first authority (`CertificateRenewalWaveTest`); a revoked host opens no key sealed after its
+  revocation (`SharedKeySealingTest`). Not yet run against a real authority, a real ARI endpoint, or a ZeroSSL or
+  Google Trust Services account, and the agent change has not run on a staging fleet.
 
 ##### PERF-1: whole CPUs and no CPU quota pauses
 
@@ -553,6 +737,19 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 - **Acceptance:** 1,000,000 zones and 20,000,000 records on the primary and 150 simulated PoPs; a record change
   answered by every PoP within 5 s at p95; a 4-core node answers 50,000 queries per second with p99 below 2 ms and
   no loss.
+- **Status (implemented, acceptance not met):** the optional `lightning_stream` mode, the batched zone writes, the
+  DNSdist packet cache setting (off by default), Fleet rendering, the Lightning Stream image, the lag metric and the
+  `DNSLightningStreamLag` alert are committed with their tests and
+  [documentation](operations/dns-nodes.md#distribute-zones-with-lightning-stream). The catalog and transfer path stays
+  the default and unchanged. Measured on one shared host (not the acceptance size): 100,000 zones and 1,100,000
+  records, a change reached 4 nodes in 6.0 s at p95 (4.0 s at 10,000 zones); a new node filled in 25.5 s; the primary
+  accepted about 70 zones per second; a node kept answering through a store outage and a corrupt snapshot. Not met:
+  (1) Lightning Stream snapshots are whole copies of each database, not small differences, so change time and node
+  download grow with the zone count and one database misses 5 s past roughly 50,000 zones; (2) the primary API writes
+  about 70 zones per second, not 500; (3) 50,000 queries per second with p99 below 2 ms was not reached on the shared
+  host (about 30,000 to 35,000 answers per second, 2 to 3 percent UDP receive-buffer loss); (4) 1,000,000 zones and 150
+  simulated PoPs were not run. Open decision: split the zones over several independent primaries (each with its own
+  small database and snapshot, so each PoP merges only small snapshots) or accept a longer change time at scale.
 
 #### Stage: telemetry and analytics
 
@@ -582,6 +779,8 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 - **Impact (calculated):** about 10 % of requests become raw rows (assumption: 5 % errors and security actions).
 - **Acceptance:** analytics and usage totals equal edge counters within 0.1 %, and every blocked request remains
   findable in the log.
+- **Owner decision (19 December 2026):** keep every raw row by default, as today. Keeping only errors, security
+  actions and a configurable sample of the rest is an option an operator turns on per domain.
 
 ##### PERF-18: panel queries on rollups only
 
@@ -865,6 +1064,18 @@ domain rows, removed afterwards.
 - **Acceptance:** a release reaches 330 hosts in under 2 hours; a bad release halts after the canary or first PoP with
   no other host changed.
 
+- **Status (19 December 2026): wave rollout implemented; the image mirror is not built.** Implemented and tested:
+  waves (canary, first PoP, 5 percent, 25 percent, rest, then state hosts), bounded parallelism per wave and per
+  pool, an automatic halt on a failed step or on error rate, latency or lag over a limit, `rollout status|resume|rollback|groups`,
+  `configure-rollout`, a `pop` field with migration of older inventories, and the Fleet web parts. A simulated fleet of
+  330 hosts (`tests/e2e/fleet_rollout_330.py`, real engine, fake hosts with assumed step times) reached all hosts in 89
+  minutes measured against 87 modelled, and a failing canary, a failing host in the first PoP, and an error rate over the
+  limit each halted with no host changed beyond the canary and its PoP. Open: the 2 hour line on 330 real hosts (the step
+  times are assumptions); the lag signal is the edge heartbeat age until the edge agent publishes a store lag; the
+  optional image mirror on hubs (off by default). A hub registry needs docker hosts to trust its certificate and to accept
+  an image under another repository name while compose keeps the upstream digest reference, which has not been proven on
+  real hosts, so no half-built service ships. `apply-config` still runs one host at a time.
+
 ##### PERF-36: HTTP/3
 
 - **Files:** `docker/openresty/Dockerfile`, `docker/nginx/edge-runtime.conf`, gateway removal (PERF-12).
@@ -891,7 +1102,7 @@ before the next starts.
 #### Foundations status
 
 `implemented` means the code and documentation are committed; `done` means the item's own tests ran in this pass too.
-The milestone is **not complete**: PERF-5 and PERF-40 are open. Its exit condition was measured on the benchmark host
+The milestone is **not complete**: PERF-5 is open and one PERF-40 acceptance line is not met. Its exit condition was measured on the benchmark host
 on 11 December and is not met: cached CPU per request is 280 to 310 µs with a 1-CPU cell and 344 to 497 µs from 1 to 32
 workers, above 250 µs, and a cell at saturation is throttled. Release 2.5.1 runs on staging and is not qualified; see the
 [10 December record](operations/staging-qualification-2026-12-10.md). The defects it found are fixed in release 2.5.2,
@@ -900,15 +1111,16 @@ which staging runs since 10 December. Short post-upgrade checks passed; this is 
 | Item | Status | Commits | Qualification |
 | --- | --- | --- | --- |
 | PERF-1 | done | `b2bcc1d3` | Fleet and sizing calculator tests passed. Not measured: no throttled periods and first byte at 60 % load |
-| PERF-5 | in progress | `d301c1fe`..`90322c17` | Security suites passed (10 of 10). Benchmark host with the dev stack stopped, 11 December, median of 5 runs of CPU per cached request: 384 µs at 1 worker, 344 at 4, 377 at 8 (the production cap), 426 at 16 and 497 at 32. Growth from 1 to 32 workers is 29 %, above the 10 % target; at 32 workers the load generator competed for CPUs. The target of 250 µs for the exit condition is not met. Throttled periods were seen at 1 to 16 workers. Lua time not measured again |
+| PERF-5 | in progress | `d301c1fe`..`90322c17`, `3ac878da` | Security suites passed (10 of 10) for the first commits. For `3ac878da` the local runs `openresty_runtime.py`, `edge_security.py`, `rate_limit_isolation.py`, `security_report_fairness.py`, `client_reputation_report.py`, `ip_lists_cell.py` and `origin_destinations.py` passed. Cell totals now count per worker and flush every second, the drained flag and emergency actions are a per-worker copy refreshed every 0.5 s, and the allowed method set is built once per loaded security table. Benchmark host, 11 December, median of 5 runs of CPU per cached request: 384 µs at 1 worker, 344 at 4, 377 at 8 (the production cap), 426 at 16 and 497 at 32; growth from 1 to 32 workers is 29 %, above the 10 % target, and the 250 µs exit condition is not met. Local measurement only (18 December, 32-CPU Xeon E5-2697 v4 shared with other work, cell limited to 4 CPUs, 15 s runs, median of 3, not the benchmark host): before and after the change 427 and 422 µs per request at 1 worker, 491 and 476 at 4, 879 and 859 at 16 (throttled, 4 CPUs for 16 workers), 1,061 and 1,009 at 32. The acceptance figures on the benchmark host stay an open gate. Left for PERF-27: the per-worker flush of the per-domain usage counters into the per-minute aggregates, and the resizing of `usage_counters` and `domain_limits` at 1,000,000 domains |
 | PERF-7 | done | `9d32f8f7`, `e2a39443` | `openresty_runtime.py` and `origin_destinations.py` passed |
 | PERF-8 (keep-alive) | done | `f994bb94` | `openresty_runtime.py` passed. Not measured: miss CPU below 500 µs |
 | PERF-13 | done | `d6404a09`, `7219c0da` | `cache_area_sizes.py` and the Fleet tests passed |
 | PERF-14 | done | `cf239a2c`, `3678bec0` | Host tuning tests passed. Staging PoPs lacked the settings because only bootstrap applied them; upgrades now apply them. Not measured: the DNS and SYN flood targets |
+| PERF-18 | implemented, browser specs not run | `a3845b24`..`4420b831` and the browser spec commit | `AnalyticsRollupGuardTest`, `ControlPlaneMetricsTest`, `SchedulerIdleCostTest`, `test_grafana_raw_reads.py`, promtool rule tests, `panel_rollup_latency.py` on the dev stack (20,080 domains with rollup rows, 5,000-domain portfolio, 7 days: server time per query p50 40 ms, p95 119 ms, max 257 ms over 445 queries; 30 days: p50 59 ms, p95 195 ms, max 635 ms). The portfolio card `investigation traffic` runs four queries in sequence and took 1.4 s (7 days) and 1.8 s (30 days) at p95. Not measured: 1,000,000 domains, browser page time, PostgreSQL page queries. Not run: the four browser specs this change touches (`analytics-security`, `analytics-diagnosis`, `response-time`), because the browser image build did not finish; their snapshots and the handbook screenshots of the Analytics and Traffic analytics pages are not refreshed. Open: the request log still reads events across domains; the Grafana panels listed in `test_grafana_raw_reads.py` still read raw events; `clientReports` reads events for a chunk of domains in a scheduled command |
 | PERF-19 | done | `223c803f`..`10e2f46b` | `ControlPlaneMetricsTest`, `DnsDeploymentHealthTest`, `EdgeRevisionHistoryTest` and `OriginMonitoringPolicyTest` passed. Not measured: cycle times at 1,000,000 domains |
 | PERF-38 | done | `268ccb7f`..`5d161701`, `61041c58`, `a4ba0b1b` | `AnalyticsRangeTest`, Grafana contract (33 passed), `analytics_parity.py`: 200 ranges equal on panel, API, Grafana, hourly rollup and raw events. Found and fixed: Grafana read the emptied 1-minute rollup for a short range that started more than 48 hours ago |
 | PERF-39 | done | `a4081f50`..`75df7ccb`, `af2e2947`, `c86368b8` | `AnalyticsScopeTest`, `analytics_scale.py` (5,000 domains, slowest query 247 ms, at most 13.5 MiB, totals equal) and the browser check of the bound message in all four projects |
-| PERF-40 | in progress | `09757598`..`f27ca303`, `c86368b8` | `RequestLogExportTest`, `request_log_queries.py` and the browser check of the outcome messages passed. One acceptance line is not met: exports of 2,000,000 events read 41 to 44 rows per exported row, not at most 3. A 2,500-row page passed 128 MiB, so meeting it needs another read design or an owner decision to change the target |
+| PERF-40 | implemented | `09757598`..`f27ca303`, `c86368b8`, `a2c82a49`..`3c7ddc4e` | `RequestLogExportTest`, `request_log_queries.py` and the browser check of the outcome messages passed. An export now reads once along the table key and goes on from its last row. Measured on 18 December, 2,000,000 events plus 20,000 small domains: 4.4 to 4.5 rows read per row written for three domains over 24 hours and 5.7 to 6.1 for every domain over 15 minutes (41 to 44 before), and 13.6 to 13.8 for every domain over 2 minutes. The target of at most 3 is not met: every part costs at least one 8,192-row granule, and the `(domain_id, occurred_at)` key cannot skip rows outside a short window for many small domains. Meeting it needs a time-ordered projection of `edge_events` or a changed target. Found and fixed: request logs did not select `challenge_stage` and `challenge_solve_ms` (`eb7bd0e0`) |
 | PERF-41 | done | `ab4d08b3`, `9275513b`..`696fab12` | `AnalyticsPageCostTest`, `ReconcileEdgeDomainCostTest`; Analytics render from 39 to 9 PostgreSQL queries |
 | PERF-42 | done | `357984c3`..`174bd138` | `LogPushTest`, `LogPushPanelTest`, `log_push.py` on the dev stack, `log-push.spec.ts` in all four browser projects |
 | PERF-43 | done | `c5e6f3d5`..`eb276c19` | `telemetry_count_parity.py`: 60 requests equal on 13 surfaces across a ClickHouse outage, IPv4 and IPv6. Found and fixed: cells never delivered failed TLS handshakes (no resolver for Lua sockets) |

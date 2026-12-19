@@ -494,6 +494,33 @@ the solver, or a headless browser, passes, and what bounds them is the token bud
 limit on challenges issued to one address (30 a minute), and your rate-limit rules. An address that earns tokens faster than it
 should is the case for a rate-limit rule on the client key.
 
+**What the visitor sees.** The check page shows a progress bar while the browser works and then returns the visitor to the page
+they asked for, by reloading the same address on the same site. It never sends the visitor anywhere else. When something goes
+wrong the page says so in a message a screen reader announces and puts the keyboard focus on **Try again**:
+
+| Message | When | What **Try again** does |
+| --- | --- | --- |
+| The site did not accept the check. | The cell refused the answer, for example because the seed had expired or was used already. | Loads the page again for a new check. |
+| The check could not reach the site. | The answer could not be sent, or no reply came within 10 seconds. | Sends the same answer again while its seed is still valid, otherwise starts a new check. |
+| This is taking longer than it should. | No answer was found within 30 seconds. | Loads the page again for a new check. |
+| This check needs cookies. | The browser has cookies turned off. | Loads the page again once cookies are allowed. |
+| Your browser did not keep the result of the check. | A check page opened again within a minute of a check the same tab passed, so the token cookie was not kept. | Loads the page again. The page does not start another check on its own, so a visitor is never sent round the check in a loop. |
+
+The page is one self-contained document: no fonts, scripts, or requests other than its own answer, no product name, and no
+animation, so the reduced motion setting has nothing to turn off. The progress bar shows the expected share of the work, which
+for a proof of work is an estimate, and stops at 95 percent until the site accepts the answer. The page is about 10 KB
+uncompressed (it was about 7.6 KB before the progress and error states were added); the solving work itself did not change.
+
+**Try a challenge rule in shadow mode first.** A `challenge` rule saved with **Mode** set to **Shadow** challenges nobody. It
+records each request it would have challenged as `custom_rule_would_challenge`, and the rule list shows its shadow matches of the
+last 24 hours, so you can see how many visitors it would reach before you switch it to **Enforce**. See
+[shadow mode and expiry](../reference/security-rules.md#shadow-mode-and-expiry).
+
+**Measuring the check.** Each request log line of a check page carries `challenge_stage` `page`, and each accepted answer
+`solved` with `challenge_solve_ms`, the time from the page being issued to the answer by the clock of the cell that accepted it.
+The **Security overview** dashboard shows **Challenge pages abandoned** (pages that no accepted answer followed), **Average solve
+time**, and **Challenge solve time** by band. See the [telemetry schema](../reference/telemetry-schema.md).
+
 **Page loads and everything else.** Only a page load (GET or HEAD asking for HTML) gets the check page. Any other request without a
 token is refused with a JSON body, `{"error":"challenge_required","message":...}`, so API and mobile clients see the reason instead
 of a page. Under attack mode a domain chooses which path prefixes and methods skip the check.

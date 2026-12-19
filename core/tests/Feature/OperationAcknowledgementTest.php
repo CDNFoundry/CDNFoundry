@@ -98,7 +98,7 @@ class OperationAcknowledgementTest extends TestCase
         $second->update(['finished_at' => now(), 'acknowledged_at' => now()]);
 
         config(['services.metrics.token' => 'metrics-test-token']);
-        $body = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+        $body = $this->scrapeMetrics('metrics-test-token')->assertOk()->getContent();
         $this->assertStringContainsString("cdnfoundry_operations_failed_recent 1\n", $body);
     }
 }

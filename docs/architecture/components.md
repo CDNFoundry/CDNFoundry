@@ -21,11 +21,12 @@ management outage from becoming a serving outage.
 | --- | --- | --- |
 | `core` | PHP 8.5, Laravel 13, Filament 5 | API, panels, policies, desired state |
 | `web` | Nginx | Browser/API ingress to PHP-FPM |
-| `horizon` | Laravel Horizon | Nine separate queues: `interactive`, `dns`, `edge`, `verification`, `tls`, `purge`, `bulk_maintenance`, `log_exports` (request log exports, one at a time), and `assistant` |
+| `horizon` | Laravel Horizon | Ten separate queues: `interactive`, `dns`, `edge`, `verification`, `tls`, `purge`, `bulk_maintenance`, `change_log_recompile` (the batched recompile of the change log), `log_exports` (request log exports, one at a time), and `assistant` |
 | `scheduler` | Laravel scheduler | Periodic bounded dispatch, retention, heartbeat |
 | `control-db` | PostgreSQL 18 | Authoritative desired and operational state |
 | `redis` | Valkey 9 | Queues, sessions, locks (append-only file, no eviction) |
 | `cache` | Valkey 9 | Application cache (no persistence, least-recently-used eviction) |
+| `object-store` | SeaweedFS | Private S3-compatible store for the signed [change log](change-log.md), as one service on the control node, as a cluster of `object-store-node` services behind an `object-store-balancer`, or replaced by your own S3-compatible service. Derived from PostgreSQL and rebuildable. See [the object store](../operations/object-store.md) |
 | `edge-control` | Nginx plus the core image | Mutual-TLS entry point for edge agents |
 | `caddy` | Caddy 2.11 | Public HTTPS ingress for the browser and API. Terminates TLS and forwards to `web` |
 | `migrate` | Core image, one-shot | Runs the Laravel migrations on purpose. Starting `core` never migrates |
@@ -41,7 +42,7 @@ application image does not run database migrations. You run them explicitly.
 | `pdns-auth` | A private PowerDNS DNS node. It is a secondary that pulls zones from `pdns-primary`; its local SQLite store is a cache the primary can rebuild |
 | `pdns-db` | PostgreSQL database for the hidden primary. Rebuildable from the control database |
 | `pdns-migrate` | One-shot tool for PowerDNS runtime migrations |
-| `pdns-primary` | The hidden primary PowerDNS on the control host. Laravel writes zones here. DNS nodes pull them over TSIG-signed transfers on port 5300 |
+| `pdns-primary` | The hidden primary PowerDNS on the control host. Laravel writes zones here. DNS nodes pull them over TSIG-signed transfers on port 5300. With the optional Lightning Stream distribution, the primary uses the LMDB backend and its zones travel as snapshots through the object store instead (see [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream)) |
 
 PowerAdmin exists only in the development Compose file and is for diagnosis.
 CDNFoundry treats any edit made there as drift.

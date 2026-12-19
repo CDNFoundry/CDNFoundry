@@ -303,21 +303,21 @@ SELECT * FROM (SELECT country, sum(requests) AS requests FROM cdnf.edge_traffic_
 
 :::
 
-### Top ASNs (last 7 days)
+### Top ASNs
 
-Client networks sending the most requests. ASNs are kept in raw events only, so this covers at most 7 days. Fleet-wide: it does not follow the region, PoP, edge, pool, domain or hostname filters.
+Client networks sending the most requests over the dashboard range, from the hourly security rollup. Fleet-wide: it does not follow the region, PoP, edge, pool, domain or hostname filters.
 
 - **Shows:** Bar gauge (ranked list).
-- **Data:** ClickHouse: `cdnf.edge_events`.
+- **Data:** ClickHouse: `cdnf.security_hourly`.
 - **Unit:** a plain number.
-- **Window:** the selected dashboard range, capped at the last 7 days.
+- **Window:** the selected dashboard range.
 - **Filters:** none (fleet-wide).
 - **When empty:** **No matching records** when the query returns nothing.
 
 ::: details Query
 
 ```sql
-SELECT concat('AS', toString(asn)) AS asn_label, count() AS request_count FROM cdnf.edge_events WHERE $__timeFilter(occurred_at) AND occurred_at > now() - INTERVAL 7 DAY AND asn != 0 AND event_type = 'request' GROUP BY asn_label ORDER BY request_count DESC LIMIT 10
+SELECT concat('AS', toString(asn)) AS asn_label, sum(requests) AS request_count FROM cdnf.security_hourly WHERE $__timeFilter(interval_start) AND asn != 0 GROUP BY asn_label ORDER BY request_count DESC LIMIT 10
 ```
 
 :::
@@ -384,7 +384,7 @@ SELECT * FROM (SELECT hostname, sumIf(requests, status >= 500) AS errors FROM cd
 
 The traffic stats read two sources. **Requests** and **Bandwidth** are Prometheus rates built from counters that Vector on each PoP derives from the edge access log; **5xx ratio**, **Cache hit**, and the p95 stats read the ClickHouse rollups that the same log feeds. A rate panel shows **No traffic** both when nothing was requested and when no PoP reports at all: the panel alone cannot tell the two apart. Check **Events dropped** and **Events delivered** on [Now](now.md), or [Telemetry pipeline](telemetry-pipeline.md), before you read an empty panel as an idle platform. A ClickHouse ratio or percentile shows its empty text when the window holds no requests, never 0 percent.
 
-**Top ASNs (last 7 days)** reads raw events, which ClickHouse keeps 7 days. Over a longer range it still covers 7 days at most. **Top domains** panels use the hourly rollup because hostnames are not in the 1-minute rollup, so a range shorter than one hour still shows whole hours.
+**Top ASNs** reads the hourly security rollup, so a range shorter than one hour still shows whole hours. **Top domains** panels use the hourly rollup because hostnames are not in the 1-minute rollup, so a range shorter than one hour still shows whole hours.
 
 ## Investigate with this dashboard
 

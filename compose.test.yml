@@ -11,6 +11,9 @@ services:
       CACHE_STORE: array
       SESSION_DRIVER: array
       QUEUE_CONNECTION: sync
+      # No object store in the isolated suite: the change log is served from the database.
+      OBJECT_STORE_ENABLED: "false"
+      OBJECT_STORE_ENDPOINT: ""
     volumes: !override
       - ./core:/app
       - ./docs:/docs

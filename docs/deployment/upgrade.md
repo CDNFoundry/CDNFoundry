@@ -93,6 +93,8 @@ Without Fleet, follow the upgrade steps in [manual Docker Compose deployment](ma
 </template>
 </DocTabs>
 
+For a fleet of many hosts, roll the release out in waves with a halt on a failure or a limit: see [Roll a release out in waves](../operations/fleet-waves.md).
+
 ## Run a stopped upgrade again {#rerun}
 
 Run the same command, or apply the same plan in Fleet web. Fleet keeps a journal
@@ -138,6 +140,18 @@ are coming from a release older than 2.3.0.
 - **Fleet:** upgrade the Fleet checkout first. It restarts or reloads services whose mounted files changed, including
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
+
+## From 2.8.6 to 2.9.0 {#from-2-8-6}
+
+- **Fleet:** check out `v2.9.0` in the Fleet checkout first, then upgrade as usual. Fleet 2.9.0 renders the new
+  variables, all off by default, and trusts the new `lightning-stream` release image.
+- **Database:** the migrations add the change log, hub, recompile, certificate authority and key epoch tables and
+  columns. They only add tables and columns and remove nothing.
+- **Configuration:** Fleet stops rendering `ACME_ORDER_BUDGET_PER_HOUR`, `ACME_RENEW_BEFORE_DAYS`,
+  `ACME_CHALLENGE_LIFETIME_MINUTES`, `ACME_DNS_TTL`, `ACME_INITIAL_JITTER_SECONDS`, `TLS_EXPIRY_ALERT_DAYS` and
+  `MMDB_STALE_HOURS`. The migration copies their values into Platform settings first.
+- **Backups:** after the upgrade, take one backup and acknowledge the backup failures of 2.8.6 in **Operations**.
+- **New capabilities:** nothing new is on after the upgrade. Turn each one on from its own page.
 
 ## From 2.8.4 to 2.8.5 {#from-2-8-4}
 

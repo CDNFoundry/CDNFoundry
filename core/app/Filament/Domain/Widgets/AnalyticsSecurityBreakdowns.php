@@ -69,7 +69,9 @@ class AnalyticsSecurityBreakdowns extends Widget
             return [...$base, 'state' => 'unavailable'];
         }
         if (in_array($tab, ['paths', 'agents'], true)) {
-            $note = 'Paths and user agents cover the last 24 hours of the range, most mitigated first; request details are kept for 7 days.';
+            $note = AnalyticsStore::singleDomain($scope['domains']) === null
+                ? 'Paths and user agents are read for one domain at a time. Select one domain to see them.'
+                : 'Paths and user agents cover the last 24 hours of the range, most mitigated first; request details are kept for 7 days.';
         }
         if ($tab === 'bands') {
             $note = 'The attack score runs from 1 (attack) to 99 (clean). Not scored means the managed WAF was off for the request.';
@@ -83,7 +85,7 @@ class AnalyticsSecurityBreakdowns extends Widget
     {
         $raw = $this->analyticsRawRange();
 
-        return $raw === null ? [] : $this->rows($store->aggregate($domains, $raw, $view), $label);
+        return $raw === null || AnalyticsStore::singleDomain($domains) === null ? [] : $this->rows($store->aggregate($domains, $raw, $view), $label);
     }
 
     /** @param list<array<string, mixed>> $rows */

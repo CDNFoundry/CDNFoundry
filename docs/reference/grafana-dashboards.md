@@ -16,7 +16,7 @@ guides next to them, so they match what Grafana shows.
 New to Grafana in CDNFoundry? Start with [Using Grafana](../handbook/grafana.md).
 To set Grafana up, read the [Grafana operations guide](../operations/grafana.md).
 
-There are 35 dashboards with 373 panels.
+There are 35 dashboards with 376 panels.
 
 ## 00 Overview
 
@@ -52,7 +52,7 @@ Seen by `platform-admin`, `soc`.
 | [Access and audit](grafana/access-audit.md) | Admin and user sign-ins, failed sign-ins, token use by ability, and audit entries for settings, domain, and security-rule changes. | `cdnf-access-audit` | 9 | 30s |
 | [DNS abuse](grafana/dns-abuse.md) | Random-subdomain and NXDOMAIN floods, response-limit hits, top queried zones and client networks, and amplification-prone query types. | `cdnf-dns-abuse` | 11 | 30s |
 | [L7 attack and flood](grafana/l7-flood.md) | Request rate per domain against its baseline, and the top client networks, ASNs, countries, user agents, and paths during a spike. | `cdnf-l7-flood` | 8 | 30s |
-| [Security overview](grafana/security-overview.md) | Blocks, WAF matches, emergency-mode domains, security events by reason, and the top attacked domains, all with trends. | `cdnf-security-overview` | 23 | 30s |
+| [Security overview](grafana/security-overview.md) | Blocks, WAF matches, emergency-mode domains, security events by reason, and the top attacked domains, all with trends. | `cdnf-security-overview` | 26 | 30s |
 | [Telemetry integrity](grafana/telemetry-integrity.md) | Rejected and forged events, drops, and insert failures, so the SOC knows whether the data is complete. | `cdnf-telemetry-integrity` | 7 | 30s |
 | [TLS posture](grafana/tls-posture.md) | Handshake failures by reason, protocol and cipher mix, certificates by expiry, and ACME failures. | `cdnf-tls-posture` | 10 | 30s |
 | [WAF](grafana/waf.md) | Actions, rules, scores, processing time, body-limit hits, exclusions in use, and the top rules by domain. | `cdnf-waf` | 10 | 30s |

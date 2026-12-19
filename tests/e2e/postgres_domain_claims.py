@@ -223,7 +223,8 @@ if ($mode === 'init') {
                 echo json_encode($locked->refresh()->only(['revision', 'tls_mode', 'active_tls_certificate_id']))."\n";
             });
         } elseif ($mode === 'tls-managed-run') {
-            config(['services.acme.renew_before_days' => 1]);
+            // The fixture leaf lives ten days, so the shortest renew-before window keeps it current.
+            app(App\Support\PlatformSettings::class)->update('certificates', ['acme_renew_before_days' => 7]);
             (new App\Jobs\EnsureManagedCertificates($domain->id))->handle();
             echo json_encode($domain->refresh()->only(['revision', 'tls_mode', 'active_tls_certificate_id']))."\n";
         } elseif ($mode === 'tls-custom-select') {

@@ -21,8 +21,14 @@ profile of `compose.prod.yml`.
 | --- | --- |
 | `control` | `caddy`, `core`, `web`, `edge-control`, `horizon`, `notifier`, `log-pusher`, `scheduler`, `control-db`, `redis`, `cache`, `pdns-db`, `pdns-primary`, `mmdb-updater`, `node-exporter` |
 | `dns` | `pdns-auth`, `dnsdist`, `vector`, `node-exporter`, `mmdb-updater` |
+| `dns-lightning-primary` | The optional `pdns-lightning-primary` (Lightning Stream `sync`) beside `pdns-primary` on the control host, only with the Lightning Stream distribution. It has no published port, joins `control` and `egress`, and shares the `pdns-lmdb` volume with the primary. See [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream) |
+| `dns-lightning-node` | The optional `pdns-lightning-node` (Lightning Stream `receive`) beside `pdns-auth` on a DNS host. It publishes TCP 8500 (metrics) to the monitoring address, joins `dns-private` and `egress`, and shares the `pdns-lmdb` volume with `pdns-auth`. It never writes to the object store |
 | `telemetry` | `telemetry-gateway`, `clickhouse`, `vector`, `loki`, `prometheus`, `grafana`, `alertmanager`, `blackbox`, `node-exporter`, and one-shot setup services (`loki-data-init`, `grafana-plugins-init`, `grafana-control-db-provision`, `grafana-bootstrap`) |
 | `edge` | `cell-01` through `cell-08`, `edge-agent`, `edge-gateway`, `edge-gateway-state-init`, `vector`, `node-exporter`, `mmdb-updater` |
+| `hub` | The optional `hub` (the edge-agent image started with `--hub`) on its own host. It relays the signed change log to edge hosts, publishes TCP `${EDGE_HUB_PORT}` (8443) to fleet addresses only, and joins `egress`. It has volumes `hub-state` and `hub-cache`. See [Regional hubs](../architecture/regional-hubs.md) |
+| `object-store` | The optional single-node `object-store` on the control node. Off by default. See [The object store](../operations/object-store.md) |
+| `object-store-node` | One member of the distributed object store, on its own `object-store` host: a SeaweedFS master (on three nodes), volume server, filer and S3 gateway over TLS. It publishes TCP 8333, 9333, 19333, 8080, 18080, 8888 and 18888 to fleet addresses only (Fleet's firewall), has the volume `object-store-node`, and joins `egress`. See [The object store](../operations/object-store.md#distributed) |
+| `object-store-balancer` | The Caddy balancer of a distributed object store on every control node. It answers `object-store:8333` on the `control` network and reaches the nodes through `egress`. See [The object store](../operations/object-store.md#distributed) |
 | `logs` | `log-collector` and `docker-socket-proxy` on the current host. Combine it once with a role profile |
 | `origin-probe` | The optional `origin-probe` worker (the edge-agent image started with `--origin-probe-worker`), beside the edge profile on the same host. It has no published port, joins only `egress`, and talks to `edge-agent` over the `origin-probe-socket` volume. Fleet starts and stops it from the platform's origin monitoring policy |
 | `upload-scanner` | The optional ClamAV `upload-scanner`, beside the edge profile on the same host. It has no published port, joins only `egress` for daily signature updates, and cells reach it over the `upload-scanner-socket` volume. See [Upload scanning](../guides/upload-scanning.md) |
@@ -44,7 +50,8 @@ endpoints.
 | Edge gateway | The service IPv4 and IPv6 addresses, TCP `80` and `443` | The gateway runs on the host network. Public or NAT addresses map one-to-one to local listeners. TLS passes through. A plain-HTTP request for a host that is not routed here gets a `421` from the gateway, so synthetic probes can tell a serving PoP from a dead one. An unrouted TLS name is dropped |
 | Gateway metrics | `${EDGE_GATEWAY_METRICS_ADDRESS}`, default `0.0.0.0:9105` | Fleet firewall admits fleet node addresses and local containers only |
 | Cell listeners inside the cell | TCP `8081` (HTTP), `8444` (HTTPS) | Private gateway-to-cell network. PROXY protocol version 2 is required |
-| DNS primary transfers | `${HOST_BIND_IPV4}:5300` (TCP and UDP) | Control host only; transfers are refused unless TSIG-signed. The Fleet firewall admits node addresses only |
+| DNS primary transfers | `${HOST_BIND_IPV4}:5300` (TCP and UDP) | Control host only; transfers are refused unless TSIG-signed. The Fleet firewall admits node addresses only. Not published with the Lightning Stream distribution |
+| Lightning Stream metrics | `${monitor address}:8500` (TCP) on a DNS host | Only with the Lightning Stream distribution. The Fleet firewall admits fleet node addresses only |
 | Telemetry gateway (Caddy) | `${HOST_BIND_IPV4}` ports 80, 443, and 8444 | Joins the `ingress` and `telemetry` networks. Uses an exact-source allowlist and TLS. Routes Loki push and ClickHouse ingestion privately |
 | Grafana | `${GRAFANA_BIND}`, default `127.0.0.1:3000` | Operator UI. Publish it only through an authenticated HTTPS reverse proxy |
 | Loki (development only) | `127.0.0.1:3100` | Direct diagnostics; production has no host publication |
@@ -87,9 +94,10 @@ firewalls.
 ## Durable volumes
 
 `compose.prod.yml` defines these volumes: `core-storage`, `control-db`,
-`redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
+`object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
 `grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-gateway-state`,
+`pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
 `mmdb`, `origin-probe-socket` (the Unix socket shared by `edge-agent` and the
 origin probe worker), one cache volume for each cell (`cell-01-cache` to
 `cell-08-cache`), and the data and config volumes of both Caddy services

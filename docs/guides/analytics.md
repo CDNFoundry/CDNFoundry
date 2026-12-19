@@ -82,7 +82,7 @@ Not every number can be narrowed by every filter, and the page says so rather th
 | --- | --- | --- | --- | --- |
 | Summary, charts, domains | yes | yes | yes | no |
 | Status codes, Countries, Hostnames | yes | yes | yes | no |
-| Paths (last 24 hours of the range) | yes | yes | yes | yes |
+| Paths (last 24 hours of the range, one domain) | yes | yes | yes | yes |
 | DNS queries, DNS breakdown | no | no | no | no |
 | Cache and origin, response time, security, recent events, finalized usage | no | no | no | no |
 
@@ -119,7 +119,10 @@ the request events of at most the last 24 hours of the range, which are kept for
 7 days. It first picks the busiest paths with a bounded estimate, then measures
 those exactly, so paths with very few requests can differ between two readings.
 The other numbers come from the traffic rollups over the whole range.
-Percentiles are estimates, and rollup numbers start at a whole hour.
+Percentiles are estimates, and rollup numbers start at a whole hour. The path
+breakdown needs one domain. With more than one domain selected, and on the
+administrator card without a domain, the card says **Paths are read for one
+domain at a time. Select one domain to see them.**
 
 Administrators have the same card on **Traffic analytics**, with a breakdown
 by edge and the page's domain and edge filters.
@@ -134,7 +137,10 @@ administrators `edge`), and `order` (`total` or `origin`, which ranks the groups
 and leaves out those without that timing). Without `by`, `data` holds one row for
 the whole range. Each row has `total_requests`, `total_p50_ms`, `total_p95_ms`,
 `total_p99_ms` and the matching `origin_` fields; a percentile is `null` when
-nothing was measured. With `by=path` the range is at most 24 hours.
+nothing was measured. With `by=path` the range is at most 24 hours and the domain
+endpoint is the only one that answers: `GET /api/admin/analytics/response-time?by=path`
+returns 422 with `errors.domain_id`, because paths are not in any rollup. An
+administrator reads the paths of one domain from the domain endpoint.
 
 ### Cache and origin
 
@@ -155,7 +161,8 @@ A failure here is a 5xx response or a recorded origin error, so a 5xx the edge
 produced itself is counted too and shows no error. Request details are kept for
 7 days; for an older range only the whole-range tables have rows. Each table
 shows its first 10 rows. Path tables first pick the busiest paths with a bounded
-estimate, then count those exactly.
+estimate, then count those exactly. They read one domain. Over several domains
+they show no rows and their description says to select one domain.
 
 Administrators read the same tables on **Traffic analytics** by choosing
 **Cache** or **Origin health** under **Analytics focus**.
@@ -183,7 +190,10 @@ traffic and where it comes from.
 
 Each row shows the requests, how many were mitigated, and the mitigated share.
 Path and user agent have too many values for a rollup, so those two tabs read the
-stored request events and cover the last 24 hours of the range.
+stored request events of one domain and cover the last 24 hours of the range. With
+several domains selected they say **Paths and user agents are read for one domain
+at a time. Select one domain to see them.** and the API answers 422 with
+`errors.domain_id`.
 
 The API serves the same numbers at
 `GET /api/domains/{domain}/analytics/security/{bands|actions|countries|asns|paths|agents}`.
@@ -212,8 +222,21 @@ a bounded estimate and then count those exactly. With very many different paths,
 the rarely requested end of a list can differ between two readings.
 
 Aggregate queries accept at most 90 days. Raw request, DNS, error, and security
-logs and the unsampled compression view accept at most 24 hours. Logs use
+logs and the unsampled compression view of one domain accept at most 24 hours. Logs use
 opaque cursor pagination.
+
+### Where each view reads from
+
+Every view over more than one domain, and every chart over more than one hour,
+reads the per-minute or hourly rollups. Request events are read for one domain and
+a bounded window only, by the request log, the path and user agent tables, the
+response time by path, the event-level cache and origin tables, and the
+compression view of that one domain. The platform **Compression savings** card
+and `GET /api/admin/analytics/compression` read the hourly compression rollup
+(`edge_compression_hourly`), so they accept up to 90 days and count whole hours;
+history starts at the hour the rollup was created. The request log is the one place that
+reads events across domains (an administrator's all-domain log and a portfolio's
+log), always in a window of at most 24 hours and one page of rows.
 
 Responses label units, the requested range, whether the hour is final, and
 whether data is partial. If ClickHouse is down, the API returns HTTP 503 with

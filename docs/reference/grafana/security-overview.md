@@ -18,7 +18,7 @@ Blocks, WAF matches, emergency-mode domains, security events by reason, and the 
 | Home dashboard of | `soc` |
 | Opens with | the last 6h and refreshes every 30s |
 | Links in the header | [Parent: Now](now.md), Siblings (the other dashboards of the folder), [Runbook](../../operations/runbooks.md#waf-block-spike) |
-| Panels | 23 |
+| Panels | 26 |
 
 ## What it is for
 
@@ -31,7 +31,7 @@ The security picture across every domain: requests blocked and matched by the WA
 - How many requests did the edge block, and why?
 - Is any domain in emergency (under attack) mode?
 - Which hostnames are attacked most?
-- What do attack scores, challenge outcomes, and firewall rule matches show?
+- What do attack scores, challenge outcomes, and firewall rule matches show? How many visitors abandon the check page, and how long does solving it take?
 - Are shadow rules, expiring rules, challenge keys, and reputation reporting in the expected state?
 
 <Screenshot name="grafana-security-overview" alt="The Security overview dashboard in Grafana, top of the page, with its filters and time range." caption="The top of Security overview: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
@@ -49,7 +49,7 @@ The filters at the top of the dashboard. A panel that does not use a variable ig
 | `pop` (PoP) | PoPs of the chosen regions that report edge traffic. | All | Yes, and All | Blocked requests, WAF matches, Security events by reason, Blocks per PoP, Top attacked domains, Blocks over time |
 | `edge` (Edge) | Edges (by ID) of the chosen PoPs. | All | Yes, and All | Blocked requests, WAF matches, Security events by reason, Blocks per PoP, Top attacked domains, Blocks over time |
 | `pool` (Pool) | Service pools that report cell state. | All | Yes, and All | None |
-| `domain` (Domain) | Domains from the control database, by name. Queries filter on the domain ID. | All | Yes, and All | Blocked requests, WAF matches, Security events by reason, Top attacked domains, Blocks over time, Attack score bands, Blocks and logs by reason, Client-side reports, Firewall rules that matched, Challenge outcomes, Challenges solved |
+| `domain` (Domain) | Domains from the control database, by name. Queries filter on the domain ID. | All | Yes, and All | Blocked requests, WAF matches, Security events by reason, Top attacked domains, Blocks over time, Attack score bands, Blocks and logs by reason, Client-side reports, Firewall rules that matched, Challenge outcomes, Challenges solved, Challenge pages abandoned, Average solve time, Challenge solve time |
 | `hostname` (Hostname) | Hostnames that had traffic in the last 7 days (hourly rollup). | All | Yes, and All | Top attacked domains |
 
 ## Panels
@@ -227,12 +227,12 @@ SELECT * FROM (SELECT $__timeInterval(interval_start) AS time, (sum(security_blo
 
 #### Attack score bands
 
-Requests scored as an attack per interval, by band, over the last 7 days at most. Band 1 is a weak signal (score under 20), band 5 a near-certain attack (80 and over). Requests scored zero are not drawn. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
+Requests scored as an attack per hour, by band, over the dashboard range. Band 1 is a weak signal (score under 20), band 5 a near-certain attack (80 and over). Requests scored zero are not drawn. Read from the hourly security rollup. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
 
 - **Shows:** Time series.
-- **Data:** ClickHouse: `cdnf.edge_events`.
+- **Data:** ClickHouse: `cdnf.security_hourly`.
 - **Unit:** a plain number.
-- **Window:** the selected dashboard range, capped at the last 7 days.
+- **Window:** the selected dashboard range.
 - **Filters:** `domain`.
 - **When empty:** **No matching records** when the query returns nothing. Lines are joined across missing points, so a short gap in the data does not show as a gap.
 
@@ -241,7 +241,7 @@ Counts per interval, not per second: each point is the number of scored requests
 ::: details Query
 
 ```sql
-SELECT $__timeInterval(occurred_at) AS time, concat('band ', toString(multiIf(attack_score < 20, 1, attack_score < 40, 2, attack_score < 60, 3, attack_score < 80, 4, 5))) AS band, count() AS requests FROM cdnf.edge_events WHERE $__timeFilter(occurred_at) AND occurred_at > now() - INTERVAL 7 DAY AND event_type = 'request' AND attack_score > 0 AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY time, band ORDER BY time
+SELECT $__timeInterval(interval_start) AS time, concat('band ', toString(attack_band)) AS band, sum(requests) AS requests FROM cdnf.security_hourly WHERE $__timeFilter(interval_start) AND attack_band > 0 AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY time, band ORDER BY time
 ```
 
 :::
@@ -251,9 +251,9 @@ SELECT $__timeInterval(occurred_at) AS time, concat('band ', toString(multiIf(at
 Why the edge acted on a request: rate limits, firewall rules, the WAF, and cache abuse protection. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
 
 - **Shows:** Bar gauge (ranked list).
-- **Data:** ClickHouse: `cdnf.edge_events`.
+- **Data:** ClickHouse: `cdnf.security_hourly`.
 - **Unit:** a plain number.
-- **Window:** the selected dashboard range, capped at the last 7 days.
+- **Window:** the selected dashboard range.
 - **Filters:** `domain`.
 - **When empty:** **No matching records** when the query returns nothing.
 - **Colors:** green below 1, orange from 1. The colors are a reading aid; an alert, not the color, decides whether someone is paged.
@@ -261,12 +261,12 @@ Why the edge acted on a request: rate limits, firewall rules, the WAF, and cache
 ::: details Query
 
 ```sql
-SELECT security_reason AS reason_name, count() AS requests FROM cdnf.edge_events WHERE $__timeFilter(occurred_at) AND occurred_at > now() - INTERVAL 7 DAY AND event_type = 'request' AND security_reason != '' AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY reason_name ORDER BY requests DESC LIMIT 10
+SELECT reason AS reason_name, sum(requests) AS requests FROM cdnf.security_hourly WHERE $__timeFilter(interval_start) AND reason != '' AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY reason_name ORDER BY requests DESC LIMIT 10
 ```
 
 :::
 
-<Screenshot name="grafana-security-overview-3" alt="Security overview panels in Grafana, part 3 of 5." caption="Security overview, part 3 of 5, at the default range with seeded development data." :width="1280" :height="308" />
+<Screenshot name="grafana-security-overview-3" alt="Security overview panels in Grafana, part 3 of 5." caption="Security overview, part 3 of 5, at the default range with seeded development data." :width="1280" :height="612" />
 
 #### Client-side reports
 
@@ -306,42 +306,99 @@ SELECT security_rule AS rule_name, count() AS matches FROM cdnf.edge_events WHER
 
 :::
 
-<Screenshot name="grafana-security-overview-4" alt="Security overview panels in Grafana, part 4 of 5." caption="Security overview, part 4 of 5, at the default range with seeded development data." :width="1280" :height="802" />
-
 #### Challenge outcomes
 
-Browser challenges by outcome over the last 7 days at most: shown (the visitor was asked), solved, refused as invalid, and stopped by the per-token request budget. Counted from stored request events of the selected domains, so it follows the domain filter and not the region or PoP filter. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
+Browser challenges by outcome per hour over the dashboard range: shown (the visitor was asked), solved, refused as invalid, and stopped by the per-token request budget. Counted from the hourly security rollup of the selected domains, so it follows the domain filter and not the region or PoP filter. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
 
 - **Shows:** Time series.
-- **Data:** ClickHouse: `cdnf.edge_events`.
+- **Data:** ClickHouse: `cdnf.security_hourly`.
 - **Unit:** a plain number.
-- **Window:** the selected dashboard range, capped at the last 7 days.
+- **Window:** the selected dashboard range.
 - **Filters:** `domain`.
 - **When empty:** **No matching records** when the query returns nothing. Lines are joined across missing points, so a short gap in the data does not show as a gap.
 
 ::: details Query
 
 ```sql
-SELECT $__timeInterval(occurred_at) AS time, security_reason AS outcome, count() AS requests FROM cdnf.edge_events WHERE $__timeFilter(occurred_at) AND occurred_at > now() - INTERVAL 7 DAY AND event_type = 'request' AND security_reason IN ('challenge_required', 'challenge_solved', 'challenge_invalid', 'challenge_token_limited') AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY time, outcome ORDER BY time
+SELECT $__timeInterval(interval_start) AS time, reason AS outcome, sum(requests) AS requests FROM cdnf.security_hourly WHERE $__timeFilter(interval_start) AND reason IN ('challenge_required', 'challenge_solved', 'challenge_invalid', 'challenge_token_limited') AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY time, outcome ORDER BY time
 ```
 
 :::
 
 #### Challenges solved
 
-Share of challenge prompts that were solved in the selected range, from stored events (7 days at most). A prompt can be solved after the range ends, so a short range reads low. Empty when no challenge was shown. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
+Share of challenge prompts that were solved in the selected range, from the hourly security rollup. A prompt can be solved after the range ends, so a short range reads low. Empty when no challenge was shown. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
 
 - **Shows:** One number.
-- **Data:** ClickHouse: `cdnf.edge_events`.
+- **Data:** ClickHouse: `cdnf.security_hourly`.
 - **Unit:** share from 0 to 1, shown as a percentage.
-- **Window:** the selected dashboard range, capped at the last 7 days.
+- **Window:** the selected dashboard range.
 - **Filters:** `domain`.
 - **When empty:** **No matching records** when the query returns nothing.
 
 ::: details Query
 
 ```sql
-SELECT if(shown = 0, NULL, solved / shown) AS ratio FROM (SELECT countIf(security_reason = 'challenge_required') AS shown, countIf(security_reason = 'challenge_solved') AS solved FROM cdnf.edge_events WHERE $__timeFilter(occurred_at) AND occurred_at > now() - INTERVAL 7 DAY AND event_type = 'request' AND $__conditionalAll(domain_id IN (${domain:csv}), $domain))
+SELECT if(shown = 0, NULL, solved / shown) AS ratio FROM (SELECT sumIf(requests, reason = 'challenge_required') AS shown, sumIf(requests, reason = 'challenge_solved') AS solved FROM cdnf.security_hourly WHERE $__timeFilter(interval_start) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain))
+```
+
+:::
+
+<Screenshot name="grafana-security-overview-4" alt="Security overview panels in Grafana, part 4 of 5." caption="Security overview, part 4 of 5, at the default range with seeded development data." :width="1280" :height="802" />
+
+#### Challenge pages abandoned
+
+Share of check pages served in the selected range that no accepted answer followed. Counted from the hourly challenge rollup of the selected domains. A visitor who reloads before solving counts as one abandoned page, and an answer can arrive after the range ends, so a short range reads high. Empty when no check page was served. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
+
+- **Shows:** One number.
+- **Data:** ClickHouse: `cdnf.challenge_hourly`.
+- **Unit:** share from 0 to 1, shown as a percentage.
+- **Window:** the selected dashboard range.
+- **Filters:** `domain`.
+- **When empty:** **No matching records** when the query returns nothing.
+
+::: details Query
+
+```sql
+SELECT if(pages = 0, NULL, greatest(pages - solved, 0) / pages) AS ratio FROM (SELECT sumIf(requests, stage = 'page') AS pages, sumIf(requests, stage = 'solved') AS solved FROM cdnf.challenge_hourly WHERE $__timeFilter(interval_start) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain))
+```
+
+:::
+
+#### Average solve time
+
+Average time from a check page being issued to its accepted answer, in the selected range. Measured by the cell that accepted the answer, from the issue time in the signed seed, so it includes the visitor's network and device time. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
+
+- **Shows:** One number.
+- **Data:** ClickHouse: `cdnf.challenge_hourly`.
+- **Unit:** seconds.
+- **Window:** the selected dashboard range.
+- **Filters:** `domain`.
+- **When empty:** **No matching records** when the query returns nothing.
+
+::: details Query
+
+```sql
+SELECT if(solved = 0, NULL, solve_ms / solved / 1000) AS seconds FROM (SELECT sumIf(requests, stage = 'solved') AS solved, sumIf(solve_ms, stage = 'solved') AS solve_ms FROM cdnf.challenge_hourly WHERE $__timeFilter(interval_start) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain))
+```
+
+:::
+
+#### Challenge solve time
+
+Accepted answers by how long they took from the check page being issued, in the selected range: under 2 s, 2 to 5 s, 5 to 15 s, 15 to 60 s, and over 60 s. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
+
+- **Shows:** Bar gauge (ranked list).
+- **Data:** ClickHouse: `cdnf.challenge_hourly`.
+- **Unit:** a plain number.
+- **Window:** the selected dashboard range.
+- **Filters:** `domain`.
+- **When empty:** **No matching records** when the query returns nothing.
+
+::: details Query
+
+```sql
+SELECT solve_band AS band, sum(requests) AS answers FROM cdnf.challenge_hourly WHERE $__timeFilter(interval_start) AND stage = 'solved' AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY band ORDER BY indexOf(['under 2 s', '2 to 5 s', '5 to 15 s', '15 to 60 s', 'over 60 s'], band)
 ```
 
 :::
@@ -525,7 +582,7 @@ ALERTS_FOR_STATE{alertname!="Watchdog"} * 1000 and ignoring(alertstate) ALERTS{a
 
 ## Zero, missing series, and No data
 
-Counts from ClickHouse (**Blocked requests**, **WAF matches**) show their empty text when no event matched in the range, which on a quiet platform is normal. **Challenges solved** is empty when no challenge was shown. The **Protection features** row reads the control database: **Reputation report age** with no value means no cell has ever reported, which is not the same as a healthy fleet. **Not measured yet** lists signals nothing records; no panel draws them from a stand-in.
+Counts from ClickHouse (**Blocked requests**, **WAF matches**) show their empty text when no event matched in the range, which on a quiet platform is normal. **Challenges solved** is empty when no challenge was shown. **Challenge pages abandoned**, **Average solve time** and **Challenge solve time** read the hourly challenge rollup, which starts empty when the platform is upgraded to a release that records it; they are empty until a check page is served. The **Protection features** row reads the control database: **Reputation report age** with no value means no cell has ever reported, which is not the same as a healthy fleet. **Not measured yet** lists signals nothing records; no panel draws them from a stand-in.
 
 ## Investigate with this dashboard
 

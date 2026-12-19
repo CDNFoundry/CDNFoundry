@@ -2,10 +2,8 @@
 
 namespace App\Exceptions;
 
-use RuntimeException;
-
 /** The ACME server asked the client to wait (HTTP 429 or 503 with Retry-After). */
-class AcmeRetryLaterException extends RuntimeException
+class AcmeRetryLaterException extends AcmeAuthorityUnavailableException
 {
     public function __construct(string $message, public readonly int $retryAfterSeconds)
     {

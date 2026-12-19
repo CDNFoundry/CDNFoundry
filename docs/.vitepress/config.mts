@@ -236,6 +236,7 @@ const operate = [
       { text: 'CLI commands', link: '/operations/cli-commands' },
       { text: 'Fleet engine and web', link: '/operations/fleet-engine' },
       { text: 'Fleet web guide', link: '/operations/fleet-web' },
+      { text: 'Roll a release out in waves', link: '/operations/fleet-waves' },
       { text: 'Fleet rollouts', link: '/operations/fleet-rollouts' },
       { text: 'Security updates', link: '/operations/security-updates' },
       { text: 'Automated security patches', link: '/operations/security-patches' },
@@ -247,6 +248,8 @@ const operate = [
       { text: 'Simple Anycast', link: '/operations/simple-anycast' },
       { text: 'Runtime generations', link: '/operations/runtime-generations' },
       { text: 'Signing-key rotation', link: '/operations/signing-key-rotation' },
+      { text: 'The object store', link: '/operations/object-store' },
+      { text: 'Run a regional hub', link: '/operations/regional-hubs' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
       { text: 'Security acceptance thresholds', link: '/operations/security-acceptance-thresholds' },
@@ -345,6 +348,9 @@ const architecture = [
       { text: 'Components', link: '/architecture/components' },
       { text: 'Data flows', link: '/architecture/data-flows' },
       { text: 'Data model', link: '/architecture/data-model' },
+      { text: 'The change log', link: '/architecture/change-log' },
+      { text: 'Regional hubs', link: '/architecture/regional-hubs' },
+      { text: 'The runtime store', link: '/architecture/runtime-store' },
       { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' }
     ]
   },

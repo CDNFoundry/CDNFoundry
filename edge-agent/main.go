@@ -37,7 +37,7 @@ import (
 	"time"
 )
 
-var version = "2.8.5"
+var version = "2.9.0"
 
 const (
 	generationMismatchGrace       = 15 * time.Second
@@ -87,6 +87,7 @@ type client struct {
 	gatewayStatusURL                   string
 	derivedEnsured                     bool
 	keyUnassigned                      map[string]time.Time
+	epochKeys                          map[int]string
 	challenge                          challengeKeySet
 	challengeFetched                   time.Time
 	rateMitigations                    rateMitigationSet
@@ -123,6 +124,15 @@ type client struct {
 	tlsFailures                        tlsFailureReporter
 	probeObservations                  originProbeReporter
 	probeHeadroomAt                    time.Time
+	// storeDir is set only when the runtime store is on (EDGE_RUNTIME_STORE); cells then read their hostnames from it.
+	storeDir      string
+	storeMapBytes uint64
+	// relay is set only while the binary runs as a regional hub.
+	relay *hub
+	// hubs and changeLog follow the signed change log through regional hubs; both stay empty unless EDGE_HUBS is set.
+	changeLog changeLogFollower
+	// logApply is set only when the store is filled from the change log (EDGE_STORE_FROM_CHANGE_LOG).
+	logApply *logApplyState
 }
 type manifest struct {
 	Sequence                              uint64  `json:"sequence"`
@@ -134,6 +144,12 @@ type manifest struct {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		fmt.Println(version)
+		return
+	}
+	if len(os.Args) == 6 && os.Args[1] == "--store-build" {
+		if err := runStoreBuild(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil {
+			fatal(err)
+		}
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--origin-probe-worker" {
@@ -148,9 +164,14 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheck(env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent")))
 	}
+	hubMode := len(os.Args) == 2 && os.Args[1] == "--hub"
+	runtimeDir := env("EDGE_RUNTIME_DIR", "")
+	if !hubMode {
+		runtimeDir = required("EDGE_RUNTIME_DIR")
+	}
 	c := &client{
 		base: strings.TrimRight(required("EDGE_CONTROL_URL"), "/"), dir: env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent"),
-		runtimeDir: required("EDGE_RUNTIME_DIR"), statusToken: env("EDGE_STATUS_TOKEN", ""),
+		runtimeDir: runtimeDir, statusToken: env("EDGE_STATUS_TOKEN", ""),
 		gatewayBindings:  env("EDGE_GATEWAY_BINDINGS", ""),
 		gatewayStatusURL: env("EDGE_GATEWAY_STATUS_URL", ""),
 		telemetryURL:     env("EDGE_TELEMETRY_URL", ""),
@@ -158,6 +179,9 @@ func main() {
 		dnsAPIURL: env("EDGE_DNS_API_URL", ""), dnsAPIKey: env("EDGE_DNS_API_KEY", ""), dnsHTTP: &http.Client{Timeout: 10 * time.Second},
 	}
 	c.gatewayBindingsConfigured = c.gatewayBindings != ""
+	if err := c.configureRuntimeStore(); err != nil {
+		fatal(err)
+	}
 	if seed := splitNonempty(env("EDGE_CONTROL_ADDRESSES", "")); len(seed) > 0 {
 		addresses, err := parseControlAddresses(seed)
 		if err != nil {
@@ -218,11 +242,33 @@ func main() {
 		if err := syscall.Statfs(c.runtimeDir, &filesystem); err != nil || filesystem.Type != tmpfsMagic {
 			fatal(errors.New("active edge runtime must be on tmpfs"))
 		}
+		// The store holds certificate private keys, so with memory-only key handling it is memory too.
+		if c.storeDir != "" {
+			if err := syscall.Statfs(c.storeDir, &filesystem); err != nil || filesystem.Type != tmpfsMagic {
+				fatal(errors.New("the runtime store must be on tmpfs"))
+			}
+		}
 	}
 	if err := c.loadOrRegister(); err != nil {
 		fatal(err)
 	}
 	if err := c.configureMutualTLS(); err != nil {
+		fatal(err)
+	}
+	if hubMode {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		c.lifetime = ctx
+		logger.Info("edge agent started", "event", "service_started", "edge_id", c.id.EdgeID, "version", version, "mode", "hub")
+		if err := c.runHub(ctx); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	if err := c.configureChangeLog(); err != nil {
+		fatal(err)
+	}
+	if err := c.configureLogApply(); err != nil {
 		fatal(err)
 	}
 	if err := c.restoreBackup(); err != nil {
@@ -259,6 +305,8 @@ func main() {
 			logger.Info("edge synchronization recovered", "event", "edge_sync_recovered", "edge_id", c.id.EdgeID)
 			lastFailure = ""
 		}
+		c.followChangeLog(time.Now())
+		c.refreshFromLog()
 		if err := c.processTasks(); err != nil {
 			failed = true
 			logger.Error("edge task polling failed", "event", "edge_task_poll_failed", "edge_id", c.id.EdgeID, "error_code", "edge_task_poll_failed", "error", err.Error())
@@ -1344,7 +1392,8 @@ func (c *client) activate(s state) error {
 	if s.Domains == nil || len(s.Domains) > 100000 {
 		return errors.New("invalid domain count")
 	}
-	keys, err := c.certificateKeys(s)
+	// With the store filled from the change log, the certificates of a domain the log changed are needed too.
+	keys, err := c.certificateKeys(c.effectiveState(s))
 	if err != nil {
 		return err
 	}
@@ -1358,7 +1407,7 @@ func (c *client) activate(s state) error {
 func (c *client) activateWithKeys(s state, keys map[string]string) error {
 	logger.Info("runtime generation activation started", "event", "runtime_generation_activation_started", "edge_id", c.id.EdgeID, "revision_id", s.Sequence)
 	manifest, err := replaceGeneration(c.runtimeDir, c.gatewayActiveRevision(s.Sequence), func(candidate, generationID string) error {
-		runtime, pools, err := compileRuntime(s, keys)
+		runtime, pools, err := compileRuntime(c.effectiveState(s), keys)
 		if err != nil {
 			return candidateError{err}
 		}
@@ -1405,12 +1454,14 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 		c.lastBackup = time.Now()
 	}
 	c.derivedEnsured = true
+	c.afterActivation()
 	logger.Info("runtime generation activation succeeded", "event", "runtime_generation_activation_succeeded", "edge_id", c.id.EdgeID, "generation_id", manifest.GenerationID, "revision_id", manifest.Revision)
 	return nil
 }
 
 func (c *client) writeCellRuntimesAt(directory string, sequence uint64, pools map[string]map[string]any) error {
-	for cellName, poolName := range c.resolvedCellAssignments(pools) {
+	assignments := c.resolvedCellAssignments(pools)
+	for cellName, poolName := range assignments {
 		runtime := pools[cellName]
 		if runtime == nil {
 			runtime = pools[poolName]
@@ -1419,11 +1470,96 @@ func (c *client) writeCellRuntimesAt(directory string, sequence uint64, pools ma
 			runtime = map[string]any{"schema_version": 1, "sequence": sequence, "hosts": map[string]any{}, "certificates": map[string]any{}}
 		}
 		pools[cellName] = runtime
-		if err := c.writeCellRuntime(directory, cellName, sequence, runtime); err != nil {
+		if c.storeDir == "" {
+			if err := c.writeCellRuntime(directory, cellName, sequence, runtime); err != nil {
+				return err
+			}
+		}
+	}
+	if c.storeDir == "" {
+		return nil
+	}
+	return c.writeCellStore(directory, sequence, assignments, pools)
+}
+
+// writeCellStore applies every cell's records to the runtime store in one write transaction, then writes the
+// small file each cell reads to learn that its content changed. The records are validated first, and the
+// transaction either commits whole or leaves the store as it was, so a failure here keeps the previous state;
+// the generation is published only after this returns, so cells never see a pointer to records that are not there.
+func (c *client) writeCellStore(directory string, sequence uint64, assignments map[string]string, pools map[string]map[string]any) error {
+	names := sortedKeys(assignments)
+	cells := make([]storeCell, 0, len(names))
+	for _, cellName := range names {
+		runtime := pools[cellName]
+		identity, err := cellRuntimeIdentity(runtime, true)
+		if err != nil {
+			return err
+		}
+		changedAt := sequence
+		if directory != c.runtimeDir {
+			if carried, ok := c.carriedPointer(cellName, identity); ok {
+				changedAt = carried.Sequence
+			}
+		}
+		cells = append(cells, storeCell{Name: cellName, Identity: identity, Sequence: changedAt, Runtime: runtime})
+	}
+	plan, err := buildStorePlan(cells)
+	if err != nil {
+		return candidateError{err}
+	}
+	storeID, changed, err := applyRuntimeStore(c.storeDir, c.storeMapBytes, plan)
+	if err != nil {
+		return err
+	}
+	logger.Info("runtime store updated", "event", "runtime_store_updated", "edge_id", c.id.EdgeID, "revision_id", sequence, "records_changed", changed, "cells", len(cells))
+	for _, cell := range cells {
+		file := filepath.Join(directory, cell.Name+".json")
+		runtime := cell.Runtime
+		runtime["generation_id"], runtime["sequence"] = cell.Identity, cell.Sequence
+		if directory != c.runtimeDir {
+			if carried, ok := c.carriedPointer(cell.Name, cell.Identity); ok && carried.Store.StoreID == storeID {
+				previous := filepath.Join(c.runtimeDir, "current", cell.Name+".json")
+				if os.Link(previous, file) == nil && os.Link(runtimeStampPath(previous), runtimeStampPath(file)) == nil {
+					continue
+				}
+				_ = os.Remove(file)
+				_ = os.Remove(runtimeStampPath(file))
+			}
+		}
+		body, err := json.Marshal(storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount))
+		if err != nil {
+			return err
+		}
+		if err := writeAtomic(file, body); err != nil {
+			return err
+		}
+		if err := writeAtomic(runtimeStampPath(file), []byte(cell.Identity+"\n")); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type carriedStorePointer struct {
+	Sequence uint64 `json:"sequence"`
+	Store    struct {
+		StoreID string `json:"store_id"`
+	} `json:"store"`
+}
+
+// carriedPointer returns the previous generation's pointer file of a cell when it holds the same content.
+func (c *client) carriedPointer(cellName, identity string) (carriedStorePointer, bool) {
+	previous := filepath.Join(c.runtimeDir, "current", cellName+".json")
+	stamp, err := os.ReadFile(runtimeStampPath(previous))
+	if err != nil || strings.TrimSpace(string(stamp)) != identity {
+		return carriedStorePointer{}, false
+	}
+	var carried carriedStorePointer
+	body, err := os.ReadFile(previous)
+	if err != nil || json.Unmarshal(body, &carried) != nil || carried.Store.StoreID == "" {
+		return carriedStorePointer{}, false
+	}
+	return carried, true
 }
 
 // writeCellRuntime writes one cell's runtime file and its stamp. The stamp is the cell's content
@@ -1915,6 +2051,13 @@ func (c *client) heartbeat(sequence uint64) error {
 	}
 	if versions := runtimeVersions(); len(versions) == 4 {
 		payload["runtime_versions"] = versions
+	}
+	if verified, following := c.changeLogVerifiedSequence(); following {
+		payload["change_log_verified_sequence"] = verified
+	}
+	if applied, applying := c.logAppliedSequence(); applying {
+		payload["change_log_applied_sequence"] = applied
+		payload["change_log_shadow"] = c.logStatus()
 	}
 	if c.controlRoute.Checksum != "" {
 		payload["control_addresses_checksum"] = c.controlRoute.Checksum

@@ -89,7 +89,7 @@ func (c *client) proveIdentity(pending pendingIdentity, pendingPath string, now 
 		_ = os.Remove(pendingPath)
 		return err
 	}
-	if err := c.request("GET", "/edge/v1/gateway/config", nil, &map[string]any{}, true); err != nil {
+	if err := c.proveWithControl(); err != nil {
 		c.restoreIdentity(current)
 		c.renewalRetryAt = now.Add(renewalRetryDelay)
 		var status *httpStatusError
@@ -114,4 +114,13 @@ func (c *client) proveIdentity(pending pendingIdentity, pendingPath string, now 
 func (c *client) restoreIdentity(previous identity) {
 	c.id = previous
 	_ = c.configureMutualTLS()
+}
+
+// proveWithControl makes one authenticated request with the renewed certificate. A hub holds no cells and may
+// not read the runtime endpoints, so it proves the certificate with its own heartbeat.
+func (c *client) proveWithControl() error {
+	if c.relay != nil {
+		return c.hubHeartbeat()
+	}
+	return c.request("GET", "/edge/v1/gateway/config", nil, &map[string]any{}, true)
 }

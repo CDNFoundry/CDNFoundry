@@ -28,7 +28,15 @@ use Throwable;
 
 final class SystemHealth
 {
-    public const QUEUES = ['interactive', 'dns', 'edge', 'verification', 'tls', 'purge', 'bulk_maintenance', 'log_exports', 'assistant', 'notifications', 'log-push'];
+    public const QUEUES = ['interactive', 'dns', 'edge', 'verification', 'tls', 'purge', 'bulk_maintenance', 'log_exports', 'assistant', 'notifications', 'log-push', 'change_log_recompile'];
+
+    /**
+     * A batched recompile queues one job per chunk of domains, up to a thousand at once, and is meant to take up to
+     * 30 minutes, so its lane is degraded only when a chunk waits longer than an hour.
+     *
+     * @var array<string, array{depth: ?int, age: int}>
+     */
+    private const QUEUE_LIMITS = ['change_log_recompile' => ['depth' => null, 'age' => 3600]];
 
     public const PUBLIC_CACHE_KEY = 'service_health:public_snapshot';
 
@@ -214,7 +222,7 @@ final class SystemHealth
         $components['authoritative_dns'] = $this->state($enabledClusters === 0 ? 'degraded' : (($badClusters + $dnsDrift) > 0 ? 'degraded' : 'healthy'), ['enabled_clusters' => $enabledClusters, 'unhealthy_clusters' => $badClusters, 'drifted_deployments' => $dnsDrift]);
         $components['dns_deployments'] = $this->state($dnsDrift > 0 ? 'degraded' : 'healthy', ['drifted' => $dnsDrift, 'customer_rejected' => $customerRejected]);
 
-        $expiring = TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) config('services.acme.expiry_alert_days')))->count();
+        $expiring = TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))->count();
         $failedOrders = TlsOrder::query()->platformFailed()->count();
         $components['tls'] = $this->state(($expiring + $failedOrders) > 0 ? 'degraded' : 'healthy', ['expiring_certificates' => $expiring, 'failed_orders' => $failedOrders, 'customer_failed_orders' => TlsOrder::query()->customerFailed()->count()]);
 
@@ -330,8 +338,10 @@ final class SystemHealth
                 // Reserved and delayed jobs are not waiting for a worker, so a lane without a ready job has no waiting age.
                 $oldestAge = $ready === 0 ? 0 : (is_numeric($pushedAt) ? max(0, (int) floor(microtime(true) - $pushedAt)) : null);
 
+                $limits = self::QUEUE_LIMITS[$queue] ?? ['depth' => 1000, 'age' => 900];
+
                 return [$queue => [
-                    'status' => $depth > 1000 || ($oldestAge !== null && $oldestAge > 900) ? 'degraded' : 'healthy',
+                    'status' => ($limits['depth'] !== null && $depth > $limits['depth']) || ($oldestAge !== null && $oldestAge > $limits['age']) ? 'degraded' : 'healthy',
                     'depth' => $depth,
                     'ready' => $ready,
                     'reserved' => $reserved,
@@ -422,7 +432,7 @@ final class SystemHealth
     private function mmdb(): array
     {
         $path = (string) config('services.geoip.database');
-        $maximumAgeHours = (int) config('services.geoip.stale_hours', 48);
+        $maximumAgeHours = (int) app(PlatformSettings::class)->valueOrDefault('telemetry', 'mmdb_stale_hours');
         clearstatcache(true, $path);
         if (! is_file($path) || ! is_readable($path) || filesize($path) === 0) {
             return $this->state('unavailable', ['error_code' => 'mmdb_missing']);

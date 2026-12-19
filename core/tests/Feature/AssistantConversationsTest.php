@@ -171,6 +171,7 @@ class AssistantConversationsTest extends TestCase
 
         $this->assertSame('succeeded', $turn->refresh()->status);
         Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->body(), 'dns_records')
+            && str_contains($request->body(), '\\"summary\\"')
             && str_contains($request->body(), 'Is [your domain] reachable from [address]?')
             && str_contains($request->body(), $previousAnswer)
             && str_contains($request->body(), 'Does this domain have DNS records?')
@@ -203,6 +204,56 @@ class AssistantConversationsTest extends TestCase
             && str_contains($request->body(), 'analytics_unavailable')
             && ! str_contains($request->body(), 'traffic-context.example.test')
             && ! str_contains($request->body(), '192.0.2.1'));
+    }
+
+    public function test_a_healthy_domain_with_an_unchecked_origin_is_answered_locally_like_the_panel(): void
+    {
+        config(['assistant.panel_conversations' => true]);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $actor = User::factory()->create();
+        $domain = Domain::query()->create(['name' => 'audit.example.test', 'display_name' => 'Audit', 'lifecycle_state' => 'active']);
+        $domain->users()->attach($actor);
+        $domain->dnsRecords()->create([
+            'name' => 'audit.example.test', 'type' => 'A', 'content' => '192.0.2.1',
+            'content_hash' => hash('sha256', '192.0.2.1'), 'mode' => 'proxied', 'ttl' => 60,
+        ]);
+        $this->actingAs($actor);
+        Livewire::test(Assistant::class)->call('selectDomain', (string) $domain->id)
+            ->assertSeeInOrder(['Origin', 'Not checked recently'])->assertDontSee('Healthy');
+        Http::fake([config('services.clickhouse.url').'*' => Http::response('', 503)]);
+        $service = app(AssistantConversations::class);
+        $conversation = $service->start($actor, $domain);
+
+        foreach (['domain is healthy ?' => 'No problem is reported.', 'Is the cache enabled for this domain?' => 'Caching is'] as $question => $expected) {
+            $turn = $service->send($actor, $conversation, AssistantTopic::Traffic, $question, (string) Str::uuid());
+            app()->call([new GenerateAssistantReply($turn->id), 'handle']);
+
+            $this->assertSame('succeeded', $turn->refresh()->status, $question);
+            $this->assertStringStartsWith($expected, (string) $turn->answer);
+        }
+        Http::assertNotSent(fn (HttpRequest $request): bool => str_starts_with($request->url(), 'https://inference.test'));
+    }
+
+    public function test_a_status_question_sends_no_documentation_or_traffic_to_the_model(): void
+    {
+        $actor = User::factory()->create();
+        $domain = Domain::query()->create(['name' => 'lean.example.test', 'display_name' => 'Lean', 'lifecycle_state' => 'active']);
+        $domain->users()->attach($actor);
+        $service = app(AssistantConversations::class);
+        $conversation = $service->start($actor, $domain);
+        $turn = $service->send($actor, $conversation, AssistantTopic::Domain, 'Is the managed certificate DNS-01 validated?', (string) Str::uuid());
+        Http::fake([
+            config('services.clickhouse.url').'*' => Http::response('', 503),
+            'https://inference.test/v1/chat/completions' => Http::response($this->reply()),
+        ]);
+
+        app()->call([new GenerateAssistantReply($turn->id), 'handle']);
+
+        $this->assertSame('succeeded', $turn->refresh()->status);
+        $request = collect(Http::recorded())->first(fn (array $pair): bool => str_starts_with($pair[0]->url(), 'https://inference.test'))[0];
+        $this->assertStringContainsString('summary', $request->body());
+        $this->assertStringNotContainsString('CDNFoundry uses DNS-01 to validate', $request->body());
+        $this->assertStringNotContainsString('accounting', $request->body());
     }
 
     public function test_a_deployed_platform_leaves_visibility_to_the_assistant_settings(): void
@@ -464,7 +515,7 @@ class AssistantConversationsTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_a_vague_diagnostic_phrase_is_answered_in_one_call_with_the_domain_evidence(): void
+    public function test_a_vague_diagnostic_phrase_offers_the_read_only_tools_and_is_answered_in_one_call(): void
     {
         $actor = User::factory()->create();
         $domain = Domain::query()->create(['name' => 'scope.example.test', 'display_name' => 'Scope', 'lifecycle_state' => 'active']);
@@ -479,7 +530,7 @@ class AssistantConversationsTest extends TestCase
         $this->assertSame('succeeded', $turn->refresh()->status);
         Http::assertSentCount(1);
         $request = Http::recorded()->first()[0];
-        $this->assertEmpty($request['tools'] ?? []);
+        $this->assertContains('InspectAssistantRequestLogs', array_column(array_column($request['tools'] ?? [], 'function'), 'name'));
         $this->assertStringContainsString('Check upstream availability?', $request->body());
         $this->assertStringNotContainsString($domain->name, $request->body());
     }
@@ -487,17 +538,17 @@ class AssistantConversationsTest extends TestCase
     public static function unsafeProviderChoices(): array
     {
         return [
-            'truncated' => [['finish_reason' => 'length']],
+            'truncated' => [['finish_reason' => 'length'], 'assistant_reply_truncated'],
             'unexpected tool' => [['message' => ['tool_calls' => [[
                 'id' => 'call_fixture', 'type' => 'function',
                 'function' => ['name' => 'unexpected_fixture_action', 'arguments' => '{}'],
-            ]]]]],
-            'credential' => [['message' => ['content' => 'Authorization: Bearer synthetic_key_for_tests_only']]],
+            ]]]], 'assistant_unexpected_response'],
+            'credential' => [['message' => ['content' => 'Authorization: Bearer synthetic_key_for_tests_only']], 'assistant_reply_refused'],
         ];
     }
 
     #[DataProvider('unsafeProviderChoices')]
-    public function test_it_never_publishes_an_unsafe_provider_reply(array $choice): void
+    public function test_it_never_publishes_an_unsafe_provider_reply(array $choice, string $error): void
     {
         $actor = User::factory()->create();
         $service = app(AssistantConversations::class);
@@ -510,7 +561,7 @@ class AssistantConversationsTest extends TestCase
         app()->call([new GenerateAssistantReply($turn->id), 'handle']);
 
         $this->assertSame('failed', $turn->refresh()->status);
-        $this->assertSame('assistant_unexpected_response', $turn->error);
+        $this->assertSame($error, $turn->error);
         $this->assertNull($turn->answer);
         Http::assertSentCount(1);
     }

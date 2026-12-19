@@ -29,10 +29,10 @@ use Throwable;
  * An export stops at MAX_ROWS or MAX_BYTES and says which, keeps its file for RETENTION_HOURS, and a requester has one
  * unfinished export at a time, held by a unique index. Client addresses stay masked, as on the page.
  *
- * Rows are written one domain at a time in domain id order, newest first within a domain, so each page reads only its own
- * domain's part of the table. Every write is checked and the file is synced before it is renamed: a short or failed write
- * fails the export with export_storage_failed instead of a short file with a full file's hash. All stored exports together stay
- * under MAX_STORED_BYTES.
+ * Rows are read in one query along the table's key, highest domain id first and newest first within a domain, so the export
+ * reads about the rows it writes once. A read that fails or is cut off goes on from the last row written. Every write is
+ * checked and the file is synced before it is renamed: a short or failed write fails the export with export_storage_failed
+ * instead of a short file with a full file's hash. All stored exports together stay under MAX_STORED_BYTES.
  */
 class ExportRequestLogs implements ShouldQueue
 {
@@ -54,18 +54,14 @@ class ExportRequestLogs implements ShouldQueue
     /** A running export that has not finished a page for this long is closed, so its owner can start another. */
     public const STALL_MINUTES = 10;
 
-    /**
-     * Rows per query. ClickHouse reads at least one granule of 8,192 rows from every part that holds the window, so a page
-     * reads several rows for each row it returns. Measured with every field: 1,000 rows add about 34 MiB to the worker, and
-     * 2,500 already passed 128 MiB, so the page stays at 1,000.
-     */
-    protected const PAGE = 1000;
+    /** The export records progress after this many rows; one that stops moving is closed after STALL_MINUTES. */
+    protected const PROGRESS_ROWS = 1000;
 
     private const BUSY = 'An export of yours is still running. Wait for it to finish.';
 
     /**
-     * A failed page is tried again after these pauses. Each outlasts the ten seconds for which the store, after a failure,
-     * answers unavailable without asking ClickHouse, so every retry is a real query.
+     * A failed read is tried again from the last row written after these pauses. Each outlasts the ten seconds for which the
+     * store, after a failure, answers unavailable without asking ClickHouse, so every retry is a real query.
      */
     private const RETRY_SECONDS = [11, 11];
 
@@ -195,15 +191,16 @@ class ExportRequestLogs implements ShouldQueue
         $internal = (bool) $input['internal'];
         $filters = LogFilters::parse($input['filters'], 'requests', $internal);
         $range = ['from' => CarbonImmutable::parse($input['from'])->utc(), 'to' => CarbonImmutable::parse($input['to'])->utc(), 'raw' => true];
-        // An empty list means every domain was removed from the requester since the request.
-        $domains = $input['domain_ids'] === null
-            ? array_map(fn (int $id): Domain => tap(new Domain, fn (Domain $domain) => $domain->id = $id), $this->attempt(fn (): array => $store->logDomainIds($range, $filters, static::MAX_ROWS)))
-            : Domain::query()->whereKey($input['domain_ids'])->orderBy('id')->limit(AnalyticsStore::MAX_SCOPE_DOMAINS)->get()->all();
+        // The domains the export covers: every domain, or the requester's domains then that still exist. An empty set reads nothing.
+        $ids = $input['domain_ids'] === null
+            ? Domain::query()->orderByDesc('id')->pluck('id')->all()
+            : Domain::query()->whereKey($input['domain_ids'])->orderByDesc('id')->limit(AnalyticsStore::MAX_SCOPE_DOMAINS)->pluck('id')->all();
+        $scope = $input['domain_ids'] === null ? null : array_map(fn (int $id): Domain => tap(new Domain, fn (Domain $domain) => $domain->id = $id), $ids);
+        $scope = is_array($scope) && count($scope) === 1 ? $scope[0] : $scope;
         $handle = @fopen($file, 'wb') ?: throw new ExportStorageFailedException('The export file could not be opened.');
         $hash = hash_init('sha256');
-        $bytes = $rows = $complete = 0;
-        $stoppedBy = null;
-        $oldest = null;
+        $bytes = $rows = 0;
+        $stoppedBy = $after = $next = null;
         $emit = function (string $line) use ($handle, $hash, &$bytes): void {
             if (@fwrite($handle, $line) !== strlen($line)) {
                 throw new ExportStorageFailedException('A write to the export file was short.');
@@ -213,33 +210,40 @@ class ExportRequestLogs implements ShouldQueue
         };
         try {
             $header = false;
-            foreach ($domains as $domain) {
-                if ($rows >= static::MAX_ROWS || $bytes >= static::MAX_BYTES) {
-                    $stoppedBy = $rows >= static::MAX_ROWS ? 'rows' : 'bytes';
-                    break;
-                }
-                $cursor = null;
-                do {
-                    $page = $this->attempt(fn (): array => $store->logEvents($domain, $range, $filters, $cursor, $internal, min(static::PAGE, static::MAX_ROWS - $rows)));
-                    foreach ($page['items'] as $row) {
+            $failures = 0;
+            // Each read asks for one row more than the file may still take, to tell a full file from a finished one. A read that
+            // ends early was cut off or found the last row; the next read from the last row written tells which.
+            do {
+                $received = 0;
+                try {
+                    foreach ($store->exportLogEvents($scope, $range, $filters, $after, $internal, static::MAX_ROWS - $rows + 1) as $row) {
+                        if ($rows >= static::MAX_ROWS || $bytes >= static::MAX_BYTES) {
+                            $stoppedBy = $rows >= static::MAX_ROWS ? 'rows' : 'bytes';
+                            $next = $row;
+                            break;
+                        }
                         if ($format === 'csv' && ! $header) {
                             $emit(self::csvLine(array_keys($row)));
                             $header = true;
                         }
                         $emit($format === 'csv' ? self::csvLine(array_values($row)) : json_encode($row, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)."\n");
-                        $oldest = (string) ($row['occurred_at'] ?? $oldest);
+                        $after = ['domain_id' => (int) $row['domain_id'], 'occurred_at' => (string) $row['occurred_at'], 'event_id' => (string) $row['event_id']];
                         $rows++;
+                        $received++;
+                        $failures = 0;
+                        if ($rows % static::PROGRESS_ROWS === 0) {
+                            $operation->touch();
+                        }
                     }
-                    // Progress: a running export whose row stops moving is closed after STALL_MINUTES.
-                    $operation->touch();
-                    $cursor = $page['next_cursor'];
-                    $stoppedBy = $cursor === null ? null : ($rows >= static::MAX_ROWS ? 'rows' : ($bytes >= static::MAX_BYTES ? 'bytes' : null));
-                } while ($cursor !== null && $stoppedBy === null);
-                if ($stoppedBy !== null) {
-                    break;
+                } catch (AnalyticsUnavailableException $exception) {
+                    if ($failures >= count(self::RETRY_SECONDS)) {
+                        throw $exception;
+                    }
+                    Sleep::for(self::RETRY_SECONDS[$failures++])->seconds();
+                    $received = 1;
                 }
-                $complete++;
-            }
+                $operation->touch();
+            } while ($stoppedBy === null && $received > 0);
             if (! @fflush($handle) || ! @fsync($handle)) {
                 throw new ExportStorageFailedException('The export file could not be synced to disk.');
             }
@@ -250,34 +254,15 @@ class ExportRequestLogs implements ShouldQueue
         if (! $closed || filesize($file) !== $bytes) {
             throw new ExportStorageFailedException('The export file is not the size that was written.');
         }
+        // A stopped file holds every domain above the one it stopped in; that domain's newest rows are in it as well.
+        $complete = $next === null ? count($ids) : count(array_filter($ids, fn (int $id): bool => $id > (int) $next['domain_id']));
 
         return [
             'format' => $format, 'rows' => $rows, 'bytes' => $bytes, 'sha256' => hash_final($hash), 'truncated' => $stoppedBy !== null, 'stopped_by' => $stoppedBy,
             // With one domain a stopped file holds the newest rows, from covered_from to the end of the window.
-            'covered_from' => $stoppedBy !== null && $oldest !== null ? CarbonImmutable::parse($oldest, 'UTC')->toIso8601String() : $range['from']->toIso8601String(),
-            'covered_to' => $range['to']->toIso8601String(), 'domains_complete' => $complete, 'domains_total' => count($domains),
+            'covered_from' => $stoppedBy !== null && $after !== null ? CarbonImmutable::parse($after['occurred_at'], 'UTC')->toIso8601String() : $range['from']->toIso8601String(),
+            'covered_to' => $range['to']->toIso8601String(), 'domains_complete' => $complete, 'domains_total' => count($ids),
         ];
-    }
-
-    /**
-     * One page, tried again after a short pause when the store is unavailable.
-     *
-     * @template T
-     *
-     * @param  \Closure(): T  $read
-     * @return T
-     */
-    private function attempt(\Closure $read): mixed
-    {
-        foreach (self::RETRY_SECONDS as $pause) {
-            try {
-                return $read();
-            } catch (AnalyticsUnavailableException) {
-                Sleep::for($pause)->seconds();
-            }
-        }
-
-        return $read();
     }
 
     /**

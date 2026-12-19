@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\UsageController as AdminUsageController;
 use App\Http\Controllers\AlertmanagerReceiverController;
+use App\Http\Controllers\ChangeLogDeliveryController;
 use App\Http\Controllers\EdgeAgentController;
 use App\Http\Controllers\EdgeUsageReportController;
 use App\Http\Controllers\HealthController;
@@ -21,6 +22,16 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
     Route::post('/register', [EdgeAgentController::class, 'register'])->middleware('throttle:edge-register');
     Route::middleware(['edge.auth', 'throttle:edge-agent'])->group(function (): void {
         Route::post('/identity/renew', [EdgeAgentController::class, 'renewIdentity']);
+    });
+    Route::middleware(['edge.auth', 'throttle:change-log-delivery'])->group(function (): void {
+        // The signed change log: regional hubs read it here, and agents fall back to it when no hub answers.
+        Route::get('/change-log/segments', [ChangeLogDeliveryController::class, 'segments']);
+        Route::get('/change-log/segments/{first}', [ChangeLogDeliveryController::class, 'segment'])->whereNumber('first');
+        Route::get('/change-log/objects/{digest}', [ChangeLogDeliveryController::class, 'object'])->where('digest', '[0-9a-f]{64}');
+        Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
+        Route::post('/hub/heartbeat', [ChangeLogDeliveryController::class, 'hubHeartbeat']);
+    });
+    Route::middleware(['edge.auth', 'edge.serving', 'throttle:edge-agent'])->group(function (): void {
         Route::post('/heartbeat', [EdgeAgentController::class, 'heartbeat']);
         Route::post('/usage/reports', [EdgeUsageReportController::class, 'store']);
         Route::get('/probes/targets', [EdgeAgentController::class, 'probeTargets']);
@@ -31,9 +42,9 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
         Route::get('/dns/transfer', [EdgeAgentController::class, 'dnsTransfer']);
         Route::get('/dns/changes', [EdgeAgentController::class, 'dnsChanges']);
         Route::get('/origin-policy', [EdgeAgentController::class, 'originPolicy']);
-        Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
         Route::get('/config/manifest', [EdgeAgentController::class, 'manifest']);
         Route::get('/config/artifacts/{checksum}', [EdgeAgentController::class, 'artifact']);
+        Route::get('/key-epochs', [EdgeAgentController::class, 'keyEpochs']);
         Route::get('/certificates/{certificate}/key', [EdgeAgentController::class, 'certificateKey']);
         Route::get('/config/full', [EdgeAgentController::class, 'full']);
         Route::post('/config/applied', [EdgeAgentController::class, 'applied']);

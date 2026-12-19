@@ -34,7 +34,8 @@ the fixed package. The release workflow tags the patch only when the scan of the
 
 `scripts/ci/security_patch_policy.py` refuses anything else: migrations, workflows, scripts, application code, Compose
 topology, configuration, settings, and any dependency no advisory names. A patch therefore needs no database or
-configuration change, and the `VERSION` file stays at the base release.
+configuration change, and the `VERSION` file stays at the base release. The images carry the patch tag, so the
+panels, edges, and the update API report the patch number, such as 2.8.6, not the base release.
 
 ## Who signs a release tag {#signers}
 
@@ -60,7 +61,7 @@ on, Fleet checks two independent proofs:
    `https://github.com/CDNFoundry/CDNFoundry/.github/workflows/ci.yml@refs/tags/<tag>` and the issuer
    `https://token.actions.githubusercontent.com`. The manifest must name the tag and the commit the checkout is on.
 
-Fleet then takes the seven project image digests from that verified manifest, checks that the registry holds each of
+Fleet then takes the eight project image digests from that verified manifest, checks that the registry holds each of
 them, and builds and signs its own manifest from the checkout. It no longer looks up image digests by tag.
 
 Verification needs no Docker on the Fleet machine. The first time, Fleet downloads the cosign build for its system
@@ -160,7 +161,7 @@ and on demand. It always runs the code of the default branch, with a read-only t
    Branches of older series are reported as superseded and left alone. Nothing is ever deleted.
 3. **Detect fixes.** It reads what the latest tag ships: the packages in `core/composer.lock` (without development
    packages), the shipped packages in `core/package-lock.json`, the modules in both `go.mod` files, every pinned image in
-   `compose.prod.yml` and the Dockerfiles, and the seven project images of the verified release manifest. It asks the
+   `compose.prod.yml` and the Dockerfiles, and the eight project images of the verified release manifest. It asks the
    GitHub Advisory Database and OSV about every package, and scans every image with the Trivy image CI pins.
 4. **Decide.** A fix qualifies when its severity is at or above the repository variable `SECURITY_PATCH_MIN_SEVERITY`
    (default `HIGH`) and a fixed version exists in the same major version, or a newer image exists in the same tag line

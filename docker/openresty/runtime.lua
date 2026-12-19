@@ -46,6 +46,55 @@ function M.request_host()
     return host
 end
 
+-- Cell-wide counters that every request adds to are kept in the worker and added to the shared dictionary once a second, so a
+-- request does not take the dictionary lock for them. A counter that carries a lifetime (the per-second request count) keeps it.
+M.PENDING_COUNTS, M.PENDING_LIFETIMES = {}, {}
+function M.count_cell(key, lifetime)
+    local pending = M.PENDING_COUNTS
+    pending[key] = (pending[key] or 0) + 1
+    if lifetime then M.PENDING_LIFETIMES[key] = lifetime end
+end
+function M.flush_cell_counts(premature)
+    if premature then return end
+    local dictionary = ngx.shared.runtime_limits
+    local pending, lifetimes = M.PENDING_COUNTS, M.PENDING_LIFETIMES
+    if next(pending) == nil then return end
+    M.PENDING_COUNTS, M.PENDING_LIFETIMES = {}, {}
+    for key, amount in pairs(pending) do dictionary:incr(key, amount, 0, lifetimes[key]) end
+end
+
+-- The emergency actions and the drained flag are set by control commands in the shared dictionary. Each worker keeps a copy,
+-- refreshed twice a second (and at once in the worker that handled the command), so a request reads no dictionary key for them.
+M.CONTROL = {actions = {}, expires = 0, drained = false, raw = false}
+function M.sync_control()
+    local dictionary, control = ngx.shared.runtime_limits, M.CONTROL
+    control.drained = dictionary:get("control:drained") == true
+    local raw = dictionary:get("emergency:active")
+    control.expires = tonumber(dictionary:get("emergency:expires_at")) or 0
+    if not raw then control.raw, control.actions = false, {}; return end
+    if raw == control.raw then return end
+    local decoded = cjson.decode(raw)
+    local actions = {}
+    if type(decoded) == "table" then for _, action in ipairs(decoded) do actions[action] = true end end
+    control.raw, control.actions = raw, actions
+end
+
+-- The set of allowed methods of a domain, built once per loaded security table.
+M.METHOD_SETS = setmetatable({}, {__mode = "k"})
+function M.method_set(security)
+    local list = security.allowed_methods
+    if type(list) ~= "table" then return M.DEFAULT_METHOD_SET end
+    local set = M.METHOD_SETS[list]
+    if not set then
+        set = {}
+        for _, method in ipairs(list) do set[method] = true end
+        M.METHOD_SETS[list] = set
+    end
+    return set
+end
+M.DEFAULT_METHOD_SET = {}
+for _, method in ipairs(M.DEFAULT_METHODS) do M.DEFAULT_METHOD_SET[method] = true end
+
 -- A JSON null decodes to the truthy cjson.null userdata. Optional origin blocks (backup, failover) are stored as null when
 -- unset, so a plain truthiness test treats them as present and the next field access raises. This is a module field, not a
 -- local, because the file is at LuaJIT's limit of 200 locals in the main chunk.
@@ -69,7 +118,11 @@ local function hosts_on_cell()
     local count = counted_hosts[state]
     if not count then
         count = 0
-        for _ in pairs(state.hosts) do count = count + 1 end
+        if state.store then
+            count = tonumber(state.store.host_count) or 0
+        else
+            for _ in pairs(state.hosts) do count = count + 1 end
+        end
         counted_hosts[state] = count
     end
     return count
@@ -298,7 +351,7 @@ end
 
 -- Counts a security event for the reason and, when the request belongs to a domain, queues it for the next heartbeat.
 local function record_security_event(reason)
-    ngx.shared.runtime_limits:incr("security:reason:" .. reason, 1, 0)
+    M.count_cell("security:reason:" .. reason)
     REP.trace()
     if ngx.ctx.security_domain then
         local events = ngx.shared.security_limits
@@ -369,7 +422,7 @@ function M.error_response(status, retry_after)
 end
 
 local function security_reject(status, reason)
-    ngx.shared.runtime_limits:incr("capacity:rejected_requests", 1, 0)
+    M.count_cell("capacity:rejected_requests")
     record_security_event(reason)
     if diagnostic_headers_enabled() then ngx.header["X-CDNF-Security-Reason"] = reason else ngx.header["Server"] = nil end
     ngx.var.cdn_security_reason = reason
@@ -621,30 +674,61 @@ function CHAL.difficulty(config)
     return math.min(CHALLENGE_MAX_BITS, CHALLENGE_BITS + extra)
 end
 
+-- The check page. It is self-contained (no font, script, or request outside this page and the answer it posts) and carries no
+-- product name. It shows the expected share of the work done, says plainly when the check is refused, cannot reach the site, or
+-- takes too long, and offers Try again from the keyboard. It returns only by reloading the page that was asked for, and it stops
+-- instead of looping when the browser did not keep the token cookie of a check it just passed.
 local function challenge_page(seed, nonce, bits)
     return table.concat({
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
         '<title>Checking your browser</title><meta name="robots" content="noindex">',
         '<style nonce="', nonce, '">body{margin:0;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;background:#fff;color:#1a1a1a}',
-        'main{max-width:30rem;padding:1.5rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}',
-        '@media (prefers-color-scheme:dark){body{background:#141414;color:#ececec}}</style></head><body><main>',
+        'main{max-width:30rem;width:100%;box-sizing:border-box;padding:1.5rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}',
+        'progress{display:block;width:100%;height:.5rem;margin:1rem 0;accent-color:#1a56db}',
+        'button{font:inherit;padding:.5rem 1rem;margin-top:.5rem;border:1px solid #1a56db;border-radius:.375rem;background:#1a56db;color:#fff;cursor:pointer}',
+        'button:hover{background:#1e429f;border-color:#1e429f}button:active{transform:translateY(1px)}button:focus-visible{outline:3px solid #1a56db;outline-offset:2px}[hidden]{display:none!important}',
+        '@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}',
+        '@media (prefers-color-scheme:dark){body{background:#141414;color:#ececec}progress{accent-color:#7aa2f7}',
+        'button{background:#7aa2f7;border-color:#7aa2f7;color:#141414}button:hover{background:#a4c1fa;border-color:#a4c1fa}button:focus-visible{outline-color:#7aa2f7}}</style></head><body><main>',
         '<h1>Checking your browser</h1>',
         '<p id="status" role="status" aria-live="polite"></p>',
+        '<progress id="progress" max="100" value="0" aria-label="Progress of the check" hidden></progress>',
+        '<p id="problem" role="alert" hidden></p><button id="retry" type="button" hidden>Try again</button>',
         '<noscript><p>This site is handling a flood of requests and needs JavaScript to confirm that a person is visiting. ',
         'Turn JavaScript on and reload, or contact the site owner.</p></noscript>',
         '<script id="solver" nonce="', nonce, '">', CHAL.solver_source(), '</script>',
-        '<script nonce="', nonce, '">(function(){var seed="', seed, '",bits=', tostring(bits), ',status=document.getElementById("status"),done=false,workers=[];',
-        'function fail(text){status.textContent=text}status.textContent="This takes a few seconds. The page continues on its own.";',
-        'function finish(counter){if(done)return;done=true;workers.forEach(function(w){w.terminate()});',
-        'fetch("', CHALLENGE_PATH, '",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},credentials:"same-origin",body:"seed="+encodeURIComponent(seed)+"&counter="+counter})',
-        '.then(function(r){if(r.ok){location.reload()}else{fail("Verification failed. Reload the page to try again.")}},function(){fail("The check could not reach the site. Reload the page to try again.")})}',
+        '<script nonce="', nonce, '">(function(){var seed="', seed, '",bits=', tostring(bits), ',started=Date.now(),',
+        'status=document.getElementById("status"),bar=document.getElementById("progress"),problem=document.getElementById("problem"),',
+        'retry=document.getElementById("retry"),done=false,workers=[],tried=0,expected=Math.pow(2,bits),timer=0,KEY="chk-passed";',
+        'function stop(){workers.forEach(function(w){w.terminate()});workers=[]}',
+        'function again(){try{sessionStorage.removeItem(KEY)}catch(e){}location.reload()}',
+        'function show(text,action){stop();done=true;clearTimeout(timer);bar.hidden=true;status.textContent="";problem.textContent=text;',
+        'problem.hidden=false;retry.hidden=false;retry.onclick=action;retry.focus()}',
+        'function progress(n){tried+=n;var p=Math.min(95,Math.round(100*(1-Math.exp(-tried/expected))));if(p>bar.value)bar.value=p}',
+        'function send(counter){problem.hidden=true;retry.hidden=true;bar.hidden=false;status.textContent="Confirming with the site.";',
+        'var abort=window.AbortController?new AbortController():null,wait=setTimeout(function(){if(abort)abort.abort()},10000);',
+        'fetch("', CHALLENGE_PATH, '",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},credentials:"same-origin",',
+        'body:"seed="+encodeURIComponent(seed)+"&counter="+counter,signal:abort?abort.signal:undefined})',
+        '.then(function(r){clearTimeout(wait);if(r.ok){bar.value=100;status.textContent="Done. Opening the site.";',
+        'try{sessionStorage.setItem(KEY,String(Date.now()))}catch(e){}location.reload()}',
+        'else{show("The site did not accept the check. Choose Try again to start a new one.",again)}},',
+        'function(){clearTimeout(wait);show("The check could not reach the site. Check your connection, then choose Try again.",',
+        'function(){if(Date.now()-started<', tostring((CHALLENGE_SEED_SECONDS - 30) * 1000), '){send(counter)}else{again()}})})}',
+        'function finish(counter){if(done)return;done=true;clearTimeout(timer);stop();send(counter)}',
+        'var passed=0;try{passed=+sessionStorage.getItem(KEY)||0}catch(e){}',
+        'if(!navigator.cookieEnabled){show("This check needs cookies. Allow cookies for this site, then choose Try again.",again);return}',
+        'if(passed&&Date.now()-passed<60000){show("Your browser did not keep the result of the check, so the site asked again. ',
+        'Allow cookies for this site, then choose Try again.",again);return}',
+        'status.textContent="This takes a few seconds. The page continues on its own.";bar.hidden=false;',
+        'timer=setTimeout(function(){show("This is taking longer than it should. Choose Try again to start a new check.",again)},30000);',
         -- The work is split over a few workers so the page stays responsive and a phone with several cores uses them; if a worker cannot
         -- start, the page's own thread does the same search in short slices.
-        'function inline(){var next=0,slice=function(){var c=window.chkSolver.search(seed,bits,next,1,5000);next+=5000;if(c>=0){finish(c)}else{setTimeout(slice,0)}};slice()}',
+        'function inline(){var next=0,slice=function(){if(done)return;var c=window.chkSolver.search(seed,bits,next,1,5000);next+=5000;',
+        'if(c>=0){finish(c)}else{progress(5000);setTimeout(slice,0)}};slice()}',
         'try{var count=Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)),source=document.getElementById("solver").textContent,',
         'url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));',
-        'for(var i=0;i<count;i++){var worker=new Worker(url);worker.onmessage=function(e){finish(e.data)};',
-        'worker.onerror=function(){if(!done&&workers.length){workers.forEach(function(w){w.terminate()});workers=[];inline()}};',
+        'for(var i=0;i<count;i++){var worker=new Worker(url);worker.onmessage=function(e){if(e.data&&e.data.tried){progress(e.data.tried)}else if(e.data){finish(e.data.found)}};',
+        'worker.onerror=function(){if(!done&&workers.length){stop();inline()}};',
         'workers.push(worker);worker.postMessage({seed:seed,bits:bits,start:i,step:count})}}',
         'catch(e){workers=[];inline()}})();</script></main></body></html>',
     })
@@ -696,6 +780,9 @@ local function enforce_challenge(config, incident, client, trusted)
         -- A solved challenge is rare (one per visitor per token lifetime), so its log line may carry the client key. It lets the
         -- control plane see a client that was blocked and then proved to be a person; the request itself stays allowed.
         ngx.var.cdn_security_reason = "challenge_solved"
+        -- How long the visitor took from the page being issued to the answer, by this cell's clock: the solve time telemetry reports.
+        ngx.var.cdn_challenge_stage = "solved"
+        ngx.var.cdn_challenge_solve_ms = tostring(math.max(0, math.min(600000, math.floor((ngx.now() - tonumber(issued)) * 1000))))
         REP.trace()
         ngx.status = 204
         return ngx.exit(ngx.HTTP_NO_CONTENT)
@@ -735,6 +822,8 @@ local function enforce_challenge(config, incident, client, trusted)
     local seed = signing_id .. "." .. tostring(config.domain_id or 0) .. "." .. issued .. "." .. tostring(bits) .. "." .. nonce .. "." .. hmac_sha256_hex("seed|" .. signing_id .. "|" .. tostring(config.domain_id or 0) .. "|" .. issued .. "|" .. tostring(bits) .. "|" .. nonce .. "|" .. binding, signing_secret)
     local nonce = ngx.var.request_id or ngx.md5(seed)
     ngx.ctx.reject_body = challenge_page(seed, nonce, bits)
+    -- A page that is issued and never answered is an abandoned check; telemetry counts both.
+    ngx.var.cdn_challenge_stage = "page"
     ngx.ctx.reject_csp = "default-src 'none'; script-src 'nonce-" .. nonce .. "'; style-src 'nonce-" .. nonce .. "'; connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'"
     return security_reject(403, "challenge_required")
 end
@@ -852,19 +941,126 @@ local function blocked(ip, networks, blocked_networks, denied)
     return false
 end
 
+-- The runtime store (docker/openresty/runtime_store.lua). When the cell file points at it, state.hosts,
+-- state.certificates and state.ip_lists are lookups into the store, so every place that reads
+-- state.hosts[name] works unchanged. Each worker keeps decoded records in bounded least-recently-used caches
+-- and drops them when the cell file names new content. A record that cannot be read or does not verify is never
+-- served in place of another: the worker keeps the last record it verified for that name, or serves none.
+M.STORE = {
+    root = os.getenv("EDGE_STORE_ROOT") or "/var/lib/cdnfoundry/store",
+    host_entries = tonumber(os.getenv("EDGE_STORE_CACHE_ENTRIES")) or 4096,
+    certificate_entries = 512, epoch = 0, errors = 0, logged_at = 0,
+}
+
+function M.store_detach()
+    local S = M.STORE
+    S.active, S.cell = nil, nil
+end
+
+function M.store_error(message)
+    local S = M.STORE
+    S.errors = S.errors + 1
+    ngx.shared.runtime_limits:incr("capacity:store_errors", 1, 0)
+    if ngx.now() - S.logged_at >= 5 then
+        S.logged_at = ngx.now()
+        ngx.log(ngx.ERR, "runtime store: ", tostring(message))
+    end
+end
+
+function M.store_attach(decoded)
+    local S = M.STORE
+    local info = decoded.store
+    if type(info.cell) ~= "string" or not info.cell:match("^[%w_-]+$") or #info.cell > 100
+        or type(info.store_id) ~= "string" or #info.store_id > 64 then
+        return nil, "invalid runtime store reference"
+    end
+    local runtime_store = require "runtime_store"
+    -- Only the qualification tool puts a store in a subdirectory; an agent writes one environment at the root.
+    local directory = S.root
+    if info.path ~= nil then
+        if type(info.path) ~= "string" or not info.path:match("^[%w_-]+$") then return nil, "invalid runtime store reference" end
+        directory = S.root .. "/" .. info.path
+    end
+    local function read_meta()
+        if not S.handle then
+            local handle, open_error = runtime_store.open(directory)
+            if not handle then return nil, open_error end
+            S.handle = handle
+        end
+        local meta, meta_error = S.handle:cell_meta(info.cell)
+        if not meta then return nil, meta_error end
+        return meta
+    end
+    local meta, meta_error = read_meta()
+    if (meta and meta.store_id ~= info.store_id) or (not meta and S.handle) then
+        -- The store was replaced, or cannot be read: open it again once before refusing the file.
+        S.handle:close()
+        S.handle = nil
+        meta, meta_error = read_meta()
+    end
+    if not meta then return nil, "runtime store unavailable: " .. tostring(meta_error) end
+    if meta.store_id ~= info.store_id then return nil, "runtime store identity differs from the cell file" end
+    -- The agent commits the store before it publishes the cell file, so the store is the same or ahead. Behind means
+    -- an older store than the file: refuse it and keep serving what this worker already verified.
+    local sequence = tonumber(decoded.sequence) or 0
+    if (tonumber(meta.sequence) or 0) < sequence
+        or ((tonumber(meta.sequence) or 0) == sequence and meta.identity ~= decoded.generation_id) then
+        return nil, "runtime store is older than the cell file"
+    end
+    if not S.hosts then
+        local lrucache = require "resty.lrucache"
+        S.hosts = lrucache.new(S.host_entries)
+        S.lists = lrucache.new(S.host_entries)
+        S.certificates = lrucache.new(S.certificate_entries)
+    end
+    S.active, S.cell = true, info.cell
+    S.epoch = S.epoch + 1
+    local function lookup(kind, reader)
+        return function(_, key)
+            if not S.active or type(key) ~= "string" or #key > 253 then return nil end
+            local cache = S[kind]
+            local entry = cache:get(key)
+            if entry and entry.epoch == S.epoch then return entry.value end
+            local value, read_error = reader(key)
+            if read_error then
+                M.store_error(read_error)
+                return entry and entry.value or nil
+            end
+            if value == nil then
+                if entry then cache:delete(key) end
+                return nil
+            end
+            cache:set(key, {epoch = S.epoch, value = value})
+            return value
+        end
+    end
+    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key) return S.handle:host(S.cell, key) end)})
+    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key) return S.handle:certificate(key) end)})
+    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key) return S.handle:ip_list(key) end)})
+    return true
+end
+
 local function load()
     local file = io.open(path, "rb")
     if not file then return nil, "runtime state unavailable" end
     local raw = file:read("*a"); file:close()
     if #raw > 64 * 1024 * 1024 then return nil, "runtime state exceeds limit" end
     local decoded = cjson.decode(raw)
-    if not decoded or decoded.schema_version ~= 1 or type(decoded.hosts) ~= "table"
+    -- Version 2 is the small file a cell reads when the runtime store is on: its hostnames live in the store.
+    local from_store = type(decoded) == "table" and decoded.schema_version == 2 and type(decoded.store) == "table"
+    if not decoded or (decoded.schema_version ~= 1 and not from_store) or type(decoded.hosts) ~= "table"
         or type(decoded.generation_id) ~= "string" or #decoded.generation_id > 64 then
         return nil, "invalid runtime state"
     end
     if decoded.certificates == nil then decoded.certificates = {} end
     if type(decoded.certificates) ~= "table" then return nil, "invalid runtime certificates" end
-    if decoded.sequence ~= state.sequence then
+    if from_store then
+        local attached, attach_error = M.store_attach(decoded)
+        if not attached then return nil, attach_error end
+    else
+        M.store_detach()
+    end
+    if decoded.sequence ~= state.sequence or decoded.generation_id ~= state.generation_id then
         certificate_cache = {}
         certificate_cache_order = {}
     end
@@ -1093,6 +1289,11 @@ function M.start()
     local ok, err = ngx.timer.every(1, refresh)
     if not ok then ngx.log(ngx.ERR, "runtime refresh timer failed: ", err) end
     restart_generation = ngx.shared.runtime_limits:get("control:restart_generation") or 0
+    M.sync_control()
+    ok, err = ngx.timer.every(1, M.flush_cell_counts)
+    if not ok then ngx.log(ngx.ERR, "cell counter flush timer failed: ", err) end
+    ok, err = ngx.timer.every(0.5, function(premature) if not premature then M.sync_control() end end)
+    if not ok then ngx.log(ngx.ERR, "control copy timer failed: ", err) end
     ok, err = ngx.timer.every(0.5, function(premature)
         if premature then return end
         local dictionary = ngx.shared.runtime_limits
@@ -1100,6 +1301,7 @@ function M.start()
         if resume_at and ngx.now() >= resume_at then
             dictionary:delete("control:restart_resume_at")
             dictionary:delete("control:drained")
+            M.sync_control()
         end
         local current = dictionary:get("control:restart_generation") or 0
         if current > restart_generation then
@@ -2727,17 +2929,15 @@ local function matching_cache_rule(rules, request)
 end
 
 local function emergency_actions(dictionary)
-    local raw = dictionary:get("emergency:active")
-    local expires = tonumber(dictionary:get("emergency:expires_at")) or 0
-    if not raw or (expires > 0 and expires <= ngx.time()) then
-        if raw then dictionary:delete("emergency:active"); dictionary:delete("emergency:expires_at") end
-        return {}
+    local control = M.CONTROL
+    if not control.raw then return control.actions end
+    if control.expires > 0 and control.expires <= ngx.time() then
+        -- An expired mode ends in the shared dictionary too, so every worker's next refresh drops it.
+        dictionary:delete("emergency:active"); dictionary:delete("emergency:expires_at")
+        M.sync_control()
+        return control.actions
     end
-    local decoded = cjson.decode(raw)
-    if type(decoded) ~= "table" then return {} end
-    local actions = {}
-    for _, action in ipairs(decoded) do actions[action] = true end
-    return actions
+    return control.actions
 end
 
 local function body_size()
@@ -3182,8 +3382,8 @@ function M.access()
     ngx.req.clear_header("X-CDN-Cache-Rule")
     ngx.var.cdn_telemetry_proof = telemetry_proof_value()
     local dictionary = ngx.shared.runtime_limits
-    dictionary:incr("capacity:requests:" .. ngx.time(), 1, 0, 2)
-    if dictionary:get("control:drained") == true then return security_reject(503, "edge_emergency_mode") end
+    M.count_cell("capacity:requests:" .. ngx.time(), 4)
+    if M.CONTROL.drained then return security_reject(503, "edge_emergency_mode") end
     local host = M.request_host()
     local config = state.hosts[host]
     if not config then return security_reject(421, "unknown_host") end
@@ -3234,10 +3434,7 @@ function M.access()
         end
         if not incident_allows then return security_reject(405, "incident_method") end
     end
-    local method_allowed = false
-    for _, allowed_method in ipairs(security.allowed_methods or M.DEFAULT_METHODS) do
-        if method == allowed_method then method_allowed = true; break end
-    end
+    local method_allowed = M.method_set(security)[method] == true
     if not method_allowed and not challenge_submission then return security_reject(405, "invalid_method") end
     if request_header_size() > (tonumber(limits.maximum_header_size) or 32768) then return security_reject(431, "header_too_large") end
     local size = body_size()
@@ -4038,13 +4235,26 @@ local function security_report()
     local events = ngx.shared.security_limits
     local now = ngx.time()
     local seen, domains = {}, {}
-    for _, config in pairs(state.hosts) do
+    local function note_domain(config)
         local id = config.domain_id
         if id and not seen[id] then
             seen[id] = true
             local at = events:get("act:" .. id)
             if at and now - at <= SECURITY_REPORT_ACTIVE_SECONDS then domains[#domains + 1] = {id = id, at = at} end
         end
+    end
+    if state.store then
+        -- With the store on, only domains this cell has recently seen events for are worth a record read.
+        for _, key in ipairs(events:get_keys(4096)) do
+            local id = tonumber(key:match("^act:(%d+)$"))
+            if id and not seen[id] then
+                seen[id] = true
+                local at = events:get(key)
+                if at and now - at <= SECURITY_REPORT_ACTIVE_SECONDS then domains[#domains + 1] = {id = id, at = at} end
+            end
+        end
+    else
+        for _, config in pairs(state.hosts) do note_domain(config) end
     end
     table.sort(domains, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.id < b.id end)
     local queues = {}
@@ -4115,8 +4325,7 @@ function M.passive_failures()
     local security_events, security_dropped = security_report()
     local assigned = 0
     local origins = {}
-    for hostname, config in pairs(state.hosts) do
-        assigned = assigned + 1
+    local function note_failover(hostname, config)
         if config.origin and M.present(config.origin.backup) and #origins < 100 then
             local prefix = "origin:failover:" .. hostname
             origins[#origins + 1] = {
@@ -4125,6 +4334,20 @@ function M.passive_failures()
                 reason = ngx.shared.runtime_limits:get(prefix .. ":reason") or "none",
                 failback_at = ngx.shared.runtime_limits:get(prefix .. ":failback_at"),
             }
+        end
+    end
+    if state.store then
+        assigned = tonumber(state.store.host_count) or 0
+        -- Only names with a failover state in the counters can be reported, so the store is asked for those alone.
+        for _, key in ipairs(ngx.shared.runtime_limits:get_keys(4096)) do
+            local hostname = key:match("^origin:failover:(.+):active$")
+            local config = hostname and state.hosts[hostname]
+            if config then note_failover(hostname, config) end
+        end
+    else
+        for hostname, config in pairs(state.hosts) do
+            assigned = assigned + 1
+            note_failover(hostname, config)
         end
     end
     local memory_usage = 0
@@ -4178,8 +4401,10 @@ function M.passive_failures()
     local probe_headroom = cpu_measured == true and cpu_quota ~= nil and cpu_quota > 0
         and cpu_period ~= nil and cpu_period > 0 and cpu_usage < 80 * cpu_quota / cpu_period
         and active_connections < 0.8 * connection_limit
-    local requests_per_second = (ngx.shared.runtime_limits:get("capacity:requests:" .. now) or 0)
-        + (ngx.shared.runtime_limits:get("capacity:requests:" .. (now - 1)) or 0)
+    -- Workers add their counts once a second, so the two newest seconds that are complete are the ones to report.
+    M.flush_cell_counts()
+    local requests_per_second = (ngx.shared.runtime_limits:get("capacity:requests:" .. (now - 1)) or 0)
+        + (ngx.shared.runtime_limits:get("capacity:requests:" .. (now - 2)) or 0)
     ngx.header["Content-Type"] = "application/json"
     local drained = ngx.shared.runtime_limits:get("control:drained") == true
     ngx.say(cjson.encode({
@@ -4401,6 +4626,7 @@ function M.control()
             end
         end
         dictionary:set("control:last_task_id", command.task_id)
+        M.sync_control()
     end
     ngx.header["Content-Type"] = "application/json"
     ngx.say(cjson.encode({data = {accepted = true, replayed = replayed, action = command.action, applied_keys = command.cache_keys and #command.cache_keys or 0}}))

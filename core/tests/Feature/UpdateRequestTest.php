@@ -118,7 +118,7 @@ class UpdateRequestTest extends TestCase
         $this->assertNull(UpdateRequest::open('upload_scanner', null, $admin, null), 'a failed request is still open');
 
         config()->set('services.metrics.token', 'updates-metrics');
-        $this->withToken('updates-metrics')->get('/metrics')->assertOk()->assertSee('cdnfoundry_update_requests_failed 1', false);
+        $this->scrapeMetrics('updates-metrics')->assertOk()->assertSee('cdnfoundry_update_requests_failed 1', false);
 
         $this->assertSame(0, $report(['--status' => 'deploying']));
         $this->assertSame(0, $report(['--status' => 'succeeded']));

@@ -11,17 +11,23 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
+from .dns_distribution import lightning_enabled
+from .object_store import NODE_PORTS
+
 # Internal listeners and the roles that publish them. Ports are published by Docker (forwarded path)
 # unless listed in HOST_NETWORK_PORTS, which belong to a host-network service.
 FORWARDED_PORTS: dict[str, tuple[tuple[int, str], ...]] = {
     "node_exporter": ((9100, "tcp"),),
     "dnsdist_statistics": ((8083, "tcp"),),
+    "lightning_stream_metrics": ((8500, "tcp"),),
     "vector_metrics": ((9598, "tcp"), (9599, "tcp")),
     "powerdns_transfer": ((5300, "tcp"), (5300, "udp")),
 }
 HOST_NETWORK_PORTS: dict[str, tuple[tuple[int, str], ...]] = {
     "edge_gateway_metrics": ((9105, "tcp"),),
 }
+# The port a regional hub publishes. Agents reach it with mutual TLS; the firewall admits fleet addresses only.
+HUB_PORT = 8443
 ADDRESS_FIELDS = ("public_ipv4", "public_ipv6", "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6")
 WILDCARDS = {"0.0.0.0", "::"}
 
@@ -45,8 +51,17 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
     """An idempotent root script that applies the default-deny rules for this node and reapplies them after a reboot."""
     v4, v6 = fleet_addresses(state)
     published = dict(FORWARDED_PORTS)
+    if lightning_enabled(state):
+        # Zones travel through the object store; the primary publishes no transfer port.
+        published.pop("powerdns_transfer")
+    else:
+        published.pop("lightning_stream_metrics")
     if node["role"] == "usage":
         published["usage_database"] = ((5432, "tcp"),)
+    if node["role"] == "hub":
+        published["hub_relay"] = ((HUB_PORT, "tcp"),)
+    if node["role"] == "object-store":
+        published["object_store_node"] = NODE_PORTS
     forwarded = [f"{port}/{proto}" for ports in published.values() for port, proto in ports]
     host = [f"{port}/{proto}" for ports in HOST_NETWORK_PORTS.values() for port, proto in ports]
     return f"""#!/usr/bin/env sh

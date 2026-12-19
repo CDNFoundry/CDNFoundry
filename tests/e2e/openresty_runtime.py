@@ -13,6 +13,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+from runtime_store_support import AGENT_IMAGE, RUNTIME_IMAGE, prepare, publish_runtime, store_mount  # noqa: E402
 NAME = "cdnf-e2e-runtime-e2e"
 TLS_NAME = "cdnf-e2e-tls-origin-e2e"
 QUARANTINE_NAME = "cdnf-e2e-quarantine-e2e"
@@ -122,6 +123,8 @@ def control(action: str, task_id: str, container: str = NAME) -> dict:
         f"--post-data={json.dumps({'task_id': task_id, 'action': action}, separators=(',', ':'))}",
         "http://127.0.0.1:9080/control",
     )
+    # Workers keep a copy of the drained flag and the emergency actions, refreshed every half second.
+    time.sleep(0.7)
     return json.loads(response.stdout)["data"]
 
 
@@ -155,6 +158,8 @@ def compression_emergency(task_id: str, active: bool) -> dict:
         f"--post-data={json.dumps(payload, separators=(',', ':'))}",
         "http://127.0.0.1:9080/control",
     )
+    # Workers keep a copy of the drained flag and the emergency actions, refreshed every half second.
+    time.sleep(0.7)
     return json.loads(response.stdout)["data"]
 
 
@@ -295,8 +300,8 @@ def main() -> None:
     # CDNF_SKIP_IMAGE_BUILD reuses cdnfoundry/edge-agent:test and cdnfoundry/edge-runtime:test (tagged from existing images); the cells
     # always mount the current runtime and configuration files, so only the image layers are reused.
     if not os.environ.get("CDNF_SKIP_IMAGE_BUILD"):
-        run("docker", "build", "-t", "cdnfoundry/edge-agent:test", "edge-agent")
-        run("docker", "build", "-f", "docker/openresty/Dockerfile", "-t", "cdnfoundry/edge-runtime:test", ".")
+        run("docker", "build", "-t", AGENT_IMAGE, "edge-agent")
+        run("docker", "build", "-f", "docker/openresty/Dockerfile", "-t", RUNTIME_IMAGE, ".")
     with tempfile.TemporaryDirectory(prefix="cdnf-e2e-") as directory:
         os.chmod(directory, 0o755)
         temporary = pathlib.Path(directory)
@@ -321,12 +326,13 @@ def main() -> None:
         }))
         # Match the agent image's unprivileged identity without requiring host root.
         run("docker", "run", "--rm", "--user", "0:0", "--entrypoint", "sh",
-            "-v", f"{agent_state}:/state", "cdnfoundry/edge-agent:test", "-ec",
+            "-v", f"{agent_state}:/state", AGENT_IMAGE, "-ec",
             "chown -R 10101:10101 /state && chmod 700 /state && chmod 600 /state/identity.json")
         run("docker", "run", "-d", "--rm", "--name", TLS_NAME, "--network", EDGE_NETWORK,
             "--network-alias", "tls-origin", "-v", f"{origin_config}:/etc/nginx/conf.d/default.conf:ro",
             "-v", f"{directory}:/run/tls:ro", "nginx:1.30.3-alpine")
         runtime = pathlib.Path(directory) / "shared-default.json"
+        prepare(pathlib.Path(directory))
         cache_directory = pathlib.Path(directory) / "cell-cache"
         cache_directory.mkdir(mode=0o777)
         cache_directory.chmod(0o777)
@@ -399,14 +405,11 @@ def main() -> None:
             "origin": initial["hosts"]["runtime.example"]["origin"] | {"blocked_networks": ["172.16.0.0/12"]},
         }
         add_serving_certificate(initial, (temporary / "tls.crt").read_text(), (temporary / "tls.key").read_text())
-        runtime.write_text(json.dumps(initial, separators=(",", ":")))
-        runtime.chmod(0o644)
+        publish_runtime(pathlib.Path(directory), "shared-default", json.dumps(initial, separators=(",", ":")))
         quarantine_runtime = pathlib.Path(directory) / "quarantine-default.json"
-        quarantine_runtime.write_text(json.dumps(state({"quarantine.example": "quarantine-origin.example"}, 1), separators=(",", ":")))
-        quarantine_runtime.chmod(0o644)
+        publish_runtime(pathlib.Path(directory), "quarantine-default", json.dumps(state({"quarantine.example": "quarantine-origin.example"}, 1), separators=(",", ":")))
         dedicated_runtime = pathlib.Path(directory) / "dedicated-test.json"
-        dedicated_runtime.write_text(json.dumps(state({"dedicated.example": "dedicated-origin.example"}, 1), separators=(",", ":")))
-        dedicated_runtime.chmod(0o644)
+        publish_runtime(pathlib.Path(directory), "dedicated-test", json.dumps(state({"dedicated.example": "dedicated-origin.example"}, 1), separators=(",", ":")))
         # These cells exercise serving with telemetry unavailable. Resolve the
         # configured syslog hostname locally so an unrelated Vector container is
         # not a hidden prerequisite; failed UDP delivery must not stop serving.
@@ -423,7 +426,7 @@ def main() -> None:
             "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro",
             "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
             "-v", f"{cache_directory}:/var/cache/nginx",
-            "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", "cdnfoundry/edge-runtime:test")
+            "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", *store_mount(directory), RUNTIME_IMAGE)
         run("docker", "run", "-d", "--rm", "--name", QUARANTINE_NAME, "--network", EDGE_NETWORK, "--add-host", "vector:127.0.0.1", "--tmpfs", "/var/cache/nginx:rw,size=64m",
             "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/quarantine-default.json",
             "-e", "EDGE_STATUS_TOKEN=runtime-test-token",
@@ -436,10 +439,10 @@ def main() -> None:
             "-v", f"{temporary / 'ca.crt'}:/etc/ssl/certs/ca-certificates.crt:ro",
             "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro",
             "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
-            "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", "cdnfoundry/edge-runtime:test")
+            "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", *store_mount(directory), RUNTIME_IMAGE)
         run("docker", "run", "-d", "--rm", "--name", AGENT_NAME, "--network", EDGE_NETWORK,
             "-e", "EDGE_CONTROL_URL=https://127.0.0.1:1", "-e", "EDGE_STATE_DIR=/state", "-e", "EDGE_RUNTIME_DIR=/state/runtime",
-            "-v", f"{agent_state}:/state", "cdnfoundry/edge-agent:test")
+            "-v", f"{agent_state}:/state", AGENT_IMAGE)
         run("docker", "run", "-d", "--rm", "--name", DEDICATED_NAME, "--network", EDGE_NETWORK, "--add-host", "vector:127.0.0.1", "--tmpfs", "/var/cache/nginx:rw,size=64m",
             "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/dedicated-test.json", "-e", "EDGE_STATUS_TOKEN=runtime-test-token",
             "-v", f"{ROOT / 'docker/nginx/openresty.conf'}:/usr/local/openresty/nginx/conf/nginx.conf:ro",
@@ -450,7 +453,7 @@ def main() -> None:
             "-v", f"{ROOT / 'docker/openresty/runtime.lua'}:/etc/cdnfoundry/runtime.lua:ro",
             "-v", f"{temporary / 'ca.crt'}:/etc/ssl/certs/ca-certificates.crt:ro",
             "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
-            "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", "cdnfoundry/edge-runtime:test")
+            "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", *store_mount(directory), RUNTIME_IMAGE)
         try:
             run("docker", "exec", NAME, "openresty", "-t")
             known = wait_for("runtime.example")
@@ -814,7 +817,7 @@ def main() -> None:
             updated = state(scaled_hosts, 2)
             add_serving_certificate(updated, (temporary / "tls.crt").read_text(), (temporary / "tls.key").read_text())
             updated["hosts"]["disabled.example"]["settings"]["enabled"] = False
-            runtime.write_text(json.dumps(updated, separators=(",", ":")))
+            publish_runtime(pathlib.Path(directory), "shared-default", json.dumps(updated, separators=(",", ":")))
             hot = wait_for("hot.example")
             assert hot.returncode == 0 and '"host":"origin-two.example"' in hot.stdout, hot.stderr
             scaled = wait_for("scale-1999.example")
@@ -826,7 +829,7 @@ def main() -> None:
             run("docker", "stop", QUARANTINE_NAME)
             assert request("runtime.example").returncode == 0
             assert run("docker", "inspect", "-f", "{{.State.Running}}", AGENT_NAME).stdout.strip() == "true"
-            runtime.write_text('{"invalid"')
+            publish_runtime(pathlib.Path(directory), "shared-default", '{"invalid"')
             time.sleep(1.5)
             assert request("runtime.example").returncode == 0
             graceful_client = subprocess.Popen([

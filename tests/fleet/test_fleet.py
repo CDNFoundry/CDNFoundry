@@ -766,8 +766,13 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "configure-logs",
         "configure-backups",
         "configure-database",
+        "configure-object-store",
+        "configure-dns-distribution",
+        "object-store",
         "move-control-database",
         "configure-origin-probe",
+        "configure-rollout",
+        "rollout",
         "configure-upload-scanner",
         "reconcile-origin-probe",
         "render",
@@ -2054,3 +2059,12 @@ def test_the_monitoring_host_has_the_fleet_ca_that_verifies_the_usage_node(store
     assert env["GRAFANA_USAGE_POSTGRES_HOST"] == "192.0.2.191" and env["GRAFANA_USAGE_POSTGRES_SSLROOTCERT"] == "/run/secrets/usage-db-ca.crt"
     assert (output / "monitor-1/pki/edge-server-ca.crt").exists(), "the default CA file path must exist in the monitoring bundle"
     assert "hostssl cdnfoundry_usage cdnf_grafana 192.0.2.192/32 scram-sha-256" in (output / "usage-1/usage/pg_hba.conf").read_text()
+
+
+def test_every_node_role_has_a_place_in_the_deploy_order() -> None:
+    from cdnfoundry_fleet.actions import ROLE_ORDER, order_nodes
+    from cdnfoundry_fleet.state import ROLES
+
+    assert set(ROLE_ORDER) == ROLES
+    nodes = {f"n-{role}": {"role": role, "enabled": True} for role in ROLES}
+    assert sorted(order_nodes(nodes)) == sorted(nodes)

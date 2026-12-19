@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import control_cli
+from . import control_cli, rollout
+from .rollout import ROLLOUT_MODES
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
 from .databases import TARGETS as DATABASE_TARGETS
@@ -17,6 +18,8 @@ from .render import Renderer
 from .state import (
     BACKUP_MODES,
     ORIGIN_PROBE_MODES,
+    DNS_DISTRIBUTION_MODES,
+    OBJECT_STORE_MODES,
     UPLOAD_SCANNER_MODES,
     GLOBAL_SECRET_NAMES,
     OPTIONAL_GLOBAL_SECRET_NAMES,
@@ -32,7 +35,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -48,11 +51,13 @@ SETUP_FEATURE_FIELDS = {
     "backups": {"mode", "repository", "region"},
     "origin_probe": {"mode"},
     "upload_scanner": {"mode"},
+    "object_store": {"mode", "endpoint", "bucket", "region", "path_style"},
+    "dns_distribution": {"mode", "packet_cache_entries", "packet_cache_max_ttl"},
     "databases": {"control", "usage"},
 }
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
 SETUP_NODE_FIELDS = {
-    "name", "role", "region", "location", "hostname", "public_ipv4", "public_ipv6",
+    "name", "role", "region", "location", "pop", "hostname", "public_ipv4", "public_ipv6",
     "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "release", "extra_env",
     "enabled", "draining", "health",
 }
@@ -234,6 +239,25 @@ def parser() -> argparse.ArgumentParser:
     scanner = sub.add_parser("configure-upload-scanner", parents=[command_common], help="Run the upload scanner on every edge host")
     scanner.add_argument("--mode", choices=sorted(UPLOAD_SCANNER_MODES), required=True, help="enabled starts one ClamAV container on each edge host (about 1 GiB of memory); disabled leaves it out of the next deploy")
 
+    store_command = sub.add_parser("configure-object-store", parents=[command_common], help="Choose where the change log is stored: PostgreSQL only, one service on the control node, an object-store cluster, or an external S3 service")
+    store_command.add_argument("--mode", choices=sorted(OBJECT_STORE_MODES), required=True, help="auto runs one service on the control node while a hub node exists; enabled always runs it; disabled never does (the log is served from PostgreSQL); distributed uses three or more object-store nodes behind one address; external uses your own S3-compatible service")
+    store_command.add_argument("--endpoint", help="external mode: the https endpoint of the service, for example `https://s3.eu-central-1.amazonaws.com`")
+    store_command.add_argument("--bucket", help="external mode: the bucket that holds the change log (default cdnfoundry-change-log)")
+    store_command.add_argument("--region", help="external mode: the S3 region name (default us-east-1; Cloudflare R2 uses auto)")
+    store_command.add_argument("--virtual-host-style", action="store_true", help="external mode: address the bucket as BUCKET.endpoint instead of endpoint/BUCKET")
+
+    dns_command = sub.add_parser("configure-dns-distribution", parents=[command_common], help="Choose how zones reach the DNS nodes (catalog zone and transfers, or PowerDNS Lightning Stream through the object store) and size the DNSdist packet cache")
+    dns_command.add_argument("--mode", choices=sorted(DNS_DISTRIBUTION_MODES), help="axfr (default) keeps the catalog zone and signed transfers; lightning_stream stores the primary in LMDB and copies it to every node through the object store, and needs a distributed or external object store")
+    dns_command.add_argument("--packet-cache-entries", type=int, help="the DNSdist packet cache size in entries; 0 (default) turns it off")
+    dns_command.add_argument("--packet-cache-max-ttl", type=int, help="the longest time in seconds DNSdist keeps any answer, whatever its record TTL (1 to 30, default 3)")
+
+    object_store = sub.add_parser("object-store", parents=[command_common], help="Show the distributed object store (`status`), show a change first (`plan`), add, remove or replace a node (`add`, `remove`, `replace`), or restore the inventory from before the last change (`rollback`)")
+    object_store.add_argument("object_store_action", choices=["status", "plan", "add", "remove", "replace", "rollback"], help="status shows masters, nodes and replication; plan shows what a change would do; add, remove and replace run it; rollback restores the inventory from before the last change")
+    object_store.add_argument("--node", help="the node to add, remove or replace")
+    object_store.add_argument("--with-node", help="replace: the node that takes its place; it must already be in the plan (add-node --role object-store)")
+    object_store.add_argument("--failed", action="store_true", help="replace: the old node is dead; do not contact it and rebuild its copies from the others")
+    object_store.add_argument("--change", choices=["add", "remove", "replace"], help="plan: which change to show")
+
     render = sub.add_parser("render", parents=[command_common], help="Generate the host bundles")
     render.add_argument("--node", help="Node name")
 
@@ -301,8 +325,21 @@ def parser() -> argparse.ArgumentParser:
     up.add_argument("--request", help="Update request from the Admin panel that this upgrade answers; its outcome is reported back. Needs --image")
     up.add_argument("--component", choices=["managed_waf", "upload_scanner"], help="Update only this component of the running release. Needs --image")
     up.add_argument("--image", help="Digest-pinned image of the component to update (repository@sha256:...)")
-    up.add_argument("--canary", help="Update only this edge host and stop; run the same command without --canary to promote the update")
+    up.add_argument("--canary", help="Update only this edge host and stop; run the same command without --canary to promote the update. With --waves: the host that goes first in the rollout")
+    up.add_argument("--waves", action="store_true", default=None, help="Roll the release out in waves (canary host, rest of its PoP, 5 percent, 25 percent, the rest, then the hosts that hold state) and halt on a failure or a limit. Default: the rollout mode of `configure-rollout`")
+    up.add_argument("--no-waves", dest="waves", action="store_false", help="Update one host at a time even when the rollout mode is waves")
     up.add_argument("--image-archive", action="append", help="`docker save` archive to load on hosts that cannot reach a registry; repeatable")
+    ro_cmd = sub.add_parser("rollout", parents=[command_common], help="a rollout in waves: `status`, `resume` after a halt, `rollback` to return its hosts, `groups` to list hosts by region and PoP")
+    ro_cmd.add_argument("rollout_action", choices=["status", "resume", "rollback", "groups"], help="status shows the waves and why a rollout halted; resume continues it with the same release; rollback returns every host it changed; groups lists the enabled hosts by region and PoP")
+    ro_cmd.add_argument("--json", action="store_true", help="Print the result as JSON")
+    cr = sub.add_parser("configure-rollout", parents=[command_common], help="Set how a release rolls out: the mode and the bounds and health limits of the waves")
+    cr.add_argument("--mode", choices=list(ROLLOUT_MODES), help="serial changes one host at a time (default); waves runs the waves of `upgrade --waves` for every upgrade")
+    cr.add_argument("--parallel-total", type=int, help="most hosts changed at the same time (1 to 64, default 12)")
+    cr.add_argument("--pop-share-percent", type=int, help="most of one role in one PoP changed at the same time, never the last of two or more (1 to 50, default 34)")
+    cr.add_argument("--soak-seconds", type=int, help="wait after each wave before the health reading (0 to 3600, default 120)")
+    cr.add_argument("--error-rate-percent", type=float, help="halt when the share of 5xx answers of the changed hosts passes this (0.1 to 100, default 2)")
+    cr.add_argument("--p95-latency-ms", type=int, help="halt when the 95th percentile latency of the changed hosts passes this (50 to 60000, default 2000)")
+    cr.add_argument("--store-lag-seconds", type=int, help="halt when the runtime store lag of the changed hosts passes this (5 to 3600, default 120)")
     patches_cmd = sub.add_parser("patches", parents=[command_common], help="security patches of the running release: check, install, and automatic installs")
     patches_cmd.add_argument("action", choices=["check", "install", "auto"], help="check for a verified patch, install it, or manage automatic installs")
     patches_cmd.add_argument("mode", nargs="?", choices=["on", "off", "status", "run", "resume"], help="for auto: turn on or off, show the state, run once (the timer does this), or resume after a failure")
@@ -381,6 +418,7 @@ def _node_arguments(
     target.add_argument("--role", choices=sorted(ROLES), required=require_name, help="Node role")
     target.add_argument("--region", required=require_name, help="Region label")
     target.add_argument("--location", required=require_name, help="Location label")
+    target.add_argument("--pop", help="PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP")
     target.add_argument("--hostname", help="Public host name of the node")
     target.add_argument("--public-ipv4", required=require_name, help="Public IPv4 address")
     target.add_argument("--public-ipv6", help="Public IPv6 address")
@@ -461,6 +499,7 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "role": "role",
         "region": "region",
         "location": "location",
+        "pop": "pop",
         "hostname": "hostname",
         "public_ipv4": "public_ipv4",
         "public_ipv6": "public_ipv6",
@@ -488,7 +527,8 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         payload["extra_env"] = extra
     if getattr(args, "disabled", None) is not None:
         payload["enabled"] = not args.disabled
-    if getattr(args, "draining", None) is not None:
+    # On a new node `--draining` is a switch that is off unless given, so only an explicit request is passed on and the state decides the default.
+    if getattr(args, "draining", None) is not None and (update or args.draining):
         payload["draining"] = args.draining
     if not update and not args.non_interactive:
         payload["name"] = _prompt(payload.get("name"), "Node name")
@@ -497,6 +537,43 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         payload["location"] = _prompt(payload.get("location"), "Location")
         payload["public_ipv4"] = _prompt(payload.get("public_ipv4"), "Public IPv4")
     return payload
+
+
+def _rollout(args: argparse.Namespace, engine: Any, outcome: Any) -> int:
+    """`rollout status|resume|rollback|groups`: the commands around a rollout in waves."""
+    if args.rollout_action == "groups":
+        grouped = rollout.group_hosts(engine.state()["nodes"])
+        if args.json:
+            print(json.dumps(grouped, indent=2))
+        else:
+            for region, pops in grouped.items():
+                print(f"{region}: {sum(len(h) for h in pops.values())} hosts in {len(pops)} PoPs")
+                for pop, hosts in pops.items():
+                    print(f"  {pop}: {', '.join(hosts)}")
+        return EXIT_OK
+    if args.rollout_action == "status":
+        record = engine.held_rollout()
+        settings = engine.rollout_settings()
+        if args.json:
+            print(json.dumps({"held": record, "settings": settings}, indent=2))
+            return EXIT_OK
+        if not record:
+            print(f"No rollout in waves is held. Mode: {settings['mode']}.")
+            return EXIT_OK
+        print(f"Rollout of release {record['manifest'][:12]}, started {record['started_at']}; {len(record['changed'])} host(s) changed")
+        for number, wave in enumerate(record["waves"], 1):
+            print(f"  wave {number} ({wave['name']}): {wave['state']}, {len(wave['hosts'])} host(s)" + (f" - {wave['detail']}" if wave["detail"] else ""))
+        if record.get("halted"):
+            print(f"Halted at the {record['halted']['wave']} wave: {record['halted']['detail']}")
+            print("Fix the cause and run `rollout resume`, or return the changed hosts with `rollout rollback`.")
+        return EXIT_OK
+    if args.rollout_action == "resume":
+        _confirm(args, "Resume the held rollout")
+        return outcome(engine.resume_rollout())
+    _confirm(args, "Return every host the held rollout changed to the previous release")
+    rolled = engine.abandon_rollout()
+    print(json.dumps({"status": "rolled-back", "nodes": rolled}))
+    return EXIT_OK
 
 
 def _confirm(args: argparse.Namespace, message: str) -> None:
@@ -873,8 +950,8 @@ def execute(args: argparse.Namespace) -> int:
         elif args.command == "configure-edge-registration":
             if args.node not in state["nodes"]:
                 raise ValidationError(f"Unknown node: {args.node}")
-            if state["nodes"][args.node]["role"] not in {"edge", "dns-edge"}:
-                raise ValidationError("Edge registration is valid only for edge-capable nodes")
+            if state["nodes"][args.node]["role"] not in {"edge", "dns-edge", "hub"}:
+                raise ValidationError("Edge registration is valid only for edge-capable nodes and hubs")
             from uuid import UUID
 
             try:
@@ -927,6 +1004,7 @@ def execute(args: argparse.Namespace) -> int:
                     "role": node["role"],
                     "region": node["region"],
                     "location": node["location"],
+                    "pop": node.get("pop", node["name"]),
                     "hostname": node["hostname"],
                     "public_ipv4": node["public_ipv4"],
                     "enabled": node["enabled"],
@@ -960,12 +1038,49 @@ def execute(args: argparse.Namespace) -> int:
             print(json.dumps({"status": "configured", "feature": "databases", "target": args.target, "mode": args.mode,
                               "next": "set-secret the password if the database is remote, then render and upgrade the control node"
                               if args.mode == "remote" else "render and upgrade the control node"}))
+        elif args.command == "configure-rollout":
+            changes = {k: getattr(args, k) for k in ("mode", "parallel_total", "pop_share_percent", "soak_seconds", "error_rate_percent", "p95_latency_ms", "store_lag_seconds")
+                       if getattr(args, k) is not None}
+            settings = rollout.normalize_settings({**state["features"].get("rollout", {}), **changes})
+            store.configure_feature(state, "rollout", settings)
+            print(json.dumps({"status": "configured", "feature": "rollout", "settings": settings}))
         elif args.command == "configure-origin-probe":
             store.configure_feature(state, "origin_probe", {"mode": args.mode})
             print(json.dumps({"status": "configured", "feature": "origin_probe", "mode": args.mode}))
         elif args.command == "configure-upload-scanner":
             store.configure_feature(state, "upload_scanner", {"mode": args.mode})
             print(json.dumps({"status": "configured", "feature": "upload_scanner", "mode": args.mode}))
+        elif args.command == "configure-object-store":
+            settings = {"mode": args.mode}
+            for field in ("endpoint", "bucket", "region"):
+                if getattr(args, field):
+                    settings[field] = getattr(args, field)
+            if args.virtual_host_style:
+                settings["path_style"] = False
+            state = store.configure_feature(state, "object_store", settings)
+            note = "render and upgrade the control node"
+            if args.mode == "external":
+                note = "store the service keys with set-secret (object-store-external-access-key and object-store-external-secret-key), then apply-config"
+            elif args.mode == "distributed":
+                note = "run apply-config: the object-store nodes start first, then the control nodes get the balancer"
+            print(json.dumps({"status": "configured", "feature": "object_store", "mode": args.mode, "masters": state["features"]["object_store"].get("masters"), "next": note}))
+        elif args.command == "configure-dns-distribution":
+            settings = {}
+            if args.mode:
+                settings["mode"] = args.mode
+            if args.packet_cache_entries is not None:
+                settings["packet_cache_entries"] = args.packet_cache_entries
+            if args.packet_cache_max_ttl is not None:
+                settings["packet_cache_max_ttl"] = args.packet_cache_max_ttl
+            if not settings:
+                raise ValidationError("Give --mode, --packet-cache-entries or --packet-cache-max-ttl")
+            state = store.configure_feature(state, "dns_distribution", settings)
+            section = state["features"]["dns_distribution"]
+            note = "run apply-config: the control node and every DNS node are redeployed"
+            if section["mode"] == "lightning_stream":
+                note = ("run apply-config. Then run a global DNS reconcile (Infrastructure, DNS primary) so the zones are written to the LMDB primary. "
+                        "For an external object store, first store the read-only node key pair with set-secret (dns-lightning-reader-access-key and dns-lightning-reader-secret-key)")
+            print(json.dumps({"status": "configured", "feature": "dns_distribution", **section, "next": note}))
         elif args.command in {"render", "validate"}:
             renderer = Renderer(Path(args.repo_root), store, output_dir, dry_run=args.dry_run)
             store.validate(state, require_secrets=not args.dry_run)
@@ -1177,6 +1292,38 @@ def _engine_command(args: argparse.Namespace, store: FleetState, output_dir: Pat
             bar.close()
 
 
+def _object_store(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.object_store_ops()
+    action = args.object_store_action
+    if action == "status":
+        print(json.dumps(ops.status(), indent=2))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Restore the inventory from before the last object store change and activate it")
+        print(json.dumps(ops.rollback()))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not args.node:
+        raise ValidationError(f"object-store {action} needs --node")
+    if change == "replace" and not args.with_node:
+        raise ValidationError("replace needs --with-node, the node that takes its place")
+    plan = ops.plan(change, args.node, args.with_node)
+    print("\n".join(plan.describe()))
+    if plan.refusal:
+        return EXIT_VALIDATION
+    if action == "plan":
+        return EXIT_OK
+    _confirm(args, f"{change.capitalize()} object-store node {args.node}" + (f" with {args.with_node}" if change == "replace" else ""))
+    if change == "add":
+        result = ops.add(args.node)
+    elif change == "remove":
+        result = ops.remove(args.node)
+    else:
+        result = ops.replace(args.node, args.with_node, failed=args.failed)
+    print(json.dumps(result))
+    return EXIT_OK
+
+
 def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir: Path, tracker: Any) -> int:
     from . import management
     from .engine import ControlActions, FleetEngine
@@ -1184,7 +1331,10 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
     engine = FleetEngine(store.state_dir, Path(args.repo_root), output_dir, say=tracker.line, progress=tracker)
 
     def outcome(out: Any) -> int:
-        print(json.dumps({"ok": out.ok, "failed": out.failed, "detail": out.detail, "rolled_back": out.rolled_back, "steps_done": len(out.done)}))
+        report = {"ok": out.ok, "failed": out.failed, "detail": out.detail, "rolled_back": out.rolled_back, "steps_done": len(out.done)}
+        if getattr(out, "halted", False):
+            report |= {"halted": True, "next": "see `rollout status`; fix the cause and run `rollout resume`, or run `rollout rollback`"}
+        print(json.dumps(report))
         return EXIT_OK if out.ok else EXIT_EXTERNAL
 
     if args.command == "test-connection":
@@ -1362,7 +1512,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             document = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else engine.automatic_release(accept_unverified=args.accept_unverified_release)
         key = Path(args.key_file).read_text(encoding="utf-8") if args.key_file else None
         archives = [Path(name) for name in args.image_archive or []]
-        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives)
+        waves = args.waves if args.waves is not None else (engine.rollout_settings()["mode"] == "waves" and not args.canary)
+        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
         held = engine.held_canary()
         print(f"Profile: {manifest['profile']}; irreversible migration: {'yes' if diff.migrations else 'no'}")
         for name, (old, new) in diff.images.items():
@@ -1370,22 +1521,27 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         for path in diff.configs:
             print(f"  config {path} changes")
         print("\n".join(plan.describe()))
+        if waves and plan.steps:
+            wave_state = engine.state()
+            print("\n".join(rollout.describe_waves(engine.wave_plan(plan, wave_state, args.canary), wave_state["nodes"], engine.rollout_settings(wave_state))))
         if diff.empty:
             print("Nothing changes between the running release and the target.")
         if args.plan_only or not (plan.steps or args.request):
             return EXIT_OK
         action = f"Update only {component} on release {manifest['release']}" if component else f"Upgrade the fleet to {manifest['release']}"
-        if args.canary:
+        if waves:
+            action += " in waves"
+        if args.canary and not waves:
             action += f", on {args.canary} only"
         elif held:
             action += f", promoting the canary on {held['node']}"
         _confirm(args, action + (f" for update request {args.request}" if args.request else ""))
         if args.request:
-            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives)
+            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
         else:
-            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives)
+            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
         # Stopping after the canary is what was asked for, not a failure.
-        if result.held:
+        if result.held and not result.halted:
             print(json.dumps({"ok": True, "held": True, "detail": result.detail}))
             return EXIT_OK
         return outcome(result)
@@ -1408,6 +1564,10 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         print(json.dumps(ControlActions(engine).update_requests(), indent=2))
     elif args.command == "reconcile-origin-probe":
         return outcome(engine.reconcile_origin_probe())
+    elif args.command == "object-store":
+        return _object_store(args, engine)
+    elif args.command == "rollout":
+        return _rollout(args, engine, outcome)
     elif args.command == "apply-config":
         plan, digests = engine.config_plan()
         print("\n".join(plan.describe()))
@@ -1423,6 +1583,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         _confirm(args, "Restore boot prerequisites and start existing containers on " + (", ".join(args.node) if args.node else "every enabled node"))
         return outcome(engine.recover(args.node))
     elif args.command == "rollback":
+        if engine.held_rollout() and not args.node:
+            raise ValidationError("A rollout in waves is held; use `rollout rollback` to return its hosts, or `rollout resume`")
         if args.canary and args.node:
             raise ValidationError("--canary returns the held host; leave out --node")
         _confirm(args, "Abandon the held canary" if args.canary else "Return " + (", ".join(args.node) if args.node else "the whole fleet") + " to the previous release")

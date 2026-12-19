@@ -38,6 +38,7 @@ use App\Support\PlatformSettings;
 use App\Support\PowerDnsClient;
 use App\Support\RuntimeVersions;
 use App\Support\SecurityConfig;
+use App\Support\SharedKeyEpochs;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -147,8 +148,9 @@ class EdgeAgentController extends Controller
             'agent_version' => ['required', 'string', 'max:40'], 'certificate_request' => ['required', 'string', 'max:8192'],
         ]);
         $newlyRegistered = false;
-        $identity = DB::transaction(function () use ($data, &$newlyRegistered): array {
-            $edge = Edge::query()->lockForUpdate()->findOrFail($data['edge_id']);
+        $hub = false;
+        $identity = DB::transaction(function () use ($data, &$newlyRegistered, &$hub): array {
+            $edge = Edge::withHubs()->lockForUpdate()->findOrFail($data['edge_id']);
             $tokenMatches = $edge->bootstrap_token_hash !== null
                 && hash_equals($edge->bootstrap_token_hash, hash('sha256', $data['bootstrap_token']));
             abort_unless($tokenMatches, 401, 'The bootstrap token is invalid or already used.');
@@ -183,6 +185,7 @@ class EdgeAgentController extends Controller
                 'identity_revoked_at' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
             ]);
             $newlyRegistered = true;
+            $hub = $edge->isHub();
 
             return [
                 'edge_id' => $edge->id, 'identity_certificate' => $signed['certificate'],
@@ -191,7 +194,8 @@ class EdgeAgentController extends Controller
             ];
         });
 
-        if ($newlyRegistered) {
+        // A hub serves no domain, so enrolling one changes no artifact.
+        if ($newlyRegistered && ! $hub) {
             $operation = Operation::query()->where('type', 'edge.global_reconcile')->whereIn('status', ['pending', 'running'])->first()
                 ?? Operation::query()->create(['actor_id' => null, 'type' => 'edge.global_reconcile', 'status' => 'pending', 'input' => ['reason' => 'edge_registered']]);
             ReconcileAllEdgeDomains::dispatch($operation->id)->afterCommit();
@@ -211,7 +215,7 @@ class EdgeAgentController extends Controller
         $edge = $request->attributes->get('edge');
         $data = $request->validate(['certificate_request' => ['required', 'string', 'max:8192']]);
         $identity = DB::transaction(function () use ($edge, $data): array {
-            $locked = Edge::query()->lockForUpdate()->findOrFail($edge->id);
+            $locked = Edge::withHubs()->lockForUpdate()->findOrFail($edge->id);
             $csrHash = hash('sha256', $data['certificate_request']);
             if ($locked->pending_identity_certificate !== null && hash_equals((string) $locked->pending_identity_csr_hash, $csrHash)
                 && $locked->pending_identity_certificate_expires_at?->isFuture()) {
@@ -269,6 +273,22 @@ class EdgeAgentController extends Controller
             'runtime_versions.normal_cell' => ['required_with:runtime_versions', 'string', 'max:255'],
             'runtime_versions.waf_cell' => ['required_with:runtime_versions', 'string', 'max:255'],
             'active_sequence' => ['required', 'integer', 'min:0'], 'cells' => ['required', 'array', 'max:32'],
+            'change_log_verified_sequence' => ['sometimes', 'integer', 'min:0'],
+            'change_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow' => ['sometimes', 'array', 'max:16'],
+            'change_log_shadow.applied_sequence' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.segments_applied' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.compared' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.equal' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.artifact_ahead' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.log_ahead' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.missing' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.invalid' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.differences' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.entries_rejected' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.rejection' => ['sometimes', 'string', 'max:500'],
+            'change_log_shadow.samples' => ['sometimes', 'array', 'max:5'],
+            'change_log_shadow.samples.*' => ['string', 'max:300'],
             'identity_expires_at' => ['sometimes', 'integer', 'min:0'],
             'control_addresses_checksum' => ['sometimes', 'string', 'size:64'],
             'dns' => ['sometimes', 'array', 'max:8'],
@@ -397,8 +417,13 @@ class EdgeAgentController extends Controller
                 'advisory_entries_dropped' => $advisoryDropped,
                 'control_addresses_checksum' => $data['control_addresses_checksum'] ?? null,
                 'upload_scanner' => $scanner,
+                // What an agent whose store is filled from the log found when it compared the log with its artifacts.
+                ...(isset($data['change_log_shadow']) ? ['change_log_shadow' => [...$data['change_log_shadow'], 'reported_at' => now()->toIso8601String()]] : []),
             ]),
             ...(isset($data['runtime_versions']) ? ['runtime_versions' => $data['runtime_versions'], 'runtime_versions_reported_at' => now()] : []),
+            // The last change log sequence this agent verified, and the last it applied. Reported only; acknowledgement still follows the artifacts.
+            ...(isset($data['change_log_verified_sequence']) ? ['change_log_verified_sequence' => $data['change_log_verified_sequence']] : []),
+            ...(isset($data['change_log_applied_sequence']) ? ['change_log_applied_sequence' => $data['change_log_applied_sequence']] : []),
         ]);
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
         $edge->refresh();
@@ -577,7 +602,22 @@ class EdgeAgentController extends Controller
             ->where(fn ($query) => $query->whereNotNull('active_cell_id')->orWhereNotNull('target_cell_id'))->exists();
         abort_unless($assigned && filled($edge->identity_certificate), 404, 'The certificate key is not available to this edge.');
 
+        // An agent that understands shared sealing asks for it; any other agent keeps receiving its own per-host envelope.
+        if ($request->query('format') === SharedKeyEpochs::ALGORITHM_FORMAT && SharedKeyEpochs::enabled()) {
+            return response()->json(['data' => SharedKeyEpochs::sealed($record)]);
+        }
+
         return response()->json(['data' => EdgeKeyEnvelope::seal($record->private_key_ciphertext, $edge->identity_certificate, $edge->id, $record->id)]);
+    }
+
+    /** The shared sealing keys, each sealed to this host's identity key. Only a host that still holds a valid identity reaches this. */
+    public function keyEpochs(Request $request): JsonResponse
+    {
+        /** @var Edge $edge */
+        $edge = $request->attributes->get('edge');
+        abort_unless(SharedKeyEpochs::enabled() && filled($edge->identity_certificate), 404, 'Shared key sealing is not available to this edge.');
+
+        return response()->json(['data' => ['epochs' => SharedKeyEpochs::deliveryFor($edge)]]);
     }
 
     /**

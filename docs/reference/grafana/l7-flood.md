@@ -48,7 +48,7 @@ The filters at the top of the dashboard. A panel that does not use a variable ig
 | `pop` (PoP) | PoPs of the chosen regions that report edge traffic. | All | Yes, and All | Request rate against baseline, Top countries, Cache abuse events, Requests by PoP |
 | `edge` (Edge) | Edges (by ID) of the chosen PoPs. | All | Yes, and All | Request rate against baseline, Top countries, Cache abuse events, Requests by PoP |
 | `pool` (Pool) | Service pools that report cell state. | All | Yes, and All | None |
-| `domain` (Domain) | Domains from the control database, by name. Queries filter on the domain ID. | All | Yes, and All | Request rate against baseline, Top countries, Cache abuse events |
+| `domain` (Domain) | Domains from the control database, by name. Queries filter on the domain ID. | All | Yes, and All | Request rate against baseline, Top ASNs, Top countries, Cache abuse events |
 | `hostname` (Hostname) | Hostnames that had traffic in the last 7 days (hourly rollup). | All | Yes, and All | None |
 
 ## Panels
@@ -99,19 +99,19 @@ SELECT if(position(client_ip, ':') > 0, toString(IPv6CIDRToRange(toIPv6OrZero(cl
 
 ### Top ASNs
 
-Autonomous systems sending the most requests in the last 7 days. Fleet-wide: it does not follow the region, PoP, edge, pool, domain or hostname filters.
+Autonomous systems sending the most requests over the dashboard range, from the hourly security rollup. Follows the domain filter; does not follow region, pop, edge, pool, hostname.
 
 - **Shows:** Bar gauge (ranked list).
-- **Data:** ClickHouse: `cdnf.edge_events`.
+- **Data:** ClickHouse: `cdnf.security_hourly`.
 - **Unit:** a plain number.
-- **Window:** the selected dashboard range, capped at the last 7 days.
-- **Filters:** none (fleet-wide).
+- **Window:** the selected dashboard range.
+- **Filters:** `domain`.
 - **When empty:** **No matching records** when the query returns nothing.
 
 ::: details Query
 
 ```sql
-SELECT concat('AS', toString(asn)) AS asn_label, count() AS request_count FROM cdnf.edge_events WHERE $__timeFilter(occurred_at) AND occurred_at > now() - INTERVAL 7 DAY AND event_type != 'tls' AND asn != 0 GROUP BY asn_label ORDER BY request_count DESC LIMIT 10
+SELECT concat('AS', toString(asn)) AS asn_label, sum(requests) AS request_count FROM cdnf.security_hourly WHERE $__timeFilter(interval_start) AND asn != 0 AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY asn_label ORDER BY request_count DESC LIMIT 10
 ```
 
 :::

@@ -91,7 +91,7 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:control:enforce` | Asks Horizon to terminate when this node has been replaced, so the restart fails the start guard. | Every minute |
 | `cdnf:control:observe` | On the active node, records whether the standby is streaming PostgreSQL, its replay lag, and whether the Valkey replica is linked. Skips on a single node. | Every minute |
 | `cdnf:control:status` | Prints `ha` (`none`, `ready`, or `degraded`), the reasons, the epoch, the address list, and the fencing state as JSON. | No |
-| `cdnf:edges:enroll {name} {--country=} {--continent=} {--ipv4=} {--ipv6=}` | Registers a PoP, assigns every cell slot to the default shared pool, optionally adds its public service addresses, and prints its edge ID, pool ID, endpoint ID, and one-time bootstrap token as JSON. Needs valid country and continent codes and an enabled shared pool. Fleet runs it when a PoP is added. | On PoP setup |
+| `cdnf:edges:enroll {name} {--country=} {--continent=} {--ipv4=} {--ipv6=} {--hub}` | Registers a PoP (or, with `--hub`, a [regional hub](regional-hubs.md) with no cells and no pool), assigns every cell slot to the default shared pool, optionally adds its public service addresses, and prints its edge ID, pool ID, endpoint ID, and one-time bootstrap token as JSON. Needs valid country and continent codes and an enabled shared pool. Fleet runs it when a PoP is added. | On PoP setup |
 | `cdnf:control:fingerprints` | Prints a keyed fingerprint of each shared control secret as JSON. Never prints a value. | No |
 | `cdnf:control:manage {action}` | Changes high availability state in one transaction. `addresses --addresses=A,B` sets the ordered control addresses every edge dials (at most two); `record --name --role --address [--fingerprints --lag --valkey-linked]` records a node report (`--role` is `active` or `standby`); `promote --name` increments the epoch and records the node as active; `remove-standby` drops the standby and its address. | No |
 
@@ -131,6 +131,8 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:notifications:traffic-jumps` | Reads the one-minute traffic rollup and queues one `server.errors_high` or `response_time.high` notification for each domain whose 5xx share or P95 response time over five minutes jumped against the hour before, above the platform minimums. It sends none again while the condition lasts. Reads telemetry only. | Every five minutes |
 | `cdnf:security:expire-incidents {--limit=200}` | Ends incident profiles whose time is up, in a bounded batch, and sends the end overlay. | Every minute |
 | `cdnf:log-push:dispatch` | Queues one bounded push on the `log-push` lane for each active destination that is due, while the administrator switch is on. Retrying destinations wait for their backoff. It stores nothing. | Every minute |
+| `cdnf:change-log:republish` | Marks every change log segment unpublished and queues the publisher, which writes every segment and object to the object store again in order. Use it after the store was lost or replaced, and after promoting a standby control node. Safe to repeat. See [the object store](object-store.md). | On demand |
+| `cdnf:change-log:recompile {--force} {--retry-failed} {--status}` | Writes every domain record to the change log again, in chunks on the `change_log_recompile` queue, when the record format is newer than the last completed run. Plans nothing when the log is current, continues a run whose chunks stopped moving, and refuses to plan again after a failed run. `--force` writes every domain again at the current format (appends nothing for a domain that did not change), `--retry-failed` runs the chunks of a failed run again, and `--status` prints the latest run: domains compiled, entries appended, skipped, rejected, chunks by state, and the average compile and append time of a finished chunk. | Every five minutes |
 | `cdnf:edge:prune-revisions {--limit=100000} {--seconds=600}` | Permanently removes expired derived edge revisions and artifacts while retaining active and rollback-protected state. One run deletes at most `--limit` revisions (1 to 1,000,000) and stops after `--seconds` (1 to 3,600). It visits domains in order and the next run starts after the last domain it reached, so every domain is reached in turn. The time one full pass takes is `cdnfoundry_sweep_cycle_seconds{sweep="revision_prune"}`. | Daily at 02:30 |
 | `cdnf:scheduler:check {--max-age=150}` | Exits non-zero unless the scheduler recorded its heartbeat within the allowed seconds. Used as the scheduler container health check. | Every 30 seconds by Compose |
 | `cdnf:edge:promote-placements {--chunk=100} {--chunks=50}` | Promotes deploying placements whose healthy PoPs have acknowledged (the quorum), paging through every deploying placement in chunks. A PoP that has not acknowledged within the promotion grace window stops counting and catches up on its own. | Every minute |
@@ -145,6 +147,7 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:edge:reconcile-
 | Command and syntax | Purpose and effects | Scheduled |
 | --- | --- | --- |
 | `cdnf:health:publish` | Samples existing system and queue checks once, then caches only public component names and states for the status page. It performs no runtime mutation. | Every minute |
+| `cdnf:metrics:snapshot` | Computes every gauge of the control-plane `/metrics` endpoint once and stores the text with its time and duration, so a scrape runs no database query. A failed build keeps the previous snapshot, which then ages. Exit code 1 when it could not compute them. | Every minute |
 
 ## Platform settings
 
@@ -210,7 +213,9 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:log-push:dispatch` | Every minute | Queue due log pushes |
 | `cdnf:log-exports:prune` | Hourly | Delete expired request log export files |
 | `cdnf:edge:prune-revisions` | Daily at 02:30 | Remove expired derived revision history |
+| `PublishChangeLogSegments` (a job, not a command) | Every minute | Cut and publish pending change log segments. Compiling a domain also queues it |
 | `cdnf:health:publish` | Every minute | Refresh the sanitized public status page snapshot |
+| `cdnf:metrics:snapshot` | Every minute | Refresh the stored gauges the `/metrics` endpoint serves |
 | `cdnf:tls:dispatch-maintenance` | Hourly | Maintain managed certificates and alerts |
 | `cdnf:tls:dispatch-maintenance --orders-only` | Every 5 minutes | Advance certificate orders and challenges |
 | `cdnf:security:reconcile-readiness` | Every minute | Advance bounded security recovery |

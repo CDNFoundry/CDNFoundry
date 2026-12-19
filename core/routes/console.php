@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\PublishChangeLogSegments;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\IdempotencyKey;
 use App\Support\ControlPlane;
@@ -30,6 +31,8 @@ Schedule::command('cdnf:edge:promote-placements')->everyMinute()->withoutOverlap
 Schedule::command('cdnf:edge:reconcile-stale-placements')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:edge:dispatch-origin-checks')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:edge:expire-origin-probes')->everyMinute()->withoutOverlapping();
+Schedule::job(new PublishChangeLogSegments)->everyMinute()->withoutOverlapping();
+Schedule::command('cdnf:change-log:recompile')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('cdnf:edge:prune-revisions')->dailyAt('02:30')->withoutOverlapping();
 Schedule::job(new ReconcilePlatformDnsIdentity)->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:tls:dispatch-maintenance')->hourly()->withoutOverlapping();
@@ -44,6 +47,7 @@ Schedule::command('cdnf:notifications:security-mitigations')->everyMinute()->wit
 Schedule::command('cdnf:log-exports:prune')->hourly()->withoutOverlapping();
 Schedule::command('cdnf:log-push:dispatch')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:health:publish')->everyMinute()->withoutOverlapping();
+Schedule::command('cdnf:metrics:snapshot')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:waf:expire-exclusions')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:usage:finalize')->hourlyAt(20)->withoutOverlapping();
 Schedule::command('cdnf:usage:reconcile')->hourlyAt(35)->withoutOverlapping();

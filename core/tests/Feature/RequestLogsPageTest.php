@@ -118,6 +118,18 @@ class RequestLogsPageTest extends TestCase
         $this->assertSame($revision, $domain->refresh()->revision);
     }
 
+    public function test_an_opened_row_shows_the_browser_check_stage_and_solve_time(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        [$user, $domain] = $this->ownedDomain();
+        Http::fake(['*' => fn (Request $request) => str_contains($request->body(), 'AS bucket') ? Http::response('')
+            : Http::response(json_encode($this->event($domain, ['challenge_stage' => 'solved', 'challenge_solve_ms' => 1840])))]);
+
+        Livewire::actingAs($user)->test(DomainRequestLogs::class)
+            ->assertSee('Check stage')->assertSee('Check solve time (ms)')->assertSee('1840');
+        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->body()), 'challenge_stage, challenge_solve_ms'));
+    }
+
     public function test_the_page_reports_bad_input_and_an_outage_without_failing(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('app'));

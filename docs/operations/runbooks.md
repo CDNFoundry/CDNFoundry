@@ -61,6 +61,8 @@ run `control demote` on it, or confirm that it is powered off.
 5. Run the cluster test, enable only after success, then reconcile DNS.
 6. Verify SOA serial monotonicity and active checksum.
 
+With the Lightning Stream distribution, a `DNSLightningStreamLag` alert means a node is behind the primary's newest snapshot. Follow [a DNS node serves old data](../troubleshooting/dns.md#a-dns-node-serves-old-data-with-the-lightning-stream-distribution). The node keeps answering its last valid data meanwhile.
+
 Do not publish PowerDNS port 8081 or copy drift from PowerAdmin.
 
 ## Edge or cell failure
@@ -186,7 +188,7 @@ Volumetric saturation requires upstream provider or network mitigation.
 
 ## Queue backlog
 
-1. Identify which queue lane is deep or old. The lanes are listed in [Limits](../reference/limits.md#queue-lanes).
+1. Identify which queue lane is deep or old. The lanes and their bounds are listed in [Limits](../reference/limits.md#queue-lanes). A deep `change_log_recompile` lane during a recompile is expected; it alerts only when a chunk has waited more than an hour. Read its progress with `php artisan cdnf:change-log:recompile --status`.
 2. Inspect failed jobs and oldest operation types.
 3. Repair the dependency before retrying.
 4. Add workers only for that lane and within database/external API capacity.
@@ -388,6 +390,22 @@ The Logs explorer also holds one saved template for each class of event (errors,
 4. For **Not checked**, follow [ClickHouse or Vector outage](#clickhouse-or-vector-outage) and check that the scheduler runs.
 
 **Expected result:** free space is above the minimum, no partition is dropped in the next hour, and the alerts clear.
+
+## Control-plane metrics snapshot stale {#metrics-snapshot-stale}
+
+**Alerts:** `ControlPlaneMetricsSnapshotStale`.
+
+**Open:** Control plane.
+
+**What it means:** the control plane's `/metrics` endpoint does not compute its health gauges on each scrape. The command `cdnf:metrics:snapshot` computes them once a minute and stores the result, and the endpoint serves that stored copy with `cdnfoundry_metrics_snapshot_age_seconds`. The alert fires when the copy is older than five minutes or none exists. Alerts built on the gauges (component health, queue depth, edges stale and others) then read old values. Serving is not affected.
+
+**First action:**
+
+1. Check that the scheduler runs: `docker compose exec core php artisan schedule:list` shows `cdnf:metrics:snapshot` every minute.
+2. Run `docker compose exec core php artisan cdnf:metrics:snapshot`. It prints the number of lines stored, or says it could not compute them.
+3. When it cannot, read the Logs explorer for event `metrics_snapshot_failed`. The `error_class` field names the cause, usually the control database or the cache being down. Follow the runbook for that service.
+
+**Expected result:** `cdnfoundry_metrics_snapshot_age_seconds` is below 90, `cdnfoundry_metrics_snapshot_failed_builds` is 0, and the alert clears.
 
 ## 5xx ratio high {#edge-5xx-ratio-high}
 

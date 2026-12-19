@@ -26,6 +26,21 @@ workflow, evidence and privacy controls are documented in the
 | Assistant panels | Playwright passed 13 conversation checks and five settings checks across desktop and phone in both themes, with six project-specific skips. The fixtures covered endpoint configuration, accessibility, visual snapshots, scoped history, action confirmation and removal of the selected monitoring rule. |
 | Live platform health | The development database lacked the report catalog from the consolidated base schema. An additive migration restored it. The live administrator health tool returned all seven categories after the repair, and a regression test verified health remains available while the optional catalog is absent. |
 
+## Investigation with read-only lookups
+
+On 18 December 2026 the reply worker that lets the model run read-only lookups was
+checked on development against the configured OpenAI-compatible model. Synthetic
+request events for three seeded test domains held 300 successful requests and 60
+`502` responses on one checkout path with an origin timeout.
+
+| Check | Development result |
+| --- | --- |
+| Lookups chosen by the model | "Which paths fail with 502 and when did it start?" used three model calls: traffic by hour, then request logs, then the answer, in 41.8 seconds. "Why are checkout requests failing?" and "Which pages miss the cache most?" used one lookup each and named the right path and cause. |
+| Figures answered without the model | "Is my domain healthy?" was answered in 1.4 seconds with no model call. |
+| Known limit | Over many runs the model sometimes answered from the 24-hour totals without a lookup, and once named the start of the 24-hour window as the start of the errors. The answers stayed within the evidence. |
+| Bounds and privacy | `core/tests/Feature/AssistantInvestigationTest.php` covers the redacted lookup results (no hostnames or addresses), the last call without lookups, a lookup on the answering call, invalid lookup arguments, the timeout and unreachable messages, and both new lookups. |
+| Transport and queue | `python3 tests/e2e/assistant_provider.py --queue` passed five cases with the stub accepting only the read-only lookups. `python3 tests/e2e/assistant_traffic_outage.py` passed. |
+
 ## Development serving check
 
 A disposable OpenResty cell reused the development edge image with local image ID

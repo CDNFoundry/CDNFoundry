@@ -14,7 +14,7 @@ from . import databases, ha, management as mg
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
-from .firewall import fleet_addresses, render_firewall_script
+from .firewall import HUB_PORT, fleet_addresses, render_firewall_script
 from .compose import (
     bind_mount_sources,
     dump_yaml,
@@ -23,7 +23,9 @@ from .compose import (
     required_env,
     select_services,
 )
-from .state import FleetState
+from . import dns_distribution as dns_module
+from . import object_store as store_module
+from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
 targets = set(sys.argv[1].split())
@@ -142,6 +144,9 @@ class Renderer:
             monitoring_host=monitoring_host or watcher,
             origin_probe=self._origin_probe_enabled(state, node),
             upload_scanner=self._upload_scanner_enabled(state, node),
+            object_store=node["role"] == "control" and object_store_enabled(state),
+            object_store_balancer=node["role"] == "control" and store_module.kind(state) == "distributed",
+            dns_lightning=dns_module.lightning_enabled(state),
         )
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
@@ -227,6 +232,9 @@ class Renderer:
         if "dnsdist" in services and state["features"]["monitoring"]["mode"] != "disabled":
             bind = node.get("monitor_ipv4") or node["bind_ipv4"]
             services["dnsdist"].setdefault("ports", []).append(f"{bind}:8083:8083/tcp")
+        if "pdns-lightning-node" in services and state["features"]["monitoring"]["mode"] != "disabled":
+            bind = node.get("monitor_ipv4") or node["bind_ipv4"]
+            services["pdns-lightning-node"].setdefault("ports", []).append(f"{bind}:8500:8500/tcp")
         if node.get("bind_ipv6"):
             self._add_ipv6_publications(services, node["bind_ipv6"])
         if "log-collector" in services:
@@ -247,6 +255,14 @@ class Renderer:
         if node["role"] == "control":
             if "pdns-db" not in services or "pdns-primary" not in services:
                 raise RenderError(f"Control node {node['name']} does not contain pdns-db and pdns-primary services")
+        if dns_module.lightning_enabled(state) and "pdns-primary" in services:
+            # The primary stores zones in LMDB and Lightning Stream copies them: it publishes no transfer port (v4 or v6)
+            # and no longer waits for the PostgreSQL store it does not use.
+            primary = services["pdns-primary"]
+            primary.pop("ports", None)
+            primary.get("depends_on", {}).pop("pdns-db", None)
+            if not primary.get("depends_on"):
+                primary.pop("depends_on", None)
         for service in ("pdns-auth", "pdns-primary"):
             if service in services:
                 pdns_env = services[service].setdefault("environment", {})
@@ -395,6 +411,7 @@ class Renderer:
             "CDNF_EDGE_AGENT_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-edge-agent:{node['release']}",
             "CDNF_EDGE_GATEWAY_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:{node['release']}",
             "CDNF_MMDB_UPDATER_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-mmdb-updater:{node['release']}",
+            "CDNF_LIGHTNING_STREAM_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-lightning-stream:{node['release']}",
             "HOST_BIND_IPV4": node["bind_ipv4"],
             "HOST_BIND_IPV6": node.get("bind_ipv6") or "::",
             "DNS_BIND_V4": node["bind_ipv4"],
@@ -428,7 +445,7 @@ class Renderer:
             "EDGE_RUNTIME_TLS_PRIVATE_KEY": "/dev/shm/cdnfoundry/edge-runtime.key",
             "EDGE_STATE_ENCRYPTION_KEY_FILE": "/dev/shm/cdnfoundry/edge-state-encryption.key",
             # A PoP that also runs a DNS node lets its agent drive the node's local PowerDNS API.
-            "EDGE_DNS_API_URL": "http://pdns-auth:8081" if node["role"] == "dns-edge" else "",
+            "EDGE_DNS_API_URL": "http://pdns-auth:8081" if node["role"] == "dns-edge" and not dns_module.lightning_enabled(state) else "",
             # Without the worker socket the agent reports worker_unavailable; it never probes on the serving agent.
             "EDGE_PROBE_SOCKET": "/run/probe/probe.sock" if node["role"] in {"edge", "dns-edge"} else "",
             "EDGE_DNS_API_KEY": self._optional_node_secret("pdns-api-key", node) if node["role"] == "dns-edge" else "",
@@ -463,22 +480,30 @@ class Renderer:
             "REDIS_HOST": "redis",
             "REDIS_CACHE_HOST": "cache",
             "VALKEY_CONFIG_FILE": "./secrets/valkey.conf",
+            # The private object store of the change log: a single service on the control node, a cluster of object-store
+            # nodes behind a balancer, or an external service.
+            # Explicit values in every mode: Compose allows no inline defaults. Off means no key exists and the log is served from PostgreSQL.
+            **self._object_store_environment(state, node),
+            **self._dns_distribution_environment(state, node),
+            # Regional hubs: the hubs an edge host tries first, and the limits of a hub node.
+            "EDGE_HUBS": self._hub_list(state, node),
+            "EDGE_HUB_PORT": str(HUB_PORT),
+            "EDGE_HUB_CACHE_MAX_BYTES": str(8 << 30),
+            "EDGE_HUB_MEMORY": "512m",
+            "EDGE_HUB_CPUS": "1",
             "REDIS_PORT": "6379",
             "ACME_DIRECTORY_URL": "https://acme-v02.api.letsencrypt.org/directory",
-            "ACME_ORDER_BUDGET_PER_HOUR": "20",
             "ACME_VERIFY_TLS": "true",
-            "ACME_RENEW_BEFORE_DAYS": "30",
-            "ACME_DNS_TTL": "30",
+            "ACME_ZEROSSL_EAB_KID": "",
+            "ACME_ZEROSSL_EAB_HMAC_KEY": "",
+            "ACME_GOOGLE_EAB_KID": "",
+            "ACME_GOOGLE_EAB_HMAC_KEY": "",
             "ACME_DNS_PROBE_SERVER": "",
-            "ACME_CHALLENGE_LIFETIME_MINUTES": "30",
-            "ACME_INITIAL_JITTER_SECONDS": "300",
-            "TLS_EXPIRY_ALERT_DAYS": "14",
             "TLS_UPLOAD_TRUST_FILE": "",
             "BACKUP_KEEP_DAILY": "14",
             "BACKUP_KEEP_WEEKLY": "8",
             "BACKUP_KEEP_MONTHLY": "6",
             "BACKUP_RESTORE_ALLOWED": "false",
-            "MMDB_STALE_HOURS": "48",
             "VECTOR_METRICS_URL": "http://vector:9598/metrics",
             "WAF_RULESET_VERSION": "owasp-crs/4.30.0-modsecurity/3.0.17",
             "EDGE_IDENTITY_VALIDITY_DAYS": "365",
@@ -490,6 +515,11 @@ class Renderer:
             "EDGE_RUNTIME_VERSIONS": "{}",
             "EDGE_GATEWAY_METRICS_ADDRESS": "0.0.0.0:9105",
             "EDGE_GATEWAY_MAX_CONNECTIONS": "8192",
+            # The runtime store stays off until an operator turns it on for a node with update-node --extra-env.
+            "EDGE_RUNTIME_STORE": "false",
+            "EDGE_STORE_SIZE": "2g",
+            # The store is filled from the change log only on a node that turns it on with update-node --extra-env.
+            "EDGE_STORE_FROM_CHANGE_LOG": "false",
             "EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS": "256",
             "EDGE_GATEWAY_IDLE_TIMEOUT_SECONDS": "120",
             "EDGE_GATEWAY_HALF_CLOSE_TIMEOUT_SECONDS": "30",
@@ -522,6 +552,7 @@ class Renderer:
             "PROMETHEUS_CONTROL_TARGETS_FILE": "./generated/prometheus-control-targets.yml",
             "PROMETHEUS_NODE_TARGETS_FILE": "./generated/prometheus-node-targets.yml",
             "PROMETHEUS_DNS_TARGETS_FILE": "./generated/prometheus-dns-targets.yml",
+            "PROMETHEUS_DNS_LIGHTNING_TARGETS_FILE": "./generated/prometheus-dns-lightning-targets.yml",
             "GRAFANA_ADMIN_USER": "admin",
             "GRAFANA_BIND": "127.0.0.1:3000",
             "GRAFANA_COOKIE_SECURE": "true",
@@ -553,7 +584,7 @@ class Renderer:
                     values[key] = value
                     derived_env.add(key)
         values.update(explicit_env)
-        if node["role"] in {"edge", "dns-edge"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
+        if node["role"] in {"edge", "dns-edge", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
             raise RenderError(
                 f"Node {node['name']} has an edge bootstrap token but no EDGE_ID; configure both credentials together"
             )
@@ -620,10 +651,14 @@ class Renderer:
             always |= {"PDNS_API_KEY"}
         if node["role"] == "dns-edge":
             always |= {"EDGE_DNS_API_URL", "EDGE_DNS_API_KEY"}
+        if node["role"] in {"dns", "dns-edge"}:
+            always |= {"DNSDIST_PACKET_CACHE_ENTRIES", "DNSDIST_PACKET_CACHE_MAX_TTL"}
         if node["role"] == "control":
             always |= {"PDNS_DB_PASSWORD", "PDNS_API_KEY", "USAGE_DB_PASSWORD"} | ha.always_variables(state, node)
         if node["role"] == "usage":
             always |= {"USAGE_DB_PASSWORD"}
+        if node["role"] == store_module.STORE_ROLE:
+            always |= {"OBJECT_STORE_NODE_ADDRESS", "OBJECT_STORE_NODE_NAME", "OBJECT_STORE_MASTERS", "OBJECT_STORE_RUN_MASTER", "OBJECT_STORE_VOLUME_MAX"}
         if state["features"]["logs"]["mode"] == "centralized":
             always |= {
                 "LOG_ROLE", "LOG_HOST", "LOG_COLLECTOR_ID", "LOKI_ENDPOINT",
@@ -646,6 +681,90 @@ class Renderer:
         if self.dry_run:
             return f"dry-run-{name}-placeholder"
         return self.store.read_secret(name, node=node)
+
+    def _store_secret(self, state: dict[str, Any], node: dict[str, Any], name: str) -> str:
+        """An object store key, created the first time the store is on; empty while it is off and on every other role.
+
+        The keys of an external service are the operator's: they are read, never created.
+        """
+        kind = store_module.kind(state)
+        if node["role"] != "control" or kind == "off":
+            return ""
+        if kind == "external":
+            external = f"{name.replace('object-store-', 'object-store-external-', 1)}"
+            if self.dry_run:
+                return f"dry-run-{external}-placeholder"
+            if not self.store.secret_path(external).exists():
+                raise RenderError(f"The object store is external; store its keys with `set-secret --secret {store_module.EXTERNAL_SECRETS[0]} --from-file <file>` and `--secret {store_module.EXTERNAL_SECRETS[1]}`")
+            return self.store.read_secret(external)
+        if not self.dry_run:
+            self.store.ensure_secret(name)
+        return self._secret(name)
+
+    def _object_store_environment(self, state: dict[str, Any], node: dict[str, Any]) -> dict[str, str]:
+        """What the control plane needs to reach the store, and what a store node needs to join the cluster."""
+        kind = store_module.kind(state)
+        section = store_module.entry(state)
+        values = {
+            "OBJECT_STORE_S3_CONFIG_FILE": "./secrets/object-store-s3.json",
+            "OBJECT_STORE_TLS_CERTIFICATE": "./secrets/object-store-tls.crt",
+            "OBJECT_STORE_TLS_PRIVATE_KEY": "./secrets/object-store-tls.key",
+            "OBJECT_STORE_ENABLED": "true" if kind != "off" else "false",
+            "OBJECT_STORE_ENDPOINT": {"single": "http://object-store:8333", "distributed": "http://object-store:8333", "external": section.get("endpoint", "")}.get(kind, ""),
+            "OBJECT_STORE_ACCESS_KEY": self._store_secret(state, node, "object-store-access-key"),
+            "OBJECT_STORE_SECRET_KEY": self._store_secret(state, node, "object-store-secret-key"),
+            "OBJECT_STORE_BUCKET": section.get("bucket", store_module.DEFAULT_BUCKET) if kind != "off" else "",
+            "OBJECT_STORE_REGION": section.get("region", store_module.DEFAULT_REGION),
+            "OBJECT_STORE_PATH_STYLE": "true" if section.get("path_style", True) else "false",
+        }
+        if node["role"] == store_module.STORE_ROLE:
+            chosen = store_module.masters(state)
+            if not chosen:
+                # Before the mode is distributed, a node is rendered as a master only if it will be one.
+                chosen = store_module.choose_masters(state)
+            by_name = {n["name"]: n for n in state["nodes"].values()}
+            values.update({
+                "OBJECT_STORE_NODE_ADDRESS": node["public_ipv4"],
+                "OBJECT_STORE_NODE_NAME": node["name"],
+                "OBJECT_STORE_MASTERS": ",".join(f"{by_name[name]['public_ipv4']}:{store_module.MASTER_PORT}" for name in chosen if name in by_name),
+                "OBJECT_STORE_RUN_MASTER": "true" if node["name"] in chosen else "false",
+                "OBJECT_STORE_VOLUME_MAX": "100",
+            })
+        return values
+
+    def _dns_distribution_environment(self, state: dict[str, Any], node: dict[str, Any]) -> dict[str, str]:
+        """How zones reach the DNS nodes, and the DNSdist packet cache. Explicit values in every mode: Compose allows no inline defaults."""
+        section = dns_module.entry(state)
+        lightning = dns_module.lightning_enabled(state)
+        values = {
+            "DNS_DISTRIBUTION": section["mode"],
+            "DNSDIST_PACKET_CACHE_ENTRIES": str(section["packet_cache_entries"]),
+            "DNSDIST_PACKET_CACHE_MAX_TTL": str(section["packet_cache_max_ttl"]),
+            "DNS_LIGHTNING_BUCKET": dns_module.BUCKET,
+            "DNS_LIGHTNING_REGION": store_module.entry(state).get("region", store_module.DEFAULT_REGION),
+            "DNS_LIGHTNING_INSTANCE": node["name"],
+            # Compose interpolates every service, including the ones in a profile that is off, so these never stay empty.
+            "DNS_LIGHTNING_PRIMARY_ENDPOINT": dns_module.UNUSED_ENDPOINT,
+            "DNS_LIGHTNING_NODE_ENDPOINT": dns_module.UNUSED_ENDPOINT,
+        }
+        if lightning and node["role"] == "control":
+            values["DNS_LIGHTNING_PRIMARY_ENDPOINT"] = dns_module.store_endpoint_for_primary(state)
+        if lightning and node["role"] in {"dns", "dns-edge"}:
+            values["DNS_LIGHTNING_NODE_ENDPOINT"] = dns_module.store_endpoint_for_nodes(state)
+        return values
+
+    def _dns_lightning_keys(self, state: dict[str, Any], node: dict[str, Any]) -> tuple[str, str]:
+        """The key pair the Lightning Stream container of this node holds. The primary writes with the object store's own pair; a DNS
+        node holds a pair that can list and read the DNS bucket and write nothing."""
+        if node["role"] == "control":
+            return self._store_secret(state, node, "object-store-access-key"), self._store_secret(state, node, "object-store-secret-key")
+        if self.dry_run:
+            return "dry-run-dns-lightning-access-key-placeholder", "dry-run-dns-lightning-secret-key-placeholder"
+        if not all(self.store.secret_path(name).exists() for name in dns_module.READER_SECRETS):
+            raise RenderError(
+                f"The DNS distribution is lightning_stream and the object store is external; store a key pair that can only list and read the {dns_module.BUCKET} bucket "
+                f"with `set-secret --secret {dns_module.READER_SECRETS[0]} --from-file <file>` and `--secret {dns_module.READER_SECRETS[1]}`")
+        return self.store.read_secret(dns_module.READER_SECRETS[0]), self.store.read_secret(dns_module.READER_SECRETS[1])
 
     def _optional_node_secret(self, name: str, node: dict[str, Any]) -> str:
         path = self.store.secret_path(name, node=node["name"])
@@ -776,6 +895,55 @@ class Renderer:
             elif candidate.is_file():
                 candidate.chmod(current_mode | 0o444)
 
+    def _object_store_balancer(self, state: dict[str, Any]) -> str:
+        """The one stable address of a distributed store: the first healthy node takes every request, the next one takes over on a failure."""
+        upstreams = " ".join(f"https://{n['public_ipv4']}:{store_module.S3_PORT}" for n in store_module.serving_nodes(state))
+        return f"""# Rendered by cdnfoundry-fleet. Do not edit.
+{{
+	auto_https off
+}}
+
+:{store_module.S3_PORT} {{
+	reverse_proxy {upstreams} {{
+		# One node takes every request, so a read after a write meets the same filer; the others wait for it to fail.
+		lb_policy first
+		lb_try_duration 20s
+		lb_try_interval 250ms
+		fail_duration 30s
+		max_fails 1
+		health_uri /status
+		health_interval 3s
+		health_timeout 2s
+		health_status 2xx
+		# A request body is buffered, so a retry on the next node can send it again.
+		request_buffers 32MiB
+		transport http {{
+			tls_trust_pool file /etc/caddy/fleet-ca.crt
+			dial_timeout 3s
+			response_header_timeout 60s
+		}}
+	}}
+}}
+"""
+
+    def _object_store_config(self, state: dict[str, Any]) -> str:
+        """The object store's identities: the access key and secret key the control node's workers use, and, while the DNS nodes
+        copy their zones through the store, the reader that can list and read the DNS bucket and nothing else."""
+        identities: list[dict[str, Any]] = [{
+            "name": "cdnfoundry",
+            "credentials": [{"accessKey": self.store.read_secret("object-store-access-key"), "secretKey": self.store.read_secret("object-store-secret-key")}],
+            "actions": ["Admin", "Read", "Write", "List"],
+        }]
+        if dns_module.lightning_enabled(state) and store_module.kind(state) != "external":
+            self.store.ensure_secret(dns_module.READER_SECRETS[0])
+            self.store.ensure_secret(dns_module.READER_SECRETS[1])
+            identities.append({
+                "name": "dns-node-reader",
+                "credentials": [{"accessKey": self.store.read_secret(dns_module.READER_SECRETS[0]), "secretKey": self.store.read_secret(dns_module.READER_SECRETS[1])}],
+                "actions": [f"Read:{dns_module.BUCKET}", f"List:{dns_module.BUCKET}"],
+            })
+        return json.dumps({"identities": identities}, indent=2) + "\n"
+
     def _write_generated_configs(
         self, state: dict[str, Any], node: dict[str, Any], destination: Path, monitoring_host: bool
     ) -> None:
@@ -783,6 +951,17 @@ class Renderer:
         secrets_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         if node["role"] == "usage":
             atomic_write(destination / "usage" / "pg_hba.conf", self._usage_hba(state), 0o644)
+        if node["role"] == store_module.STORE_ROLE and not self.dry_run:
+            self.store.ensure_secret("object-store-access-key")
+            self.store.ensure_secret("object-store-secret-key")
+            atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(state), 0o640)
+            # The S3 gateway reads the node certificate of the fleet CA; it runs as another user, so the pair is copied to a group-readable path.
+            atomic_write(secrets_dir / "object-store-tls.crt", (destination / "pki" / "node.crt").read_bytes(), 0o644)
+            atomic_write(secrets_dir / "object-store-tls.key", (destination / "pki" / "node.key").read_bytes(), 0o640)
+        if dns_module.lightning_enabled(state) and node["role"] in {"control", "dns", "dns-edge"}:
+            access_key, secret_key = self._dns_lightning_keys(state, node)
+            atomic_write(secrets_dir / "dns-lightning-access-key", access_key, 0o640)
+            atomic_write(secrets_dir / "dns-lightning-secret-key", secret_key, 0o640)
         if (node["role"] == "control" or monitoring_host) and not self.dry_run:
             databases.copy_ca_files(state, self.store.state_dir, destination)
         if node["role"] == "control" or monitoring_host:
@@ -795,13 +974,17 @@ class Renderer:
         if node["role"] == "control":
             atomic_write(secrets_dir / "valkey.conf", ha.valkey_config(state, node, self.store.read_secret("valkey-password")), 0o640)
             ha.write_files(self.store, self.repo_root, state, node, destination)
+            if object_store_enabled(state):
+                atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(state), 0o640)
+            if store_module.kind(state) == "distributed":
+                atomic_write(destination / "generated" / "object-store" / "Caddyfile", self._object_store_balancer(state), 0o644)
             # nginx includes this file as-is; PHP reads the secret from the same file.
             secret = self.store.read_secret("edge-proxy-secret")
             atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
         if state["features"]["backups"]["mode"] != "disabled":
             atomic_write(secrets_dir / "restic-password", self.store.read_secret("backup-password") + "\n", 0o600)
         if node["role"] in {"control", "dns", "dns-edge"}:
-            self._write_pdns_config(node, destination)
+            self._write_pdns_config(state, node, destination)
         if node["role"] == "control":
             pending = self.store.pending_secret_path("pdns-db-password", node=node["name"])
             if pending.exists():
@@ -825,6 +1008,7 @@ class Renderer:
             atomic_write(generated / "prometheus-control-targets.yml", self._prometheus_control_targets(state, node), 0o644)
             atomic_write(generated / "prometheus-node-targets.yml", self._prometheus_targets(state, node), 0o644)
             atomic_write(generated / "prometheus-dns-targets.yml", self._prometheus_service_targets(state, "dns", node), 0o644)
+            atomic_write(generated / "prometheus-dns-lightning-targets.yml", self._prometheus_dns_lightning_targets(state, node), 0o644)
             atomic_write(generated / "prometheus-edge-targets.yml", self._prometheus_service_targets(state, "edge", node), 0o644)
             atomic_write(generated / "prometheus-vector-targets.yml", self._prometheus_service_targets(state, "vector", node), 0o644)
             atomic_write(generated / "prometheus-probe-targets.yml", self._prometheus_probe_targets(state), 0o644)
@@ -854,15 +1038,21 @@ class Renderer:
         atomic_write(directory / "clickhouse-sources.caddy", matcher(edge4, edge6, control4, control6), 0o644)
         directory.chmod(0o755)  # atomic_write keeps a new directory private; the gateway and the web workers run as other users
 
-    def _write_pdns_config(self, node: dict[str, Any], destination: Path) -> None:
-        # The control host's primary has a database; a node has only an API key.
+    def _write_pdns_config(self, state: dict[str, Any], node: dict[str, Any], destination: Path) -> None:
+        # The control host's primary has a database; a node has only an API key. With the Lightning Stream distribution the
+        # primary stores its zones in LMDB (no database password) and the node reads the copy Lightning Stream keeps up to date;
+        # the bundle gets that configuration under the file name Compose mounts.
         control = node["role"] == "control"
+        lightning = dns_module.lightning_enabled(state)
         path = destination / ("docker/pdns/primary.conf" if control else "docker/pdns/pdns.conf")
         if not path.exists():
             raise RenderError("PowerDNS configuration was not copied into the bundle")
-        content = path.read_text(encoding="utf-8")
+        source = path
+        if lightning:
+            source = self.repo_root / ("docker/pdns/primary-lightning.conf" if control else "docker/pdns/pdns-lightning.conf")
+        content = source.read_text(encoding="utf-8")
         replacements = {"api-key": self.store.read_secret("pdns-api-key", node=node["name"])}
-        if control:
+        if control and not lightning:
             replacements["gpgsql-password"] = self.store.read_secret("pdns-db-password", node=node["name"])
         lines = content.splitlines()
         for setting, value in replacements.items():
@@ -915,6 +1105,27 @@ exec python3 ./reconcile-pdns-password.py
                 target = f"{control['public_ipv4']}:443"
                 labels = {"node": control["name"], "role": "control", "__scheme__": "https"}
             groups.append({"targets": [target], "labels": labels})
+        return yaml.safe_dump(groups, sort_keys=False) if groups else "[]\n"
+
+    def _prometheus_dns_lightning_targets(self, state: dict[str, Any], monitoring_node: dict[str, Any]) -> str:
+        """The Lightning Stream metrics of the DNS primary and of every DNS node, or an empty list with the catalog distribution."""
+        import yaml
+
+        if not dns_module.lightning_enabled(state):
+            return "[]\n"
+        groups = []
+        for node in sorted(state["nodes"].values(), key=lambda item: item["name"]):
+            if not node["enabled"] or node["role"] not in {"control", "dns", "dns-edge"}:
+                continue
+            same_host = node["name"] == monitoring_node["name"]
+            if node["role"] == "control":
+                if not same_host:
+                    continue
+                target, role = "pdns-lightning-primary:8500", "dns-primary"
+            else:
+                address = "pdns-lightning-node" if same_host else node.get("monitor_ipv4") or node["public_ipv4"]
+                target, role = f"{address}:8500", node["role"]
+            groups.append({"targets": [target], "labels": {"node": node["name"], "role": role}})
         return yaml.safe_dump(groups, sort_keys=False) if groups else "[]\n"
 
     def _prometheus_service_targets(
@@ -1001,7 +1212,7 @@ exec python3 ./reconcile-pdns-password.py
 
     def _node_readme(self, state: dict[str, Any], node: dict[str, Any], compose: dict[str, Any]) -> str:
         services = ", ".join(compose.get("services", {}))
-        listeners = self._listeners(node)
+        listeners = self._listeners(state, node)
         start_order = self._node_start_order(node)
         database_mode = "external PostgreSQL" if self._uses_remote_control_db(node) else "embedded PostgreSQL"
         operator_domain = state["global"]["operator_domain"]
@@ -1138,7 +1349,7 @@ Update the bundle files in place (never rename the directory away from running c
 After successful validation and the retention period, securely remove obsolete transferred archives. Do not remove the active directory, `.previous` rollback bundle, state volumes, or protected recovery copies.
 """
 
-    def _listeners(self, node: dict[str, Any]) -> str:
+    def _listeners(self, state: dict[str, Any], node: dict[str, Any]) -> str:
         rows = ["| Listener | Exposure |", "| --- | --- |"]
         role = node["role"]
         if role in {"dns", "dns-edge"}:
@@ -1148,11 +1359,28 @@ After successful validation and the retention period, securely remove obsolete t
         if role == "control":
             rows.append("| TCP 80/443 | Public operator UI/API |")
             rows.append("| TCP 8443 | Edge nodes only |")
-            rows.append("| TCP/UDP 5300 | DNS node addresses only (TSIG-signed zone transfers from the hidden primary) |")
+            if not dns_module.lightning_enabled(state):
+                rows.append("| TCP/UDP 5300 | DNS node addresses only (TSIG-signed zone transfers from the hidden primary) |")
         if role == "usage":
             rows.append("| TCP 5432 | Control nodes only: TLS and a password; the firewall admits fleet addresses |")
+        if role == store_module.STORE_ROLE:
+            rows.append("| TCP 8333, 8888, 9333, 8080 and the gRPC ports 18888, 19333, 18080 | Other object-store nodes and the control nodes only: the firewall admits fleet addresses; the S3 port speaks TLS |")
+        if role == "hub":
+            rows.append(f"| TCP {HUB_PORT} | Edge hosts only: mutual TLS with an edge identity certificate; the firewall admits fleet addresses |")
         rows.append("| TCP 9100 | Monitoring host/private monitoring network only |")
         return "\n".join(rows)
+
+    def _hub_list(self, state: dict[str, Any], node: dict[str, Any]) -> str:
+        """The hubs an edge host tries before the control region: the enrolled hubs of its region first, then the others, at most two."""
+        if node["role"] not in {"edge", "dns-edge"}:
+            return ""
+        hubs = [n for n in state["nodes"].values() if n["role"] == "hub" and n.get("enabled", True) and n.get("extra_env", {}).get("EDGE_ID")]
+        hubs.sort(key=lambda hub: (hub["region"] != node["region"], hub["name"]))
+        entries = []
+        for hub in hubs[:2]:
+            host = hub["public_ipv4"]
+            entries.append(f"{hub['extra_env']['EDGE_ID']}=https://{host}:{HUB_PORT}")
+        return ",".join(entries)
 
     @staticmethod
     def _stop_script() -> str:
@@ -1282,6 +1510,18 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("dns")
         if node["role"] == "usage":
             profiles.append("usage")
+        if node["role"] == "hub":
+            profiles.append("hub")
+        if dns_module.lightning_enabled(state) and node["role"] == "control":
+            profiles.append("dns-lightning-primary")
+        if dns_module.lightning_enabled(state) and node["role"] in {"dns", "dns-edge"}:
+            profiles.append("dns-lightning-node")
+        if node["role"] == "control" and object_store_enabled(state):
+            profiles.append("object-store")
+        if node["role"] == "control" and store_module.kind(state) == "distributed":
+            profiles.append("object-store-balancer")
+        if node["role"] == store_module.STORE_ROLE:
+            profiles.append("object-store-node")
         if self._is_monitoring_host(state, node) or ha.is_watcher(state, node):
             profiles.append("telemetry")
         if state["features"]["logs"]["mode"] == "centralized":
@@ -1387,9 +1627,18 @@ chmod 0640 secrets/valkey.conf
 chown 0:82 secrets/edge-proxy-secret.conf
 chmod 0640 secrets/edge-proxy-secret.conf
 """
+            if object_store_enabled(state):
+                key_permissions += """chown 0:1000 secrets/object-store-s3.json
+chmod 0640 secrets/object-store-s3.json
+"""
             if state['features']['backups']['mode'] != 'disabled':
                 key_permissions += """chown 0:82 secrets/restic-password
 chmod 0640 secrets/restic-password
+"""
+        if node["role"] == store_module.STORE_ROLE:
+            key_permissions += """chown 0:1000 secrets/object-store-s3.json secrets/object-store-tls.key secrets/object-store-tls.crt
+chmod 0640 secrets/object-store-s3.json secrets/object-store-tls.key
+chmod 0644 secrets/object-store-tls.crt
 """
         dns_preparation = shlex.join(['./prepare-dns.sh', node['role'], node.get('bind_ipv4') or '0.0.0.0', node.get('bind_ipv6') or '']) if node['role'] in {'dns', 'dns-edge'} else ''
         return f"""#!/usr/bin/env sh

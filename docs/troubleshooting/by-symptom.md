@@ -162,6 +162,69 @@ check out `v2.8.4` or later in the Fleet checkout (it ships the trusted root), o
 `--accept-unverified-release` option does not apply: it covers only releases that lack proofs, and this release has
 them. Details: [Security patches](../operations/security-patches.md#verifier-unavailable).
 
+## The panel shows the base release after a security patch
+
+After an upgrade to a security patch such as 2.8.6, **Release** on the Overview and the version at the bottom of the
+menu still show the base release, such as 2.8.5. Edges show the patch number.
+
+1. Open **Infrastructure → Edges** and then an edge. **Agent version** shows the patch number, so the patch is
+   installed.
+2. Compare the patch with the release that fixed the display. Security patches of 2.8.6 and earlier report the base
+   release. Their images and fixes are the patch; only the number shown is old.
+
+**Fix:** none is needed for serving or security. The panels show the patch number from the next release on. Details:
+[Security patches](../operations/security-patches.md#patch-content).
+
+## Backups fail with a read-only file system
+
+The `backup.create` and `backup.prune` operations fail in **Operations**, and their error says
+`unable to open cache: mkdir /home/www-data/.cache: read-only file system`.
+
+1. Open **Operations** with **Unresolved failures** on and open the failed backup.
+2. Check the release: 2.8.6 ships restic 0.20, which stops when it cannot write its cache. 2.8.5 and earlier only
+   warned.
+
+**Fix:** upgrade to a release that keeps the restic cache in `storage/restic-cache`. Then take a backup again with
+`POST /api/admin/backups` or `php artisan cdnf:backups:create --wait`, and acknowledge the old failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
+
+## Fleet refuses an object store change
+
+`object-store add`, `remove`, `replace`, `configure-object-store`, `update-node` or `remove-node` stops with a message
+about masters, copies, or nodes. Fleet refuses before it contacts any host, so nothing changed.
+
+1. `is a Raft master`: the node is one of the three masters of the distributed [object store](../operations/object-store.md).
+   Removing, disabling or re-roling it would risk the master quorum.
+2. `needs at least 3 enabled object-store nodes`, `needs 3 serving nodes`, or `at least 2 object-store nodes that are not
+   draining`: the store keeps two copies of every volume and must still place both after one node fails.
+3. `already serves requests`: the node is already in the balancer. Add a new node with `add-node --role object-store`
+   (a distributed store holds it out of the balancer until `object-store add` activates it).
+4. `is already a master` or `cannot replace itself`: choose a new node that is not a master, and a different node.
+5. `No master answered`, `Timed out after 600s waiting for ... to join the cluster`, or `still under-replicated`:
+   the change started and a step failed. Fleet restored the previous inventory and activated it again; the message says
+   so. Read the cause after the colon, fix it (host reachable, firewall allowlist applied, disk free), then run the
+   change again. If the message says the rollback did not finish, run `object-store rollback` once the cause is fixed.
+
+**Fix:** follow the procedure in [The object store](../operations/object-store.md#add-a-node): add the replacement or
+extra node first, then remove or replace the old one.
+
+## A rollout in waves halted {#rollout-halted}
+
+**What you see:** `upgrade --waves` ends with `"halted": true`, or **Upgrade** in Fleet web shows **Rollout in waves** with a
+reason, and the other hosts still run the old release.
+
+**Why:** a step failed on one host, or the hosts of one wave passed the error rate, latency, or lag limit. Fleet stopped on
+purpose so that no later host changes. The reason names the wave and the host or the number.
+
+**What to do:**
+
+1. Run `cdnfoundry-fleet rollout status` and read the reason.
+2. "the health reading failed" means Prometheus on the monitoring host did not answer. Check it with `doctor`, then resume.
+3. A limit that you judge too strict can be changed with `configure-rollout` before you resume.
+4. Run `rollout resume` to continue, or `rollout rollback` to return the hosts the rollout changed.
+
+While a rollout is held, `upgrade` to another release, `apply-config`, and a whole-fleet `rollback` are refused. See
+[Roll a release out in waves](../operations/fleet-waves.md).
+
 ## A change does not show up
 
 For a redirect, rewrite, header, or cache-rule change, also check the domain's
@@ -190,8 +253,10 @@ different menus. Check the condition before you suspect a fault:
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |
+| **Rollout in waves** at the top of **Upgrade** in Fleet web | A rollout in waves is held after a halt |
 | **First-run setup** in the admin panel | The install is untouched (one user, no domains, no edges, no recorded change) and setup was never finished or skipped |
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
+| Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |

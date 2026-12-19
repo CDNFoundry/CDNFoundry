@@ -37,6 +37,11 @@ The page title is **Analytics**; the menu entry is **Analytics and logs**.
 6. Choose a point on the traffic chart to narrow the range to that hour or day.
    The range then reads **Selected period**.
 
+The **Paths** tab, and the path and user agent tabs of the security breakdowns, show
+the requests of one domain. With more than one domain in **Domains** they say
+**Paths are read for one domain at a time. Select one domain to see them.** Pick a
+single domain to see them.
+
 Not every part of the page can follow every filter. A part that cannot says so,
 for example **Not narrowed by the path filter**, instead of showing unfiltered
 numbers as filtered.

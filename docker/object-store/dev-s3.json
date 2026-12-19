@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "cdnfoundry",
+      "credentials": [{ "accessKey": "cdnf-dev-object-store", "secretKey": "cdnf-dev-object-store-secret-only" }],
+      "actions": ["Admin", "Read", "Write", "List"]
+    }
+  ]
+}

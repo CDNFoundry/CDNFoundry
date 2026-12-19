@@ -193,7 +193,7 @@ class RoutingContractTest(unittest.TestCase):
 class ScrapeContractTest(unittest.TestCase):
     def test_every_compose_service_is_scraped_or_exempt_with_a_reason(self) -> None:
         coverage = yaml.safe_load((PROMETHEUS / "scrape-coverage.yml").read_text())
-        production = compose("--env-file", ".env.prod.example", "-f", "compose.prod.yml", "--profile", "telemetry", "--profile", "control", "--profile", "dns", "--profile", "edge", "--profile", "logs")
+        production = compose("--env-file", ".env.prod.example", "-f", "compose.prod.yml", "--profile", "telemetry", "--profile", "control", "--profile", "dns", "--profile", "edge", "--profile", "logs", "--profile", "dns-lightning-primary", "--profile", "dns-lightning-node")
         services = set(production["services"])
         scraped, exempt = set(coverage["scraped"]), set(coverage["exempt"])
         self.assertEqual(set(), services - scraped - exempt, "a service has neither a scrape job nor an exemption")

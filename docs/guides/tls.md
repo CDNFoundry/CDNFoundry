@@ -131,9 +131,47 @@ references the certificate by id (edges fetch the key separately), and
 cleans challenge records. New orders are globally bounded per hour and initial
 work is jittered.
 
-Hourly maintenance renews certificates inside `ACME_RENEW_BEFORE_DAYS`, retries
+Managed issuance needs the certificate authority contact email in **Settings →
+Platform settings → Certificates**. Fleet's `acme_email` fills it when the control
+node first migrates; change it later in the panel. The other certificate tunables
+(order budget, challenge lifetime, spread of first orders, expiry warning) are in
+the same group, see [Platform settings](../reference/platform-settings.md#certificates).
+
+Hourly maintenance renews certificates inside the **Renew before expiry (days)** window of **Certificates** in Platform settings (30 by default), retries
 eligible orders, removes expired challenge state, and creates deduplicated
 administrator alerts for failures or impending expiry.
+
+### Spreading renewals and authorities
+
+All of this is off by default; the defaults use one account at one authority and
+renew every certificate on the threshold day. Each setting is in **Settings →
+Platform settings → Certificates** and is described in
+[Platform settings](../reference/platform-settings.md#certificates).
+
+- **Spread.** Set **Renewal spread window (days)** so certificates issued
+  together renew over several days. With 30 days before expiry and a window of 10,
+  no certificate renews closer than 20 days to expiry. Turn on **Use ACME
+  renewal information** to follow the window the authority suggests instead.
+- **Several accounts and authorities.** List more authorities and raise **Accounts
+  per authority**. The operator provides, for ZeroSSL and Google Trust Services, a free
+  account at that authority and its external account binding (a key ID and an
+  HMAC key), set in the control plane environment. Only free, open authorities are
+  supported. Keep **New orders per hour** at or below each authority's published
+  limit per account; that limit, not CPU, bounds a large renewal wave. A failed
+  authority is skipped for 15 minutes while another can issue.
+- **Shared key sealing.** Turn on **Seal certificate keys once per certificate** so
+  the control plane seals each private key once instead of once per host. A host
+  that is revoked or removed rotates the shared key, so it can open no key issued
+  afterwards, but it still holds the keys it already fetched; rotate the
+  certificates of its domains if the host was compromised. A compromised host that is
+  not yet revoked holds the shared key and could open any key the control plane
+  hands to a host serving that domain, which is the same set as before.
+
+Measured against the schedule only (no authority contacted), a wave of 100,000
+certificates issued in the same instant, with a 10 day window, two authorities, three
+accounts each and 100 orders an hour per account, renews every certificate no closer than
+20.00 days to expiry, including a 48 hour outage of the primary authority. The test
+is `CertificateRenewalWaveTest`.
 
 Each maintenance invocation considers at most `--limit` eligible domains
 (default 500, clamped to 1–2,000). A shared cache cursor advances through a

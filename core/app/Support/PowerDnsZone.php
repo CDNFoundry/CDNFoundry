@@ -69,7 +69,7 @@ final class PowerDnsZone
             if ($challenge->cleaned_at === null && $challenge->expires_at->isFuture()) {
                 $rows->push([
                     'name' => rtrim($challenge->record_name, '.').'.', 'type' => 'TXT',
-                    'ttl' => (int) config('services.acme.dns_ttl'),
+                    'ttl' => (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_dns_ttl'),
                     'content' => '"'.addcslashes($challenge->record_value, '"\\').'"',
                 ]);
             }

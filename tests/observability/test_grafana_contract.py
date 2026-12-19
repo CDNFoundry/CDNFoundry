@@ -423,9 +423,10 @@ class GrafanaContractTest(unittest.TestCase):
                         self.assertIn("$__conditionalAll(pop IN", sql, f"{uid}/{panel['title']}")
 
     def test_prometheus_queries_use_metrics_that_something_exports(self) -> None:
-        exported = set(re.findall(r"cdnfoundry_[a-z_0-9]+", (ROOT / "core/app/Http/Controllers/MetricsController.php").read_text()))
+        gauges = (ROOT / "core/app/Support/ControlPlaneGauges.php").read_text()
+        exported = set(re.findall(r"cdnfoundry_[a-z_0-9]+", gauges))
         exported |= set(re.findall(r"cdnfoundry_[a-z_0-9]+", (ROOT / "core/app/Support/ControlPlaneMetrics.php").read_text()))
-        controller = (ROOT / "core/app/Http/Controllers/MetricsController.php").read_text()
+        controller = gauges
         # The per-edge gateway gauges are named from a key map: cdnfoundry_edge_gateway_<mapped name>.
         exported |= {f"cdnfoundry_edge_gateway_{name}" for name in re.findall(r"'[a-z_]+' => '([a-z_]+)',", controller)}
         recorded = set()

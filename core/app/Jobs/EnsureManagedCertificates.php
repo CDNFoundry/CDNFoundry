@@ -5,8 +5,11 @@ namespace App\Jobs;
 use App\Enums\DomainLifecycleState;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
 use App\Support\ManagedCertificateNames;
+use App\Support\PlatformSettings;
+use App\Support\RenewalSchedule;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -35,8 +38,8 @@ class EnsureManagedCertificates implements ShouldBeUnique, ShouldQueue
             $queued = [];
             foreach (ManagedCertificateNames::requiredSets($domain) as $names) {
                 $usable = $domain->tlsCertificates()->where('kind', 'managed')->where('status', 'active')
-                    ->where('expires_at', '>', now()->addDays((int) config('services.acme.renew_before_days')))->get()
-                    ->first(fn ($certificate): bool => collect($names)->every(fn (string $name): bool => ManagedCertificateNames::coveredBy($name, $certificate->names)));
+                    ->where('expires_at', '>', now())->get()
+                    ->first(fn ($certificate): bool => $certificate instanceof TlsCertificate && RenewalSchedule::renewAt($certificate)->isFuture() && collect($names)->every(fn (string $name): bool => ManagedCertificateNames::coveredBy($name, $certificate->names)));
                 if ($usable !== null && ! $this->force) {
                     if ($domain->tls_mode === 'managed' && $domain->active_tls_certificate_id === null && in_array($domain->name, $usable->names, true)) {
                         $domain->forceFill(['active_tls_certificate_id' => $usable->id, 'revision' => $domain->revision + 1])->save();
@@ -54,7 +57,7 @@ class EnsureManagedCertificates implements ShouldBeUnique, ShouldQueue
                 $order = TlsOrder::query()->create([
                     'domain_id' => $domain->id, 'status' => 'pending', 'names' => $names,
                     'names_hash' => hash('sha256', implode("\0", $names)),
-                    'available_at' => now()->addSeconds(random_int(0, max(0, (int) config('services.acme.initial_jitter_seconds')))),
+                    'available_at' => now()->addSeconds(random_int(0, max(0, (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_initial_jitter_seconds')))),
                 ]);
                 $queued[] = $order->id;
                 Operation::query()->create([

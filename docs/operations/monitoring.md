@@ -24,7 +24,7 @@ Use metrics to find and investigate symptoms. PostgreSQL holds the desired state
 | `/api/admin/system/status` | administrator | Database and queue check, plus depth and age of each queue |
 | `/api/admin/system/health` | administrator | Overall health and components |
 | `/api/admin/system/components` | administrator | Detailed state of every dependency |
-| `/metrics` | separate bearer token | Prometheus text metrics. A caller with a wrong or missing token receives 404. |
+| `/metrics` | separate bearer token | Prometheus text metrics. A caller with a wrong or missing token receives 404. The gauges come from a stored snapshot (see [Prometheus metrics](#prometheus-metrics)). |
 
 Do not use `/api/health` as proof that DNS, edge, telemetry, or reconciliation works. It only proves that the Laravel process runs.
 
@@ -149,6 +149,8 @@ A dimension is `healthy`, `degraded`, `unavailable`, or `insufficient_evidence` 
 ## Prometheus metrics
 
 The control endpoint exposes component status, queue depth and age, failed operations, drifted DNS deployments, stale edges, and expiring certificates.
+
+A scrape does no database work. The scheduler runs `cdnf:metrics:snapshot` every minute, which computes the gauges and stores them, and the endpoint serves the stored text. Four series describe the snapshot: `cdnfoundry_metrics_snapshot_ready` (0 until the first build), `cdnfoundry_metrics_snapshot_age_seconds`, `cdnfoundry_metrics_snapshot_duration_seconds`, and `cdnfoundry_metrics_snapshot_failed_builds`. A failed build keeps the previous snapshot, so the age grows and `ControlPlaneMetricsSnapshotStale` fires after five minutes. The request counters and latency histogram of the control plane itself are read live. Gauges that describe an instant, such as heartbeat age, are as old as the snapshot.
 
 Prometheus also scrapes itself, the traffic Vector, every configured operational-log collector, Loki, node-exporter, DNSdist, Alertmanager, the private ClickHouse Prometheus endpoint, and the edge gateways your deployment configures. PowerDNS stays private. Its backend health comes from the backend status that DNSdist exports, so the PowerDNS API and metrics port are never published.
 

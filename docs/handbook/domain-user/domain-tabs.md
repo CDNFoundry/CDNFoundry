@@ -64,7 +64,11 @@ The tab has two tables. **Firewall rules** match requests by typed fields
 (path, country, ASN, IP list, header, and more) and block, challenge, log, or
 allow them, with optional rate limits. **IP lists** are named sets of addresses
 and networks that rules use. The number on the tab is how many firewall rules
-the domain has. Presets cover common needs. Procedure:
+the domain has. Presets cover common needs. A block or challenge rule shows a
+**Mode** field: **Shadow** records the requests the rule would block or
+challenge and changes no response, and **Enforce** (the default) acts. Visitors
+a challenge rule reaches see the browser check page described in
+[Challenge](../../guides/security.md#challenge). Procedure:
 [Firewall rules](../../guides/security.md#firewall-rules).
 
 A rule takes effect on the edges after the deployment shown in **Latest

@@ -27,6 +27,7 @@ from .checks import Check
 from .common import FleetError, ValidationError
 from .engine import FleetEngine, StandbySetup, ha_action, ControlActions
 from . import management as mg
+from . import rollout as ro
 from . import patches as sp
 from .render import Renderer
 from .security import classify
@@ -321,14 +322,56 @@ class FleetWeb:
         if not nodes:
             return '<p class="empty">No nodes yet. Add the control node on the Nodes page.</p>'
         results = self.results()
+        groups = "<h2>Regions and PoPs</h2>" + wv.groups_table(nodes, table)
         data = [{"name": n, "role": nodes[n]["role"], "inventory": hardware.get(n), "live": self.live.latest.get(n), "check": results.get(n)} for n in sorted(nodes)]
         online = sum(1 for d in data if wv.live_state(d["live"], d["check"]) in {"online", "degraded"})
         found = [{"level": f["level"], "text": f"{n}: {f['text']}"} for n in sorted(nodes) for f in inv.findings(nodes[n], hardware.get(n, {}))] + inv.fleet_findings(hardware)
         head = (wv.summary_strip(inv.totals(hardware), online, len(nodes)) if hardware else "")
         refresh = '<div class="actions">' + self.action_form("/inventory/refresh", "Read hardware of every host", primary=not hardware, inline=True) + "</div>"
         if not hardware:
-            return '<p class="empty">Fleet has not read any host yet. Reading is read-only and takes a few seconds per host.</p>' + refresh
-        return head + "<h2>Needs attention</h2>" + wv.findings_list(found, "Nothing needs attention across the fleet.") + "<h2>Hosts</h2>" + wv.inventory_table(data, table) + refresh
+            return '<p class="empty">Fleet has not read any host yet. Reading is read-only and takes a few seconds per host.</p>' + groups + refresh
+        return head + groups + "<h2>Needs attention</h2>" + wv.findings_list(found, "Nothing needs attention across the fleet.") + "<h2>Hosts</h2>" + wv.inventory_table(data, table) + refresh
+
+    def _waves_choice(self) -> str:
+        on = self.read(lambda e: e.rollout_settings()["mode"] == "waves")
+        return f'<label class="check"><input type="checkbox" name="waves" value="1"{" checked" if on else ""}> Roll out in waves and halt on a failure or a limit</label>'
+
+    def _waves_preview(self, plan: Any) -> str:
+        """The waves a rollout in waves would use for this plan; nothing when the release needs every host together."""
+        try:
+            state, settings = self.read(lambda e: (e.state(), e.rollout_settings()))
+            waves = self.read(lambda e: e.wave_plan(plan, state))
+        except FleetError:
+            return ""
+        rows = [[esc(str(i)), esc(w.name), esc(len(w.hosts)), esc(", ".join(w.hosts[:6]) + (f" and {len(w.hosts) - 6} more" if len(w.hosts) > 6 else ""))] for i, w in enumerate(waves, 1)]
+        return ("<h2>Waves</h2>" + table(["Wave", "Name", "Hosts", "First hosts"], rows, numeric={0, 2}, label="Waves of a rollout")
+                + f'<p class="hint">Used when "Roll out in waves" is checked: up to {esc(settings["parallel_total"])} hosts at a time, {esc(settings["pop_share_percent"])} percent of a pool, '
+                  f'{esc(settings["soak_seconds"])} seconds of soak after each wave.</p>')
+
+    def _rollout_held(self) -> str:
+        record = self.read(lambda e: e.held_rollout())
+        if not record:
+            return ""
+        rows = [[esc(str(i)), esc(w["name"]), esc(w["state"]), esc(len(w["hosts"])), esc(w["detail"] or "-")] for i, w in enumerate(record["waves"], 1)]
+        halted = record.get("halted")
+        why = f'<p class="empty" role="alert">Halted at the {esc(halted["wave"])} wave: {esc(halted["detail"])}</p>' if halted else '<p class="hint">The rollout stopped before it reached every host.</p>'
+        return ("<h2>Rollout in waves</h2>" + why + table(["Wave", "Name", "State", "Hosts", "Detail"], rows, numeric={0, 3}, label="Waves of the held rollout")
+                + f'<p class="hint">{len(record["changed"])} host(s) run the new release; every later host is unchanged.</p>'
+                + self.action_form("/rollout/resume", "Resume the rollout", primary=True)
+                + self.action_form("/rollout/rollback", "Return the changed hosts", confirm="ROLLBACK"))
+
+    def _rollout_settings_form(self) -> str:
+        values = self.read(lambda e: e.rollout_settings())
+        labels = {"parallel_total": ("Hosts at the same time", "1 to 64. Hosts of one wave that change together."),
+                  "pop_share_percent": ("Share of a pool at the same time (percent)", "1 to 50. A pool of two or more never loses its last host."),
+                  "soak_seconds": ("Soak after each wave (seconds)", "0 to 3600. Fleet waits this long before it reads the limits."),
+                  "error_rate_percent": ("Halt above this error rate (percent)", "0.1 to 100. Share of 5xx answers of the changed hosts."),
+                  "p95_latency_ms": ("Halt above this 95th percentile latency (ms)", "50 to 60000. Request time of the changed hosts."),
+                  "store_lag_seconds": ("Halt above this store lag (seconds)", "5 to 3600. Lag of the changed hosts.")}
+        fields = ('<label>Rollout mode<select name="mode">' + "".join(f'<option value="{m}"{" selected" if values["mode"] == m else ""}>{"One host at a time" if m == "serial" else "In waves"}</option>' for m in ro.ROLLOUT_MODES)
+                  + '</select><span class="hint">In waves runs the waves of the plan for every upgrade; one host at a time is the default.</span></label>'
+                  + "".join(f'<label>{esc(labels[k][0])}<input name="{k}" inputmode="decimal" value="{esc(values[k])}" placeholder="{esc(ro.SETTINGS[k][0])}" required><span class="hint">{esc(labels[k][1])}</span></label>' for k in ro.SETTINGS))
+        return "<h2>Rollout settings</h2>" + self.action_form("/rollout/settings", "Save rollout settings", fields=fields)
 
     def _logs_page(self, path: str, nodes: dict[str, Any], query: dict[str, list[str]]) -> tuple[int, str]:
         name = path.split("/")[2]
@@ -802,7 +845,7 @@ class FleetWeb:
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
                 '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
-                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option></select></label>'
+                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>object-store</option></select></label>'
                 '<label>Public IPv4<input name="public_ipv4" required autocomplete="off" placeholder="203.0.113.21"></label>'
                 '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"></label>'
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
@@ -854,7 +897,7 @@ class FleetWeb:
             else:
                 head = f"<p>Running release: <b>{esc(current['release'])}</b>. Your checkout is on <b>{esc(target)}</b>.</p>"
                 form_html = self.action_form("/upgrade/plan", f"Show the plan for {target}", primary=True)
-            return 200, self.layout(path, "Upgrade", head + form_html + self._manual_release("/upgrade/plan" if current else "/upgrade/first", "/upgrade"), flash)
+            return 200, self.layout(path, "Upgrade", self._rollout_held() + head + form_html + self._manual_release("/upgrade/plan" if current else "/upgrade/first", "/upgrade") + self._rollout_settings_form(), flash)
         if path == "/config":
             body = ("<h2>Features</h2>" + self._features_section(state) + "<h2>Management networks</h2>" + self._management_networks_section() + "<h2>Deploy changes</h2>"
                     "<p>Compares the bundles Fleet would render now with what each node runs, validates them on the node, and swaps them in one node at a time.</p>"
@@ -1085,7 +1128,8 @@ class FleetWeb:
                     "<h2>Changes</h2>" + ("<ul>" + "".join(f"<li>{esc(l)}</li>" for l in lines) + "</ul>" if lines else '<p class="empty">Nothing changes between the running release and the target.</p>')
                     + "<h2>Plan</h2><ol>" + "".join(f"<li>{esc(s.label())}</li>" for s in plan.steps) + "</ol>"
                     + "".join(f"<p class=hint>Unchanged, not restarted: {esc(n)}</p>" for n in plan.skipped)
-                    + (self.action_form("/upgrade/apply", "Upgrade the fleet", primary=True, fields=f'<input type="hidden" name="token" value="{esc(token)}">') if plan.steps else ""))
+                    + (self._waves_preview(plan) if plan.steps else "")
+                    + (self.action_form("/upgrade/apply", "Upgrade the fleet", primary=True, fields=f'<input type="hidden" name="token" value="{esc(token)}">' + self._waves_choice()) if plan.steps else ""))
             raise _Render(self.layout("/upgrade", "Upgrade plan", body))
         if path == "/upgrade/first":
             document = self._release_document(form)
@@ -1094,7 +1138,15 @@ class FleetWeb:
             document = json.loads(self.pending_manifest.pop(form["token"], "null") or "null")
             if document is None:
                 raise ValidationError("The plan has expired; show it again")
-            return job("Rolling upgrade", lambda e: e.upgrade(document), "upgrade")
+            waves = form.get("waves") == "1"
+            return job("Rollout in waves" if waves else "Rolling upgrade", lambda e: e.upgrade(document, waves=waves), "upgrade")
+        if path == "/rollout/resume":
+            return job("Resume the rollout", lambda e: e.resume_rollout(), "upgrade")
+        if path == "/rollout/rollback":
+            return job("Return the hosts of the rollout", lambda e: f"{len(e.abandon_rollout())} host(s) returned", "rollback")
+        if path == "/rollout/settings":
+            changes = {k: (form.get(k) or "").strip() or None for k in ("mode", *ro.SETTINGS)}
+            return self._sync("configure-rollout", lambda e: e.configure_rollout(changes), "/upgrade", "Rollout settings saved")
         if path.startswith("/config/feature/"):
             feature = path.rsplit("/", 1)[1]
             if feature not in {"monitoring", "logs", "backups", "origin_probe", "upload_scanner"}:

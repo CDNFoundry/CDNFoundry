@@ -1,0 +1,44 @@
+# PowerDNS Lightning Stream for the DNS distribution. The primary runs `sync` (it reads the changes of its own database and
+# writes snapshots); every DNS node runs `receive` (it only loads snapshots, never writes one). Values in ${...} come from
+# the container environment, which Fleet renders; no key is written here.
+instance: ${LIGHTNING_STREAM_INSTANCE}
+# Poll the database and the store every second: a change is cut within a second of its commit.
+lmdb_poll_interval: 1s
+storage_poll_interval: 1s
+# A node that cannot reach the store keeps serving what it has and retries for ever.
+storage_retry_forever: true
+lmdbs:
+  # The zone list and metadata.
+  main:
+    path: /var/lib/powerdns-lmdb/pdns.lmdb
+    schema_tracks_changes: true
+    options: {no_subdir: true, create: true, map_size: 16000MB}
+  # The records, in the single shard the PowerDNS build allows with Lightning Stream.
+  shard:
+    path: /var/lib/powerdns-lmdb/pdns.lmdb-0
+    schema_tracks_changes: true
+    options: {no_subdir: true, create: true, map_size: 16000MB}
+# Deleted zones and records stay as markers for this long, so a node that was away for less than this still learns of the
+# deletion. A node away for longer is rebuilt from the object store (wipe its volume).
+sweeper:
+  enabled: true
+  retention_days: 30
+storage:
+  type: s3
+  options:
+    access_key_file: ${LIGHTNING_STREAM_ACCESS_KEY_FILE}
+    secret_key_file: ${LIGHTNING_STREAM_SECRET_KEY_FILE}
+    endpoint_url: ${LIGHTNING_STREAM_ENDPOINT}
+    bucket: ${LIGHTNING_STREAM_BUCKET}
+    region: ${LIGHTNING_STREAM_REGION}
+    create_bucket: ${LIGHTNING_STREAM_CREATE_BUCKET}
+  cleanup:
+    enabled: ${LIGHTNING_STREAM_CLEANUP}
+    interval: 5m
+    must_keep_interval: 10m
+    remove_old_instances_interval: 168h
+http:
+  address: ":8500"
+log:
+  level: info
+  format: logfmt

@@ -34,6 +34,16 @@ type keyEnvelope struct {
 	EphemeralPublicKey string `json:"ephemeral_public_key"`
 	Nonce              string `json:"nonce"`
 	Ciphertext         string `json:"ciphertext"`
+	// Format is "shared" when the key is sealed once to a shared key (an epoch) instead of to this edge.
+	Format  string `json:"format,omitempty"`
+	EpochID int    `json:"epoch_id,omitempty"`
+}
+
+const sharedKeyFormat = "shared"
+
+type keyEpochEnvelope struct {
+	EpochID  int         `json:"epoch_id"`
+	Envelope keyEnvelope `json:"envelope"`
 }
 
 // requiredCertificateIDs lists every certificate id referenced by the state.
@@ -91,7 +101,7 @@ func (c *client) certificateKeys(s state) (map[string]string, error) {
 		var response struct {
 			Data keyEnvelope `json:"data"`
 		}
-		if err := c.request("GET", "/edge/v1/certificates/"+id+"/key", nil, &response, true); err != nil {
+		if err := c.request("GET", "/edge/v1/certificates/"+id+"/key?format="+sharedKeyFormat, nil, &response, true); err != nil {
 			if strings.HasPrefix(err.Error(), "404 ") {
 				// Control says this edge is no longer assigned the certificate's domain.
 				// Serve nothing over TLS for it; any other failure keeps the previous state.
@@ -104,7 +114,7 @@ func (c *client) certificateKeys(s state) (map[string]string, error) {
 			}
 			return nil, fmt.Errorf("certificate key %s unavailable: %w", id, err)
 		}
-		key, err := openKeyEnvelope(c.id.PrivateKey, c.id.EdgeID, id, response.Data)
+		key, err := c.openCertificateKey(id, response.Data)
 		if err != nil {
 			return nil, candidateError{fmt.Errorf("certificate key %s rejected: %w", id, err)}
 		}
@@ -117,6 +127,57 @@ func (c *client) certificateKeys(s state) (map[string]string, error) {
 		keys[id] = key
 	}
 	return keys, nil
+}
+
+// openCertificateKey opens a certificate key sealed either to this edge or, when control answers in the shared
+// format, to a shared key. A control plane that predates shared sealing never sends the shared format.
+func (c *client) openCertificateKey(certificateID string, envelope keyEnvelope) (string, error) {
+	if envelope.Format != sharedKeyFormat {
+		return openKeyEnvelope(c.id.PrivateKey, c.id.EdgeID, certificateID, envelope)
+	}
+	epochKey, err := c.epochKey(envelope.EpochID)
+	if err != nil {
+		return "", err
+	}
+	plain, err := openEnvelope(epochKey, fmt.Sprintf("epoch:%d", envelope.EpochID), certificateID, envelope)
+	if err != nil {
+		return "", err
+	}
+	if !strings.Contains(plain, "PRIVATE KEY") {
+		return "", errors.New("key envelope did not contain a private key")
+	}
+	return plain, nil
+}
+
+// epochKey returns the private half of a shared key, fetching every epoch this edge may hold the first time one is
+// missing. The keys stay in memory; a restart fetches them again over mTLS.
+func (c *client) epochKey(epochID int) (string, error) {
+	if key, ok := c.epochKeys[epochID]; ok {
+		return key, nil
+	}
+	var response struct {
+		Data struct {
+			Epochs []keyEpochEnvelope `json:"epochs"`
+		} `json:"data"`
+	}
+	if err := c.request("GET", "/edge/v1/key-epochs", nil, &response, true); err != nil {
+		return "", fmt.Errorf("shared key %d unavailable: %w", epochID, err)
+	}
+	if c.epochKeys == nil {
+		c.epochKeys = map[int]string{}
+	}
+	for _, epoch := range response.Data.Epochs {
+		key, err := openEnvelope(c.id.PrivateKey, c.id.EdgeID, fmt.Sprintf("key-epoch-%d", epoch.EpochID), epoch.Envelope)
+		if err != nil {
+			return "", fmt.Errorf("shared key %d rejected: %w", epoch.EpochID, err)
+		}
+		c.epochKeys[epoch.EpochID] = key
+	}
+	key, ok := c.epochKeys[epochID]
+	if !ok {
+		return "", fmt.Errorf("shared key %d is not available to this edge", epochID)
+	}
+	return key, nil
 }
 
 // pruneCertificateKeys removes cached keys that the active state no longer uses.

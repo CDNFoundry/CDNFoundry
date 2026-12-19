@@ -34,7 +34,9 @@ A database snapshot alone is not enough. Keep all of these:
 
 Managed TLS private keys are encrypted in PostgreSQL and require the same
 application key. PowerDNS data, edge snapshots, artifacts, and analytics can be
-rebuilt, but they affect recovery time.
+rebuilt, but they affect recovery time. The [object store](object-store.md) of the
+change log is also derived: after a restore, run `cdnf:change-log:republish` to fill it from PostgreSQL. It is not
+backed up.
 
 The edge agent keeps its enrollment identity and a last-valid serving snapshot
 encrypted in `edge-agent-state`. With its external recovery key, it restores
@@ -55,6 +57,10 @@ initialises it and then takes the snapshot. A repository that exists but cannot 
 (a wrong password, rejected credentials, an unreachable endpoint) is never initialised: the
 backup stops with restic's own message, so a mistyped password cannot create a second,
 empty repository beside the real one.
+
+Restic keeps its local metadata cache in `storage/restic-cache` on the control storage volume. The
+container's root filesystem is read only, and restic 0.20 and later stop with an error when they cannot
+write their cache.
 
 ## First backup before an install is ready
 
@@ -276,6 +282,7 @@ Check each of these:
 - system DNS identity and every authoritative cluster over UDP/TCP;
 - edge identity, manifest sync, listener readiness, HTTP/HTTPS, and certificates;
 - cache epoch and outstanding purges;
+- the change log: `cdnf:change-log:republish` has run and no `change_log_segments` row has an empty `published_at`;
 - ClickHouse independence and usage rebuild;
 - a new verified backup.
 

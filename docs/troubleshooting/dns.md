@@ -72,6 +72,25 @@ previous `active_rrsets` stay in place, so the old answers keep working.
 - If the zone has Lua Geo-DNS records, confirm the MMDB (GeoIP) file exists and is valid.
 - Test both UDP and TCP.
 
+## A DNS node serves old data with the Lightning Stream distribution
+
+The `DNSLightningStreamLag` alert fires when a node is more than a minute behind the newest snapshot of the primary for three minutes.
+
+<div class="steps">
+
+1. On the node, open the metrics of the `pdns-lightning-node` container on port `8500`. `lightningstream_receiver_snapshots_last_received_seconds` should move forward once a change is made. `/healthz` must answer `200`.
+2. Read its log (`docker compose logs pdns-lightning-node`). A refused login means the read-only key pair is wrong or missing: check `dns-lightning-reader-access-key` and `dns-lightning-reader-secret-key` in the vault and render the node again.
+3. From the node, reach the object store endpoint in `DNS_LIGHTNING_NODE_ENDPOINT`. A distributed store answers on `https` and port `8333` of its first node, and the fleet CA must be mounted.
+4. On the control host, check `pdns-lightning-primary`. If its `lightningstream_syncer_snapshots_generated_last_unix_seconds` does not move after a change, the write to the primary failed: read the operation of the domain's DNS deployment.
+
+</div>
+
+A node that cannot reach the store, or holds a snapshot it cannot load, keeps answering its last valid data. A snapshot download is the size of the whole database, so a slow link shows as growing lag under frequent changes.
+
+## A changed record still shows the old answer through DNSdist
+
+With the packet cache on, DNSdist can serve an answer for at most `DNSDIST_PACKET_CACHE_MAX_TTL` seconds (3 by default) after the node has the change. Ask the node's PowerDNS directly on the private network. If PowerDNS has the new answer, wait for the ceiling. Names that start with `_acme-challenge.` are never cached.
+
 ## Geo-DNS returns unexpected geography
 
 <div class="steps">

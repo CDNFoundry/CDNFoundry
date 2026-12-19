@@ -18,12 +18,13 @@ return [
     ],
     'geoip' => [
         'database' => env('GEOIP_DATABASE', '/mmdb/GeoLite2-City.mmdb'),
-        'stale_hours' => (int) env('MMDB_STALE_HOURS', 48),
     ],
     'vector' => ['metrics_url' => env('VECTOR_METRICS_URL', 'http://vector:9598/metrics')],
     'metrics' => ['token' => '', 'token_file' => env('METRICS_TOKEN_FILE')],
     'backups' => [
         'repository' => env('RESTIC_REPOSITORY', ''), 'password_file' => env('RESTIC_PASSWORD_FILE', ''),
+        // Restic's local metadata cache. The home directory is on the read-only root filesystem, so it lives in storage.
+        'cache_dir' => env('RESTIC_CACHE_DIR', storage_path('restic-cache')),
         'access_key' => env('BACKUP_ACCESS_KEY_ID', ''), 'secret_key' => env('BACKUP_SECRET_ACCESS_KEY', ''),
         'region' => env('BACKUP_DEFAULT_REGION', 'us-east-1'),
         // True only in the one-off maintenance container that restores a backup.
@@ -43,14 +44,19 @@ return [
         'enabled' => filter_var(env('ACME_ENABLED', false), FILTER_VALIDATE_BOOL),
         'verify_tls' => filter_var(env('ACME_VERIFY_TLS', true), FILTER_VALIDATE_BOOL),
         'directory_url' => env('ACME_DIRECTORY_URL', 'https://acme-v02.api.letsencrypt.org/directory'),
-        'contact_email' => env('ACME_CONTACT_EMAIL'),
-        'order_budget_per_hour' => (int) env('ACME_ORDER_BUDGET_PER_HOUR', 20),
-        'initial_jitter_seconds' => (int) env('ACME_INITIAL_JITTER_SECONDS', 300),
-        'dns_ttl' => (int) env('ACME_DNS_TTL', 30),
         'dns_probe_server' => env('ACME_DNS_PROBE_SERVER'),
-        'challenge_lifetime_minutes' => (int) env('ACME_CHALLENGE_LIFETIME_MINUTES', 30),
-        'renew_before_days' => (int) env('ACME_RENEW_BEFORE_DAYS', 30),
-        'expiry_alert_days' => (int) env('TLS_EXPIRY_ALERT_DAYS', 14),
+        // The extra authorities an administrator may list in Platform settings. Both need an external account binding,
+        // which is a secret, so it comes from the environment; an authority without one is never used.
+        'authorities' => [
+            'zerossl' => [
+                'label' => 'ZeroSSL', 'directory_url' => 'https://acme.zerossl.com/v2/DV90',
+                'eab_kid' => env('ACME_ZEROSSL_EAB_KID'), 'eab_hmac_key' => env('ACME_ZEROSSL_EAB_HMAC_KEY'),
+            ],
+            'google' => [
+                'label' => 'Google Trust Services', 'directory_url' => 'https://dv.acme-v02.api.pki.goog/directory',
+                'eab_kid' => env('ACME_GOOGLE_EAB_KID'), 'eab_hmac_key' => env('ACME_GOOGLE_EAB_HMAC_KEY'),
+            ],
+        ],
     ],
 
     /*
