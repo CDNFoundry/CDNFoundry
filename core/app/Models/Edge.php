@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Models\Scopes\ServingEdgesScope;
 use App\Support\PlatformSettings;
+use App\Support\SharedKeyEpochs;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -39,6 +40,13 @@ class Edge extends Model
     protected static function booted(): void
     {
         static::addGlobalScope(new ServingEdgesScope);
+        // A host that loses its identity or is removed must open no key sealed from now on: rotate the shared sealing key.
+        static::updated(function (Edge $edge): void {
+            if ($edge->wasChanged('identity_revoked_at') && $edge->identity_revoked_at !== null) {
+                SharedKeyEpochs::rotateAfterHostLoss();
+            }
+        });
+        static::deleted(fn () => SharedKeyEpochs::rotateAfterHostLoss());
         static::updated(function (Edge $edge): void {
             if (! $edge->wasChanged('country_code')) {
                 return;

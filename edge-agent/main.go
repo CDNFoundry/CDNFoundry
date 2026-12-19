@@ -87,6 +87,7 @@ type client struct {
 	gatewayStatusURL                   string
 	derivedEnsured                     bool
 	keyUnassigned                      map[string]time.Time
+	epochKeys                          map[int]string
 	challenge                          challengeKeySet
 	challengeFetched                   time.Time
 	rateMitigations                    rateMitigationSet

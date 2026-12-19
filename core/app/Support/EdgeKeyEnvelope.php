@@ -10,6 +10,7 @@ use RuntimeException;
  */
 final class EdgeKeyEnvelope
 {
+    /** @param string $edgeCertificatePem the identity certificate, or any PEM public key, of whoever may open the envelope */
     public static function seal(string $privateKeyPem, string $edgeCertificatePem, string $edgeId, string $certificateId): array
     {
         $peer = openssl_pkey_get_public($edgeCertificatePem);

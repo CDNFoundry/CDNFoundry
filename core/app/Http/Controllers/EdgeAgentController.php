@@ -38,6 +38,7 @@ use App\Support\PlatformSettings;
 use App\Support\PowerDnsClient;
 use App\Support\RuntimeVersions;
 use App\Support\SecurityConfig;
+use App\Support\SharedKeyEpochs;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -601,7 +602,22 @@ class EdgeAgentController extends Controller
             ->where(fn ($query) => $query->whereNotNull('active_cell_id')->orWhereNotNull('target_cell_id'))->exists();
         abort_unless($assigned && filled($edge->identity_certificate), 404, 'The certificate key is not available to this edge.');
 
+        // An agent that understands shared sealing asks for it; any other agent keeps receiving its own per-host envelope.
+        if ($request->query('format') === SharedKeyEpochs::ALGORITHM_FORMAT && SharedKeyEpochs::enabled()) {
+            return response()->json(['data' => SharedKeyEpochs::sealed($record)]);
+        }
+
         return response()->json(['data' => EdgeKeyEnvelope::seal($record->private_key_ciphertext, $edge->identity_certificate, $edge->id, $record->id)]);
+    }
+
+    /** The shared sealing keys, each sealed to this host's identity key. Only a host that still holds a valid identity reaches this. */
+    public function keyEpochs(Request $request): JsonResponse
+    {
+        /** @var Edge $edge */
+        $edge = $request->attributes->get('edge');
+        abort_unless(SharedKeyEpochs::enabled() && filled($edge->identity_certificate), 404, 'Shared key sealing is not available to this edge.');
+
+        return response()->json(['data' => ['epochs' => SharedKeyEpochs::deliveryFor($edge)]]);
     }
 
     /**
