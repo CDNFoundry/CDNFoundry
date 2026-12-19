@@ -19,7 +19,7 @@ use Tests\TestCase;
 class AnalyticsRollupGuardTest extends TestCase
 {
     /** The request log reads raw events across domains by design; its window is at most 24 hours and one page of rows. */
-    private const REQUEST_LOG = ['logs', 'logEvents', 'logOutcomes'];
+    private const REQUEST_LOG = ['logs', 'logEvents', 'logOutcomes', 'exportLogEvents'];
 
     private const RAW_TABLES = ['cdnf.edge_events', 'cdnf.dns_events'];
 
