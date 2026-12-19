@@ -94,6 +94,19 @@ class ResticBackupRepository
         if (! $this->configured()) {
             throw new RuntimeException('Encrypted off-host backup repository is not configured.');
         }
+        $process = new Process($command, null, $this->environment());
+        $process->setTimeout($timeout)->mustRun();
+
+        return $process->getOutput();
+    }
+
+    /**
+     * The environment restic and the backup scripts run with.
+     *
+     * @return array<string, string|null>
+     */
+    public function environment(): array
+    {
         $environment = [
             'RESTIC_REPOSITORY' => config('services.backups.repository'),
             'RESTIC_PASSWORD_FILE' => config('services.backups.password_file'),
@@ -113,10 +126,8 @@ class ResticBackupRepository
         if (config('database.connections.pgsql.sslrootcert')) {
             $environment['PGSSLROOTCERT'] = (string) config('database.connections.pgsql.sslrootcert');
         }
-        $process = new Process($command, null, $environment);
-        $process->setTimeout($timeout)->mustRun();
 
-        return $process->getOutput();
+        return $environment;
     }
 
     private function assertSnapshot(string $snapshotId): void
