@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\ReconcileAllDnsZones;
 use App\Jobs\ReconcileDnsZone;
+use App\Jobs\ReconcileDnsZoneBatch;
 use App\Jobs\TestDnsCluster;
 use App\Models\DnsCluster;
 use App\Models\DnsDeployment;
@@ -44,7 +45,7 @@ class DnsReconciliationTest extends TestCase
         $response = $this->actingAs($admin)->postJson("/api/admin/dns/clusters/{$cluster->id}/enable")->assertAccepted()->assertJsonPath('data.enabled', true);
         Queue::assertPushed(ReconcileAllDnsZones::class);
         (new ReconcileAllDnsZones($response->json('operation_id')))->handle();
-        Queue::assertPushed(ReconcileDnsZone::class, fn ($job): bool => $job->domainId === $domain->id);
+        Queue::assertPushed(ReconcileDnsZoneBatch::class, fn ($job): bool => in_array($domain->id, $job->domainIds, true));
     }
 
     public function test_reconciliation_renders_and_activates_latest_zone_deterministically(): void

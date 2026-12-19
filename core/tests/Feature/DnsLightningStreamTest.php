@@ -2,12 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Enums\DomainLifecycleState;
+use App\Jobs\ReconcileAllDnsZones;
+use App\Jobs\ReconcileDnsZone;
+use App\Jobs\ReconcileDnsZoneBatch;
 use App\Models\DnsCluster;
+use App\Models\DnsDeployment;
 use App\Models\DnsZoneChange;
+use App\Models\Domain;
+use App\Models\Operation;
 use App\Support\PowerDnsClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 /** The replicated distribution: the primary stores zones in LMDB and Lightning Stream copies them to the nodes. */
@@ -110,6 +118,72 @@ class DnsLightningStreamTest extends TestCase
 
         $this->assertSame(0, DnsZoneChange::query()->count());
         Http::assertNotSent(fn (Request $r): bool => str_contains($r->url(), 'tsigkeys') || str_contains($r->url(), 'catalog'));
+    }
+
+    public function test_a_batch_writes_every_zone_and_hands_a_failing_zone_to_its_own_job(): void
+    {
+        $cluster = $this->cluster();
+        $good = $this->domain('good.test');
+        $bad = $this->domain('bad.test');
+        Queue::fake();
+        $zones = [];
+        Http::fake(function (Request $request) use (&$zones) {
+            if ($request->method() === 'POST' && ($request['name'] ?? '') === 'bad.test.') {
+                return Http::response(['error' => 'down'], 503);
+            }
+            if ($request->method() === 'POST') {
+                $zones[$request['name']] = $request['rrsets'];
+
+                return Http::response([], 201);
+            }
+            $zone = substr(rawurldecode((string) parse_url($request->url(), PHP_URL_PATH)), strrpos(rawurldecode((string) parse_url($request->url(), PHP_URL_PATH)), '/zones/') + 7);
+
+            return isset($zones[$zone]) ? Http::response(['rrsets' => $zones[$zone], 'serial' => 1]) : Http::response([], 404);
+        });
+
+        (new ReconcileDnsZoneBatch([$good->id, $bad->id]))->handle(app(PowerDnsClient::class));
+
+        $this->assertSame('succeeded', DnsDeployment::query()->whereBelongsTo($good)->whereBelongsTo($cluster, 'cluster')->value('status'));
+        Queue::assertPushed(ReconcileDnsZone::class, fn (ReconcileDnsZone $job): bool => $job->domainId === $bad->id);
+        Queue::assertNotPushed(ReconcileDnsZone::class, fn (ReconcileDnsZone $job): bool => $job->domainId === $good->id);
+    }
+
+    public function test_a_zone_held_by_another_reconcile_is_left_to_its_own_job(): void
+    {
+        $this->cluster();
+        $domain = $this->domain('held.test');
+        Queue::fake();
+        Http::fake();
+        $lock = \Illuminate\Support\Facades\Cache::lock('laravel-queue-overlap:dns-zone-'.$domain->id, 60);
+        $this->assertTrue($lock->get());
+
+        (new ReconcileDnsZoneBatch([$domain->id]))->handle(app(PowerDnsClient::class));
+
+        Http::assertNothingSent();
+        Queue::assertPushed(ReconcileDnsZone::class, fn (ReconcileDnsZone $job): bool => $job->domainId === $domain->id);
+        $lock->release();
+    }
+
+    public function test_a_global_reconcile_dispatches_bounded_batches_on_the_bulk_lane(): void
+    {
+        config(['dns.bulk_batch_size' => 2]);
+        foreach (['a.test', 'b.test', 'c.test'] as $name) {
+            $this->domain($name);
+        }
+        Queue::fake();
+        $operation = Operation::query()->create(['type' => 'dns.global_reconcile', 'status' => 'pending', 'input' => []]);
+
+        (new ReconcileAllDnsZones($operation->id))->handle();
+
+        Queue::assertPushed(ReconcileDnsZoneBatch::class, 2);
+        Queue::assertPushed(ReconcileDnsZoneBatch::class, fn (ReconcileDnsZoneBatch $job): bool => count($job->domainIds) <= 2 && $job->queue === 'bulk_maintenance');
+        Queue::assertNotPushed(ReconcileDnsZone::class);
+        $this->assertSame(3, $operation->refresh()->result['domains_dispatched']);
+    }
+
+    private function domain(string $name): Domain
+    {
+        return Domain::query()->create(['name' => $name, 'display_name' => $name, 'lifecycle_state' => DomainLifecycleState::Active->value, 'revision' => 1]);
     }
 
     private function cluster(): DnsCluster
