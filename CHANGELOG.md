@@ -9,6 +9,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **A logged domain record names its certificates by identifier.** The record cast certificate identifiers to
+  integers, which turned a UUID into a number no reader could resolve. Records are corrected the next time a domain
+  compiles.
 - **The panels show the security patch the platform runs.** **Release** on the Overview, the menu footer, and the
   update API read the tag the core image was built from, so a security patch such as 2.8.6 no longer shows its base
   release 2.8.5. `VERSION` still stays at the base release in a patch.
@@ -55,6 +58,17 @@ single source of truth; `make version-check` enforces it.
   the vault as `object-store-external-access-key` and `object-store-external-secret-key`); Amazon S3 and Cloudflare R2
   are documented. New settings: `OBJECT_STORE_REGION`, `OBJECT_STORE_PATH_STYLE`, and the object-store node values
   Fleet renders. The store stays optional and off by default. See [the object store](docs/operations/object-store.md).
+
+- **An optional mode where the edge agent fills its runtime store from the change log.** With
+  `EDGE_STORE_FROM_CHANGE_LOG=true` (needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`) the agent applies each verified
+  segment in one write transaction, resolves a domain record with the shared objects it names, and builds the same
+  per-hostname records the artifacts give. One platform default change is one log entry and reaches every hosted
+  domain. The artifact path keeps running beside it and a shadow comparison reports any difference in the heartbeat and in a
+  `change_log_shadow_difference` log event. An invalid entry keeps the previous record and the rest of its segment
+  applies. The heartbeat reports the applied sequence, which the control plane stores. Off by default; with it off
+  nothing changes. Fleet renders the switch and a node overrides it with `--extra-env`. See
+  [the change log](docs/architecture/change-log.md) and
+  [runtime generations](docs/operations/runtime-generations.md#fill-the-store-from-the-change-log).
 
 - **An optional memory-mapped runtime store for edge hosts.** With `EDGE_RUNTIME_STORE=true` the edge agent writes every
   cell's hostnames, certificates, and IP lists into one LMDB store in a single transaction per activation, and cells

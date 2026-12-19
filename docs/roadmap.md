@@ -449,6 +449,21 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** at 1,000,000 domains: idle agent CPU below 0.01 core; 200 changes per second applied with less
   than 0.2 core; agent memory below 512 MiB; an empty host serves all domains within 15 minutes of enrollment over a
   1 Gbit/s link to its hub.
+- **Status (19 December 2026): implemented in part, scale gate open.** Commits `78920d2e`, `a571ea03`, `76fc467e`,
+  `92be58a6`, `3ab6a60d`, then the end-to-end test and the documentation. Done: an optional mode,
+  `EDGE_STORE_FROM_CHANGE_LOG`, off by default and refused without `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`. The agent
+  applies each verified segment in one LMDB write transaction in a separate log environment, resolves a domain record
+  with the shared objects it names, and builds the per-hostname records the artifacts give. A platform default change
+  is one log entry. The artifact path runs beside it, and a shadow comparison reports differences in the heartbeat and
+  in the `change_log_shadow_difference` event. An invalid entry keeps the previous record and the rest of its segment
+  applies. The heartbeat carries the applied sequence and the control plane stores it. Fleet renders the switch.
+  A bug found on the way is fixed: logged domain records named certificates by a cast integer instead of the
+  identifier. **Open:** the 1,000,000-domain, 330-host acceptance; each activation still compiles the whole runtime, so
+  work is not yet proportional to the entries; placement and the public country header still come from the artifact
+  (PERF-4 computes placement and publishes both as log objects); full snapshots for a new host; retiring the
+  artifacts. Tests run: Go unit tests with and without cgo, `ChangeLogAppendTest`, `ChangeLogDeliveryTest`,
+  `ChangeLogPublisherTest`, the Fleet suite, `tests/e2e/change_log_apply.py`, and `openresty_runtime.py` and
+  `runtime_store.py` with the mode off. See [the change log](architecture/change-log.md).
 
 ##### PERF-4: acknowledgement by sequence, placement by computation
 
