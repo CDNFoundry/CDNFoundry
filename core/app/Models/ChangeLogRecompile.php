@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** One batched recompile of every domain record into the change log, planned as chunks of domain ids. */
 class ChangeLogRecompile extends Model
 {
+    use BindsIntegerRouteKeys;
+
     protected $guarded = [];
 
     protected function casts(): array
