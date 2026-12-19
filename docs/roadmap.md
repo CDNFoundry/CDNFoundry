@@ -496,6 +496,8 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Acceptance:** with 1,000,000 domains: panel and API p95 below 300 ms at 2,000 requests per second (assumption for
   the peak), compile lane queue age below 5 s at 200 changes per second, and losing one application node raises
   neither.
+- **Owner decision (19 December 2026):** measure Laravel Octane; ship it only as an optional mode, off by
+  default, if it clearly lowers p95 latency. PHP-FPM stays the default.
 
 ##### PERF-31: PostgreSQL at a million domains
 
@@ -512,6 +514,9 @@ This stage removes the walls. Nothing else reaches the target without it.
   operations and audit about 100 GB: **about 200 to 300 GB**.
 - **Acceptance:** failover with no committed change lost and writes back within 30 s; p99 of log and heartbeat
   queries below 10 ms; replication lag below 1 s during a platform-wide recompile.
+- **Owner decision (19 December 2026):** automatic failover is optional and off by default. Build the failover test
+  for both Patroni with a 3-member etcd and `pg_auto_failover`, and keep the one that loses no commit and is back
+  for writes fastest.
 
 ##### PERF-37: compile work in batches
 
@@ -735,6 +740,8 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 - **Impact (calculated):** about 10 % of requests become raw rows (assumption: 5 % errors and security actions).
 - **Acceptance:** analytics and usage totals equal edge counters within 0.1 %, and every blocked request remains
   findable in the log.
+- **Owner decision (19 December 2026):** keep every raw row by default, as today. Keeping only errors, security
+  actions and a configurable sample of the rest is an option an operator turns on per domain.
 
 ##### PERF-18: panel queries on rollups only
 
