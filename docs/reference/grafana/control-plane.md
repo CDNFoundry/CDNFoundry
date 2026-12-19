@@ -37,7 +37,7 @@ The control plane itself: component health, API and panel latency, queue lanes, 
 
 <Screenshot name="grafana-control-plane" alt="The Control plane dashboard in Grafana, top of the page, with its filters and time range." caption="The top of Control plane: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
-**Alerts that open this dashboard:** `CDNFoundryComponentUnhealthy`, `CDNFoundryDnsDeploymentsDrifted`, `CDNFoundryFailedOperations`, `CDNFoundryQueueBacklog`, `CDNFoundryServingDimensionUnhealthy`, `ControlNodeUnreachable`, `ControlPlaneLatencyHigh`, `ControlPlaneMetricsUnavailable`, `ControlSecretFingerprintMismatch`, `UsageFinalizationStale`. See the [alert reference](../alerts.md).
+**Alerts that open this dashboard:** `CDNFoundryComponentUnhealthy`, `CDNFoundryDnsDeploymentsDrifted`, `CDNFoundryFailedOperations`, `CDNFoundryQueueBacklog`, `CDNFoundryServingDimensionUnhealthy`, `ControlNodeUnreachable`, `ControlPlaneLatencyHigh`, `ControlPlaneMetricsSnapshotStale`, `ControlPlaneMetricsUnavailable`, `ControlSecretFingerprintMismatch`, `UsageFinalizationStale`. See the [alert reference](../alerts.md).
 
 ## Variables
 
