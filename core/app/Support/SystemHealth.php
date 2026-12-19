@@ -28,7 +28,15 @@ use Throwable;
 
 final class SystemHealth
 {
-    public const QUEUES = ['interactive', 'dns', 'edge', 'verification', 'tls', 'purge', 'bulk_maintenance', 'log_exports', 'assistant', 'notifications', 'log-push'];
+    public const QUEUES = ['interactive', 'dns', 'edge', 'verification', 'tls', 'purge', 'bulk_maintenance', 'log_exports', 'assistant', 'notifications', 'log-push', 'change_log_recompile'];
+
+    /**
+     * A batched recompile queues one job per chunk of domains, up to a thousand at once, and is meant to take up to
+     * 30 minutes, so its lane is degraded only when a chunk waits longer than an hour.
+     *
+     * @var array<string, array{depth: ?int, age: int}>
+     */
+    private const QUEUE_LIMITS = ['change_log_recompile' => ['depth' => null, 'age' => 3600]];
 
     public const PUBLIC_CACHE_KEY = 'service_health:public_snapshot';
 
@@ -330,8 +338,10 @@ final class SystemHealth
                 // Reserved and delayed jobs are not waiting for a worker, so a lane without a ready job has no waiting age.
                 $oldestAge = $ready === 0 ? 0 : (is_numeric($pushedAt) ? max(0, (int) floor(microtime(true) - $pushedAt)) : null);
 
+                $limits = self::QUEUE_LIMITS[$queue] ?? ['depth' => 1000, 'age' => 900];
+
                 return [$queue => [
-                    'status' => $depth > 1000 || ($oldestAge !== null && $oldestAge > 900) ? 'degraded' : 'healthy',
+                    'status' => ($limits['depth'] !== null && $depth > $limits['depth']) || ($oldestAge !== null && $oldestAge > $limits['age']) ? 'degraded' : 'healthy',
                     'depth' => $depth,
                     'ready' => $ready,
                     'reserved' => $reserved,

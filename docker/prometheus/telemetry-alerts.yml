@@ -152,7 +152,7 @@ groups:
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#backup-stale
           dashboard_url: /d/cdnf-backups
       - alert: CDNFoundryQueueBacklog
-        expr: cdnfoundry_queue_depth > 1000 or cdnfoundry_queue_oldest_job_age_seconds > 900
+        expr: cdnfoundry_queue_depth{queue!="change_log_recompile"} > 1000 or cdnfoundry_queue_oldest_job_age_seconds{queue!="change_log_recompile"} > 900 or cdnfoundry_queue_oldest_job_age_seconds{queue="change_log_recompile"} > 3600
         for: 5m
         labels: { team: platform, severity: warning, dashboard: cdnf-control-plane }
         annotations:
