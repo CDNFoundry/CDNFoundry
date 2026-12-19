@@ -23,6 +23,8 @@ return [
     'metrics' => ['token' => '', 'token_file' => env('METRICS_TOKEN_FILE')],
     'backups' => [
         'repository' => env('RESTIC_REPOSITORY', ''), 'password_file' => env('RESTIC_PASSWORD_FILE', ''),
+        // Restic's local metadata cache. The home directory is on the read-only root filesystem, so it lives in storage.
+        'cache_dir' => env('RESTIC_CACHE_DIR', storage_path('restic-cache')),
         'access_key' => env('BACKUP_ACCESS_KEY_ID', ''), 'secret_key' => env('BACKUP_SECRET_ACCESS_KEY', ''),
         'region' => env('BACKUP_DEFAULT_REGION', 'us-east-1'),
         // True only in the one-off maintenance container that restores a backup.

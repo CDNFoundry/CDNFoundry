@@ -97,6 +97,8 @@ class ResticBackupRepository
         $environment = [
             'RESTIC_REPOSITORY' => config('services.backups.repository'),
             'RESTIC_PASSWORD_FILE' => config('services.backups.password_file'),
+            // The root filesystem is read only, and restic 0.20 refuses to run without a writable cache, so it lives in storage.
+            'RESTIC_CACHE_DIR' => (string) config('services.backups.cache_dir'),
             'AWS_ACCESS_KEY_ID' => config('services.backups.access_key'),
             'AWS_SECRET_ACCESS_KEY' => config('services.backups.secret_key'),
             'AWS_DEFAULT_REGION' => config('services.backups.region'),
