@@ -19,7 +19,7 @@ The NOC, during normal operation and when a traffic change needs explaining.
 
 The traffic stats read two sources. **Requests** and **Bandwidth** are Prometheus rates built from counters that Vector on each PoP derives from the edge access log; **5xx ratio**, **Cache hit**, and the p95 stats read the ClickHouse rollups that the same log feeds. A rate panel shows **No traffic** both when nothing was requested and when no PoP reports at all: the panel alone cannot tell the two apart. Check **Events dropped** and **Events delivered** on [Now](now.md), or [Telemetry pipeline](telemetry-pipeline.md), before you read an empty panel as an idle platform. A ClickHouse ratio or percentile shows its empty text when the window holds no requests, never 0 percent.
 
-**Top ASNs (last 7 days)** reads raw events, which ClickHouse keeps 7 days. Over a longer range it still covers 7 days at most. **Top domains** panels use the hourly rollup because hostnames are not in the 1-minute rollup, so a range shorter than one hour still shows whole hours.
+**Top ASNs** reads the hourly security rollup, so a range shorter than one hour still shows whole hours. **Top domains** panels use the hourly rollup because hostnames are not in the 1-minute rollup, so a range shorter than one hour still shows whole hours.
 
 ## Investigate
 
