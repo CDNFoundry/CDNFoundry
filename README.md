@@ -25,7 +25,7 @@ anyone who must keep traffic and data on their own network.
 | **Domain panel** | Customers manage their domains: DNS, origins, TLS, cache, security, analytics |
 | **Assistant** | Ask about documentation, platform health, or assigned domains, including their traffic, settings, and certificates; it answers in English, keeps a session context, and keeps a history of past questions |
 | **API** | Automate domain and platform operations with policy-scoped tokens, described by an OpenAPI 3.1 contract and a browsable API reference |
-| **Fleet CLI and Fleet web** | Install, upgrade, back up, and roll back hosts over SSH, from the command line or a local web page |
+| **Fleet CLI and Fleet web** | Install, upgrade, back up, and roll back hosts over SSH, from the command line or a local web page, one host at a time or in health-gated waves |
 | **Grafana** | Dashboards in role-based folders for operations, security, support, and business, with alerts and runbooks |
 | **DNS and edge runtime** | DNSdist and PowerDNS for DNS, and bounded OpenResty cells for HTTP and HTTPS, with cache, purge, WAF, and compression |
 
@@ -43,6 +43,7 @@ anyone who must keep traffic and data on their own network.
 - **Visibility:** domain analytics with response time percentiles (P50, P95, P99), a previous-period comparison, click-to-filter, and a cache and origin diagnosis. A Request logs page searches individual requests with typed filters and exports them as CSV or NDJSON in a background job; an administrator can turn it off. Alerts fire on jumps in server errors and response time. Redacted logs, revision acknowledgements, and operation status complete the picture.
 - **Account limits:** caps on domains per user, DNS records, proxied records, and rules per domain, and on API writes to one domain each minute, set in Platform settings.
 - **Data placement:** usage history and the control database can each run in the fleet or on a PostgreSQL server you operate.
+- **Building blocks for large fleets (optional, off by default):** a signed change log relayed by regional hubs, a memory-mapped runtime store on edge hosts, a distributed SeaweedFS object store or an external S3 service, Lightning Stream DNS distribution with an optional DNSdist packet cache, several certificate authorities with renewal spread, and Fleet rollouts in waves with automatic halt and rollback. See the [roadmap](docs/roadmap.md) for what is measured so far.
 - **Bounded storage:** telemetry expires by retention, and when the ClickHouse disk runs low the oldest telemetry is dropped first, so telemetry gives up space before other data does.
 
 Application controls have resource limits. Protect the uplink through your
