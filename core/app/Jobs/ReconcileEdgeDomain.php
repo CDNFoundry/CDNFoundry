@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Actions\AppendDomainChangeLogEntries;
 use App\Actions\ChangeAutomaticSecurityState;
+use App\Actions\CompileDomainSnapshot;
 use App\Actions\PlanDomainEdgeCells;
 use App\Actions\PromoteReadyEdgePlacements;
 use App\Enums\DomainLifecycleState;
@@ -16,16 +17,9 @@ use App\Models\EdgePool;
 use App\Models\EdgeRevision;
 use App\Models\Operation;
 use App\Support\ArtifactSigner;
-use App\Support\CachePolicy;
-use App\Support\CompressionPolicy;
 use App\Support\GeoVocabulary;
-use App\Support\ManagedCertificateNames;
-use App\Support\ManagedWaf;
-use App\Support\OriginPolicy;
 use App\Support\PlatformSettings;
-use App\Support\RequestRuleData;
 use App\Support\SafeUploadData;
-use App\Support\SecurityConfig;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -142,65 +136,8 @@ class ReconcileEdgeDomain implements ShouldBeUniqueUntilProcessing, ShouldQueue
             PlanDomainEdgeCells::execute($domain, $placement, $targetPool);
         }
 
-        $proxySettings = is_array($domain->proxy_settings) ? $domain->proxy_settings : self::defaults();
-        $proxySettings['enabled'] = $domain->lifecycle_state === DomainLifecycleState::Active
-            && ($proxySettings['enabled'] ?? true);
-        // The master switch overrides domain diagnostics; Inherit follows the platform default.
         $publicHeaders = app(PlatformSettings::class)->values('public_headers');
-        $choice = in_array($proxySettings['diagnostics'] ?? null, ['inherit', 'enabled', 'disabled'], true) ? $proxySettings['diagnostics'] : 'inherit';
-        $diagnostics = (bool) $publicHeaders['enabled'] && match ($choice) {
-            'enabled' => true,
-            'disabled' => false,
-            default => (bool) app(PlatformSettings::class)->get('proxy_defaults', 'diagnostic_response_headers'),
-        };
-        $proxySettings['diagnostics'] = $choice;
-        // Cells that predate the public headers read this field and follow the same decision.
-        $proxySettings['diagnostic_headers'] = $diagnostics;
-        $proxySettings['public_headers'] = ['enabled' => (bool) $publicHeaders['enabled'], 'prefix' => (string) $publicHeaders['prefix'], 'pop' => '', 'diagnostics' => $diagnostics];
-        $tlsCertificates = $domain->tls_mode === 'disabled' ? collect() : ($domain->tls_mode === 'custom'
-            ? collect([$domain->activeTlsCertificate])->filter()
-            : $domain->tlsCertificates->where('kind', 'managed')->where('status', 'active')->filter(fn ($certificate) => $certificate->expires_at->isFuture()));
-        $certificatePayload = fn ($certificate): array => [
-            'id' => $certificate->id, 'certificate_pem' => $certificate->certificate_pem,
-            'chain_pem' => $certificate->chain_pem,
-            'expires_at' => $certificate->expires_at->timestamp, 'names' => OriginPolicy::sortedSet($certificate->names),
-        ];
-        $snapshot = [
-            'schema_version' => 1, 'domain_id' => $domain->id, 'domain' => $domain->name,
-            'revision' => $revision, 'settings' => $proxySettings,
-            'cache' => [
-                ...CachePolicy::normalize($domain->cache_settings),
-                'profile_name' => $targetPool === null ? 'standard' : $targetPool->cache_profile,
-                'profile' => $targetPool === null ? CachePolicy::profile('standard') : CachePolicy::profile($targetPool->cache_profile),
-                'epoch' => $domain->cache_epoch,
-                'development_mode_until' => $domain->cache_development_mode_until?->isFuture() ? $domain->cache_development_mode_until->timestamp : null,
-            ],
-            'compression' => [
-                'profile_name' => $targetPool === null ? 'standard' : $targetPool->compression_profile,
-                ...CompressionPolicy::profile($targetPool === null ? 'standard' : $targetPool->compression_profile),
-            ],
-            'security' => SecurityConfig::compile($domain),
-            'waf' => ManagedWaf::compile($domain),
-            // Present only when on, so turning the feature on is the only thing that changes a domain's snapshot.
-            ...(SafeUploadData::enabled($domain) ? ['safe_upload' => SafeUploadData::forDomain($domain)] : []),
-            'rules' => RequestRuleData::forEdge($domain),
-            'tls' => [
-                'mode' => $domain->tls_mode,
-                'certificate' => $domain->activeTlsCertificate !== null && $domain->activeTlsCertificate->expires_at->isFuture()
-                    ? $certificatePayload($domain->activeTlsCertificate) : null,
-                'certificates' => $tlsCertificates->sortBy('id')->map($certificatePayload)->values()->all(),
-            ],
-            'pools' => $poolNames,
-            'hostnames' => $records->map(function ($record) use ($tlsCertificates): array {
-                $origin = $record->origin;
-                $certificate = $tlsCertificates->first(fn ($candidate): bool => ManagedCertificateNames::coveredBy($record->name, $candidate->names));
-
-                return [
-                    'hostname' => $record->name, 'type' => $record->type, 'ttl' => $record->ttl,
-                    'tls_certificate_id' => $certificate?->id, 'origin' => $origin,
-                ];
-            })->all(),
-        ];
+        $snapshot = CompileDomainSnapshot::execute($domain, $revision, $targetPool, $poolNames, $records);
         $canonical = ArtifactSigner::encode($snapshot);
         if (strlen($canonical) > app(PlatformSettings::class)->integer('edge_runtime', 'max_domain_artifact_bytes')) {
             throw new \RuntimeException('The domain edge artifact exceeds the configured per-domain byte limit.');
@@ -299,7 +236,7 @@ class ReconcileEdgeDomain implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public static function defaults(): array
     {
-        return [...app(PlatformSettings::class)->values('proxy_defaults'), 'maintenance' => null];
+        return CompileDomainSnapshot::defaults();
     }
 
     public function failed(Throwable $exception): void
