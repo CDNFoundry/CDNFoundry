@@ -389,6 +389,22 @@ The Logs explorer also holds one saved template for each class of event (errors,
 
 **Expected result:** free space is above the minimum, no partition is dropped in the next hour, and the alerts clear.
 
+## Control-plane metrics snapshot stale {#metrics-snapshot-stale}
+
+**Alerts:** `ControlPlaneMetricsSnapshotStale`.
+
+**Open:** Control plane.
+
+**What it means:** the control plane's `/metrics` endpoint does not compute its health gauges on each scrape. The command `cdnf:metrics:snapshot` computes them once a minute and stores the result, and the endpoint serves that stored copy with `cdnfoundry_metrics_snapshot_age_seconds`. The alert fires when the copy is older than five minutes or none exists. Alerts built on the gauges (component health, queue depth, edges stale and others) then read old values. Serving is not affected.
+
+**First action:**
+
+1. Check that the scheduler runs: `docker compose exec core php artisan schedule:list` shows `cdnf:metrics:snapshot` every minute.
+2. Run `docker compose exec core php artisan cdnf:metrics:snapshot`. It prints the number of lines stored, or says it could not compute them.
+3. When it cannot, read the Logs explorer for event `metrics_snapshot_failed`. The `error_class` field names the cause, usually the control database or the cache being down. Follow the runbook for that service.
+
+**Expected result:** `cdnfoundry_metrics_snapshot_age_seconds` is below 90, `cdnfoundry_metrics_snapshot_failed_builds` is 0, and the alert clears.
+
 ## 5xx ratio high {#edge-5xx-ratio-high}
 
 **Open:** Global traffic.
