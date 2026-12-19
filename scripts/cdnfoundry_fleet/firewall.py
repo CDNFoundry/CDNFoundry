@@ -19,6 +19,7 @@ from .object_store import NODE_PORTS
 FORWARDED_PORTS: dict[str, tuple[tuple[int, str], ...]] = {
     "node_exporter": ((9100, "tcp"),),
     "dnsdist_statistics": ((8083, "tcp"),),
+    "lightning_stream_metrics": ((8500, "tcp"),),
     "vector_metrics": ((9598, "tcp"), (9599, "tcp")),
     "powerdns_transfer": ((5300, "tcp"), (5300, "udp")),
 }
@@ -53,6 +54,8 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
     if lightning_enabled(state):
         # Zones travel through the object store; the primary publishes no transfer port.
         published.pop("powerdns_transfer")
+    else:
+        published.pop("lightning_stream_metrics")
     if node["role"] == "usage":
         published["usage_database"] = ((5432, "tcp"),)
     if node["role"] == "hub":

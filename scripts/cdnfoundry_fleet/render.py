@@ -232,6 +232,9 @@ class Renderer:
         if "dnsdist" in services and state["features"]["monitoring"]["mode"] != "disabled":
             bind = node.get("monitor_ipv4") or node["bind_ipv4"]
             services["dnsdist"].setdefault("ports", []).append(f"{bind}:8083:8083/tcp")
+        if "pdns-lightning-node" in services and state["features"]["monitoring"]["mode"] != "disabled":
+            bind = node.get("monitor_ipv4") or node["bind_ipv4"]
+            services["pdns-lightning-node"].setdefault("ports", []).append(f"{bind}:8500:8500/tcp")
         if node.get("bind_ipv6"):
             self._add_ipv6_publications(services, node["bind_ipv6"])
         if "log-collector" in services:
@@ -543,6 +546,7 @@ class Renderer:
             "PROMETHEUS_CONTROL_TARGETS_FILE": "./generated/prometheus-control-targets.yml",
             "PROMETHEUS_NODE_TARGETS_FILE": "./generated/prometheus-node-targets.yml",
             "PROMETHEUS_DNS_TARGETS_FILE": "./generated/prometheus-dns-targets.yml",
+            "PROMETHEUS_DNS_LIGHTNING_TARGETS_FILE": "./generated/prometheus-dns-lightning-targets.yml",
             "GRAFANA_ADMIN_USER": "admin",
             "GRAFANA_BIND": "127.0.0.1:3000",
             "GRAFANA_COOKIE_SECURE": "true",
@@ -733,8 +737,9 @@ class Renderer:
             "DNS_LIGHTNING_BUCKET": dns_module.BUCKET,
             "DNS_LIGHTNING_REGION": store_module.entry(state).get("region", store_module.DEFAULT_REGION),
             "DNS_LIGHTNING_INSTANCE": node["name"],
-            "DNS_LIGHTNING_PRIMARY_ENDPOINT": "",
-            "DNS_LIGHTNING_NODE_ENDPOINT": "",
+            # Compose interpolates every service, including the ones in a profile that is off, so these never stay empty.
+            "DNS_LIGHTNING_PRIMARY_ENDPOINT": dns_module.UNUSED_ENDPOINT,
+            "DNS_LIGHTNING_NODE_ENDPOINT": dns_module.UNUSED_ENDPOINT,
         }
         if lightning and node["role"] == "control":
             values["DNS_LIGHTNING_PRIMARY_ENDPOINT"] = dns_module.store_endpoint_for_primary(state)
@@ -997,6 +1002,7 @@ class Renderer:
             atomic_write(generated / "prometheus-control-targets.yml", self._prometheus_control_targets(state, node), 0o644)
             atomic_write(generated / "prometheus-node-targets.yml", self._prometheus_targets(state, node), 0o644)
             atomic_write(generated / "prometheus-dns-targets.yml", self._prometheus_service_targets(state, "dns", node), 0o644)
+            atomic_write(generated / "prometheus-dns-lightning-targets.yml", self._prometheus_dns_lightning_targets(state, node), 0o644)
             atomic_write(generated / "prometheus-edge-targets.yml", self._prometheus_service_targets(state, "edge", node), 0o644)
             atomic_write(generated / "prometheus-vector-targets.yml", self._prometheus_service_targets(state, "vector", node), 0o644)
             atomic_write(generated / "prometheus-probe-targets.yml", self._prometheus_probe_targets(state), 0o644)
@@ -1093,6 +1099,27 @@ exec python3 ./reconcile-pdns-password.py
                 target = f"{control['public_ipv4']}:443"
                 labels = {"node": control["name"], "role": "control", "__scheme__": "https"}
             groups.append({"targets": [target], "labels": labels})
+        return yaml.safe_dump(groups, sort_keys=False) if groups else "[]\n"
+
+    def _prometheus_dns_lightning_targets(self, state: dict[str, Any], monitoring_node: dict[str, Any]) -> str:
+        """The Lightning Stream metrics of the DNS primary and of every DNS node, or an empty list with the catalog distribution."""
+        import yaml
+
+        if not dns_module.lightning_enabled(state):
+            return "[]\n"
+        groups = []
+        for node in sorted(state["nodes"].values(), key=lambda item: item["name"]):
+            if not node["enabled"] or node["role"] not in {"control", "dns", "dns-edge"}:
+                continue
+            same_host = node["name"] == monitoring_node["name"]
+            if node["role"] == "control":
+                if not same_host:
+                    continue
+                target, role = "pdns-lightning-primary:8500", "dns-primary"
+            else:
+                address = "pdns-lightning-node" if same_host else node.get("monitor_ipv4") or node["public_ipv4"]
+                target, role = f"{address}:8500", node["role"]
+            groups.append({"targets": [target], "labels": {"node": node["name"], "role": role}})
         return yaml.safe_dump(groups, sort_keys=False) if groups else "[]\n"
 
     def _prometheus_service_targets(

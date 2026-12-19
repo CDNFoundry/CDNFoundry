@@ -227,3 +227,23 @@ def test_an_external_store_without_the_reader_key_stops_the_render_of_a_node(sto
         store.ensure_secret(model.READER_SECRETS[1], value="reader-secret")
         Renderer(source_repo, store, tmp_path / "bundles").render(store.load(), node_name="dns-1")
     assert (tmp_path / "bundles/dns-1/secrets/dns-lightning-access-key").read_text() == "reader-key"
+
+
+def test_prometheus_scrapes_lightning_stream_only_in_that_mode_and_endpoints_are_never_empty(store: FleetState, source_repo: Path, tmp_path: Path) -> None:  # noqa: F811
+    with_dns_services(source_repo)
+    fleet(store)
+    renderer = Renderer(source_repo, store, tmp_path / "bundles")
+    state = store.load()
+    monitor = state["nodes"]["control-1"]
+    assert renderer._prometheus_dns_lightning_targets(state, monitor) == "[]\n"
+    out = render(store, source_repo, tmp_path)
+    for name in ("control-1", "dns-1", "pop-1"):
+        values = env_values(out / name / ".env.prod")
+        assert values.get("DNS_LIGHTNING_PRIMARY_ENDPOINT", "set") and values.get("DNS_LIGHTNING_NODE_ENDPOINT", "set"), "Compose refuses an empty required value"
+    lightning(store)
+    state = store.load()
+    targets = yaml.safe_load(renderer._prometheus_dns_lightning_targets(state, state["nodes"]["control-1"]))
+    by_node = {group["labels"]["node"]: group for group in targets}
+    assert by_node["control-1"]["targets"] == ["pdns-lightning-primary:8500"] and by_node["control-1"]["labels"]["role"] == "dns-primary"
+    assert by_node["dns-1"]["targets"] == ["192.0.2.31:8500"] and by_node["pop-1"]["labels"]["role"] == "dns-edge"
+    assert "8500" in render_firewall_script(state, state["nodes"]["dns-1"])

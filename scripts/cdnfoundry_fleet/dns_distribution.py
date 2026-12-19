@@ -16,6 +16,8 @@ from . import object_store as store_module
 from .common import ValidationError
 
 DNS_DISTRIBUTION_MODES = {"axfr", "lightning_stream"}
+# Rendered while a Lightning Stream endpoint is not in use, because Compose refuses an empty required value.
+UNUSED_ENDPOINT = "http://object-store:8333"
 BUCKET = "cdnfoundry-dns-lightning"
 # Written by the object store service (Fleet generates them) or supplied by the operator for an external store. A DNS node
 # gets the reader pair, which can list and read the DNS bucket and write nothing, so a stolen node cannot change any zone.
