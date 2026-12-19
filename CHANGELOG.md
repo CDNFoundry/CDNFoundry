@@ -18,6 +18,14 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Certificates for very large fleets.** The **Certificates** group of Platform settings gains six settings, all off by
+  default so an upgrade changes nothing: several certificate authorities (ZeroSSL and Google Trust Services next to the
+  configured one, each needing its external account binding in the environment) with automatic failover, several
+  accounts per authority with a per-account order budget, ACME Renewal Information (RFC 9773), a renewal spread window,
+  and sealing of each certificate key once to a rotated shared key instead of once per host. Revoking or removing a host
+  rotates the shared key, so that host can open no key sealed afterwards. Hosts that predate the feature keep receiving
+  their own envelopes. See [Managed TLS](docs/guides/tls.md#spreading-renewals-and-authorities).
+
 - **Roll a release out in waves.** `upgrade --waves` (or `configure-rollout --mode waves`) changes the serving hosts as
   a canary host, the rest of its PoP, 5 percent, 25 percent, and the rest, then the hosts that hold state one at a
   time. Hosts of a wave run side by side within a total and a share of each pool (one role in one PoP, the hubs of a

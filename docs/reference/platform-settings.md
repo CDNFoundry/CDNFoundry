@@ -217,13 +217,20 @@ month.
 | `acme_dns_ttl` | 30 | 1–300 |
 | `acme_initial_jitter_seconds` | 300 | 0–3,600 |
 | `tls_expiry_alert_days` | 14 | 1–60 |
+| `acme_authorities` | `primary` | Any of `primary`, `zerossl`, `google`; at least one |
+| `acme_accounts_per_authority` | 1 | 1–10 |
+| `acme_ari_enabled` | off | On or off |
+| `acme_renewal_window_days` | 0 | 0–23 |
+| `tls_shared_key_sealing` | off | On or off |
+| `tls_key_epoch_rotation_days` | 30 | 1–365 |
 
 - `acme_contact_email`: the contact address of the certificate authority
   account. Managed issuance reports itself unavailable while it is empty. The
   ingress proxy keeps its own certificate account, which still reads the
   `ACME_CONTACT_EMAIL` environment variable.
-- `acme_order_budget_per_hour`: the ceiling on new certificate orders, shared by
-  all workers.
+- `acme_order_budget_per_hour`: the ceiling on new certificate orders per hour
+  for each authority account, shared by all workers. With one authority and one
+  account it is the ceiling on all new orders.
 - `acme_renew_before_days`: hourly maintenance renews a managed certificate that
   expires inside this window.
 - `acme_challenge_lifetime_minutes` and `acme_dns_ttl`: how long a published DNS
@@ -231,6 +238,40 @@ month.
   the challenge lifetime by 30 minutes, or 60 minutes at the least, fails.
 - `acme_initial_jitter_seconds`: a first order starts after a random delay up to
   this long.
+- `acme_authorities`: the authorities that may issue managed certificates, tried
+  in the order `primary`, `zerossl`, `google`. `primary` is the directory in
+  `ACME_DIRECTORY_URL` (Let's Encrypt by default). `zerossl` and `google` (Google
+  Trust Services) are free, and each needs an external account binding from its
+  operator in the control plane environment (`ACME_ZEROSSL_EAB_KID` and
+  `ACME_ZEROSSL_EAB_HMAC_KEY`, `ACME_GOOGLE_EAB_KID` and `ACME_GOOGLE_EAB_HMAC_KEY`);
+  one listed without both values is skipped. When an authority is unreachable,
+  answers 5xx or rate limits an order, the order moves to the next authority and
+  the failed one is left alone for 15 minutes. The default lists only `primary`,
+  which behaves as before.
+- `acme_accounts_per_authority`: each authority counts new orders per account, so
+  more accounts raise the hourly total. A stable hash of the order picks the
+  account, and the next account takes over when one has spent its budget. Set the
+  budget at or below the authority's published limit for one account.
+- `acme_ari_enabled`: ask the issuing authority for its renewal window (ACME
+  Renewal Information, RFC 9773) once a day, renew at a stable point inside it,
+  and name the old certificate in the new order. An authority that offers no
+  renewal information, or cannot be reached, leaves the spread window below in force.
+- `acme_renewal_window_days`: renewals of certificates issued together are spread
+  over this many days, starting at the **Renew before expiry** threshold, by a
+  stable hash of the certificate id. The spread never leaves a certificate
+  closer than 7 days to expiry, so with 30 days before expiry it holds at most 23.
+  0 renews every certificate on the threshold day, as before. Certificates issued
+  before the spread was turned on receive their renewal time on the next
+  maintenance run.
+- `tls_shared_key_sealing`: seal each certificate private key once to a shared
+  key that every enrolled host can open, instead of once per host. Hosts that
+  predate the feature, and any host while the setting is off, keep receiving
+  keys sealed to their own identity. Revoking or removing a host rotates the
+  shared key at once, so that host can open no key sealed afterwards. See
+  [Managed TLS](../guides/tls.md#spreading-renewals-and-authorities).
+- `tls_key_epoch_rotation_days`: how often the shared key is replaced. A
+  certificate moves to the new key the next time a host fetches it, and a shared
+  key no certificate uses any more is removed.
 - `tls_expiry_alert_days`: active certificates that expire inside this window
   raise the administrator notification, the expiring-certificates count on the
   health page and `cdnfoundry_tls_certificates_expiring`.

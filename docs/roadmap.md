@@ -585,6 +585,12 @@ minutes on 64 workers, with the interactive compile lane's queue age unchanged.
   authorities' limits, not CPU.
 - **Acceptance:** a simulated renewal wave of 100,000 certificates completes inside its window with no certificate
   closer than 20 days to expiry; a revoked host can open no key issued after its revocation.
+- **Status (2026-12-19):** built, off by default. The settings, the failover across authorities and accounts, ARI
+  and the spread window, shared key sealing with rotation on revocation, and the agent change are in place. Tested
+  against a simulated clock only: 100,000 certificates issued together renew no closer than 20.00 days to expiry through
+  a 48 hour outage of the first authority (`CertificateRenewalWaveTest`); a revoked host opens no key sealed after its
+  revocation (`SharedKeySealingTest`). Not yet run against a real authority, a real ARI endpoint, or a ZeroSSL or
+  Google Trust Services account, and the agent change has not run on a staging fleet.
 
 ##### PERF-1: whole CPUs and no CPU quota pauses
 

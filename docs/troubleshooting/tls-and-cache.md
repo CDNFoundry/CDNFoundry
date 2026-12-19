@@ -22,7 +22,7 @@ Check that:
 - the domain is active and its nameservers are verified;
 - the domain has a proxied hostname;
 - ACME (the automatic certificate protocol) is enabled and an order budget remains
-  (**New orders per hour** under **Settings → Platform settings → Certificates**, 20 by default) and the contact email is set.
+  (**New orders per hour** under **Settings → Platform settings → Certificates**, 20 by default, counted per authority account) and the contact email is set. If you listed ZeroSSL or Google Trust Services, check that its external account binding is in the control plane environment; an authority without it is skipped.
 
 A DNS-only domain has no order. This is correct.
 

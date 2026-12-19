@@ -143,6 +143,7 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `ACME_CONTACT_EMAIL` | control | Contact of the ingress proxy's certificate account. It also seeds the **Certificates** setting once, when the migration first runs; afterwards the setting in Platform settings is the only source for managed issuance |
 | `ACME_DIRECTORY_URL` | control | Let's Encrypt production directory by default |
 | `TLS_UPLOAD_TRUST_FILE` | control | Optional PEM bundle of root certificates that replaces the system store when validating uploaded certificate chains. Leave empty to trust the operating system roots; set it for a private PKI. `compose.prod.yml` passes the variable to the containers but does not mount a file. Add a read-only mount of the bundle with a Compose override, and set the variable to the path inside the container. |
+| `ACME_ZEROSSL_EAB_KID`, `ACME_ZEROSSL_EAB_HMAC_KEY`, `ACME_GOOGLE_EAB_KID`, `ACME_GOOGLE_EAB_HMAC_KEY` | optional, secret | External account binding of ZeroSSL and Google Trust Services. An authority listed in Platform settings without both of its values is never used |
 | `ACME_VERIFY_TLS` | optional | Verify ACME directory TLS; default true, false only for local Pebble |
 | `ACME_DNS_PROBE_SERVER` | optional | Direct DNSdist probe hostname for test or private installations; production defaults to each enabled cluster's nameservers |
 

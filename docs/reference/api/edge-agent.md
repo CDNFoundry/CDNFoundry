@@ -35,7 +35,8 @@ enabled edge.
 | `GET` | `/origin-policy?checksum=` | Fetch the signed platform origin destination policy (blocked addresses and networks, private allowlist). Returns only `unchanged` while the checksum matches |
 | `GET` | `/config/manifest?cursor=` | Fetch up to 500 newer artifact descriptors |
 | `GET` | `/config/artifacts/{checksum}` | Fetch one signed encoded artifact |
-| `GET` | `/certificates/{certificate}/key` | Fetch a certificate private key sealed to this edge's identity key. The edge must host a domain that uses the certificate, or the route answers `404` |
+| `GET` | `/certificates/{certificate}/key` | Fetch a certificate private key sealed to this edge's identity key. The edge must host a domain that uses the certificate, or the route answers `404`. With `?format=shared` and shared key sealing on, the answer is `format: shared` and an `epoch_id`, sealed to the shared key that `/key-epochs` delivers; an agent that sends no format always receives its own envelope |
+| `GET` | `/key-epochs` | Fetch the shared sealing keys, each sealed to this edge's identity key. Answers `404` while **Seal certificate keys once per certificate** is off |
 | `GET` | `/config/full` | Fetch a bounded, signed, gzip recovery snapshot |
 | `POST` | `/config/applied` | Acknowledge that a sequence is active |
 | `POST` | `/config/rejected` | Record that one domain's artifact was rejected. The reason is a lowercase identifier. An unknown reason is stored as reported and never refused |
