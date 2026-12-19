@@ -192,6 +192,16 @@ The provider egress cost is yours: the control plane reads the log back (hubs an
 
 With an external service, Fleet creates no `object-store-access-key` or `object-store-secret-key`, runs no `object-store` service on any node, and rotates nothing: rotate the keys at the provider and run `set-secret` again.
 
+## The DNS bucket
+
+The same store can carry the zone snapshots of the optional [Lightning Stream DNS distribution](dns-nodes.md#distribute-zones-with-lightning-stream). It uses its own bucket, `cdnfoundry-dns-lightning`, and its own identities:
+
+- The DNS primary writes with the store's one identity, like the control plane.
+- Every DNS node reads with a second identity, `dns-node-reader`, that has `Read` and `List` on the DNS bucket and nothing else. Fleet generates the pair and adds the identity to the store's identity file for the single node and the distributed store. For an external service, create a read-only key on your side and store it with `set-secret dns-lightning-reader-access-key` and `dns-lightning-reader-secret-key`.
+- DNS nodes reach a distributed store over TLS at `https://<first serving store node>:8333`, with the fleet CA mounted on the node. They do not use the balancer, which lives on the control network. An external store uses its own endpoint.
+
+The store cannot be turned off while the DNS distribution depends on it. A snapshot is a whole copy of a database, so size the store's bandwidth and disk for the zone count: see [the measurements](dns-nodes.md#measured-results).
+
 ## Configuration
 
 | Variable | Meaning |

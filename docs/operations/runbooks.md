@@ -61,6 +61,8 @@ run `control demote` on it, or confirm that it is powered off.
 5. Run the cluster test, enable only after success, then reconcile DNS.
 6. Verify SOA serial monotonicity and active checksum.
 
+With the Lightning Stream distribution, a `DNSLightningStreamLag` alert means a node is behind the primary's newest snapshot. Follow [a DNS node serves old data](../troubleshooting/dns.md#a-dns-node-serves-old-data-with-the-lightning-stream-distribution). The node keeps answering its last valid data meanwhile.
+
 Do not publish PowerDNS port 8081 or copy drift from PowerAdmin.
 
 ## Edge or cell failure

@@ -27,7 +27,7 @@ Publish only these:
 - The shared and quarantine OpenResty HTTP and HTTPS addresses you intend to serve.
 - Edge-control mutual TLS, limited to the exact edge source addresses.
 - The telemetry TLS gateway, limited to its allowed sources.
-- The DNS primary's TSIG-signed transfer port 5300, limited to the DNS node addresses.
+- The DNS primary's TSIG-signed transfer port 5300, limited to the DNS node addresses (not published with the Lightning Stream distribution).
 
 Keep these private: PostgreSQL, Valkey, PowerDNS, ClickHouse, Vector internals,
 Prometheus, Alertmanager, Loki, node-exporter, the OpenResty control endpoint, and

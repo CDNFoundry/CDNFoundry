@@ -42,7 +42,7 @@ application image does not run database migrations. You run them explicitly.
 | `pdns-auth` | A private PowerDNS DNS node. It is a secondary that pulls zones from `pdns-primary`; its local SQLite store is a cache the primary can rebuild |
 | `pdns-db` | PostgreSQL database for the hidden primary. Rebuildable from the control database |
 | `pdns-migrate` | One-shot tool for PowerDNS runtime migrations |
-| `pdns-primary` | The hidden primary PowerDNS on the control host. Laravel writes zones here. DNS nodes pull them over TSIG-signed transfers on port 5300 |
+| `pdns-primary` | The hidden primary PowerDNS on the control host. Laravel writes zones here. DNS nodes pull them over TSIG-signed transfers on port 5300. With the optional Lightning Stream distribution, the primary uses the LMDB backend and its zones travel as snapshots through the object store instead (see [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream)) |
 
 PowerAdmin exists only in the development Compose file and is for diagnosis.
 CDNFoundry treats any edit made there as drift.

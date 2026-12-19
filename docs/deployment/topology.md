@@ -142,7 +142,7 @@ docker compose --env-file .env.prod \
 
 **Expected result:** DNSdist answers UDP and TCP on port 53. The GeoIP (MMDB) updater must activate a valid database before PowerDNS becomes ready, and DNSdist starts after PowerDNS is healthy.
 
-A DNS node keeps a local SQLite store that the primary can rebuild, so it needs no database setup. It has no inbound management endpoint. Its agent configures the local PowerDNS and pulls zones from the hidden primary (see [DNS nodes](../operations/dns-nodes.md)). Never publish PowerDNS port 8081 on any host. Publish the primary's transfer port 5300 only to the DNS node addresses.
+A DNS node keeps a local SQLite store that the primary can rebuild, so it needs no database setup. It has no inbound management endpoint. Its agent configures the local PowerDNS and pulls zones from the hidden primary (see [DNS nodes](../operations/dns-nodes.md)). Never publish PowerDNS port 8081 on any host. Publish the primary's transfer port 5300 only to the DNS node addresses. With the optional Lightning Stream distribution the primary publishes no port 5300, and a DNS node keeps its LMDB database in a volume that the object store can always refill.
 
 ### 9. Configure platform state
 
@@ -205,7 +205,7 @@ Fleet can render hosts with separated roles and external data endpoints, so you 
 | 80 and 443 | Edge gateway | The Internet |
 | Browser and API HTTPS | Control | Operators and API clients, through the authenticated reverse proxy in front of Caddy (`CONTROL_BIND` is `127.0.0.1:8080` by default) |
 | 8443 | Control (edge-control, `EDGE_CONTROL_BIND`) | Edge hosts, with mutual TLS |
-| 5300 | Control (PowerDNS primary) | DNS node addresses only |
+| 5300 | Control (PowerDNS primary), not with the Lightning Stream distribution | DNS node addresses only |
 
 Everything else stays private, including 8081 (PowerDNS API), databases, Valkey, ClickHouse, and Grafana. The full list is in [Services and ports](../reference/services-and-ports.md).
 
