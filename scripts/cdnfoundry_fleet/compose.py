@@ -113,6 +113,7 @@ def select_services(
     upload_scanner: bool = False,
     object_store: bool = False,
     object_store_balancer: bool = False,
+    dns_lightning: bool = False,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
         raise ValidationError(f"Unsupported role: {role}")
@@ -133,6 +134,10 @@ def select_services(
         active_profiles.add("object-store-balancer")
     if upload_scanner and "edge" in active_profiles:
         active_profiles.add("upload-scanner")
+    if dns_lightning and "control" in active_profiles:
+        active_profiles.add("dns-lightning-primary")
+    if dns_lightning and "dns" in active_profiles:
+        active_profiles.add("dns-lightning-node")
 
     selected: set[str] = set()
     for name, service in services.items():

@@ -11,6 +11,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
+from .dns_distribution import lightning_enabled
 from .object_store import NODE_PORTS
 
 # Internal listeners and the roles that publish them. Ports are published by Docker (forwarded path)
@@ -49,6 +50,9 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
     """An idempotent root script that applies the default-deny rules for this node and reapplies them after a reboot."""
     v4, v6 = fleet_addresses(state)
     published = dict(FORWARDED_PORTS)
+    if lightning_enabled(state):
+        # Zones travel through the object store; the primary publishes no transfer port.
+        published.pop("powerdns_transfer")
     if node["role"] == "usage":
         published["usage_database"] = ((5432, "tcp"),)
     if node["role"] == "hub":

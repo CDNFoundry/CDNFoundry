@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import databases, ha, rollout
+from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
 from .common import (
     StateError,
@@ -65,7 +66,7 @@ GLOBAL_SECRET_NAMES = {
 # `usage-db-password` is the password of a remote usage database the operator supplies.
 # `object-store-*` are created only while the optional object store is on.
 # `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
-OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS}
+OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -184,6 +185,7 @@ class FleetState:
                 "origin_probe": {"mode": "disabled"},
                 "upload_scanner": {"mode": "disabled"},
                 "object_store": {"mode": "auto"},
+                "dns_distribution": {"mode": "axfr", "packet_cache_entries": 0, "packet_cache_max_ttl": 3},
             },
             "nodes": {},
             "metadata": {
@@ -310,6 +312,7 @@ class FleetState:
         ha.validate(state)
         databases.validate(state)
         validate_object_store(state)
+        validate_dns_distribution(state)
         if sum(1 for node in state.get("nodes", {}).values() if node.get("role") == "usage") > 1:
             raise ValidationError("At most one usage-role node is supported")
         if monitoring.get("mode") == "dedicated":
@@ -503,9 +506,16 @@ class FleetState:
             if mode == "distributed":
                 section["masters"] = list(config.get("masters") or previous.get("masters") or choose_masters(candidate))
             candidate["features"][feature] = section
+        elif feature == "dns_distribution":
+            candidate["features"][feature] = normalize_dns_distribution(config, candidate["features"].get("dns_distribution", {}))
         else:
             raise ValidationError(f"Unknown feature: {feature}")
         self.validate(candidate, require_secrets=False)
+        if feature == "dns_distribution" and candidate["features"][feature]["mode"] == "lightning_stream" and not self.dry_run \
+                and object_store_kind(candidate) != "external":
+            # The nodes' read-only key pair of a Fleet-run object store; an external store's pair is the operator's.
+            for name in READER_SECRETS:
+                self.ensure_secret(name)
         self._write(candidate)
         return candidate
 

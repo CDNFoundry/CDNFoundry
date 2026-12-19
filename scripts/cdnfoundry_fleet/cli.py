@@ -18,6 +18,7 @@ from .render import Renderer
 from .state import (
     BACKUP_MODES,
     ORIGIN_PROBE_MODES,
+    DNS_DISTRIBUTION_MODES,
     OBJECT_STORE_MODES,
     UPLOAD_SCANNER_MODES,
     GLOBAL_SECRET_NAMES,
@@ -51,6 +52,7 @@ SETUP_FEATURE_FIELDS = {
     "origin_probe": {"mode"},
     "upload_scanner": {"mode"},
     "object_store": {"mode", "endpoint", "bucket", "region", "path_style"},
+    "dns_distribution": {"mode", "packet_cache_entries", "packet_cache_max_ttl"},
     "databases": {"control", "usage"},
 }
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
@@ -243,6 +245,11 @@ def parser() -> argparse.ArgumentParser:
     store_command.add_argument("--bucket", help="external mode: the bucket that holds the change log (default cdnfoundry-change-log)")
     store_command.add_argument("--region", help="external mode: the S3 region name (default us-east-1; Cloudflare R2 uses auto)")
     store_command.add_argument("--virtual-host-style", action="store_true", help="external mode: address the bucket as BUCKET.endpoint instead of endpoint/BUCKET")
+
+    dns_command = sub.add_parser("configure-dns-distribution", parents=[command_common], help="Choose how zones reach the DNS nodes (catalog zone and transfers, or PowerDNS Lightning Stream through the object store) and size the DNSdist packet cache")
+    dns_command.add_argument("--mode", choices=sorted(DNS_DISTRIBUTION_MODES), help="axfr (default) keeps the catalog zone and signed transfers; lightning_stream stores the primary in LMDB and copies it to every node through the object store, and needs a distributed or external object store")
+    dns_command.add_argument("--packet-cache-entries", type=int, help="the DNSdist packet cache size in entries; 0 (default) turns it off")
+    dns_command.add_argument("--packet-cache-max-ttl", type=int, help="the longest time in seconds DNSdist keeps any answer, whatever its record TTL (1 to 30, default 3)")
 
     object_store = sub.add_parser("object-store", parents=[command_common], help="Show the distributed object store (`status`), show a change first (`plan`), add, remove or replace a node (`add`, `remove`, `replace`), or restore the inventory from before the last change (`rollback`)")
     object_store.add_argument("object_store_action", choices=["status", "plan", "add", "remove", "replace", "rollback"], help="status shows masters, nodes and replication; plan shows what a change would do; add, remove and replace run it; rollback restores the inventory from before the last change")
@@ -1057,6 +1064,23 @@ def execute(args: argparse.Namespace) -> int:
             elif args.mode == "distributed":
                 note = "run apply-config: the object-store nodes start first, then the control nodes get the balancer"
             print(json.dumps({"status": "configured", "feature": "object_store", "mode": args.mode, "masters": state["features"]["object_store"].get("masters"), "next": note}))
+        elif args.command == "configure-dns-distribution":
+            settings = {}
+            if args.mode:
+                settings["mode"] = args.mode
+            if args.packet_cache_entries is not None:
+                settings["packet_cache_entries"] = args.packet_cache_entries
+            if args.packet_cache_max_ttl is not None:
+                settings["packet_cache_max_ttl"] = args.packet_cache_max_ttl
+            if not settings:
+                raise ValidationError("Give --mode, --packet-cache-entries or --packet-cache-max-ttl")
+            state = store.configure_feature(state, "dns_distribution", settings)
+            section = state["features"]["dns_distribution"]
+            note = "run apply-config: the control node and every DNS node are redeployed"
+            if section["mode"] == "lightning_stream":
+                note = ("run apply-config. Then run a global DNS reconcile (Infrastructure, DNS primary) so the zones are written to the LMDB primary. "
+                        "For an external object store, first store the read-only node key pair with set-secret (dns-lightning-reader-access-key and dns-lightning-reader-secret-key)")
+            print(json.dumps({"status": "configured", "feature": "dns_distribution", **section, "next": note}))
         elif args.command in {"render", "validate"}:
             renderer = Renderer(Path(args.repo_root), store, output_dir, dry_run=args.dry_run)
             store.validate(state, require_secrets=not args.dry_run)
