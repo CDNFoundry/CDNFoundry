@@ -30,6 +30,11 @@ Add one section per admitted item, using this shape, and keep it short:
 An item is `open`, `in progress`, `blocked` (say on what) or `done` (say the commit range and which tests ran).
 Record implementation, documentation, automated and runtime qualification, and browser results separately.
 
+**Release 2.9.0 (19 December 2026).** The owner chose to release before the whole programme is finished. 2.9.0
+ships FIX-1, FEAT-1 to FEAT-3, and the parts of PERF-2, PERF-3, PERF-5, PERF-15, PERF-18, PERF-21, PERF-22, PERF-26,
+PERF-34, PERF-37 and PERF-40 that their status notes record, every new capability off by default. Each item's open
+gates stay listed under it. Every other item of the programme, and FEAT-4, is still open and continues on `dev` after 2.9.0.
+
 ## Open fixes
 
 ### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
