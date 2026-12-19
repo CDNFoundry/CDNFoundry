@@ -433,11 +433,27 @@ func queryUint(r *http.Request, name string, fallback uint64) uint64 {
 	return fallback
 }
 
+// queryBounded reads a small count from the query and never returns more than limit, so a caller cannot ask for an
+// unbounded wait or page.
+func queryBounded(r *http.Request, name string, fallback, limit int) int {
+	value, err := strconv.ParseUint(r.URL.Query().Get(name), 10, 32)
+	if errors.Is(err, strconv.ErrRange) {
+		return limit
+	}
+	if err != nil {
+		return min(fallback, limit)
+	}
+	if value > uint64(limit) {
+		return limit
+	}
+	return int(value)
+}
+
 // serveList answers like the control plane: segments after the caller's sequence, or 304 after a bounded wait.
 func (h *hub) serveList(w http.ResponseWriter, r *http.Request) {
 	after := queryUint(r, "after", 0)
-	wait := min(queryUint(r, "wait", 0), relayLongPollWait)
-	limit := int(min(queryUint(r, "limit", relayListLimit), relayListLimit))
+	wait := queryBounded(r, "wait", 0, relayLongPollWait)
+	limit := queryBounded(r, "limit", relayListLimit, relayListLimit)
 	segments, changed := h.after(after, limit)
 	if len(segments) == 0 && wait > 0 {
 		if h.waiters.Add(1) > hubMaxWaiters {
