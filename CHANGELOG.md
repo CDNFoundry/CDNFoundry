@@ -24,6 +24,17 @@ single source of truth; `make version-check` enforces it.
   from the command line, and **Upgrade** and **Inventory** in Fleet web show the same. Nodes gain a `pop` field, and an
   older inventory loads with each host as its own PoP. See [Roll a release out in waves](docs/operations/fleet-waves.md).
 
+- **An optional Lightning Stream DNS distribution, batched zone writes, and a DNSdist packet cache.** `configure-dns-distribution
+  --mode lightning_stream` stores the zones of the hidden primary in the PowerDNS LMDB backend and copies them through the
+  object store to every DNS node with PowerDNS Lightning Stream, so a change reaches the nodes without NOTIFY, AXFR, a catalog
+  zone, or the agent's DNS loop. It needs a distributed or external object store, adds the `pdns-lightning-primary` and
+  `pdns-lightning-node` services, the read-only store identity `dns-node-reader`, a project-built `lightning-stream` image,
+  the `DNSLightningStreamLag` alert, and the settings `DNS_DISTRIBUTION`, `DNSDIST_PACKET_CACHE_ENTRIES`,
+  `DNSDIST_PACKET_CACHE_MAX_TTL` and `DNS_LIGHTNING_*`. The catalog and transfer distribution stays the default. Global
+  reconciles and restores write zones in batches of 50 on the bulk lane in both modes. The DNSdist packet cache is off by
+  default, bounded by entries and a 1 to 30 second ceiling, and never caches `_acme-challenge.` names. See
+  [DNS nodes](docs/operations/dns-nodes.md#distribute-zones-with-lightning-stream).
+
 - **A batched recompile of the change log, on its own lane.** When the record format of the change log changes,
   `cdnf:change-log:recompile` (run every five minutes by the scheduler, and by hand with `--force`, `--retry-failed`
   and `--status`) writes every domain again in chunks. One job compiles 500 to 2,000 domains (the **Recompile chunk

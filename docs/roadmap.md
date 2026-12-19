@@ -711,6 +711,19 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 - **Acceptance:** 1,000,000 zones and 20,000,000 records on the primary and 150 simulated PoPs; a record change
   answered by every PoP within 5 s at p95; a 4-core node answers 50,000 queries per second with p99 below 2 ms and
   no loss.
+- **Status (implemented, acceptance not met):** the optional `lightning_stream` mode, the batched zone writes, the
+  DNSdist packet cache setting (off by default), Fleet rendering, the Lightning Stream image, the lag metric and the
+  `DNSLightningStreamLag` alert are committed with their tests and
+  [documentation](operations/dns-nodes.md#distribute-zones-with-lightning-stream). The catalog and transfer path stays
+  the default and unchanged. Measured on one shared host (not the acceptance size): 100,000 zones and 1,100,000
+  records, a change reached 4 nodes in 6.0 s at p95 (4.0 s at 10,000 zones); a new node filled in 25.5 s; the primary
+  accepted about 70 zones per second; a node kept answering through a store outage and a corrupt snapshot. Not met:
+  (1) Lightning Stream snapshots are whole copies of each database, not small differences, so change time and node
+  download grow with the zone count and one database misses 5 s past roughly 50,000 zones; (2) the primary API writes
+  about 70 zones per second, not 500; (3) 50,000 queries per second with p99 below 2 ms was not reached on the shared
+  host (about 30,000 to 35,000 answers per second, 2 to 3 percent UDP receive-buffer loss); (4) 1,000,000 zones and 150
+  simulated PoPs were not run. Open decision: split the zones over several independent primaries (each with its own
+  small database and snapshot, so each PoP merges only small snapshots) or accept a longer change time at scale.
 
 #### Stage: telemetry and analytics
 
