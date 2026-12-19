@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 95 alerts.
+There are 96 alerts.
 
 ## Team: noc
 
@@ -40,6 +40,7 @@ There are 95 alerts.
 | `UploadScannerUnavailable` | critical | 5m | An edge that offers upload scanning has no working scanner, so protected uploads are refused | [Runbook](../operations/runbooks.md#upload-scanner-unavailable) | Security overview |
 | `AcmeIssuanceFailing` | warning | 15m | Managed certificate orders are failing as often as they succeed | [Runbook](../operations/runbooks.md#acme-failure) | TLS posture |
 | `CellRulesetDiffers` | warning | 2m | A cell runs a WAF engine or rule set that differs from the pinned version, or does not report it | [Runbook](../operations/runbooks.md#cell-ruleset-differs) | Config & purge propagation |
+| `DNSLightningStreamLag` | warning | 3m | A DNS node is more than a minute behind the newest zone snapshot of the DNS primary | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `DnsSerialPropagationSlow` | warning | 2m | A DNS deployment has waited over five minutes to reach its desired serial | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `EdgeCacheHitCollapse` | warning | 15m | The cache hit ratio fell below half of its value at the same time yesterday | [Runbook](../operations/runbooks.md#cache-hit-collapse) | Cache |
 | `EdgeCellCapacityPressure` | warning | 5m | A bounded edge-cell resource is nearing its limit | [Runbook](../operations/runbooks.md#cell-cache-or-compression-pressure) | PoP detail |

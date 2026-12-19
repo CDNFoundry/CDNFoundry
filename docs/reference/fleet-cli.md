@@ -132,6 +132,16 @@ Choose where the control database or the usage database runs: in the fleet, or o
 | `--ca-file` `CA_FILE` | PEM file with the CA certificates that sign the server certificate; without it the system roots are used |
 | `--clear-ca` | Stop using a stored CA file and use the system roots |
 
+## configure-dns-distribution
+
+Choose how zones reach the DNS nodes (catalog zone and transfers, or PowerDNS Lightning Stream through the object store) and size the DNSdist packet cache.
+
+| Option | Meaning |
+| --- | --- |
+| `--mode` `MODE` | axfr (default) keeps the catalog zone and signed transfers; lightning_stream stores the primary in LMDB and copies it to every node through the object store, and needs a distributed or external object store (one of `axfr`, `lightning_stream`) |
+| `--packet-cache-entries` `PACKET_CACHE_ENTRIES` | the DNSdist packet cache size in entries; 0 (default) turns it off |
+| `--packet-cache-max-ttl` `PACKET_CACHE_MAX_TTL` | the longest time in seconds DNSdist keeps any answer, whatever its record TTL (1 to 30, default 3) |
+
 ## configure-edge-registration
 
 Store a control-plane-created edge UUID and one-time bootstrap token.
