@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Throwable;
 
@@ -20,6 +21,12 @@ class TlsOrder extends Model
     public const CUSTOMER_FAILURE_SURGE = 20;
 
     public const CUSTOMER_FAILURE_WINDOW_MINUTES = 15;
+
+    /** @return BelongsTo<AcmeAccount, $this> */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(AcmeAccount::class, 'acme_account_id');
+    }
 
     public function challenges(): HasMany
     {
@@ -63,7 +70,7 @@ class TlsOrder extends Model
     protected function casts(): array
     {
         return [
-            'names' => 'array', 'authorization_urls' => 'array',
+            'names' => 'array', 'authorization_urls' => 'array', 'attempted_authorities' => 'array',
             'private_key_ciphertext' => 'encrypted',
             'available_at' => 'immutable_datetime', 'started_at' => 'immutable_datetime',
             'finished_at' => 'immutable_datetime', 'next_poll_at' => 'immutable_datetime',

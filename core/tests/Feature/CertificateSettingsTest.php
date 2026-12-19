@@ -26,12 +26,14 @@ class CertificateSettingsTest extends TestCase
         SystemSetting::query()->where('group', 'certificates')->delete();
         config(['platform.environment_seed' => []]);
         (require base_path('database/migrations/2026_12_18_000300_move_certificate_and_geoip_tunables_to_platform_settings.php'))->up();
+        $this->addSpreadSettings();
         $values = (new PlatformSettings)->values('certificates');
 
         $this->assertSame([
             'acme_contact_email' => '', 'acme_order_budget_per_hour' => 20, 'acme_renew_before_days' => 30,
             'acme_challenge_lifetime_minutes' => 30, 'acme_dns_ttl' => 30, 'acme_initial_jitter_seconds' => 300,
-            'tls_expiry_alert_days' => 14,
+            'tls_expiry_alert_days' => 14, 'acme_authorities' => ['primary'], 'acme_accounts_per_authority' => 1,
+            'acme_ari_enabled' => false, 'acme_renewal_window_days' => 0, 'tls_shared_key_sealing' => false, 'tls_key_epoch_rotation_days' => 30,
         ], $values);
         $this->assertSame(48, app(PlatformSettings::class)->integer('telemetry', 'mmdb_stale_hours'));
     }
@@ -75,12 +77,14 @@ class CertificateSettingsTest extends TestCase
         ]]);
 
         (require base_path('database/migrations/2026_12_18_000300_move_certificate_and_geoip_tunables_to_platform_settings.php'))->up();
+        $this->addSpreadSettings();
 
         $settings = new PlatformSettings;
         $this->assertSame([
             'acme_contact_email' => 'ops@example.test', 'acme_order_budget_per_hour' => 40, 'acme_renew_before_days' => 30,
             'acme_challenge_lifetime_minutes' => 45, 'acme_dns_ttl' => 30, 'acme_initial_jitter_seconds' => 300,
-            'tls_expiry_alert_days' => 21,
+            'tls_expiry_alert_days' => 21, 'acme_authorities' => ['primary'], 'acme_accounts_per_authority' => 1,
+            'acme_ari_enabled' => false, 'acme_renewal_window_days' => 0, 'tls_shared_key_sealing' => false, 'tls_key_epoch_rotation_days' => 30,
         ], $settings->values('certificates'));
         $this->assertSame(72, $settings->integer('telemetry', 'mmdb_stale_hours'));
     }
@@ -133,5 +137,14 @@ class CertificateSettingsTest extends TestCase
         app(PlatformSettings::class)->update('certificates', ['acme_renew_before_days' => 14]);
         (new EnsureManagedCertificates($domain->id))->handle();
         $this->assertSame(0, TlsOrder::query()->count(), 'outside a 14-day window');
+    }
+
+    /** The settings the expand migration adds to the row the older migration just recreated. */
+    private function addSpreadSettings(): void
+    {
+        $migration = require base_path('database/migrations/2026_12_19_000300_add_certificate_authority_spread_and_shared_key_sealing.php');
+        $row = SystemSetting::query()->find('certificates');
+        $reflection = new \ReflectionClassConstant($migration, 'SETTINGS');
+        $row->update(['values' => $row->values + $reflection->getValue()]);
     }
 }
