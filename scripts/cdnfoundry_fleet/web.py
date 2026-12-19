@@ -362,10 +362,15 @@ class FleetWeb:
 
     def _rollout_settings_form(self) -> str:
         values = self.read(lambda e: e.rollout_settings())
-        labels = {"parallel_total": "Hosts at the same time", "pop_share_percent": "Share of a pool at the same time (percent)", "soak_seconds": "Soak after each wave (seconds)",
-                  "error_rate_percent": "Halt above this error rate (percent)", "p95_latency_ms": "Halt above this 95th percentile latency (ms)", "store_lag_seconds": "Halt above this store lag (seconds)"}
-        fields = ('<label>Rollout mode<select name="mode">' + "".join(f'<option value="{m}"{" selected" if values["mode"] == m else ""}>{"One host at a time" if m == "serial" else "In waves"}</option>' for m in ro.ROLLOUT_MODES) + "</select></label>"
-                  + "".join(f'<label>{esc(labels[k])}<input name="{k}" inputmode="decimal" value="{esc(values[k])}" required></label>' for k in ro.SETTINGS))
+        labels = {"parallel_total": ("Hosts at the same time", "1 to 64. Hosts of one wave that change together."),
+                  "pop_share_percent": ("Share of a pool at the same time (percent)", "1 to 50. A pool of two or more never loses its last host."),
+                  "soak_seconds": ("Soak after each wave (seconds)", "0 to 3600. Fleet waits this long before it reads the limits."),
+                  "error_rate_percent": ("Halt above this error rate (percent)", "0.1 to 100. Share of 5xx answers of the changed hosts."),
+                  "p95_latency_ms": ("Halt above this 95th percentile latency (ms)", "50 to 60000. Request time of the changed hosts."),
+                  "store_lag_seconds": ("Halt above this store lag (seconds)", "5 to 3600. Lag of the changed hosts.")}
+        fields = ('<label>Rollout mode<select name="mode">' + "".join(f'<option value="{m}"{" selected" if values["mode"] == m else ""}>{"One host at a time" if m == "serial" else "In waves"}</option>' for m in ro.ROLLOUT_MODES)
+                  + '</select><span class="hint">In waves runs the waves of the plan for every upgrade; one host at a time is the default.</span></label>'
+                  + "".join(f'<label>{esc(labels[k][0])}<input name="{k}" inputmode="decimal" value="{esc(values[k])}" placeholder="{esc(ro.SETTINGS[k][0])}" required><span class="hint">{esc(labels[k][1])}</span></label>' for k in ro.SETTINGS))
         return "<h2>Rollout settings</h2>" + self.action_form("/rollout/settings", "Save rollout settings", fields=fields)
 
     def _logs_page(self, path: str, nodes: dict[str, Any], query: dict[str, list[str]]) -> tuple[int, str]:
