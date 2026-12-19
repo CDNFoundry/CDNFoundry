@@ -12,6 +12,10 @@ RUN git init -q . \
     && git fetch -q --depth 1 https://github.com/PowerDNS/lightningstream.git "${LIGHTNING_STREAM_COMMIT}" \
     && git checkout -q FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = "${LIGHTNING_STREAM_COMMIT}"
+# Dependencies of the pinned release with published advisories move to their first fixed versions. Remove a line once
+# the upstream release requires that version itself.
+RUN go get github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.64.0 \
+        golang.org/x/crypto@v0.58.1-0.20261009181718-2f1f834330b2
 RUN GOBIN=/usr/local/bin go install -trimpath ./cmd/lightningstream \
     && mkdir /licenses && cp LICENSE /licenses/lightningstream.LICENSE
 
