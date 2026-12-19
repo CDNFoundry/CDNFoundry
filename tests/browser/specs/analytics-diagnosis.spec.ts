@@ -35,7 +35,7 @@ test('a domain user diagnoses cache misses and origin failures', async ({ page }
 
 test('an administrator reads the same tables in the origin focus', async ({ page }) => {
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
-    await page.goto('/admin/telemetry?view=origin&domain_id=1');
+    await page.goto('/admin/telemetry?view=origin&domain=1');
     await settle(page);
     const details = page.getByTestId('telemetry-investigation');
     await expect(details.getByTestId('investigation-table-reasons').locator('tbody tr').nth(0)).toContainText('504 Gateway timeout');
