@@ -9,7 +9,7 @@ const noPageScroll = (page: Page) => page.evaluate(() => document.documentElemen
 
 test('a domain user reads response times without edge names', async ({ page }) => {
     await signIn(page, 'app', 'user@browser.test', userPassword);
-    await page.goto('/app/analytics');
+    await page.goto('/app/analytics?domain=1');
     await settle(page);
     const card = page.getByTestId('response-time');
     await expect(card.getByText('Total time includes sending the response to the client.')).toBeVisible();
