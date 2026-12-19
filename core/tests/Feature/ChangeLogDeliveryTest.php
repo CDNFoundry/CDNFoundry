@@ -200,7 +200,7 @@ class ChangeLogDeliveryTest extends TestCase
     {
         $pop = $this->enrol('pop');
         $pop->cells()->create(['slot' => 1, 'edge_pool_id' => null, 'status' => 'unassigned']);
-        $shadow = ['applied_sequence' => 80, 'segments_applied' => 4, 'compared' => 10, 'equal' => 9, 'artifact_ahead' => 1, 'log_ahead' => 0, 'missing' => 0, 'invalid' => 0, 'differences' => 0, 'rejection' => 'segment is out of order', 'samples' => ['one.example.test: origin differs']];
+        $shadow = ['applied_sequence' => 80, 'segments_applied' => 4, 'compared' => 10, 'equal' => 9, 'artifact_ahead' => 1, 'log_ahead' => 0, 'missing' => 0, 'invalid' => 0, 'differences' => 0, 'entries_rejected' => 2, 'rejection' => 'segment is out of order', 'samples' => ['one.example.test: origin differs']];
 
         $this->withHeaders($this->identity($pop))->postJson('/edge/v1/heartbeat', [
             'agent_version' => '2.9.0', 'listener_ready' => true, 'active_sequence' => 0, 'change_log_verified_sequence' => 80, 'change_log_applied_sequence' => 80, 'change_log_shadow' => $shadow,

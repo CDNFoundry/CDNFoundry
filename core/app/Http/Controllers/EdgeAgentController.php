@@ -284,6 +284,7 @@ class EdgeAgentController extends Controller
             'change_log_shadow.missing' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.invalid' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.differences' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.entries_rejected' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.rejection' => ['sometimes', 'string', 'max:500'],
             'change_log_shadow.samples' => ['sometimes', 'array', 'max:5'],
             'change_log_shadow.samples.*' => ['string', 'max:300'],
