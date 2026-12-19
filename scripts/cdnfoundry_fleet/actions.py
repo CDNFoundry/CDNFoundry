@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Protocol
 
 from . import impact
+from . import rollout as ro
 from . import manifest as mf
 from .common import FleetError, atomic_json, load_json, utc_now
 from .progress import Tracker, plan_steps
@@ -282,6 +283,7 @@ class Outcome:
     detail: str = ""
     rolled_back: list[str] = field(default_factory=list)
     held: bool = False  # stopped on purpose after the canary; the same update continues from there
+    halted: bool = False  # a rollout in waves stopped on a failure or a health limit; the hosts it had not reached are untouched
 
 
 class Journal:
@@ -404,6 +406,116 @@ class Engine:
                 if step.node == hold_after and any(s.kind == "gate" and s.node not in upgraded for s in plan.steps):
                     return Outcome(False, done, None, f"{step.node} runs the update; the other hosts wait", held=True)
         return Outcome(True, done)
+
+    def apply_waves(self, plan: Plan, manifest: dict[str, Any], waves: list[ro.Wave], settings: dict[str, Any], record: ro.Record, *,
+                    health: Callable[[list[str]], tuple[bool, str]], sleep: Callable[[float], None] = time.sleep,
+                    log: Callable[[str], None] = lambda _m: None) -> Outcome:
+        """Run a plan wave by wave. Hosts of a wave run side by side within the bounds of `ro.run_bounded`; every wave ends with a soak and a health reading.
+
+        A failed step stops new starts, lets the running hosts finish, and holds the rollout: the failed host is rolled back as in `apply`,
+        the hosts that finished stay on the new release, and every later host is untouched. A reading over a limit rolls back the hosts of
+        the wave that breached and holds the rollout the same way. Running the same plan again resumes: finished hosts and passed waves are skipped.
+        """
+        if not manifest.get("mixed_versions_ok", True):
+            raise ActionError("This release needs every host to change together; a rollout in waves would leave hosts on two releases")
+        state = self.journal.load(self.journal_key(plan))
+        done: list[str] = list(state["done"])
+        track, lock = self.progress, threading.Lock()
+        self._log = log
+        steps_of: dict[str, list[Step]] = {}
+        for st in plan.steps:
+            steps_of.setdefault(st.node, []).append(st)
+        if track:
+            track.plan(plan_steps(plan))
+        sizes = ro.pool_sizes(self.nodes)
+        failures: list[tuple[str, str, list[str]]] = []
+
+        def prune(node: str) -> None:
+            state["done"] = [sid for sid in state["done"] if sid.split(":", 1)[0] != node]
+            done[:] = state["done"]
+
+        def update_host(node: str) -> bool:
+            for step in steps_of[node]:
+                with lock:
+                    skip = step.id in done or step.id in self.prepared
+                if skip:
+                    if track:
+                        track.step(step.id, "skipped", "already done in an earlier run")
+                    continue
+                if track:
+                    track.step(step.id, "running")
+                try:
+                    ok, detail = self._run(step, manifest)
+                except SshError as exc:  # transport fault: keep the journal, the next run resumes here
+                    ok, detail, transport = False, f"{exc} (run the rollout again to resume)", True
+                else:
+                    transport = False
+                if track:
+                    track.step(step.id, "ok" if ok else "failed", detail)
+                log(f"{step.label()}: {'ok' if ok else 'FAILED'} {detail}".strip())
+                with lock:
+                    state["log"].append({"at": utc_now(), "step": step.id, "ok": ok, "detail": detail})
+                    if ok:
+                        done.append(step.id)
+                        state["done"] = done
+                        self.journal.save(state)
+                if not ok:
+                    swapped = step.kind in {"activate", "activate_firewall", "activate_files", "activate_live", "gate"} and not transport
+                    rolled = self._rollback([node] if swapped else [], [], log)
+                    with lock:
+                        prune(node)
+                        self.journal.save(state)
+                        failures.append((step.id, detail, rolled))
+                    return False
+                if step.kind == "gate":
+                    record.changed(node, True)
+            return True
+
+        for index, wave in enumerate(waves):
+            if (record.load() or {})["waves"][index]["state"] == "passed":
+                continue
+            record.mark(index, "running")
+            log(f"Wave {index + 1} of {len(waves)} ({wave.name}): {len(wave.hosts)} host(s)")
+            todo = [h for h in wave.hosts if f"{h}:gate" not in done]
+            cancelled = lambda: bool(track and track.cancel_requested)  # noqa: E731
+            left = ro.run_bounded(todo, update_host, self.nodes, sizes, settings, parallel=wave.parallel, stop=cancelled)
+            if left:
+                step_id, detail, rolled = failures[0] if failures else ("", "Stopped by the operator (run the rollout again to resume)", [])
+                reason = f"{step_id.split(':', 1)[0]} failed at {step_id.rsplit(':', 1)[-1]}: {detail}" if failures else detail
+                record.mark(index, "halted", reason[:400])
+                self.journal.save(state)
+                return Outcome(False, list(done), step_id or None, reason, rolled, held=True, halted=True)
+            if todo and settings["soak_seconds"]:
+                log(f"Wave {index + 1}: soaking {settings['soak_seconds']}s before the health reading")
+                sleep(float(settings["soak_seconds"]))
+            ok, detail = health(wave.hosts)
+            if not ok:
+                log(f"Wave {index + 1}: halted, {detail}")
+                back = ro.run_bounded(list(wave.hosts), lambda n: self._return_host(n, state, done, lock, record, log), self.nodes, sizes, settings, parallel=wave.parallel)
+                reason = f"the {wave.name} wave breached a limit: {detail}" + (f" (could not return {', '.join(back)} to the previous release)" if back else "")
+                record.mark(index, "halted", reason[:400])
+                self.journal.save(state)
+                return Outcome(False, list(done), f"{wave.hosts[0]}:health", reason, [h for h in wave.hosts if h not in back], held=True, halted=True)
+            record.mark(index, "passed")
+        return Outcome(True, list(done))
+
+    def _return_host(self, node: str, state: dict[str, Any], done: list[str], lock: threading.Lock, record: ro.Record, log: Callable[[str], None]) -> bool:
+        rolled = bool(self._rollback([node], [], log))
+        if rolled:
+            with lock:
+                state["done"] = [sid for sid in state["done"] if sid.split(":", 1)[0] != node]
+                done[:] = state["done"]
+                self.journal.save(state)
+            record.changed(node, False)
+        return rolled
+
+    def return_hosts(self, hosts: list[str], settings: dict[str, Any], record: ro.Record, *, log: Callable[[str], None] = lambda _m: None) -> list[str]:
+        """Put hosts back on the previous release, side by side within the rollout bounds. Returns the hosts that could not be returned."""
+        state = self.journal.load("rollback")
+        lock = threading.Lock()
+        done: list[str] = []
+        sizes = ro.pool_sizes(self.nodes)
+        return ro.run_bounded(list(hosts), lambda n: self._return_host(n, state, done, lock, record, log), self.nodes, sizes, settings, parallel=int(settings["parallel_total"]))
 
     def prepare(self, plan: Plan, manifest: dict[str, Any], *, log: Callable[[str], None] = lambda _m: None) -> Outcome | None:
         """Run only the side-by-side preparation of a plan (connect, prerequisites, image pulls) for several hosts. None means every host is ready.

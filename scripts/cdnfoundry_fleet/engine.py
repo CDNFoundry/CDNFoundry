@@ -13,7 +13,7 @@ import shlex
 from pathlib import Path
 from typing import Any, Callable
 
-from . import actions, databases, impact, manifest as mf, provision as tmpfs_material, release_trust as trust
+from . import actions, databases, impact, manifest as mf, provision as tmpfs_material, release_trust as trust, rollout as ro
 from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .control_cli import Runner, bundle_digest
@@ -590,6 +590,8 @@ class FleetEngine:
         return plan, self.service_plan(changed)
 
     def apply_config(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
+        if self.held_rollout():
+            raise ValidationError("A rollout in waves is held; resume it with `rollout resume`, or return its hosts with `rollout rollback`, before a config change")
         plan, _ = self.config_plan()
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
@@ -769,8 +771,93 @@ class FleetEngine:
         path = self._release_file("canary.json")
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
+    # -- rollout in waves ---------------------------------------------------------------------------------
+    def rollout_record(self) -> ro.Record:
+        return ro.Record(self._release_file("rollout.json"))
+
+    def held_rollout(self) -> dict[str, Any] | None:
+        """The rollout in waves that stopped before it reached every host, with what it has done so far."""
+        return self.rollout_record().load()
+
+    def rollout_settings(self, state: dict[str, Any] | None = None) -> dict[str, Any]:
+        return ro.settings_of(state or self.state())
+
+    def configure_rollout(self, changes: dict[str, Any]) -> dict[str, Any]:
+        """Set the rollout mode and limits. Only the keys given change; every value is checked against its bounds."""
+        state = self.state()
+        merged = {**state["features"].get("rollout", {}), **{k: v for k, v in changes.items() if v is not None}}
+        self.store.configure_feature(state, "rollout", merged)
+        self.events.append({"kind": "configure-rollout"})
+        return ro.normalize_settings(merged)
+
+    def wave_plan(self, plan: actions.Plan, state: dict[str, Any] | None = None, canary: str | None = None) -> list[ro.Wave]:
+        state = state or self.state()
+        names = list(dict.fromkeys(step.node for step in plan.steps))
+        return ro.plan_waves(state["nodes"], names, self.rollout_settings(state), canary=canary)
+
+    def _rollout_manifest_file(self) -> Path:
+        return self._release_file("rollout-manifest.json")
+
+    def _wave_health(self, state: dict[str, Any], log: Callable[[str], None]) -> Callable[[list[str]], tuple[bool, str]]:
+        """The reading between waves: error rate, latency and lag of the hosts that changed, from the Prometheus of the monitoring host."""
+        settings = ro.settings_of(state)
+        host = ro.monitoring_host(state)
+        targets = self.targets(state)
+
+        def query(promql: str) -> float | None:
+            from urllib.parse import quote
+
+            url = f"http://127.0.0.1:9090/api/v1/query?query={quote(promql, safe='')}"
+            r = self.transport.run(targets[host], f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T prometheus wget -qO- '{url}'", timeout=60)
+            if not r.ok:
+                raise ro.RolloutError("Prometheus on the monitoring host did not answer")
+            try:
+                result = json.loads(r.stdout)["data"]["result"]
+                return float(result[0]["value"][1]) if result else None
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                raise ro.RolloutError("Prometheus returned a result Fleet cannot read") from exc
+
+        def check(hosts: list[str]) -> tuple[bool, str]:
+            if host is None or host not in targets:
+                log("Monitoring is off: the waves are gated by the per-host checks only")
+                return True, ""
+            reading = ro.read_wave(hosts, settings, query)
+            ok, detail = ro.judge(reading, settings)
+            log(f"Wave reading: error rate {reading.error_rate_percent if reading.error_rate_percent is not None else 'no traffic'}, "
+                f"95th percentile {reading.p95_latency_ms if reading.p95_latency_ms is not None else 'no data'}, "
+                f"store lag {reading.store_lag_seconds if reading.store_lag_seconds is not None else 'no data'}: {'within limits' if ok else 'OVER A LIMIT'}")
+            return ok, detail
+
+        return check
+
+    def abandon_rollout(self, *, log: Callable[[str], None] | None = None) -> list[str]:
+        """Return every host a halted rollout changed to the previous release, side by side within the rollout bounds, and end the rollout."""
+        record = self.rollout_record()
+        data = record.load()
+        if not data:
+            raise ValidationError("No rollout in waves is held")
+        state = self.state()
+        hosts = list(data.get("changed", []))
+        self._missing_access(state, hosts)
+        say = log or self.say
+        back = self._engine(state).return_hosts(hosts, self.rollout_settings(state), record, log=say) if hosts else []
+        if back:
+            say(f"Could not return {', '.join(back)}; run the rollback again")
+            return [h for h in hosts if h not in back]
+        record.clear()
+        self._rollout_manifest_file().unlink(missing_ok=True)
+        (self.work / "journal" / "current.json").unlink(missing_ok=True)
+        return hosts
+
+    def resume_rollout(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
+        """Continue a held rollout with the same verified release. Finished hosts and passed waves are skipped."""
+        path = self._rollout_manifest_file()
+        if not self.held_rollout() or not path.exists():
+            raise ValidationError("No rollout in waves is held")
+        return self.upgrade(json.loads(path.read_text(encoding="utf-8")), waves=True, log=log)
+
     def upgrade_plan(self, document: dict[str, Any] | None = None, *, key_pem: str | None = None, canary: str | None = None,
-                     archives: list[Path] | None = None) -> tuple[actions.Plan, dict[str, Any], mf.Diff]:
+                     archives: list[Path] | None = None, waves: bool = False) -> tuple[actions.Plan, dict[str, Any], mf.Diff]:
         manifest = self.verify_release(document or self.automatic_release(), key_pem=key_pem)
         state = self.state()
         current = self.release_manifest()
@@ -778,19 +865,30 @@ class FleetEngine:
         held = self.held_canary()
         if held and held["manifest"] != hashlib.sha256(mf.canonical(manifest)).hexdigest():
             raise ValidationError(f"{held['node']} runs a canary that is not finished. Run that update again to promote it, or abandon it with rollback --canary")
-        if canary and not manifest.get("component"):
+        rolling = self.held_rollout()
+        if rolling and rolling["manifest"] != hashlib.sha256(mf.canonical(manifest)).hexdigest():
+            raise ValidationError("A rollout in waves is held. Resume it with `rollout resume`, or return its hosts with `rollout rollback`, before another release")
+        if waves and not manifest.get("mixed_versions_ok", True):
+            raise ValidationError("This release needs every host to change together; leave out --waves")
+        if waves and held:
+            raise ValidationError("A canary is held; promote it, or abandon it with rollback --canary, before a rollout in waves")
+        if canary and not waves and not manifest.get("component"):
             raise ValidationError("--canary applies to a component update; a platform upgrade already goes one host at a time")
         for archive in archives or []:
             if not archive.is_file():
                 raise ValidationError(f"{archive} is not a file")
         # A promotion keeps the canary's place in the order, so the finished steps are recognised.
-        plan = actions.plan_upgrade(state["nodes"], current, manifest, ha_standby=ha_standby, canary=canary or (held or {}).get("node"), imports=bool(archives))
+        plan = actions.plan_upgrade(state["nodes"], current, manifest, ha_standby=ha_standby, canary=None if waves else canary or (held or {}).get("node"), imports=bool(archives))
+        if waves:
+            self.wave_plan(plan, state, canary)  # a canary that this update does not change is refused here, before anything runs
         return plan, manifest, mf.diff(current, manifest)
 
     def upgrade(self, document: dict[str, Any] | None = None, *, key_pem: str | None = None, log: Callable[[str], None] | None = None,
-                canary: str | None = None, archives: list[Path] | None = None) -> actions.Outcome:
+                canary: str | None = None, archives: list[Path] | None = None, waves: bool | None = None) -> actions.Outcome:
         document = document or self.automatic_release()
-        plan, manifest, _diff = self.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives)
+        if waves is None:
+            waves = self.rollout_settings()["mode"] == "waves" and canary is None
+        plan, manifest, _diff = self.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives, waves=waves)
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
         candidate = copy.deepcopy(state)
@@ -809,8 +907,22 @@ class FleetEngine:
         self.store._write(candidate)
         self._render(candidate, origin_probe_allowed=origin_probe_allowed)
         built = self._engine(candidate, mixed_versions_ok=bool(manifest.get("mixed_versions_ok", True)), archives=archives)
-        outcome = built.apply(plan, manifest, log=log or self.say, hold_after=canary)
-        if outcome.held:
+        say = log or self.say
+        if waves:
+            digest = hashlib.sha256(mf.canonical(manifest)).hexdigest()
+            wave_list = self.wave_plan(plan, candidate, canary)
+            record = self.rollout_record()
+            record.start(digest, wave_list)
+            atomic_json(self._rollout_manifest_file(), document, 0o600)
+            for line in ro.describe_waves(wave_list, candidate["nodes"], ro.settings_of(candidate)):
+                say(line)
+            outcome = built.apply_waves(plan, manifest, wave_list, ro.settings_of(candidate), record, health=self._wave_health(candidate, say), log=say)
+        else:
+            outcome = built.apply(plan, manifest, log=say, hold_after=canary)
+        if outcome.halted:
+            # The hosts the rollout did not reach keep the previous release, so the recorded release stays as it was until the rollout finishes.
+            self.store._write(state)
+        elif outcome.held:
             # Only the canary changed. The recorded release stays as it was until the update is promoted.
             self.store._write(state)
             self._release_file("canary.json").parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -824,6 +936,9 @@ class FleetEngine:
             atomic_json(releases / "current.json", manifest, 0o600)
             (self.work / "journal" / "current.json").unlink(missing_ok=True)
             self._release_file("canary.json").unlink(missing_ok=True)
+            if waves:
+                self.rollout_record().clear()
+                self._rollout_manifest_file().unlink(missing_ok=True)
         elif manifest["release"] == old_release:
             # A failed component update leaves the recorded images as they were.
             self.store._write(state)
@@ -853,6 +968,8 @@ class FleetEngine:
     def rollback(self, scope: list[str] | None = None, *, log: Callable[[str], None] | None = None) -> list[str]:
         if self.held_canary():
             raise ValidationError("A canary is held; promote it, or abandon it with rollback --canary")
+        if self.held_rollout():
+            raise ValidationError("A rollout in waves is held; resume it with `rollout resume`, or return its hosts with `rollout rollback`")
         current, previous = self.release_manifest(), self.release_manifest("previous")
         if not current or not previous:
             raise ValidationError("There is no previous release to return to")
@@ -1098,11 +1215,14 @@ class ControlActions:
         return json.dumps(hosts)
 
     def upgrade_for_request(self, request: str, document: dict[str, Any], *, key_pem: str | None = None, canary: str | None = None,
-                            archives: list[Path] | None = None) -> actions.Outcome:
+                            archives: list[Path] | None = None, waves: bool | None = None) -> actions.Outcome:
         from . import release as rel
 
-        held = self.e.held_canary()
-        plan, manifest, _diff = self.e.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives)
+        if waves is None:
+            waves = self.e.rollout_settings()["mode"] == "waves" and canary is None
+        held = self.e.held_canary() or self.e.held_rollout()
+        extra = {"waves": True} if waves else {}  # a plain upgrade keeps the call it always made
+        plan, manifest, _diff = self.e.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives, **extra)
         # Reported before anything changes, so an unknown or already finished request stops the upgrade here. A promoted canary is already deploying.
         if not held:
             image = manifest.get("env_images", {}).get(rel.COMPONENT_IMAGES.get(manifest.get("component", ""), ""))
@@ -1111,12 +1231,12 @@ class ControlActions:
             self._report_outcome(request, "succeeded", "Every host already runs this release")
             return actions.Outcome(True, [])
         try:
-            outcome = self.e.upgrade(document, key_pem=key_pem, canary=canary, archives=archives)
+            outcome = self.e.upgrade(document, key_pem=key_pem, canary=canary, archives=archives, **extra)
         except BaseException:
             self._report_outcome(request, "failed", "Fleet stopped before the upgrade finished; see its log")
             raise
         hosts = self.host_results(plan, outcome)
-        if outcome.held:
+        if outcome.held and not outcome.halted:
             self._report_outcome(request, "deploying", f"Canary on {canary}; waiting for the operator to promote it", hosts=hosts)
             return outcome
         image = manifest.get("env_images", {}).get("CDNF_EDGE_RUNTIME_IMAGE")

@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import control_cli
+from . import control_cli, rollout
+from .rollout import ROLLOUT_MODES
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
 from .databases import TARGETS as DATABASE_TARGETS
@@ -33,7 +34,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -54,7 +55,7 @@ SETUP_FEATURE_FIELDS = {
 }
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
 SETUP_NODE_FIELDS = {
-    "name", "role", "region", "location", "hostname", "public_ipv4", "public_ipv6",
+    "name", "role", "region", "location", "pop", "hostname", "public_ipv4", "public_ipv6",
     "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "release", "extra_env",
     "enabled", "draining", "health",
 }
@@ -317,8 +318,21 @@ def parser() -> argparse.ArgumentParser:
     up.add_argument("--request", help="Update request from the Admin panel that this upgrade answers; its outcome is reported back. Needs --image")
     up.add_argument("--component", choices=["managed_waf", "upload_scanner"], help="Update only this component of the running release. Needs --image")
     up.add_argument("--image", help="Digest-pinned image of the component to update (repository@sha256:...)")
-    up.add_argument("--canary", help="Update only this edge host and stop; run the same command without --canary to promote the update")
+    up.add_argument("--canary", help="Update only this edge host and stop; run the same command without --canary to promote the update. With --waves: the host that goes first in the rollout")
+    up.add_argument("--waves", action="store_true", default=None, help="Roll the release out in waves (canary host, rest of its PoP, 5 percent, 25 percent, the rest, then the hosts that hold state) and halt on a failure or a limit. Default: the rollout mode of `configure-rollout`")
+    up.add_argument("--no-waves", dest="waves", action="store_false", help="Update one host at a time even when the rollout mode is waves")
     up.add_argument("--image-archive", action="append", help="`docker save` archive to load on hosts that cannot reach a registry; repeatable")
+    ro_cmd = sub.add_parser("rollout", parents=[command_common], help="a rollout in waves: `status`, `resume` after a halt, `rollback` to return its hosts, `groups` to list hosts by region and PoP")
+    ro_cmd.add_argument("rollout_action", choices=["status", "resume", "rollback", "groups"], help="status shows the waves and why a rollout halted; resume continues it with the same release; rollback returns every host it changed; groups lists the enabled hosts by region and PoP")
+    ro_cmd.add_argument("--json", action="store_true", help="Print the result as JSON")
+    cr = sub.add_parser("configure-rollout", parents=[command_common], help="Set how a release rolls out: the mode and the bounds and health limits of the waves")
+    cr.add_argument("--mode", choices=list(ROLLOUT_MODES), help="serial changes one host at a time (default); waves runs the waves of `upgrade --waves` for every upgrade")
+    cr.add_argument("--parallel-total", type=int, help="most hosts changed at the same time (1 to 64, default 12)")
+    cr.add_argument("--pop-share-percent", type=int, help="most of one role in one PoP changed at the same time, never the last of two or more (1 to 50, default 34)")
+    cr.add_argument("--soak-seconds", type=int, help="wait after each wave before the health reading (0 to 3600, default 120)")
+    cr.add_argument("--error-rate-percent", type=float, help="halt when the share of 5xx answers of the changed hosts passes this (0.1 to 100, default 2)")
+    cr.add_argument("--p95-latency-ms", type=int, help="halt when the 95th percentile latency of the changed hosts passes this (50 to 60000, default 2000)")
+    cr.add_argument("--store-lag-seconds", type=int, help="halt when the runtime store lag of the changed hosts passes this (5 to 3600, default 120)")
     patches_cmd = sub.add_parser("patches", parents=[command_common], help="security patches of the running release: check, install, and automatic installs")
     patches_cmd.add_argument("action", choices=["check", "install", "auto"], help="check for a verified patch, install it, or manage automatic installs")
     patches_cmd.add_argument("mode", nargs="?", choices=["on", "off", "status", "run", "resume"], help="for auto: turn on or off, show the state, run once (the timer does this), or resume after a failure")
@@ -397,6 +411,7 @@ def _node_arguments(
     target.add_argument("--role", choices=sorted(ROLES), required=require_name, help="Node role")
     target.add_argument("--region", required=require_name, help="Region label")
     target.add_argument("--location", required=require_name, help="Location label")
+    target.add_argument("--pop", help="PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP")
     target.add_argument("--hostname", help="Public host name of the node")
     target.add_argument("--public-ipv4", required=require_name, help="Public IPv4 address")
     target.add_argument("--public-ipv6", help="Public IPv6 address")
@@ -477,6 +492,7 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "role": "role",
         "region": "region",
         "location": "location",
+        "pop": "pop",
         "hostname": "hostname",
         "public_ipv4": "public_ipv4",
         "public_ipv6": "public_ipv6",
@@ -514,6 +530,43 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         payload["location"] = _prompt(payload.get("location"), "Location")
         payload["public_ipv4"] = _prompt(payload.get("public_ipv4"), "Public IPv4")
     return payload
+
+
+def _rollout(args: argparse.Namespace, engine: Any, outcome: Any) -> int:
+    """`rollout status|resume|rollback|groups`: the commands around a rollout in waves."""
+    if args.rollout_action == "groups":
+        grouped = rollout.group_hosts(engine.state()["nodes"])
+        if args.json:
+            print(json.dumps(grouped, indent=2))
+        else:
+            for region, pops in grouped.items():
+                print(f"{region}: {sum(len(h) for h in pops.values())} hosts in {len(pops)} PoPs")
+                for pop, hosts in pops.items():
+                    print(f"  {pop}: {', '.join(hosts)}")
+        return EXIT_OK
+    if args.rollout_action == "status":
+        record = engine.held_rollout()
+        settings = engine.rollout_settings()
+        if args.json:
+            print(json.dumps({"held": record, "settings": settings}, indent=2))
+            return EXIT_OK
+        if not record:
+            print(f"No rollout in waves is held. Mode: {settings['mode']}.")
+            return EXIT_OK
+        print(f"Rollout of release {record['manifest'][:12]}, started {record['started_at']}; {len(record['changed'])} host(s) changed")
+        for number, wave in enumerate(record["waves"], 1):
+            print(f"  wave {number} ({wave['name']}): {wave['state']}, {len(wave['hosts'])} host(s)" + (f" - {wave['detail']}" if wave["detail"] else ""))
+        if record.get("halted"):
+            print(f"Halted at the {record['halted']['wave']} wave: {record['halted']['detail']}")
+            print("Fix the cause and run `rollout resume`, or return the changed hosts with `rollout rollback`.")
+        return EXIT_OK
+    if args.rollout_action == "resume":
+        _confirm(args, "Resume the held rollout")
+        return outcome(engine.resume_rollout())
+    _confirm(args, "Return every host the held rollout changed to the previous release")
+    rolled = engine.abandon_rollout()
+    print(json.dumps({"status": "rolled-back", "nodes": rolled}))
+    return EXIT_OK
 
 
 def _confirm(args: argparse.Namespace, message: str) -> None:
@@ -944,6 +997,7 @@ def execute(args: argparse.Namespace) -> int:
                     "role": node["role"],
                     "region": node["region"],
                     "location": node["location"],
+                    "pop": node.get("pop", node["name"]),
                     "hostname": node["hostname"],
                     "public_ipv4": node["public_ipv4"],
                     "enabled": node["enabled"],
@@ -977,6 +1031,12 @@ def execute(args: argparse.Namespace) -> int:
             print(json.dumps({"status": "configured", "feature": "databases", "target": args.target, "mode": args.mode,
                               "next": "set-secret the password if the database is remote, then render and upgrade the control node"
                               if args.mode == "remote" else "render and upgrade the control node"}))
+        elif args.command == "configure-rollout":
+            changes = {k: getattr(args, k) for k in ("mode", "parallel_total", "pop_share_percent", "soak_seconds", "error_rate_percent", "p95_latency_ms", "store_lag_seconds")
+                       if getattr(args, k) is not None}
+            settings = rollout.normalize_settings({**state["features"].get("rollout", {}), **changes})
+            store.configure_feature(state, "rollout", settings)
+            print(json.dumps({"status": "configured", "feature": "rollout", "settings": settings}))
         elif args.command == "configure-origin-probe":
             store.configure_feature(state, "origin_probe", {"mode": args.mode})
             print(json.dumps({"status": "configured", "feature": "origin_probe", "mode": args.mode}))
@@ -1247,7 +1307,10 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
     engine = FleetEngine(store.state_dir, Path(args.repo_root), output_dir, say=tracker.line, progress=tracker)
 
     def outcome(out: Any) -> int:
-        print(json.dumps({"ok": out.ok, "failed": out.failed, "detail": out.detail, "rolled_back": out.rolled_back, "steps_done": len(out.done)}))
+        report = {"ok": out.ok, "failed": out.failed, "detail": out.detail, "rolled_back": out.rolled_back, "steps_done": len(out.done)}
+        if getattr(out, "halted", False):
+            report |= {"halted": True, "next": "see `rollout status`; fix the cause and run `rollout resume`, or run `rollout rollback`"}
+        print(json.dumps(report))
         return EXIT_OK if out.ok else EXIT_EXTERNAL
 
     if args.command == "test-connection":
@@ -1425,7 +1488,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             document = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else engine.automatic_release(accept_unverified=args.accept_unverified_release)
         key = Path(args.key_file).read_text(encoding="utf-8") if args.key_file else None
         archives = [Path(name) for name in args.image_archive or []]
-        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives)
+        waves = args.waves if args.waves is not None else (engine.rollout_settings()["mode"] == "waves" and not args.canary)
+        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
         held = engine.held_canary()
         print(f"Profile: {manifest['profile']}; irreversible migration: {'yes' if diff.migrations else 'no'}")
         for name, (old, new) in diff.images.items():
@@ -1433,22 +1497,27 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         for path in diff.configs:
             print(f"  config {path} changes")
         print("\n".join(plan.describe()))
+        if waves and plan.steps:
+            wave_state = engine.state()
+            print("\n".join(rollout.describe_waves(engine.wave_plan(plan, wave_state, args.canary), wave_state["nodes"], engine.rollout_settings(wave_state))))
         if diff.empty:
             print("Nothing changes between the running release and the target.")
         if args.plan_only or not (plan.steps or args.request):
             return EXIT_OK
         action = f"Update only {component} on release {manifest['release']}" if component else f"Upgrade the fleet to {manifest['release']}"
-        if args.canary:
+        if waves:
+            action += " in waves"
+        if args.canary and not waves:
             action += f", on {args.canary} only"
         elif held:
             action += f", promoting the canary on {held['node']}"
         _confirm(args, action + (f" for update request {args.request}" if args.request else ""))
         if args.request:
-            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives)
+            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
         else:
-            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives)
+            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
         # Stopping after the canary is what was asked for, not a failure.
-        if result.held:
+        if result.held and not result.halted:
             print(json.dumps({"ok": True, "held": True, "detail": result.detail}))
             return EXIT_OK
         return outcome(result)
@@ -1473,6 +1542,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return outcome(engine.reconcile_origin_probe())
     elif args.command == "object-store":
         return _object_store(args, engine)
+    elif args.command == "rollout":
+        return _rollout(args, engine, outcome)
     elif args.command == "apply-config":
         plan, digests = engine.config_plan()
         print("\n".join(plan.describe()))
@@ -1488,6 +1559,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         _confirm(args, "Restore boot prerequisites and start existing containers on " + (", ".join(args.node) if args.node else "every enabled node"))
         return outcome(engine.recover(args.node))
     elif args.command == "rollback":
+        if engine.held_rollout() and not args.node:
+            raise ValidationError("A rollout in waves is held; use `rollout rollback` to return its hosts, or `rollout resume`")
         if args.canary and args.node:
             raise ValidationError("--canary returns the held host; leave out --node")
         _confirm(args, "Abandon the held canary" if args.canary else "Return " + (", ".join(args.node) if args.node else "the whole fleet") + " to the previous release")
