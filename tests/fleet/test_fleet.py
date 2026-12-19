@@ -770,6 +770,8 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "object-store",
         "move-control-database",
         "configure-origin-probe",
+        "configure-rollout",
+        "rollout",
         "configure-upload-scanner",
         "reconcile-origin-probe",
         "render",
