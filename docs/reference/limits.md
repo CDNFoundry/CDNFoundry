@@ -83,6 +83,21 @@ Health marks a queue degraded when its depth is above 1,000 or its oldest job is
 
 See [the change log](../architecture/change-log.md).
 
+### An agent applying the log
+
+These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
+
+| Limit | Value |
+| --- | --- |
+| One segment | 1,000 entries from the publisher; the agent accepts up to 5,000 entries and 8 MiB |
+| One object fetched | 4 MiB, checked against its digest |
+| Parallel object fetches while applying a segment | 8 |
+| Domain records and certificates it holds | Only the domains this host serves, and the certificates they name; other domains keep a digest of 64 bytes |
+| Environment size | 8 GiB of address space in `change-log-state` of the agent state directory, not memory |
+| Retry of a segment that does not follow the applied position | After 30 seconds, doubling to 5 minutes |
+| Samples of a difference in the heartbeat | 5, each at most 300 characters; the rejection text at most 500 |
+| A difference counts as one after | 30 seconds, while the log is fully applied |
+
 ## Regional hubs
 
 | Limit | Value |

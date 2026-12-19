@@ -7,7 +7,7 @@ description: One ordered, signed log of immutable objects that the control plane
 
 The change log is one ordered list of changes to the objects that edges serve. The control plane writes each changed object once. It does not write a copy for each edge. A signed segment of the log, and the objects it names, are stored in a private object store: one service, a cluster of nodes, or an external S3-compatible service.
 
-This page describes what the control plane writes today. Edge agents do not read the log yet: delivery to edges still uses the per-edge artifacts, which are unchanged. The log is written in parallel so it can be proven first.
+This page describes what the control plane writes. Edge agents verify the log through [regional hubs](regional-hubs.md). An agent whose store is [filled from the log](#how-an-agent-applies-the-log) also applies it. Delivery and acknowledgement still use the per-edge artifacts, which are unchanged. The log is written in parallel so it can be proven first.
 
 ## What the control plane writes
 
@@ -24,7 +24,7 @@ When a domain revision is compiled, the same database transaction that marks the
 | `waf_ruleset` | `managed` | The pinned ruleset version |
 | `certificate` | The certificate ID | The public certificate and chain, expiry, and names. Private keys are never in the log |
 
-A domain record names a shared object by kind and key. It does not copy it, and it does not hold its digest. A reader resolves the name to the latest entry of that kind and key, and the log puts that entry before the domain record that needs it. Because the record holds no digest of a shared object, changing a platform default is one `platform_defaults` entry, however many domains inherit it.
+A domain record names a shared object by kind and key. It does not copy it, and it does not hold its digest. A certificate is named by its identifier, a text value, in `tls.certificate` and in each item of `tls.certificates`. A reader resolves the name to the latest entry of that kind and key, and the log puts that entry before the domain record that needs it. Because the record holds no digest of a shared object, changing a platform default is one `platform_defaults` entry, however many domains inherit it.
 
 A domain with no proxied records appends a **tombstone** for its `domain` object, once. A domain that was never proxied appends none.
 
@@ -100,11 +100,46 @@ A failed write changes nothing that was published. The head still names the last
 
 If the store was lost or replaced, run `php artisan cdnf:change-log:republish` on the control node. It marks every segment unpublished and queues the publisher, which writes every segment and object again in order. PostgreSQL holds all of them, so the store is rebuilt, not restored. See [the object store](../operations/object-store.md).
 
+## How an agent applies the log
+
+This is optional and off by default. See [Turn on the store filled from the log](../operations/runtime-generations.md#fill-the-store-from-the-change-log) for the switch.
+
+An agent that follows the log (it has `EDGE_HUBS`) and has `EDGE_STORE_FROM_CHANGE_LOG=true` applies each segment after it has verified it:
+
+<div class="steps">
+
+1. The agent checks the signature and the chain, as it always does. It then checks that the segment directly follows the last segment it applied. A segment that does not is refused, the applied sequence stays, and the agent tries again later (30 seconds, doubling to 5 minutes).
+2. It reads each entry and fetches the objects it needs from the same source, then from the other sources. It checks every object against its digest. It needs every shared object (platform defaults, pools, profiles, rule set), the domains it serves, and the certificates that those domains name. A domain it does not serve is recorded by its digest only, with no body.
+3. It validates each record. A domain record is rebuilt into the snapshot that the per-edge artifact carries, and compiled with the same strict checks that an artifact passes. A shared object is checked for its shape and its key. A record that fails is **rejected**: that object keeps its previous record, the rejection is logged as `change_log_entry_rejected` and reported in the heartbeat, and every other entry of the segment still applies.
+4. It writes the segment in one LMDB write transaction in its own state directory (`change-log-state` beside the position file): the latest digest of every object, the bodies it holds, and the applied position. A failure before the commit leaves the previous state. A tombstone removes the domain.
+5. It builds the host records of the domains it serves from what it holds and compares them with the artifact-built records. Where the log carries a change that no artifact has delivered yet, such as a platform setting, the log's records are used for the next runtime generation, and the cells serve them. Where the artifact is the newer one, the artifact is used until the log catches up.
+
+</div>
+
+A change to a shared object (a platform default, a pool, a profile, a certificate renewal) is one entry. The agent updates every hostname that names it when it builds its records, with no domain record and no artifact for any of them.
+
+### Which one wins
+
+Both paths run on every activation in this increment. For each domain the agent decides, from what changed since its last decision:
+
+| Outcome | Meaning | What serves |
+| --- | --- | --- |
+| `equal` | The log-built and artifact-built records are the same | Either |
+| `artifact_ahead` | The artifact changed and the log has not caught up | The artifact |
+| `log_ahead` | The log changed and the artifact did not | The log |
+| `missing` | The agent holds no body for the domain yet | The artifact |
+| `invalid` | The log record cannot be rebuilt or compiled | The artifact. Counted as a difference |
+
+A difference that stays `artifact_ahead` for 30 seconds while the log is fully applied is reported as a **difference**, because both builders were given the same change and disagree. The agent logs `change_log_shadow_difference` once for each such domain and reports the count and up to five samples in the heartbeat. After a restart the agent has no memory of earlier decisions, so the first comparison treats the artifact as the newer one.
+
+The agent takes the placement of a domain (its cells, its revision, and the country of the public header) from the artifact, because the log does not carry it. Retiring the artifacts needs a log object for placement, which belongs to the acknowledgement-by-sequence work.
+
 ## What is not done yet
 
-- **Edge agents do not apply the log.** Delivery and acknowledgement still use per-edge artifacts. The log is the input to the later work that replaces them.
+- **The artifacts still run beside the log.** Delivery, acknowledgement, and the cell placement of a domain use the per-edge artifacts. The log is applied and compared, and used where only it carries a change.
+- **Each activation still compiles the whole runtime.** The agent applies a segment in one transaction, but the store the cells read is rebuilt from the whole domain set at the next activation, so the work per change is not yet proportional to the entries.
 - **Placement overrides are not log objects.** Quarantine and dedicated cells and hosts still follow the per-edge placement.
-- **No full snapshots.** A snapshot every 6 hours for new or recovering hosts is not written.
+- **No full snapshots.** A snapshot every 6 hours for new or recovering hosts is not written. A new host reads the whole log from the first segment.
 - **No retention.** Objects and segments are kept. Keeping 3 revisions and the 50 GB bound are part of the scale acceptance below.
 - **Certificates are not sealed.** The log carries public certificate material only.
 - **The scale acceptance is open.** The test with 1,000,000 generated domains and 330 simulated hosts needs hardware this repository does not have. Local qualification shows a segment published and verified within one second of the commit on one stack.

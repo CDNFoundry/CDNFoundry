@@ -22,7 +22,7 @@ control plane  ->  hub (2 per region)  ->  edge agent
 4. The hub fetches the objects the segment names and checks each against its digest. It does this in the background, a few at a time. An object nobody has asked for yet is read through from the control plane when an agent asks for it.
 5. An agent asks its first hub for segments after the last one it verified. If that hub does not answer, it asks the second hub, then the control region. It verifies every segment itself, whichever source answered.
 
-The agent records the last sequence it verified and reports it in its heartbeat. In this release the agent does not yet apply the log to serving. The per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host.
+The agent records the last sequence it verified and reports it in its heartbeat. By default the agent does not apply the log to serving: the per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host. A node can opt in to [applying the log](change-log.md#how-an-agent-applies-the-log) with `EDGE_STORE_FROM_CHANGE_LOG=true`; it then also reports the last sequence it applied.
 
 ## Why a hub reads through the control plane
 
@@ -59,7 +59,7 @@ See [Limits](../reference/limits.md#regional-hubs) for the cache size, the index
 
 ## Not done yet
 
-- **Agents do not apply the log.** They verify and record it. Serving still follows the per-edge artifacts.
+- **Agents apply the log only when a node opts in.** By default they verify and record it, and serving follows the per-edge artifacts. See [the change log](change-log.md#how-an-agent-applies-the-log).
 - **No full snapshots.** A new hub reads the log from the first segment. The snapshot for new hosts is later work.
 - **The scale acceptance is open.** The test with 330 simulated hosts, the commit-to-applied latency, and the control-region egress need hardware this repository does not have. Local qualification shows delivery through a hub, fallback, and refusal of a tampered segment.
 

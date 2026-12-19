@@ -40,7 +40,7 @@ A cell reads only the keys of its own index. A hostname that is not in its index
 
 </div>
 
-A change to one domain writes that domain's record and its index entries, not the whole store. The agent still compiles the whole runtime on each activation today; applying the change log segment by segment is a later step.
+A change to one domain writes that domain's record and its index entries, not the whole store. The agent still compiles the whole runtime on each activation. With `EDGE_STORE_FROM_CHANGE_LOG=true` it also applies the [change log](change-log.md#how-an-agent-applies-the-log) segment by segment and builds the records of a change that only the log carries; the activation then writes those records the same way.
 
 ## How a cell reads it
 

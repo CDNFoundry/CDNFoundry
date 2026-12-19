@@ -39,7 +39,7 @@ Adding the first hub turns on the optional single-node [object store](object-sto
 
 - The control plane records each hub's heartbeat and the last sequence it verified in `edges.change_log_verified_sequence`. A hub that has verified the log reports the sequence of the newest published segment.
 - An agent logs `change_log_source_changed` with the source it reads from, `hub <hub id>` while a hub answers and `control` after a fallback.
-- An agent records its last verified sequence in `change-log-position.json` in its state directory and reports it as `change_log_verified_sequence` in its heartbeat.
+- An agent records its last verified sequence in `change-log-position.json` in its state directory and reports it as `change_log_verified_sequence` in its heartbeat. An agent that [applies the log](runtime-generations.md#fill-the-store-from-the-change-log) also reports `change_log_applied_sequence`, which is stored in `edges.change_log_applied_sequence` and never exceeds the verified sequence.
 
 ## When something fails
 

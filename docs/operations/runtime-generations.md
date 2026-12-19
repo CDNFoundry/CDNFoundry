@@ -147,11 +147,40 @@ You need an edge host that runs images of this release. Fleet does not render th
 
 Run `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=false` and deploy the node, which recreates the agent. The next activation writes whole cell files again, because the cell identity includes the mode, so no pointer file is reused. Cells reload the whole files. The store volume can stay; it is rebuilt from the agent state the next time the switch is on.
 
+### Fill the store from the change log
+
+This is for one node at a time, after the [runtime store](#the-runtime-store) is on and the node reads the log through a [regional hub](regional-hubs.md). It is off by default. With it on, the agent applies the signed change log and builds the host records from it, and the per-edge artifacts keep running beside it. See [how an agent applies the log](../architecture/change-log.md#how-an-agent-applies-the-log).
+
+<div class="steps">
+
+1. Check that the node already has `EDGE_RUNTIME_STORE=true` and a non-empty `EDGE_HUBS` (the edge host's `.env`), and that its heartbeat reports a `change_log_verified_sequence` equal to the newest published segment.
+2. Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=true`, then deploy the node. The agent refuses to start with `EDGE_STORE_FROM_CHANGE_LOG requires ...` when the store or the hubs are missing.
+3. The agent applies the log from the first segment and then follows it. Look for `change_log_segment_applied` events in the agent log, with `apply_milliseconds` for each segment.
+4. Wait for `edges.change_log_applied_sequence` of the node to reach the newest published sequence. Then check the comparison in the node's heartbeat (`capacity.change_log_shadow`): `compared` is the number of domains, `differences` and `invalid` are 0, and `equal` is the number of domains once the artifacts have caught up with the log.
+
+</div>
+
+A `change_log_shadow_difference` event means the log and the artifacts built different records for one domain. The artifact keeps serving that domain. Keep the node on, collect the event, and report it as a defect: it must be zero before the artifacts can be retired.
+
+### Turn the log mode off
+
+Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=false` and deploy the node. The next activation builds every record from the artifacts alone and the node serves exactly as it did before. The `change-log-state` directory in the agent state volume can stay; the agent catches up from it when the switch is on again, or you can delete it to start from the first segment.
+
+### What the agent does when the log is wrong
+
+| Sign | Meaning and action |
+| --- | --- |
+| `change_log_entry_rejected` | One entry failed validation. That object keeps its previous record on this node, the rest of the segment applied, and the reason is in the log and in `capacity.change_log_shadow.rejection`. Fix the object in the control plane; the next valid entry for it is applied |
+| `change_log_apply_stalled` | A verified segment does not follow the applied position, so the agent cannot apply it. It tries again after 30 seconds, doubling to 5 minutes, and the artifacts keep serving. If it persists, stop the agent, delete `change-log-state` from the state volume, and start it |
+| `change_log_apply_failed` | A fetch or the write failed, for example an object that does not match its digest. Nothing was applied. The agent tries the next source |
+| `change_log_segment_refused` | The segment failed signature or chain verification, as for any agent following the log |
+
 ### Settings
 
 | Setting | Where | Meaning |
 | --- | --- | --- |
 | `EDGE_RUNTIME_STORE` | agent | `true` turns the store on. Default `false` |
+| `EDGE_STORE_FROM_CHANGE_LOG` | agent | `true` fills the store from the verified change log as well as the artifacts. Needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`. Default `false` |
 | `EDGE_STORE_DIR` | agent | Directory of the store; Compose sets `/var/lib/cdnfoundry/store` |
 | `EDGE_STORE_MAP_BYTES` | agent | Largest size the store can grow to; default 64 GiB of address space, not memory. Minimum 64 MiB |
 | `EDGE_STORE_SIZE` | Compose | Size ceiling of the memory-backed store volume; default `2g` |
