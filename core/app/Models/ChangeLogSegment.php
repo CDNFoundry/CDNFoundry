@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 
 /** A signed cut of the log. `published_at` is set only after the segment and its objects are in the object store. */
 class ChangeLogSegment extends Model
 {
+    use BindsIntegerRouteKeys;
+
     public $timestamps = false;
 
     protected $guarded = [];
