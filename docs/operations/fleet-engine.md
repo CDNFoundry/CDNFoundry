@@ -267,6 +267,9 @@ whole fleet. A rollback restarts the previous bundle and then runs the same heal
 fails the gate is reported as failed, not rolled back. A rollback never reverses a database migration. If a release holds an irreversible migration, you
 cannot roll it back. Restore from backup instead.
 
+For a fleet of many hosts, `cdnfoundry-fleet upgrade --waves` changes the hosts in waves, with bounded parallelism and an
+automatic halt on a failure or a limit. See [Roll a release out in waves](fleet-waves.md).
+
 Major versions of PostgreSQL, ClickHouse, and Valkey are not part of an ordinary upgrade; follow the guided upgrade
 procedures for them.
 

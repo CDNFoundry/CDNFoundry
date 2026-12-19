@@ -285,6 +285,12 @@ Fleet upgrades to the release your checkout is on. Check out the newer release f
 previous bundle. The page says "The plan has expired; show it again" if you wait too long between
 steps 3 and 4. Show the plan again.
 
+When the rollout mode is **In waves**, or **Roll out in waves** is checked on the plan page, the plan also shows a
+**Waves** table and the action is named **Rollout in waves**. A halted rollout shows under **Rollout in waves** at the top of
+**Upgrade**, with the reason, **Resume the rollout**, and **Return the changed hosts** (type `ROLLBACK` to confirm). **Rollout
+settings** at the bottom of the page sets the mode and the limits. The section appears only while a rollout is held, and the
+limits are described in [Roll a release out in waves](fleet-waves.md).
+
 For the same steps in the command line, see [Upgrade](../deployment/upgrade.md).
 
 ## Security
@@ -480,6 +486,10 @@ network interfaces and speed, and every container with its status. Press **Read 
 every host**; Fleet runs one read-only command per host over SSH and records the result in
 the vault. It changes nothing on a host.
 
+**Regions and PoPs** lists the enabled hosts by region and PoP, one row per PoP. A rollout in waves uses the PoP to keep
+hosts of one site from changing together. Record a host's PoP with `--pop` on `add-node` or `update-node`; a host with no
+PoP is its own PoP.
+
 **Needs attention** lists what deserves a look: a disk over 85 % (bad over 95 %), memory over
 90 %, swap in use, high load per core, a clock that is not synchronized, Docker not running,
 a container that is not running or not healthy, an IPv6 address in the plan that the host
@@ -526,6 +536,8 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 | DNS names and **Check DNS now** | `dns-names --check` (and `--standby-address` for HA) |
 | Certificates: own, local, automatic | `management-tls set`, `local`, `remove`, `list`, `ca` |
 | Release | `set-release`, `upgrade` (add `--manifest` only if you sign releases yourself) |
+| **Roll out in waves**, **Rollout settings** | `upgrade --waves`, `configure-rollout` |
+| **Resume the rollout**, **Return the changed hosts**, **Regions and PoPs** | `rollout resume`, `rollout rollback`, `rollout groups` (and `rollout status`) |
 | Security patches: check, install, automatic | `patches check`, `patches install`, `patches auto on --window 02:00-04:00 --passphrase-file FILE`, `patches auto off`, `patches auto resume`, `patches auto status` |
 | Review and **Deploy to servers** | `deploy --plan-only`, then `deploy --location pop-1=DE:EU` |
 | HA: check DNS, deploy the standby | `dns-names --standby-address`, `control add-standby` |

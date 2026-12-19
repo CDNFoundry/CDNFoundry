@@ -195,6 +195,24 @@ about masters, copies, or nodes. Fleet refuses before it contacts any host, so n
 **Fix:** follow the procedure in [The object store](../operations/object-store.md#add-a-node): add the replacement or
 extra node first, then remove or replace the old one.
 
+## A rollout in waves halted {#rollout-halted}
+
+**What you see:** `upgrade --waves` ends with `"halted": true`, or **Upgrade** in Fleet web shows **Rollout in waves** with a
+reason, and the other hosts still run the old release.
+
+**Why:** a step failed on one host, or the hosts of one wave passed the error rate, latency, or lag limit. Fleet stopped on
+purpose so that no later host changes. The reason names the wave and the host or the number.
+
+**What to do:**
+
+1. Run `cdnfoundry-fleet rollout status` and read the reason.
+2. "the health reading failed" means Prometheus on the monitoring host did not answer. Check it with `doctor`, then resume.
+3. A limit that you judge too strict can be changed with `configure-rollout` before you resume.
+4. Run `rollout resume` to continue, or `rollout rollback` to return the hosts the rollout changed.
+
+While a rollout is held, `upgrade` to another release, `apply-config`, and a whole-fleet `rollback` are refused. See
+[Roll a release out in waves](../operations/fleet-waves.md).
+
 ## A change does not show up
 
 For a redirect, rewrite, header, or cache-rule change, also check the domain's
@@ -223,6 +241,7 @@ different menus. Check the condition before you suspect a fault:
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |
+| **Rollout in waves** at the top of **Upgrade** in Fleet web | A rollout in waves is held after a halt |
 | **First-run setup** in the admin panel | The install is untouched (one user, no domains, no edges, no recorded change) and setup was never finished or skipped |
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |

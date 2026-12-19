@@ -236,6 +236,7 @@ const operate = [
       { text: 'CLI commands', link: '/operations/cli-commands' },
       { text: 'Fleet engine and web', link: '/operations/fleet-engine' },
       { text: 'Fleet web guide', link: '/operations/fleet-web' },
+      { text: 'Roll a release out in waves', link: '/operations/fleet-waves' },
       { text: 'Fleet rollouts', link: '/operations/fleet-rollouts' },
       { text: 'Security updates', link: '/operations/security-updates' },
       { text: 'Automated security patches', link: '/operations/security-patches' },

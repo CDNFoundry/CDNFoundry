@@ -93,6 +93,8 @@ Without Fleet, follow the upgrade steps in [manual Docker Compose deployment](ma
 </template>
 </DocTabs>
 
+For a fleet of many hosts, roll the release out in waves with a halt on a failure or a limit: see [Roll a release out in waves](../operations/fleet-waves.md).
+
 ## Run a stopped upgrade again {#rerun}
 
 Run the same command, or apply the same plan in Fleet web. Fleet keeps a journal
