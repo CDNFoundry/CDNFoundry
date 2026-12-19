@@ -406,6 +406,35 @@ This stage removes the walls. Nothing else reaches the target without it.
   the store lookup, no worker blocked more than 5 ms by applying a segment of 1,000 entries, OpenResty resident
   memory below 4 GiB on top of the page cache, and the cached p99 under constant load unchanged during 200 changes
   per second.
+- **Status (18 December 2026): implemented in part, scale gates open.** The agent writes one LMDB environment per host
+  (databases `hosts`, `certs`, `lists`, one `index:<cell>` per cell, and `meta`) in one write transaction per
+  activation, before it publishes the generation; records whose digest did not change are not rewritten, a failed
+  validation or commit keeps the previous records, and a lower sequence is refused. Cells read it behind
+  `EDGE_RUNTIME_STORE` (agent), default off, through a bounded per-worker cache; the cell file becomes a small pointer
+  (schema version 2, which older cell images refuse). A missing, damaged, or older store keeps the last valid state and
+  a record that fails its digest is never served as another host. Design choices: the libraries are the system LMDB (OpenLDAP
+  Public License) called by cgo in the agent and by LuaJIT FFI in OpenResty, not `lua-resty-lmdb` (needs a custom
+  OpenResty build) and not a Go binding (a second copy of LMDB); the store has one index per cell, so a cell reads
+  only its own hostnames; invalidation is per pointer change (the whole worker cache is stale when the cell content
+  changes), not per record digest. Measured locally on one 32-core host, one cell with 2 workers, not at the
+  acceptance scale: a cell with 50,000 TLS hostnames (each with its own certificate record; the runtime is 118.6 MiB,
+  which the JSON path refuses at its 64 MiB limit) loaded and served every hostname over IPv4 and IPv6; the store is
+  202.8 MiB and the agent builds it in 35.8 s (including parsing the JSON file of the test tool); each worker holds 66 MiB
+  private memory idle and 174 and 154 MiB after it served all 50,000 hostnames, and 178 and 157 MiB after 4,000 more
+  random ones, so growth is bounded by the cache; 286 MiB of file pages are shared. Client-side request time
+  (Python, through the cell to a local origin) was p50 5.7 ms and p99 16.8 ms; it does not isolate the lookup. Tests run: Go unit tests
+  (`store_test.go`, and the whole agent suite during the image build, cgo on); `tests/e2e/openresty_runtime.py` and
+  `tests/e2e/edge_security.py` (cell part, with `CDNF_SKIP_CONTROL_PLANE=1`, because the shared development stack timed out on login) each with the store off and on, all four passed; the contract tests; `docker compose config` for the development and production files; `tests/e2e/runtime_store.py` (28 identical responses over
+  IPv4 and IPv6 against the JSON path, certificate selection by SNI, change, older, corrupt, damaged and missing store,
+  50,000 hostnames). **Open:** the 1,000,000-domain, 3,000,000-hostname acceptance, the 1 ms cold lookup, the 5 ms
+  apply bound and the 4 GiB memory bound (all need hardware this repository does not have); the agent fills the store
+  from the change log (PERF-3), so each activation still compiles the whole runtime; invalidation per record digest;
+  one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
+  cells share (a compromised cell could write it; a per-cell volume is open); a Fleet setting (the switch is a host
+  `.env` value); a revoked host's key issuance rule; and the status and metrics of the store in the cell report. See
+  [the runtime store](architecture/runtime-store.md).
+
+#### Stage: edge host and request path
 
 ##### PERF-3: the agent applies the log instead of recompiling state
 
@@ -536,35 +565,6 @@ minutes on 64 workers, with the interactive compile lane's queue age unchanged.
   authorities' limits, not CPU.
 - **Acceptance:** a simulated renewal wave of 100,000 certificates completes inside its window with no certificate
   closer than 20 days to expiry; a revoked host can open no key issued after its revocation.
-- **Status (18 December 2026): implemented in part, scale gates open.** The agent writes one LMDB environment per host
-  (databases `hosts`, `certs`, `lists`, one `index:<cell>` per cell, and `meta`) in one write transaction per
-  activation, before it publishes the generation; records whose digest did not change are not rewritten, a failed
-  validation or commit keeps the previous records, and a lower sequence is refused. Cells read it behind
-  `EDGE_RUNTIME_STORE` (agent), default off, through a bounded per-worker cache; the cell file becomes a small pointer
-  (schema version 2, which older cell images refuse). A missing, damaged, or older store keeps the last valid state and
-  a record that fails its digest is never served as another host. Design choices: the libraries are the system LMDB (OpenLDAP
-  Public License) called by cgo in the agent and by LuaJIT FFI in OpenResty, not `lua-resty-lmdb` (needs a custom
-  OpenResty build) and not a Go binding (a second copy of LMDB); the store has one index per cell, so a cell reads
-  only its own hostnames; invalidation is per pointer change (the whole worker cache is stale when the cell content
-  changes), not per record digest. Measured locally on one 32-core host, one cell with 2 workers, not at the
-  acceptance scale: a cell with 50,000 TLS hostnames (each with its own certificate record; the runtime is 118.6 MiB,
-  which the JSON path refuses at its 64 MiB limit) loaded and served every hostname over IPv4 and IPv6; the store is
-  202.8 MiB and the agent builds it in 35.8 s (including parsing the JSON file of the test tool); each worker holds 66 MiB
-  private memory idle and 174 and 154 MiB after it served all 50,000 hostnames, and 178 and 157 MiB after 4,000 more
-  random ones, so growth is bounded by the cache; 286 MiB of file pages are shared. Client-side request time
-  (Python, through the cell to a local origin) was p50 5.7 ms and p99 16.8 ms; it does not isolate the lookup. Tests run: Go unit tests
-  (`store_test.go`, and the whole agent suite during the image build, cgo on); `tests/e2e/openresty_runtime.py` and
-  `tests/e2e/edge_security.py` (cell part, with `CDNF_SKIP_CONTROL_PLANE=1`, because the shared development stack timed out on login) each with the store off and on, all four passed; the contract tests; `docker compose config` for the development and production files; `tests/e2e/runtime_store.py` (28 identical responses over
-  IPv4 and IPv6 against the JSON path, certificate selection by SNI, change, older, corrupt, damaged and missing store,
-  50,000 hostnames). **Open:** the 1,000,000-domain, 3,000,000-hostname acceptance, the 1 ms cold lookup, the 5 ms
-  apply bound and the 4 GiB memory bound (all need hardware this repository does not have); the agent fills the store
-  from the change log (PERF-3), so each activation still compiles the whole runtime; invalidation per record digest;
-  one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
-  cells share (a compromised cell could write it; a per-cell volume is open); a Fleet setting (the switch is a host
-  `.env` value); a revoked host's key issuance rule; and the status and metrics of the store in the cell report. See
-  [the runtime store](architecture/runtime-store.md).
-
-#### Stage: edge host and request path
 
 ##### PERF-1: whole CPUs and no CPU quota pauses
 
