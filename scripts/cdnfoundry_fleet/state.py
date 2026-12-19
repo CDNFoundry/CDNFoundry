@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import databases, ha
+from . import databases, ha, rollout
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
 from .common import (
     StateError,
@@ -155,6 +155,10 @@ class FleetState:
 
     def load(self) -> dict[str, Any]:
         state = load_json(self.state_file)
+        # Migration of an inventory written before PoPs were recorded: each host is its own PoP until the operator groups it.
+        # The value is written with the next change to the inventory.
+        for name, node in state.get("nodes", {}).items():
+            node.setdefault("pop", name)
         self.validate(state, require_secrets=False)
         return state
 
@@ -262,6 +266,7 @@ class FleetState:
             raise ValidationError("Invalid origin probe mode")
         if features.get("upload_scanner", {"mode": "disabled"}).get("mode") not in UPLOAD_SCANNER_MODES:
             raise ValidationError("Invalid upload scanner mode")
+        rollout.normalize_settings(features.get("rollout"))
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -280,6 +285,7 @@ class FleetState:
                 raise ValidationError(f"Invalid role for {name}: {node.get('role')}")
             validate_region(node.get("region", ""))
             validate_region(node.get("location", ""), "location")
+            validate_region(node.get("pop") or name, "pop")
             hostname = validate_hostname(node.get("hostname", ""))
             if hostname in hostnames:
                 raise ValidationError(f"Duplicate hostname: {hostname}")
@@ -414,6 +420,8 @@ class FleetState:
             "role": role,
             "region": validate_region(node.get("region", "global")),
             "location": validate_region(node.get("location", node.get("region", "global")), "location"),
+            # The site that holds the host. An inventory written before PoPs were recorded has none: each host is then its own PoP.
+            "pop": validate_region(node.get("pop") or name, "pop"),
             "hostname": validate_hostname(hostname),
             "public_ipv4": validate_ip(node.get("public_ipv4"), required=True),
             "public_ipv6": validate_ip(node.get("public_ipv6")),
@@ -461,6 +469,8 @@ class FleetState:
                 "repository": config.get("repository"),
                 "region": config.get("region") or "us-east-1",
             }
+        elif feature == "rollout":
+            candidate["features"][feature] = rollout.normalize_settings(config)
         elif feature == "databases":
             target = config.get("target")
             entry = databases.normalize(str(target), config)
