@@ -8,6 +8,7 @@ use App\Http\Controllers\EdgeUsageReportController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\LogExportController;
 use App\Http\Controllers\MetricsController;
+use App\Http\Controllers\PurgeLogController;
 use App\Http\Controllers\UsageController;
 use App\Support\Impersonation;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -30,6 +31,11 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
         Route::get('/change-log/objects/{digest}', [ChangeLogDeliveryController::class, 'object'])->where('digest', '[0-9a-f]{64}');
         Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
         Route::post('/hub/heartbeat', [ChangeLogDeliveryController::class, 'hubHeartbeat']);
+    });
+    Route::middleware(['edge.auth', 'edge.serving', 'throttle:purge-log'])->group(function (): void {
+        // The purge log: an agent that keeps purge markers in its store reads it here.
+        Route::get('/purge-log', [PurgeLogController::class, 'entries']);
+        Route::post('/purge-log/applied', [PurgeLogController::class, 'applied']);
     });
     Route::middleware(['edge.auth', 'edge.serving', 'throttle:edge-agent'])->group(function (): void {
         Route::post('/heartbeat', [EdgeAgentController::class, 'heartbeat']);
