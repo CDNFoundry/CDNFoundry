@@ -158,6 +158,7 @@ ClickHouse materialized views roll raw events into smaller tables as they arrive
 | Raw `edge_events` and `dns_events` | one row per event | 7 days |
 | Edge hourly (`edge_hourly`) | domain, hour, hostname, status, cache status, geography, edge | 400 days |
 | Edge daily (`edge_daily`) | the same keys, per day | 3 years |
+| Compression hourly (`edge_compression_hourly`) | domain, hour, encoding, profile, fallback. Counters: requests, compressed bytes and the identity bytes they stand for. The platform compression view reads it. It has no backfill, so history starts at the hour it was created | 400 days |
 | Edge usage hourly (`edge_usage_hourly`) | domain, hour. Counters: allowed requests, `bytes_in`, `bytes_out` (bytes sent) and cache hits, the same definitions as the cell counters. Blocked requests and other events are not counted. `edge_usage_hourly_start` records the first hour it holds in full | 400 days |
 | Traffic 1-minute (`edge_traffic_1m`) | domain, PoP, region, edge, method, protocol, IP version, status, cache status, origin role, WAF action, security class, country. It has no hostname, so it stays small | 48 hours |
 | Traffic hourly and daily (`edge_traffic_hourly`, `edge_traffic_daily`) | the 1-minute keys plus hostname and TLS version and cipher | 400 days, 3 years |

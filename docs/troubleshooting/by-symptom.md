@@ -225,6 +225,7 @@ different menus. Check the condition before you suspect a fault:
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |
 | **First-run setup** in the admin panel | The install is untouched (one user, no domains, no edges, no recorded change) and setup was never finished or skipped |
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
+| Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
