@@ -491,6 +491,27 @@ domains and writes their objects in one insert), runs on its own bounded pool, a
 it is needed only when the record format itself changes. Acceptance: 1,000,000 domains recompiled in under 30
 minutes on 64 workers, with the interactive compile lane's queue age unchanged.
 
+- **Status (19 December 2026): implemented, scale gate open.** Commits `c668baa5`, `33f9385e`, `3269949d`, `70cc6d81`,
+  `5aaac959`, then the documentation. Done: the compiled snapshot is one action shared by the reconcile and the
+  recompile; appending to the log uses multi-row statements; `cdnf:change-log:recompile` plans a durable run of
+  chunks (500 to 2,000 domains, 1,000 by default, the **Recompile chunk (domains)** setting), one `CompileChangeLogChunk`
+  job per chunk on the `change_log_recompile` queue with its own Horizon supervisor, started by the scheduler only when
+  `RECORD_FORMAT` is newer than the last completed run. A chunk is idempotent, skips a domain whose revision moved,
+  refuses one oversize domain alone, and a failed run keeps the log and waits for `--retry-failed`. Qualified locally
+  by `tests/e2e/change_log_recompile.py` with real queue workers on a disposable PostgreSQL on a 32-CPU machine that
+  also runs the development stack: 50,000 domains (100,000 proxied hostnames), 8 workers: 121 s wall, 414 domains a
+  second, 52 a second for each worker (one worker alone: 69 a second). The customer lane's queue age was unchanged
+  (p99 199 ms against 204 ms with nothing running, maximum 207 ms against 208 ms). Killing the workers after 16 of 50
+  chunks and resuming wrote every domain once, none twice. A second recompile appended 0 entries, and a domain
+  compiled by its own reconcile appended 0 after the recompile, so the batched compile writes the same bytes. The
+  writer lock is held for one batch of 250 domains, at most 261 ms per chunk (an earlier version held it for a whole
+  chunk, 1.2 s to 8 s, and the customer lane's queue p99 rose to 2.6 s and the change-to-log time p95 to 8.2 s; that is
+  why it is batched). **Open:** the measurement is 50,000 domains, not 1,000,000. The arithmetic from one worker alone
+  (12.8 ms of compile for each domain, 204 ms of lock for each 1,000 domains) is about 200 s of compile on 64 workers
+  and 204 s of serial lock time, so about 3.4 minutes; at the 75 % efficiency measured with 8 workers it is about 5
+  minutes. It assumes the 64 workers do not slow each other and PostgreSQL absorbs about 1,000,000 entries and 3 GB of
+  bodies, which is not measured. The 1,000,000-domain run on 64 workers needs hardware this repository does not have.
+
 ##### PERF-19: scheduled sweeps sized to the domain count
 
 - **Files:** `core/routes/console.php` and the swept commands.
