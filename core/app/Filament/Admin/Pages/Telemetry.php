@@ -184,7 +184,7 @@ class Telemetry extends Page
         };
         $state['traffic'] = $this->preview($traffic, $this->trafficLimit, 12);
         $state['dns'] = $this->preview($read('dns', fn (AnalyticsStore $analytics) => $analytics->aggregate($domain, $range, 'dns')), $this->dnsLimit, 12);
-        $state['compression'] = $this->preview($read('compression', fn (AnalyticsStore $analytics) => $analytics->aggregate($domain, $rawRange, 'compression')), $this->compressionLimit, 5);
+        $state['compression'] = $this->preview($read('compression', fn (AnalyticsStore $analytics) => $analytics->aggregate($domain, $domain === null ? $range : $rawRange, 'compression')), $this->compressionLimit, 5);
         foreach (array_keys($state['logs']) as $stream) {
             $result = $read($stream, fn (AnalyticsStore $analytics) => $analytics->logs($domain, $rawRange, $stream, null, $stream === 'security' ? null : $statusFamily));
             $state['logs'][$stream] = $this->preview($result['items'] ?? [], $this->logLimits[$stream] ?? 5, 5, isset($result['next_cursor']));

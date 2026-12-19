@@ -31,8 +31,10 @@ class AnalyticsInvestigationQueryTest extends TestCase
         config(['services.clickhouse.url' => 'http://clickhouse.test']);
         Http::fake(['clickhouse.test*' => Http::response('', 200)]);
         $now = CarbonImmutable::now('UTC');
+        $domain = new Domain(['name' => 'orders.example.test']);
+        $domain->id = 7;
 
-        app(AnalyticsStore::class)->investigation(null, ['from' => $now->subDay(), 'to' => $now], ['from' => $now->subDay(), 'to' => $now, 'raw' => true], $view, '5xx');
+        app(AnalyticsStore::class)->investigation($domain, ['from' => $now->subDay(), 'to' => $now], ['from' => $now->subDay(), 'to' => $now, 'raw' => true], $view, '5xx');
 
         $queries = Http::recorded()->map(fn (array $pair): string => $pair[0]->body())->all();
         $this->assertNotEmpty($queries);
@@ -53,10 +55,10 @@ class AnalyticsInvestigationQueryTest extends TestCase
         $domain->id = 7;
         $store = app(AnalyticsStore::class);
 
-        $store->investigation(null, $day, $day, 'traffic');
-        $store->investigation(null, $day, $day, 'cache');
-        $store->investigation(null, $day, $day, 'origin');
-        $store->aggregate(null, $day, 'security-paths');
+        $store->investigation($domain, $day, $day, 'traffic');
+        $store->investigation($domain, $day, $day, 'cache');
+        $store->investigation($domain, $day, $day, 'origin');
+        $store->aggregate($domain, $day, 'security-paths');
         $store->topUrls([$domain], $day);
         $store->blockedBreakdown($domain, $day, 'path');
 

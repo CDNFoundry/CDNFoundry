@@ -102,6 +102,9 @@ abstract class ResponseTimeWidget extends Widget
             $data['overall'][] = ['label' => $label, ...$this->timings($overall, $key)];
         }
 
+        if ($tab === 'path' && AnalyticsStore::singleDomain($scope['domain']) === null) {
+            return [...$data, 'note' => 'Paths are read for one domain at a time. Select one domain to see them.'];
+        }
         $range = $tab === 'path' ? $scope['raw'] : $scope['range'];
         if ($tab === 'path') {
             $data['note'] = $range === null

@@ -3,6 +3,7 @@
 namespace App\Filament\Domain\Widgets;
 
 use App\Filament\Domain\Widgets\Concerns\UsesAnalyticsFilters;
+use App\Support\AnalyticsStore;
 use App\Support\GeoVocabulary;
 use Filament\Widgets\Widget;
 use Throwable;
@@ -78,9 +79,11 @@ class AnalyticsBreakdowns extends Widget
                 'hostnames' => [['label' => 'Hostname', 'requests' => 'Requests', 'bandwidth' => 'Bandwidth'], array_map(fn (array $row): array => [
                     'filter' => (string) $row['hostname'], 'label' => (string) ($row['hostname'] ?: 'Unknown'), 'requests' => number_format((int) $row['requests']), 'bandwidth' => $this->formatBytes($row['bytes_out'] ?? 0),
                 ], $store->aggregate($scope['domains'], $range, 'hostnames')), null],
-                'paths' => [['label' => 'Path', 'requests' => 'Requests', 'bandwidth' => 'Bandwidth'], $raw === null ? [] : array_map(fn (array $row): array => [
+                'paths' => [['label' => 'Path', 'requests' => 'Requests', 'bandwidth' => 'Bandwidth'], $raw === null || AnalyticsStore::singleDomain($scope['domains']) === null ? [] : array_map(fn (array $row): array => [
                     'filter' => (string) $row['path'], 'label' => (string) $row['path'], 'requests' => number_format((int) $row['requests']), 'bandwidth' => $this->formatBytes($row['bytes_out'] ?? 0),
-                ], $store->topUrls($scope['domains'], $raw)), 'Paths cover the last 24 hours of the range; request details are kept for 7 days.'],
+                ], $store->topUrls($scope['domains'], $raw)), AnalyticsStore::singleDomain($scope['domains']) === null
+                    ? 'Paths are read for one domain at a time. Select one domain to see them.'
+                    : 'Paths cover the last 24 hours of the range; request details are kept for 7 days.'],
                 'dns' => [['label' => 'Type', 'secondary' => 'Response', 'requests' => 'Queries'], array_map(fn (array $row): array => [
                     'label' => (string) ($row['qtype'] ?? 'Unknown'), 'secondary' => self::RCODES[strtoupper((string) ($row['rcode'] ?? ''))] ?? ucfirst(strtolower((string) ($row['rcode'] ?? 'unknown'))),
                     'requests' => number_format((int) $row['queries']),

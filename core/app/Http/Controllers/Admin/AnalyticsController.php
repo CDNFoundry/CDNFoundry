@@ -19,14 +19,14 @@ class AnalyticsController extends Controller
 
     public function view(Request $request, string $view, AnalyticsStore $store): JsonResponse
     {
-        $range = $store->range($request, $view === 'compression');
+        $range = $store->range($request);
 
         return response()->json(['data' => $store->aggregate(null, $range, $view), 'meta' => $store->metadata($range)]);
     }
 
     public function compression(Request $request, AnalyticsStore $store): JsonResponse
     {
-        $range = $store->range($request, true);
+        $range = $store->range($request);
 
         return response()->json(['data' => $store->aggregate(null, $range, 'compression'), 'meta' => $store->metadata($range)]);
     }
