@@ -35,7 +35,7 @@ The public authoritative DNS service: queries per second, response codes, DNSdis
 
 <Screenshot name="grafana-dns-authoritative" alt="The DNS authoritative dashboard in Grafana, top of the page, with its filters and time range." caption="The top of DNS authoritative: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
-**Alerts that open this dashboard:** `DNSDistBackendUnavailable`, `DNSDistUnavailable`, `DnsSerialPropagationSlow`. See the [alert reference](../alerts.md).
+**Alerts that open this dashboard:** `DNSDistBackendUnavailable`, `DNSDistUnavailable`, `DNSLightningStreamLag`, `DnsSerialPropagationSlow`. See the [alert reference](../alerts.md).
 
 ## Variables
 

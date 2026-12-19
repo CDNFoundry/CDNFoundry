@@ -96,7 +96,7 @@ sudo ./scripts/install-production-prerequisites.sh
 
 Take the commit from a signed release manifest. Never deploy from a moving branch or a mutable image tag. Publishing a release alone does not qualify a staging install or prove production readiness.
 
-Then follow [release verification and Fleet image projection](../operations/software-supply-chain.md#verify-a-release). It produces `fleet.verified.json`, which carries the verified `@sha256` reference of all seven release components. You use that file in step 3. No published tag or example digest is assumed here.
+Then follow [release verification and Fleet image projection](../operations/software-supply-chain.md#verify-a-release). It produces `fleet.verified.json`, which carries the verified `@sha256` reference of all eight release components. You use that file in step 3. No published tag or example digest is assumed here.
 
 **Check:** `git rev-parse --verify HEAD` prints the commit you selected. If no signed manifest exists for that commit, stop. A source build cannot replace release evidence.
 

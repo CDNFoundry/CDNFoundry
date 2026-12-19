@@ -174,6 +174,13 @@ that the variable is ignored. See [Platform settings](platform-settings.md#certi
 | `PDNS_DB_PASSWORD` | control | PowerDNS PostgreSQL password for the primary |
 | `PDNS_API_KEY` | control, DNS | PowerDNS API credential: the primary's on the control host, the local node's on each DNS node |
 | `DNS_BIND_V4` | DNS | DNSdist IPv4 publication; default `0.0.0.0` |
+| `DNS_DISTRIBUTION` | control | How zones reach DNS nodes: `axfr` (default; catalog and transfers) or `lightning_stream` (LMDB and the object store). Fleet renders it from `configure-dns-distribution`. See [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream) |
+| `DNSDIST_PACKET_CACHE_ENTRIES` | DNS | Bound on the DNSdist packet cache; `0` (default) is off, at most `5000000` |
+| `DNSDIST_PACKET_CACHE_MAX_TTL` | DNS | Ceiling in seconds for any cached answer, `1` to `30`, default `3`. `_acme-challenge.` names are never cached |
+| `CDNF_LIGHTNING_STREAM_IMAGE` | DNS, control | The digest-pinned Lightning Stream image of the release. Needed only with `DNS_DISTRIBUTION=lightning_stream` |
+| `DNS_LIGHTNING_BUCKET`, `DNS_LIGHTNING_REGION`, `DNS_LIGHTNING_INSTANCE` | DNS, control | The bucket (`cdnfoundry-dns-lightning`), the S3 region, and the instance name of this host in Lightning Stream. Fleet renders them |
+| `DNS_LIGHTNING_PRIMARY_ENDPOINT`, `DNS_LIGHTNING_NODE_ENDPOINT` | control, DNS | The S3 endpoint the primary uses (the store balancer or the external endpoint) and the one DNS nodes use. Fleet renders a placeholder while the mode is off, because Compose refuses an empty required value |
+| `PROMETHEUS_DNS_LIGHTNING_TARGETS_FILE` | telemetry | Generated file_sd targets for the Lightning Stream metrics on port `8500`; an empty list while the mode is off |
 | `EDGE_GATEWAY_BINDINGS` | edge agent | Optional rollout override. When absent, the agent fetches the bounded, revisioned edge/pool endpoint candidate over mTLS; when set, this static JSON remains authoritative. |
 | `EDGE_CELL_TARGETS` | edge agent | Optional development-only JSON map from stable cell names to private container HTTP/HTTPS endpoints; production host-network cells use control-plane loopback targets |
 | `EDGE_GATEWAY_ADDRESSES` | edge agent | Optional development-only JSON array of at most two gateway listener IPs; never set in production |
