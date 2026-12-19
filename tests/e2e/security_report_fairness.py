@@ -104,7 +104,7 @@ def main() -> None:
             report_file.chmod(0o644)
             # The agent's own selection, fed the real cell's report, must send all 200 domains within two heartbeats.
             agent = run("docker", "run", "--rm", "-v", f"{ROOT / 'edge-agent'}:/src:ro", "-v", f"{report_file}:/report.json:ro", "-e", "CDNF_CELL_REPORT=/report.json",
-                        "-e", "GOFLAGS=-mod=mod", "-w", "/src", "golang:1.25", "go", "test", "-run", "TestARealCellReportOf200DomainsIsSentInTwoHeartbeats", "-count=1", "-v", "./...")
+                        "-e", "GOFLAGS=-mod=mod", "-e", "CGO_ENABLED=0", "-w", "/src", "golang:1.25", "go", "test", "-run", "TestARealCellReportOf200DomainsIsSentInTwoHeartbeats", "-count=1", "-v", "./...")
             assert "--- PASS: TestARealCellReportOf200DomainsIsSentInTwoHeartbeats" in agent.stdout, agent.stdout + agent.stderr
             dropped = payload["cell"]["capacity"]["security_domains_dropped"]
             assert dropped == 0, f"every active domain fits in the cell's report, got {dropped} dropped"
