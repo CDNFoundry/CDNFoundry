@@ -123,6 +123,15 @@ groups:
           summary: The ClickHouse disk has not been checked for free space for over an hour, so old telemetry would not be dropped if it filled
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#telemetry-disk-budget
           dashboard_url: /d/cdnf-telemetry-pipeline
+      - alert: ControlPlaneMetricsSnapshotStale
+        # cdnf:metrics:snapshot builds the control-plane gauges every minute; /metrics only serves the stored copy and reports its age.
+        expr: cdnfoundry_metrics_snapshot_age_seconds > 300 or cdnfoundry_metrics_snapshot_ready == 0
+        for: 5m
+        labels: { team: platform, severity: warning, dashboard: cdnf-control-plane }
+        annotations:
+          summary: The control-plane health gauges have not been refreshed for over five minutes, so alerts built on them may be reading old values
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#metrics-snapshot-stale
+          dashboard_url: /d/cdnf-control-plane
       - alert: UsageFinalizationStale
         # The finalizer builds every hour without coverage, hourly. A newest built hour older than three hours means it is not running.
         expr: cdnfoundry_usage_coverage_age_seconds > 10800

@@ -384,6 +384,27 @@ tests:
         runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#usage-coverage
         dashboard_url: /d/cdnf-control-plane
 - interval: 1m
+  input_series:
+  - series: cdnfoundry_metrics_snapshot_ready
+    values: 1+0x20
+  - series: cdnfoundry_metrics_snapshot_age_seconds
+    values: 30+0x4 400+0x20
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: ControlPlaneMetricsSnapshotStale
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: ControlPlaneMetricsSnapshotStale
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        dashboard: cdnf-control-plane
+      exp_annotations:
+        summary: The control-plane health gauges have not been refreshed for over five minutes, so alerts built on them may be reading old values
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#metrics-snapshot-stale
+        dashboard_url: /d/cdnf-control-plane
+- interval: 1m
   # Monitoring off: a stale probe series is not an alert.
   input_series:
   - series: cdnfoundry_origin_monitoring_enabled
