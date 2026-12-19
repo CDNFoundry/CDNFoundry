@@ -6,6 +6,7 @@ use App\Exceptions\ZoneContentRejectedException;
 use App\Models\DnsCluster;
 use App\Models\DnsZoneChange;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -27,13 +28,21 @@ class PowerDnsClient
     public function health(DnsCluster $cluster): void
     {
         $this->request($cluster)->get('/api/v1/servers/'.$cluster->server_id)->throw();
-        // Testing the connection also prepares the primary for transfers, and repairs it if it drifted.
-        $this->ensureTransferSetup($cluster);
+        // Testing the connection also prepares the primary for transfers, and repairs it if it drifted. The replicated
+        // distribution has no transfers.
+        if (! self::usesLightningStream()) {
+            $this->ensureTransferSetup($cluster);
+        }
     }
 
     /** @param list<array{name:string,type:string,ttl:int,records:list<array{content:string,disabled:bool}>}> $rrsets */
     public function activate(DnsCluster $cluster, string $zone, array $rrsets, array $previousRrsets): void
     {
+        if (self::usesLightningStream()) {
+            $this->activateReplicated($cluster, $zone, $rrsets, $previousRrsets);
+
+            return;
+        }
         $zoneId = rawurlencode($zone.'.');
         $request = $this->request($cluster);
         $exists = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId");
@@ -72,34 +81,96 @@ class PowerDnsClient
         }
         $patched->throw();
 
-        $readBack = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId")->throw();
-        $actual = $readBack->json('rrsets');
-        if (! is_array($actual) || ! self::sameRrsets($rrsets, $actual, $deletes->all())) {
-            try {
-                if ($created) {
-                    $this->deleteZone($cluster, $zone);
-                    $restored = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId");
-                    if ($restored->status() !== 404) {
-                        throw new RuntimeException('New invalid PowerDNS zone remained after rollback.');
-                    }
-                } else {
-                    $nextDeletes = collect($rrsets)->reject(fn (array $rrset): bool => collect($previousRrsets)->contains(fn (array $previous): bool => $previous['name'] === $rrset['name'] && $previous['type'] === $rrset['type']))
-                        ->map(fn (array $rrset): array => ['name' => $rrset['name'], 'type' => $rrset['type'], 'changetype' => 'DELETE', 'records' => []]);
-                    $restore = collect($previousRrsets)->map(fn (array $rrset): array => [...$rrset, 'changetype' => 'REPLACE']);
-                    $request->patch("/api/v1/servers/{$cluster->server_id}/zones/$zoneId", ['rrsets' => $nextDeletes->concat($restore)->values()->all()])->throw();
-                    $restored = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId")->throw()->json('rrsets');
-                    if (! is_array($restored) || ! self::sameRrsets($previousRrsets, $restored, $nextDeletes->all())) {
-                        throw new RuntimeException('Prior PowerDNS RRsets did not return after rollback.');
-                    }
-                }
-            } catch (\Throwable $exception) {
-                throw new RuntimeException('PowerDNS read-back mismatch and rollback failed.', previous: $exception);
-            }
-            throw new RuntimeException('PowerDNS read-back did not match the desired RRsets; prior state verified after rollback.');
-        }
+        $readBack = $this->verifyOrRollBack($cluster, $zone, $rrsets, $previousRrsets, $deletes->all(), $created);
         // PowerDNS may rewrite the SOA serial (SOA-EDIT-API), and a node compares what it serves with
         // the serial the primary really holds, so record that one.
         DnsZoneChange::record($zone, (int) ($readBack->json('serial') ?: self::serialOf($rrsets)));
+    }
+
+
+    /**
+     * Reads the zone back and compares it with what was written. A zone that does not match is restored to its previous
+     * RRsets (or removed again when this write created it) and the write fails, so the last valid state keeps serving.
+     */
+    private function verifyOrRollBack(DnsCluster $cluster, string $zone, array $rrsets, array $previousRrsets, array $deletes, bool $created): Response
+    {
+        $zoneId = rawurlencode($zone.'.');
+        $request = $this->request($cluster);
+        $readBack = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId")->throw();
+        $actual = $readBack->json('rrsets');
+        if (is_array($actual) && self::sameRrsets($rrsets, $actual, $deletes)) {
+            return $readBack;
+        }
+        try {
+            if ($created) {
+                $this->deleteZone($cluster, $zone);
+                $restored = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId");
+                if ($restored->status() !== 404) {
+                    throw new RuntimeException('New invalid PowerDNS zone remained after rollback.');
+                }
+            } else {
+                $nextDeletes = collect($rrsets)->reject(fn (array $rrset): bool => collect($previousRrsets)->contains(fn (array $previous): bool => $previous['name'] === $rrset['name'] && $previous['type'] === $rrset['type']))
+                    ->map(fn (array $rrset): array => ['name' => $rrset['name'], 'type' => $rrset['type'], 'changetype' => 'DELETE', 'records' => []]);
+                $restore = collect($previousRrsets)->map(fn (array $rrset): array => [...$rrset, 'changetype' => 'REPLACE']);
+                $request->patch("/api/v1/servers/{$cluster->server_id}/zones/$zoneId", ['rrsets' => $nextDeletes->concat($restore)->values()->all()])->throw();
+                $restored = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId")->throw()->json('rrsets');
+                if (! is_array($restored) || ! self::sameRrsets($previousRrsets, $restored, $nextDeletes->all())) {
+                    throw new RuntimeException('Prior PowerDNS RRsets did not return after rollback.');
+                }
+            }
+        } catch (\Throwable $exception) {
+            throw new RuntimeException('PowerDNS read-back mismatch and rollback failed.', previous: $exception);
+        }
+        throw new RuntimeException('PowerDNS read-back did not match the desired RRsets; prior state verified after rollback.');
+    }
+
+    /**
+     * The replicated distribution: the primary stores zones in LMDB and Lightning Stream copies them to every node, so a
+     * zone needs no catalog, no transfer key and no change feed. A new zone is created with its record sets in one write,
+     * and a known zone is changed with one patch, so a zone costs two requests (write, read back) instead of four or five.
+     *
+     * @param  list<array{name:string,type:string,ttl:int,records:list<array{content:string,disabled:bool}>}>  $rrsets
+     */
+    private function activateReplicated(DnsCluster $cluster, string $zone, array $rrsets, array $previousRrsets): void
+    {
+        $zoneId = rawurlencode($zone.'.');
+        $request = $this->request($cluster);
+        $base = "/api/v1/servers/{$cluster->server_id}/zones";
+        $nextKeys = collect($rrsets)->mapWithKeys(fn (array $rrset): array => [$rrset['name'].'|'.$rrset['type'] => true]);
+        $deletes = collect($previousRrsets)
+            ->reject(fn (array $rrset): bool => $nextKeys->has($rrset['name'].'|'.$rrset['type']))
+            ->map(fn (array $rrset): array => ['name' => $rrset['name'], 'type' => $rrset['type'], 'changetype' => 'DELETE', 'records' => []]);
+        $create = fn () => $request->post($base, ['name' => $zone.'.', 'kind' => 'Native', 'soa_edit_api' => self::SOA_EDIT, 'rrsets' => $rrsets]);
+
+        $created = false;
+        $written = null;
+        if ($previousRrsets === []) {
+            $written = $create();
+            $created = $written->successful();
+            if ($written->status() === 409) {
+                // The zone exists already (for example a retry after a lost answer); change it instead.
+                $written = null;
+            }
+        }
+        if ($written === null) {
+            $written = $request->patch("$base/$zoneId", ['rrsets' => $deletes->concat(collect($rrsets)->map(fn (array $rrset): array => [...$rrset, 'changetype' => 'REPLACE']))->values()->all()]);
+            if ($written->status() === 404) {
+                $written = $create();
+                $created = $written->successful();
+            }
+        }
+        if ($written->status() === 422) {
+            throw new ZoneContentRejectedException('PowerDNS rejected the zone content: '.mb_substr($written->body(), 0, 300));
+        }
+        $written->throw();
+
+        $this->verifyOrRollBack($cluster, $zone, $rrsets, $previousRrsets, $deletes->all(), $created);
+    }
+
+    /** Whether zones reach the DNS nodes through Lightning Stream instead of catalog zones and transfers. */
+    public static function usesLightningStream(): bool
+    {
+        return config('dns.distribution') === 'lightning_stream';
     }
 
     /**
@@ -242,7 +313,9 @@ class PowerDnsClient
         if ($response->status() !== 404) {
             $response->throw();
         }
-        DnsZoneChange::record($zone, 0, deleted: true);
+        if (! self::usesLightningStream()) {
+            DnsZoneChange::record($zone, 0, deleted: true);
+        }
     }
 
     private function request(DnsCluster $cluster): PendingRequest
