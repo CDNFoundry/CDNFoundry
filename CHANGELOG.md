@@ -15,6 +15,16 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **A batched recompile of the change log, on its own lane.** When the record format of the change log changes,
+  `cdnf:change-log:recompile` (run every five minutes by the scheduler, and by hand with `--force`, `--retry-failed`
+  and `--status`) writes every domain again in chunks. One job compiles 500 to 2,000 domains (the **Recompile chunk
+  (domains)** setting in the new **Change log** group, 1,000 by default) and appends them with multi-row statements. The
+  jobs run on the `change_log_recompile` queue, which only they use, so they never queue ahead of a customer's change on
+  `edge`. The plan is stored in PostgreSQL (`change_log_recompiles` and `change_log_recompile_chunks`), so a run resumes
+  after lost workers, a chunk that runs twice appends nothing, a domain whose revision moved is left to its own
+  reconcile, one oversize domain is refused alone, and a failed run keeps the log it had. Appending to the log also uses
+  multi-row statements for every compile now. See [the change log](docs/architecture/change-log.md).
+
 - **A distributed object store, and an external S3 service, for the change log.** Fleet has an `object-store` role:
   three or more nodes run SeaweedFS with Raft masters, two copies of every volume on two nodes, S3 over TLS, and a
   firewall that admits fleet addresses only. Every control node keeps one endpoint, `object-store:8333`, through a
