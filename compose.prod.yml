@@ -95,6 +95,8 @@ x-core-env: &core-env
   # OBJECT_STORE_ENABLED=false and empty values while it is off, and the change log is then served from PostgreSQL.
   OBJECT_STORE_ENABLED: ${OBJECT_STORE_ENABLED}
   OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT}
+  # How zones reach the DNS nodes: axfr, or lightning_stream through the object store.
+  DNS_DISTRIBUTION: ${DNS_DISTRIBUTION:?DNS_DISTRIBUTION is required}
   OBJECT_STORE_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY}
   OBJECT_STORE_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY}
   OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET}
@@ -592,6 +594,8 @@ services:
     volumes:
       - ./docker/pdns/primary.conf:/etc/powerdns/pdns.conf:ro
       - ./docker/pdns/production-start.sh:/usr/local/bin/pdns-production-start:ro
+      # The LMDB database of the Lightning Stream distribution; empty and unused with the catalog and transfer distribution.
+      - pdns-lmdb:/var/lib/powerdns-lmdb
     depends_on:
       pdns-db: { condition: service_healthy }
     # The API is reachable only through control and dns-private; ingress carries the published
@@ -623,6 +627,7 @@ services:
       - ./docker/pdns/production-start.sh:/usr/local/bin/pdns-production-start:ro
       - ./docker/pdns/geoip-zones.yml:/etc/powerdns/geoip-zones.yml:ro
       - pdns-node:/var/lib/powerdns
+      - pdns-lmdb:/var/lib/powerdns-lmdb
       - mmdb:/mmdb:ro
     depends_on:
       mmdb-updater: { condition: service_healthy }
@@ -633,6 +638,79 @@ services:
     healthcheck:
       test: [CMD, pdns_control, rping]
       interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # PowerDNS Lightning Stream on the control node (profile dns-lightning-primary, started only with the Lightning Stream
+  # distribution): it reads every change of the primary's LMDB database and stores it in the object store as a snapshot.
+  pdns-lightning-primary:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 1g
+    image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
+    command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", sync]
+    init: true
+    profiles: [dns-lightning-primary]
+    environment:
+      LIGHTNING_STREAM_INSTANCE: primary
+      LIGHTNING_STREAM_ENDPOINT: ${DNS_LIGHTNING_PRIMARY_ENDPOINT:?DNS_LIGHTNING_PRIMARY_ENDPOINT is required}
+      LIGHTNING_STREAM_BUCKET: ${DNS_LIGHTNING_BUCKET:?DNS_LIGHTNING_BUCKET is required}
+      LIGHTNING_STREAM_REGION: ${DNS_LIGHTNING_REGION:?DNS_LIGHTNING_REGION is required}
+      LIGHTNING_STREAM_ACCESS_KEY_FILE: /run/secrets/dns-lightning-access-key
+      LIGHTNING_STREAM_SECRET_KEY_FILE: /run/secrets/dns-lightning-secret-key
+      LIGHTNING_STREAM_CREATE_BUCKET: "true"
+      LIGHTNING_STREAM_CLEANUP: "true"
+    volumes:
+      - pdns-lmdb:/var/lib/powerdns-lmdb
+      - ./docker/lightning-stream/lightningstream.yaml:/etc/lightningstream.yaml:ro
+      - ./secrets/dns-lightning-access-key:/run/secrets/dns-lightning-access-key:ro
+      - ./secrets/dns-lightning-secret-key:/run/secrets/dns-lightning-secret-key:ro
+      - ./pki/fleet-ca.crt:/etc/ssl/certs/fleet-ca.pem:ro
+    depends_on:
+      pdns-primary: { condition: service_healthy }
+    # control reaches the object store (or its balancer); egress reaches an external one. Nothing is published.
+    networks: [control, egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8500 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  # PowerDNS Lightning Stream on a DNS node (profile dns-lightning-node): it only receives. It loads each snapshot the primary
+  # writes into the node's own LMDB database, never writes to the object store, and keeps serving the last valid database
+  # whenever the store or a snapshot is bad. The key pair it holds can list and read the DNS bucket and write nothing.
+  pdns-lightning-node:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 1g
+    image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
+    command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", receive]
+    init: true
+    profiles: [dns-lightning-node]
+    environment:
+      LIGHTNING_STREAM_INSTANCE: ${DNS_LIGHTNING_INSTANCE:?DNS_LIGHTNING_INSTANCE is required}
+      LIGHTNING_STREAM_ENDPOINT: ${DNS_LIGHTNING_NODE_ENDPOINT:?DNS_LIGHTNING_NODE_ENDPOINT is required}
+      LIGHTNING_STREAM_BUCKET: ${DNS_LIGHTNING_BUCKET:?DNS_LIGHTNING_BUCKET is required}
+      LIGHTNING_STREAM_REGION: ${DNS_LIGHTNING_REGION:?DNS_LIGHTNING_REGION is required}
+      LIGHTNING_STREAM_ACCESS_KEY_FILE: /run/secrets/dns-lightning-access-key
+      LIGHTNING_STREAM_SECRET_KEY_FILE: /run/secrets/dns-lightning-secret-key
+      LIGHTNING_STREAM_CREATE_BUCKET: "false"
+      LIGHTNING_STREAM_CLEANUP: "false"
+    volumes:
+      - pdns-lmdb:/var/lib/powerdns-lmdb
+      - ./docker/lightning-stream/lightningstream.yaml:/etc/lightningstream.yaml:ro
+      - ./secrets/dns-lightning-access-key:/run/secrets/dns-lightning-access-key:ro
+      - ./secrets/dns-lightning-secret-key:/run/secrets/dns-lightning-secret-key:ro
+      - ./pki/fleet-ca.crt:/etc/ssl/certs/fleet-ca.pem:ro
+    depends_on:
+      pdns-auth: { condition: service_healthy }
+    # The node's metrics are scraped on dns-private; egress reaches the object store.
+    networks: [dns-private, egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8500 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
       timeout: 3s
       retries: 20
 
@@ -660,6 +738,10 @@ services:
     command: [--supervised, --disable-syslog]
     init: true
     profiles: [dns]
+    environment:
+      # The packet cache is off while the entry count is 0. The ceiling is the longest any answer is kept.
+      DNSDIST_PACKET_CACHE_ENTRIES: ${DNSDIST_PACKET_CACHE_ENTRIES:?DNSDIST_PACKET_CACHE_ENTRIES is required}
+      DNSDIST_PACKET_CACHE_MAX_TTL: ${DNSDIST_PACKET_CACHE_MAX_TTL:?DNSDIST_PACKET_CACHE_MAX_TTL is required}
     ports:
       - "${DNS_BIND_V4}:53:53/udp"
       - "${DNS_BIND_V4}:53:53/tcp"
@@ -1512,6 +1594,7 @@ volumes:
   redis: {}
   pdns-db: {}
   pdns-node: {}
+  pdns-lmdb: {}
   clickhouse: {}
   vector-data: {}
   operational-vector-data: {}

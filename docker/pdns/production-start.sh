@@ -33,6 +33,12 @@ render() {
 render gpgsql-password PDNS_DB_PASSWORD pdns-dev-only
 render api-key PDNS_API_KEY pdns-dev-api-key
 
+# The LMDB database of the Lightning Stream distribution is shared with the Lightning Stream container, which runs as
+# the PowerDNS user, so that user must own the volume.
+if [ -d /var/lib/powerdns-lmdb ] && [ "$(id -u)" = 0 ]; then
+    chown pdns:pdns /var/lib/powerdns-lmdb
+fi
+
 database=$(sed -n 's/^gsqlite3-database=//p' "$runtime/pdns.conf" | head -n 1)
 if [ -n "$database" ] && [ ! -e "$database" ]; then
     sqlite3 "$database" < /usr/local/share/doc/pdns/schema.sqlite3.sql
