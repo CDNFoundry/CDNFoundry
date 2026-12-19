@@ -163,7 +163,7 @@ class Lab:
         raise RuntimeError("the object store did not start")
 
     # --- one DNS instance: PowerDNS plus Lightning Stream sharing a database volume -------------------------------------
-    def start_instance(self, label: str, kind: str, *, pdns_memory: str = "512m", extra_pdns_lines: tuple[str, ...] = (), bucket: str = BUCKET, alias: str | None = None) -> str:
+    def start_instance(self, label: str, kind: str, *, pdns_memory: str = "512m", stream_memory: str = "768m", extra_pdns_lines: tuple[str, ...] = (), bucket: str = BUCKET, alias: str | None = None) -> str:
         volume = self.name(label, "lmdb")
         docker("volume", "create", volume)
         docker("run", "--rm", "--user", "root", "-v", f"{volume}:/lmdb", "--entrypoint", "chown", PDNS_IMAGE, "-R", "953:953", "/lmdb")
@@ -191,7 +191,7 @@ class Lab:
             "LIGHTNING_STREAM_CREATE_BUCKET": "true" if kind == "primary" else "false",
             "LIGHTNING_STREAM_CLEANUP": "true" if kind == "primary" else "false",
         }
-        args = ["run", "-d", "--name", stream, "--network", self.network, "--memory", "768m", "-v", f"{volume}:/var/lib/powerdns-lmdb",
+        args = ["run", "-d", "--name", stream, "--network", self.network, "--memory", stream_memory, "-v", f"{volume}:/var/lib/powerdns-lmdb",
                 "-v", f"{ROOT / 'docker/lightning-stream/lightningstream.yaml'}:/etc/lightningstream.yaml:ro", "-v", f"{secrets}:/run/secrets:ro"]
         for key, value in environment.items():
             args += ["-e", f"{key}={value}"]
@@ -199,8 +199,8 @@ class Lab:
         docker(*args)
         return pdns
 
-    def start_primary(self) -> str:
-        return self.start_instance("primary", "primary")
+    def start_primary(self, **options: object) -> str:
+        return self.start_instance("primary", "primary", **options)  # type: ignore[arg-type]
 
     def start_node(self, index: int, **options: object) -> str:
         pdns = self.start_instance(f"node{index}", "node", **options)  # type: ignore[arg-type]
