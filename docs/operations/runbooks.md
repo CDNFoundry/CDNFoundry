@@ -186,7 +186,7 @@ Volumetric saturation requires upstream provider or network mitigation.
 
 ## Queue backlog
 
-1. Identify which queue lane is deep or old. The lanes are listed in [Limits](../reference/limits.md#queue-lanes).
+1. Identify which queue lane is deep or old. The lanes and their bounds are listed in [Limits](../reference/limits.md#queue-lanes). A deep `change_log_recompile` lane during a recompile is expected; it alerts only when a chunk has waited more than an hour. Read its progress with `php artisan cdnf:change-log:recompile --status`.
 2. Inspect failed jobs and oldest operation types.
 3. Repair the dependency before retrying.
 4. Add workers only for that lane and within database/external API capacity.

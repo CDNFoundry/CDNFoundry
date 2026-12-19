@@ -59,7 +59,7 @@ their documented bounds. The per-user and per-domain caps are under
 | `log_exports` | 1 | 192 MiB | 1 | 300 s |
 | `assistant` | 1 | 128 MiB | 1 | 75 s |
 
-Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. A platform-wide recompile of the change log runs on `change_log_recompile`, which no other work uses and which the queue health check does not count. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
+Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. A platform-wide recompile of the change log runs on `change_log_recompile`, which no other work uses. A lane is degraded when it holds more than 1,000 jobs or its oldest waiting job is older than 15 minutes; `change_log_recompile` queues one job per chunk, so it has no depth bound and is degraded only when a chunk has waited more than an hour. `CDNFoundryQueueBacklog` uses the same bounds. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
 
 Health marks a queue degraded when its depth is above 1,000 or its oldest job is older than 900 seconds.
 
