@@ -464,7 +464,8 @@ def main() -> None:
                 assert b'"kind":"domain"' in body and int(cached.stem) > before - 1, cached
                 cached.write_bytes(body.replace(b'"kind":"domain"', b'"kind":"doma1n"', 1))
                 sh("docker", "start", hub)
-                time.sleep(3)
+                wait(lambda: logs(hub).count("hub_started") >= 2, "the hub to listen again", 60)
+                time.sleep(2)
                 sh("docker", "start", agent)
                 wait(lambda: serve(hosts["rules"], "/tampered")["status"] == 403, "the honest segment to be applied from the control region", 120)
                 log = logs(agent)
