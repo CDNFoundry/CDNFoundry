@@ -9,6 +9,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Backups run again on 2.8.6.** The 2.8.6 image installs restic 0.20, which stops when it cannot create its cache in
+  the read-only home directory, so every scheduled backup and prune failed. Restic now keeps its cache in
+  `storage/restic-cache` (`RESTIC_CACHE_DIR`). See [Backup and recovery](docs/operations/backup-and-recovery.md).
 - **A logged domain record names its certificates by identifier.** The record cast certificate identifiers to
   integers, which turned a UUID into a number no reader could resolve. Records are corrected the next time a domain
   compiles.
