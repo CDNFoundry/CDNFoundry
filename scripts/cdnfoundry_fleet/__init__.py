@@ -1,3 +1,3 @@
 """Control-plane-only CDNFoundry fleet generator."""
 
-__version__ = "2.8.5"
+__version__ = "2.9.0"
