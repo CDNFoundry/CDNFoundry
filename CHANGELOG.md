@@ -15,6 +15,15 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Roll a release out in waves.** `upgrade --waves` (or `configure-rollout --mode waves`) changes the serving hosts as
+  a canary host, the rest of its PoP, 5 percent, 25 percent, and the rest, then the hosts that hold state one at a
+  time. Hosts of a wave run side by side within a total and a share of each pool (one role in one PoP, the hubs of a
+  region), and a pool of two or more never loses its last host. After each wave Fleet waits a soak period and reads the
+  error rate, the 95th percentile latency, and the lag of the changed hosts from Prometheus; a failed step or a limit
+  passed halts the rollout with every later host untouched. `rollout status`, `resume`, `rollback` and `groups` run it
+  from the command line, and **Upgrade** and **Inventory** in Fleet web show the same. Nodes gain a `pop` field, and an
+  older inventory loads with each host as its own PoP. See [Roll a release out in waves](docs/operations/fleet-waves.md).
+
 - **A batched recompile of the change log, on its own lane.** When the record format of the change log changes,
   `cdnf:change-log:recompile` (run every five minutes by the scheduler, and by hand with `--force`, `--retry-failed`
   and `--status`) writes every domain again in chunks. One job compiles 500 to 2,000 domains (the **Recompile chunk

@@ -1018,6 +1018,18 @@ domain rows, removed afterwards.
 - **Acceptance:** a release reaches 330 hosts in under 2 hours; a bad release halts after the canary or first PoP with
   no other host changed.
 
+- **Status (19 December 2026): wave rollout implemented; the image mirror is not built.** Implemented and tested:
+  waves (canary, first PoP, 5 percent, 25 percent, rest, then state hosts), bounded parallelism per wave and per
+  pool, an automatic halt on a failed step or on error rate, latency or lag over a limit, `rollout status|resume|rollback|groups`,
+  `configure-rollout`, a `pop` field with migration of older inventories, and the Fleet web parts. A simulated fleet of
+  330 hosts (`tests/e2e/fleet_rollout_330.py`, real engine, fake hosts with assumed step times) reached all hosts in 89
+  minutes measured against 87 modelled, and a failing canary, a failing host in the first PoP, and an error rate over the
+  limit each halted with no host changed beyond the canary and its PoP. Open: the 2 hour line on 330 real hosts (the step
+  times are assumptions); the lag signal is the edge heartbeat age until the edge agent publishes a store lag; the
+  optional image mirror on hubs (off by default). A hub registry needs docker hosts to trust its certificate and to accept
+  an image under another repository name while compose keeps the upstream digest reference, which has not been proven on
+  real hosts, so no half-built service ships. `apply-config` still runs one host at a time.
+
 ##### PERF-36: HTTP/3
 
 - **Files:** `docker/openresty/Dockerfile`, `docker/nginx/edge-runtime.conf`, gateway removal (PERF-12).
