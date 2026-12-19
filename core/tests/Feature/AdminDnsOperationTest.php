@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Enums\DomainLifecycleState;
 use App\Jobs\ApplyPlatformDnsSettings;
 use App\Jobs\ReconcileAllDnsZones;
-use App\Jobs\ReconcileDnsZone;
+use App\Jobs\ReconcileDnsZoneBatch;
 use App\Jobs\TestDnsCluster;
 use App\Models\DnsCluster;
 use App\Models\DnsDeployment;
@@ -118,7 +118,8 @@ class AdminDnsOperationTest extends TestCase
         Queue::assertPushed(ReconcileAllDnsZones::class, 1);
 
         (new ReconcileAllDnsZones($first->json('data.id')))->handle();
-        Queue::assertPushed(ReconcileDnsZone::class, 1);
+        // Global work goes in bounded batches on the bulk lane; only the active domain is in the batch.
+        Queue::assertPushed(ReconcileDnsZoneBatch::class, fn (ReconcileDnsZoneBatch $job): bool => count($job->domainIds) === 1);
         $this->assertSame(1, Operation::findOrFail($first->json('data.id'))->result['domains_dispatched']);
     }
 
