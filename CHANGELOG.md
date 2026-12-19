@@ -7,6 +7,10 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-19
+
+See the [release notes](docs/operations/releases/v2.9.0.md).
+
 ### Fixed
 
 - **Backups run again on 2.8.6.** The 2.8.6 image installs restic 0.20, which stops when it cannot create its cache in
