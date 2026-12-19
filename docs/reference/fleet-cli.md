@@ -36,6 +36,7 @@ Add a host to the plan.
 | `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
+| `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
 | `--hostname` `HOSTNAME` | Public host name of the node |
 | `--public-ipv4` `PUBLIC_IPV4` | Public IPv4 address (required) |
 | `--public-ipv6` `PUBLIC_IPV6` | Public IPv6 address |
@@ -180,6 +181,20 @@ Run the origin health-check worker on every edge host.
 | Option | Meaning |
 | --- | --- |
 | `--mode` `MODE` | enabled starts one worker container beside each edge agent; disabled removes it (one of `disabled`, `enabled`; required) |
+
+## configure-rollout
+
+Set how a release rolls out: the mode and the bounds and health limits of the waves.
+
+| Option | Meaning |
+| --- | --- |
+| `--mode` `MODE` | serial changes one host at a time (default); waves runs the waves of `upgrade --waves` for every upgrade (one of `serial`, `waves`) |
+| `--parallel-total` `PARALLEL_TOTAL` | most hosts changed at the same time (1 to 64, default 12) |
+| `--pop-share-percent` `POP_SHARE_PERCENT` | most of one role in one PoP changed at the same time, never the last of two or more (1 to 50, default 34) |
+| `--soak-seconds` `SOAK_SECONDS` | wait after each wave before the health reading (0 to 3600, default 120) |
+| `--error-rate-percent` `ERROR_RATE_PERCENT` | halt when the share of 5xx answers of the changed hosts passes this (0.1 to 100, default 2) |
+| `--p95-latency-ms` `P95_LATENCY_MS` | halt when the 95th percentile latency of the changed hosts passes this (50 to 60000, default 2000) |
+| `--store-lag-seconds` `STORE_LAG_SECONDS` | halt when the runtime store lag of the changed hosts passes this (5 to 3600, default 120) |
 
 ## configure-upload-scanner
 
@@ -485,6 +500,14 @@ Return nodes to the previous release and config.
 | `--request` `REQUEST` | Update request to mark as rolled back; only with a whole-fleet rollback |
 | `--canary` | Abandon a held canary update: return only that host |
 
+## rollout
+
+A rollout in waves: `status`, `resume` after a halt, `rollback` to return its hosts, `groups` to list hosts by region and PoP.
+
+| Option | Meaning |
+| --- | --- |
+| `--json` | Print the result as JSON |
+
 ## rotate-secret
 
 Rotate a supported secret.
@@ -592,6 +615,7 @@ Change a host in the plan.
 | `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
+| `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
 | `--hostname` `HOSTNAME` | Public host name of the node |
 | `--public-ipv4` `PUBLIC_IPV4` | Public IPv4 address |
 | `--public-ipv6` `PUBLIC_IPV6` | Public IPv6 address |
@@ -627,7 +651,9 @@ Show, then apply, a rolling upgrade to a signed release manifest.
 | `--request` `REQUEST` | Update request from the Admin panel that this upgrade answers; its outcome is reported back. Needs --image |
 | `--component` `COMPONENT` | Update only this component of the running release. Needs --image (one of `managed_waf`, `upload_scanner`) |
 | `--image` `IMAGE` | Digest-pinned image of the component to update (repository@sha256:...) |
-| `--canary` `CANARY` | Update only this edge host and stop; run the same command without --canary to promote the update |
+| `--canary` `CANARY` | Update only this edge host and stop; run the same command without --canary to promote the update. With --waves: the host that goes first in the rollout |
+| `--waves` | Roll the release out in waves (canary host, rest of its PoP, 5 percent, 25 percent, the rest, then the hosts that hold state) and halt on a failure or a limit. Default: the rollout mode of `configure-rollout` |
+| `--no-waves` | Update one host at a time even when the rollout mode is waves |
 | `--image-archive` `IMAGE_ARCHIVE` | `docker save` archive to load on hosts that cannot reach a registry; repeatable |
 
 ## validate
