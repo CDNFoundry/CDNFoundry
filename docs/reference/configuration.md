@@ -102,6 +102,7 @@ object storage; other Restic backends need their own credential/mount wiring.
 | --- | --- | --- |
 | `RESTIC_REPOSITORY` | optional control | Restic storage location, such as `s3:https://endpoint/bucket/prefix`; empty disables built-in backups |
 | `RESTIC_PASSWORD_FILE` | configured backup | Absolute file containing the separate Restic encryption password |
+| `RESTIC_CACHE_DIR` | optional | Restic's local metadata cache; default `storage/restic-cache`, because the root filesystem is read only |
 | `BACKUP_ACCESS_KEY_ID` | configured S3 backup | Bucket/prefix-scoped access key |
 | `BACKUP_SECRET_ACCESS_KEY` | configured S3 backup | Bucket/prefix-scoped secret |
 | `BACKUP_DEFAULT_REGION` | S3 repository | Default `us-east-1` |

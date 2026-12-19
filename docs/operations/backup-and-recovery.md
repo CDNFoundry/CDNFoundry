@@ -58,6 +58,10 @@ initialises it and then takes the snapshot. A repository that exists but cannot 
 backup stops with restic's own message, so a mistyped password cannot create a second,
 empty repository beside the real one.
 
+Restic keeps its local metadata cache in `storage/restic-cache` on the control storage volume. The
+container's root filesystem is read only, and restic 0.20 and later stop with an error when they cannot
+write their cache.
+
 ## First backup before an install is ready
 
 `cdnfoundry-fleet deploy` does not report success for a control node until the

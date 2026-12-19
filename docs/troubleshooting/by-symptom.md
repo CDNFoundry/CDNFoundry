@@ -175,6 +175,18 @@ menu still show the base release, such as 2.8.5. Edges show the patch number.
 **Fix:** none is needed for serving or security. The panels show the patch number from the next release on. Details:
 [Security patches](../operations/security-patches.md#patch-content).
 
+## Backups fail with a read-only file system
+
+The `backup.create` and `backup.prune` operations fail in **Operations**, and their error says
+`unable to open cache: mkdir /home/www-data/.cache: read-only file system`.
+
+1. Open **Operations** with **Unresolved failures** on and open the failed backup.
+2. Check the release: 2.8.6 ships restic 0.20, which stops when it cannot write its cache. 2.8.5 and earlier only
+   warned.
+
+**Fix:** upgrade to a release that keeps the restic cache in `storage/restic-cache`. Then take a backup again with
+`POST /api/admin/backups` or `php artisan cdnf:backups:create --wait`, and acknowledge the old failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
+
 ## Fleet refuses an object store change
 
 `object-store add`, `remove`, `replace`, `configure-object-store`, `update-node` or `remove-node` stops with a message
