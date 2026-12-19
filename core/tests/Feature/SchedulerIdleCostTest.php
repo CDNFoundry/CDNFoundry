@@ -25,8 +25,8 @@ class SchedulerIdleCostTest extends TestCase
 
     private const GROWTH_BOUND = 12;
 
-    /** The health publisher evaluates every component once a minute (about 42 queries, none per domain); it has its own bound. */
-    private const OWN_BOUND = ['cdnf:health:publish' => 60];
+    /** The health publisher evaluates every component once a minute (about 42 queries, none per domain), and the gauge snapshot builds the whole metrics body once a minute so a scrape runs none; each has its own bound. */
+    private const OWN_BOUND = ['cdnf:health:publish' => 60, 'cdnf:metrics:snapshot' => 100];
 
     /** @return list<string> */
     private function everyMinuteCommands(): array

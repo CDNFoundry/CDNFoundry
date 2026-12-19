@@ -8,10 +8,13 @@ use App\Models\EdgeTask;
 use App\Models\EmergencyMode;
 use App\Models\Operation;
 use App\Models\User;
+use App\Support\ControlPlaneGauges;
 use App\Support\ControlPlaneMetrics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -23,7 +26,61 @@ class ControlPlaneMetricsTest extends TestCase
     {
         config(['services.metrics.token' => 'metrics-test-token']);
 
-        return $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+        return $this->scrapeMetrics('metrics-test-token')->assertOk()->getContent();
+    }
+
+    public function test_a_scrape_serves_the_stored_gauges_and_runs_no_database_query(): void
+    {
+        config(['services.metrics.token' => 'metrics-test-token']);
+        Operation::query()->create(['type' => 'dns.reconcile', 'status' => 'failed', 'input' => [], 'finished_at' => now()->subMinutes(10)]);
+        Artisan::call('cdnf:metrics:snapshot');
+        Operation::query()->delete();
+
+        $queries = 0;
+        DB::listen(function () use (&$queries): void {
+            $queries++;
+        });
+        $body = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+
+        $this->assertSame(0, $queries, 'a scrape reads the stored snapshot only');
+        $this->assertStringContainsString("cdnfoundry_operations_failed_recent 1\n", $body, 'the gauge is the value computed by the job, not recomputed per scrape');
+        $this->assertStringContainsString("cdnfoundry_metrics_snapshot_ready 1\n", $body);
+        $this->assertStringContainsString("cdnfoundry_metrics_snapshot_age_seconds 0\n", $body);
+    }
+
+    public function test_the_snapshot_age_grows_until_the_job_runs_again(): void
+    {
+        config(['services.metrics.token' => 'metrics-test-token']);
+        Artisan::call('cdnf:metrics:snapshot');
+
+        $this->travel(7)->minutes();
+        $body = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/^cdnfoundry_metrics_snapshot_age_seconds 4[2-9]\d$/m', $body);
+    }
+
+    public function test_a_scrape_before_the_first_snapshot_says_so_and_computes_nothing(): void
+    {
+        config(['services.metrics.token' => 'metrics-test-token']);
+        Cache::forget(ControlPlaneGauges::CACHE_KEY);
+
+        $body = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+
+        $this->assertStringContainsString("cdnfoundry_metrics_snapshot_ready 0\n", $body);
+        $this->assertStringNotContainsString('cdnfoundry_component_health', $body);
+    }
+
+    public function test_a_failed_build_keeps_the_previous_snapshot_and_counts_the_failure(): void
+    {
+        config(['services.metrics.token' => 'metrics-test-token']);
+        Artisan::call('cdnf:metrics:snapshot');
+        Schema::drop('failed_jobs');
+
+        $this->assertSame(1, Artisan::call('cdnf:metrics:snapshot'));
+        $body = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+
+        $this->assertStringContainsString("cdnfoundry_metrics_snapshot_ready 1\n", $body);
+        $this->assertStringContainsString("cdnfoundry_metrics_snapshot_failed_builds 1\n", $body);
     }
 
     public function test_a_failed_operation_counts_only_inside_the_failure_window(): void

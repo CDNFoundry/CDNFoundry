@@ -110,7 +110,7 @@ class UsageDatabaseOutageTest extends TestCase
         $this->dedicated('/nonexistent-usage-directory/usage.sqlite');
         config(['services.metrics.token' => 'metrics-test-token']);
 
-        $body = $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+        $body = $this->scrapeMetrics('metrics-test-token')->assertOk()->getContent();
         $this->assertStringContainsString('cdnfoundry_usage_database_up 0', $body);
         $this->assertStringNotContainsString('cdnfoundry_usage_coverage_age_seconds', $body);
         $usage = app(SystemHealth::class)->components()['usage'];

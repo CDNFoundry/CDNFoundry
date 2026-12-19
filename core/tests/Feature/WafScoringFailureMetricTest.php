@@ -17,7 +17,7 @@ class WafScoringFailureMetricTest extends TestCase
         config(['services.metrics.token' => 'metrics-test-token']);
         $this->app['auth']->forgetGuards();
 
-        return $this->withToken('metrics-test-token')->get('/metrics')->assertOk()->getContent();
+        return $this->scrapeMetrics('metrics-test-token')->assertOk()->getContent();
     }
 
     private function event(Domain $domain, Edge $edge, string $reason, array $minutes): void
