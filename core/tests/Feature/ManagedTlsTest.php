@@ -17,6 +17,7 @@ use App\Models\Operation;
 use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
 use App\Models\User;
+use App\Support\AcmeAuthorities;
 use App\Support\AcmeClient;
 use App\Support\AcmeDnsPropagation;
 use App\Support\PlatformSettings;
@@ -247,6 +248,59 @@ PEM,
         $this->assertNotSame($certificate->private_key_ciphertext, DB::table('tls_certificates')->where('id', $certificate->id)->value('private_key_ciphertext'));
         $this->assertDatabaseHas('acme_challenges', ['status' => 'cleaned']);
         $this->assertDatabaseHas('operations', ['type' => 'tls.managed_certificate', 'status' => 'succeeded']);
+    }
+
+    public function test_an_order_fails_over_to_the_next_authority_when_the_first_cannot_take_it(): void
+    {
+        Queue::fake();
+        config()->set('services.acme.enabled', true);
+        config()->set('services.acme.directory_url', 'https://acme.test/directory');
+        config()->set('services.acme.authorities.zerossl', ['label' => 'ZeroSSL', 'directory_url' => 'https://zerossl.test/directory', 'eab_kid' => 'kid-1', 'eab_hmac_key' => rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=')]);
+        app(PlatformSettings::class)->update('certificates', ['acme_contact_email' => 'admin@example.test', 'acme_authorities' => ['primary', 'zerossl']]);
+        $domain = $this->proxiedDomain();
+        (new EnsureManagedCertificates($domain->id))->handle();
+        $order = TlsOrder::query()->firstOrFail();
+        $order->update(['available_at' => now()->subSecond()]);
+        $accountBodies = [];
+        Http::fake(function (Request $request) use (&$accountBodies) {
+            $host = parse_url($request->url(), PHP_URL_HOST);
+            if (str_ends_with($request->url(), '/directory')) {
+                return Http::response(['newNonce' => "https://{$host}/nonce", 'newAccount' => "https://{$host}/account", 'newOrder' => "https://{$host}/new-order"]);
+            }
+
+            return match (parse_url($request->url(), PHP_URL_PATH)) {
+                '/nonce' => Http::response('', 200, ['Replay-Nonce' => 'n-'.bin2hex(random_bytes(4))]),
+                '/account' => tap(Http::response(['status' => 'valid'], 201, ['Location' => "https://{$host}/accounts/1", 'Replay-Nonce' => 'n-'.bin2hex(random_bytes(4))]), function () use ($request, &$accountBodies): void {
+                    $accountBodies[$request->url()] = json_decode($request->body(), true);
+                }),
+                '/new-order' => $host === 'acme.test'
+                    ? Http::response(['detail' => 'overloaded'], 503, ['Replay-Nonce' => 'n-'.bin2hex(random_bytes(4))])
+                    : Http::response(['authorizations' => ['https://zerossl.test/auth/1'], 'finalize' => 'https://zerossl.test/finalize/1'], 201, ['Location' => 'https://zerossl.test/order/1', 'Replay-Nonce' => 'n-'.bin2hex(random_bytes(4))]),
+                '/auth/1' => Http::response(['status' => 'pending', 'identifier' => ['type' => 'dns', 'value' => 'example.test'], 'challenges' => [['type' => 'dns-01', 'url' => 'https://zerossl.test/challenge/1', 'token' => 'token']]], 200, ['Replay-Nonce' => 'n-'.bin2hex(random_bytes(4))]),
+                default => Http::response(['detail' => 'unexpected '.$request->url()], 500),
+            };
+        });
+
+        (new IssueManagedCertificate($order->id))->handle(app(AcmeClient::class));
+
+        $order->refresh();
+        $this->assertSame('publishing', $order->status);
+        $this->assertSame(['primary'], $order->attempted_authorities);
+        $this->assertSame('zerossl', AcmeAccount::query()->findOrFail($order->acme_account_id)->authority);
+        $this->assertTrue(AcmeAuthorities::cooling('primary'));
+        $binding = $accountBodies['https://zerossl.test/account'] ?? null;
+        $this->assertNotNull($binding);
+        $payload = json_decode($this->decodeBase64Url($binding['payload']), true);
+        $external = json_decode($this->decodeBase64Url($payload['externalAccountBinding']['protected']), true);
+        $this->assertSame(['alg' => 'HS256', 'kid' => 'kid-1', 'url' => 'https://zerossl.test/account'], $external);
+    }
+
+    public function test_an_extra_authority_without_its_external_account_binding_is_never_used(): void
+    {
+        config()->set('services.acme.authorities.zerossl.eab_kid', null);
+        app(PlatformSettings::class)->update('certificates', ['acme_authorities' => ['primary', 'zerossl']]);
+
+        $this->assertSame(['primary'], array_column(AcmeAuthorities::enabled(), 'name'));
     }
 
     public function test_acme_txt_probe_requires_authoritative_exact_value(): void

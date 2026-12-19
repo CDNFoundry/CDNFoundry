@@ -2073,7 +2073,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$names\.$#'
 			identifier: property.notFound
-			count: 2
+			count: 1
 			path: app/Jobs/EnsureManagedCertificates.php
 
 		-

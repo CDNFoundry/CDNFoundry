@@ -45,6 +45,18 @@ return [
         'verify_tls' => filter_var(env('ACME_VERIFY_TLS', true), FILTER_VALIDATE_BOOL),
         'directory_url' => env('ACME_DIRECTORY_URL', 'https://acme-v02.api.letsencrypt.org/directory'),
         'dns_probe_server' => env('ACME_DNS_PROBE_SERVER'),
+        // The extra authorities an administrator may list in Platform settings. Both need an external account binding,
+        // which is a secret, so it comes from the environment; an authority without one is never used.
+        'authorities' => [
+            'zerossl' => [
+                'label' => 'ZeroSSL', 'directory_url' => 'https://acme.zerossl.com/v2/DV90',
+                'eab_kid' => env('ACME_ZEROSSL_EAB_KID'), 'eab_hmac_key' => env('ACME_ZEROSSL_EAB_HMAC_KEY'),
+            ],
+            'google' => [
+                'label' => 'Google Trust Services', 'directory_url' => 'https://dv.acme-v02.api.pki.goog/directory',
+                'eab_kid' => env('ACME_GOOGLE_EAB_KID'), 'eab_hmac_key' => env('ACME_GOOGLE_EAB_HMAC_KEY'),
+            ],
+        ],
     ],
 
     /*
