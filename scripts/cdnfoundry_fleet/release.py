@@ -143,7 +143,10 @@ def from_trivy(report: dict[str, Any]) -> list[dict[str, Any]]:
 IMAGE_NAMES = {
     "CDNF_CORE_IMAGE": "core", "CDNF_WEB_IMAGE": "web", "CDNF_EDGE_CONTROL_IMAGE": "edge-control", "CDNF_EDGE_RUNTIME_IMAGE": "edge-runtime",
     "CDNF_EDGE_AGENT_IMAGE": "edge-agent", "CDNF_EDGE_GATEWAY_IMAGE": "edge-gateway", "CDNF_MMDB_UPDATER_IMAGE": "mmdb-updater",
+    "CDNF_LIGHTNING_STREAM_IMAGE": "lightning-stream",
 }
+# Images a release may lack: the optional DNS distribution through Lightning Stream.
+OPTIONAL_IMAGES = {"lightning-stream"}
 REGISTRY = "ghcr.io/cdnfoundry/cdnfoundry-"
 
 
@@ -202,7 +205,14 @@ def image_published(image: str) -> bool:
 
 def automatic_manifest(root: Path, release: str, *, digest: Any = registry_digest) -> dict[str, Any]:
     """Build the manifest for a published release from the checkout, looking every image digest up in the registry."""
-    env_images = {var: f"{REGISTRY}{name}@{digest(name, release)}" for var, name in IMAGE_NAMES.items()}
+    env_images = {}
+    for var, name in IMAGE_NAMES.items():
+        try:
+            env_images[var] = f"{REGISTRY}{name}@{digest(name, release)}"
+        except ValidationError as exc:
+            # Releases published before an optional component existed lack its image; the component cannot be switched on from them.
+            if name not in OPTIONAL_IMAGES or "is not published" not in str(exc):
+                raise
     return build(root, release=release, env_images=env_images)
 
 

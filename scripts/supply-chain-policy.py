@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOCKERFILES = [
     ROOT / "core/Dockerfile", ROOT / "edge-agent/Dockerfile", ROOT / "edge-gateway/Dockerfile",
     ROOT / "docker/nginx/Dockerfile.production", ROOT / "docker/openresty/Dockerfile",
-    ROOT / "docker/mmdb-updater/Dockerfile",
+    ROOT / "docker/mmdb-updater/Dockerfile", ROOT / "docker/lightning-stream/Dockerfile",
 ]
 REQUIRED_LABELS = ["image.source", "image.revision", "image.version", "image.created", "image.description", "image.licenses"]
 
@@ -123,7 +123,7 @@ def validate_git_dependencies(source: str) -> None:
 
 
 def validate_compose_images(document: dict) -> None:
-    components = {'CORE', 'WEB', 'EDGE_CONTROL', 'EDGE_RUNTIME', 'EDGE_AGENT', 'EDGE_GATEWAY', 'MMDB_UPDATER', 'GRAFANA', 'LOKI', 'POSTGRES', 'VECTOR', 'NODE_EXPORTER', 'ALERTMANAGER', 'PROMETHEUS', 'PDNS', 'DNSDIST', 'CADDY'}
+    components = {'CORE', 'WEB', 'EDGE_CONTROL', 'EDGE_RUNTIME', 'EDGE_AGENT', 'EDGE_GATEWAY', 'MMDB_UPDATER', 'LIGHTNING_STREAM', 'GRAFANA', 'LOKI', 'POSTGRES', 'VECTOR', 'NODE_EXPORTER', 'ALERTMANAGER', 'PROMETHEUS', 'PDNS', 'DNSDIST', 'CADDY'}
     for name, service in document.get('services', {}).items():
         reference = service.get('image')
         if reference is None:

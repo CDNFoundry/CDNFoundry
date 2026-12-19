@@ -252,7 +252,27 @@ def test_a_release_published_before_this_change_falls_back_only_with_the_overrid
     assert missing.value.missing == ["a signed annotated tag", "a published GitHub release"]
     assert not looked_up
     accepted = verify(repo, "v9.12.40", github, accept_unverified="installed before verified releases", registry=registry)
-    assert not accepted.verified and len(looked_up) == 7 and accepted.env_images["CDNF_CORE_IMAGE"].endswith("c" * 64)
+    assert not accepted.verified and len(looked_up) == 8 and accepted.env_images["CDNF_CORE_IMAGE"].endswith("c" * 64)
+
+
+def test_a_release_without_the_optional_lightning_stream_image_still_verifies_and_cannot_use_it(repo) -> None:
+    repo.tag("v9.12.40")
+
+    def registry(name: str, tag: str) -> str:
+        if name == "lightning-stream":
+            raise ValidationError(f"The image {name}:{tag} is not published")
+        return "sha256:" + "c" * 64
+
+    accepted = verify(repo, "v9.12.40", FakeGitHub(), accept_unverified="installed before verified releases", registry=registry)
+    assert "CDNF_LIGHTNING_STREAM_IMAGE" not in accepted.env_images and "CDNF_CORE_IMAGE" in accepted.env_images
+
+    def broken(name: str, tag: str) -> str:
+        if name == "core":
+            raise ValidationError(f"The image {name}:{tag} is not published")
+        return "sha256:" + "c" * 64
+
+    with pytest.raises(ValidationError, match="not published"):
+        verify(repo, "v9.12.40", FakeGitHub(), accept_unverified="installed before verified releases", registry=broken)
 
 
 def test_a_signature_from_a_key_that_is_not_allowed_is_refused(repo) -> None:

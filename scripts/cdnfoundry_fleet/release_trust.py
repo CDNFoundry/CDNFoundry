@@ -66,7 +66,10 @@ PRINCIPAL_KINDS = {"release-owner": {"release", "security-patch"}, "security-pat
 COMPONENT_VARIABLES = {
     "core": "CDNF_CORE_IMAGE", "web": "CDNF_WEB_IMAGE", "edge-control": "CDNF_EDGE_CONTROL_IMAGE", "edge-runtime": "CDNF_EDGE_RUNTIME_IMAGE",
     "edge-agent": "CDNF_EDGE_AGENT_IMAGE", "edge-gateway": "CDNF_EDGE_GATEWAY_IMAGE", "mmdb-updater": "CDNF_MMDB_UPDATER_IMAGE",
+    "lightning-stream": "CDNF_LIGHTNING_STREAM_IMAGE",
 }
+# A release published before the optional DNS distribution existed has no image for it.
+OPTIONAL_COMPONENTS = {"lightning-stream"}
 IMAGE_PREFIX = "ghcr.io/cdnfoundry/cdnfoundry-"
 
 Get = Callable[[str, str], bytes]
@@ -310,7 +313,7 @@ def ci_images(document: dict[str, Any], tag: str) -> dict[str, str]:
         if COMPONENT_VARIABLES[component] in out:
             raise ValidationError(f"The {tag} release manifest lists {component} twice")
         out[COMPONENT_VARIABLES[component]] = image
-    absent = sorted(set(COMPONENT_VARIABLES) - {name for name, variable in COMPONENT_VARIABLES.items() if variable in out})
+    absent = sorted(set(COMPONENT_VARIABLES) - OPTIONAL_COMPONENTS - {name for name, variable in COMPONENT_VARIABLES.items() if variable in out})
     if absent:
         raise ValidationError(f"The {tag} release manifest lacks the images of {', '.join(absent)}")
     return out
@@ -390,10 +393,17 @@ def verify_published(repo: Path, tag: str, signers_file: Path | None, *, get: Ge
         if not accept_unverified:
             raise MissingProof(tag, missing)
         if not env_images:
-            from .release import IMAGE_NAMES, REGISTRY, registry_digest
+            from .release import IMAGE_NAMES, OPTIONAL_IMAGES, REGISTRY, registry_digest
 
             lookup = registry or registry_digest
-            env_images = {variable: f"{REGISTRY}{name}@{lookup(name, tag)}" for variable, name in IMAGE_NAMES.items()}
+            env_images = {}
+            for variable, name in IMAGE_NAMES.items():
+                try:
+                    env_images[variable] = f"{REGISTRY}{name}@{lookup(name, tag)}"
+                except ValidationError as exc:
+                    # A release published before an optional component existed has no image for it.
+                    if name not in OPTIONAL_IMAGES or "is not published" not in str(exc):
+                        raise
     for variable, image in env_images.items():
         if exists is not None and not exists(image):
             raise ValidationError(f"The image {image} named by the {tag} release manifest is not published")
