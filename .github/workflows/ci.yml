@@ -511,6 +511,8 @@ jobs:
           cache-dependency-path: |
             edge-agent/go.mod
             edge-gateway/go.mod
+      - name: Install the LMDB headers the edge agent's runtime store builds against
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends liblmdb-dev
       - name: Check Go CI failure propagation
         run: python3 -m unittest discover -s tests/qualification -p test_go_ci.py
       - name: Test and build every Go module
