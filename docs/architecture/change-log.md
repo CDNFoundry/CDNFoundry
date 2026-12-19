@@ -68,6 +68,28 @@ Because each segment names the one before it, a reader can prove that it holds a
 
 The publisher writes the objects first, then the segment, then `head.json`. A segment is marked published in PostgreSQL only after all three succeeded.
 
+## Writing every domain again
+
+A change to a value never needs a platform-wide recompile. A platform setting is one shared object, so it is one entry, and a domain's own change compiles that domain. Every domain has to be written again only when the **record format** changes: a domain record or a shared object gains, loses, or renames a field. The format is the number `AppendDomainChangeLogEntries::RECORD_FORMAT`. A release that changes the shape of an object raises it. A log that was never written (an installation that upgrades with domains already in it) counts as an older format too.
+
+The scheduler runs `cdnf:change-log:recompile` every five minutes. It starts a recompile only when the newest completed run wrote an older format, and it does nothing otherwise. You can also run it by hand. See [the command](../operations/cli-commands.md).
+
+A recompile is a plan kept in PostgreSQL, not a loop in memory:
+
+- One run row, and one row for each chunk of domain ids. The plan cuts the domains in id order into chunks of the **Recompile chunk (domains)** setting, 1,000 by default and 500 to 2,000 at most. Deleted domains are not counted. A domain created after the plan is compiled by its own reconcile, which writes the current format.
+- One job for each chunk, `CompileChangeLogChunk`, on its own `change_log_recompile` queue. It reads the domains of its range with their records and certificates, compiles each with the same code the per-domain reconcile uses, and appends their objects. Encoding, hashing and storing the object bodies need no lock and happen first. The entries and heads are then written with multi-row statements of at most 1,000 rows, 250 domains at a time, and the single writer lock is held for one such batch, never for the whole chunk, so a customer's change waits for a short append.
+- The recompile does not touch placement, per-edge artifacts, or a domain's revision. It compiles each domain at the placement it already has. A domain with proxied records and no placement yet is skipped and counted: its own reconcile writes it when it is placed.
+
+It is safe to run again at any point:
+
+- **Idempotent.** An object that already is the latest of its kind and key appends nothing, so a chunk that runs twice appends nothing the second time. A second recompile at the same format appends no entries.
+- **Obsolete work is skipped.** Under the writer lock, a domain whose revision is no longer the one the chunk compiled is dropped from the batch and counted as skipped. Its own reconcile wrote newer entries.
+- **One bad domain stays alone.** A domain that cannot be compiled, or whose object is over the object limit, is counted as rejected and keeps the log it had. The rest of the chunk is written and the run still completes.
+- **The last valid state stays.** A chunk that fails writes nothing. After its tries (3, with a short backoff) it is marked failed, the run is marked failed once no chunk is left waiting, and the earlier chunks stay in the log. The scheduler does not plan another run for a failed run. Run `cdnf:change-log:recompile --retry-failed` after you fix the cause.
+- **Resumable.** If the workers or the queue are lost, a chunk that has not moved for 15 minutes is dispatched again by the next scheduled run, and a chunk whose job is still queued is not queued twice.
+
+The recompile never queues ahead of a customer's change. Customer compiles run on the `edge` lane, the recompile on `change_log_recompile`, and no other supervisor reads that queue. Its Horizon supervisor runs 4 workers in production in each Horizon container (1 in local), at a lower priority, so you add workers by adding Horizon containers. The only shared resource is the writer lock, which a chunk takes for one batch of 250 domains at a time. The status page does not count this queue's depth as degraded, because a large recompile queues one job for each chunk on purpose.
+
 ## The publisher
 
 `PublishChangeLogSegments` runs on the `edge` queue. It is unique until it starts, so many changes in a short time share one run, and a change that commits while it runs queues the next. Compiling a domain dispatches it after the commit, and the scheduler dispatches it every minute as a safety net. With the [object store](../operations/object-store.md) off (the default), it still cuts and signs segments and marks them published, but uploads nothing, and the control plane serves the log from PostgreSQL. With the store on, it writes the objects, the segment, and the head to the store as described here.

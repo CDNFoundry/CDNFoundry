@@ -70,7 +70,7 @@ A failed new state never replaces the last valid one.
 
 Repeated work for the same domain, or for the whole platform, is merged into one
 job. Horizon runs the `interactive`, `dns`, `edge`, `verification`, `tls`, `purge`,
-`bulk_maintenance`, `log_exports`, and `assistant` queues separately, each with its
+`bulk_maintenance`, `change_log_recompile`, `log_exports`, and `assistant` queues separately, each with its
 own worker limit. A slow DNS host, a nameserver check, a large import, or a request
 log export cannot stall edge deployment.
 

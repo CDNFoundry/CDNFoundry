@@ -407,6 +407,14 @@ future-skew values. Current workers ignore those three stored fields. Updates
 keep them for mixed-version compatibility, and the API does not accept them as
 new input. Other unknown stored fields still fail validation.
 
+## Change log
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `recompile_chunk_domains` | 1,000 | 500–2,000 |
+
+- `recompile_chunk_domains`: how many domains one job compiles and writes to the [change log](../architecture/change-log.md) in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer. A smaller chunk spreads the work over more workers. A change applies to the next recompile plan, not to one in flight. Saving it changes no runtime state.
+
 ## Origin safety
 
 | Field | Default | Allowed |

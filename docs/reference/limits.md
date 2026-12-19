@@ -55,10 +55,11 @@ their documented bounds. The per-user and per-domain caps are under
 | `tls` | 2 | 128 MiB | 3 | 120 s |
 | `purge` | 1 | 128 MiB | 3 | 120 s |
 | `bulk_maintenance` | 1 | 192 MiB | 2 | 300 s |
+| `change_log_recompile` | 4 for each Horizon container | 256 MiB | 3 | 600 s |
 | `log_exports` | 1 | 192 MiB | 1 | 300 s |
 | `assistant` | 1 | 128 MiB | 1 | 75 s |
 
-Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
+Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. A platform-wide recompile of the change log runs on `change_log_recompile`, which no other work uses and which the queue health check does not count. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
 
 Health marks a queue degraded when its depth is above 1,000 or its oldest job is older than 900 seconds.
 
@@ -75,6 +76,10 @@ Health marks a queue degraded when its depth is above 1,000 or its oldest job is
 | Distributed store size | At least 3 enabled object-store nodes and 2 nodes in the balancer; 3 or 5 Raft masters |
 | Balancer | 256 MiB; a request body up to 32 MiB is buffered so a failed node can be retried; retries for up to 20 s; health check every 3 s with a 2 s timeout |
 | Publisher | One at a time, on the `edge` lane |
+| Recompile chunk | 1,000 domains by default, 500 to 2,000 (**Recompile chunk (domains)** in the Change log settings); one job each, 3 tries, on the `change_log_recompile` lane |
+| Rows in one multi-row append statement | 1,000 |
+| Domains appended under one hold of the writer lock by a recompile | 250 |
+| Recompile chunk not moving | Dispatched again after 15 minutes (`change_log.recompile.stale_minutes`) |
 
 See [the change log](../architecture/change-log.md).
 
