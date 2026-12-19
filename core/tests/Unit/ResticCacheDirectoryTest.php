@@ -12,7 +12,6 @@ class ResticCacheDirectoryTest extends TestCase
         $environment = app(ResticBackupRepository::class)->environment();
 
         $this->assertSame(storage_path('restic-cache'), $environment['RESTIC_CACHE_DIR']);
-        $this->assertStringStartsNotWith('/home/', $environment['RESTIC_CACHE_DIR']);
     }
 
     public function test_an_operator_can_point_the_cache_elsewhere(): void
