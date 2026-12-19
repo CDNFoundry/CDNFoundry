@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\DomainLifecycleState;
+use App\Exceptions\ZoneContentRejectedException;
 use App\Jobs\ReconcileAllDnsZones;
 use App\Jobs\ReconcileDnsZone;
 use App\Jobs\ReconcileDnsZoneBatch;
@@ -11,9 +12,11 @@ use App\Models\DnsDeployment;
 use App\Models\DnsZoneChange;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Models\PlatformDnsSetting;
 use App\Support\PowerDnsClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -88,7 +91,7 @@ class DnsLightningStreamTest extends TestCase
         $cluster = $this->cluster();
         Http::fake(fn () => Http::response(['error' => 'bad content'], 422));
 
-        $this->expectException(\App\Exceptions\ZoneContentRejectedException::class);
+        $this->expectException(ZoneContentRejectedException::class);
         app(PowerDnsClient::class)->activate($cluster, 'example.test', self::RRSETS, []);
     }
 
@@ -154,7 +157,7 @@ class DnsLightningStreamTest extends TestCase
         $domain = $this->domain('held.test');
         Queue::fake();
         Http::fake();
-        $lock = \Illuminate\Support\Facades\Cache::lock('laravel-queue-overlap:dns-zone-'.$domain->id, 60);
+        $lock = Cache::lock('laravel-queue-overlap:dns-zone-'.$domain->id, 60);
         $this->assertTrue($lock->get());
 
         (new ReconcileDnsZoneBatch([$domain->id]))->handle(app(PowerDnsClient::class));
@@ -239,7 +242,7 @@ class DnsLightningStreamTest extends TestCase
 
     private function platformIdentity(): void
     {
-        \App\Models\PlatformDnsSetting::query()->firstOrCreate(['id' => 1], [
+        PlatformDnsSetting::query()->firstOrCreate(['id' => 1], [
             'platform_domain' => 'cdnf.test', 'proxy_hostname' => 'proxy.cdnf.test',
             'nameservers' => [['hostname' => 'ns1.cdnf.test', 'ipv4' => '192.0.2.1', 'ipv6' => '2001:db8::1'], ['hostname' => 'ns2.cdnf.test', 'ipv4' => '192.0.2.2', 'ipv6' => '2001:db8::2']],
             'soa_primary' => 'ns1.cdnf.test', 'soa_mailbox' => 'hostmaster.cdnf.test', 'soa_refresh' => 3600,

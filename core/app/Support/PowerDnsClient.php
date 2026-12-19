@@ -87,7 +87,6 @@ class PowerDnsClient
         DnsZoneChange::record($zone, (int) ($readBack->json('serial') ?: self::serialOf($rrsets)));
     }
 
-
     /**
      * Reads the zone back and compares it with what was written. A zone that does not match is restored to its previous
      * RRsets (or removed again when this write created it) and the write fails, so the last valid state keeps serving.
