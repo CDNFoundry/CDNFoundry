@@ -146,6 +146,7 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:edge:reconcile-
 | Command and syntax | Purpose and effects | Scheduled |
 | --- | --- | --- |
 | `cdnf:health:publish` | Samples existing system and queue checks once, then caches only public component names and states for the status page. It performs no runtime mutation. | Every minute |
+| `cdnf:metrics:snapshot` | Computes every gauge of the control-plane `/metrics` endpoint once and stores the text with its time and duration, so a scrape runs no database query. A failed build keeps the previous snapshot, which then ages. Exit code 1 when it could not compute them. | Every minute |
 
 ## Platform settings
 
@@ -213,6 +214,7 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:edge:prune-revisions` | Daily at 02:30 | Remove expired derived revision history |
 | `PublishChangeLogSegments` (a job, not a command) | Every minute | Cut and publish pending change log segments. Compiling a domain also queues it |
 | `cdnf:health:publish` | Every minute | Refresh the sanitized public status page snapshot |
+| `cdnf:metrics:snapshot` | Every minute | Refresh the stored gauges the `/metrics` endpoint serves |
 | `cdnf:tls:dispatch-maintenance` | Hourly | Maintain managed certificates and alerts |
 | `cdnf:tls:dispatch-maintenance --orders-only` | Every 5 minutes | Advance certificate orders and challenges |
 | `cdnf:security:reconcile-readiness` | Every minute | Advance bounded security recovery |

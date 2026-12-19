@@ -59,6 +59,7 @@ command or route prefix; that shows a test exists, not that it passes. Passing i
 | `cdnf:assistant:publish-usage` | `PublishAssistantUsage.php` | `assistant_traffic_outage.py` |
 | `cdnf:analytics:publish-zones` | `PublishServedZones.php` | `log_push.py`, `telemetry_analytics.py` |
 | `cdnf:health:publish` | `PublishServiceHealth.php` | `HealthApiTest.php`, `SchedulerIdleCostTest.php`, `health_publish_postgres.py` |
+| `cdnf:metrics:snapshot` | `PublishControlPlaneGauges.php` | `ControlPlaneMetricsTest.php`, `SchedulerIdleCostTest.php` |
 | `cdnf:security:reconcile-readiness` | `ReconcileSecurityReadiness.php` | `AutomaticSecurityStateTest.php`, `IncidentProfileTest.php`, `SecurityApiTest.php` |
 | `cdnf:edge:reconcile-stale-placements` | `ReconcileStaleEdgePlacements.php` | `MultiCellPlacementTest.php` |
 | `cdnf:usage:reconcile` | `ReconcileUsageCounters.php` | `DedicatedUsageDatabaseTest.php`, `UsageCounterLedgerTest.php` |
