@@ -218,6 +218,13 @@ return [
                 'max_domain_artifact_bytes' => ['type' => 'integer', 'label' => 'Maximum domain artifact bytes', 'default' => 2097152, 'description' => 'Hard byte limit for one canonical per-domain edge artifact before signing and distribution.', 'rules' => ['required', 'integer', 'between:65536,16777216']],
             ],
         ],
+        'change_log' => [
+            'label' => 'Change log',
+            'description' => 'How the platform writes every domain to the change log again when the record format changes.',
+            'fields' => [
+                'recompile_chunk_domains' => ['type' => 'integer', 'label' => 'Recompile chunk (domains)', 'default' => 1000, 'description' => 'Domains one job compiles and writes to the change log in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer; a smaller one spreads the work over more workers.', 'rules' => ['required', 'integer', 'between:500,2000']],
+            ],
+        ],
         'origin_safety' => [
             'label' => 'Origin destination safety',
             'description' => 'Additional network policy applied in both the control plane and edge agent after DNS resolution.',

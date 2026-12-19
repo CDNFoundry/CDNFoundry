@@ -16,6 +16,15 @@ return [
         // Requests per minute and identity on the change log routes. Objects are fetched one by one.
         'requests_per_minute' => 12000,
     ],
+    // The batched recompile that writes every domain record again when the record format is raised.
+    'recompile' => [
+        // Its own bounded lane (a Horizon supervisor), so it never queues ahead of a customer's compile on the edge lane.
+        'queue' => 'change_log_recompile',
+        // Tries for one chunk. A chunk that fails them all is marked failed; resume runs it again.
+        'chunk_tries' => 3,
+        // A pending or running chunk with no change for this long is dispatched again, for a job that was lost with the queue.
+        'stale_minutes' => 15,
+    ],
     // The optional object store: off unless it is turned on and has an endpoint. While it is off, segments stay in
     // PostgreSQL and delivery reads them there.
     'store_enabled' => filter_var(env('OBJECT_STORE_ENABLED', false), FILTER_VALIDATE_BOOLEAN) && (string) env('OBJECT_STORE_ENDPOINT', '') !== '',

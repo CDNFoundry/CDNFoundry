@@ -19,6 +19,13 @@ use App\Support\PlatformSettings;
  */
 final class AppendDomainChangeLogEntries
 {
+    /**
+     * The shape of the objects written here. Raise it when a record or shared object gains, loses or renames a field, so
+     * `cdnf:change-log:recompile` writes every domain again. Changing a value never needs it: a shared object changes
+     * as one entry, and a domain's own change compiles that domain.
+     */
+    public const RECORD_FORMAT = 1;
+
     /** @param  array<string, mixed>  $snapshot the compiled snapshot of the revision being marked compiled */
     public static function execute(Domain $domain, array $snapshot, ?EdgePool $pool, bool $retired): int
     {
