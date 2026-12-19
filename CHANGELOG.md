@@ -86,6 +86,20 @@ single source of truth; `make version-check` enforces it.
 - **The assistant says what failed.** A reply that timed out, was cut short, was refused, or came back in an unexpected
   form shows its own message instead of one general error. The reply deadline is now 60 seconds.
 
+- **Views across domains read rollups only.** The platform Compression savings card and
+  `/api/admin/analytics/compression` read a new hourly rollup (`edge_compression_hourly`, up to 90 days; history
+  starts when the rollup is created). Paths, user agents, response time by path and the event-level cache, origin and
+  DNS tables read request events for one domain only. With several domains or none selected, the cards say
+  **Select one domain**, and the API answers 422 with `errors.domain_id`; `GET /api/admin/analytics/response-time?by=path`
+  now returns that 422. A guard test fails when a store call reads raw events across domains.
+- **The control-plane `/metrics` gauges come from a snapshot.** `cdnf:metrics:snapshot` computes them every minute and
+  a scrape runs no database query. `cdnfoundry_metrics_snapshot_ready`, `_age_seconds`, `_duration_seconds` and
+  `_failed_builds` show its state, and the new `ControlPlaneMetricsSnapshotStale` alert fires after five minutes.
+- **Security charts in Grafana follow the dashboard range.** Attack score bands, Blocks and logs by reason, Challenge
+  outcomes, Challenges solved and both Top ASNs panels read the hourly security rollup instead of 7 days of raw events.
+  Run the ClickHouse migration (`make prod-clickhouse-migrate`) and reload the ClickHouse users so the Grafana reader
+  can read `security_hourly`.
+
 ## [2.8.5] - 2026-12-17
 
 See the [release notes](docs/operations/releases/v2.8.5.md).
