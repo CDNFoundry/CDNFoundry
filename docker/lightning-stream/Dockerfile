@@ -15,11 +15,24 @@ RUN git init -q . \
 RUN GOBIN=/usr/local/bin go install -trimpath ./cmd/lightningstream \
     && mkdir /licenses && cp LICENSE /licenses/lightningstream.LICENSE
 
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+# The runtime holds only what the service runs: the binary, the Debian glibc it links against, bash for the health
+# check, and the CA bundle. No package manager or unused system package ships, so nothing in it waits on a Debian fix.
+FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS runtime-files
 RUN apt-get update -qq \
     && apt-get install -yqq --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /usr/local/bin/lightningstream /usr/local/bin/lightningstream
+RUN set -eu; mkdir -p /rootfs/tmp /rootfs/etc/ssl/certs; chmod 1777 /rootfs/tmp; \
+    for binary in /usr/local/bin/lightningstream /bin/bash; do \
+        cp --parents "$binary" /rootfs; \
+        ldd "$binary" | grep -o '/[^ ]*' | while read -r library; do cp -L --parents "$library" /rootfs; done; \
+    done; \
+    cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/; \
+    printf 'root:x:0:0::/:/bin/bash\nlightning:x:953:953::/:/bin/bash\n' > /rootfs/etc/passwd; \
+    printf 'root:x:0:\nlightning:x:953:\n' > /rootfs/etc/group
+
+FROM scratch
+COPY --from=runtime-files /rootfs/ /
 COPY --from=builder /licenses /usr/share/licenses/lightning-stream
 ARG SOURCE_REVISION=development RELEASE_VERSION=development BUILD_DATE=1970-01-01T00:00:00Z
 LABEL org.opencontainers.image.source="https://github.com/CDNFoundry/CDNFoundry" \
