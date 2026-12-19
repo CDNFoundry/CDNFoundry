@@ -3,11 +3,15 @@
 namespace Tests\Feature;
 
 use App\Actions\AppendChangeLogEntries;
+use App\Actions\AppendDomainChangeLogEntries;
+use App\Actions\CompileDomainSnapshot;
 use App\Models\ChangeLogEntry;
 use App\Models\ChangeLogObject;
-use App\Models\EdgeRevision;
+use App\Models\Domain;
+use App\Models\EdgePool;
 use App\Support\PlatformSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Tests\Concerns\CompilesChangeLogDomains;
@@ -129,5 +133,53 @@ class ChangeLogAppendTest extends TestCase
 
         $this->assertSame(0, ChangeLogEntry::query()->count());
         $this->assertSame(1, AppendChangeLogEntries::execute([['kind' => 'rule_set', 'key' => 'large', 'body' => ['rules' => str_repeat('a', 60000)]]]));
+    }
+
+    public function test_a_domain_changed_during_the_compile_is_left_to_its_own_reconcile(): void
+    {
+        $domain = $this->domain();
+        $this->compile($domain);
+        DB::table('change_log_heads')->delete();
+        DB::table('change_log')->delete();
+        DB::table('change_log_objects')->delete();
+        $revision = $domain->fresh()->revision;
+        $objects = AppendDomainChangeLogEntries::objects($domain->fresh(), $this->snapshotFor($domain), EdgePool::query()->firstOrFail());
+        // The domain's revision moves after the chunk read it and before it appended.
+        Domain::query()->whereKey($domain->id)->update(['revision' => $revision + 1]);
+
+        $result = AppendChangeLogEntries::executeGuarded([['domain_id' => $domain->id, 'revision' => $revision, 'objects' => $objects]]);
+
+        $this->assertSame([$domain->id], $result['superseded']);
+        $this->assertSame(0, $result['appended']);
+        $this->assertSame(0, ChangeLogEntry::query()->count(), 'the older compile writes nothing');
+    }
+
+    public function test_a_large_batch_is_written_in_bounded_statements(): void
+    {
+        $objects = [];
+        for ($index = 0; $index < 2500; $index++) {
+            $objects[] = ['kind' => 'domain', 'key' => "bulk-{$index}.example.test", 'body' => ['n' => $index]];
+        }
+        $statements = 0;
+        DB::listen(function ($query) use (&$statements): void {
+            if (str_starts_with(strtolower($query->sql), 'insert into "change_log"')) {
+                $statements++;
+            }
+        });
+
+        $this->assertSame(2500, AppendChangeLogEntries::execute($objects));
+
+        $this->assertSame(3, $statements, '2,500 entries are 3 statements of at most 1,000 rows');
+        $this->assertSame(2500, ChangeLogEntry::query()->count());
+        $this->assertSame(0, AppendChangeLogEntries::execute($objects), 'the same batch again appends nothing');
+    }
+
+    /** @return array<string, mixed> a compiled snapshot of the domain, as the reconcile builds it */
+    private function snapshotFor(Domain $domain): array
+    {
+        $domain = Domain::query()->with(['dnsRecords', 'activeTlsCertificate', 'tlsCertificates'])->findOrFail($domain->id);
+        $records = $domain->dnsRecords->where('mode', 'proxied')->sortBy('name')->values();
+
+        return CompileDomainSnapshot::execute($domain, $domain->revision, EdgePool::query()->firstOrFail(), ['shared'], $records);
     }
 }
