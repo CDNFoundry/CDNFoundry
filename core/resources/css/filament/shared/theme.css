@@ -1475,6 +1475,161 @@ a.cdn-kpi-body:hover {
 .cdn-kpi[data-tone="warning"] .cdn-kpi-value { color: var(--cdn-warning-text); }
 .cdn-kpi[data-tone="success"] .cdn-kpi-value { color: var(--cdn-success-text); }
 
+/* Domain summary: six status cells and a 24 hour traffic chart in one card, on the domain page. */
+
+.cdn-domain-summary {
+    display: grid;
+    overflow: hidden;
+    border-radius: var(--cdn-radius-lg);
+    background: var(--cdn-base);
+    box-shadow: 0 0 0 1px var(--cdn-line);
+}
+
+@media (min-width: 64rem) {
+    .cdn-domain-summary {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    }
+}
+
+.cdn-domain-summary-cells {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+}
+
+@media (min-width: 40rem) {
+    .cdn-domain-summary-cells {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.cdn-domain-summary-cell {
+    min-width: 0;
+    margin: -1px 0 0 -1px;
+    border-inline-start: 1px solid var(--cdn-hairline);
+    border-top: 1px solid var(--cdn-hairline);
+    padding: var(--cdn-space-3) var(--cdn-space-4);
+}
+
+.cdn-domain-summary-label {
+    margin: 0;
+    color: var(--cdn-text-subtle);
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+
+.cdn-domain-summary-value {
+    display: flex;
+    align-items: center;
+    gap: var(--cdn-space-2);
+    min-width: 0;
+    margin: var(--cdn-space-1) 0 0;
+    color: var(--cdn-text-strong);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cdn-domain-summary-value > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cdn-domain-summary-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--cdn-neutral);
+}
+
+.cdn-domain-summary-note {
+    margin: 0.125rem 0 0;
+    overflow: hidden;
+    color: var(--cdn-text-subtle);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cdn-domain-summary-cell[data-tone="success"] .cdn-domain-summary-dot { background: var(--cdn-success); }
+.cdn-domain-summary-cell[data-tone="warning"] .cdn-domain-summary-dot { background: var(--cdn-warning); }
+.cdn-domain-summary-cell[data-tone="danger"] .cdn-domain-summary-dot { background: var(--cdn-danger); }
+.cdn-domain-summary-cell[data-tone="warning"] :is(.cdn-domain-summary-note, .cdn-domain-summary-value:not(:has(.cdn-domain-summary-dot))) { color: var(--cdn-warning-text); }
+.cdn-domain-summary-cell[data-tone="danger"] :is(.cdn-domain-summary-note, .cdn-domain-summary-value:not(:has(.cdn-domain-summary-dot))) { color: var(--cdn-danger-text); }
+
+.cdn-domain-summary-traffic {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--cdn-space-2);
+    border-top: 1px solid var(--cdn-hairline);
+    padding: var(--cdn-space-3) var(--cdn-space-4);
+}
+
+@media (min-width: 64rem) {
+    .cdn-domain-summary-traffic {
+        border-top: 0;
+        border-inline-start: 1px solid var(--cdn-hairline);
+    }
+}
+
+.cdn-domain-summary-bars {
+    display: flex;
+    height: 2.875rem;
+    align-items: flex-end;
+    gap: 3px;
+}
+
+.cdn-domain-summary-bars > span {
+    min-width: 0;
+    flex: 1;
+    border-radius: 2px 2px 0 0;
+    background: var(--cdn-brand);
+}
+
+.cdn-domain-summary-bars > span:hover {
+    background: var(--cdn-text-strong);
+}
+
+.cdn-domain-summary-axis {
+    display: flex;
+    justify-content: space-between;
+    color: var(--cdn-text-subtle);
+    font-size: 0.75rem;
+}
+
+.cdn-domain-summary-totals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--cdn-space-2);
+    margin: 0;
+}
+
+.cdn-domain-summary-total {
+    margin: 0;
+    color: var(--cdn-text-strong);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.cdn-domain-summary-message {
+    margin: 0;
+    color: var(--cdn-text-subtle);
+    font-size: 0.8125rem;
+}
+
+.cdn-domain-summary-message strong {
+    display: block;
+    color: var(--cdn-text-default);
+    font-weight: 500;
+}
+
 /* Meter: a ratio such as cache hit or slot use, under its KPI value. */
 .cdn-meter {
     height: 0.25rem;

@@ -9,8 +9,8 @@ use App\Actions\StartIncidentProfile;
 use App\Enums\DomainLifecycleState;
 use App\Filament\Domain\Resources\Domains\DomainResource;
 use App\Filament\Domain\Resources\Domains\Widgets\DomainIncidentBanner;
-use App\Filament\Domain\Resources\Domains\Widgets\DomainKpiStrip;
 use App\Filament\Domain\Resources\Domains\Widgets\DomainNeedsAttention;
+use App\Filament\Domain\Resources\Domains\Widgets\DomainSummary;
 use App\Filament\Shared\Pages\Assistant;
 use App\Http\Controllers\AiProtectionController;
 use App\Http\Controllers\ApiSchemaController;
@@ -202,7 +202,7 @@ class ViewDomain extends ViewRecord
     protected function getHeaderWidgets(): array
     {
         // An unverified domain has no traffic and no incident to show; only what still needs doing.
-        return $this->domain()->isVerified() ? [DomainKpiStrip::class, DomainIncidentBanner::class, DomainNeedsAttention::class] : [DomainNeedsAttention::class];
+        return $this->domain()->isVerified() ? [DomainSummary::class, DomainIncidentBanner::class, DomainNeedsAttention::class] : [DomainNeedsAttention::class];
     }
 
     public function getHeaderWidgetsColumns(): int|array
