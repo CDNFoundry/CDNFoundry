@@ -7,6 +7,36 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-20
+
+See the [release notes](docs/operations/releases/v2.10.0.md).
+
+### Fixed
+
+- **Horizon stays inside its memory limit.** The change log recompile lane added in 2.9.0 kept four idle workers in
+  each Horizon container, and the container was killed for memory about every 30 seconds, taking scheduled backup
+  prunes with it. The lane now autoscales from one idle worker up to four while chunks wait, and the Horizon container
+  limit is 1.5 GiB (`HORIZON_MEMORY`). See [Limits](docs/reference/limits.md).
+- **A release reads settings that a newer release added.** During a rolling upgrade, an older worker that read a
+  Platform settings group extended by the newer migration failed with "Unknown setting fields". Fields the running
+  release does not know are now ignored when it reads or saves the group.
+- **GeoIP freshness follows the last successful check.** The MMDB health check judged the database by its file time,
+  so an unchanged database that the updater had just confirmed showed as stale. It now reads the time of the updater's
+  last successful check. See [Platform settings](docs/reference/platform-settings.md).
+- **A service that logs every few minutes is no longer reported silent.** The operational log collector dropped a
+  log counter after one quiet minute, so `OperationalCriticalServiceSilent` fired for the edge agent while it was
+  logging. Counters are now kept for an hour.
+- **The security release stops on a series branch created at its release.** Creating `autopatch/X.Y` at a release
+  commit no longer tries to tag that release again.
+- **Hub query counts are parsed at 31 bits,** so a very large count falls back to the default instead of overflowing.
+
+### Changed
+
+- **Fleet web has a Rollout page.** The rollout settings moved from **Upgrade** to their own **Rollout** page under
+  Operate. See [Fleet web](docs/operations/fleet-web.md#rollout).
+- **Fleet web field help is a tip beside the label.** Hover the question mark or focus the field to read it; Escape
+  hides it.
+
 ## [2.9.0] - 2026-12-19
 
 See the [release notes](docs/operations/releases/v2.9.0.md).
