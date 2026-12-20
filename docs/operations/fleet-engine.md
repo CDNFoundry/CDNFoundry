@@ -126,7 +126,7 @@ the distribution and service-activation coverage that remains unqualified.
 When Fleet enrolls a PoP, it runs `cdnf:edges:enroll` on the control node. That command creates the edge, joins
 every cell slot to the default `shared` pool, and creates the PoP's service endpoint from its public addresses. It
 then hands the node its edge ID and a one-time bootstrap token. The country and continent codes place the PoP in
-Geo-DNS.
+Geo-DNS. Fleet also sends the node's region, so the admin panel can match each hub with the PoPs of its region.
 
 Edge and DNS-edge hosts keep a listener certificate and key, a state encryption key, and (DNS-edge only) the node
 key in `/dev/shm/cdnfoundry`. Private keys are owned by UID 10101 with mode 0400; certificates use mode 0444.

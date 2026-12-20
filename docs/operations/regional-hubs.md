@@ -45,7 +45,7 @@ Adding the first hub turns on the optional single-node [object store](object-sto
 
 In the admin panel, open **Infrastructure → Edges**. A hub has a **Hub** badge under **Kind**, and the **Kind** filter set to *Hub* lists only hubs. For each PoP, **Reads from** names the hub it last read the change log from, or *Control* after a fallback. It reads *Not reported* until the agent sends its first heartbeat that names a source, and *Unknown* when the agent names a host that is not an enrolled hub.
 
-Open a hub to see its report: the **Verified sequence** against the **Newest published segment**, **Cache use**, and **Upstream errors**. The **Edges reading from this hub** tab lists the PoPs that named this hub within the last heartbeat freshness window. The hub's page lists under **Needs attention** a hub that is more than five minutes behind a published segment, and a hub with no reader while an enabled PoP of its continent exists. See [Infrastructure screens](../handbook/admin/infrastructure.md#hubs).
+Open a hub to see its report: the **Verified sequence** against the **Newest published segment**, **Cache use**, and **Upstream errors**. The **Edges reading from this hub** tab lists the PoPs that named this hub within the last heartbeat freshness window. The hub's page lists under **Needs attention** a hub that is more than two minutes behind a published segment, and a hub with no reader while an enabled PoP of its region exists. Fleet sends each host's region when it enrolls it, the same region that decides `EDGE_HUBS`; a hub enrolled without one is matched by continent. See [Infrastructure screens](../handbook/admin/infrastructure.md#hubs).
 
 The same facts as stored values:
 

@@ -68,6 +68,11 @@ edge. The **More** menu holds the actions. Each asks for confirmation:
 | **Rotate identity** | Issues a new bootstrap token, shown once, for a host that must enroll again | Enroll the agent with the new token |
 | **Remove** | Deletes the edge row and its cells, once the edge is drained and disabled. Retire the host itself with Fleet | None |
 
+**Edit** sets the name, **Country**, **Continent**, **Region**, and **Probe
+group**. **Region** is the Fleet region of the host. Fleet sets it when it
+enrolls the host and offers each PoP the hubs of its region; leave it empty to
+group by continent.
+
 **How you know a change took effect:** the edge's **Status** changes, and on a
 domain moved off a drained edge the **Latest change** card no longer lists it.
 Procedures: [Edges and placement](../../guides/edges.md).
@@ -94,8 +99,8 @@ heartbeat is no longer fresh or names another source.
 
 | Row | Meaning and fix |
 | --- | --- |
-| **Hub is behind the change log** | The hub has not verified a segment that was published more than five minutes ago. Read the hub log for a refused segment or an upstream failure; see [Run a regional hub](../../operations/regional-hubs.md#when-something-fails) |
-| **No edge reads from this hub** | The hub is enabled, and an enabled PoP exists on its continent, but no PoP names it as its source. Check the hub list Fleet gave those PoPs and the hub address |
+| **Hub is behind the change log** | The hub has not verified a segment that was published more than two minutes ago. A hub reports every 30 seconds, so this allows a few missed reports. Read the hub log for a refused segment or an upstream failure; see [Run a regional hub](../../operations/regional-hubs.md#when-something-fails) |
+| **No edge reads from this hub** | The hub is enabled, and an enabled PoP exists in its region, but no PoP names it as its source. The region is the hub's **Region**, the Fleet region it was enrolled with; a hub without one uses its continent. Check the hub list Fleet gave those PoPs and the hub address |
 
 The actions **Drain** and **Undrain** do not apply to a hub. To remove a hub,
 disable it here, then run `node remove` in Fleet; see
