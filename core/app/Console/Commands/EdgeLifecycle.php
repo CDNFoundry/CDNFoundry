@@ -9,6 +9,7 @@ use App\Models\ChangeLogSegment;
 use App\Models\DnsCluster;
 use App\Models\DomainEdgeCell;
 use App\Models\Edge;
+use App\Models\EdgePool;
 use App\Models\EdgePoolEndpoint;
 use App\Models\Operation;
 use App\Models\PlatformDnsDeployment;
@@ -65,7 +66,7 @@ class EdgeLifecycle extends Command
         $settings = PlatformDnsSetting::query()->find(1);
         $clusters = DnsCluster::query()->where('enabled', true)->where('last_health_status', 'healthy')->pluck('id');
         $deployed = $clusters->isEmpty() ? null : (int) PlatformDnsDeployment::query()->whereIn('dns_cluster_id', $clusters)->where('status', 'succeeded')->min('deployed_revision');
-        $routingRevision = (int) ($settings?->revision ?? 0);
+        $routingRevision = (int) ($settings->revision ?? 0);
 
         return [
             'id' => $edge->id,
@@ -83,8 +84,8 @@ class EdgeLifecycle extends Command
             'domains_pending' => DomainEdgeCell::query()->where('edge_id', $edge->id)->whereIn('state', ['deploying', 'failed'])->count(),
             'domains_assigned' => DomainEdgeCell::query()->where('edge_id', $edge->id)->count(),
             'endpoints' => $endpoints->map(fn (EdgePoolEndpoint $endpoint): array => [
-                'pool' => $endpoint->pool->name,
-                'anycast' => $endpoint->pool->isSimpleAnycast(),
+                'pool' => self::poolOf($endpoint)->name,
+                'anycast' => self::poolOf($endpoint)->isSimpleAnycast(),
                 'withdrawn' => $endpoint->withdrawn,
                 'published' => $endpoint->dns_published,
                 'reason' => $endpoint->withdrawn ? 'withdrawn' : $endpoint->readinessReason(),
@@ -97,7 +98,7 @@ class EdgeLifecycle extends Command
                 'deployed_revision' => $deployed,
                 'published' => $deployed !== null && $deployed >= $routingRevision
                     && ! Operation::query()->where('type', ReconcilePlatformDnsIdentity::ROUTING_OPERATION)->whereIn('status', ['pending', 'running'])->exists(),
-                'ttl_seconds' => (int) ($settings?->default_ttl ?? 300),
+                'ttl_seconds' => (int) ($settings->default_ttl ?? 300),
             ],
             'heartbeat_fresh_seconds' => app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'),
             'dns' => $edge->capacity['dns'] ?? null,
@@ -132,10 +133,10 @@ class EdgeLifecycle extends Command
     {
         if (! $edge->isHub()) {
             $sole = EdgePoolEndpoint::query()->with('pool')->where('edge_id', $edge->id)->where('withdrawn', false)->where('dns_published', true)->get()
-                ->filter(fn (EdgePoolEndpoint $endpoint): bool => ! $endpoint->pool->isSimpleAnycast() && ! EdgePoolEndpoint::query()
+                ->filter(fn (EdgePoolEndpoint $endpoint): bool => ! self::poolOf($endpoint)->isSimpleAnycast() && ! EdgePoolEndpoint::query()
                     ->where('edge_pool_id', $endpoint->edge_pool_id)->where('edge_id', '!=', $edge->id)->where('withdrawn', false)->where('dns_published', true)->exists());
             if (! $edge->drained && $sole->isNotEmpty()) {
-                return $this->refuse('last_published_endpoint', 'DNS publishes no other PoP for the pool '.$sole->map(fn (EdgePoolEndpoint $endpoint): string => $endpoint->pool->name)->implode(', ').'. Add and release another PoP first.');
+                return $this->refuse('last_published_endpoint', 'DNS publishes no other PoP for the pool '.$sole->map(fn (EdgePoolEndpoint $endpoint): string => self::poolOf($endpoint)->name)->implode(', ').'. Add and release another PoP first.');
             }
         }
         $this->setDrained($edge, true);
@@ -195,5 +196,13 @@ class EdgeLifecycle extends Command
         $this->line(json_encode(['ok' => false, 'error' => $code, 'message' => $message], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
         return self::FAILURE;
+    }
+
+    private static function poolOf(EdgePoolEndpoint $endpoint): EdgePool
+    {
+        /** @var EdgePool $pool */
+        $pool = $endpoint->pool;
+
+        return $pool;
     }
 }
