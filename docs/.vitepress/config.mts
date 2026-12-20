@@ -352,7 +352,8 @@ const architecture = [
       { text: 'The change log', link: '/architecture/change-log' },
       { text: 'Regional hubs', link: '/architecture/regional-hubs' },
       { text: 'The runtime store', link: '/architecture/runtime-store' },
-      { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' }
+      { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' },
+      { text: 'Plan nameservers and DNS nodes', link: '/architecture/plan-nameservers-and-dns-nodes' }
     ]
   },
   {

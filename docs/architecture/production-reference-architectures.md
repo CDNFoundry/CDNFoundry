@@ -262,6 +262,22 @@ Back up and protect all of these together:
 
 PowerDNS runtime rows, edge artifacts, active snapshots, cache objects, and telemetry aggregates can be rebuilt or lost without losing desired state. Do not treat a manual edit on a runtime service as the source of truth. CDNFoundry treats such an edit as drift.
 
+## Place each role
+
+Fleet installs every role with `add-node` and then `node add`, or with **Add a node** in Fleet web. This table says how many of each to run and where to put them. The count is the safe minimum Fleet enforces or the guide recommends.
+
+| Role | How many | Where | Guide |
+| --- | --- | --- | --- |
+| `control` | 1, plus a warm standby | The standby in another failure domain | [Control plane high availability](../operations/set-up-control-plane-ha.md) |
+| `edge` or `dns-edge` | 2 or more PoPs | Each PoP in its own location; Fleet refuses to remove the last one | [Add, remove, or re-role a node](../operations/node-changes.md) |
+| `dns` | 2 or more DNS nodes in all, counting `dns-edge` | `ns1`, `ns2`, and the two names of every pair in different locations | [Plan nameservers and DNS nodes](plan-nameservers-and-dns-nodes.md) |
+| `hub` | 2 per region that has PoPs | In the region, not on a PoP host | [Run a regional hub](../operations/regional-hubs.md) |
+| `object-store` | 3 or more for a distributed store | Three hosts in different racks or locations | [The object store](../operations/object-store.md) |
+| `monitoring` | 1 | Not on an edge, so a busy PoP never hides its own alerts | [Monitoring and alerting](../operations/monitoring.md) |
+| `usage` | 0 or 1 | Only when usage accounting needs its own database | [Configuration](../reference/configuration.md) |
+
+Grow the role that is short of capacity, one node at a time, and let Fleet show the plan before each change.
+
 ## Growth path
 
 1. Start with Architecture A and prove restoration and one-edge failure.
@@ -269,7 +285,8 @@ PowerDNS runtime rows, edge artifacts, active snapshots, cache objects, and tele
 3. Add an edge when host, address, bandwidth, or failure-domain capacity is the
    constraint.
 4. Split DNS and edge roles when their resources or maintenance ownership
-   conflict.
+   conflict. Plan names and DNS node placement with
+   [Plan nameservers and DNS nodes](plan-nameservers-and-dns-nodes.md).
 5. Split telemetry when retention and query load compete with management.
 6. Move control data externally only with a tested database reliability model.
 7. Adopt Anycast only after routing qualification and operational ownership
