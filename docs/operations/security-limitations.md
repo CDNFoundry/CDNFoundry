@@ -53,7 +53,7 @@ generated corpus. Start with Observe.
 
 ## Acceptance thresholds {#thresholds}
 
-The [security acceptance thresholds](security-acceptance-thresholds.md) are the numbers a change must meet. Their detection
+The security acceptance thresholds are the numbers a change must meet. Their detection
 and false-positive references are the [WAF verification baseline](waf-verification-baseline.md), and their cost limits are
 set against the managed WAF at Recommended on one CPU. They were measured on a development host: they compare one build
 with another and are not a service level.

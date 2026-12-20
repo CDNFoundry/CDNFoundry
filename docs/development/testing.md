@@ -342,7 +342,7 @@ A test-only process seam supplies the fixture trust anchor and redirects packets
 ## Benchmarks and the benchmark gate
 
 Performance is checked on one benchmark host, never on a shared CI runner, because CPU per request is not stable on
-shared hardware. The reference profile is the one the [performance audit](../operations/performance-audit-2026-12-10.md)
+shared hardware. The reference profile is the one the December 2026 performance audit
 used: an Intel Xeon E5-2697 v4, 32 logical CPUs, Linux 6.8, Docker 29. A result names the profile it was measured on and
 is compared only with a baseline of the same profile.
 

@@ -216,9 +216,7 @@ failure/recovery results. Keep every unexecuted check open in the roadmap.
 
 ### Owner staging sequence before Phase 11
 
-The owner will run staging qualification after the remaining implementation in
-[the roadmap](../roadmap.md)
-is present. This list does not close those implementation checkpoints. Use
+Staging qualification runs after the remaining planned implementation is present. This list does not close those implementation checkpoints. Use
 generated test credentials and seeded domains; retain the previous signed
 release and recovery keys outside the fleet. Record the same commit, image
 digests, topology and address families for every step.

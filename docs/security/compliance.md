@@ -68,9 +68,7 @@ them in your records of processing and set retention to match your policy.
 
 ## Independent review
 
-An independent security review has a published scope and evidence pack. See
-[External security review scope](../operations/external-security-review-scope.md).
-When the review is done, its report and the list of fixes will be linked here.
+No independent security review has been performed yet. Until one is, CDNFoundry makes no claim of being externally reviewed.
 
 CDNFoundry holds the OpenSSF Best Practices **passing** badge. The answers and
 evidence for each criterion are public at

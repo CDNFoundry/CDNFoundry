@@ -120,8 +120,7 @@ Bootstrap shows a plan and asks for confirmation. Then it does these steps in or
 7. Starts the bundle with its own `start.sh`.
 8. Runs the health gate.
 
-See [host preparation qualification](fleet-bootstrap-qualification.md) for executed package checks and
-the distribution and service-activation coverage that remains unqualified.
+Package checks ran on the supported distributions. Distribution and service-activation coverage beyond those is not qualified yet.
 
 When Fleet enrolls a PoP, it runs `cdnf:edges:enroll` on the control node. That command creates the edge, joins
 every cell slot to the default `shared` pool, and creates the PoP's service endpoint from its public addresses. It

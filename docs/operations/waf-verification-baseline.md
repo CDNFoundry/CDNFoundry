@@ -5,7 +5,7 @@ description: How the managed WAF's detection, false positives, evasion handling,
 
 # WAF verification baseline
 
-This page describes the harness that measures the managed WAF and records the baseline every later WAF change is compared against. The raw record is in [`evidence/waf-baseline-2026-11-26`](https://github.com/CDNFoundry/CDNFoundry/tree/dev/docs/operations/evidence/waf-baseline-2026-11-26).
+This page describes the harness that measures the managed WAF and records the baseline every later WAF change is compared against. The raw record is kept in the repository under `maintainers/records/evidence/waf-baseline-2026-11-26`.
 
 | Gate | Status |
 | --- | --- |
@@ -41,7 +41,7 @@ The harness is a Python tool, `tests/e2e/waf_baseline.py`. It needs no hook in t
 
 ```sh
 python3 tests/e2e/waf_baseline.py run --output record.json
-python3 tests/e2e/waf_baseline.py compare docs/operations/evidence/waf-baseline-2026-11-26/waf-baseline.json record.json
+python3 tests/e2e/waf_baseline.py compare maintainers/records/evidence/waf-baseline-2026-11-26/waf-baseline.json record.json
 ```
 
 `compare` exits with status 1 when in-scope detection falls, the clean false positive rate rises, or clean requests go unanswered, beyond a tolerance of 0.5 percentage points. Each later phase runs it before it closes. `make dev-waf-baseline` builds the image and writes both records to `storage/qualification/`.
@@ -162,7 +162,7 @@ What the matrix shows:
 ## Rerun on 8 December 2026 {#rerun-2026-12-08}
 
 Both harnesses ran again on the same development host after upload scanning was added to the runtime (no domain in the
-test has it on). The record is in [`evidence/waf-baseline-2026-12-08`](https://github.com/CDNFoundry/CDNFoundry/tree/dev/docs/operations/evidence/waf-baseline-2026-12-08).
+test has it on). The record is kept in the repository under `maintainers/records/evidence/waf-baseline-2026-12-08`.
 
 **Detection and false positives:** `compare` against the 26 November record reports no regression.
 
@@ -246,7 +246,7 @@ scanning, at 100 requests per second. Medians of nine 20-second runs each, alter
 | Cache miss | 3,442 µs | 3,330 µs | -3.3% | 10.8 / 10.3 ms |
 | 4 KiB POST | 3,340 µs | 3,335 µs | -0.1% | 10.1 / 10.8 ms |
 
-No request failed. No case costs more than the [threshold](security-acceptance-thresholds.md#cost) of 3% over the release
+No request failed. No case costs more than the threshold of 3% over the release
 before the features.
 
 ## Build and decision audit {#audit}

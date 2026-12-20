@@ -5,9 +5,8 @@ description: Plan host counts and sizes for a small, medium, or large private CD
 
 # Sizing guide
 
-CDNFoundry publishes scoped measurements in the
-[performance audit](../operations/performance-audit-2026-11-21.md) and
-[request-rule qualification](../operations/request-rules-qualification-2026-11-21.md).
+CDNFoundry's scoped measurements come from a performance audit and a request-rule
+qualification, both run in November 2026.
 They describe specific hosts, quotas, workloads, and revisions, not a capacity
 guarantee for your fleet. Capacity depends on your hardware, network cards,
 storage, request mix, TLS rate, and origins. This page gives you three things: a

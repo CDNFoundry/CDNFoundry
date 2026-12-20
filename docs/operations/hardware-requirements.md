@@ -5,7 +5,7 @@ description: How much CPU and RAM a CDNFoundry edge, DNS, control, hub, object-s
 
 # Hardware requirements
 
-Use this page to size hosts. The host-level numbers come from the staging measurements in [Staging qualification, 2026-11-15](staging-qualification-2026-11-15.md), taken on 4 vCPU Intel Xeon E5-2697 v4 virtual machines with a 10 Gbit/s NIC. The per-cell and DNS numbers come from the [performance audit, 2026-11-21](performance-audit-2026-11-21.md) on the same CPU model. Rows marked **estimate** were not measured at that size.
+Use this page to size hosts. The host-level numbers come from the staging measurements in the staging qualification of 2026-11-15, taken on 4 vCPU Intel Xeon E5-2697 v4 virtual machines with a 10 Gbit/s NIC. The per-cell and DNS numbers come from the performance audit of 2026-11-21 on the same CPU model. Rows marked **estimate** were not measured at that size.
 
 ::: warning The edge host figures predate the 2026-11-21 changes
 The 2026-11-21 release cut a cell's CPU per cached request by about 4 times with the WAF off and about 2.3 times with it on, and removed the duplicate stdout access log that cost dockerd CPU on every request. The host-level edge figures below were measured before that and were not measured again, so they are conservative. A whole edge host under combined load has not been re-measured.
@@ -53,7 +53,7 @@ All of this is measured. Rules that follow from it:
 
 ### One cell, and one busy domain
 
-A domain lives on one cell per edge host, so a single busy domain gets only its cell's CPU while the rest of the host can be idle. Measured on one cell by itself, a cached 10 KB object, many connections ([audit](performance-audit-2026-11-21.md#edge-cell)):
+A domain lives on one cell per edge host, so a single busy domain gets only its cell's CPU while the rest of the host can be idle. Measured on one cell by itself, a cached 10 KB object, many connections:
 
 | Cell CPU | WAF off | WAF balanced | Notes |
 | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ A cache MISS to a local origin is about 780 per CPU, and a 4 KB POST with the ba
 
 ## DNS host
 
-DNS can share the edge host. Measured in the [2026-11-21 audit](performance-audit-2026-11-21.md#dns) with real answers:
+DNS can share the edge host. Measured in the 2026-11-21 audit with real answers:
 
 - **About 12,000 queries per second with no loss**, with DNSdist at 1.6 cores, PowerDNS at 0.9 and Vector (the dnstap stream) at 1.45: about 3,000 queries per second per vCPU for the three together. Budget 1 GB of RAM.
 - **Past that, datagrams are dropped** from full UDP receive buffers before either server runs out of CPU: about 1 to 2 % loss at 14,000, about 5 % from 20,000.
@@ -94,7 +94,7 @@ What the staging measurements support:
 
 - **Domains barely cost anything in the database.** 50,005 domains and 150,000 records took 145 MB, and API speed was the same as with 1,000 domains.
 - **The control host is limited by CPU, not memory.** The 4 vCPU host averaged 58 % CPU at idle. The scheduler alone uses half a core to a full core.
-- **API capacity on that host was 7 to 10 requests per second.** That image built no Laravel caches, so every request spent about 90 ms of CPU starting the framework. A production container now builds them when it starts and a trivial request costs about 30 ms ([audit](performance-audit-2026-11-21.md#control-plane)); API capacity has not been measured again. Moving ClickHouse and the DNS database off the control host also frees CPU for the API.
+- **API capacity on that host was 7 to 10 requests per second.** That image built no Laravel caches, so every request spent about 90 ms of CPU starting the framework. A production container now builds them when it starts and a trivial request costs about 30 ms; API capacity has not been measured again. Moving ClickHouse and the DNS database off the control host also frees CPU for the API.
 - **Adding PHP workers did not help.** Add CPU, not workers.
 - **Telemetry storage:** about 49 bytes per request event and 24 bytes per DNS event, compressed. For 100 requests per second that is about 0.4 GB a day.
 
@@ -110,10 +110,10 @@ Size the edge by requests per second from the tables above, not by domains. Spre
 
 Domain count does set two limits today, measured on 2026-12-10:
 
-- A cell loads its whole runtime file in every worker. At 10,000 hostnames the file is about 59 MB and one worker spends about 1.2 CPU-seconds and 112 MiB loading it; the 64 MiB file limit holds about 10,900 TLS hostnames per cell. The optional [runtime store](../architecture/runtime-store.md) removes that limit: a cell with 50,000 TLS hostnames (a 119 MiB runtime that the JSON path refuses) loaded and served all of them in a local test, with each worker holding 66 MiB when idle and about 175 MiB after it had served every hostname (details in the [roadmap](../roadmap.md)).
+- A cell loads its whole runtime file in every worker. At 10,000 hostnames the file is about 59 MB and one worker spends about 1.2 CPU-seconds and 112 MiB loading it; the 64 MiB file limit holds about 10,900 TLS hostnames per cell. The optional [runtime store](../architecture/runtime-store.md) removes that limit: a cell with 50,000 TLS hostnames (a 119 MiB runtime that the JSON path refuses) loaded and served all of them in a local test, with each worker holding 66 MiB when idle and about 175 MiB after it had served every hostname.
 - The full snapshot an edge loads at enrollment has a 64 MiB limit, about 8,900 domains per edge. The edge agent needs about 9 CPU-seconds per activation at 10,000 domains, which its default limit of 1 CPU and 1 GiB allows.
 
-50,000 domains on one edge do not fit today. The measurements are in the [performance audit, 2026-12-10](performance-audit-2026-12-10.md), and the [roadmap](../roadmap.md#performance-and-scalability-programme) lists the proposed changes.
+50,000 domains on one edge do not fit today. The measurements are from the performance audit of 2026-12-10.
 
 ## Monitoring host
 

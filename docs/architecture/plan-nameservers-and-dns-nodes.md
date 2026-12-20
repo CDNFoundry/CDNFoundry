@@ -40,7 +40,7 @@ flowchart LR
 ```
 
 - **Unicast.** Each address reaches one DNS node, or one load balancer in front of several nodes at the same site. This needs nothing from your network. Each address is a single place, so put the two names of every pair in different locations.
-- **Anycast.** You announce the same address from several DNS nodes with BGP, and the network sends each resolver to the nearest one. One name then has many nodes in many places, and losing a node moves its resolvers to the next one. CDNFoundry does not announce or withdraw routes. You need your own address range, routing partners who accept it, and the qualification in [Simple Anycast](../operations/simple-anycast-qualification.md) applied to your DNS addresses.
+- **Anycast.** You announce the same address from several DNS nodes with BGP, and the network sends each resolver to the nearest one. One name then has many nodes in many places, and losing a node moves its resolvers to the next one. CDNFoundry does not announce or withdraw routes. You need your own address range, routing partners who accept it, and the route evidence described in [Simple Anycast](../operations/simple-anycast.md) applied to your DNS addresses.
 
 ## Pick a layout
 

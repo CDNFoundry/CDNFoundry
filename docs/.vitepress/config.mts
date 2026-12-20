@@ -38,8 +38,7 @@ const llmsSections: Array<[string, string]> = [
   ['security', 'Security model'],
   ['troubleshooting', 'Troubleshooting'],
   ['development', 'Development'],
-  ['contributing', 'Contributing'],
-  ['audit', 'Audit records']
+  ['contributing', 'Contributing']
 ]
 
 function frontMatter(source: string): { fields: (name: string) => string | undefined; body: string } {
@@ -254,9 +253,9 @@ const operate = [
       { text: 'Review your topology', link: '/operations/review-your-topology' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
-      { text: 'Security acceptance thresholds', link: '/operations/security-acceptance-thresholds' },
       { text: 'Security limitations', link: '/operations/security-limitations' },
-      { text: 'Hardware requirements', link: '/operations/hardware-requirements' }
+      { text: 'Hardware requirements', link: '/operations/hardware-requirements' },
+      { text: 'WAF verification baseline', link: '/operations/waf-verification-baseline' }
     ]
   },
   {
@@ -265,33 +264,6 @@ const operate = [
     items: [
       { text: 'All release notes', link: '/operations/releases/' },
       ...releaseNotes.map((name) => ({ text: `Release notes ${name}`, link: `/operations/releases/${name}` }))
-    ]
-  },
-  {
-    // Evidence from a given day. Current instructions are in the groups above.
-    text: 'Dated records and evidence',
-    collapsed: true,
-    items: [
-      { text: 'Performance audit, 10 December 2026', link: '/operations/performance-audit-2026-12-10' },
-      { text: 'Assistant, 7 December 2026', link: '/operations/assistant-development-qualification' },
-      { text: 'Security, 8 December 2026', link: '/operations/security-qualification-2026-12-08' },
-      { text: 'Staging, 10 December 2026', link: '/operations/staging-qualification-2026-12-10' },
-      { text: 'Staging observation, 5 December 2026', link: '/operations/staging-observation-2026-12-05b' },
-      { text: 'Staging, 5 December 2026', link: '/operations/staging-qualification-2026-12-05' },
-      { text: 'Staging, 4 December 2026', link: '/operations/staging-qualification-2026-12-04' },
-      { text: 'Session, 30 November 2026', link: '/operations/qualification-session-2026-11-30' },
-      { text: 'Closeout, 29 November 2026', link: '/operations/implementation-closeout-2026-11-29' },
-      { text: 'Panels, 28 November 2026', link: '/operations/panel-qualification-2026-11-28' },
-      { text: 'Request rules, 21 November 2026', link: '/operations/request-rules-qualification-2026-11-21' },
-      { text: 'Performance audit, 21 November 2026', link: '/operations/performance-audit-2026-11-21' },
-      { text: 'Staging, 15 November 2026', link: '/operations/staging-qualification-2026-11-15' },
-      { text: 'Fleet host and backup qualification', link: '/operations/fleet-bootstrap-qualification' },
-      { text: 'Anycast qualification', link: '/operations/simple-anycast-qualification' },
-      { text: 'WAF verification baseline', link: '/operations/waf-verification-baseline' },
-      { text: 'Machine learning WAF feasibility', link: '/operations/ml-waf-feasibility' },
-      { text: 'Security and analytics programme record', link: '/operations/security-and-analytics-programme-record' },
-      { text: 'Validation findings', link: '/operations/validation/findings' },
-      { text: 'Feature matrix', link: '/operations/validation/feature-matrix' }
     ]
   },
   {

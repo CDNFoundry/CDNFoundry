@@ -12,9 +12,8 @@ configures. CDNFoundry ships no model and has no default endpoint.
 
 The assistant arrived in 2.4.0 and is visible on deployed platforms from 2.4.1.
 It was qualified on a development stack. Production fleet qualification is still
-open, so read the
-[development qualification results](../operations/assistant-development-qualification.md)
-before you rely on it.
+open, so test it on your own
+staging fleet before you rely on it.
 
 ## Turn it on {#turn-it-on}
 

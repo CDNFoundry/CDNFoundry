@@ -219,8 +219,8 @@ Use this only when you can prove all of these:
 Simple Anycast records which edges belong to a pool and whether their endpoints are ready. CDNFoundry has no router credentials, does not advertise or withdraw a prefix, and cannot prove that Internet routing has converged. Routing automation and rollback are entirely yours.
 :::
 
-Use [Simple Anycast](../operations/simple-anycast.md) and its
-[qualification procedure](../operations/simple-anycast-qualification.md).
+Use [Simple Anycast](../operations/simple-anycast.md). The network operator records route
+evidence independently of CDNFoundry.
 
 ## Choose a placement model
 

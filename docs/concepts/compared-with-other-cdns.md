@@ -129,7 +129,7 @@ of these:
 - **HTTP/3.** The cells serve HTTP/1.1 and HTTP/2 over TCP.
 - **DNSSEC.** Zones are not signed.
 - **Edge compute.** There is no programmable edge, plugin runtime or custom scripting language.
-- **An origin shield, bot scoring or an interactive CAPTCHA.** See the [roadmap](../roadmap.md).
+- **An origin shield, bot scoring or an interactive CAPTCHA.**
 - **A single-server production install.** The smallest real setup is three servers.
 
 ## Support
