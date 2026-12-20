@@ -12,6 +12,7 @@ use App\Filament\Admin\Resources\Edges\RelationManagers\PoolEndpointsRelationMan
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\Edge;
+use App\Models\Scopes\ServingEdgesScope;
 use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
 use App\Support\RegionalHubStatus;
@@ -44,7 +45,7 @@ class EdgeResource extends Resource
     /** Hubs are listed with the PoPs, so the serving scope that hides them everywhere else does not apply here. */
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->withoutGlobalScopes();
+        return parent::getEloquentQuery()->withoutGlobalScope(ServingEdgesScope::class);
     }
 
     public static function form(Schema $schema): Schema
