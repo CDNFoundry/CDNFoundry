@@ -67,22 +67,18 @@ class EdgeResource extends Resource
                 ->columns(['default' => 1, 'md' => 2, 'xl' => 4])
                 ->extraAttributes(['data-testid' => 'hub-report'])
                 ->schema([
-                    TextEntry::make('kind')->label('Kind')->badge()->state('Hub')->color('info'),
                     TextEntry::make('last_heartbeat_at')->label(FilamentHelp::label('Control last heard', 'A hub reports every 30 seconds.'))->since()->placeholder('No heartbeat received')
                         ->color(fn (Edge $record): string => $record->controlLinkFresh() ? 'gray' : 'warning'),
                     TextEntry::make('agent_version')->label('Agent version')->placeholder('Available after enrollment'),
-                    TextEntry::make('readers')->label(FilamentHelp::label('Edges reading from it', 'Edges whose latest heartbeat names this hub as the place they read the change log from.'))
-                        ->state(fn (Edge $record): string => number_format(RegionalHubStatus::readers($record)->count())),
                     TextEntry::make('change_log_verified_sequence')->label(FilamentHelp::label('Verified sequence', 'The last change log sequence this hub has checked against the platform signature.'))
                         ->state(fn (Edge $record): string => $record->change_log_verified_sequence === null ? 'Not reported' : number_format((int) $record->change_log_verified_sequence)),
                     TextEntry::make('newest_segment')->label(FilamentHelp::label('Newest published segment', 'The last sequence of the newest segment the control plane has published. A healthy hub reaches it within minutes.'))
                         ->state(fn (): string => RegionalHubStatus::newestPublishedSequence() === null ? 'None published' : number_format(RegionalHubStatus::newestPublishedSequence())),
                     TextEntry::make('capacity.hub.cache_bytes')->label(FilamentHelp::label('Cache use', 'Bytes of signed change log content the hub holds, against the bound set when the hub was installed.'))
                         ->formatStateUsing(fn (mixed $state): string => is_numeric($state) ? self::formatBytes((int) $state) : 'Not reported')->placeholder('Not reported'),
-                    TextEntry::make('capacity.hub.cache_segments')->label('Cached segments')->placeholder('Not reported'),
-                    TextEntry::make('capacity.hub.cache_objects')->label('Cached objects')->placeholder('Not reported'),
-                    TextEntry::make('capacity.hub.upstream_errors')->label(FilamentHelp::label('Upstream errors', 'Failed reads from the control plane since the hub started. A count that keeps rising means the hub cannot reach the control plane.'))->placeholder('Not reported'),
-                    TextEntry::make('capacity.hub.reported_at')->label('Report received')->since()->placeholder('Not reported')]),
+                    TextEntry::make('capacity.hub.cache_segments')->label('Cached segments')->numeric()->placeholder('Not reported'),
+                    TextEntry::make('capacity.hub.cache_objects')->label('Cached objects')->numeric()->placeholder('Not reported'),
+                    TextEntry::make('capacity.hub.upstream_errors')->label(FilamentHelp::label('Upstream errors', 'Failed reads from the control plane since the hub started. A count that keeps rising means the hub cannot reach the control plane.'))->numeric()->placeholder('Not reported')]),
             Section::make('Live edge status')
                 ->visible(fn (Edge $record): bool => ! $record->isHub())
                 ->columnSpanFull()
