@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 class EnrollEdge extends Command
 {
-    protected $signature = 'cdnf:edges:enroll {name : Edge name} {--country= : ISO country code} {--continent= : Continent code} {--ipv4= : Public IPv4 service address} {--ipv6= : Public IPv6 service address} {--hub : Enroll a regional hub that relays the change log, with no cells, pool, or service address}';
+    protected $signature = 'cdnf:edges:enroll {name : Edge name} {--country= : ISO country code} {--continent= : Continent code} {--ipv4= : Public IPv4 service address} {--ipv6= : Public IPv6 service address} {--hub : Enroll a regional hub that relays the change log, with no cells, pool, or service address} {--withdrawn : Create the service endpoint withdrawn, so DNS does not publish the PoP until Fleet releases it}';
 
     protected $description = 'Register a PoP (or, with --hub, a regional hub), put the cells of a PoP in the default shared pool, and print its edge ID and one-time bootstrap token as JSON for Fleet';
 
@@ -53,7 +53,7 @@ class EnrollEdge extends Command
         $endpoint = null;
         if (($ipv4 !== '' || $ipv6 !== '') && ! $pool->isSimpleAnycast()) {
             try {
-                $endpoint = $endpoints->handle($pool, $edge, ['ipv4' => $ipv4 ?: null, 'ipv6' => $ipv6 ?: null, 'withdrawn' => false], null, null);
+                $endpoint = $endpoints->handle($pool, $edge, ['ipv4' => $ipv4 ?: null, 'ipv6' => $ipv6 ?: null, 'withdrawn' => (bool) $this->option('withdrawn')], null, null);
             } catch (ValidationException $exception) {
                 $this->error('The service address was refused: '.collect($exception->errors())->flatten()->implode(' '));
 
