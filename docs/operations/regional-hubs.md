@@ -21,17 +21,23 @@ Run two hubs per region. One hub works, and an agent falls back to the control r
 
 ## Add a hub
 
-1. Add a node with the `hub` role, a region, and its addresses:
+1. Add a node with the `hub` role, a region, and its addresses. `--draining` holds it out of the edges' hub lists until it holds the change log:
 
    ```bash
-   scripts/cdnfoundry-fleet add-node --name hub-eu-1 --role hub --region eu --location frankfurt \
-     --hostname hub-eu-1.example.net --public-ipv4 192.0.2.50
+   scripts/cdnfoundry-fleet add-node --node hub-eu-1 --role hub --region eu --location frankfurt \
+     --hostname hub-eu-1.example.net --public-ipv4 192.0.2.50 --draining
    ```
 
-2. Bootstrap the node with its country and continent codes. Fleet enrolls it with `cdnf:edges:enroll --hub`, which creates a hub identity with no cells and no pool, and stores the one-time bootstrap token in the vault.
-3. Deploy. The node starts one `hub` container. It registers, receives its identity, and starts reading the log.
-4. Repeat for the second hub of the region.
-5. Render and upgrade the edge hosts. Fleet gives each edge host the enrolled hubs of its region first, then the others, at most two, in `EDGE_HUBS`. A hub that is not yet enrolled is not offered.
+2. Add it with its country and continent codes:
+
+   ```bash
+   scripts/cdnfoundry-fleet node add --node hub-eu-1 --country DE --continent EU
+   ```
+
+   Fleet installs the node and enrolls it with `cdnf:edges:enroll --hub`, which creates a hub identity with no cells and no pool. The node starts one `hub` container, registers, and reads the log. When it has verified the newest segment, Fleet clears **draining** and applies the configuration to the edges.
+3. Repeat for the second hub of the region.
+
+Fleet gives each edge host the enrolled hubs of its region first, then the others, at most two, in `EDGE_HUBS`. A hub that is not yet enrolled, or that is draining, is not offered. To remove a hub, run `node remove --node hub-eu-1`: Fleet takes it out of every edge's list before it stops. See [Add, remove, or re-role a node](node-changes.md#add-or-remove-a-hub).
 
 Adding the first hub turns on the optional single-node [object store](object-store.md) in `auto` mode. Run `configure-object-store --mode disabled` to keep the log in PostgreSQL only.
 

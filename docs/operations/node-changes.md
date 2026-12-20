@@ -1,0 +1,163 @@
+---
+title: Add, remove, or re-role a node
+description: Use Fleet to add a PoP, DNS node, or hub, remove one, or change a node's role while visitors and the control plane keep working.
+---
+
+# Add, remove, or re-role a node
+
+Fleet changes one node at a time with the `node` commands, or from the node's page in [Fleet web](fleet-web.md#change-a-node-without-interrupting-traffic). Each change follows the same order:
+
+1. Fleet shows the plan. It runs nothing yet.
+2. Fleet starts the new service and waits until it works.
+3. Fleet takes the old service out of DNS or out of the hub lists, and waits until clients stop using it.
+4. Fleet stops the old service last.
+
+Fleet refuses a change that would leave a role below its safe minimum. A refusal changes nothing. If a step fails after the change started, Fleet puts the previous inventory back and activates it again.
+
+You need:
+
+- a Fleet checkout with the vault unlocked, and SSH access to every node;
+- an enabled control node: it publishes DNS for the PoPs and keeps their state;
+- the new node in the plan before you add it (`add-node`), with the [Fleet SSH key](fleet-web.md#add-and-install-a-node) on the host.
+
+This page covers PoPs (`edge` and `dns-edge`), DNS nodes (`dns`), and regional hubs (`hub`). The [object store](object-store.md) has its own commands, and `node` hands an `object-store` node to them. A second control node goes through [control plane high availability](set-up-control-plane-ha.md).
+
+## Show the plan first
+
+```sh
+./scripts/cdnfoundry-fleet node plan --change add --node edge-tokyo
+```
+
+**Expected result:** Fleet prints `Plan: add edge-tokyo` and the numbered steps, or `Refused: add edge-tokyo` and the reason. A refusal ends with exit code 3. Run `plan` with `--change remove` or `--change change-role --role dns-edge` to see the other changes.
+
+## Add a PoP
+
+<div class="steps">
+
+1. Add the host to the plan:
+
+   ```sh
+   ./scripts/cdnfoundry-fleet add-node --node edge-tokyo --role edge --region asia --location tokyo \
+     --public-ipv4 192.0.2.80 --public-ipv6 2001:db8::80
+   ```
+
+2. Show the plan, then run it with the country and continent codes of the PoP. They place it in Geo-DNS.
+
+   ```sh
+   ./scripts/cdnfoundry-fleet node add --node edge-tokyo --country JP --continent AS
+   ```
+
+</div>
+
+Fleet installs the node and enrolls it with its service endpoint withdrawn, so DNS does not publish it yet. It waits until the PoP reports with ready cells and has acknowledged every domain placed on it. For `dns-edge`, it also waits until the node's DNS holds every zone. Then Fleet releases the endpoint: the gateway binds the addresses first, and DNS publishes the PoP after that.
+
+**Expected result:** the command prints `{"added": "edge-tokyo", "role": "edge"}`. `node status --node edge-tokyo` shows `listener_ready: true`, `domains_pending: 0`, and the endpoint with `published: true`.
+
+## Remove a PoP
+
+```sh
+./scripts/cdnfoundry-fleet node remove --node edge-tokyo
+```
+
+Fleet drains the PoP in the control plane, so DNS stops publishing its addresses while its gateway keeps serving. It waits until the routing records are published, then for their TTL plus 30 seconds. Use `--drain-seconds 600` to wait longer, for example when your resolvers keep answers past the TTL. Then Fleet runs `./stop.sh` on the host, removes the node from the inventory, applies the configuration to the other nodes, and retires the edge in the control plane last. The named volumes on the host stay.
+
+If you announce the PoP's addresses with [Simple Anycast](simple-anycast.md), withdraw the route before you run the command. Fleet does not control your routers.
+
+**Expected result:** the command prints `"removed": "edge-tokyo"` and a reminder to wipe the host before you reuse it. The edge is gone from **Infrastructure → Edges**.
+
+## Add a DNS node
+
+<div class="steps">
+
+1. Add the host with the `dns` role, then run `node add --node dns-3`.
+2. Fleet installs it and waits until it answers the platform zone with the same SOA serial as a serving DNS node.
+
+</div>
+
+A new DNS node does not take over `ns1` or `ns2`. Fleet keeps both names on the nodes that hold them. To move a name to the new node, see [Move ns1 or ns2](#move-ns1-or-ns2).
+
+**Expected result:** `dig @<new address> <platform domain> SOA` returns the same serial as the other DNS nodes.
+
+## Remove a DNS node
+
+```sh
+./scripts/cdnfoundry-fleet node remove --node dns-3
+```
+
+Fleet keeps at least two DNS nodes. It refuses to remove a node that answers for `ns1` or `ns2`, and a node that held one of those names during the last 48 hours, because resolvers can still hold its glue address. Before it stops anything, Fleet also asks the control plane for the addresses of every platform nameserver and every customer nameserver pair under System DNS identity, and refuses while one of them is the node's address. It refuses too when the control plane does not answer. The same checks apply when a role change drops DNS from a node. Withdraw any anycast route to the node first.
+
+## Move ns1 or ns2
+
+The glue records at your registrar and the System DNS identity in the admin panel name the address of each nameserver. Fleet cannot change your registrar.
+
+<div class="steps">
+
+1. At your registrar, change the glue address of the name to the address of the new DNS node.
+2. In the admin panel, change the same nameserver address under the System DNS identity.
+3. Record the change in Fleet:
+
+   ```sh
+   ./scripts/cdnfoundry-fleet node nameservers --ns1 dns-1 --ns2 dns-3
+   ```
+
+</div>
+
+Fleet checks that public DNS already returns the new node's addresses for the moved name, then records it. It refuses while the old answer is still returned.
+
+**Expected result:** the command prints the new holders and the released node. `node status --node dns-2` shows `glue_wait_seconds` counting down from 48 hours. Remove the old node after that.
+
+## Add or remove a hub
+
+<div class="steps">
+
+1. Add the hub held out of service, so edges do not use it before it holds the change log:
+
+   ```sh
+   ./scripts/cdnfoundry-fleet add-node --node hub-eu-1 --role hub --region eu --location frankfurt \
+     --public-ipv4 192.0.2.50 --draining
+   ./scripts/cdnfoundry-fleet node add --node hub-eu-1 --country DE --continent EU
+   ```
+
+2. Fleet installs and enrolls the hub, waits until it has verified the change log up to the newest segment, then clears **draining** and applies the configuration. The edges of the region list it in `EDGE_HUBS`.
+
+</div>
+
+`node remove --node hub-eu-1` marks the hub draining, applies the configuration so every edge stops listing it, waits one heartbeat, then stops and retires it. An edge moves to its other hub, or to the control region. See [Run a regional hub](regional-hubs.md).
+
+## Change a node's role
+
+Fleet changes these roles in place:
+
+| From | To | What happens |
+| --- | --- | --- |
+| `edge` | `dns-edge` | Fleet drains the PoP, starts the DNS services, waits until DNS holds every zone, then undrains it |
+| `dns-edge` | `edge` | Fleet drains the PoP, stops the DNS services, then undrains it |
+| `dns` | `dns-edge` | Fleet enrolls the node as a PoP with its endpoint withdrawn, starts the edge services, waits until it is ready, then releases it |
+| `dns-edge` | `dns` | Fleet drains the PoP, stops the edge services, and retires the PoP |
+
+```sh
+./scripts/cdnfoundry-fleet node change-role --node edge-tokyo --role dns-edge
+```
+
+Only the services of that node change. Any other role change is a remove and an add: add the new node first, then remove the old one.
+
+## Undo an unfinished change
+
+Fleet writes each change to a journal. When a step fails, Fleet rolls back by itself and prints the cause. If the rollback could not finish, or Fleet stopped in the middle, the next change is refused until you run:
+
+```sh
+./scripts/cdnfoundry-fleet node rollback
+```
+
+It restores the inventory from before the change, activates it, starts the services it stopped, and puts the PoP back to its earlier drain state.
+
+## If Fleet refuses
+
+The message names the reason. See [Fleet refuses a node change](../troubleshooting/by-symptom.md#fleet-refuses-a-node-change).
+
+## Limits
+
+- A DNS node counts as ready when its platform zone SOA serial matches a serving DNS node. Fleet does not compare every zone.
+- Fleet does not withdraw anycast routes. Withdraw them before a remove.
+- ClickHouse and logs are not separate Fleet roles. They move with `configure-monitoring` and `configure-logs`.
+- A node that holds the usage database, or the monitoring or logs host, cannot be removed until that work moves to another node.

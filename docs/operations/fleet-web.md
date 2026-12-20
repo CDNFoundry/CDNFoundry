@@ -262,6 +262,40 @@ encrypted credential requirement for edge hosts.
 **If it fails:** the action page names the step that failed. Fleet stops at the failing step. Fix the cause and run the install
 again.
 
+### Change a node without interrupting traffic
+
+**Where:** **Nodes**, then a node's name, under **Change without interrupting traffic**. The section is not shown for a
+control node: the **HA** page changes those.
+
+Each change shows its plan as numbered steps. When Fleet would refuse the change, the plan is replaced by
+"Not possible now:" and the reason, and the button is not shown.
+
+| Shown | When |
+| --- | --- |
+| **Add to the fleet** and **Add this node** | The node is in the plan and not installed yet. Edge roles also ask for the country and continent codes |
+| **Remove from the fleet** and **Remove this node** | The node is installed. Edge roles have a **Minimum drain (seconds)** field |
+| **Change the role to** a role | The node is installed with `edge`, `dns`, or `dns-edge`, one entry for each role it can change to |
+| **Roll back the last change** | The last node change is running or failed |
+
+<div class="steps">
+
+1. Open the node and read the plan of the change.
+2. For an add, enter the codes and choose **Add this node**. For a remove or a role change, type the confirmation the
+   form asks for (for example `REMOVE edge-tokyo`) and choose the button.
+3. Watch the action page. Waits for readiness and for DNS are the longest steps.
+
+</div>
+
+**Expected result:** the action page shows "Finished". After an add or a role change, the node page shows the remove
+and role entries. After a remove, the node is gone from **Nodes**.
+
+**If it fails:** Fleet rolls back and the action page names the step and the cause. If the page shows **Roll back the
+last change**, type `ROLLBACK` and choose it. The procedures and the order of each change are in
+[Add, remove, or re-role a node](node-changes.md).
+
+To add a hub, tick **Hold out of service until added** in the **Add a node** form. Fleet keeps it out of the edges' hub
+lists until **Add this node** finishes.
+
 ## Upgrade
 
 Fleet upgrades to the release your checkout is on. Check out the newer release first
@@ -563,3 +597,4 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 | Security patches: check, install, automatic | `patches check`, `patches install`, `patches auto on --window 02:00-04:00 --passphrase-file FILE`, `patches auto off`, `patches auto resume`, `patches auto status` |
 | Review and **Deploy to servers** | `deploy --plan-only`, then `deploy --location pop-1=DE:EU` |
 | HA: check DNS, deploy the standby | `dns-names --standby-address`, `control add-standby` |
+| **Change without interrupting traffic** on a node | `node plan`, `node add`, `node remove`, `node change-role`, `node rollback` (and `node status`, `node nameservers`) |

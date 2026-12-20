@@ -64,7 +64,9 @@ To check it worked, open the cluster: **Health** shows a healthy test result.
 
 ## Add a node
 
-Run the `dns` Compose profile on a PoP host that also runs the edge agent. Set `EDGE_DNS_API_URL` and `EDGE_DNS_API_KEY` on that host. The Fleet tool does this for nodes with the `dns-edge` role.
+Run the `dns` Compose profile on a PoP host that also runs the edge agent. Set `EDGE_DNS_API_URL` and `EDGE_DNS_API_KEY` on that host. The Fleet tool does this for nodes with the `dns-edge` role. With Fleet, add the node with `node add`, or give a PoP DNS with `node change-role --role dns-edge`. See [Add, remove, or re-role a node](node-changes.md).
+
+Fleet keeps `ns1` and `ns2` on the nodes that hold them when you add a DNS node. Move a name only with [the nameserver procedure](node-changes.md#move-ns1-or-ns2).
 
 On its first synchronization, the agent installs the transfer key and creates the catalog consumer. The node then fills itself with zones. It keeps them in a local SQLite store that the primary can always rebuild, so a node needs no database and no backup.
 
@@ -179,5 +181,5 @@ What this shows:
 
 ## Lose a node, or the primary
 
-- **A node:** nothing changes for the others. Resolvers use the remaining nodes, and DNSdist and anycast routing already do that. Replace the node and let it fill itself.
+- **A node:** nothing changes for the others. Resolvers use the remaining nodes, and DNSdist and anycast routing already do that. Replace the node and let it fill itself. To retire a node on purpose, use `node remove`: Fleet keeps at least two DNS nodes and refuses to remove the holder of `ns1` or `ns2`.
 - **The primary:** nodes keep serving the zones they have. Writes queue and retry for 30 minutes, then the drift check repairs the rest. When a rebuilt primary is up, run a global DNS reconcile. It recreates every zone, and nodes pull them again.

@@ -250,6 +250,7 @@ const operate = [
       { text: 'Signing-key rotation', link: '/operations/signing-key-rotation' },
       { text: 'The object store', link: '/operations/object-store' },
       { text: 'Run a regional hub', link: '/operations/regional-hubs' },
+      { text: 'Add, remove, or re-role a node', link: '/operations/node-changes' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
       { text: 'Security acceptance thresholds', link: '/operations/security-acceptance-thresholds' },

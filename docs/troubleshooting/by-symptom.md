@@ -207,6 +207,26 @@ about masters, copies, or nodes. Fleet refuses before it contacts any host, so n
 **Fix:** follow the procedure in [The object store](../operations/object-store.md#add-a-node): add the replacement or
 extra node first, then remove or replace the old one.
 
+## Fleet refuses a node change
+
+`node add`, `remove`, `change-role`, or `plan` prints `Refused:` and a reason, and exits with code 3. Fleet refuses before it changes any host, so nothing changed.
+
+1. `is the last PoP`: add and activate another PoP first, so traffic has somewhere to go.
+2. `leaves 1 DNS node(s)`: the platform needs two DNS nodes so `ns1` and `ns2` answer from different hosts. Add a DNS node first.
+3. `answers for ns1` or `ns2`: the glue at your registrar points at this node. Move the name, see [Move ns1 or ns2](../operations/node-changes.md#move-ns1-or-ns2).
+4. `answered for a platform nameserver until recently`: resolvers may still hold its glue address. Wait the time the message shows.
+5. `point(s) at` the node, naming a nameserver and `platform` or `pair N`: a nameserver or a customer nameserver pair under **System DNS identity** uses the node's address. Move that name to another DNS node in the admin panel and at the registrar, wait for the glue TTL, then remove the node. `could not read the nameserver addresses` means the control node did not answer: fix that first.
+6. `The last node change (...) is running` or `failed`: run `node rollback`, then the change again.
+7. `is a role change Fleet makes in place`: only `edge`, `dns`, and `dns-edge` change in place. Add a new node with the new role, then remove the old one.
+8. `is the last control node`, or `A second control node is a standby`: use the [control commands](../operations/set-up-control-plane-ha.md).
+9. `is the monitoring host`, `is the logs host`, or `holds the usage database`: move that work to another node first.
+10. `would be used by edges before it holds the change log`: add the hub with `add-node --draining`.
+11. `No enabled control node`: the control plane must publish DNS for a PoP. Enable the control node first.
+
+If a step failed after the change started, the message says that Fleet restored the previous inventory. Read the cause after the colon, fix it, and run the change again. `node rollback` finishes a rollback that did not complete.
+
+**Fix:** follow [Add, remove, or re-role a node](../operations/node-changes.md).
+
 ## A rollout in waves halted {#rollout-halted}
 
 **What you see:** `upgrade --waves` ends with `"halted": true`, or **Upgrade** in Fleet web shows **Rollout in waves** with a
