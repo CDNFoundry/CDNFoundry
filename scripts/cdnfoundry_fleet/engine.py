@@ -640,6 +640,22 @@ class FleetEngine:
         except (ValueError, IndexError) as exc:
             raise FleetError(f"The control plane did not list the nameserver addresses: {(r.stderr or r.stdout).strip()[-200:]}") from exc
 
+    def topology_review(self, *, control_plane: bool = True) -> dict[str, Any]:
+        """The topology review of the inventory, the hardware Fleet last read, and the nameserver addresses of the control plane.
+
+        Reads only. When the control plane cannot be read, or `control_plane` is False, the rules that need it are skipped and say so.
+        """
+        from . import topology
+
+        answer: dict[str, Any] | None = None
+        problem = "not read, as asked" if not control_plane else ""
+        if control_plane:
+            try:
+                answer = self.nameserver_addresses()
+            except (FleetError, KeyError, OSError) as exc:
+                problem = str(exc)[:200]
+        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem)
+
     def run_on(self, name: str, command: str) -> str:
         """Run a command in a node's deploy directory; raise FleetError on a non-zero exit."""
         target = self.targets().get(name)

@@ -447,6 +447,33 @@ def _address_report(state: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"address": address, "nodes": names, "locations": sorted(_marks(state, names, "location"))} for address, names in shared_addresses(state).items()]
 
 
+def render_text(result: dict[str, Any]) -> list[str]:
+    """The review as plain lines for a terminal."""
+    findings = result["findings"]
+    errors = sum(1 for f in findings if f["severity"] == ERROR)
+    lines = [f"Topology review: {len(findings)} finding(s), {errors} error(s) and {len(findings) - errors} warning(s)." if findings else "Topology review: the design passes every rule that ran."]
+    for f in findings:
+        lines += ["", f"[{f['severity']}] {f['rule']}  ({_join(f['nodes']) or 'no node'})", f"  {f['message']}", f"  Fix: {f['fix']}"]
+        if f["command"]:
+            lines.append(f"  Run: {f['command']}")
+    if result["skipped"]:
+        lines += ["", "Not checked:"] + [f"  {s['rule']}: {s['reason']}" for s in result["skipped"]]
+    nxt = result["next_node"]
+    if nxt:
+        place = f"region {nxt['region']}" + (f", location {nxt['location']}" if nxt["location"] else "")
+        lines += ["", f"Next node: a {nxt['role']} node in {place} (it closes {_join(nxt['closes'])}).", f"  Run: {nxt['command']}"]
+        if nxt["then"]:
+            lines.append(f"  Then: {nxt['then']}")
+    if result["addresses"]:
+        lines += ["", "Shared nameserver addresses:"] + [f"  {a['address']}: {_join(a['nodes'])} in {_join(a['locations']) or 'no location'}" for a in result["addresses"]]
+    lines += ["", "How each role is installed:"]
+    for path in result["install_paths"]:
+        lines.append(f"  {path['role']:<13} {'node add' if path['via_node_add'] else 'not node add'}: {', '.join(path['steps'])}" + (f"; then {path['then']}" if path["then"] else ""))
+        if not path["via_node_add"]:
+            lines.append(f"                {path['why']}")
+    return lines
+
+
 def exit_code(result: dict[str, Any]) -> int:
     """0 when the design passes every rule that ran, 7 when any rule found something."""
     return 0 if result["ok"] else 7

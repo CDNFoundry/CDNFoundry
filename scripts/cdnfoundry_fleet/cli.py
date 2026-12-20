@@ -35,13 +35,14 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
 EXIT_STATE = 4
 EXIT_RENDER = 5
 EXIT_EXTERNAL = 6
+EXIT_FINDINGS = 7
 
 SETUP_GLOBAL_FIELDS = {"operator_domain", "platform_domain", "release", "acme_email", "management_networks", "ipv6"}
 SETUP_TOP_LEVEL_FIELDS = {"preset", "global", "nodes", "features"} | SETUP_GLOBAL_FIELDS
@@ -405,6 +406,10 @@ def parser() -> argparse.ArgumentParser:
     hw.add_argument("--node", action="append", default=[], help="Node name; repeat for several (default: every node)")
     hw.add_argument("--refresh", action="store_true", help="Read the hosts over SSH now and record the result")
     hw.add_argument("--json", action="store_true", help="Print the result as JSON")
+    topo = sub.add_parser("topology", parents=[command_common], help="review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something")
+    topo.add_argument("topology_action", choices=["review"], help="review lists each rule the design breaks, the change that fixes it, and the next node to add")
+    topo.add_argument("--json", action="store_true", help="Print the result as JSON")
+    topo.add_argument("--offline", action="store_true", help="Do not read the control plane; skip the rules that need its nameserver addresses")
     watch = sub.add_parser("watch", parents=[command_common], help="a live table of every host: state, load, memory, disk, and containers")
     watch.add_argument("--interval", type=int, default=10, help="Seconds between readings (minimum 5)")
     watch.add_argument("--once", action="store_true", help="Read once, print, and exit")
@@ -921,7 +926,7 @@ def execute(args: argparse.Namespace) -> int:
             print(json.dumps(control_cli.execute(args, store, output_dir, runner=runner), indent=2))
         return EXIT_OK
 
-    with store.locked(exclusive=args.command not in {"list-nodes", "show-start-order", "status", "security"}):
+    with store.locked(exclusive=args.command not in {"list-nodes", "show-start-order", "status", "security", "topology"}):
         if args.command in ENGINE_COMMANDS:
             return _engine_command(args, store, output_dir)
         if args.command == "setup":
@@ -1518,6 +1523,15 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             if len(recorded) < len(names):
                 print(f"\n{len(names) - len(recorded)} host(s) have not been read. Run with --refresh.")
         return EXIT_OK
+    if args.command == "topology":
+        from . import topology
+
+        result = engine.topology_review(control_plane=not args.offline)
+        if args.json:
+            print(json.dumps(result, indent=2, sort_keys=True))
+        else:
+            print("\n".join(topology.render_text(result)))
+        return topology.exit_code(result)
     if args.command == "watch":
         import time as time_mod
 
