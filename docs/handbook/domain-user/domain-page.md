@@ -16,6 +16,36 @@ Overview and the buttons at the top. The tabs are described in
 
 <Screenshot name="app-domain-overview" alt="A verified domain's Overview, with the Latest change, Delegation, DNS deployment, and Delivery cards on the left and Protection, TLS, and Cache cards on the right." caption="The Overview of an active domain. Each card's buttons sit on its title row." />
 
+## The summary {#summary}
+
+Once the nameservers are verified, a summary sits above the cards. It shows how
+the domain is doing and the last day of traffic, so you can see a problem
+before you open a card. A colored dot always comes with a word.
+
+| Cell | Shows | Note under the value |
+| --- | --- | --- |
+| **Serving** | *Live*, *Updating*, *Change failed*, *Disabled*, or *Removing* | How many edges serve the newest revision, such as "3 of 3 edges up to date" |
+| **Nameservers** | *Verified*, or *Changed* when the domain no longer points at the platform | When they were last checked, or "Fix it at your registrar" |
+| **DNS records** | The number of records | How many are proxied |
+| **Certificate** | Days until the active certificate expires, or *Expired*, *Pending*, or *None* | The expiry date, "Renewal failed", or why there is no certificate yet |
+| **Protection** | *Normal*, *Recovering*, *Suspected attack*, *Restricted*, *Quarantined*, or *Under attack* while that mode is on | The firewall mode, or when Under attack mode ends |
+| **Cache** | *On*, *Off*, or *Development mode* | When the cache was last purged, or until when it is bypassed |
+
+Red means act now: a failed change, changed nameservers, a certificate that
+has expired or expires within seven days, or protection that is restricted,
+quarantined, or under attack. Yellow means in progress or worth watching: a
+change still spreading, a certificate that is pending or failed to renew, a
+suspected attack, or development mode.
+
+**Requests per hour, last 24 hours** has one bar per hour; hover a bar to see
+its time and count. Under the bars are the day's **Requests**, **Bandwidth**
+(sent and received), and the share served **From cache**. A domain with no
+requests says so. When the analytics store is down, the summary says "Traffic
+data is unavailable right now. Serving is not affected." and the other cells
+still show. The [Analytics](analytics-and-logs.md) page has the full charts.
+
+While a change is spreading, the summary refreshes every 5 seconds.
+
 ## The cards
 
 Each card shows facts, and on its title row the buttons that change them. A
