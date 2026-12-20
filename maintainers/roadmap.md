@@ -222,6 +222,110 @@ an install path, so every role a later item adds joins the review.
 | Tests | Fleet unit tests for each rule on passing and failing inventories; a web test for the page; the Fleet docs screenshot spec for the page in both themes. |
 | Docs | The topology design guide, the Fleet web guide, the generated Fleet CLI reference. |
 
+### FEAT-8: a fuller latency breakdown in the response time panel
+
+Status: **proposed**, not admitted. Recorded on 2026-12-21 at the owner's request; nothing is built until the owner
+admits it.
+
+The response time panel on the Analytics page (`ResponseTimeWidget`, read through `AnalyticsStore::responseTimes()`)
+shows P50, P95, and P99 of two measures, **Total time** and **Origin time**, with the **Hostnames**, **Paths**,
+**Countries**, and **Edges** breakdowns and the requests each percentile was measured on. This item adds the measures
+below to that panel, so a reader can tell CDN overhead, origin latency, and content transfer apart. It keeps the one
+panel, its tabs, and its table. A measure is added only where the cell can measure it accurately and cheaply.
+
+**What exists today.** Each cell logs nginx timings, and Vector turns them into `cdnf.edge_events` columns. The hourly
+and daily rollups (`edge_traffic_hourly`, `edge_traffic_daily`, keyed by hostname, edge, country, `cache_status`, and
+more) already hold three t-digest states for P50, P95, and P99.
+
+| Measure | Source today | In the rollups | In the panel |
+| --- | --- | --- | --- |
+| Total request time | `request_time_ms` from `$request_time` | `edge_latency_q` | Yes, **Total time** |
+| Origin response time (to the last byte of the origin's response) | `origin_latency_ms` from the last value of `$upstream_response_time` | `origin_latency_q` | Yes, **Origin time** |
+| Origin time to first byte (to the origin's response headers) | `upstream_header_ms` from `$upstream_header_time` | `ttfb_q` | No. Request logs only, as **Header time** |
+| Origin connect time | `upstream_connect_ms` from `$upstream_connect_time` | No | No. Request logs only, as **Connect time** |
+| WAF processing time | `waf_processing_us` | No | No. Request logs only |
+| Cache HIT and MISS latency | `request_time_ms` and `cache_status` | Yes: `cache_status` is a rollup key, so it splits `edge_latency_q` | No |
+| Edge time to first byte (to the response headers sent to the client) | Not measured. nginx has no variable for it | No | No |
+| Edge processing time | Not measured. It needs the edge time to first byte | No | No |
+| Content transfer time | Not measured. It needs the edge time to first byte | No | No |
+
+**Definitions.** Every measure is taken in the cell. Each ends at a point the cell can observe.
+
+- **Total request time:** from the cell reading the first byte of the request to it writing the last byte of the
+  response. It equals edge processing plus origin time to first byte plus content transfer.
+- **TTFB (edge):** from the first byte of the request to the cell sending the response headers. It is what the client
+  waits for, minus the network path to the edge.
+- **Edge processing time (CDN overhead):** edge TTFB minus origin time to first byte on a request that went to the
+  origin, and edge TTFB on a cache HIT or a response the edge answered itself. It covers the rules, the WAF, the cache
+  lookup, and the request and response handling in the cell. Opening the origin connection is origin time, not overhead.
+- **Origin connect time:** the TCP connect and the TLS handshake to the origin, measured only on requests that opened a
+  new connection. Reused keep-alive connections report 0 and are counted on their own as a reuse share.
+- **Origin TTFB:** from the cell starting to contact the origin to it receiving the origin's response headers. As in
+  nginx's `$upstream_header_time`, it includes the origin connect time.
+- **Origin response time:** origin TTFB plus the origin's body transfer to the cell (`$upstream_response_time`).
+- **Content transfer time:** total request time minus edge TTFB. It is the time the body spent on its way to the client
+  and depends mostly on the client's network and the response size.
+- **Cache HIT and MISS latency:** total request time and edge TTFB split by `cache_status` (`HIT` and `MISS`). This needs
+  no new data.
+- **WAF processing time:** the inspection time the WAF already reports, only on requests the WAF inspected.
+
+**New instrumentation, kept small.**
+
+- **Edge TTFB is the only new measurement.** The cell's existing `header_filter_by_lua` hook stores
+  `ngx.now() - ngx.req.start_time()` in milliseconds in one log variable. It adds no new phase, no shared dictionary,
+  and no allocation per request. Vector derives edge processing time and content transfer time from it and from the
+  existing columns. The cell does not compute them.
+- **Raw events gain one column** (`edge_ttfb_ms`, nullable when the hook did not run, for example for a TLS error). The
+  derived values are computed in the query for the 24-hour **Paths** breakdown, so they are not stored twice.
+- **The rollups gain only the states a percentile needs.** A percentile cannot be subtracted from another percentile,
+  so each derived measure has its own state. The states go into one new narrow rollup pair (`edge_latency_hourly` and
+  `edge_latency_daily`, keyed only by domain, hour, hostname, country, edge, and `cache_status`, the keys the panel
+  uses). The wide traffic rollups stay as they are. The pair holds edge TTFB, edge processing, content transfer,
+  origin connect (new connections only), and WAF time, plus the requests counted for each. The existing total,
+  origin, and origin TTFB states are reused from the traffic rollups, not copied. Retention follows the traffic
+  rollups (400 days hourly, 3 years daily).
+
+**Panel.** The panel keeps one table. Its measure selector, today **Total time** and **Origin time**, becomes a short
+grouped list:
+
+- **Overview:** Total time, TTFB.
+- **CDN:** Edge processing, WAF.
+- **Origin:** Origin connect, Origin TTFB, Origin response.
+- **Delivery:** Content transfer.
+- A **Cache** filter (All, HIT, MISS) applies to every measure.
+
+Above the table, one stacked bar shows the median request split into edge processing, origin TTFB, and content
+transfer. It is labelled as medians, which do not add up exactly. Each measure name and each percentile header has a
+tooltip of at most two sentences with an example. For instance: "P95: 95 of every 100 requests finished faster than
+this. A P95 of 120 ms means 1 request in 20 took longer than 120 ms." Or: "Edge processing: time spent in the CDN
+before the first byte was sent, not counting the wait for the origin." A measure with no sample in the range shows
+"No requests measured", not 0.
+
+**Limitations.** These are stated on the panel's documentation page.
+
+- All times are measured in the cell. They do not include the client's TCP and TLS handshake, the network path between
+  the client and the edge, or the edge gateway's routing hop. TTFB here is server-side TTFB, not what a browser
+  measures.
+- nginx timings have millisecond resolution, so sub-millisecond cache HITs read as 0 ms. The panel says "under 1 ms".
+- Content transfer time measures the client's download speed, not CDN performance. Large files and slow clients
+  dominate it.
+- `ngx.now()` is the time cached at the start of the event loop iteration. On a busy worker it can lag by the time that
+  iteration took. That is accepted to keep the cost near zero, and the acceptance test measures it.
+- Origin connect time on a reused connection is 0, so its percentiles cover new connections only. A failover retry
+  reports the last attempt, as origin time does today.
+- WAF time covers inspection in the cell only. Requests with the WAF off have no sample.
+- Before the change, history has no edge TTFB or derived measures. Those show "No requests measured" for older ranges.
+  Nothing is backfilled.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The response time panel shows P50, P95, and P99, with the requests measured, for total request time, edge TTFB, edge processing, origin connect, origin TTFB, origin response, content transfer, and WAF time. Every measure can be filtered by cache HIT or MISS, and the Hostnames, Paths, Countries, and Edges breakdowns work for every measure. Tooltips explain each measure and each percentile with an example. CDN overhead, origin latency, and content transfer are shown as separate groups. A measure with no sample reads "No requests measured". |
+| Durable state | One nullable `edge_ttfb_ms` column on `cdnf.edge_events`. One new hourly and daily rollup pair with its materialized views, added by an idempotent ClickHouse migration under `docker/clickhouse/migrations`. No PostgreSQL change. Rolling back drops the pair and the column. The existing tables, rollups, and measures keep working unchanged in the meantime. |
+| Bounds and permissions | Domain users see only their own domains, as today. Administrators see every domain. The Paths breakdown keeps its 24-hour raw limit and its busiest-paths selection. Every query reads through `AnalyticsStore`, and with ClickHouse down the panel says the data is unavailable (`AnalyticsOutageTest`). The cell adds one timing read in a hook that already runs, and no new phase, shared dictionary, or label with high cardinality. No measure is added that duplicates an existing state. |
+| Acceptance | (1) In a real cell, cached and uncached requests through a delayed test origin give edge TTFB, origin connect, origin TTFB, and origin response within 5 ms of the injected delays at P50, and HIT and MISS split correctly. (2) Throughput of one cell at 0.5 CPU serving a cached 10 KB object changes by less than 2 percent against the current baseline, WAF off and on, measured interleaved on the benchmark host. (3) On the seeded benchmark dataset, the new rollup pair adds at most 25 percent to the bytes of the hourly and daily traffic rollups together. (4) The panel answers under 1 s at P95 for a 30-day range on the seeded portfolio, the same as today. (5) Vector unit tests cover missing timings, retries, and the derived values, and never turn a missing sample into 0. (6) The browser spec passes in both themes and both widths, with the accessibility check. |
+| Tests | Vector unit tests in `docker/vector/vector.yaml` for the new column and the derived values. The ClickHouse schema and upgrade checks (`tests/e2e/clickhouse_upgrade.py`). `AnalyticsStore` feature tests for each measure, the cache filter, and each breakdown. `AnalyticsOutageTest`. A real-cell e2e with a delayed origin. The cell benchmark against the baseline. The response time browser spec with its visual snapshots. |
+| Docs | The Domain User handbook page for analytics and logs (the panel, measures, tooltips, and screenshot), the matching Admin handbook page, `docs/reference/telemetry-schema.md` (the new column and rollups), `docs/guides/analytics.md` (definitions and limitations), and the request logs reference if the new column is shown there. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
