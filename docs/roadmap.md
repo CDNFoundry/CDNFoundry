@@ -183,6 +183,35 @@ agent log (`change_log_source_changed`). DNS nodes take zones from the DNS prima
 | Tests | Feature tests for the heartbeat field and its validation; a Go test for the agent report on source change and fallback; browser specs for the Edges kind badge, filter, and column and the hub page in both themes with accessibility checks; the ClickHouse outage test still opens the screens. |
 | Docs | The Admin handbook Infrastructure page and its screenshots, the regional hub guide's "Check that it works", the agent heartbeat reference, and the missing-button table. |
 
+### FEAT-6: nameserver addresses shared by several DNS nodes
+
+Status: **open**. Admitted by the owner on 2026-12-20. Today each nameserver and each customer pair name has one IPv4
+and an optional IPv6 address (at most 8 nameservers and 8 pairs), and Fleet treats every address as held by one DNS
+node. A fleet with more DNS nodes than addresses spreads them only through pairs, or through anycast that Fleet cannot
+see, so Fleet refuses to remove any node behind an address even when other nodes announce it too.
+
+| Field | Content |
+| --- | --- |
+| Requirement | System DNS identity can mark a nameserver address as **shared** (announced by several DNS nodes, for example by anycast the operator routes). Fleet records which DNS nodes serve each shared address (`node nameservers --address`), lets a node leave while at least two others still serve the address, and refuses the last two. The topology report of FEAT-7 shows each address with its nodes and locations. CDNFoundry still does not announce or withdraw routes. |
+| Durable state | A `shared` flag per nameserver entry in the identity (validated typed JSON); Fleet's inventory maps each shared address to its nodes. |
+| Bounds and permissions | Administrators set the flag; Fleet only reads it. The 8 nameserver and 8 pair limits stay. |
+| Tests | Identity validation tests; Fleet unit tests for removal with three, two, and one node behind a shared address; the node lifecycle e2e with a shared address served by two DNS nodes. |
+| Docs | The nameserver planning guide, System DNS identity in the Admin handbook, the node changes guide, and the refusal list. |
+
+### FEAT-7: Fleet installs every role and reviews the topology
+
+Status: **open**. Admitted by the owner on 2026-12-20. Fleet installs control, edge, DNS, DNS-edge, hub,
+object store, monitoring, and usage nodes, but nothing checks that a design survives the loss of a host, location,
+or provider before the operator builds it.
+
+| Field | Content |
+| --- | --- |
+| Requirement | `topology review` and a **Topology** page in Fleet web read the inventory (roles, regions, locations, PoP groups, providers, hardware read by `inventory --refresh`) and the nameserver addresses from the control plane, and list each rule the design breaks with the change that fixes it: two DNS nodes in different locations behind ns1 and ns2; the two names of every customer pair in different locations; two hubs in every region with PoPs; a monitoring host that is not an edge; a control standby in another location; an object store across three nodes; hardware below the documented minimum for the role. A **next node** suggestion names the role and region that removes the largest gap. Every role a later item adds (ClickHouse, Keeper, regional Prometheus, Alertmanager, Loki, Grafana, application node) is installed through `add-node` and `node add` and joins the review. The review never changes anything. |
+| Durable state | None new: the inventory gains an optional `provider` label per node. |
+| Bounds and permissions | Fleet only, on management networks; reading the control plane uses the existing control node commands. |
+| Tests | Fleet unit tests for each rule on passing and failing inventories; a web test for the page; the Fleet docs screenshot spec for the page in both themes. |
+| Docs | The topology design guide, the Fleet web guide, the generated Fleet CLI reference. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
