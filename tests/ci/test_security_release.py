@@ -154,3 +154,17 @@ def test_an_enrollment_only_push_has_nothing_to_tag(repo, world, tmp_path: Path)
     git(repo.path, "fetch", "-q", "origin")
     decision = decide(repo, world, tmp_path, commit)
     assert decision["action"] == "stop" and "nothing new to tag" in decision["reason"]
+
+
+def test_a_new_series_branch_at_its_release_has_nothing_to_tag(repo, world, tmp_path: Path) -> None:
+    # The release tree carries an earlier series' patch notes; they are history, not a candidate for this branch.
+    git(repo.path, "checkout", "-q", "main")
+    repo.notes("v9.11.6", base="v9.11.5")
+    release(repo, "v9.13.0")
+    world.publish(repo, "v9.13.0")
+    git(repo.path, "push", "-q", "origin", "main", "--tags")
+    git(repo.path, "push", "-q", "origin", "v9.13.0^{commit}:refs/heads/autopatch/9.13")
+    git(repo.path, "fetch", "-q", "origin")
+    sha = git(repo.path, "rev-parse", "v9.13.0^{commit}")
+    decision = sp.publish_decision(repo.path, world.world(tmp_path), sha=sha, branch="autopatch/9.13", signers_file=repo.path / "security/allowed_signers", scans=None)
+    assert decision["action"] == "stop" and "nothing new to tag" in decision["reason"]

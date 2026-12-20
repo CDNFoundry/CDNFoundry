@@ -765,6 +765,9 @@ def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_f
         tag, base = candidate_of(repo, sha)
     except Blocked as exc:
         return stop("stop", str(exc))
+    if same and tag not in same:
+        # A series branch created at its release: the tree carries the release notes of earlier patches, which are history.
+        return stop("stop", f"{sha[:12]} is the release {same[0]}; there is nothing new to tag")
     if series_branch(series_of(tag)) != branch:
         return stop("blocked", f"{tag} does not belong on {branch}")
     report = patch_policy.check(repo, base, sha, tag)
