@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\CompilesChangeLogDomains;
 use Tests\TestCase;
 
@@ -266,7 +267,7 @@ class ChangeLogDeliveryTest extends TestCase
     }
 
     /** @param array<string, mixed> $extra */
-    private function sendHeartbeat(Edge $pop, array $extra): \Illuminate\Testing\TestResponse
+    private function sendHeartbeat(Edge $pop, array $extra): TestResponse
     {
         return $this->withHeaders($this->identity($pop))->postJson('/edge/v1/heartbeat', [
             'agent_version' => '2.9.0', 'listener_ready' => true, 'active_sequence' => 0,
