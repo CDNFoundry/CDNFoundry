@@ -35,7 +35,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -251,6 +251,16 @@ def parser() -> argparse.ArgumentParser:
     dns_command.add_argument("--packet-cache-entries", type=int, help="the DNSdist packet cache size in entries; 0 (default) turns it off")
     dns_command.add_argument("--packet-cache-max-ttl", type=int, help="the longest time in seconds DNSdist keeps any answer, whatever its record TTL (1 to 30, default 3)")
 
+    lifecycle = sub.add_parser("node", parents=[command_common], help="Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers (`nameservers`)")
+    lifecycle.add_argument("node_action", choices=["plan", "add", "remove", "change-role", "rollback", "status", "nameservers"], help="plan shows a change and runs nothing; add, remove and change-role run it; rollback undoes the last unfinished change; status shows the node in Fleet and the control plane; nameservers records which DNS nodes answer for ns1 and ns2")
+    lifecycle.add_argument("--node", help="the node to change; add it to the plan with add-node first")
+    lifecycle.add_argument("--change", choices=["add", "remove", "change-role"], help="plan: which change to show")
+    lifecycle.add_argument("--role", choices=["edge", "dns", "dns-edge"], help="change-role: the role the node gets (edge and dns-edge, dns and dns-edge)")
+    lifecycle.add_argument("--country", help="add, change-role: ISO country code of a new PoP (it places the PoP in Geo-DNS)")
+    lifecycle.add_argument("--continent", help="add, change-role: continent code of a new PoP")
+    lifecycle.add_argument("--drain-seconds", type=int, help="remove, change-role: wait at least this long after DNS stops publishing a PoP before it stops (default: the TTL of the routing records)")
+    lifecycle.add_argument("--ns1", help="nameservers: the DNS node that answers for ns1")
+    lifecycle.add_argument("--ns2", help="nameservers: the DNS node that answers for ns2")
     object_store = sub.add_parser("object-store", parents=[command_common], help="Show the distributed object store (`status`), show a change first (`plan`), add, remove or replace a node (`add`, `remove`, `replace`), or restore the inventory from before the last change (`rollback`)")
     object_store.add_argument("object_store_action", choices=["status", "plan", "add", "remove", "replace", "rollback"], help="status shows masters, nodes and replication; plan shows what a change would do; add, remove and replace run it; rollback restores the inventory from before the last change")
     object_store.add_argument("--node", help="the node to add, remove or replace")
@@ -1292,6 +1302,48 @@ def _engine_command(args: argparse.Namespace, store: FleetState, output_dir: Pat
             bar.close()
 
 
+def _node_lifecycle(args: argparse.Namespace, engine: Any) -> int:
+    from . import management
+
+    ops = engine.node_lifecycle_ops()
+    action = args.node_action
+    if action == "rollback":
+        _confirm(args, "Undo the last unfinished node change and activate the inventory from before it")
+        print(json.dumps(ops.rollback()))
+        return EXIT_OK
+    if action == "nameservers":
+        if not (args.ns1 and args.ns2):
+            raise ValidationError("nameservers needs --ns1 and --ns2")
+        _confirm(args, f"Record ns1 at {args.ns1} and ns2 at {args.ns2}")
+        print(json.dumps(ops.set_nameservers(args.ns1, args.ns2, check=management.check_name)))
+        return EXIT_OK
+    if not args.node:
+        raise ValidationError(f"node {action} needs --node")
+    if action == "status":
+        print(json.dumps(ops.status(args.node), indent=2))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change:
+        raise ValidationError("node plan needs --change add, remove or change-role")
+    if args.drain_seconds is not None and not 0 <= args.drain_seconds <= 86400:
+        raise ValidationError("--drain-seconds must be between 0 and 86400")
+    plan = ops.plan(change, args.node, args.role)
+    print("\n".join(plan.describe()))
+    if plan.refusal:
+        return EXIT_VALIDATION
+    if action == "plan":
+        return EXIT_OK
+    _confirm(args, f"{change.capitalize()} node {args.node}" + (f" to {args.role}" if change == "change-role" else ""))
+    if change == "add":
+        result = ops.add(args.node, country=args.country, continent=args.continent)
+    elif change == "remove":
+        result = ops.remove(args.node, drain_seconds=args.drain_seconds)
+    else:
+        result = ops.change_role(args.node, args.role, country=args.country, continent=args.continent, drain_seconds=args.drain_seconds)
+    print(json.dumps(result))
+    return EXIT_OK
+
+
 def _object_store(args: argparse.Namespace, engine: Any) -> int:
     ops = engine.object_store_ops()
     action = args.object_store_action
@@ -1566,6 +1618,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return outcome(engine.reconcile_origin_probe())
     elif args.command == "object-store":
         return _object_store(args, engine)
+    elif args.command == "node":
+        return _node_lifecycle(args, engine)
     elif args.command == "rollout":
         return _rollout(args, engine, outcome)
     elif args.command == "apply-config":

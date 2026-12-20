@@ -18,6 +18,7 @@ from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .control_cli import Runner, bundle_digest
 from .object_store_ops import ObjectStoreOps
+from .node_lifecycle_ops import NodeLifecycleOps
 from .inventory import collect as collect_inventory, redact
 from .progress import Tracker, plan_steps
 from .render import Renderer
@@ -55,6 +56,7 @@ class FleetEngine:
         self.events: list[dict[str, Any]] = []
         self._prepared: set[str] = set()
         self._geo: tuple[str | None, str | None] = (None, None)
+        self._enroll_withdrawn = False
         self.release_verifier: Callable[..., trust.PublishedRelease] = _verify_release_online
 
     # -- state ------------------------------------------------------------------------------------------
@@ -128,6 +130,9 @@ class FleetEngine:
 
     def mark_installed(self, name: str) -> None:
         atomic_json(self.work / "deploy" / "installed.json", sorted(self.installed() | {name}))
+
+    def forget_installed(self, name: str) -> None:
+        atomic_json(self.work / "deploy" / "installed.json", sorted(self.installed() - {name}))
 
     def deploy_session(self) -> dict[str, Any] | None:
         """What the last install was asked to do, kept until it succeeds so an interrupted install can continue."""
@@ -474,7 +479,9 @@ class FleetEngine:
         return actions.plan_bootstrap(name, state["global"]["release"], enroll=self._needs_enrollment(state, name), prepull=self.release_manifest() is not None,
                                       provision=tmpfs_material.needs_material(state["nodes"][name]["role"]))
 
-    def bootstrap(self, name: str, *, country: str | None = None, continent: str | None = None, log: Callable[[str], None] | None = None) -> actions.Outcome:
+    def bootstrap(self, name: str, *, country: str | None = None, continent: str | None = None, log: Callable[[str], None] | None = None,
+                  withdrawn: bool = False) -> actions.Outcome:
+        """Install one host. With `withdrawn`, a PoP is enrolled with its service endpoint withdrawn: the node lifecycle releases it."""
         plan = self.bootstrap_plan(name)
         state = self.state()
         if any(s.kind == "enroll" for s in plan.steps) and not (country and continent):
@@ -483,6 +490,7 @@ class FleetEngine:
         if release is None:
             raise ValidationError("No signed release is set. Run `cdnfoundry-fleet set-release --manifest release.json` first: Fleet installs only signed releases.")
         self._geo = (country, continent)
+        self._enroll_withdrawn = withdrawn
         self._render(state)
         engine = self._engine(state)
         engine.enroll = self._enroll
@@ -548,6 +556,8 @@ class FleetEngine:
             # A hub relays the change log. It has no cells, no pool, and no service address.
             command += " --hub"
         else:
+            if self._enroll_withdrawn:
+                command += " --withdrawn"
             command += f" --ipv4={shlex.quote(state['nodes'][name]['public_ipv4'])}" + (f" --ipv6={shlex.quote(state['nodes'][name]['public_ipv6'])}" if state['nodes'][name].get('public_ipv6') else "")
         r = self.transport.run(targets[control], command)
         if not r.ok:
@@ -597,6 +607,52 @@ class FleetEngine:
         self._missing_access(state, [s.node for s in plan.steps])
         current = self.release_manifest() or {"release": state["global"]["release"], "roles": {}, "images": {}}
         return self._engine(state).apply(plan, current, log=log or self.say)
+
+    def enroll(self, name: str, *, country: str, continent: str, withdrawn: bool = False) -> tuple[bool, str]:
+        """Enroll an installed host that becomes a PoP (a DNS node that gets the edge role), and render its bundle."""
+        self._geo, self._enroll_withdrawn = (country, continent), withdrawn
+        return self._enroll(name)
+
+    def _control_node(self, state: dict[str, Any]) -> str:
+        control = next((n for n, v in sorted(state["nodes"].items()) if v["role"] == "control" and v.get("enabled", True)
+                        and (state.get("ha") or {}).get("standby") != n), None)
+        if control is None or control not in self.targets(state):
+            raise FleetError("No enabled control node with stored SSH access")
+        return control
+
+    def edge_lifecycle(self, action: str, name: str) -> dict[str, Any]:
+        """Run `cdnf:edges:lifecycle` on the active control node and return the JSON line it printed."""
+        state = self.state()
+        target = self.targets(state)[self._control_node(state)]
+        r = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:edges:lifecycle {shlex.quote(action)} {shlex.quote(name)}", timeout=120)
+        try:
+            return json.loads((r.stdout or "").strip().splitlines()[-1])
+        except (ValueError, IndexError) as exc:
+            raise FleetError(f"The control plane did not answer {action} {name}: {(r.stderr or r.stdout).strip()[-200:]}") from exc
+
+    def nameserver_addresses(self) -> dict[str, Any]:
+        """Run `cdnf:dns:nameserver-addresses` on the active control node: every platform and customer pair nameserver."""
+        state = self.state()
+        target = self.targets(state)[self._control_node(state)]
+        r = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:dns:nameserver-addresses", timeout=120)
+        try:
+            return json.loads((r.stdout or "").strip().splitlines()[-1])
+        except (ValueError, IndexError) as exc:
+            raise FleetError(f"The control plane did not list the nameserver addresses: {(r.stderr or r.stdout).strip()[-200:]}") from exc
+
+    def run_on(self, name: str, command: str) -> str:
+        """Run a command in a node's deploy directory; raise FleetError on a non-zero exit."""
+        target = self.targets().get(name)
+        if target is None:
+            raise FleetError(f"No SSH login saved for {name}")
+        r = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && {command}", timeout=900)
+        if not r.ok:
+            raise FleetError(f"{name}: `{command[:80]}` failed ({r.code}): {(r.stderr or r.stdout).strip()[-300:]}")
+        return r.stdout
+
+    def node_lifecycle_ops(self) -> "NodeLifecycleOps":
+        """Add, remove and re-role nodes without interrupting traffic, wired to this engine."""
+        return NodeLifecycleOps(self, say=self.say)
 
     def object_store_ops(self) -> "ObjectStoreOps":
         """The node lifecycle of the distributed object store, wired to this engine's deploys and SSH logins."""

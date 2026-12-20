@@ -1371,10 +1371,11 @@ After successful validation and the retention period, securely remove obsolete t
         return "\n".join(rows)
 
     def _hub_list(self, state: dict[str, Any], node: dict[str, Any]) -> str:
-        """The hubs an edge host tries before the control region: the enrolled hubs of its region first, then the others, at most two."""
+        """The hubs an edge host tries before the control region: the enrolled, serving hubs of its region first, then the others, at most two."""
         if node["role"] not in {"edge", "dns-edge"}:
             return ""
-        hubs = [n for n in state["nodes"].values() if n["role"] == "hub" and n.get("enabled", True) and n.get("extra_env", {}).get("EDGE_ID")]
+        # A draining hub is being added or removed: edges do not use it until the node lifecycle activates it.
+        hubs = [n for n in state["nodes"].values() if n["role"] == "hub" and n.get("enabled", True) and not n.get("draining") and n.get("extra_env", {}).get("EDGE_ID")]
         hubs.sort(key=lambda hub: (hub["region"] != node["region"], hub["name"]))
         entries = []
         for hub in hubs[:2]:

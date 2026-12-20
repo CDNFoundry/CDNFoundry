@@ -769,6 +769,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "configure-object-store",
         "configure-dns-distribution",
         "object-store",
+        "node",
         "move-control-database",
         "configure-origin-probe",
         "configure-rollout",
