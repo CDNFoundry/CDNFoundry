@@ -5055,20 +5055,22 @@
  "fixes": [],
  "latest_patch": null,
  "latest_release": {
-  "commit": "f93c4f9cf6a1a857be054689bccf0d553e770402",
+  "commit": "c61d8a5b32ee485d694af3602d38e6195bc2aa95",
   "kind": "release",
   "signer": "release-owner",
-  "tag": "v2.9.0"
+  "tag": "v2.10.0"
  },
  "minimum_severity": "HIGH",
  "result": "blocked-fixes",
- "run_at": "2026-12-20T09:34:53Z",
+ "run_at": "2026-12-20T15:13:48Z",
  "schema_version": 1,
- "security_branch": "autopatch/2.9",
+ "security_branch": "autopatch/2.10",
  "sources": {
   "GitHub Advisory Database": "answered",
   "OSV": "answered",
   "Trivy": "answered"
  },
- "superseded": []
+ "superseded": [
+  "autopatch/2.9"
+ ]
 }
