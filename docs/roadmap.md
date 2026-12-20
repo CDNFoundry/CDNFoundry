@@ -211,7 +211,7 @@ Status: **done** on `dev` (2026-12-20). Admitted by the owner on 2026-12-20. Fle
 object store, monitoring, and usage nodes, and `topology review` and the Fleet web **Topology** page now check a design
 against the placement rules before the operator builds it. Six roles install through `add-node` and `node add`; control
 (`setup`, `deploy`, `control add-standby`) and usage (`bootstrap`) keep their own commands, and the review says so. Rules
-with no number in the documentation (disk size, a hub or object-store host's hardware) are left out. A test fails when a role is added without
+with no number in the documentation (disk size) are left out; the hub, object-store, and usage hardware minimums are estimates. A test fails when a role is added without
 an install path, so every role a later item adds joins the review.
 
 | Field | Content |

@@ -66,12 +66,12 @@ Each threshold comes from a page of this documentation or from the check Fleet a
 | `monitoring-off-edge` | The monitoring host or the central log host is an edge or `dns-edge` node | Warning | Place each role: monitoring is not on an edge |
 | `control-standby-location` | A control standby is in the location of the active node (error) or has its provider (warning). Only checked when high availability is on | Error or warning | [Control plane high availability](set-up-control-plane-ha.md) |
 | `object-store-nodes` | A distributed object store has fewer than 3 enabled nodes (error), or all its nodes are in one location (warning) | Error or warning | [The object store](object-store.md): three nodes for two copies |
-| `hardware-minimum` | A host has fewer CPU cores or less memory than the minimum to start for its role | Warning | The **Minimum to start** column of [Hardware requirements](hardware-requirements.md): 4 vCPU and 8 GB for control, monitoring, edge, and `dns-edge`; 2 vCPU and 2 GB for DNS |
+| `hardware-minimum` | A host has fewer CPU cores or less memory than the minimum to start for its role | Warning | The **Minimum to start** column of [Hardware requirements](hardware-requirements.md): 4 vCPU and 8 GB for control, monitoring, edge, and `dns-edge`; 2 vCPU and 2 GB for DNS and hub; 2 vCPU and 4 GB for `object-store` and usage |
 
 Notes on the rules:
 
 - A host reports a little less memory than its installed size, so the review rounds to whole gigabytes: 7.8 GB passes an 8 GB minimum.
-- The `hub`, `object-store`, and `usage` roles have no documented hardware minimum, so the review does not check them. It checks disk size for none of the roles, because installed and usable sizes differ.
+- The `hub`, `object-store`, and `usage` minimums are estimates from their container limits, not load tests. The review checks disk size for none of the roles, because installed and usable sizes differ.
 - A `dns-edge` host runs both services and is held to the edge minimum.
 - An address that is not one of your DNS nodes, for example a load balancer, cannot be placed. The review skips that pair rather than guess.
 - A shared address counts every node you recorded with `node nameservers --address`. See [Shared nameserver addresses](node-changes.md#shared-nameserver-addresses).
