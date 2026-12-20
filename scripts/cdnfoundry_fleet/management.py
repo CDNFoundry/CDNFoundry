@@ -102,6 +102,49 @@ def validate_nameservers(state: dict[str, Any]) -> None:
         raise ValidationError("global.nameserver_released must map node names to times")
 
 
+def shared_addresses(state: dict[str, Any]) -> dict[str, list[str]]:
+    """The DNS nodes that announce each shared nameserver address (`global.shared_addresses`), as the operator recorded them.
+
+    An address several DNS nodes announce, for example by anycast the operator routes, belongs to no single node. Fleet
+    never announces or withdraws a route; it only keeps this record so it can tell when a node is one of the last two.
+    """
+    recorded = state["global"].get("shared_addresses") or {}
+    return {address: sorted(nodes) for address, nodes in sorted(recorded.items())}
+
+
+def shared_addresses_of(state: dict[str, Any], name: str) -> list[str]:
+    return [address for address, nodes in shared_addresses(state).items() if name in nodes]
+
+
+def drop_from_shared_addresses(candidate: dict[str, Any], name: str) -> None:
+    """Forget `name` in every shared address, and an address that no node serves any more, when a node leaves the DNS role."""
+    recorded = candidate["global"].get("shared_addresses")
+    if not recorded:
+        return
+    kept = {address: [n for n in nodes if n != name] for address, nodes in recorded.items()}
+    candidate["global"]["shared_addresses"] = {address: nodes for address, nodes in kept.items() if nodes}
+
+
+def validate_shared_addresses(state: dict[str, Any]) -> None:
+    recorded = state["global"].get("shared_addresses")
+    if recorded is None:
+        return
+    if not isinstance(recorded, dict):
+        raise ValidationError("global.shared_addresses must map each shared address to the DNS nodes that serve it")
+    for address, nodes in recorded.items():
+        try:
+            ipaddress.ip_address(address)
+        except ValueError as exc:
+            raise ValidationError(f"global.shared_addresses has {address!r}, which is not an IP address") from exc
+        if not isinstance(nodes, list) or not nodes or len(set(nodes)) != len(nodes) or not all(isinstance(n, str) for n in nodes):
+            raise ValidationError(f"The shared address {address} needs a list of different DNS nodes")
+        for name in nodes:
+            node = state["nodes"].get(name)
+            if node is None or node["role"] not in {"dns", "dns-edge"} or not node.get("enabled", True):
+                raise ValidationError(f"The shared address {address} lists {name}, which is not an enabled DNS node. "
+                                      f"Record the nodes that serve it again (node nameservers --address {address} --nodes ...)")
+
+
 def ha_records(state: dict[str, Any], standby_name: str, standby_address: str) -> list[dict[str, Any]]:
     """What to set in DNS before adding a control standby: both client names at the active node (short TTL), and the standby's own name."""
     nodes = state["nodes"]

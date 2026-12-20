@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import ipaddress
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 from . import node_lifecycle as plans
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
+from . import management
 from .management import NAMESERVER_LABELS, nameserver_holders
 from .object_store import LifecyclePlan
 
@@ -96,7 +98,24 @@ class NodeLifecycleOps:
             raise ValidationError(f"Fleet could not read the nameserver addresses from the control plane, so it does not stop the DNS of {name}: {exc}") from exc
         if not answer.get("ok"):
             raise ValidationError(f"The control plane did not list the nameserver addresses, so Fleet does not stop the DNS of {name}")
-        used = sorted({f"{entry['hostname']} ({entry['use']})" for entry in answer.get("nameservers", []) if mine & set(entry.get("addresses", []))})
+        recorded = management.shared_addresses(self.store.load())
+        used: set[str] = set()
+        unrecorded: set[str] = set()
+        for entry in answer.get("nameservers", []):
+            overlap = mine & set(entry.get("addresses", []))
+            if not overlap:
+                continue
+            if not entry.get("shared"):
+                used.add(f"{entry['hostname']} ({entry['use']})")
+                continue
+            # plan_remove already counted the other nodes Fleet records for a shared address. An address marked shared that
+            # Fleet has no record of this node serving is refused: Fleet cannot tell who else answers it.
+            unrecorded |= {address for address in overlap if name not in recorded.get(address, [])}
+        if unrecorded and not used:
+            first = sorted(unrecorded)[0]
+            raise ValidationError(f"{', '.join(sorted(unrecorded))} is marked shared in the System DNS identity, but Fleet has no record that {name} is one of the DNS nodes "
+                                  f"that serve it. Record them with `node nameservers --address {first} --nodes ...`, then remove {name}")
+        used = sorted(used)
         if used:
             raise ValidationError(f"{', '.join(used)} point(s) at {name}. Move them to another DNS node under System DNS identity "
                                   f"and at the registrar, wait for the glue TTL, then remove {name}")
@@ -409,6 +428,49 @@ class NodeLifecycleOps:
             candidate["global"]["nameserver_released"] = released
         return {"nameservers": wanted, "released": sorted(set(before.values()) - set(wanted.values()))}
 
+    def set_shared_address(self, address: str, nodes: list[str] | None, *, forget: bool = False) -> dict[str, Any]:
+        """Record which DNS nodes announce a shared nameserver address, or forget the address.
+
+        The address must be marked shared in the System DNS identity, so the control plane and Fleet agree. Fleet records
+        what the operator says; it does not announce or withdraw any route.
+        """
+        try:
+            canonical = str(ipaddress.ip_address(address))
+        except ValueError as exc:
+            raise ValidationError(f"{address!r} is not an IP address") from exc
+        try:
+            answer = self.e.nameserver_addresses()
+        except FleetError as exc:
+            raise ValidationError(f"Fleet could not read the nameserver addresses from the control plane: {exc}") from exc
+        if not answer.get("ok"):
+            raise ValidationError("The control plane did not list the nameserver addresses")
+        entries = [entry for entry in answer.get("nameservers", [])
+                   if canonical in {str(ipaddress.ip_address(a)) for a in entry.get("addresses", [])}]
+        if forget:
+            if any(entry.get("shared") for entry in entries):
+                raise ValidationError(f"{canonical} is still marked shared in the System DNS identity. Take it out of the identity first")
+            with self.store.transaction() as candidate:
+                recorded = dict(candidate["global"].get("shared_addresses") or {})
+                if recorded.pop(canonical, None) is None:
+                    raise ValidationError(f"Fleet has no record for the shared address {canonical}")
+                candidate["global"]["shared_addresses"] = recorded
+            return {"forgot": canonical}
+        if not any(entry.get("shared") for entry in entries):
+            raise ValidationError(f"{canonical} is not marked shared in the System DNS identity. Turn on Shared address for it in the admin panel first")
+        chosen = sorted(set(nodes or []))
+        if len(chosen) < 2:
+            raise ValidationError("A shared address is served by at least two DNS nodes: pass them as --nodes a,b")
+        state = self.store.load()
+        for name in chosen:
+            spec = state["nodes"].get(name)
+            if spec is None or spec["role"] not in plans.DNS_ROLES or not spec.get("enabled", True):
+                raise ValidationError(f"{name} is not an enabled DNS node")
+        with self.store.transaction() as candidate:
+            recorded = dict(candidate["global"].get("shared_addresses") or {})
+            recorded[canonical] = chosen
+            candidate["global"]["shared_addresses"] = recorded
+        return {"shared_address": canonical, "nodes": chosen}
+
     def status(self, name: str) -> dict[str, Any]:
         state = self.store.load()
         node = state["nodes"].get(name)
@@ -416,6 +478,7 @@ class NodeLifecycleOps:
             raise ValidationError(f"Unknown node: {name}")
         result: dict[str, Any] = {"node": name, "role": node["role"], "installed": name in self.e.installed(),
                                   "nameservers": [label for label, holder in nameserver_holders(state).items() if holder == name],
+                                  "shared_addresses": management.shared_addresses_of(state, name),
                                   "glue_wait_seconds": plans.glue_wait_left(state, name, self.clock())}
         if node["role"] in plans.EDGE_ROLES or node["role"] == "hub":
             answer = self.e.edge_lifecycle("status", name)

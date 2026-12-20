@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import databases, ha, rollout
-from .management import keep_nameservers, validate_nameservers
+from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
 from .common import (
@@ -315,6 +315,7 @@ class FleetState:
         validate_object_store(state)
         validate_dns_distribution(state)
         validate_nameservers(state)
+        validate_shared_addresses(state)
         if sum(1 for node in state.get("nodes", {}).values() if node.get("role") == "usage") > 1:
             raise ValidationError("At most one usage-role node is supported")
         if monitoring.get("mode") == "dedicated":
@@ -386,6 +387,8 @@ class FleetState:
         candidate = copy.deepcopy(state)
         if clean["role"] in {"dns", "dns-edge"} and state["nodes"][name]["role"] not in {"dns", "dns-edge"}:
             keep_nameservers(state, candidate)
+        if state["nodes"][name]["role"] in {"dns", "dns-edge"} and (clean["role"] not in {"dns", "dns-edge"} or not clean.get("enabled", True)):
+            drop_from_shared_addresses(candidate, name)
         candidate["nodes"][name] = clean
         self.validate(candidate, require_secrets=False)
         if not self.dry_run:
@@ -399,6 +402,7 @@ class FleetState:
             raise ValidationError(f"Unknown node: {name}")
         candidate = copy.deepcopy(state)
         candidate["nodes"].pop(name)
+        drop_from_shared_addresses(candidate, name)
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:
                 raise ValidationError(f"Node {name} is configured as the {feature} host")

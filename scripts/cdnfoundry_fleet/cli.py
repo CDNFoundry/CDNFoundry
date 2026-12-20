@@ -251,8 +251,8 @@ def parser() -> argparse.ArgumentParser:
     dns_command.add_argument("--packet-cache-entries", type=int, help="the DNSdist packet cache size in entries; 0 (default) turns it off")
     dns_command.add_argument("--packet-cache-max-ttl", type=int, help="the longest time in seconds DNSdist keeps any answer, whatever its record TTL (1 to 30, default 3)")
 
-    lifecycle = sub.add_parser("node", parents=[command_common], help="Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers (`nameservers`)")
-    lifecycle.add_argument("node_action", choices=["plan", "add", "remove", "change-role", "rollback", "status", "nameservers"], help="plan shows a change and runs nothing; add, remove and change-role run it; rollback undoes the last unfinished change; status shows the node in Fleet and the control plane; nameservers records which DNS nodes answer for ns1 and ns2")
+    lifecycle = sub.add_parser("node", parents=[command_common], help="Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and shared addresses (`nameservers`)")
+    lifecycle.add_argument("node_action", choices=["plan", "add", "remove", "change-role", "rollback", "status", "nameservers"], help="plan shows a change and runs nothing; add, remove and change-role run it; rollback undoes the last unfinished change; status shows the node in Fleet and the control plane; nameservers records which DNS nodes answer for ns1 and ns2, or with --address which DNS nodes announce a shared address")
     lifecycle.add_argument("--node", help="the node to change; add it to the plan with add-node first")
     lifecycle.add_argument("--change", choices=["add", "remove", "change-role"], help="plan: which change to show")
     lifecycle.add_argument("--role", choices=["edge", "dns", "dns-edge"], help="change-role: the role the node gets (edge and dns-edge, dns and dns-edge)")
@@ -261,6 +261,9 @@ def parser() -> argparse.ArgumentParser:
     lifecycle.add_argument("--drain-seconds", type=int, help="remove, change-role: wait at least this long after DNS stops publishing a PoP before it stops (default: the TTL of the routing records)")
     lifecycle.add_argument("--ns1", help="nameservers: the DNS node that answers for ns1")
     lifecycle.add_argument("--ns2", help="nameservers: the DNS node that answers for ns2")
+    lifecycle.add_argument("--address", help="nameservers: a shared nameserver address (marked shared in the System DNS identity); pair it with --nodes or --forget")
+    lifecycle.add_argument("--nodes", help="nameservers --address: the DNS nodes that announce the address, comma separated, at least two (for example dns-1,dns-2,dns-3)")
+    lifecycle.add_argument("--forget", action="store_true", help="nameservers --address: drop Fleet's record of the address after it is out of the System DNS identity")
     object_store = sub.add_parser("object-store", parents=[command_common], help="Show the distributed object store (`status`), show a change first (`plan`), add, remove or replace a node (`add`, `remove`, `replace`), or restore the inventory from before the last change (`rollback`)")
     object_store.add_argument("object_store_action", choices=["status", "plan", "add", "remove", "replace", "rollback"], help="status shows masters, nodes and replication; plan shows what a change would do; add, remove and replace run it; rollback restores the inventory from before the last change")
     object_store.add_argument("--node", help="the node to add, remove or replace")
@@ -1310,6 +1313,15 @@ def _node_lifecycle(args: argparse.Namespace, engine: Any) -> int:
     if action == "rollback":
         _confirm(args, "Undo the last unfinished node change and activate the inventory from before it")
         print(json.dumps(ops.rollback()))
+        return EXIT_OK
+    if action == "nameservers" and args.address:
+        if args.ns1 or args.ns2:
+            raise ValidationError("nameservers takes --ns1 and --ns2, or --address with --nodes or --forget, not both")
+        if bool(args.nodes) == bool(args.forget):
+            raise ValidationError("nameservers --address needs --nodes a,b to record the DNS nodes that serve it, or --forget to drop it")
+        names = [n.strip() for n in args.nodes.split(",") if n.strip()] if args.nodes else None
+        _confirm(args, f"Forget the shared address {args.address}" if args.forget else f"Record that {', '.join(names or [])} serve the shared address {args.address}")
+        print(json.dumps(ops.set_shared_address(args.address, names, forget=args.forget)))
         return EXIT_OK
     if action == "nameservers":
         if not (args.ns1 and args.ns2):

@@ -365,3 +365,101 @@ def test_a_failed_change_blocks_the_next_one_until_it_is_rolled_back(store: Flee
     engine.fail_activation_at = None
     assert ops.rollback() == {"rolled_back": "remove", "node": "pop-2"}
     assert json.loads(ops.journal.read_text())["status"] == "rolled-back"
+
+
+# -- shared nameserver addresses -----------------------------------------------------------------------------
+
+
+SHARED = "198.51.100.53"
+
+
+def share(ops: NodeLifecycleOps, engine: FakeEngine, nodes: list[str], *, address: str = SHARED) -> dict[str, Any]:
+    engine.delegations = [{"hostname": "ns1.example.net", "use": "platform", "shared": True, "addresses": [address]}]
+    return ops.set_shared_address(address, nodes)
+
+
+def test_a_node_leaves_a_shared_address_only_while_two_others_still_serve_it(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=6)
+    ops, engine, _, _ = make(store, tmp_path)
+    share(ops, engine, ["dns-3", "dns-4", "dns-5", "dns-6"])
+    state = store.load()
+    assert plans.plan_remove(state, "dns-6").refusal is None, "three other nodes keep serving it"
+    plan = plans.plan_remove(state, "dns-6")
+    assert any("at least 2 other DNS nodes still serve the shared address 198.51.100.53" in step.label for step in plan.steps)
+    assert ops.status("dns-6")["shared_addresses"] == [SHARED]
+
+    share(ops, engine, ["dns-4", "dns-5", "dns-6"])
+    assert plans.plan_remove(store.load(), "dns-6").refusal is None, "two others remain"
+    share(ops, engine, ["dns-5", "dns-6"])
+    refusal = plans.plan_remove(store.load(), "dns-6").refusal
+    assert refusal and "shared address 198.51.100.53" in refusal and "leaves 1" in refusal and "node nameservers --address 198.51.100.53" in refusal
+    assert ops.status("dns-1")["shared_addresses"] == []
+
+
+def test_a_shared_address_with_two_nodes_keeps_both_and_one_node_keeps_its_own_removal_refused(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=5)
+    ops, engine, _, _ = make(store, tmp_path)
+    share(ops, engine, ["dns-3", "dns-4"])
+    for name in ("dns-3", "dns-4"):
+        assert "leaves 1" in plans.plan_remove(store.load(), name).refusal
+    assert plans.plan_remove(store.load(), "dns-5").refusal is None
+    with pytest.raises(ValidationError, match="at least two DNS nodes"):
+        ops.set_shared_address(SHARED, ["dns-3"])
+
+
+def test_recording_a_shared_address_checks_the_identity_the_nodes_and_the_address(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=3, pops=1)
+    ops, engine, _, _ = make(store, tmp_path)
+    engine.delegations = [{"hostname": "ns1.example.net", "use": "platform", "shared": False, "addresses": [SHARED]}]
+    with pytest.raises(ValidationError, match="not marked shared in the System DNS identity"):
+        ops.set_shared_address(SHARED, ["dns-1", "dns-2"])
+    engine.delegations = [{"hostname": "ns1.example.net", "use": "platform", "shared": True, "addresses": [SHARED]}]
+    with pytest.raises(ValidationError, match="pop-1 is not an enabled DNS node"):
+        ops.set_shared_address(SHARED, ["dns-1", "pop-1"])
+    with pytest.raises(ValidationError, match="not an IP address"):
+        ops.set_shared_address("ns1", ["dns-1", "dns-2"])
+    engine.delegations = None
+    with pytest.raises(ValidationError, match="could not read the nameserver addresses"):
+        ops.set_shared_address(SHARED, ["dns-1", "dns-2"])
+    assert "shared_addresses" not in store.load()["global"]
+
+
+def test_forgetting_a_shared_address_needs_it_out_of_the_identity(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=5)
+    ops, engine, _, _ = make(store, tmp_path)
+    share(ops, engine, ["dns-3", "dns-4"])
+    assert "leaves 1" in plans.plan_remove(store.load(), "dns-3").refusal
+    with pytest.raises(ValidationError, match="still marked shared"):
+        ops.set_shared_address(SHARED, None, forget=True)
+    engine.delegations = []
+    assert ops.set_shared_address(SHARED, None, forget=True) == {"forgot": SHARED}
+    assert plans.plan_remove(store.load(), "dns-3").refusal is None
+    with pytest.raises(ValidationError, match="no record"):
+        ops.set_shared_address(SHARED, None, forget=True)
+
+
+def test_a_node_behind_a_shared_address_leaves_through_the_delegation_check_only_when_fleet_knows_the_address(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=6)
+    ops, engine, control, _ = make(store, tmp_path)
+    own = store.load()["nodes"]["dns-6"]["public_ipv4"]
+    engine.delegations = [{"hostname": "ns3.example.net", "use": "pair 2", "shared": True, "addresses": [own]}]
+    with pytest.raises(ValidationError, match="Fleet has no record that dns-6 is one of the DNS nodes"):
+        ops.remove("dns-6")
+    share(ops, engine, ["dns-3", "dns-4", "dns-5", "dns-6"], address=own)
+    ops.remove("dns-6")
+    assert "dns-6" not in store.load()["nodes"]
+    assert store.load()["global"]["shared_addresses"][own] == ["dns-3", "dns-4", "dns-5"], "the removed node leaves the record"
+    engine.delegations = [{"hostname": "ns3.example.net", "use": "pair 2", "shared": False, "addresses": [store.load()["nodes"]["dns-5"]["public_ipv4"]]}]
+    with pytest.raises(ValidationError, match=r"ns3.example.net \(pair 2\) point\(s\) at dns-5"):
+        ops.remove("dns-5")
+
+
+def test_a_node_that_stops_being_dns_leaves_the_shared_address_record(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=5)
+    add(store, {**node("pop-3", "dns-edge", "192.0.2.33"), "extra_env": {"EDGE_ID": "00000000-0000-4000-8000-000000000033"}})
+    ops, engine, _, _ = make(store, tmp_path)
+    share(ops, engine, ["dns-4", "pop-3"])
+    assert "shared address" in plans.plan_role(store.load(), "pop-3", "edge").refusal, "a role change that drops DNS counts like a removal"
+    share(ops, engine, ["dns-3", "dns-4", "dns-5", "pop-3"])
+    ops.change_role("pop-3", "edge")
+    assert store.load()["global"]["shared_addresses"][SHARED] == ["dns-3", "dns-4", "dns-5"]
