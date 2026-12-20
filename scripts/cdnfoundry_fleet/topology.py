@@ -1,0 +1,452 @@
+"""Review of the fleet design: which rules the inventory breaks, and the change that fixes each one.
+
+Pure functions. They take the Fleet state, the hardware Fleet last read, and the nameserver addresses the control plane
+lists, and return findings. They read nothing from a host, change nothing, and never call the control plane. The CLI
+(`topology review`) and the Fleet web Topology page show the same result.
+
+Every threshold below comes from a page of the documentation or from the code that enforces it:
+
+- two DNS nodes, and ns1 and ns2 in different locations: Plan nameservers and DNS nodes (`MINIMUM_DNS_NODES` in `node_lifecycle`);
+- two hubs per region that has PoPs: Run a regional hub;
+- three object-store nodes: The object store (`MINIMUM_NODES` in `object_store`);
+- two PoPs, each in its own location, and the monitoring host off the edge: Production reference architectures, "Place each role";
+- a control standby in another failure domain: Control-plane high availability;
+- CPU and memory per role: the "Minimum to start" column of Hardware requirements.
+
+A rule that needs a number none of those define is not in this module.
+"""
+from __future__ import annotations
+
+import re
+import shlex
+from typing import Any
+
+from . import ha
+from .management import nameserver_holders, shared_addresses
+from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
+from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
+
+# The minimum to start (lab or test), from docs/operations/hardware-requirements.md: role -> (vCPU, GB of RAM).
+# The hub, object-store, and usage roles have no minimum there, so the review does not check them.
+HARDWARE_MINIMUMS = {"control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8)}
+MINIMUM_HUBS_PER_REGION = 2
+MINIMUM_POPS = 2
+MINIMUM_SHARED_LOCATIONS = 2
+
+ERROR, WARNING = "error", "warning"
+CLI = "scripts/cdnfoundry-fleet"
+
+# Rule ids in the order the review lists them when severity is equal.
+RULES = (
+    "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
+    "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "object-store-nodes", "hardware-minimum",
+)
+
+# How each role is installed. `node add` is the command that installs a node already in the plan; the two roles it does not
+# install have their own path, because the first control node starts the control plane and a usage node holds a database.
+INSTALL_PATHS: tuple[dict[str, Any], ...] = (
+    {"role": "control", "via_node_add": False, "steps": ["setup", "deploy"], "then": "control add-standby <address>",
+     "why": "The first control node is installed by setup and deploy. A second control node is a warm standby, which `control add-standby` copies and switches over without a gap, so `node add` refuses it."},
+    {"role": "edge", "via_node_add": True, "steps": ["add-node", "node add --country CC --continent XX"], "then": "",
+     "why": "The PoP needs its country and continent codes, which place it in Geo-DNS."},
+    {"role": "dns-edge", "via_node_add": True, "steps": ["add-node", "node add --country CC --continent XX"], "then": "",
+     "why": "DNS and edge on one host; the PoP needs its country and continent codes."},
+    {"role": "dns", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
+     "why": "Fleet waits until the node answers the platform zone and leaves ns1 and ns2 where they are."},
+    {"role": "hub", "via_node_add": True, "steps": ["add-node --draining", "node add"], "then": "",
+     "why": "Draining keeps the hub out of the edges' lists until it holds the change log."},
+    {"role": "object-store", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
+     "why": "`node add` hands an object-store node to `object-store add`, which keeps the cluster's copies and masters."},
+    {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
+     "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
+    {"role": "usage", "via_node_add": False, "steps": ["add-node", "bootstrap --node <node>"], "then": "configure-database --target usage ...",
+     "why": "A usage node holds the usage database, so `node add` refuses it. Install it with `bootstrap`, then point usage at it."},
+)
+
+
+def _quote(value: str) -> str:
+    return shlex.quote(value)
+
+
+def _enabled(state: dict[str, Any], roles: frozenset[str] | set[str]) -> list[dict[str, Any]]:
+    return [node for _, node in sorted(state["nodes"].items()) if node["role"] in roles and node.get("enabled", True)]
+
+
+def _addresses(node: dict[str, Any]) -> list[str]:
+    return [a for a in (node.get("public_ipv4"), node.get("public_ipv6")) if a]
+
+
+def _place(state: dict[str, Any], avoid: set[str]) -> tuple[str, str | None]:
+    """A region and location for a new node: a place the fleet already uses that is not in `avoid`, else the region with a location to name."""
+    seen = sorted({(n["region"], n["location"]) for n in state["nodes"].values() if n.get("enabled", True) and n["location"] not in avoid})
+    if seen:
+        return seen[0]
+    regions = sorted({n["region"] for n in state["nodes"].values()})
+    return (regions[0] if regions else "global"), None
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def _free_name(state: dict[str, Any], role: str, location: str | None) -> str:
+    base = "-".join(part for part in (role, _slug(location or "")) if part)
+    number = 1
+    while f"{base}-{number}" in state["nodes"]:
+        number += 1
+    return f"{base}-{number}"
+
+
+def _suggestion(state: dict[str, Any], role: str, region: str, location: str | None, reason: str) -> dict[str, Any]:
+    """A node to add: its role, region, location, and the two commands that install it."""
+    name = _free_name(state, role, location)
+    where = f"--region {_quote(region)} --location {_quote(location) if location else '<location>'}"
+    if role == "control":
+        add = f"{CLI} control add-standby <address> --name {name} --region {_quote(region)}"
+        then = ""
+    else:
+        add = f"{CLI} add-node --node {name} --role {role} {where} --public-ipv4 <address>" + (" --draining" if role == "hub" else "")
+        then = f"{CLI} node add --node {name}" + (" --country <CC> --continent <XX>" if role in EDGE_ROLES else "")
+    return {"role": role, "region": region, "location": location, "name": name, "reason": reason, "command": add, "then": then}
+
+
+def _finding(rule: str, severity: str, nodes: list[str], message: str, fix: str, *, command: str = "", gap: int = 1,
+             suggest: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"rule": rule, "severity": severity, "nodes": nodes, "message": message, "fix": fix, "command": command, "gap": gap, "suggest": suggest}
+
+
+def _join(names: list[str]) -> str:
+    return ", ".join(names)
+
+
+# -- address to node ---------------------------------------------------------------------------------------
+def _nodes_by_address(state: dict[str, Any]) -> dict[str, list[str]]:
+    """The enabled DNS nodes behind each address: its own node, or the nodes Fleet records for a shared address."""
+    out: dict[str, list[str]] = {}
+    for node in _enabled(state, DNS_ROLES):
+        for address in _addresses(node):
+            out.setdefault(address, []).append(node["name"])
+    for address, names in shared_addresses(state).items():
+        out[address] = sorted(set(out.get(address, [])) | {n for n in names if n in state["nodes"]})
+    return out
+
+
+def _marks(state: dict[str, Any], names: list[str], field: str) -> set[str]:
+    return {state["nodes"][n].get(field) or "" for n in names if n in state["nodes"]} - {""}
+
+
+def _name_sets(state: dict[str, Any], names: list[str]) -> tuple[set[str], set[str], bool]:
+    """Locations and providers of a name's nodes, and whether every node has a provider."""
+    providers = [state["nodes"][n].get("provider") for n in names if n in state["nodes"]]
+    return _marks(state, names, "location"), _marks(state, names, "provider"), bool(providers) and all(providers)
+
+
+def _collide(state: dict[str, Any], first: list[str], second: list[str]) -> tuple[str | None, str | None]:
+    """The single location, and the single provider, that both names depend on. None where they do not share one."""
+    locations_a, providers_a, labelled_a = _name_sets(state, first)
+    locations_b, providers_b, labelled_b = _name_sets(state, second)
+    location = next(iter(locations_a)) if len(locations_a) == 1 and locations_a == locations_b else None
+    provider = next(iter(providers_a)) if labelled_a and labelled_b and len(providers_a) == 1 and providers_a == providers_b else None
+    return location, provider
+
+
+def _closest_other(state: dict[str, Any], keep: str, avoid_locations: set[str], avoid_providers: set[str]) -> dict[str, Any] | None:
+    """An enabled DNS node, other than `keep`, in none of the avoided locations (and providers when it has one)."""
+    for node in _enabled(state, DNS_ROLES):
+        if node["name"] == keep or node["location"] in avoid_locations or (node.get("provider") and node["provider"] in avoid_providers):
+            continue
+        return node
+    return None
+
+
+# -- the rules ---------------------------------------------------------------------------------------------
+def _dns_node_count(state: dict[str, Any]) -> list[dict[str, Any]]:
+    dns = _enabled(state, DNS_ROLES)
+    if len(dns) >= MINIMUM_DNS_NODES:
+        return []
+    region, location = _place(state, {n["location"] for n in dns})
+    missing = MINIMUM_DNS_NODES - len(dns)
+    suggestion = _suggestion(state, "dns", region, location, f"The fleet has {len(dns)} DNS node(s); ns1 and ns2 need {MINIMUM_DNS_NODES} to answer from different hosts.")
+    return [_finding("dns-node-count", ERROR, [n["name"] for n in dns],
+                     f"The fleet has {len(dns)} enabled DNS node(s) (dns or dns-edge). ns1 and ns2 need {MINIMUM_DNS_NODES}, so that one host can fail.",
+                     f"Add {missing} DNS node(s), then record where ns1 and ns2 are.", command=suggestion["command"], gap=missing, suggest=suggestion)]
+
+
+def _nameserver_locations(state: dict[str, Any]) -> list[dict[str, Any]]:
+    holders = nameserver_holders(state)
+    if set(holders) != {"ns1", "ns2"}:
+        return []
+    by_address = _nodes_by_address(state)
+
+    def behind(label: str) -> list[str]:
+        node = state["nodes"][holders[label]]
+        return sorted({name for address in _addresses(node) for name in by_address.get(address, [node["name"]])} | {node["name"]})
+
+    first, second = behind("ns1"), behind("ns2")
+    location, provider = _collide(state, first, second)
+    if location is None and provider is None:
+        return []
+    held = sorted({holders["ns1"], holders["ns2"]})
+    shared_note = "" if holders["ns1"] != holders["ns2"] else " on the same node"
+    avoid_locations = {location} if location else set()
+    avoid_providers = {provider} if provider else set()
+    other = _closest_other(state, holders["ns2"], avoid_locations, avoid_providers)
+    what = (f"ns1 and ns2 depend on {location}{shared_note}" if location else f"ns1 and ns2 depend on the provider {provider}")
+    severity = ERROR if location else WARNING
+    if other is not None:
+        ns1_address = state["nodes"][holders["ns1"]]["public_ipv4"]
+        command = f"{CLI} node nameservers --ns1 {ns1_address} --ns2 {other['public_ipv4']}"
+        fix = (f"Point ns2 at {other['name']} ({other['public_ipv4']}), which is in {other['location']}: change it under System DNS identity and at your registrar, "
+               "wait for the glue TTL, then record it with the command.")
+        return [_finding("nameservers-locations", severity, held, f"{what}. One failure there takes both names, so every domain stops resolving.", fix, command=command)]
+    region, place = _place(state, avoid_locations or {state["nodes"][holders["ns2"]]["location"]})
+    suggestion = _suggestion(state, "dns", region, place, "ns1 and ns2 need two different locations (and providers when labelled).")
+    return [_finding("nameservers-locations", severity, held, f"{what}. One failure there takes both names, so every domain stops resolving.",
+                     f"Add a DNS node in another location{' and provider' if provider else ''}, then point ns2 at it under System DNS identity and at your registrar and record it with `node nameservers`.",
+                     command=suggestion["command"], suggest=suggestion)]
+
+
+def _customer_pairs(state: dict[str, Any], nameservers: dict[str, Any]) -> list[dict[str, Any]]:
+    by_address = _nodes_by_address(state)
+    pairs: dict[str, list[dict[str, Any]]] = {}
+    for entry in nameservers.get("nameservers", []):
+        if str(entry.get("use", "")).startswith("pair "):
+            pairs.setdefault(entry["use"], []).append(entry)
+    out: list[dict[str, Any]] = []
+    for use, entries in pairs.items():
+        if len(entries) != 2:
+            continue
+        sets = [sorted({n for address in e.get("addresses", []) for n in by_address.get(address, [])}) for e in entries]
+        if not all(sets):
+            continue  # an address that is not a DNS node of this fleet (a load balancer, an anycast range): the review cannot place it
+        location, provider = _collide(state, sets[0], sets[1])
+        if location is None and provider is None:
+            continue
+        names = f"{entries[0]['hostname']} and {entries[1]['hostname']}"
+        what = f"the two names of customer {use} ({names}) are both in {location}" if location else f"the two names of customer {use} ({names}) are both with the provider {provider}"
+        avoid_locations = {location} if location else set()
+        avoid_providers = {provider} if provider else set()
+        other = _closest_other(state, sets[1][0], avoid_locations, avoid_providers)
+        if other is not None:
+            out.append(_finding("customer-pair-locations", ERROR if location else WARNING, sorted(set(sets[0]) | set(sets[1])),
+                                f"{what[0].upper()}{what[1:]}. One failure there stops every domain delegated to this pair.",
+                                f"Point {entries[1]['hostname']} at {other['name']} ({other['public_ipv4']}), which is in {other['location']}: change the pair under System DNS identity in the Admin panel and the glue at your registrar. Fleet does not edit the pair."))
+            continue
+        region, place = _place(state, avoid_locations or {state["nodes"][sets[1][0]]["location"]})
+        suggestion = _suggestion(state, "dns", region, place, f"The two names of customer {use} need different locations.")
+        out.append(_finding("customer-pair-locations", ERROR if location else WARNING, sorted(set(sets[0]) | set(sets[1])),
+                            f"{what[0].upper()}{what[1:]}. One failure there stops every domain delegated to this pair.",
+                            f"Add a DNS node in another location, then point {entries[1]['hostname']} at it under System DNS identity in the Admin panel and at your registrar.",
+                            command=suggestion["command"], suggest=suggestion))
+    return out
+
+
+def _shared_address_locations(state: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for address, names in shared_addresses(state).items():
+        locations = _marks(state, names, "location")
+        if len(locations) >= MINIMUM_SHARED_LOCATIONS:
+            continue
+        region, place = _place(state, locations)
+        suggestion = _suggestion(state, "dns", region, place, f"The shared address {address} is announced from {len(locations)} location(s).")
+        out.append(_finding("shared-address-locations", WARNING, list(names),
+                            f"The shared address {address} is announced from {len(locations)} location (the nodes {_join(names)}). One location lost withdraws the whole address.",
+                            f"Announce {address} from a DNS node in another location, then record the nodes with `node nameservers --address {address} --nodes ...`.",
+                            command=suggestion["command"], suggest=suggestion))
+    return out
+
+
+def _edge_pops(state: dict[str, Any]) -> list[dict[str, Any]]:
+    edges = _enabled(state, EDGE_ROLES)
+    pops = {n.get("pop") or n["name"] for n in edges}
+    locations = {n["location"] for n in edges}
+    if len(pops) >= MINIMUM_POPS and len(locations) >= MINIMUM_POPS:
+        return []
+    region, place = _place(state, locations)
+    missing = max(MINIMUM_POPS - len(pops), 1)
+    names = [n["name"] for n in edges]
+    if len(pops) < MINIMUM_POPS:
+        message = f"The fleet has {len(pops)} PoP(s) with an edge or dns-edge host. Two PoPs keep serving when one fails."
+        reason = "Two PoPs, each in its own location, keep serving when one fails."
+    else:
+        message = f"All {len(pops)} PoPs are in one location ({_join(sorted(locations))}). One failure there stops all serving."
+        reason = "Each PoP should be in its own location."
+    suggestion = _suggestion(state, "edge", region, place, reason)
+    return [_finding("edge-pops", WARNING, names, message, "Add an edge PoP in another location.", command=suggestion["command"], gap=missing, suggest=suggestion)]
+
+
+def _hub_per_region(state: dict[str, Any]) -> list[dict[str, Any]]:
+    hubs = [n for n in _enabled(state, {"hub"})]
+    if not hubs:
+        return []  # hubs are optional: a fleet without one reads the change log from the control region
+    out: list[dict[str, Any]] = []
+    for region in sorted({n["region"] for n in _enabled(state, EDGE_ROLES)}):
+        serving = [n for n in hubs if n["region"] == region and not n.get("draining")]
+        if len(serving) >= MINIMUM_HUBS_PER_REGION:
+            continue
+        missing = MINIMUM_HUBS_PER_REGION - len(serving)
+        edges = [n for n in _enabled(state, EDGE_ROLES) if n["region"] == region]
+        used = {n["location"] for n in serving}
+        place = next((loc for loc in sorted({n["location"] for n in edges}) if loc not in used), None) or next(iter(sorted({n["location"] for n in edges})), None)
+        suggestion = _suggestion(state, "hub", region, place, f"The region {region} has {len(edges)} PoP host(s) and {len(serving)} hub(s) in service.")
+        out.append(_finding("hub-per-region", WARNING, [n["name"] for n in serving],
+                            f"The region {region} has PoPs and {len(serving)} hub(s) in service. A second hub keeps change-log delivery close when one fails; with none, every agent falls back to the control region.",
+                            f"Add {missing} hub(s) in {region}, not on a PoP host.", command=suggestion["command"], gap=missing, suggest=suggestion))
+    return out
+
+
+def _hub_not_on_pop(state: dict[str, Any]) -> list[dict[str, Any]]:
+    pops = {n.get("pop") or n["name"] for n in _enabled(state, EDGE_ROLES)}
+    out: list[dict[str, Any]] = []
+    for hub in _enabled(state, {"hub"}):
+        pop = hub.get("pop") or hub["name"]
+        if pop in pops:
+            out.append(_finding("hub-not-on-pop", WARNING, [hub["name"]],
+                                f"The hub {hub['name']} is in the PoP {pop}, which also holds an edge host. A PoP that fails takes the hub that serves its region.",
+                                "Give the hub its own PoP label, or move it to another host.",
+                                command=f"{CLI} update-node --node {hub['name']} --pop {_quote(_slug(hub['name']))}"))
+    return out
+
+
+def _monitoring_off_edge(state: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    features = state.get("features", {})
+    monitors = _enabled(state, {"monitoring"})
+    for feature, label in (("monitoring", "monitoring"), ("logs", "central log")):
+        host = (features.get(feature) or {}).get("host")
+        node = state["nodes"].get(host) if host else None
+        if node is None or node["role"] not in EDGE_ROLES:
+            continue
+        if monitors:
+            command = f"{CLI} configure-monitoring --mode dedicated --host {monitors[0]['name']}" if feature == "monitoring" else f"{CLI} configure-logs --mode centralized --host {monitors[0]['name']}"
+            fix = f"Move {label} to {monitors[0]['name']}."
+            out.append(_finding("monitoring-off-edge", WARNING, [node["name"]], f"The {label} host {node['name']} is an edge host. A busy PoP would hide its own alerts and a failed PoP would take them away.", fix, command=command))
+        else:
+            region, place = _place(state, {node["location"]})
+            suggestion = _suggestion(state, "monitoring", region, place, f"The {label} host is an edge host.")
+            out.append(_finding("monitoring-off-edge", WARNING, [node["name"]], f"The {label} host {node['name']} is an edge host. A busy PoP would hide its own alerts and a failed PoP would take them away.",
+                                f"Add a monitoring node, then move {label} to it.", command=suggestion["command"], suggest=suggestion))
+    return out
+
+
+def _control_standby(state: dict[str, Any]) -> list[dict[str, Any]]:
+    if not ha.enabled(state):
+        return []
+    section = ha.section(state)
+    active, standby = state["nodes"].get(section.get("active")), state["nodes"].get(section.get("standby"))
+    if not active or not standby:
+        return []
+    names = [active["name"], standby["name"]]
+    if active["location"] == standby["location"]:
+        region, place = _place(state, {active["location"]})
+        suggestion = _suggestion(state, "control", region, place, f"The standby {standby['name']} is in the location of the active control node.")
+        return [_finding("control-standby-location", ERROR, names, f"The control standby {standby['name']} is in {standby['location']}, the location of the active node {active['name']}. One failure there loses both copies of the control plane.",
+                         f"Remove the standby with `control remove-standby`, then add one in another location with `control add-standby`.",
+                         command=f"{CLI} control remove-standby", suggest=suggestion)]
+    if active.get("provider") and active.get("provider") == standby.get("provider"):
+        return [_finding("control-standby-location", WARNING, names, f"The control standby {standby['name']} has the same provider ({standby['provider']}) as the active node {active['name']}. One provider failure loses both.",
+                         "Move the standby to a host of another provider with `control remove-standby` and `control add-standby`.", command=f"{CLI} control remove-standby")]
+    return []
+
+
+def _object_store(state: dict[str, Any]) -> list[dict[str, Any]]:
+    if object_store_kind(state) != "distributed":
+        return []
+    nodes = [n for n in store_nodes(state) if n.get("enabled", True)]
+    names = [n["name"] for n in nodes]
+    locations = {n["location"] for n in nodes}
+    if len(nodes) < MINIMUM_OBJECT_STORE_NODES:
+        missing = MINIMUM_OBJECT_STORE_NODES - len(nodes)
+        region, place = _place(state, locations)
+        suggestion = _suggestion(state, "object-store", region, place, f"A distributed store keeps two copies and needs {MINIMUM_OBJECT_STORE_NODES} nodes.")
+        return [_finding("object-store-nodes", ERROR, names, f"The distributed object store has {len(nodes)} enabled node(s). It needs {MINIMUM_OBJECT_STORE_NODES} to keep two copies of every volume while one node is down.",
+                         f"Add {missing} object-store node(s) in different locations.", command=suggestion["command"], gap=missing, suggest=suggestion)]
+    if len(locations) < 2:
+        region, place = _place(state, locations)
+        suggestion = _suggestion(state, "object-store", region, place, "The store's nodes are all in one location.")
+        return [_finding("object-store-nodes", WARNING, names, f"All {len(nodes)} object-store nodes are in {_join(sorted(locations))}. One location lost loses the change log's store.",
+                         "Add or move object-store nodes so that they are in different racks or locations.", command=suggestion["command"], suggest=suggestion)]
+    return []
+
+
+def _memory_gb(inventory: dict[str, Any]) -> int | None:
+    """The memory in whole GB. A host reports a little less than its installed size, so 7.8 GB reads as 8."""
+    return round(inventory["mem_total_mb"] / 1024) if inventory.get("mem_total_mb") else None
+
+
+def _hardware(state: dict[str, Any], hardware: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for name, node in sorted(state["nodes"].items()):
+        minimum = HARDWARE_MINIMUMS.get(node["role"])
+        inventory = hardware.get(name) or {}
+        if not minimum or not inventory or not node.get("enabled", True):
+            continue
+        cores, memory = inventory.get("cpu_cores"), _memory_gb(inventory)
+        short = []
+        if cores is not None and cores < minimum[0]:
+            short.append(f"{cores} CPU core(s), not {minimum[0]}")
+        if memory is not None and memory < minimum[1]:
+            short.append(f"{memory} GB of memory, not {minimum[1]}")
+        if short:
+            out.append(_finding("hardware-minimum", WARNING, [name], f"{name} ({node['role']}) has {' and '.join(short)}. That is below the documented minimum to start for this role ({minimum[0]} vCPU, {minimum[1]} GB RAM).",
+                                f"Resize the host, or replace it, then read its hardware again.", command=f"{CLI} inventory --refresh --node {name}"))
+    return out
+
+
+# -- the review --------------------------------------------------------------------------------------------
+def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "") -> dict[str, Any]:
+    """The findings, the skipped rules, the next node, and the shared addresses of a design.
+
+    `nameservers` is the answer of the control plane (`cdnf:dns:nameserver-addresses`), or None when it could not be read.
+    Without it the customer pair rule is skipped and the rest of the review runs.
+    """
+    hardware = hardware or {}
+    findings: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    findings += _dns_node_count(state)
+    findings += _nameserver_locations(state)
+    if nameservers is None:
+        skipped.append({"rule": "customer-pair-locations", "reason": "The control plane could not be read" + (f" ({nameservers_error})" if nameservers_error else "") + ", so the customer nameserver pairs are not checked."})
+    elif not nameservers.get("configured", True) and not nameservers.get("nameservers"):
+        skipped.append({"rule": "customer-pair-locations", "reason": "System DNS identity has no customer nameserver pairs yet."})
+    else:
+        findings += _customer_pairs(state, nameservers)
+    findings += _shared_address_locations(state)
+    findings += _edge_pops(state)
+    findings += _hub_per_region(state)
+    findings += _hub_not_on_pop(state)
+    findings += _monitoring_off_edge(state)
+    findings += _control_standby(state)
+    findings += _object_store(state)
+    findings += _hardware(state, hardware)
+    unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
+    if unread:
+        skipped.append({"rule": "hardware-minimum", "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})
+    findings.sort(key=lambda f: (f["severity"] != ERROR, RULES.index(f["rule"])))
+    return {"ok": not findings, "findings": findings, "skipped": skipped, "next_node": _next_node(findings), "addresses": _address_report(state), "install_paths": list(INSTALL_PATHS)}
+
+
+def _next_node(findings: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The node that closes the most open gaps: findings that ask for the same role, region, and location add their gaps."""
+    scores: dict[tuple[str, str, str | None], list[Any]] = {}
+    for position, finding in enumerate(findings):
+        suggestion = finding["suggest"]
+        if not suggestion:
+            continue
+        key = (suggestion["role"], suggestion["region"], suggestion["location"])
+        entry = scores.setdefault(key, [0, position, suggestion, []])
+        entry[0] += finding["gap"]
+        entry[3].append(finding["rule"])
+    if not scores:
+        return None
+    best = max(scores.values(), key=lambda e: (e[0], -e[1]))
+    return {**best[2], "closes": best[3], "gap": best[0]}
+
+
+def _address_report(state: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"address": address, "nodes": names, "locations": sorted(_marks(state, names, "location"))} for address, names in shared_addresses(state).items()]
+
+
+def exit_code(result: dict[str, Any]) -> int:
+    """0 when the design passes every rule that ran, 7 when any rule found something."""
+    return 0 if result["ok"] else 7
