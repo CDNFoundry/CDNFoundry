@@ -48,6 +48,9 @@ pick another port.
 
 **Expected result:** your browser shows the **Overview** page with a menu on the left.
 
+A field whose meaning is not obvious has a **?** beside its label. Point at it, or move into the field, to read its help.
+Press Escape to close the help.
+
 Fleet web listens on `127.0.0.1` only. It refuses any other address and any
 request that does not come from your own machine. To use it on a remote
 workstation, open an SSH tunnel to that port. Do not publish it.
@@ -298,7 +301,7 @@ For the same steps in the command line, see [Upgrade](../deployment/upgrade.md).
 **Where:** **Operate → Rollout**.
 
 It shows one form: **Rollout mode** (**One host at a time**, the default, or **In waves**) and the six limits of a rollout in
-waves. Each field shows its allowed range under it. The limits are described in [Roll a release out in waves](fleet-waves.md).
+waves. Point at the **?** beside a field, or move into the field, to see its allowed range. The limits are described in [Roll a release out in waves](fleet-waves.md).
 
 <div class="steps">
 
