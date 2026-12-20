@@ -326,6 +326,123 @@ before the first byte was sent, not counting the wait for the origin." A measure
 | Tests | Vector unit tests in `docker/vector/vector.yaml` for the new column and the derived values. The ClickHouse schema and upgrade checks (`tests/e2e/clickhouse_upgrade.py`). `AnalyticsStore` feature tests for each measure, the cache filter, and each breakdown. `AnalyticsOutageTest`. A real-cell e2e with a delayed origin. The cell benchmark against the baseline. The response time browser spec with its visual snapshots. |
 | Docs | The Domain User handbook page for analytics and logs (the panel, measures, tooltips, and screenshot), the matching Admin handbook page, `docs/reference/telemetry-schema.md` (the new column and rollups), `docs/guides/analytics.md` (definitions and limitations), and the request logs reference if the new column is shown there. |
 
+### FEAT-9: a redesigned Fleet web and a live infrastructure topology
+
+Status: **proposed**, not admitted. Recorded on 2026-12-21 at the owner's request; nothing is built until the owner
+admits it.
+
+**What exists today.** Fleet web is about 2,200 lines of Python that render HTML on the server (`web.py`,
+`web_setup.py`, `web_inventory.py`, `web_patches.py`, `web_topology.py`), plus one stylesheet and one script
+(`web_assets/fleet.css`, `fleet.js`). It binds only to `127.0.0.1`. `topology_svg()` draws hosts in fixed columns by
+role, with a live dot from `LiveHealth` probes. It has no hub or object-store column, its lines always run from control
+to edge and DNS, and it does not zoom. The **Topology** page of FEAT-7 lists rule findings and does not draw the fleet.
+The admin panel has a bounded graph behind `GET /api/admin/system/topology` (`TopologyGraph`: at most 200 edges, 8
+cells per edge, with a status on each node and link), but no screen shows it.
+
+**Scope.**
+
+- **Fleet web, every page.** One layout with grouped navigation (Set up, Nodes, Operate, Security), one type scale,
+  spacing scale, and set of tables, forms, and status words, in light and dark themes that follow the system setting
+  and a toggle. The tokens are a native CSS copy of the CDNFoundry tokens, not a shared build. Layouts work from phone
+  width up. Setup steps that are already done collapse to one line with their result; the first open step stays
+  expanded. Deployment workflows (install, rollout, waves, patches) keep their plan, confirm, and progress steps,
+  shown the same way on every page.
+- **One topology view in Fleet web and in the admin panel.** Fleet draws its inventory with every role (control and
+  its standby, DNS, DNS-edge, edge, hub, object store, monitoring, usage), grouped by region, location, and PoP. The
+  admin panel gets a **Topology** page that draws `TopologyGraph` with its existing bounds. Each node shows its role,
+  health, version, and the few resources Fleet already reads (CPU cores, memory, disk size). Clicking a node opens its
+  details, with a link to its node page in Fleet or its edge page in the panel. The view zooms, pans, and opens full
+  screen, and works from the keyboard.
+- **Connections that show only what was observed.** A line is drawn only for a relation the system already knows: an
+  edge's heartbeat to control, an edge or PoP reading from its hub (`change_log_source`), a DNS node's zone transfer
+  from the primary, control replication to the standby, and telemetry to the monitoring host. A line moves only while
+  the activity is current: a fresh heartbeat or report within its existing freshness window, a Fleet job running on
+  that node, or a rollout wave in progress. Stale and failed links stop and change color, with the word as well as the
+  color. Nothing is animated from guessed or sampled traffic, and no volume is shown that no metric records.
+
+**Bounds.** Fleet web keeps Python, native CSS, SVG, and vanilla JavaScript, with no build step, framework, or new
+dependency, and it still never edits CDN state. The admin page follows the panel rules: the CDNFoundry Filament theme,
+Phosphor icons, Blade and Alpine, which the panel already ships, and no new frontend library. Both views read only what
+exists: Fleet's state, `LiveHealth`, the hardware it last read, its jobs, and `TopologyGraph`. Neither adds an agent,
+exporter, metric store, or poll against the hosts. Live updates poll at 5 seconds or more and stop while the tab is
+hidden. Motion stops under `prefers-reduced-motion`. A view over its node bound groups the rest into a counted node.
+This is not a monitoring screen: charts and history stay in Grafana.
+
+**Tasks.**
+
+1. Write the Fleet design tokens and components (layout, navigation, table, form, status word, step list, banner) in
+   `fleet.css`, and move every page onto them.
+2. Rework the setup flow: collapsed done steps, one primary action per step, the same plan and progress view for every job.
+3. Replace `topology_svg()` with a layout by region, location, PoP, and role, and a small `fleet.js` module for zoom,
+   pan, full screen, details, and the observed-activity states.
+4. Add the admin **Topology** page on `TopologyGraph`, drawn the same way from the same node and link model, with a
+   version and the observed activity per link added to the graph where the data exists.
+5. Update the Fleet and admin documentation and their screenshots.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Every Fleet web page uses one consistent design in light and dark themes and from phone width up, and completed setup steps collapse. Fleet web and the admin panel both show an interactive SVG topology of the real fleet (every role, health, version, and essential resources) with zoom, pan, full screen, and node details. Connections move only for communication, synchronization, or deployment the system observed and is still current. |
+| Durable state | None. Fleet's state and the panel's tables are read, not changed. Rolling back restores the previous assets and pages. |
+| Bounds and permissions | Fleet web stays on `127.0.0.1` and never edits CDN state. The admin page is for administrators only and reads through the existing endpoint's bounds. No new dependency, service, or probe. Polling at 5 seconds or more, paused while hidden. Reduced motion honored. |
+| Acceptance | (1) Every Fleet web page passes the crawl spec with no console error, in both themes, at desktop and phone width, with the accessibility check. (2) A fleet seeded with every role, a stale edge, a failed hub, and a running rollout draws each one correctly, and only the live relations move. (3) Zoom, pan, full screen, and node details work with the mouse and the keyboard. (4) Under reduced motion nothing moves and every state is still readable. (5) The admin page with ClickHouse down still loads (`AnalyticsOutageTest`), and with 200 edges it renders under 1 s. (6) The Fleet web assets stay one stylesheet and one script, with no external request. |
+| Tests | Fleet unit tests for the layout and the activity states. `tests/browser/fleet-specs` (`fleet.spec.ts`, `crawl.spec.ts`) with visual snapshots in both themes and widths. A panel browser spec for the admin **Topology** page with snapshots and the accessibility check. Feature tests for the graph's new fields and its admin-only access. |
+| Docs | The Fleet web guide and its screenshots (`tests/browser/fleet-specs/docs-screenshots.spec.ts`), the Admin handbook with a new Topology page and its screenshot, the "A page, tab, or button is missing" table in `docs/troubleshooting/by-symptom.md`, and `docs/development/frontend.md` for the topology pattern. |
+
+### FEAT-10: accurate, interactive Mermaid diagrams with animated traffic flows
+
+Status: **proposed**, not admitted. Recorded on 2026-12-21 at the owner's request; nothing is built until the owner
+admits it.
+
+**What exists today.** The documentation has 100 Mermaid diagrams on 60 pages: 78 flowcharts, 12 sequence diagrams, 8
+state diagrams, and 2 entity diagrams. `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows
+the light and dark theme, offers a larger view, and shows the source when rendering fails. The built-site check counts
+diagrams and checks the size control. Mermaid is pinned at 11.16.1 and already supports edge animation (`animate` on a
+flowchart edge). The newest release is 13.0.0, a major version.
+
+**Scope.**
+
+- **Review every diagram against the code.** Each diagram is checked against the code path it describes, and the page
+  names that path (a component, job, config file, or Lua module). Wrong or stale diagrams are fixed, duplicates are
+  merged, and a page that explains a flow without one gets a diagram. Diagrams with no code to check against are removed.
+- **Cover the flows that matter, once each:** the request and response path through gateway, cell, cache, WAF,
+  challenge, and origin; DNS and Geo DNS through DNSdist and PowerDNS; TLS selection and issuance; origin failover;
+  configuration sync through the change log and hubs; cache purge; telemetry from Vector to ClickHouse; release
+  deployment and rollouts; and control-plane high availability. Each flow has one home page, and other pages link to it.
+- **Animate only where order matters.** A flowchart can mark its main path with Mermaid's own edge animation, and a
+  small reusable step mode in `MermaidDiagram.vue` can highlight the path one hop at a time (Play, Pause, Step) for the
+  request, DNS, purge, and failover flows. Particles or extra effects are added only where the native animation cannot
+  show the order, and as CSS on the SVG Mermaid draws, not as a second renderer. A diagram never moves until asked,
+  and every diagram reads fully as a still image.
+- **Readability.** One shared diagram style (node shapes per kind, the CDNFoundry colors for both themes, labels in the
+  same words as the code and the handbooks), full screen with zoom, and layouts that stay readable at phone width.
+- **Mermaid upgrade, evaluated, not assumed.** Upgrade within 11.x by default. Move to 13 only if the review shows that
+  all 100 diagrams render the same or better, the built-site check passes, and the bundle does not grow much. Otherwise
+  record why and stay on 11.
+
+**Bounds.** VitePress, Mermaid, and Vue stay the only tools. There is no new diagram library, canvas, or runtime
+outside the theme. Diagrams render in the browser as today and load no external asset. Motion stops under
+`prefers-reduced-motion` and runs only while the diagram is on screen. No real hostname, address, or domain appears in
+a diagram.
+
+**Tasks.**
+
+1. Inventory the 100 diagrams with their page, type, and the code they describe. Mark each as correct, fix, merge, or
+   remove, and list the missing flows.
+2. Extend `MermaidDiagram.vue` with full screen and zoom, the step mode, and reduced-motion handling, and define the
+   shared diagram style in the theme tokens.
+3. Fix, merge, and add diagrams page by page, the request and DNS flows first, with the code path named on each page.
+4. Try the Mermaid upgrade on a branch and keep it only if it meets the rule above.
+5. Extend the built-site check and the documentation spec, and recapture affected pages.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Every Mermaid diagram matches the code it describes and names it. The listed flows each have one accurate diagram. Diagrams support light and dark themes, full screen with zoom, phone width, and reduced motion, and flows where order matters can be played step by step or show an animated main path. |
+| Durable state | None. Markdown, the theme component, and the theme CSS only. Rolling back restores the previous pages and component. |
+| Bounds and permissions | No new library or external request. Motion only on request or for a marked main path, never under reduced motion, and paused off screen. Mermaid stays on 11.x unless the upgrade passes its review. |
+| Acceptance | (1) The diagram inventory lists all diagrams, each with its code reference and result, and no diagram is left marked "fix". (2) `make docs-check` passes, and the built-site check confirms every diagram rendered with no fallback to source. (3) The documentation spec renders every diagram page in both themes and at phone and desktop width with no console error and no overflow, with the accessibility check. (4) Step mode and full screen work with the keyboard, and with reduced motion no diagram moves. (5) The theme's JavaScript bundle for diagrams grows by at most 10 percent, or the upgrade decision records the growth. |
+| Tests | `tests/browser/docs-specs/documentation.spec.ts`, extended with diagram rendering, step mode, full screen, reduced motion, and visual snapshots of the main flows in both themes. `tests/docs/check_built_site.py` for render and fallback checks. `make docs-check`. |
+| Docs | Every page with a changed or new diagram, `docs/contributing/documentation.md` for the diagram style, the code-reference rule, and when to animate, and `docs/development/frontend.md` if the theme pattern changes. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
