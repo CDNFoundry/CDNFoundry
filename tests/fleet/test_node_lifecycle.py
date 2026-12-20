@@ -463,3 +463,15 @@ def test_a_node_that_stops_being_dns_leaves_the_shared_address_record(store: Fle
     share(ops, engine, ["dns-3", "dns-4", "dns-5", "pop-3"])
     ops.change_role("pop-3", "edge")
     assert store.load()["global"]["shared_addresses"][SHARED] == ["dns-3", "dns-4", "dns-5"]
+
+
+def test_the_inventory_refuses_a_shared_address_record_that_names_a_missing_node_or_a_bad_address(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=3)
+    state = store.load()
+    for record, message in (({"not-an-ip": ["dns-1", "dns-2"]}, "not an IP address"), ({SHARED: ["dns-1", "ghost"]}, "ghost, which is not an enabled DNS node"),
+                            ({SHARED: ["control-1", "dns-1"]}, "control-1, which is not an enabled DNS node"), ({SHARED: []}, "list of different DNS nodes"),
+                            ({SHARED: ["dns-1", "dns-1"]}, "list of different DNS nodes")):
+        candidate = json.loads(json.dumps(state))
+        candidate["global"]["shared_addresses"] = record
+        with pytest.raises(ValidationError, match=message):
+            store.validate(candidate, require_secrets=False)

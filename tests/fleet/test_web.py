@@ -789,3 +789,21 @@ def test_removing_a_node_from_the_web_needs_the_typed_confirmation(served) -> No
     status, body, _ = post(port, "/nodes/pop-2/lifecycle/remove", {"csrf": web.csrf, "confirm": "REMOVE pop-1"})
     assert status == 400 and "Type exactly: REMOVE pop-2" in body
     assert "pop-2" in web.read(lambda e: e.state())["nodes"]
+
+
+def test_a_dns_node_page_shows_the_nameserver_names_and_the_shared_addresses_it_serves(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    for index, address in enumerate(("203.0.113.21", "203.0.113.22", "203.0.113.23"), start=1):
+        add_node(web, port, f"dns-{index}", "dns", address)
+    page = get(port, "/nodes/dns-3")[1]
+    assert "Nameserver addresses" in page and "Holds no platform nameserver name" in page
+    assert 'data-testid="no-shared-addresses"' in page and "node nameservers --address" in page
+
+    with web.vault.session() as work:
+        with web._engine(work).store.transaction() as candidate:
+            candidate["global"]["shared_addresses"] = {"198.51.100.53": ["dns-1", "dns-2", "dns-3"]}
+    page = get(port, "/nodes/dns-3")[1]
+    assert "198.51.100.53" in page and "dns-1, dns-2" in page and 'data-testid="no-shared-addresses"' not in page
+    assert "never announces or withdraws a route" in page
+    assert "Nameserver addresses" not in get(port, "/nodes/control-1")[1]

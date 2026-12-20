@@ -791,6 +791,23 @@ class FleetWeb:
             return f'<p class="hint" data-testid="lifecycle-refusal">Not possible now: {esc(plan.refusal)}</p>'
         return "<ol>" + "".join(f"<li>{esc(s.label)}" + (f' <span class="hint">({esc(s.detail)})</span>' if s.detail else "") + "</li>" for s in plan.steps) + "</ol>"
 
+    def _nameserver_section(self, state: dict[str, Any], name: str, node: dict[str, Any]) -> str:
+        """The platform nameserver names this DNS node answers for and the shared addresses it serves, read from the inventory."""
+        if node["role"] not in {"dns", "dns-edge"}:
+            return ""
+        held = [f"{label}.{state['global']['platform_domain']}" for label, holder in mg.nameserver_holders(state).items() if holder == name]
+        shared = mg.shared_addresses(state)
+        mine = [address for address, nodes in shared.items() if name in nodes]
+        parts = ['<h2 id="nameservers">Nameserver addresses</h2>']
+        parts.append(f"<p>Answers for the platform nameserver {', '.join(f'<b>{esc(h)}</b>' for h in held)}.</p>" if held else "<p>Holds no platform nameserver name.</p>")
+        if mine:
+            rows = [[esc(address), esc(", ".join(n for n in shared[address] if n != name)) or "-", str(len(shared[address]))] for address in mine]
+            parts.append(table(["Shared address", "Also served by", "Nodes"], rows, numeric={2}, label="Shared addresses this node serves"))
+            parts.append('<p class="hint">Fleet records these from you. It never announces or withdraws a route: stop announcing an address from this node yourself before you remove it.</p>')
+        else:
+            parts.append('<p class="hint" data-testid="no-shared-addresses">This node serves no shared address. If several DNS nodes announce one address, record them with <code>node nameservers --address ADDRESS --nodes a,b,c</code>.</p>')
+        return "".join(parts)
+
     def _lifecycle_section(self, name: str, node: dict[str, Any]) -> str:
         """Add, remove and re-role this node without interrupting traffic: each change shows its plan, and runs only from here or the CLI."""
         from . import node_lifecycle as nl
@@ -916,7 +933,8 @@ class FleetWeb:
                 f'<label>SSH user<input name="ssh_user" value="{esc(login.user if login else "root")}" required autocomplete="off" placeholder="root"><span class="tip"><span>root, or a user with passwordless sudo.</span></span></label>'
                 f'<label>Address<input name="ssh_host" value="{esc(login.host if login else node["public_ipv4"])}" required autocomplete="off" placeholder="203.0.113.21"></label>'
                 f'<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="{login.port if login else 22}" required placeholder="22"></label>'))
-            facts = table(["Role", "Host", "IPv4", "Release"], label="Node facts", rows=[[esc(node["role"]), esc(node["hostname"]), esc(node["public_ipv4"]), esc(node["release"])]])
+            facts = (table(["Role", "Host", "IPv4", "Release"], label="Node facts", rows=[[esc(node["role"]), esc(node["hostname"]), esc(node["public_ipv4"]), esc(node["release"])]])
+                     + self._nameserver_section(state, name, node))
             if login is None:
                 return 200, self.layout(path, name, facts + "<h2>SSH login</h2><p>Fleet has no login saved for this host. Save one, then add the Fleet key on the <a href=\"/deploy#connect\">Deploy page</a>.</p>" + ssh_form, flash)
             plan = self.read(lambda e: e.bootstrap_plan(name))
