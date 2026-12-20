@@ -6,6 +6,7 @@ use App\Enums\AssistantTopic;
 
 use App\Enums\UserType;
 use App\Models\AuditLog;
+use App\Models\ChangeLogSegment;
 use App\Models\AssistantConversation;
 use App\Models\AssistantSetting;
 use App\Models\DnsCluster;
@@ -132,6 +133,22 @@ foreach (['edge-singapore-a', 'edge-singapore-b', 'edge-frankfurt-a', 'edge-with
         'capacity' => $i === 2 ? [] : ['dataset_versions' => ['ip_lists' => str_repeat($i === 1 ? 'b' : 'a', 64)]],
     ])];
 }
+// Two regional hubs. The Singapore hub is current and serves one edge. The Frankfurt hub is behind the newest segment and has no
+// reader while its region has PoPs, so its page shows both conditions. Reports are dated ahead so the readers stay current for the run.
+ChangeLogSegment::query()->create(['first_sequence' => 1, 'last_sequence' => 120, 'entry_count' => 120, 'digest' => hash('sha256', 'browser-seed-segment'), 'document' => '{}', 'signature' => str_repeat('a', 128), 'created_at' => now()->subDays(2), 'published_at' => now()->subDays(2)]);
+$singaporeHub = Edge::withHubs()->create([
+    'name' => 'hub-singapore-a', 'kind' => 'hub', 'country_code' => 'SG', 'continent_code' => 'AS', 'registered_at' => now(), 'last_heartbeat_at' => now(),
+    'agent_version' => '2.10.0', 'change_log_verified_sequence' => 120,
+    'capacity' => ['hub' => ['cache_bytes' => 734003200, 'cache_segments' => 38, 'cache_objects' => 4120, 'upstream_errors' => 0, 'reported_at' => now()->toIso8601String()]],
+]);
+Edge::withHubs()->create([
+    'name' => 'hub-frankfurt-a', 'kind' => 'hub', 'country_code' => 'DE', 'continent_code' => 'EU', 'registered_at' => now(), 'last_heartbeat_at' => now(),
+    'agent_version' => '2.10.0', 'change_log_verified_sequence' => 97,
+    'capacity' => ['hub' => ['cache_bytes' => 1288490188, 'cache_segments' => 31, 'cache_objects' => 3360, 'upstream_errors' => 14, 'reported_at' => now()->toIso8601String()]],
+]);
+$edges[0][0]->update(['change_log_source' => $singaporeHub->id, 'change_log_source_reported_at' => now()->addYear(), 'change_log_verified_sequence' => 120]);
+$edges[1][0]->update(['change_log_source' => 'control', 'change_log_source_reported_at' => now()->addYear(), 'change_log_verified_sequence' => 120]);
+
 // Both German edges stay stale throughout long capture runs, keeping the inventory header stable.
 // Other PoPs still reach the fourth edge; the third remains unreachable.
 // Probe results count only while recent, and the suite runs for many minutes, so the fixture is dated ahead.

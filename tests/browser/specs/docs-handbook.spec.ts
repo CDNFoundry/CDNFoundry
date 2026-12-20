@@ -35,6 +35,15 @@ async function firstLink(page: Page, list: string, pattern: RegExp): Promise<str
     return new URL(href, page.url()).pathname;
 }
 
+/** The page of the seeded hub that is current and has a reader, found by its name in the Edges list. */
+async function hubPage(page: Page): Promise<string> {
+    await page.goto('/admin/edges');
+    await settle(page);
+    const href = await page.getByRole('row').filter({ hasText: /^\s*hub-singapore-a\b/ }).getByRole('link').first().getAttribute('href');
+    expect(href, 'the seeded hub on /admin/edges').not.toBeNull();
+    return new URL(href!, page.url()).pathname;
+}
+
 const domainPage = (page: Page) => firstLink(page, '/app/domains', /\/app\/domains\/\d+$/);
 const adminDomainPage = (page: Page) => firstLink(page, '/admin/domains', /\/admin\/domains\/\d+$/);
 
@@ -171,6 +180,7 @@ const scenes: Scene[] = [
     { name: 'admin-request-logs', panel: 'admin', path: '/admin/logs' },
     { name: 'admin-edges', panel: 'admin', path: '/admin/edges' },
     { name: 'admin-edge-view', panel: 'admin', path: (page) => firstLink(page, '/admin/edges', /\/admin\/edges\/[0-9a-f]{8}-[0-9a-f-]+$/) },
+    { name: 'admin-hub-view', panel: 'admin', path: hubPage },
     { name: 'admin-edge-pools', panel: 'admin', path: '/admin/edge-pools' },
     { name: 'admin-edge-pool-edit', panel: 'admin', path: (page) => firstLink(page, '/admin/edge-pools', /\/admin\/edge-pools\/\d+\/edit$/) },
     { name: 'admin-dns-clusters', panel: 'admin', path: '/admin/dns-clusters' },
