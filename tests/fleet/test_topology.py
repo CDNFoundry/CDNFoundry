@@ -246,11 +246,14 @@ def test_hardware_below_the_documented_minimum_is_a_warning_and_unread_hosts_are
     assert [f["nodes"] for f in topology.review(state, hardware)["findings"] if f["rule"] == "hardware-minimum"] == [["dns-1"]]
 
 
-def test_the_roles_without_a_documented_minimum_are_not_checked() -> None:
-    assert set(topology.HARDWARE_MINIMUMS) == {"control", "monitoring", "dns", "edge", "dns-edge"}
+def test_every_role_has_a_documented_minimum_and_a_small_hub_is_reported() -> None:
+    assert set(topology.HARDWARE_MINIMUMS) == ROLES
     state = good()
     state["nodes"]["hub-1"] = node("hub-1", "hub", "eu", "ams")
-    hardware = {"hub-1": {"cpu_cores": 1, "mem_total_mb": 512}}
+    hardware = {"hub-1": {"cpu_cores": 1, "mem_total_mb": 1024}}
+    found = [f for f in topology.review(state, hardware)["findings"] if f["rule"] == "hardware-minimum"]
+    assert [f["nodes"] for f in found] == [["hub-1"]] and "(2 vCPU, 2 GB RAM)" in found[0]["message"]
+    hardware["hub-1"] = {"cpu_cores": 2, "mem_total_mb": 1950}
     assert "hardware-minimum" not in rules(topology.review(state, hardware))
 
 

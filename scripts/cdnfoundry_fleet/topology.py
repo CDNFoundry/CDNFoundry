@@ -27,8 +27,11 @@ from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
 
 # The minimum to start (lab or test), from docs/operations/hardware-requirements.md: role -> (vCPU, GB of RAM).
-# The hub, object-store, and usage roles have no minimum there, so the review does not check them.
-HARDWARE_MINIMUMS = {"control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8)}
+# The hub, object-store, and usage rows are estimates from their container limits; every role has a row.
+HARDWARE_MINIMUMS = {
+    "control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8),
+    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4),
+}
 MINIMUM_HUBS_PER_REGION = 2
 MINIMUM_POPS = 2
 MINIMUM_SHARED_LOCATIONS = 2
