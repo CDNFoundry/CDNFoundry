@@ -3,6 +3,9 @@
 These are the project's internal records and plans for maintainers. They are not published with the documentation.
 
 - [roadmap.md](roadmap.md): owner-approved features, fixes, and their completion gates.
+- [security-patch-pipeline.md](security-patch-pipeline.md): how the security patch automation runs, its one-time GitHub setup, recovery, and handover.
+- [release-signing-keys.md](release-signing-keys.md): rotating the keys that sign release tags.
+- [staging-qualification-sequence.md](staging-qualification-sequence.md): the owner staging sequences that closed implementation checkpoints.
 
 ## Audits
 

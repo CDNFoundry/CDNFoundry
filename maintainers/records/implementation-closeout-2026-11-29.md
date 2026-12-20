@@ -7,7 +7,7 @@ description: Corrections, local qualification and the remaining owner release ga
 
 This session resumes the eight ordered items in the session closeout of the previous roadmap (`git show af43a189:docs/roadmap.md`).
 Historical counts remain dated evidence. Local qualification does not close the
-[owner staging sequence](../../docs/operations/production-qualification.md#owner-staging-sequence-for-phases-0-to-10).
+[owner staging sequence](../staging-qualification-sequence.md#owner-staging-sequence-for-phases-0-to-10).
 Phase 11 is unstarted.
 
 | Item | Implemented behavior | Current qualification |

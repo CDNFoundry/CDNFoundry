@@ -68,8 +68,6 @@ them in your records of processing and set retention to match your policy.
 
 ## Independent review
 
-No independent security review has been performed yet. Until one is, CDNFoundry makes no claim of being externally reviewed.
-
 CDNFoundry holds the OpenSSF Best Practices **passing** badge. The answers and
 evidence for each criterion are public at
 [bestpractices.dev](https://www.bestpractices.dev/projects/18072).
