@@ -349,3 +349,25 @@ test('rollout settings are saved on their own page, not on Upgrade', async ({ pa
     await expect(page.getByText(/soak_seconds/)).toBeVisible();
     await noHorizontalOverflow(page);
 });
+
+test('field help shows on hover and focus, and Escape hides it', async ({ page }) => {
+    await page.goto('/rollout');
+    const field = page.getByLabel('Soak after each wave (seconds)');
+    const label = page.locator('label', { has: field });
+    const help = label.locator('.tip > span');
+    await expect(help).toHaveText('0 to 3600. Fleet waits this long before it reads the limits.');
+    await expect(help).toHaveCSS('opacity', '0');
+    await label.locator('.tip').hover();
+    await expect(help).toHaveCSS('opacity', '1');
+    await page.mouse.move(0, 0);
+    await expect(help).toHaveCSS('opacity', '0');
+    await field.focus();
+    await expect(help).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Escape');
+    await expect(help).toHaveCSS('opacity', '0');
+    await page.keyboard.press('Tab');
+    await field.focus();
+    await expect(help).toHaveCSS('opacity', '1');
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+});
