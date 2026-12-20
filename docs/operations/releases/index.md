@@ -39,7 +39,7 @@ Release notes record what was qualified at the time. They are not instructions f
 | [v2.3.1](v2.3.1.md) | 2026-12-06 | Five defects found by a platform audit against the staging fleet, each with a regression test, plus DNS, API pagination, and WAF documentation fixes. |
 | [v2.3.0](v2.3.0.md) | 2026-12-05 | A dedicated usage database, remote PostgreSQL for the control and usage databases, a stale-operation rule, and runtime and observability fixes. |
 | [v2.2.2](v2.2.2.md) | 2026-12-04 | A GET-only Docker socket proxy, a cell Lua error on origins without a backup, Alertmanager delivery, a PostgreSQL health fix, and attack episode columns. |
-| [v2.2.1](v2.2.1.md) | 2026-12-04 | A platform-health fix for scheduled origin tests, two Fleet checker fixes found live on staging, and the roadmap update from the 4 December session. |
+| [v2.2.1](v2.2.1.md) | 2026-12-04 | A platform-health fix for scheduled origin tests, and two Fleet checker fixes found live on staging. |
 | [v2.2.0](v2.2.0.md) | 2026-12-03 | Edge security (rate limits, challenges, IP lists, JWT, shadow rules), investigation, an origin probe worker, counter-backed usage, and the upgrade order. |
 | [v2.1.5](v2.1.5.md) | 2026-11-25 | Browser challenge verification on GET-only domains, signed IPFire location updates, live GeoIP refreshes, and removal of retired edges. |
 | [v2.1.4](v2.1.4.md) | 2026-11-22 | Request and response rules, Fleet host preparation and backup verification, runtime resource changes, and upgrade requirements for v2.1.4. |

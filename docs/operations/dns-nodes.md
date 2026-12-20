@@ -171,7 +171,7 @@ Measured on one shared development host with Docker (one primary, three or four 
 What this shows:
 
 - **The change time grows with the zone count.** About four seconds of a change is fixed (the one-second snapshot poll, the one-second PowerDNS caches, and the node's poll). Beyond roughly 50,000 zones the snapshot download and merge add more, and the p95 passes five seconds. A straight-line estimate puts the snapshot of 1,000,000 zones near 85 MB (records) and 65 MB (zones) compressed, and a merge in the tens of seconds. That is an extrapolation, not a measurement.
-- **The load rate is bounded by the primary's PowerDNS API**, about 70 zones per second with 32 parallel requests, with or without Lightning Stream. One batch of 50 zones takes under a second to write. A million zones at this rate take about four hours, not the 35 minutes the roadmap targets.
+- **The load rate is bounded by the primary's PowerDNS API**, about 70 zones per second with 32 parallel requests, with or without Lightning Stream. One batch of 50 zones takes under a second to write. A million zones at this rate take about four hours.
 - **Faults.** With the store paused, nodes kept answering their last data and caught up 1.6 s after it returned. A corrupt snapshot left every node answering and the next change was applied. A new node served every zone 1.9 s after it started (100 zones).
 - **IPv4 and IPv6, UDP and TCP** all answered from every node.
 
