@@ -10,7 +10,7 @@ built until the owner admits it here; the rules in `AGENTS.md` still apply to ev
 
 The closed security and analytics programme (managed WAF, SafeUpload, administrator-requested security updates,
 analytics and observability) is kept as a
-[programme record](operations/security-and-analytics-programme-record.md). Its history also stays in git.
+[programme record](security/security-and-analytics-programme-record.md). Its history also stays in git.
 
 ## How an item is written
 
@@ -124,7 +124,7 @@ rerun on a quiet host before the release.
 enforcement: the browser produces them, automation can synthesize them, and a visitor without them must not be refused,
 so they may add friction without stopping a capable bot. A shadow-only study may collect a few aggregated signals, never
 raw movement, typed content, or a fingerprint, and measure whether they separate people from automation on the versioned
-corpora of the [security acceptance thresholds](operations/security-acceptance-thresholds.md). Enforcement needs a new
+corpora of the [security acceptance thresholds](security/security-acceptance-thresholds.md). Enforcement needs a new
 owner decision after that measurement, and the study must stay inside the rule that machine learning detection is not
 admitted.
 
@@ -233,7 +233,7 @@ keeps its own choice of which raw rows to store, decided when it is reached. An 
 this repository does not have (330 hosts, 2 × 25 GbE hosts, the benchmark host) stays an open gate on its item.
 
 The measurements behind this programme are in the
-[performance audit of 2026-12-10](operations/performance-audit-2026-12-10.md). Every number on this page is marked:
+[performance audit of 2026-12-10](records/performance-audit-2026-12-10.md). Every number on this page is marked:
 
 - **Measured**: taken on 2026-12-10 on this branch, or on an earlier measured page that is linked.
 - **Calculated**: derived from measured numbers with a formula on this page.
@@ -339,14 +339,14 @@ not need them.
 | --- | --- | --- | --- |
 | Add a private S3-compatible object store (3 or more nodes) | New private service | Log segments, full snapshots for new hosts, DNS LMDB snapshots and ClickHouse backups are large immutable files; serving them from PostgreSQL does not scale to 330 hosts | PERF-21, PERF-23, PERF-34 |
 | Add a regional hub role | New private role; telemetry no longer goes from Vector at the edge straight to ClickHouse | 330 hosts writing to ClickHouse over long-distance links make hundreds of small inserts per second and lose data on every link fault; 330 hosts pulling the log from one region multiplies its bandwidth | PERF-22, PERF-29 |
-| Replace per-edge artifacts with one signed log, and per-edge cell plans with computed placement | Runtime changes; [runtime generations](operations/runtime-generations.md), placement and acknowledgement as documented | Rules 1 to 6 above | PERF-2, PERF-3, PERF-4, PERF-21 |
+| Replace per-edge artifacts with one signed log, and per-edge cell plans with computed placement | Runtime changes; [runtime generations](../docs/operations/runtime-generations.md), placement and acknowledgement as documented | Rules 1 to 6 above | PERF-2, PERF-3, PERF-4, PERF-21 |
 | Store raw request events selectively | Analytics accuracy: today every request is a log row | Scenario M is 216 billion raw rows a day; see PERF-28 | PERF-27, PERF-28 |
 | Admit tiered caching and an origin shield | Deferred scope | Origins would see up to 150 fetches per object | PERF-24, PERF-25 |
 | Admit HTTP/3 | Deferred scope | Expected by clients on mobile networks at this scale; not a capacity need | PERF-36 |
 | Serve OpenResty on the host network and remove the gateway from the byte path | Cells, gateway and placement as documented | The relay costs more CPU than the cell for large objects | PERF-12 |
 | Distribute DNS as LMDB snapshots (PowerDNS Lightning Stream) instead of AXFR to SQLite | DNS runtime documentation | 1,000,000 zones cannot be transferred zone by zone to 150 PoPs | PERF-15 |
 | Packet-level filtering on edge hosts (XDP) | "Protection does not claim volumetric scrubbing" stays true, but hosts drop floods earlier | Anycast spreads floods, but each host must survive its share | PERF-35 |
-| Health-gated anycast announcements | CDNFoundry never controls BGP ([Simple Anycast](operations/simple-anycast.md)) | 150 PoPs cannot be steered by hand. The proposal keeps the rule: CDNFoundry publishes a signed health state per host, and the operator's own route speaker reads it to announce or withdraw | PERF-33 |
+| Health-gated anycast announcements | CDNFoundry never controls BGP ([Simple Anycast](../docs/operations/simple-anycast.md)) | 150 PoPs cannot be steered by hand. The proposal keeps the rule: CDNFoundry publishes a signed health state per host, and the operator's own route speaker reads it to announce or withdraw | PERF-33 |
 | Several active application nodes and automatic PostgreSQL failover | Today: one primary control node and a warm standby with manual promotion | 1,000,000 domain users and 330 polling hosts need more than one application node, and minutes of manual failover stop every change | PERF-30, PERF-31 |
 
 ### Programme items
@@ -431,8 +431,8 @@ This stage removes the walls. Nothing else reaches the target without it.
   S3 gateways use TLS and the firewall limits every port to fleet addresses; the Fleet web page can add the role but
   not run `object-store add|remove|replace`; the master set stays three and does not grow with the cluster; volume
   balancing moves data only when the imbalance is large, so a new node fills as new volumes are created; no run on
-  hardware or at scale. See [the change log](architecture/change-log.md) and
-  [the object store](operations/object-store.md).
+  hardware or at scale. See [the change log](../docs/architecture/change-log.md) and
+  [the object store](../docs/operations/object-store.md).
 
 ##### PERF-22: regional hubs relay the log and snapshots
 
@@ -459,14 +459,14 @@ This stage removes the walls. Nothing else reaches the target without it.
   to fleet addresses only, and that the public edge identity CA certificate (never its key) is copied to edge and hub
   hosts. **Open:** the 330-host, p95 and egress acceptance (needs hardware this repository does not have); agents apply
   the log to serving (PERF-3); full snapshots; hub revocation checks of agent certificates; encrypting a hub's identity
-  at rest; a Fleet web form for the object store mode (CLI only). See [Regional hubs](architecture/regional-hubs.md)
-  and [Run a regional hub](operations/regional-hubs.md).
+  at rest; a Fleet web form for the object store mode (CLI only). See [Regional hubs](../docs/architecture/regional-hubs.md)
+  and [Run a regional hub](../docs/operations/regional-hubs.md).
 
 ##### PERF-2: a memory-mapped store on every edge host
 
 - **Files:** `docker/openresty/runtime.lua` (`load`, `refresh`, every `state.hosts[...]` read, `select_certificate`),
   `edge-agent/main.go` (`activateWithKeys`, `compileRuntime`, `writeCellRuntime`), `edge-agent/state_store.go`,
-  `docker/openresty/Dockerfile` (adds `lua-resty-lmdb`), [runtime generations](operations/runtime-generations.md).
+  `docker/openresty/Dockerfile` (adds `lua-resty-lmdb`), [runtime generations](../docs/operations/runtime-generations.md).
 - **Now:** each cell holds a whole JSON file per worker; capped at about 10,900 TLS hostnames per cell (measured).
 - **Change:** the agent applies log entries into one LMDB environment per host (hostname index, domain records,
   shared objects, certificates, purge markers, overlays). LMDB gives readers a consistent snapshot without locks, and
@@ -511,7 +511,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
   cells share (a compromised cell could write it; a per-cell volume is open); a Fleet setting (the switch is a host
   `.env` value); a revoked host's key issuance rule; and the status and metrics of the store in the cell report. See
-  [the runtime store](architecture/runtime-store.md).
+  [the runtime store](../docs/architecture/runtime-store.md).
 
 #### Stage: edge host and request path
 
@@ -542,7 +542,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   (PERF-4 computes placement and publishes both as log objects); full snapshots for a new host; retiring the
   artifacts. Tests run: Go unit tests with and without cgo, `ChangeLogAppendTest`, `ChangeLogDeliveryTest`,
   `ChangeLogPublisherTest`, the Fleet suite, `tests/e2e/change_log_apply.py`, and `openresty_runtime.py` and
-  `runtime_store.py` with the mode off. See [the change log](architecture/change-log.md).
+  `runtime_store.py` with the mode off. See [the change log](../docs/architecture/change-log.md).
 
 ##### PERF-4: acknowledgement by sequence, placement by computation
 
@@ -752,7 +752,7 @@ certificates in the store and a 20 % working set.
 ##### PERF-10 and PERF-11: GeoIP and WAF
 
 Unchanged: profile GeoIP and cache per client address if it shows; reduce WAF CPU only within the
-[security acceptance thresholds](operations/security-acceptance-thresholds.md) (measured today: 3,556 µs per
+[security acceptance thresholds](security/security-acceptance-thresholds.md) (measured today: 3,556 µs per
 request with the balanced profile).
 
 ##### PERF-13: cache sized from the disk
@@ -814,7 +814,7 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 - **Status (implemented, acceptance not met):** the optional `lightning_stream` mode, the batched zone writes, the
   DNSdist packet cache setting (off by default), Fleet rendering, the Lightning Stream image, the lag metric and the
   `DNSLightningStreamLag` alert are committed with their tests and
-  [documentation](operations/dns-nodes.md#distribute-zones-with-lightning-stream). The catalog and transfer path stays
+  [documentation](../docs/operations/dns-nodes.md#distribute-zones-with-lightning-stream). The catalog and transfer path stays
   the default and unchanged. Measured on one shared host (not the acceptance size): 100,000 zones and 1,100,000
   records, a change reached 4 nodes in 6.0 s at p95 (4.0 s at 10,000 zones); a new node filled in 25.5 s; the primary
   accepted about 70 zones per second; a node kept answering through a store outage and a corrupt snapshot. Not met:
@@ -888,7 +888,7 @@ domain rows, removed afterwards.
 - **Files:** `core/app/Support/AnalyticsStore.php` (`range`, `summary`, `aggregate`, `operationalTrafficSeries`,
   `metadata`), `core/app/Filament/Domain/Widgets/Concerns/UsesAnalyticsFilters.php`,
   `core/app/Filament/Domain/Widgets/Concerns/AnalyticsFilterOptions.php`, `core/app/Ops/Data/OpsDashboardContext.php`,
-  `docker/grafana/dashboard_lib.py` (`traffic_sql`), [Analytics guide](guides/analytics.md), API reference.
+  `docker/grafana/dashboard_lib.py` (`traffic_sql`), [Analytics guide](../docs/guides/analytics.md), API reference.
 - **Now:** three surfaces read the same rollups with three boundary rules. The panel and the API count an hourly
   bucket only when it starts inside the range (`interval_start >= from AND interval_start < to`), so the first partial
   hour is dropped. Grafana counts the whole first bucket and also a bucket that starts exactly at the end
@@ -923,7 +923,7 @@ domain rows, removed afterwards.
 
 - **Files:** `core/app/Support/AnalyticsStore.php` (`MAX_SCOPE_DOMAINS`, `edgeScope`, `dnsScope`, `dnsScopeFor`,
   `parameters`, `setParameters`), `UsesAnalyticsFilters::analyticsScope`, a PostgreSQL migration for `domains`,
-  [Analytics guide](guides/analytics.md), [limits](reference/limits.md).
+  [Analytics guide](../docs/guides/analytics.md), [limits](../docs/reference/limits.md).
 - **Now:** a user sees at most the first 100 domains by name ("The first 100 of N domains by name"), and every total
   and ranking covers those 100. Every store call also runs `Domain::withTrashed()->where('name', 'like', '%.<name>')`
   once per domain to find nested domains, and the DNS scope is one OR clause per domain.
@@ -960,7 +960,7 @@ domain rows, removed afterwards.
 - **Files:** `core/app/Jobs/ExportRequestLogs.php`, `core/app/Http/Controllers/LogExportController.php`,
   `core/app/Support/QueriesLogs.php` (`logEvents`), `core/app/Console/Commands/PruneLogExports.php`,
   `core/app/Console/Commands/PruneOperations.php`, `core/config/horizon.php`,
-  `core/app/Filament/Shared/Widgets/RequestLogExports.php`, [Logs guide](guides/logs.md), [limits](reference/limits.md).
+  `core/app/Filament/Shared/Widgets/RequestLogExports.php`, [Logs guide](../docs/guides/logs.md), [limits](../docs/reference/limits.md).
 - **Now:** a file of up to 100,000 rows and 64 MiB for a window of at most 24 hours, written to the node's `local`
   disk, kept 24 hours, with a SHA-256 header. These limits stay.
 - **Cause (each from the code):**
@@ -1040,7 +1040,7 @@ domain rows, removed afterwards.
 
 - **Files:** `core/app/Jobs/PushDomainLogs.php`, `core/app/Support/AnalyticsStore.php` (`rowsAfter`),
   `core/app/Support/LogPush/LogRowReader.php`, `docker/clickhouse/init.sql` and a new migration,
-  `core/app/Models/LogPushDestination.php`, [Log Push guide](guides/log-push.md).
+  `core/app/Models/LogPushDestination.php`, [Log Push guide](../docs/guides/log-push.md).
 - **Now:** a destination reads each dataset after a cursor of (`occurred_at`, `event_id`) and holds back rows newer
   than 30 seconds. A row that reaches ClickHouse after the cursor has passed its `occurred_at` is never read. The
   `dns_queries` dataset reads `cdnf.dns_events WHERE domain_id = <domain>`.
@@ -1123,7 +1123,7 @@ domain rows, removed afterwards.
 
 ##### PERF-33: health-gated anycast
 
-- **Files:** `edge-agent` health reporting, Fleet, [Simple Anycast](operations/simple-anycast.md).
+- **Files:** `edge-agent` health reporting, Fleet, [Simple Anycast](../docs/operations/simple-anycast.md).
 - **Change:** each host exposes a signed, local health state ("serve" or "withdraw", with the reason: store sequence
   too old, cells not ready, disk full, uplink saturated). The operator's route speaker on the host or router reads it
   and announces or withdraws the PoP's prefixes. CDNFoundry still never runs BGP itself.
@@ -1181,7 +1181,7 @@ before the next starts.
 The milestone is **not complete**: PERF-5 is open and one PERF-40 acceptance line is not met. Its exit condition was measured on the benchmark host
 on 11 December and is not met: cached CPU per request is 280 to 310 µs with a 1-CPU cell and 344 to 497 µs from 1 to 32
 workers, above 250 µs, and a cell at saturation is throttled. Release 2.5.1 runs on staging and is not qualified; see the
-[10 December record](operations/staging-qualification-2026-12-10.md). The defects it found are fixed in release 2.5.2,
+[10 December record](records/staging-qualification-2026-12-10.md). The defects it found are fixed in release 2.5.2,
 which staging runs since 10 December. Short post-upgrade checks passed; this is not a qualification. PERF-35 stays proposed.
 
 | Item | Status | Commits | Qualification |
@@ -1435,7 +1435,7 @@ such), with 1,000,000 synthetic domains, 3,000,000 hostnames, 1,200,000 certific
 
 ## Done
 
-Nothing yet on this roadmap. See the [programme record](operations/security-and-analytics-programme-record.md) for
+Nothing yet on this roadmap. See the [programme record](security/security-and-analytics-programme-record.md) for
 earlier work.
 
 ## Deferred scope
@@ -1443,7 +1443,7 @@ earlier work.
 Moved from the previous roadmap, still not admitted:
 
 - Machine learning detection, until a candidate passes the
-  [thresholds](operations/security-acceptance-thresholds.md) in a new owner-admitted proposal.
+  [thresholds](security/security-acceptance-thresholds.md) in a new owner-admitted proposal.
 - Scheduled or automatic security updates, and previewing an update in the panel.
 - Bot scoring, shared reputation enforcement and an interactive CAPTCHA.
 - Origin shield and HTTP/3. Both are proposed for admission as PERF-25 and PERF-36 in the performance programme.

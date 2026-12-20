@@ -51,23 +51,23 @@ retains the full field, preset, and API definitions.
 
 | Concern | Source checked | Current documentation |
 | --- | --- | --- |
-| Domains and access | `DomainController`, `DomainPolicy`, domain lifecycle and claim tests, panel resources | [Domains](../guides/domains.md), [access](../guides/users-and-access.md), [first domain](../getting-started/first-domain.md) |
-| DNS and Geo-DNS | `ReconcileDnsZone`, `PowerDnsClient`, DNS cluster validation, `docker/pdns`, DNS node feed, `GeoDnsCompiler` | [DNS](../guides/dns.md), [DNS nodes](../operations/dns-nodes.md), [Geo-DNS](../guides/geo-dns.md) |
-| Edge activation | `ReconcileEdgeDomain`, `edge-agent/generation.go`, `edge-gateway/main.go`, runtime activation and certificate selection | [Data flows](../architecture/data-flows.md), [runtime generations](../operations/runtime-generations.md) |
-| Request and firewall rules | `RequestRuleData`, `RequestRulePresets`, `DomainRequestRules`, `RequestRuleController`, `PlatformRulesets`, `runtime.lua` access stages | [Request-rule guide](../guides/request-rules.md), [reference](../reference/request-rules.md), [firewall rules](../guides/security.md) |
-| Durable rule state | `RequestRule`, `Domain::requestRules`, request-rule migrations and rollback compiler | [Data model](../architecture/data-model.md) |
-| TLS and origins | Certificate selection, certificate jobs, typed origin policy, failover guide and runtime boundary | [TLS](../guides/tls.md), [origins](../guides/proxy-and-origins.md), [troubleshooting](../troubleshooting/tls-and-cache.md) |
-| Cache and purge | `CacheController`, `CachePolicy`, cache epoch, runtime key and rule selection | [Cache](../guides/cache.md), [request rules](../reference/request-rules.md#cache-key-and-purge) |
-| Telemetry | Vector redaction and request-rule validation, ClickHouse schema/migration, `AnalyticsStore::logs`, WAF outcome recording | [Schema](../reference/telemetry-schema.md), [analytics](../guides/analytics.md) |
-| Infrastructure and recovery | Fleet bootstrap, DNS registration/identity, enrollment, backup receipts, prerequisite recipes, Compose definitions | [Quick start](../deployment/production-quick-start.md), [Fleet](../operations/fleet-engine.md), [backups](../operations/backup-and-recovery.md) |
-| API and operations | `core/routes/api.php`, controller authorization/cursors, operation binding, OpenAPI generator | [API conventions](../reference/api/index.md), [catalog](../reference/api/endpoints.md) |
-| User interfaces | Panel navigation/resources, existing browser specs, generated captures, Fleet fixture | [Admin tour](../guides/admin-panel.md), [domain tour](../guides/domain-panel.md), [Fleet web](../operations/fleet-web.md) |
+| Domains and access | `DomainController`, `DomainPolicy`, domain lifecycle and claim tests, panel resources | [Domains](../../docs/guides/domains.md), [access](../../docs/guides/users-and-access.md), [first domain](../../docs/getting-started/first-domain.md) |
+| DNS and Geo-DNS | `ReconcileDnsZone`, `PowerDnsClient`, DNS cluster validation, `docker/pdns`, DNS node feed, `GeoDnsCompiler` | [DNS](../../docs/guides/dns.md), [DNS nodes](../../docs/operations/dns-nodes.md), [Geo-DNS](../../docs/guides/geo-dns.md) |
+| Edge activation | `ReconcileEdgeDomain`, `edge-agent/generation.go`, `edge-gateway/main.go`, runtime activation and certificate selection | [Data flows](../../docs/architecture/data-flows.md), [runtime generations](../../docs/operations/runtime-generations.md) |
+| Request and firewall rules | `RequestRuleData`, `RequestRulePresets`, `DomainRequestRules`, `RequestRuleController`, `PlatformRulesets`, `runtime.lua` access stages | [Request-rule guide](../../docs/guides/request-rules.md), [reference](../../docs/reference/request-rules.md), [firewall rules](../../docs/guides/security.md) |
+| Durable rule state | `RequestRule`, `Domain::requestRules`, request-rule migrations and rollback compiler | [Data model](../../docs/architecture/data-model.md) |
+| TLS and origins | Certificate selection, certificate jobs, typed origin policy, failover guide and runtime boundary | [TLS](../../docs/guides/tls.md), [origins](../../docs/guides/proxy-and-origins.md), [troubleshooting](../../docs/troubleshooting/tls-and-cache.md) |
+| Cache and purge | `CacheController`, `CachePolicy`, cache epoch, runtime key and rule selection | [Cache](../../docs/guides/cache.md), [request rules](../../docs/reference/request-rules.md#cache-key-and-purge) |
+| Telemetry | Vector redaction and request-rule validation, ClickHouse schema/migration, `AnalyticsStore::logs`, WAF outcome recording | [Schema](../../docs/reference/telemetry-schema.md), [analytics](../../docs/guides/analytics.md) |
+| Infrastructure and recovery | Fleet bootstrap, DNS registration/identity, enrollment, backup receipts, prerequisite recipes, Compose definitions | [Quick start](../../docs/deployment/production-quick-start.md), [Fleet](../../docs/operations/fleet-engine.md), [backups](../../docs/operations/backup-and-recovery.md) |
+| API and operations | `core/routes/api.php`, controller authorization/cursors, operation binding, OpenAPI generator | [API conventions](../../docs/reference/api/index.md), [catalog](../../docs/reference/api/endpoints.md) |
+| User interfaces | Panel navigation/resources, existing browser specs, generated captures, Fleet fixture | [Admin tour](../../docs/guides/admin-panel.md), [domain tour](../../docs/guides/domain-panel.md), [Fleet web](../../docs/operations/fleet-web.md) |
 
 Implemented capabilities remain subject to their documented bounds. This audit
 does not promote roadmap proposals such as DNSSEC signing or HTTP/3 into product
-features. The existing [performance audit](../operations/performance-audit-2026-11-21.md),
-[request-rule evidence](../operations/request-rules-qualification-2026-11-21.md),
-and [Fleet host evidence](../operations/fleet-bootstrap-qualification.md) retain
+features. The existing [performance audit](../records/performance-audit-2026-11-21.md),
+[request-rule evidence](../records/request-rules-qualification-2026-11-21.md),
+and [Fleet host evidence](../records/fleet-bootstrap-qualification.md) retain
 their workload, environment, and missing-qualification limits.
 
 ## Screenshot coverage
@@ -97,150 +97,150 @@ URLs were repaired without changing their conclusions.
 
 | Page | Treatment |
 | --- | --- |
-| [architecture/components.md](../architecture/components.md) | Retained |
-| [architecture/data-flows.md](../architecture/data-flows.md) | Updated |
-| [architecture/data-model.md](../architecture/data-model.md) | Updated |
-| [architecture/index.md](../architecture/index.md) | Retained |
-| [architecture/production-reference-architectures.md](../architecture/production-reference-architectures.md) | Retained |
-| [audit/2026-10-30-codebase-audit.md](../audit/2026-10-30-codebase-audit.md) | Historical record; source URL repaired |
-| [audit/2026-11-12-waf-upkeep-check.md](../audit/2026-11-12-waf-upkeep-check.md) | Retained historical evidence |
-| [audit/2026-11-13-security-review-scope.md](../audit/2026-11-13-security-review-scope.md) | Retained historical evidence |
-| [concepts/cdn-fundamentals.md](../concepts/cdn-fundamentals.md) | Updated |
-| [concepts/desired-state.md](../concepts/desired-state.md) | Retained |
-| [concepts/domains-and-dns.md](../concepts/domains-and-dns.md) | Retained |
-| [concepts/edges-and-cells.md](../concepts/edges-and-cells.md) | Retained |
-| [concepts/how-cdnfoundry-works.md](../concepts/how-cdnfoundry-works.md) | Updated |
-| [concepts/index.md](../concepts/index.md) | Retained |
-| [concepts/revisions-and-operations.md](../concepts/revisions-and-operations.md) | Retained |
-| [concepts/the-four-flows.md](../concepts/the-four-flows.md) | Updated |
-| [contributing/documentation.md](../contributing/documentation.md) | Updated |
-| [contributing/index.md](../contributing/index.md) | Retained |
-| [deployment/certificates.md](../deployment/certificates.md) | Retained |
-| [deployment/choose-installation.md](../deployment/choose-installation.md) | Retained |
-| [deployment/index.md](../deployment/index.md) | Retained |
-| [deployment/manual-compose.md](../deployment/manual-compose.md) | Retained |
-| [deployment/production-fleet-config-reference.md](../deployment/production-fleet-config-reference.md) | Retained |
-| [deployment/production-fleet-operator-guide.md](../deployment/production-fleet-operator-guide.md) | Updated |
-| [deployment/production-fleet.md](../deployment/production-fleet.md) | Updated |
-| [deployment/production-guide.md](../deployment/production-guide.md) | Retained |
-| [deployment/production-quick-start-multi-region.md](../deployment/production-quick-start-multi-region.md) | Retained |
-| [deployment/production-quick-start.md](../deployment/production-quick-start.md) | Updated |
-| [deployment/production-setup-after-quick-start.md](../deployment/production-setup-after-quick-start.md) | Retained |
-| [deployment/sizing.md](../deployment/sizing.md) | Updated |
-| [deployment/topology.md](../deployment/topology.md) | Retained |
-| [deployment/upgrade.md](../deployment/upgrade.md) | Updated |
-| [development/coding-agents.md](../development/coding-agents.md) | Retained |
-| [development/frontend.md](../development/frontend.md) | Retained |
-| [development/index.md](../development/index.md) | Retained |
-| [development/project-layout.md](../development/project-layout.md) | Updated |
-| [development/scripts-and-ci.md](../development/scripts-and-ci.md) | Retained |
-| [development/testing.md](../development/testing.md) | Updated |
-| [getting-started/faq.md](../getting-started/faq.md) | Retained |
-| [getting-started/first-domain.md](../getting-started/first-domain.md) | Updated |
-| [getting-started/index.md](../getting-started/index.md) | Retained |
-| [getting-started/installation.md](../getting-started/installation.md) | Retained |
-| [getting-started/journeys.md](../getting-started/journeys.md) | Updated |
-| [getting-started/private-cdn-design.md](../getting-started/private-cdn-design.md) | Retained |
-| [getting-started/using-cdnfoundry.md](../getting-started/using-cdnfoundry.md) | Updated |
-| [getting-started/whats-in-the-box.md](../getting-started/whats-in-the-box.md) | Updated |
-| [getting-started/why-cdnfoundry.md](../getting-started/why-cdnfoundry.md) | Retained |
-| [guides/admin-panel.md](../guides/admin-panel.md) | Updated |
-| [guides/analytics.md](../guides/analytics.md) | Updated |
-| [guides/cache.md](../guides/cache.md) | Retained |
-| [guides/compression.md](../guides/compression.md) | Retained |
-| [guides/dns.md](../guides/dns.md) | Updated |
-| [guides/domain-panel.md](../guides/domain-panel.md) | Updated |
-| [guides/domains.md](../guides/domains.md) | Retained |
-| [guides/edges.md](../guides/edges.md) | Retained |
-| [guides/geo-dns.md](../guides/geo-dns.md) | Retained |
-| [guides/incident-response.md](../guides/incident-response.md) | Retained |
-| [guides/index.md](../guides/index.md) | Updated |
-| [guides/log-push.md](../guides/log-push.md) | Retained |
-| [guides/managed-waf.md](../guides/managed-waf.md) | Updated |
-| [guides/notifications.md](../guides/notifications.md) | Retained |
-| [guides/proxy-and-origins.md](../guides/proxy-and-origins.md) | Retained |
-| [guides/request-rules.md](../guides/request-rules.md) | Added practical guide |
-| [guides/security.md](../guides/security.md) | Updated |
-| [guides/tls.md](../guides/tls.md) | Retained |
-| [guides/users-and-access.md](../guides/users-and-access.md) | Retained |
-| [index.md](../index.md) | Updated |
-| [operations/backup-and-recovery.md](../operations/backup-and-recovery.md) | Retained |
-| [operations/cell-inventory.md](../operations/cell-inventory.md) | Retained |
-| [operations/cli-commands.md](../operations/cli-commands.md) | Retained |
-| [operations/control-plane-high-availability.md](../operations/control-plane-high-availability.md) | Retained |
-| [operations/dns-nodes.md](../operations/dns-nodes.md) | Updated |
-| [operations/fleet-bootstrap-qualification.md](../operations/fleet-bootstrap-qualification.md) | Retained |
-| [operations/fleet-engine.md](../operations/fleet-engine.md) | Retained |
-| [operations/fleet-rollouts.md](../operations/fleet-rollouts.md) | Retained |
-| [operations/fleet-web.md](../operations/fleet-web.md) | Updated |
-| [operations/gateway-ingress.md](../operations/gateway-ingress.md) | Retained |
-| [operations/grafana-by-team.md](../operations/grafana-by-team.md) | Retained |
-| [operations/grafana.md](../operations/grafana.md) | Retained |
-| [operations/hardware-requirements.md](../operations/hardware-requirements.md) | Retained |
-| [operations/health-probes.md](../operations/health-probes.md) | Retained |
-| [operations/index.md](../operations/index.md) | Updated |
-| [operations/laravel-operations-dashboard.md](../operations/laravel-operations-dashboard.md) | Retained |
-| [operations/monitoring.md](../operations/monitoring.md) | Retained |
-| [operations/multi-cell-pools.md](../operations/multi-cell-pools.md) | Retained |
-| [operations/operational-logging.md](../operations/operational-logging.md) | Retained |
-| [operations/performance-audit-2026-11-21.md](../operations/performance-audit-2026-11-21.md) | Historical record; source URL repaired |
-| [operations/pool-service-endpoints.md](../operations/pool-service-endpoints.md) | Retained |
-| [operations/production-best-practices.md](../operations/production-best-practices.md) | Retained |
-| [operations/production-qualification.md](../operations/production-qualification.md) | Retained |
-| [operations/releases/v1.2.1.md](../operations/releases/v1.2.1.md) | Retained historical evidence |
-| [operations/releases/v2.0.0.md](../operations/releases/v2.0.0.md) | Retained historical evidence |
-| [operations/releases/v2.0.1.md](../operations/releases/v2.0.1.md) | Retained historical evidence |
-| [operations/releases/v2.0.2.md](../operations/releases/v2.0.2.md) | Retained historical evidence |
-| [operations/releases/v2.0.3.md](../operations/releases/v2.0.3.md) | Retained historical evidence |
-| [operations/releases/v2.0.4.md](../operations/releases/v2.0.4.md) | Retained historical evidence |
-| [operations/releases/v2.0.5.md](../operations/releases/v2.0.5.md) | Retained historical evidence |
-| [operations/releases/v2.0.6.md](../operations/releases/v2.0.6.md) | Retained historical evidence |
-| [operations/releases/v2.0.7.md](../operations/releases/v2.0.7.md) | Retained historical evidence |
-| [operations/releases/v2.0.8.md](../operations/releases/v2.0.8.md) | Retained historical evidence |
-| [operations/releases/v2.1.0.md](../operations/releases/v2.1.0.md) | Retained historical evidence |
-| [operations/releases/v2.1.1.md](../operations/releases/v2.1.1.md) | Retained historical evidence |
-| [operations/releases/v2.1.2.md](../operations/releases/v2.1.2.md) | Retained historical evidence |
-| [operations/releases/v2.1.3.md](../operations/releases/v2.1.3.md) | Retained historical evidence |
-| [operations/reports.md](../operations/reports.md) | Retained |
-| [operations/request-rules-qualification-2026-11-21.md](../operations/request-rules-qualification-2026-11-21.md) | Retained historical evidence |
-| [operations/runbooks.md](../operations/runbooks.md) | Retained |
-| [operations/runtime-generations.md](../operations/runtime-generations.md) | Retained |
-| [operations/scaling.md](../operations/scaling.md) | Retained |
-| [operations/set-up-control-plane-ha.md](../operations/set-up-control-plane-ha.md) | Retained |
-| [operations/signing-key-rotation.md](../operations/signing-key-rotation.md) | Retained |
-| [operations/simple-anycast-qualification.md](../operations/simple-anycast-qualification.md) | Retained |
-| [operations/simple-anycast.md](../operations/simple-anycast.md) | Retained |
-| [operations/software-supply-chain.md](../operations/software-supply-chain.md) | Retained |
-| [operations/staging-qualification-2026-11-15.md](../operations/staging-qualification-2026-11-15.md) | Retained historical evidence |
-| [reference/alerts.md](../reference/alerts.md) | Retained generated reference |
-| [reference/api/edge-agent.md](../reference/api/edge-agent.md) | Retained |
-| [reference/api/endpoints.md](../reference/api/endpoints.md) | Updated |
-| [reference/api/errors.md](../reference/api/errors.md) | Retained |
-| [reference/api/index.md](../reference/api/index.md) | Updated |
-| [reference/cli-and-scheduler.md](../reference/cli-and-scheduler.md) | Retained |
-| [reference/configuration.md](../reference/configuration.md) | Retained |
-| [reference/dns-records.md](../reference/dns-records.md) | Updated |
-| [reference/fleet-cli.md](../reference/fleet-cli.md) | Retained generated reference |
-| [reference/glossary.md](../reference/glossary.md) | Updated |
-| [reference/grafana-dashboards.md](../reference/grafana-dashboards.md) | Retained generated reference |
-| [reference/index.md](../reference/index.md) | Retained |
-| [reference/limits.md](../reference/limits.md) | Retained |
-| [reference/platform-settings.md](../reference/platform-settings.md) | Retained |
-| [reference/request-rules.md](../reference/request-rules.md) | Updated |
-| [reference/security-rules.md](../reference/security-rules.md) | Retained |
-| [reference/services-and-ports.md](../reference/services-and-ports.md) | Retained |
-| [reference/telemetry-schema.md](../reference/telemetry-schema.md) | Updated |
-| [reference/waf.md](../reference/waf.md) | Retained |
+| [architecture/components.md](../../docs/architecture/components.md) | Retained |
+| [architecture/data-flows.md](../../docs/architecture/data-flows.md) | Updated |
+| [architecture/data-model.md](../../docs/architecture/data-model.md) | Updated |
+| [architecture/index.md](../../docs/architecture/index.md) | Retained |
+| [architecture/production-reference-architectures.md](../../docs/architecture/production-reference-architectures.md) | Retained |
+| [audit/2026-10-30-codebase-audit.md](2026-10-30-codebase-audit.md) | Historical record; source URL repaired |
+| [audit/2026-11-12-waf-upkeep-check.md](2026-11-12-waf-upkeep-check.md) | Retained historical evidence |
+| [audit/2026-11-13-security-review-scope.md](2026-11-13-security-review-scope.md) | Retained historical evidence |
+| [concepts/cdn-fundamentals.md](../../docs/concepts/cdn-fundamentals.md) | Updated |
+| [concepts/desired-state.md](../../docs/concepts/desired-state.md) | Retained |
+| [concepts/domains-and-dns.md](../../docs/concepts/domains-and-dns.md) | Retained |
+| [concepts/edges-and-cells.md](../../docs/concepts/edges-and-cells.md) | Retained |
+| [concepts/how-cdnfoundry-works.md](../../docs/concepts/how-cdnfoundry-works.md) | Updated |
+| [concepts/index.md](../../docs/concepts/index.md) | Retained |
+| [concepts/revisions-and-operations.md](../../docs/concepts/revisions-and-operations.md) | Retained |
+| [concepts/the-four-flows.md](../../docs/concepts/the-four-flows.md) | Updated |
+| [contributing/documentation.md](../../docs/contributing/documentation.md) | Updated |
+| [contributing/index.md](../../docs/contributing/index.md) | Retained |
+| [deployment/certificates.md](../../docs/deployment/certificates.md) | Retained |
+| [deployment/choose-installation.md](../../docs/deployment/choose-installation.md) | Retained |
+| [deployment/index.md](../../docs/deployment/index.md) | Retained |
+| [deployment/manual-compose.md](../../docs/deployment/manual-compose.md) | Retained |
+| [deployment/production-fleet-config-reference.md](../../docs/deployment/production-fleet-config-reference.md) | Retained |
+| [deployment/production-fleet-operator-guide.md](../../docs/deployment/production-fleet-operator-guide.md) | Updated |
+| [deployment/production-fleet.md](../../docs/deployment/production-fleet.md) | Updated |
+| [deployment/production-guide.md](../../docs/deployment/production-guide.md) | Retained |
+| [deployment/production-quick-start-multi-region.md](../../docs/deployment/production-quick-start-multi-region.md) | Retained |
+| [deployment/production-quick-start.md](../../docs/deployment/production-quick-start.md) | Updated |
+| [deployment/production-setup-after-quick-start.md](../../docs/deployment/production-setup-after-quick-start.md) | Retained |
+| [deployment/sizing.md](../../docs/deployment/sizing.md) | Updated |
+| [deployment/topology.md](../../docs/deployment/topology.md) | Retained |
+| [deployment/upgrade.md](../../docs/deployment/upgrade.md) | Updated |
+| [development/coding-agents.md](../../docs/development/coding-agents.md) | Retained |
+| [development/frontend.md](../../docs/development/frontend.md) | Retained |
+| [development/index.md](../../docs/development/index.md) | Retained |
+| [development/project-layout.md](../../docs/development/project-layout.md) | Updated |
+| [development/scripts-and-ci.md](../../docs/development/scripts-and-ci.md) | Retained |
+| [development/testing.md](../../docs/development/testing.md) | Updated |
+| [getting-started/faq.md](../../docs/getting-started/faq.md) | Retained |
+| [getting-started/first-domain.md](../../docs/getting-started/first-domain.md) | Updated |
+| [getting-started/index.md](../../docs/getting-started/index.md) | Retained |
+| [getting-started/installation.md](../../docs/getting-started/installation.md) | Retained |
+| [getting-started/journeys.md](../../docs/getting-started/journeys.md) | Updated |
+| [getting-started/private-cdn-design.md](../../docs/getting-started/private-cdn-design.md) | Retained |
+| [getting-started/using-cdnfoundry.md](../../docs/getting-started/using-cdnfoundry.md) | Updated |
+| [getting-started/whats-in-the-box.md](../../docs/getting-started/whats-in-the-box.md) | Updated |
+| [getting-started/why-cdnfoundry.md](../../docs/getting-started/why-cdnfoundry.md) | Retained |
+| [guides/admin-panel.md](../../docs/guides/admin-panel.md) | Updated |
+| [guides/analytics.md](../../docs/guides/analytics.md) | Updated |
+| [guides/cache.md](../../docs/guides/cache.md) | Retained |
+| [guides/compression.md](../../docs/guides/compression.md) | Retained |
+| [guides/dns.md](../../docs/guides/dns.md) | Updated |
+| [guides/domain-panel.md](../../docs/guides/domain-panel.md) | Updated |
+| [guides/domains.md](../../docs/guides/domains.md) | Retained |
+| [guides/edges.md](../../docs/guides/edges.md) | Retained |
+| [guides/geo-dns.md](../../docs/guides/geo-dns.md) | Retained |
+| [guides/incident-response.md](../../docs/guides/incident-response.md) | Retained |
+| [guides/index.md](../../docs/guides/index.md) | Updated |
+| [guides/log-push.md](../../docs/guides/log-push.md) | Retained |
+| [guides/managed-waf.md](../../docs/guides/managed-waf.md) | Updated |
+| [guides/notifications.md](../../docs/guides/notifications.md) | Retained |
+| [guides/proxy-and-origins.md](../../docs/guides/proxy-and-origins.md) | Retained |
+| [guides/request-rules.md](../../docs/guides/request-rules.md) | Added practical guide |
+| [guides/security.md](../../docs/guides/security.md) | Updated |
+| [guides/tls.md](../../docs/guides/tls.md) | Retained |
+| [guides/users-and-access.md](../../docs/guides/users-and-access.md) | Retained |
+| [index.md](../../docs/index.md) | Updated |
+| [operations/backup-and-recovery.md](../../docs/operations/backup-and-recovery.md) | Retained |
+| [operations/cell-inventory.md](../../docs/operations/cell-inventory.md) | Retained |
+| [operations/cli-commands.md](../../docs/operations/cli-commands.md) | Retained |
+| [operations/control-plane-high-availability.md](../../docs/operations/control-plane-high-availability.md) | Retained |
+| [operations/dns-nodes.md](../../docs/operations/dns-nodes.md) | Updated |
+| [operations/fleet-bootstrap-qualification.md](../records/fleet-bootstrap-qualification.md) | Retained |
+| [operations/fleet-engine.md](../../docs/operations/fleet-engine.md) | Retained |
+| [operations/fleet-rollouts.md](../../docs/operations/fleet-rollouts.md) | Retained |
+| [operations/fleet-web.md](../../docs/operations/fleet-web.md) | Updated |
+| [operations/gateway-ingress.md](../../docs/operations/gateway-ingress.md) | Retained |
+| [operations/grafana-by-team.md](../../docs/operations/grafana-by-team.md) | Retained |
+| [operations/grafana.md](../../docs/operations/grafana.md) | Retained |
+| [operations/hardware-requirements.md](../../docs/operations/hardware-requirements.md) | Retained |
+| [operations/health-probes.md](../../docs/operations/health-probes.md) | Retained |
+| [operations/index.md](../../docs/operations/index.md) | Updated |
+| [operations/laravel-operations-dashboard.md](../../docs/operations/laravel-operations-dashboard.md) | Retained |
+| [operations/monitoring.md](../../docs/operations/monitoring.md) | Retained |
+| [operations/multi-cell-pools.md](../../docs/operations/multi-cell-pools.md) | Retained |
+| [operations/operational-logging.md](../../docs/operations/operational-logging.md) | Retained |
+| [operations/performance-audit-2026-11-21.md](../records/performance-audit-2026-11-21.md) | Historical record; source URL repaired |
+| [operations/pool-service-endpoints.md](../../docs/operations/pool-service-endpoints.md) | Retained |
+| [operations/production-best-practices.md](../../docs/operations/production-best-practices.md) | Retained |
+| [operations/production-qualification.md](../../docs/operations/production-qualification.md) | Retained |
+| [operations/releases/v1.2.1.md](../../docs/operations/releases/v1.2.1.md) | Retained historical evidence |
+| [operations/releases/v2.0.0.md](../../docs/operations/releases/v2.0.0.md) | Retained historical evidence |
+| [operations/releases/v2.0.1.md](../../docs/operations/releases/v2.0.1.md) | Retained historical evidence |
+| [operations/releases/v2.0.2.md](../../docs/operations/releases/v2.0.2.md) | Retained historical evidence |
+| [operations/releases/v2.0.3.md](../../docs/operations/releases/v2.0.3.md) | Retained historical evidence |
+| [operations/releases/v2.0.4.md](../../docs/operations/releases/v2.0.4.md) | Retained historical evidence |
+| [operations/releases/v2.0.5.md](../../docs/operations/releases/v2.0.5.md) | Retained historical evidence |
+| [operations/releases/v2.0.6.md](../../docs/operations/releases/v2.0.6.md) | Retained historical evidence |
+| [operations/releases/v2.0.7.md](../../docs/operations/releases/v2.0.7.md) | Retained historical evidence |
+| [operations/releases/v2.0.8.md](../../docs/operations/releases/v2.0.8.md) | Retained historical evidence |
+| [operations/releases/v2.1.0.md](../../docs/operations/releases/v2.1.0.md) | Retained historical evidence |
+| [operations/releases/v2.1.1.md](../../docs/operations/releases/v2.1.1.md) | Retained historical evidence |
+| [operations/releases/v2.1.2.md](../../docs/operations/releases/v2.1.2.md) | Retained historical evidence |
+| [operations/releases/v2.1.3.md](../../docs/operations/releases/v2.1.3.md) | Retained historical evidence |
+| [operations/reports.md](../../docs/operations/reports.md) | Retained |
+| [operations/request-rules-qualification-2026-11-21.md](../records/request-rules-qualification-2026-11-21.md) | Retained historical evidence |
+| [operations/runbooks.md](../../docs/operations/runbooks.md) | Retained |
+| [operations/runtime-generations.md](../../docs/operations/runtime-generations.md) | Retained |
+| [operations/scaling.md](../../docs/operations/scaling.md) | Retained |
+| [operations/set-up-control-plane-ha.md](../../docs/operations/set-up-control-plane-ha.md) | Retained |
+| [operations/signing-key-rotation.md](../../docs/operations/signing-key-rotation.md) | Retained |
+| [operations/simple-anycast-qualification.md](../records/simple-anycast-qualification.md) | Retained |
+| [operations/simple-anycast.md](../../docs/operations/simple-anycast.md) | Retained |
+| [operations/software-supply-chain.md](../../docs/operations/software-supply-chain.md) | Retained |
+| [operations/staging-qualification-2026-11-15.md](../records/staging-qualification-2026-11-15.md) | Retained historical evidence |
+| [reference/alerts.md](../../docs/reference/alerts.md) | Retained generated reference |
+| [reference/api/edge-agent.md](../../docs/reference/api/edge-agent.md) | Retained |
+| [reference/api/endpoints.md](../../docs/reference/api/endpoints.md) | Updated |
+| [reference/api/errors.md](../../docs/reference/api/errors.md) | Retained |
+| [reference/api/index.md](../../docs/reference/api/index.md) | Updated |
+| [reference/cli-and-scheduler.md](../../docs/reference/cli-and-scheduler.md) | Retained |
+| [reference/configuration.md](../../docs/reference/configuration.md) | Retained |
+| [reference/dns-records.md](../../docs/reference/dns-records.md) | Updated |
+| [reference/fleet-cli.md](../../docs/reference/fleet-cli.md) | Retained generated reference |
+| [reference/glossary.md](../../docs/reference/glossary.md) | Updated |
+| [reference/grafana-dashboards.md](../../docs/reference/grafana-dashboards.md) | Retained generated reference |
+| [reference/index.md](../../docs/reference/index.md) | Retained |
+| [reference/limits.md](../../docs/reference/limits.md) | Retained |
+| [reference/platform-settings.md](../../docs/reference/platform-settings.md) | Retained |
+| [reference/request-rules.md](../../docs/reference/request-rules.md) | Updated |
+| [reference/security-rules.md](../../docs/reference/security-rules.md) | Retained |
+| [reference/services-and-ports.md](../../docs/reference/services-and-ports.md) | Retained |
+| [reference/telemetry-schema.md](../../docs/reference/telemetry-schema.md) | Updated |
+| [reference/waf.md](../../docs/reference/waf.md) | Retained |
 | [roadmap.md](../roadmap.md) | Preserved planning contract |
-| [security/hardening.md](../security/hardening.md) | Retained |
-| [security/index.md](../security/index.md) | Retained |
-| [security/reporting.md](../security/reporting.md) | Retained |
-| [troubleshooting/by-symptom.md](../troubleshooting/by-symptom.md) | Updated |
-| [troubleshooting/dns.md](../troubleshooting/dns.md) | Retained |
-| [troubleshooting/edge-and-origin.md](../troubleshooting/edge-and-origin.md) | Retained |
-| [troubleshooting/index.md](../troubleshooting/index.md) | Retained |
-| [troubleshooting/telemetry.md](../troubleshooting/telemetry.md) | Retained |
-| [troubleshooting/tls-and-cache.md](../troubleshooting/tls-and-cache.md) | Updated |
+| [security/hardening.md](../../docs/security/hardening.md) | Retained |
+| [security/index.md](../../docs/security/index.md) | Retained |
+| [security/reporting.md](../../docs/security/reporting.md) | Retained |
+| [troubleshooting/by-symptom.md](../../docs/troubleshooting/by-symptom.md) | Updated |
+| [troubleshooting/dns.md](../../docs/troubleshooting/dns.md) | Retained |
+| [troubleshooting/edge-and-origin.md](../../docs/troubleshooting/edge-and-origin.md) | Retained |
+| [troubleshooting/index.md](../../docs/troubleshooting/index.md) | Retained |
+| [troubleshooting/telemetry.md](../../docs/troubleshooting/telemetry.md) | Retained |
+| [troubleshooting/tls-and-cache.md](../../docs/troubleshooting/tls-and-cache.md) | Updated |
 
 Root `README.md` was modernized. `CONTRIBUTING.md`, `SECURITY.md`,
 `CODE_OF_CONDUCT.md`, `core/README.md`, and the pull request template remain

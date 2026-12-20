@@ -68,7 +68,7 @@ Each is about one small PR.
 
 1. C1, C2, C3, C4, A1, A2, A3, A4, A7, A8, and A10 are fixed, each with a regression test that failed before the fix.
 2. The agent-owned `tests/e2e` suite passes on a real Compose stack over IPv4 and IPv6.
-3. The owner has run the [production qualification](../operations/production-qualification.md) on real hardware.
+3. The owner has run the [production qualification](../../docs/operations/production-qualification.md) on real hardware.
 4. The owner has completed the [manual browser checklist](https://github.com/CDNFoundry/CDNFoundry/blob/4df3da5dd971c7cad90717bb87259bfc04109437/docs/manual-browser-qualification.md). It is owner-run and was not run in this audit.
 
 Until then, the v1.2.1 documentation should not present the release as production-oriented without stating these limits (section 4).
