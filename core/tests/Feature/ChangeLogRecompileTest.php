@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
+use Laravel\Horizon\ProvisioningPlan;
 use RuntimeException;
 use Tests\Concerns\CompilesChangeLogDomains;
 use Tests\TestCase;
@@ -314,6 +315,12 @@ class ChangeLogRecompileTest extends TestCase
             $this->assertGreaterThan(0, $processes);
             $this->assertLessThanOrEqual(8, $processes, 'the lane is bounded per Horizon container');
         }
+        // An idle lane keeps one worker: four always-on workers pushed the Horizon container past its memory limit.
+        $this->assertSame('auto', $supervisors['change-log-recompile']['balance']);
+        $production = ProvisioningPlan::get('test')->parsed['production']['change-log-recompile'];
+        $this->assertSame(1, $production->minProcesses, 'Horizon refuses a minimum below one');
+        $this->assertSame(4, $production->maxProcesses);
+        $this->assertTrue($production->autoScaling());
         $this->assertArrayHasKey('redis:change_log_recompile', config('horizon.waits'));
         $this->assertSame('edge', (new ReconcileEdgeDomain(1))->queue, 'a customer change stays on the edge lane');
         $this->assertSame('change_log_recompile', (new CompileChangeLogChunk(1))->queue);
