@@ -10,6 +10,8 @@ hostname at the public DNS addresses and connect to the addresses DNS returns. A
   3. add a hub (added to the plan with --draining), then remove it
   4. add an object-store node, then remove it (skipped when NODE_LIFECYCLE_OBJECT_STORE is unset)
   5. refusals: removing the last PoP and a nameserver holder exit with code 3 and change nothing
+  6. a shared nameserver address served by three DNS nodes: record it, remove one node, then refuse to remove the next
+     because only one other node would still serve it (skipped unless NODE_LIFECYCLE_SHARED_ADDRESS is set)
 
 The nodes must already be in the plan (`add-node`), with the Fleet SSH key on each host and nothing installed on them.
 
@@ -20,6 +22,8 @@ Environment:
   NODE_LIFECYCLE_EDGE, NODE_LIFECYCLE_DNS_NODE, NODE_LIFECYCLE_HUB, NODE_LIFECYCLE_OBJECT_STORE   the nodes to change
   NODE_LIFECYCLE_COUNTRY, NODE_LIFECYCLE_CONTINENT   Geo-DNS codes for the new PoP and hub (default SG, AS)
   NODE_LIFECYCLE_LAST_POP, NODE_LIFECYCLE_NS1     optional: a sole-PoP fleet's PoP and the ns1 holder, for step 5
+  NODE_LIFECYCLE_SHARED_ADDRESS, NODE_LIFECYCLE_SHARED_NODES   optional, step 6: an address marked Shared address in the System DNS identity,
+                                                  and three installed DNS nodes that serve it (neither holds ns1 or ns2), comma separated
   NODE_LIFECYCLE_CA                               optional CA bundle for HTTPS; without it HTTPS checks only the handshake
 """
 from __future__ import annotations
@@ -182,6 +186,15 @@ def main() -> int:
         step("refuse last PoP", "node", "remove", "--node", os.environ["NODE_LIFECYCLE_LAST_POP"], expect=3)
     if os.environ.get("NODE_LIFECYCLE_NS1"):
         step("refuse ns1 holder", "node", "remove", "--node", os.environ["NODE_LIFECYCLE_NS1"], expect=3)
+
+    shared = os.environ.get("NODE_LIFECYCLE_SHARED_ADDRESS")
+    if shared:
+        nodes = [n.strip() for n in os.environ.get("NODE_LIFECYCLE_SHARED_NODES", "").split(",") if n.strip()]
+        if len(nodes) != 3:
+            raise SystemExit("NODE_LIFECYCLE_SHARED_NODES needs three DNS nodes")
+        step("record shared address", "node", "nameservers", "--address", shared, "--nodes", ",".join(nodes))
+        step("remove a node behind the shared address", "node", "remove", "--node", nodes[0])
+        step("refuse the removal that leaves one node", "node", "remove", "--node", nodes[1], expect=3)
 
     time.sleep(10)
     stop.set()
