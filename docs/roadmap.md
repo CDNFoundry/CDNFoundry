@@ -132,13 +132,33 @@ admitted.
 
 Status: **open**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
 (hub, object store node, ClickHouse node, application node) lands with its Fleet lifecycle, and the rest is built
-with PERF-34.
+with PERF-34. The owner extended it on 2026-12-20 to the monitoring roles of PERF-29 and PERF-32: a ClickHouse shard
+or replica, a ClickHouse Keeper node, a regional Prometheus pair, an Alertmanager member, a Loki node, and a Grafana
+node each get Fleet add and remove with a plan, the new node serving before the old one stops, and a refusal below
+its safe minimum (one Prometheus of a pair, two of three Alertmanager or Keeper members, one replica of a shard).
+Monitoring capacity then grows with the edges: a new region's hubs bring its Prometheus pair and its telemetry
+aggregation, and ClickHouse grows by shards, not by mirrored copies.
 
 Progress (19 December 2026): the **object store node** role has its lifecycle. `object-store plan`, `add`, `remove`,
 `replace` and `rollback` show a plan first, hold a new node out of the balancer until it is ready, drain before they
 stop, refuse a change below three nodes, two serving nodes or the master quorum, and restore the previous inventory
-when a step fails; tests are listed under PERF-21. The edge, DNS, hub and control roles, the web page for the lifecycle,
-and the e2e under steady HTTP and DNS load are open.
+when a step fails; tests are listed under PERF-21.
+
+Progress (20 December 2026): the **edge, DNS-edge, DNS and hub** roles have their lifecycle on `dev`.
+`node plan|add|remove|change-role|rollback|status|nameservers` and the **Change without interrupting traffic**
+section of a node page in Fleet web show the plan first. A PoP is enrolled with its endpoint withdrawn and released
+only after its cells are ready and every placed domain is acknowledged; a removed PoP is drained, waited out for the
+routing TTL plus 30 s, stopped, and retired last; a hub is held out of the edges' hub lists until it has verified the
+change log and taken out of them before it stops. Fleet refuses removing the last PoP, leaving fewer than two DNS
+nodes, or removing a node that holds `ns1` or `ns2` or held one in the last 48 hours; `node nameservers` records a
+moved name after public DNS shows it, and refuses to stop the DNS of a node whose address a platform nameserver or a customer nameserver pair uses (`cdnf:dns:nameserver-addresses`). Adding a DNS node no longer moves `ns1` (the holders are pinned). The control
+plane side is `cdnf:edges:lifecycle` and `cdnf:edges:enroll --withdrawn`. Tests run: `EdgeLifecycleTest`,
+`EdgeEnrollmentTest`, `NameserverAddressesCommandTest`, `tests/fleet/test_node_lifecycle.py`, the node page tests in `tests/fleet/test_web.py`, and the
+full Fleet suite. **Open:** `tests/e2e/node_lifecycle.py` (add, remove and re-role edge, DNS, hub and object-store
+nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6) is written but has not run, because no
+disposable fleet was available; the control switchover under load is not qualified; the Fleet web screenshots of the
+new section are not captured; DNS readiness compares the platform zone serial only; ClickHouse, logs and usage nodes
+have no lifecycle of their own (PERF-29); control changes stay on the `control` HA commands.
 
 | Field | Content |
 | --- | --- |
@@ -147,6 +167,21 @@ and the e2e under steady HTTP and DNS load are open.
 | Bounds and permissions | Fleet only, on management networks; panels never get node control. Bounded parallelism and a halt on error rate, latency or store lag, as PERF-34 sets. |
 | Tests | Fleet unit tests for every plan and refusal; an e2e that adds, removes and re-roles edge, DNS, hub and object store nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6 and counts zero failed requests; a control switchover with the panels and API answering throughout. |
 | Docs | The Fleet operations guide (one procedure per change), the Fleet CLI reference (generated), the Fleet web docs and screenshots, troubleshooting for a refused change. |
+
+### FEAT-5: see regional hubs and the edges that read from them in the admin panel
+
+Status: **open**. Proposed and admitted by the owner on 2026-12-20. Today a hub is a row under **Infrastructure →
+Edges** with nothing that marks it as a hub; its report (verified sequence, cache, upstream errors) is stored in
+`edges.capacity.hub` but not shown, and which hub an edge reads from is known only to Fleet (`EDGE_HUBS`) and the
+agent log (`change_log_source_changed`). DNS nodes take zones from the DNS primary and use no hub.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The edge agent reports its current change log source (a hub's edge ID, or `control`) in its heartbeat, and the control plane stores it. **Edges** shows a **Kind** badge (PoP or Hub), a filter by kind, and a **Reads from** column. A hub's page shows its report (verified sequence against the newest segment, cache use, upstream errors) and a tab of the edges that read from it now. **Needs attention** lists a hub that falls behind the newest segment or has no reader while its region has PoPs. |
+| Durable state | One nullable column on `edges` (the reported source and when it was reported), written by the heartbeat; nothing else. Fleet stays the owner of `EDGE_HUBS`; the panel only reads. |
+| Bounds and permissions | Administrators only. The heartbeat field is validated against known hub IDs or `control`; an unknown value is stored as unknown. The readers tab uses cursor pagination. |
+| Tests | Feature tests for the heartbeat field and its validation; a Go test for the agent report on source change and fallback; browser specs for the Edges kind badge, filter, and column and the hub page in both themes with accessibility checks; the ClickHouse outage test still opens the screens. |
+| Docs | The Admin handbook Infrastructure page and its screenshots, the regional hub guide's "Check that it works", the agent heartbeat reference, and the missing-button table. |
 
 ## Performance and scalability programme
 
@@ -797,6 +832,8 @@ handbook page under 1 s p95 at 1,000,000 domains.
   Alertmanager runs as a 3-member cluster; Loki receives only service and error logs, never request logs.
 - **Acceptance:** losing the control region leaves regional alerting working; central Prometheus below 2 million
   active series.
+- **Fleet:** each of these roles is added and removed with the FEAT-4 lifecycle; removing the last member of a pair or
+  quorum is refused.
 
 #### Stage: analytics, exports and Log Push you can trust
 
