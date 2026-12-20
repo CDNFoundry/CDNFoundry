@@ -165,8 +165,10 @@ queues no edge operation. It does not change the timezone of an external Grafana
 | `ipv6_mask_bits` | 48 | 16–64 |
 | `mmdb_stale_hours` | 48 | 1–720 |
 
-`mmdb_stale_hours` is the age at which the health page reports the GeoIP
-database file as degraded. It replaces the `MMDB_STALE_HOURS` environment
+`mmdb_stale_hours` is how long after the updater last verified the GeoIP
+database the health page reports it as degraded. The updater rewrites the file
+only when its content changes, so the check reads the time of the last
+successful check from the `.last-update` file beside it. It replaces the `MMDB_STALE_HOURS` environment
 variable; an upgrade keeps the value the environment held when it was valid.
 
 The masking and finalization fields are active application policy.
