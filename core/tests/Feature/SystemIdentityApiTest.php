@@ -248,6 +248,35 @@ class SystemIdentityApiTest extends TestCase
             ->assertJsonValidationErrors(['nameservers.0.ipv4', 'nameservers.0.ipv6']);
     }
 
+    public function test_dns_identity_stores_the_shared_flag_and_defaults_it_to_false(): void
+    {
+        $this->answeringIpv6('2001:4860:4860::8888', '2606:4700:4700::1111');
+        $admin = User::factory()->admin()->create();
+        $payload = $this->validPayload();
+        $payload['nameservers'][0]['shared'] = true;
+
+        $response = $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertOk();
+
+        $this->assertTrue($response->json('data.settings.nameservers.0.shared'));
+        $this->assertFalse($response->json('data.settings.nameservers.1.shared'));
+        foreach ($response->json('data.settings.customer_nameserver_pairs') as $pair) {
+            foreach ($pair as $nameserver) {
+                $this->assertIsBool($nameserver['shared']);
+            }
+        }
+    }
+
+    public function test_dns_identity_refuses_a_shared_flag_that_is_not_a_boolean(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $payload = $this->validPayload();
+        $payload['nameservers'][0]['shared'] = 'maybe';
+
+        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['nameservers.0.shared']);
+    }
+
     public function test_dns_identity_accepts_ipv4_only_nameserver_glue(): void
     {
         $admin = User::factory()->admin()->create();

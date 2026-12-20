@@ -22,11 +22,13 @@ class PlatformDnsSettingsRequest extends FormRequest
             'nameservers.*.hostname' => ['required', 'distinct', 'string', 'max:253', self::HOSTNAME],
             'nameservers.*.ipv4' => ['required', 'ipv4'],
             'nameservers.*.ipv6' => ['nullable', 'ipv6'],
+            'nameservers.*.shared' => ['boolean'],
             'customer_nameserver_pairs' => ['required', 'array', 'min:1', 'max:8'],
             'customer_nameserver_pairs.*' => ['required', 'array', 'size:2'],
             'customer_nameserver_pairs.*.*.hostname' => ['required', 'string', 'max:253', self::HOSTNAME],
             'customer_nameserver_pairs.*.*.ipv4' => ['required', 'ipv4'],
             'customer_nameserver_pairs.*.*.ipv6' => ['nullable', 'ipv6'],
+            'customer_nameserver_pairs.*.*.shared' => ['boolean'],
             'soa_primary' => ['required', 'string', 'max:253', self::HOSTNAME],
             'soa_mailbox' => ['required', 'string', 'max:253', self::HOSTNAME],
             'soa_refresh' => ['required', 'integer', 'between:300,86400'],
@@ -155,6 +157,12 @@ class PlatformDnsSettingsRequest extends FormRequest
         }
     }
 
+    /** An omitted flag means the address belongs to one DNS node; anything that is not a boolean stays as sent so validation can refuse it. */
+    private static function sharedFlag(mixed $value): mixed
+    {
+        return $value === null || $value === '' ? false : $value;
+    }
+
     private static function normalize(array $input): array
     {
         foreach (['soa_refresh', 'soa_retry', 'soa_expire', 'soa_minimum_ttl', 'default_ttl'] as $field) {
@@ -174,6 +182,7 @@ class PlatformDnsSettingsRequest extends FormRequest
                 $input['nameservers'][$index]['hostname'] = mb_strtolower(rtrim(trim($nameserver['hostname']), '.'));
             }
             $input['nameservers'][$index]['ipv6'] = filled($nameserver['ipv6'] ?? null) ? $nameserver['ipv6'] : null;
+            $input['nameservers'][$index]['shared'] = self::sharedFlag($nameserver['shared'] ?? false);
         }
         if (! isset($input['customer_nameserver_pairs']) && is_array($input['nameservers'] ?? null)) {
             // Omitted: offer the platform nameservers two at a time, as the stored default.
@@ -185,6 +194,7 @@ class PlatformDnsSettingsRequest extends FormRequest
                     $input['customer_nameserver_pairs'][$pairIndex][$index]['hostname'] = mb_strtolower(rtrim(trim($nameserver['hostname']), '.'));
                 }
                 $input['customer_nameserver_pairs'][$pairIndex][$index]['ipv6'] = filled($nameserver['ipv6'] ?? null) ? $nameserver['ipv6'] : null;
+                $input['customer_nameserver_pairs'][$pairIndex][$index]['shared'] = self::sharedFlag($nameserver['shared'] ?? false);
             }
             $input['customer_nameserver_pairs'][$pairIndex] = array_values((array) $input['customer_nameserver_pairs'][$pairIndex]);
         }

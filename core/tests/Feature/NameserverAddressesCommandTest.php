@@ -15,10 +15,10 @@ class NameserverAddressesCommandTest extends TestCase
     public function test_it_lists_platform_nameservers_and_every_customer_pair(): void
     {
         PlatformDnsSetting::query()->create(['id' => 1, 'platform_domain' => 'cdnf.test', 'proxy_hostname' => 'proxy.cdnf.test',
-            'nameservers' => [['hostname' => 'ns1.cdnf.test', 'ipv4' => '192.0.2.1', 'ipv6' => '2001:db8::1'], ['hostname' => 'ns2.cdnf.test', 'ipv4' => '192.0.2.2']],
+            'nameservers' => [['hostname' => 'ns1.cdnf.test', 'ipv4' => '192.0.2.1', 'ipv6' => '2001:db8::1'], ['hostname' => 'ns2.cdnf.test', 'ipv4' => '192.0.2.2', 'shared' => true]],
             'customer_nameserver_pairs' => [
                 [['hostname' => 'ns1.cdnf.test', 'ipv4' => '192.0.2.1'], ['hostname' => 'ns2.cdnf.test', 'ipv4' => '192.0.2.2']],
-                [['hostname' => 'ns3.cdnf.test', 'ipv4' => '192.0.2.3', 'ipv6' => '2001:db8::3'], ['hostname' => 'ns4.cdnf.test', 'ipv4' => '192.0.2.4']],
+                [['hostname' => 'ns3.cdnf.test', 'ipv4' => '192.0.2.3', 'ipv6' => '2001:db8::3', 'shared' => true], ['hostname' => 'ns4.cdnf.test', 'ipv4' => '192.0.2.4']],
             ],
             'soa_primary' => 'ns1.cdnf.test', 'soa_mailbox' => 'hostmaster.cdnf.test', 'soa_refresh' => 3600, 'soa_retry' => 600,
             'soa_expire' => 604800, 'soa_minimum_ttl' => 300, 'default_ttl' => 300]);
@@ -28,8 +28,9 @@ class NameserverAddressesCommandTest extends TestCase
         $this->assertTrue($answer['ok']);
         $this->assertTrue($answer['configured']);
         $this->assertCount(6, $answer['nameservers']);
-        $this->assertSame(['hostname' => 'ns1.cdnf.test', 'use' => 'platform', 'addresses' => ['192.0.2.1', '2001:db8::1']], $answer['nameservers'][0]);
-        $this->assertSame(['hostname' => 'ns3.cdnf.test', 'use' => 'pair 2', 'addresses' => ['192.0.2.3', '2001:db8::3']], $answer['nameservers'][4]);
+        $this->assertSame(['hostname' => 'ns1.cdnf.test', 'use' => 'platform', 'shared' => false, 'addresses' => ['192.0.2.1', '2001:db8::1']], $answer['nameservers'][0]);
+        $this->assertTrue($answer['nameservers'][1]['shared']);
+        $this->assertSame(['hostname' => 'ns3.cdnf.test', 'use' => 'pair 2', 'shared' => true, 'addresses' => ['192.0.2.3', '2001:db8::3']], $answer['nameservers'][4]);
     }
 
     public function test_it_answers_with_no_nameservers_before_the_identity_is_set(): void

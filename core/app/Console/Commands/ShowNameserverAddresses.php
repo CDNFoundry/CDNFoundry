@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 /**
  * Lists every address the platform's nameservers and customer nameserver pairs point at, so Fleet can refuse to stop a
- * DNS node that a delegation still sends resolvers to. It reads only; Fleet runs it before a DNS node leaves.
+ * DNS node that a delegation still sends resolvers to. An address marked shared is announced by several DNS nodes. It reads only; Fleet runs it before a DNS node leaves.
  */
 class ShowNameserverAddresses extends Command
 {
@@ -34,12 +34,12 @@ class ShowNameserverAddresses extends Command
 
     /**
      * @param  array<string, mixed>  $nameserver
-     * @return array{hostname: string, use: string, addresses: list<string>}
+     * @return array{hostname: string, use: string, shared: bool, addresses: list<string>}
      */
     private static function entry(array $nameserver, string $use): array
     {
         $addresses = array_values(array_filter([$nameserver['ipv4'] ?? null, $nameserver['ipv6'] ?? null], fn (mixed $address): bool => is_string($address) && $address !== ''));
 
-        return ['hostname' => (string) ($nameserver['hostname'] ?? ''), 'use' => $use, 'addresses' => $addresses];
+        return ['hostname' => (string) ($nameserver['hostname'] ?? ''), 'use' => $use, 'shared' => ($nameserver['shared'] ?? false) === true, 'addresses' => $addresses];
     }
 }
