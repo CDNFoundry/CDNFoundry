@@ -324,7 +324,7 @@ class FleetWeb:
             return '<p class="empty">No nodes yet. Add the control node on the Nodes page.</p>'
         results = self.results()
         groups = "<h2>Regions and PoPs</h2>" + wv.groups_table(nodes, table)
-        data = [{"name": n, "role": nodes[n]["role"], "inventory": hardware.get(n), "live": self.live.latest.get(n), "check": results.get(n)} for n in sorted(nodes)]
+        data = [{"name": n, "role": nodes[n]["role"], "location": nodes[n].get("location"), "provider": nodes[n].get("provider"), "inventory": hardware.get(n), "live": self.live.latest.get(n), "check": results.get(n)} for n in sorted(nodes)]
         online = sum(1 for d in data if wv.live_state(d["live"], d["check"]) in {"online", "degraded"})
         found = [{"level": f["level"], "text": f"{n}: {f['text']}"} for n in sorted(nodes) for f in inv.findings(nodes[n], hardware.get(n, {}))] + inv.fleet_findings(hardware)
         head = (wv.summary_strip(inv.totals(hardware), online, len(nodes)) if hardware else "")
@@ -910,6 +910,9 @@ class FleetWeb:
                 '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
                 '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option></select></label>'
                 '<label class="inline-field"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it.</span></span></label>'
+                '<label>Region<input name="region" value="global" required autocomplete="off" placeholder="eu"><span class="tip"><span>The area the host serves. Hubs and the topology review group hosts by region.</span></span></label>'
+                '<label>Location<input name="location" autocomplete="off" placeholder="frankfurt"><span class="tip"><span>The site or city that holds the host. Leave empty to use the region. The topology review needs the two DNS names in different locations.</span></span></label>'
+                '<label>Provider<input name="provider" autocomplete="off" placeholder="example-cloud"><span class="tip"><span>Optional. Who owns the host or its network. The topology review compares it.</span></span></label>'
                 '<label>Public IPv4<input name="public_ipv4" required autocomplete="off" placeholder="203.0.113.21"></label>'
                 '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"></label>'
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
@@ -1172,7 +1175,9 @@ class FleetWeb:
             with self.exclusive(), self.vault.session() as work:
                 engine = self._engine(work)
                 name = form["name"]
-                engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "public_ipv4": form["public_ipv4"], **({"draining": True} if form.get("draining") else {})})
+                region = form.get("region", "").strip() or "global"
+                extra = {key: form[key].strip() for key in ("location", "provider") if form.get(key, "").strip()}
+                engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "region": region, "public_ipv4": form["public_ipv4"], **extra, **({"draining": True} if form.get("draining") else {})})
                 engine.set_node_ssh(name, form["public_ipv4"], int(form["ssh_port"]), form["ssh_user"])
             self.vault.record("add-node", json.dumps({"operator": self.operator, "title": f"Add node {name}"}))
             return f"/nodes/{name}", f"Added {name}. Review the plan, then install."

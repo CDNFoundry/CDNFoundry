@@ -57,7 +57,7 @@ SETUP_FEATURE_FIELDS = {
 }
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
 SETUP_NODE_FIELDS = {
-    "name", "role", "region", "location", "pop", "hostname", "public_ipv4", "public_ipv6",
+    "name", "role", "region", "location", "pop", "provider", "hostname", "public_ipv4", "public_ipv6",
     "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "release", "extra_env",
     "enabled", "draining", "health",
 }
@@ -432,6 +432,7 @@ def _node_arguments(
     target.add_argument("--region", required=require_name, help="Region label")
     target.add_argument("--location", required=require_name, help="Location label")
     target.add_argument("--pop", help="PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP")
+    target.add_argument("--provider", help="Who owns the host or its network (a cloud, a data centre, or your own); the topology review compares it. An empty value clears it")
     target.add_argument("--hostname", help="Public host name of the node")
     target.add_argument("--public-ipv4", required=require_name, help="Public IPv4 address")
     target.add_argument("--public-ipv6", help="Public IPv6 address")
@@ -513,6 +514,7 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "region": "region",
         "location": "location",
         "pop": "pop",
+        "provider": "provider",
         "hostname": "hostname",
         "public_ipv4": "public_ipv4",
         "public_ipv6": "public_ipv6",
@@ -1018,6 +1020,7 @@ def execute(args: argparse.Namespace) -> int:
                     "region": node["region"],
                     "location": node["location"],
                     "pop": node.get("pop", node["name"]),
+                    "provider": node.get("provider"),
                     "hostname": node["hostname"],
                     "public_ipv4": node["public_ipv4"],
                     "enabled": node["enabled"],
@@ -1507,7 +1510,7 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             engine.collect_inventory(names)
         recorded = {n: v for n, v in engine.inventory().items() if n in names}
         if args.json:
-            print(json.dumps({n: {**recorded.get(n, {}), "findings": inv_mod.findings(state["nodes"][n], recorded.get(n, {}))} for n in names}, indent=2, sort_keys=True))
+            print(json.dumps({n: {"location": state["nodes"][n].get("location"), "provider": state["nodes"][n].get("provider"), **recorded.get(n, {}), "findings": inv_mod.findings(state["nodes"][n], recorded.get(n, {}))} for n in names}, indent=2, sort_keys=True))
         else:
             print(inventory_table({n: state["nodes"][n] for n in names}, recorded))
             found = [f"{n}: {f['text']}" for n in names for f in inv_mod.findings(state["nodes"][n], recorded.get(n, {}))] + [f["text"] for f in inv_mod.fleet_findings(recorded)]

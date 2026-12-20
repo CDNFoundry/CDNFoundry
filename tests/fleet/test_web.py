@@ -195,6 +195,19 @@ def test_post_without_the_csrf_token_is_refused_and_changes_nothing(served) -> N
     assert web.read(lambda e: e.state())["nodes"] == {}
 
 
+def test_the_add_form_takes_a_region_a_location_and_a_provider(served) -> None:
+    web, port = served
+    assert all(f'name="{field}"' in get(port, "/nodes")[1] for field in ("region", "location", "provider"))
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "dns-1", "role": "dns", "region": "eu", "location": "frankfurt", "provider": "example-cloud",
+                                          "public_ipv4": "203.0.113.5", "ssh_port": "22", "ssh_user": "root"})
+    assert status == 303
+    node = web.read(lambda e: e.state())["nodes"]["dns-1"]
+    assert (node["region"], node["location"], node["provider"]) == ("eu", "frankfurt", "example-cloud")
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "dns-2", "role": "dns", "public_ipv4": "203.0.113.6", "ssh_port": "22", "ssh_user": "root"})
+    node = web.read(lambda e: e.state())["nodes"]["dns-2"]
+    assert (node["region"], node["location"]) == ("global", "global") and "provider" not in node
+
+
 def test_add_node_shows_its_plan_and_the_one_fleet_public_key(served, tmp_path: Path) -> None:
     web, port = served
     status, _, r = add_node(web, port)

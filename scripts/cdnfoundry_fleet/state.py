@@ -289,6 +289,8 @@ class FleetState:
             validate_region(node.get("region", ""))
             validate_region(node.get("location", ""), "location")
             validate_region(node.get("pop") or name, "pop")
+            if node.get("provider") not in (None, ""):
+                validate_region(node["provider"], "provider")
             hostname = validate_hostname(node.get("hostname", ""))
             if hostname in hostnames:
                 raise ValidationError(f"Duplicate hostname: {hostname}")
@@ -428,6 +430,7 @@ class FleetState:
             if (role not in {"edge", "dns-edge"} or not gateway.is_private or gateway.is_loopback
                     or gateway.is_link_local or gateway.is_unspecified or gateway.is_multicast or gateway.is_reserved):
                 raise ValidationError("EDGE_HOST_GATEWAY_IPV4 requires a private edge-host IPv4 address")
+        provider = node.get("provider")
         return {
             "name": name,
             "role": role,
@@ -435,6 +438,8 @@ class FleetState:
             "location": validate_region(node.get("location", node.get("region", "global")), "location"),
             # The site that holds the host. An inventory written before PoPs were recorded has none: each host is then its own PoP.
             "pop": validate_region(node.get("pop") or name, "pop"),
+            # The company that owns the host or its network, for example the cloud or the data centre. Optional: the topology review compares it.
+            **({"provider": validate_region(provider, "provider")} if provider not in (None, "") else {}),
             "hostname": validate_hostname(hostname),
             "public_ipv4": validate_ip(node.get("public_ipv4"), required=True),
             "public_ipv6": validate_ip(node.get("public_ipv6")),

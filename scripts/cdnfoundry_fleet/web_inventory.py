@@ -145,10 +145,10 @@ def inventory_table(rows_data: list[dict[str, Any]], table: Any) -> str:
     for r in rows_data:
         i = r["inventory"] or {}
         disk = inv.worst_disk(i)
-        rows.append([f'<a href="/nodes/{esc(r["name"])}">{esc(r["name"])}</a>', esc(r["role"]), state_cell(r["name"], r["live"], r["check"]),
+        rows.append([f'<a href="/nodes/{esc(r["name"])}">{esc(r["name"])}</a>', esc(r["role"]), esc(r.get("location") or "-"), esc(r.get("provider") or "-"), state_cell(r["name"], r["live"], r["check"]),
                      esc(i.get("cpu_cores") or "-"), esc(memory(i.get("mem_total_mb"))), gauge(r["name"], "memory", i.get("mem_used_pct")), gauge(r["name"], "disk", disk["used_pct"] if disk else None),
                      esc(i.get("kernel") or "-"), esc(i.get("docker") or "-"), esc(i.get("virt") or "-"), esc(uptime(i.get("uptime_s")))])
-    return table(["Host", "Role", "State", "Cores", "Memory", "Memory used", "Fullest disk", "Kernel", "Docker", "Platform", "Uptime"], rows, numeric={3, 4}, label="Hardware of every host")
+    return table(["Host", "Role", "Location", "Provider", "State", "Cores", "Memory", "Memory used", "Fullest disk", "Kernel", "Docker", "Platform", "Uptime"], rows, numeric={5, 6}, label="Hardware of every host")
 
 
 def groups_table(nodes: dict[str, Any], table: Any) -> str:
