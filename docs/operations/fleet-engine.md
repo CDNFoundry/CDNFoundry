@@ -195,8 +195,8 @@ documented sequence. See [Control plane high availability](control-plane-high-av
 A release manifest is a signed file that names exactly what a release contains. Fleet deploys only releases that
 a manifest describes. It never changes an image or a config file on a host outside a release.
 
-CI publishes and scans the images but does not sign a manifest. The release owner builds and signs one with
-`scripts/cdnfoundry-release-manifest`. The owner uses an Ed25519 key that stays outside CI, and the digests come
+CI publishes and scans the images but does not sign a manifest. A signer builds and signs one with
+`scripts/cdnfoundry-release-manifest`, using an Ed25519 key that stays outside CI, and the digests come
 from the published release evidence. The manifest lists:
 
 - every image digest;
