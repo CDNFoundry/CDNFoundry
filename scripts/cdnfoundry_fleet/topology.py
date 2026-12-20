@@ -42,6 +42,24 @@ RULES = (
     "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "object-store-nodes", "hardware-minimum",
 )
 
+# What each rule is called on screen. The id stays the stable name in scripts and documentation.
+RULE_TITLES = {
+    "dns-node-count": "Too few DNS nodes",
+    "nameservers-locations": "ns1 and ns2 share a location",
+    "customer-pair-locations": "A customer pair shares a location",
+    "shared-address-locations": "A shared address is announced from one location",
+    "edge-pops": "Too few PoP locations",
+    "hub-per-region": "Too few hubs in a region",
+    "hub-not-on-pop": "A hub sits on a PoP host",
+    "monitoring-off-edge": "Monitoring runs on an edge host",
+    "control-standby-location": "The control standby shares a location",
+    "object-store-nodes": "The object store is too small or in one place",
+    "hardware-minimum": "A host is below the minimum hardware",
+}
+
+# The subject of a rule that did not run, shown under "Not checked".
+RULE_TOPICS = {"customer-pair-locations": "Customer nameserver pairs", "hardware-minimum": "Hardware of the hosts"}
+
 # How each role is installed. `node add` is the command that installs a node already in the plan; the two roles it does not
 # install have their own path, because the first control node starts the control plane and a usage node holds a database.
 INSTALL_PATHS: tuple[dict[str, Any], ...] = (
@@ -112,7 +130,7 @@ def _suggestion(state: dict[str, Any], role: str, region: str, location: str | N
 
 def _finding(rule: str, severity: str, nodes: list[str], message: str, fix: str, *, command: str = "", gap: int = 1,
              suggest: dict[str, Any] | None = None) -> dict[str, Any]:
-    return {"rule": rule, "severity": severity, "nodes": nodes, "message": message, "fix": fix, "command": command, "gap": gap, "suggest": suggest}
+    return {"rule": rule, "title": RULE_TITLES[rule], "severity": severity, "nodes": nodes, "message": message, "fix": fix, "command": command, "gap": gap, "suggest": suggest}
 
 
 def _join(names: list[str]) -> str:
@@ -406,9 +424,9 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _dns_node_count(state)
     findings += _nameserver_locations(state)
     if nameservers is None:
-        skipped.append({"rule": "customer-pair-locations", "reason": "The nameserver pairs of the control plane were not read" + (f" ({nameservers_error})" if nameservers_error else "") + ", so the customer pairs are not checked."})
+        skipped.append({"rule": "customer-pair-locations", "topic": RULE_TOPICS["customer-pair-locations"], "reason": "The nameserver pairs of the control plane were not read" + (f" ({nameservers_error})" if nameservers_error else "") + ", so the customer pairs are not checked."})
     elif not nameservers.get("configured", True) and not nameservers.get("nameservers"):
-        skipped.append({"rule": "customer-pair-locations", "reason": "System DNS identity has no customer nameserver pairs yet."})
+        skipped.append({"rule": "customer-pair-locations", "topic": RULE_TOPICS["customer-pair-locations"], "reason": "System DNS identity has no customer nameserver pairs yet."})
     else:
         findings += _customer_pairs(state, nameservers)
     findings += _shared_address_locations(state)
@@ -421,7 +439,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _hardware(state, hardware)
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:
-        skipped.append({"rule": "hardware-minimum", "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})
+        skipped.append({"rule": "hardware-minimum", "topic": RULE_TOPICS["hardware-minimum"], "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})
     findings.sort(key=lambda f: (f["severity"] != ERROR, RULES.index(f["rule"])))
     return {"ok": not findings, "findings": findings, "skipped": skipped, "next_node": _next_node(findings), "addresses": _address_report(state), "install_paths": list(INSTALL_PATHS)}
 
@@ -453,7 +471,7 @@ def render_text(result: dict[str, Any]) -> list[str]:
     errors = sum(1 for f in findings if f["severity"] == ERROR)
     lines = [f"Topology review: {len(findings)} finding(s), {errors} error(s) and {len(findings) - errors} warning(s)." if findings else "Topology review: the design passes every rule that ran."]
     for f in findings:
-        lines += ["", f"[{f['severity']}] {f['rule']}  ({_join(f['nodes']) or 'no node'})", f"  {f['message']}", f"  Fix: {f['fix']}"]
+        lines += ["", f"[{f['severity']}] {f['rule']}: {f['title']}  ({_join(f['nodes']) or 'no node'})", f"  {f['message']}", f"  Fix: {f['fix']}"]
         if f["command"]:
             lines.append(f"  Run: {f['command']}")
     if result["skipped"]:
