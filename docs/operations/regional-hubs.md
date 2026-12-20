@@ -43,8 +43,14 @@ Adding the first hub turns on the optional single-node [object store](object-sto
 
 ## Check that it works
 
+In the admin panel, open **Infrastructure → Edges**. A hub has a **Hub** badge under **Kind**, and the **Kind** filter set to *Hub* lists only hubs. For each PoP, **Reads from** names the hub it last read the change log from, or *Control* after a fallback. It reads *Not reported* until the agent sends its first heartbeat that names a source, and *Unknown* when the agent names a host that is not an enrolled hub.
+
+Open a hub to see its report: the **Verified sequence** against the **Newest published segment**, **Cache use**, and **Upstream errors**. The **Edges reading from this hub** tab lists the PoPs that named this hub within the last heartbeat freshness window. The hub's page lists under **Needs attention** a hub that is more than five minutes behind a published segment, and a hub with no reader while an enabled PoP of its continent exists. See [Infrastructure screens](../handbook/admin/infrastructure.md#hubs).
+
+The same facts as stored values:
+
 - The control plane records each hub's heartbeat and the last sequence it verified in `edges.change_log_verified_sequence`. A hub that has verified the log reports the sequence of the newest published segment.
-- An agent logs `change_log_source_changed` with the source it reads from, `hub <hub id>` while a hub answers and `control` after a fallback.
+- An agent logs `change_log_source_changed` with the source it reads from, `hub <hub id>` while a hub answers and `control` after a fallback. It also reports that source as `change_log_source` in its heartbeat, stored in `edges.change_log_source`.
 - An agent records its last verified sequence in `change-log-position.json` in its state directory and reports it as `change_log_verified_sequence` in its heartbeat. An agent that [applies the log](runtime-generations.md#fill-the-store-from-the-change-log) also reports `change_log_applied_sequence`, which is stored in `edges.change_log_applied_sequence` and never exceeds the verified sequence.
 
 ## When something fails

@@ -16,16 +16,21 @@ hosts, and each server pulls its configuration from the control plane.
 **Where:** **Infrastructure → Edges**, at `/admin/edges`.
 **Who:** administrators.
 
-<Screenshot name="admin-edges" alt="The Edges list in the admin panel, showing each PoP with its status, location, heartbeat, serving state, and version drift." caption="Edges. One row per point of presence." />
+<Screenshot name="admin-edges" alt="The Edges list in the admin panel, showing each PoP and regional hub with its kind, status, serving state, where it reads the change log from, location, heartbeat, and version drift." caption="Edges. One row per point of presence and per regional hub." />
 
 An edge is one point of presence: a host that serves traffic through up to
-eight cells. The list shows each edge's **Status**, **Location**, when the
+eight cells. The list also shows each [regional hub](../../architecture/regional-hubs.md),
+which relays the change log and serves no traffic. **Kind** says *PoP* or
+*Hub*, and the **Kind** filter narrows the list to one of them. The list shows
+each edge's **Status**, where it **Reads from**, its **Location**, when the
 **Control last heard** from it, whether other PoPs see it **Serving**, its
 **Cells**, and **Version drift** between the versions it runs and the ones it
 should run.
 
 | Column | Healthy looks like |
 | --- | --- |
+| **Kind** | *PoP* for a host that serves traffic, *Hub* for a regional hub |
+| **Reads from** | The hub's name when a hub answers, *Control* after a fallback to the control plane. *Not reported* until the agent sends its first source, and *Unknown* when it names a host that is not an enrolled hub. A hub shows *Not applicable* here and under **Serving** |
 | **Status** | *Active* |
 | **Control last heard** | Seconds or a minute ago. An edge that stops sending heartbeats becomes stale and is taken out of new placements |
 | **Serving** | *Serving*: other PoPs reach it. *Not serving* or *Unknown* needs a look, whatever the heartbeat says |
@@ -66,6 +71,36 @@ edge. The **More** menu holds the actions. Each asks for confirmation:
 **How you know a change took effect:** the edge's **Status** changes, and on a
 domain moved off a drained edge the **Latest change** card no longer lists it.
 Procedures: [Edges and placement](../../guides/edges.md).
+
+### Hubs
+
+Select a hub to open its page. A hub has no cells, pool endpoints, or serving
+state, so its page shows these instead.
+
+<Screenshot name="admin-hub-view" alt="A regional hub's page with its report: control last heard, agent version, verified sequence, newest published segment, cache use, cached segments and objects, upstream errors, and the tab of edges that read from it." caption="A hub's page. The report is what the hub last sent; the tab lists the edges that read from it now." />
+
+| Field | What it tells you |
+| --- | --- |
+| **Verified sequence** | The last change log sequence the hub has checked against the platform signature |
+| **Newest published segment** | The last sequence of the newest segment the control plane has published. A healthy hub reaches it within minutes |
+| **Cache use**, **Cached segments**, **Cached objects** | What the hub holds, as of its last report |
+| **Upstream errors** | Failed reads from the control plane since the hub started. A count that keeps rising means the hub cannot reach the control plane |
+
+The **Edges reading from this hub** tab lists those PoPs one page at a time,
+with cursor paging. A PoP leaves the tab when its
+heartbeat is no longer fresh or names another source.
+
+**Needs attention** appears above the tabs and lists only problems:
+
+| Row | Meaning and fix |
+| --- | --- |
+| **Hub is behind the change log** | The hub has not verified a segment that was published more than five minutes ago. Read the hub log for a refused segment or an upstream failure; see [Run a regional hub](../../operations/regional-hubs.md#when-something-fails) |
+| **No edge reads from this hub** | The hub is enabled, and an enabled PoP exists on its continent, but no PoP names it as its source. Check the hub list Fleet gave those PoPs and the hub address |
+
+The actions **Drain** and **Undrain** do not apply to a hub. To remove a hub,
+disable it here, then run `node remove` in Fleet; see
+[Add, remove, or re-role a node](../../operations/node-changes.md#add-or-remove-a-hub).
+The panel only reads which hub an edge uses. Fleet owns each edge's hub list.
 
 ## Service pools
 

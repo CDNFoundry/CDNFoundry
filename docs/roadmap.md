@@ -170,7 +170,12 @@ have no lifecycle of their own (PERF-29); control changes stay on the `control` 
 
 ### FEAT-5: see regional hubs and the edges that read from them in the admin panel
 
-Status: **open**. Proposed and admitted by the owner on 2026-12-20. Today a hub is a row under **Infrastructure →
+Status: **implemented on `dev`, one gate open**. Admitted by the owner on 2026-12-20. Done: the agent reports its change log
+source in its heartbeat (Go test); `edges.change_log_source` and `change_log_source_reported_at` (expand-only migration,
+unknown values stored as `unknown`, older agents unaffected); the Edges list shows hubs with a **Kind** badge and filter and a
+**Reads from** column; a hub's page shows its report, the **Edges reading from this hub** tab (cursor pagination) and **Needs
+attention**; PHP feature tests, Playwright specs in both themes with accessibility checks, handbook screenshots, and the
+documentation pages named below. Open gate: a live check against a real hub and agents on staging. Originally: today a hub is a row under **Infrastructure →
 Edges** with nothing that marks it as a hub; its report (verified sequence, cache, upstream errors) is stored in
 `edges.capacity.hub` but not shown, and which hub an edge reads from is known only to Fleet (`EDGE_HUBS`) and the
 agent log (`change_log_source_changed`). DNS nodes take zones from the DNS primary and use no hub.

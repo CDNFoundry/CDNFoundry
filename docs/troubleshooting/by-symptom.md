@@ -282,6 +282,8 @@ different menus. Check the condition before you suspect a fault:
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
+| **Edges reading from this hub** tab and **Hub report** on an edge page | The row is a hub. A PoP shows **Live edge status**, **Cells**, and **Pool endpoints** instead |
+| **Hub is behind the change log** or **No edge reads from this hub** under **Needs attention** | The edge is a hub, and the condition holds: more than five minutes behind a published segment, or no PoP of its continent names it as its source |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |
 | **Show the plan for vX.Y.Z** on the Fleet web **Security** page | A check found a security patch of the running release and it passed every check |
 | **Turn on automatic security patches** on the Fleet web **Security** page | Fleet signs releases with its own key: you have not pinned your own release key |

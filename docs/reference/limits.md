@@ -114,6 +114,8 @@ These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
 | Concurrent reads from the control plane by one hub | 8, with 4 background object fetches |
 | Attempt timeout | 4 seconds for a hub, 10 seconds for the control region |
 | Retry of a failed source | After 30 seconds, doubling to 5 minutes |
+| A hub reported as behind | After a segment has been published for 5 minutes and the hub has not verified it |
+| Source value in a heartbeat | 64 characters; `control`, an enrolled hub's edge ID, or stored as `unknown` |
 
 See [Regional hubs](../architecture/regional-hubs.md).
 

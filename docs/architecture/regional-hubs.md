@@ -22,7 +22,7 @@ control plane  ->  hub (2 per region)  ->  edge agent
 4. The hub fetches the objects the segment names and checks each against its digest. It does this in the background, a few at a time. An object nobody has asked for yet is read through from the control plane when an agent asks for it.
 5. An agent asks its first hub for segments after the last one it verified. If that hub does not answer, it asks the second hub, then the control region. It verifies every segment itself, whichever source answered.
 
-The agent records the last sequence it verified and reports it in its heartbeat. By default the agent does not apply the log to serving: the per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host. A node can opt in to [applying the log](change-log.md#how-an-agent-applies-the-log) with `EDGE_STORE_FROM_CHANGE_LOG=true`; it then also reports the last sequence it applied.
+The agent records the last sequence it verified and reports it in its heartbeat. By default the agent does not apply the log to serving: the per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host. A node can opt in to [applying the log](change-log.md#how-an-agent-applies-the-log) with `EDGE_STORE_FROM_CHANGE_LOG=true`; it then also reports the last sequence it applied. An agent that follows the log also reports where it read from, a hub's edge ID or `control`, so the admin panel can show which edges read from which hub; see [Infrastructure screens](../handbook/admin/infrastructure.md#hubs).
 
 ## Why a hub reads through the control plane
 
