@@ -247,17 +247,10 @@ final class PlatformSettings
 
     private function currentPersistedValues(string $group, array $values): array
     {
-        if ($group === 'dns_lifecycle') {
-            // Older nodes may still read this retired field during a rolling upgrade.
-            return array_diff_key($values, ['domain_claim_lifetime_hours' => true]);
-        }
-        if ($group !== 'edge_runtime') {
-            return $values;
-        }
-
-        return array_diff_key($values, array_flip([
-            'telemetry_quorum_edges', 'telemetry_max_age_seconds', 'telemetry_future_skew_seconds',
-        ]));
+        // During a rolling upgrade the stored row can hold fields this release does not know: a field a newer release's
+        // migration added, or one an older release still reads. They stay stored, so neither release loses them, and
+        // this release reads only its own fields.
+        return array_intersect_key($values, $this->definition($group)['fields']);
     }
 
     private static function validCidr(string $cidr): bool

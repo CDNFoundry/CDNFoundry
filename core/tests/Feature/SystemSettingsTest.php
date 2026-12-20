@@ -9,6 +9,7 @@ use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\Domain;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Support\PlatformSettings as PlatformSettingsStore;
 use App\Support\RequestRuleData;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Infolists\Components\TextEntry;
@@ -182,6 +183,26 @@ class SystemSettingsTest extends TestCase
             ->patchJson('/api/admin/system/settings/dns_lifecycle', ['values' => ['deprovision_delay_days' => 8]])
             ->assertOk();
         $this->assertSame(72, $setting->refresh()->values['domain_claim_lifetime_hours']);
+    }
+
+    public function test_a_field_a_newer_release_added_does_not_break_reading_or_saving(): void
+    {
+        // The migration of a newer release runs before the older release's workers stop.
+        $setting = SystemSetting::query()->findOrFail('telemetry');
+        $setting->update(['values' => [...$setting->values, 'field_from_a_newer_release' => 5]]);
+        $admin = User::factory()->admin()->create();
+
+        $this->assertIsArray(app(PlatformSettingsStore::class)->values('telemetry'));
+        $this->actingAs($admin)->getJson('/api/admin/system/settings/telemetry')->assertOk()
+            ->assertJsonMissing(['key' => 'field_from_a_newer_release']);
+        $field = array_key_first(config('platform.groups.telemetry.fields'));
+        $this->withHeader('Idempotency-Key', (string) Str::uuid())
+            ->patchJson('/api/admin/system/settings/telemetry', ['values' => [$field => app(PlatformSettingsStore::class)->get('telemetry', $field)]])
+            ->assertOk();
+        $this->withHeader('Idempotency-Key', (string) Str::uuid())
+            ->patchJson('/api/admin/system/settings/telemetry', ['values' => ['field_from_a_newer_release' => 6]])
+            ->assertUnprocessable();
+        $this->assertSame(5, $setting->refresh()->values['field_from_a_newer_release']);
     }
 
     public function test_domain_deprovisioning_uses_the_database_window_not_environment_configuration(): void
