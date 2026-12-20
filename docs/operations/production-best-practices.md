@@ -261,7 +261,7 @@ Accept a production release only when all four conditions hold, each checked on 
 1. The code for the exact revision is in the release.
 2. The operator and user documentation matches it.
 3. The automated tests and the real-runtime qualification pass.
-4. The browser suite passes, and the owner completes the external-network checklist.
+4. The browser suite passes, and the external-network checklist is complete.
 
 Use [Production qualification](production-qualification.md) for evidence,
 [Incident runbooks](runbooks.md) for failures, and

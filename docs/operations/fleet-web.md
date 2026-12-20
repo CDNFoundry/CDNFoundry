@@ -398,7 +398,7 @@ install again.
 
 | Message | What to do |
 | --- | --- |
-| The daily patch check has not run since a date, or the status feed cannot be read | Nothing in Fleet. Ask the project owner to look at the **Security patches** workflow. Fleet still checks every patch itself. |
+| The daily patch check has not run since a date, or the status feed cannot be read | Nothing in Fleet. The project's patch automation is late or its feed is unreachable; the next run catches up. Fleet still checks every patch itself. |
 | Security patches for this release are blocked | The project must publish a newer release that carries the fixes. |
 | vX.Y.Z is out | A newer normal release exists. Upgrade on [Upgrade](#upgrade); the running series gets no more patches. |
 | Fleet refused vX.Y.Z | The patch failed a check. Do not install it; report it to the project. |
