@@ -200,6 +200,21 @@
     paint();
   }
 
+  /* ---- field help: Escape hides the open help until the field loses focus or the pointer leaves ---- */
+  document.addEventListener('keydown', function (event) {
+    var label = event.key === 'Escape' && event.target.closest && event.target.closest('label');
+    if (label && one('.tip', label)) { label.setAttribute('data-tip-closed', ''); }
+  });
+  function closedLabel(event) { return event.target.closest && event.target.closest('label[data-tip-closed]'); }
+  document.addEventListener('focusout', function (event) {
+    var label = closedLabel(event);
+    if (label) { label.removeAttribute('data-tip-closed'); }
+  });
+  document.addEventListener('mouseout', function (event) {
+    var label = closedLabel(event);
+    if (label && !label.contains(event.relatedTarget) && !label.contains(document.activeElement)) { label.removeAttribute('data-tip-closed'); }
+  });
+
   var logs = one('.job[data-logs-url]');
   if (logs) { initLogs(logs); }
   if (one('[data-live-node]')) { initLive(); }

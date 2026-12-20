@@ -102,9 +102,9 @@ def automatic_section(config: dict[str, Any], timer: str, available: bool, reaso
         return f'<p class="empty">{esc(reason)}</p>' + runs
     if not config.get("auto"):
         fields = ('<label>Maintenance window<input name="window" required autocomplete="off" pattern="([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="02:00-04:00">'
-                  '<span class="hint">HH:MM-HH:MM in this machine\'s local time. The timer starts at the beginning of the window.</span></label>'
+                  '<span class="tip"><span>HH:MM-HH:MM in this machine\'s local time. The timer starts at the beginning of the window.</span></span></label>'
                   '<label>Vault passphrase file<input name="passphrase_file" required autocomplete="off" placeholder="/home/operator/.config/cdnfoundry/fleet-passphrase">'
-                  '<span class="hint">A file only you can read (chmod 600). The timer unlocks the vault with it.</span></label>')
+                  '<span class="tip"><span>A file only you can read (chmod 600). The timer unlocks the vault with it.</span></span></label>')
         return ('<p>Off. When on, Fleet installs a verified security patch of the running release once a day inside the window, never a normal release.</p>'
                 + form("/patches/auto/on", "Turn on automatic security patches", fields=fields) + runs)
     state = state_word("bad", "Paused") if config.get("paused") else state_word("ok", "On")

@@ -370,8 +370,8 @@ class FleetWeb:
                   "p95_latency_ms": ("Halt above this 95th percentile latency (ms)", "50 to 60000. Request time of the changed hosts."),
                   "store_lag_seconds": ("Halt above this store lag (seconds)", "5 to 3600. Lag of the changed hosts.")}
         fields = ('<label>Rollout mode<select name="mode">' + "".join(f'<option value="{m}"{" selected" if values["mode"] == m else ""}>{"One host at a time" if m == "serial" else "In waves"}</option>' for m in ro.ROLLOUT_MODES)
-                  + '</select><span class="hint">In waves runs the waves of the plan for every upgrade; one host at a time is the default.</span></label>'
-                  + "".join(f'<label>{esc(labels[k][0])}<input name="{k}" inputmode="decimal" value="{esc(values[k])}" placeholder="{esc(ro.SETTINGS[k][0])}" required><span class="hint">{esc(labels[k][1])}</span></label>' for k in ro.SETTINGS))
+                  + '</select><span class="tip"><span>In waves runs the waves of the plan for every upgrade; one host at a time is the default.</span></span></label>'
+                  + "".join(f'<label>{esc(labels[k][0])}<input name="{k}" inputmode="decimal" value="{esc(values[k])}" placeholder="{esc(ro.SETTINGS[k][0])}" required><span class="tip"><span>{esc(labels[k][1])}</span></span></label>' for k in ro.SETTINGS))
         return self.action_form("/rollout/settings", "Save rollout settings", fields=fields)
 
     def _logs_page(self, path: str, nodes: dict[str, Any], query: dict[str, list[str]]) -> tuple[int, str]:
@@ -539,10 +539,10 @@ class FleetWeb:
         name = plan.get("name") or self.read(lambda e: StandbySetup(e).next_name(state))
         form = (f'<label>Standby name<input name="name" value="{esc(name)}" required pattern="[a-z0-9][a-z0-9-]*" autocomplete="off" placeholder="control-b"></label>'
                 f'<label>Standby public IPv4<input name="host" value="{esc(plan.get("host", ""))}" required autocomplete="off" placeholder="203.0.113.11"></label>'
-                f'<label>SSH user<input name="ssh_user" value="{esc(plan.get("ssh_user", "root"))}" required pattern="[a-z_][a-z0-9_-]*" autocomplete="off" placeholder="root"><span class="hint">Any user with passwordless sudo works.</span></label>'
+                f'<label>SSH user<input name="ssh_user" value="{esc(plan.get("ssh_user", "root"))}" required pattern="[a-z_][a-z0-9_-]*" autocomplete="off" placeholder="root"><span class="tip"><span>Any user with passwordless sudo works.</span></span></label>'
                 f'<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="{esc(plan.get("ssh_port", "22"))}" required placeholder="22"></label>'
-                f'<label>Standby private address<input name="replication_address" value="{esc(plan.get("replication_address", ""))}" autocomplete="off" placeholder="10.0.0.12"><span class="hint">Optional. Fleet reads it from the host when there is exactly one private address.</span></label>'
-                f'<label>Active private address<input name="active_replication_address" value="{esc(plan.get("active_replication_address", ""))}" autocomplete="off" placeholder="10.0.0.11"><span class="hint">Optional, same rule.</span></label>')
+                f'<label>Standby private address<input name="replication_address" value="{esc(plan.get("replication_address", ""))}" autocomplete="off" placeholder="10.0.0.12"><span class="tip"><span>Optional. Fleet reads it from the host when there is exactly one private address.</span></span></label>'
+                f'<label>Active private address<input name="active_replication_address" value="{esc(plan.get("active_replication_address", ""))}" autocomplete="off" placeholder="10.0.0.11"><span class="tip"><span>Optional, same rule.</span></span></label>')
         out = ["<p>A standby is a second control node that copies the first and takes over when you promote it. DNS and HTTP keep serving while control is down; the standby restores the panel and API.</p>",
                "<h2>Step 1: point the addresses</h2>",
                f"<p>Create or change these records <b>before</b> you add the standby. The two client names point at the <b>active</b> node ({esc(controls[0])}), not the standby. "
@@ -591,27 +591,27 @@ class FleetWeb:
             "/config/feature/monitoring", "Save monitoring", fields=(
                 f'<label>Monitoring<select name="mode" data-testid="monitoring-mode">{options(("disabled", "colocated", "dedicated"), mon["mode"], {"disabled": "Off", "colocated": "On the control node", "dedicated": "On its own host"})}</select></label>'
                 f'<label>Monitoring host<select name="host" data-testid="monitoring-host"><option value="">None</option>{options(monitors, mon.get("host"))}</select>'
-                '<span class="hint">Only for its own host: a host with the monitoring role that can reach the control database.</span></label>'))
+                '<span class="tip"><span>Only for its own host: a host with the monitoring role that can reach the control database.</span></span></label>'))
         central = self.action_form(
             "/config/feature/logs", "Save central logs", fields=(
                 f'<label>Central logs<select name="mode" data-testid="logs-mode">{options(("disabled", "centralized"), logs["mode"], {"disabled": "Off", "centralized": "On"})}</select></label>'
                 f'<label>Log host<select name="host" data-testid="logs-host"><option value="">None</option>{options(hosts, logs.get("host"))}</select></label>'
-                f'<label>Endpoint<input name="endpoint" value="{esc(logs.get("endpoint") or "")}" autocomplete="off" placeholder="https://logs.example.com"><span class="hint">Where logs are sent. Leave empty to keep them on the log host.</span></label>'))
+                f'<label>Endpoint<input name="endpoint" value="{esc(logs.get("endpoint") or "")}" autocomplete="off" placeholder="https://logs.example.com"><span class="tip"><span>Where logs are sent. Leave empty to keep them on the log host.</span></span></label>'))
         backup = self.action_form(
             "/config/feature/backups", "Save backups", fields=(
                 f'<label>Backups<select name="mode" data-testid="backups-mode">{options(("disabled", "control", "all-stateful"), backups["mode"], {"disabled": "Off", "control": "Control plane", "all-stateful": "Every stateful host"})}</select></label>'
-                f'<label>Repository<input name="repository" value="{esc(backups.get("repository") or "")}" autocomplete="off" placeholder="s3:https://storage.example/bucket/cdnfoundry"><span class="hint">The restic repository location, for example an S3 bucket URL.</span></label>'
+                f'<label>Repository<input name="repository" value="{esc(backups.get("repository") or "")}" autocomplete="off" placeholder="s3:https://storage.example/bucket/cdnfoundry"><span class="tip"><span>The restic repository location, for example an S3 bucket URL.</span></span></label>'
                 f'<label>Region<input name="region" value="{esc(backups.get("region") or "us-east-1")}" autocomplete="off" placeholder="us-east-1"></label>'
-                '<label>Access key ID<input name="access_key" type="password" autocomplete="off" spellcheck="false" placeholder="Leave empty to keep the saved key"><span class="hint">The S3 access key for the repository. It is stored in the Fleet vault and never shown again.</span></label>'
-                '<label>Secret access key<input name="secret_key" type="password" autocomplete="off" spellcheck="false" placeholder="Leave empty to keep the saved key"><span class="hint">The S3 secret paired with the access key ID. Leave empty to retain the saved secret.</span></label>'))
+                '<label>Access key ID<input name="access_key" type="password" autocomplete="off" spellcheck="false" placeholder="Leave empty to keep the saved key"><span class="tip"><span>The S3 access key for the repository. It is stored in the Fleet vault and never shown again.</span></span></label>'
+                '<label>Secret access key<input name="secret_key" type="password" autocomplete="off" spellcheck="false" placeholder="Leave empty to keep the saved key"><span class="tip"><span>The S3 secret paired with the access key ID. Leave empty to retain the saved secret.</span></span></label>'))
         probe = self.action_form(
             "/config/feature/origin_probe", "Save origin checks", fields=(
                 f'<label>Origin health-check worker<select name="mode" data-testid="origin-probe-mode">{options(("disabled", "enabled"), features.get("origin_probe", {}).get("mode", "disabled"), {"disabled": "Off", "enabled": "On every edge host"})}</select>'
-                '<span class="hint">Starts one small container beside each edge agent to run the origin checks. Turn on Active origin monitoring in Platform settings too; with it off the container stays idle.</span></label>'))
+                '<span class="tip"><span>Starts one small container beside each edge agent to run the origin checks. Turn on Active origin monitoring in Platform settings too; with it off the container stays idle.</span></span></label>'))
         scanner = self.action_form(
             "/config/feature/upload_scanner", "Save upload scanner", fields=(
                 f'<label>Upload scanner<select name="mode" data-testid="upload-scanner-mode">{options(("disabled", "enabled"), features.get("upload_scanner", {}).get("mode", "disabled"), {"disabled": "Off", "enabled": "On every edge host"})}</select>'
-                '<span class="hint">Runs ClamAV beside the cells and needs about 1 GiB of memory on each edge host. After deploying, offer upload scanning on the service pool in the Admin panel.</span></label>'))
+                '<span class="tip"><span>Runs ClamAV beside the cells and needs about 1 GiB of memory on each edge host. After deploying, offer upload scanning on the service pool in the Admin panel.</span></span></label>'))
         return ('<p class="hint">Saving changes the plan only. Use Deploy changes below to send it to the hosts.</p>' + monitoring + central + backup + probe + scanner)
 
     def _tls_section(self, state: dict[str, Any]) -> str:
@@ -703,7 +703,7 @@ class FleetWeb:
             listing = '<p class="empty" data-testid="management-networks-open">No restriction. Anyone can reach the administrator panel.</p>'
         add = self.action_form("/management-networks/add", "Add", fields=(
             '<label>Add networks<input name="networks" required autocomplete="off" placeholder="203.0.113.0/24, 2001:db8::/32" data-testid="management-network-input">'
-            '<span class="hint">One or more CIDRs or single addresses, separated by spaces or commas. Every fleet node address is allowed automatically.</span></label>'))
+            '<span class="tip"><span>One or more CIDRs or single addresses, separated by spaces or commas. Every fleet node address is allowed automatically.</span></span></label>'))
         return f"{listing}{add}"
 
     def _resume_panel(self, order: list[str], done: set[str]) -> str:
@@ -750,7 +750,7 @@ class FleetWeb:
         if any(n not in have for n in order):
             out.append(self.action_form("/deploy/ssh-defaults", "Save this login for hosts without one", primary=True, fields=(
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
-                '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"><span class="hint">Change it if your servers do not use 22. You can set a different port per host on its page.</span></label>')))
+                '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"><span class="tip"><span>Change it if your servers do not use 22. You can set a different port per host on its page.</span></span></label>')))
         out.append(self.action_form("/deploy/test", "Test connections", primary=all(n in have for n in order)))
         out.append('<h3 id="dns">b. DNS names and certificates</h3><p>Caddy gets Let\'s Encrypt certificates for <b>control</b>, <b>grafana</b>, and <b>telemetry</b> when the control node starts. '
                    'That works only if 1.1.1.1 sees those names pointing at the host. See <a href="/dns">DNS names</a> for the exact records and a check, or '
@@ -867,7 +867,7 @@ class FleetWeb:
             have = self.read(lambda e: e.targets(state))
             login = have.get(name)
             ssh_form = self.action_form(f"/nodes/{esc(name)}/ssh", "Save SSH login", fields=(
-                f'<label>SSH user<input name="ssh_user" value="{esc(login.user if login else "root")}" required autocomplete="off" placeholder="root"><span class="hint">root, or a user with passwordless sudo.</span></label>'
+                f'<label>SSH user<input name="ssh_user" value="{esc(login.user if login else "root")}" required autocomplete="off" placeholder="root"><span class="tip"><span>root, or a user with passwordless sudo.</span></span></label>'
                 f'<label>Address<input name="ssh_host" value="{esc(login.host if login else node["public_ipv4"])}" required autocomplete="off" placeholder="203.0.113.21"></label>'
                 f'<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="{login.port if login else 22}" required placeholder="22"></label>'))
             facts = table(["Role", "Host", "IPv4", "Release"], label="Node facts", rows=[[esc(node["role"]), esc(node["hostname"]), esc(node["public_ipv4"]), esc(node["release"])]])
@@ -875,7 +875,7 @@ class FleetWeb:
                 return 200, self.layout(path, name, facts + "<h2>SSH login</h2><p>Fleet has no login saved for this host. Save one, then add the Fleet key on the <a href=\"/deploy#connect\">Deploy page</a>.</p>" + ssh_form, flash)
             plan = self.read(lambda e: e.bootstrap_plan(name))
             enroll = any(s.kind == "enroll" for s in plan.steps)
-            geo = ('<label>Country code<input name="country" value="US" maxlength="2" required placeholder="US"><span class="hint">Places this PoP in Geo-DNS.</span></label>'
+            geo = ('<label>Country code<input name="country" value="US" maxlength="2" required placeholder="US"><span class="tip"><span>Places this PoP in Geo-DNS.</span></span></label>'
                    '<label>Continent code<input name="continent" value="NA" maxlength="2" required placeholder="NA"></label>') if enroll else ""
             body = (facts + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
                     + "<h2>Install only this host</h2><p>Most people use the <a href=\"/deploy\">Deploy page</a> to install everything in order.</p><ol>" + "".join(f"<li>{esc(s.label())}</li>" for s in plan.steps) + "</ol>"
@@ -919,8 +919,8 @@ class FleetWeb:
         if path == "/backups":
             controls = "".join(f"<option>{esc(n)}</option>" for n, v in sorted(nodes.items()) if v["role"] == "control")
             fields = (f'<label>Control node<select name="node">{controls}</select></label>'
-                      '<label>Snapshot ID<input name="snapshot" required pattern="[0-9a-f]{8,64}" autocomplete="off" placeholder="1a2b3c4d"><span class="hint">The backup to restore, from the Backups page. 8 to 64 hexadecimal characters.</span></label>'
-                      '<label>Preflight operation UUID<input name="operation" autocomplete="off" placeholder="0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"><span class="hint">Only for overwriting a live control node.</span></label>'
+                      '<label>Snapshot ID<input name="snapshot" required pattern="[0-9a-f]{8,64}" autocomplete="off" placeholder="1a2b3c4d"><span class="tip"><span>The backup to restore, from the Backups page. 8 to 64 hexadecimal characters.</span></span></label>'
+                      '<label>Preflight operation UUID<input name="operation" autocomplete="off" placeholder="0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"><span class="tip"><span>Only for overwriting a live control node.</span></span></label>'
                       '<label><span><input type="checkbox" name="overwrite" value="1"> Allow overwriting a live control node</span></label>'
                       '<label>Type RESTORE followed by the snapshot ID<input name="confirm" required autocomplete="off" pattern="RESTORE [0-9a-f]{8,64}" placeholder="RESTORE 1a2b3c4d"></label>')
             history = self.action_form('/backups/refresh', 'Refresh backups')
@@ -1253,8 +1253,8 @@ class FleetWeb:
         """For operators who sign releases themselves: pin their key, then paste the signed manifest. Hidden by default."""
         return ('<details class="help"><summary>I sign releases myself</summary>'
                 "<p>Paste your release public key (the whole block, with its BEGIN and END lines) to pin it, then paste the signed manifest. Fleet then accepts only releases signed with your key.</p>"
-                + self.action_form("/upgrade/trust", "Pin this key", fields=f'<label>Release public key (PEM)<textarea name="key" rows="4" required placeholder="-----BEGIN PUBLIC KEY-----"></textarea><span class="hint">The key whose signature Fleet requires on every release manifest from now on.</span></label><input type="hidden" name="next" value="{back}">')
-                + self.action_form(action, "Use this manifest", fields='<label>Signed release manifest (JSON)<textarea name="manifest" rows="6" required spellcheck="false" placeholder="Paste the signed manifest JSON"></textarea><span class="hint">A manifest signed with the pinned key. Fleet checks the signature and every image digest before it deploys.</span></label>')
+                + self.action_form("/upgrade/trust", "Pin this key", fields=f'<label>Release public key (PEM)<textarea name="key" rows="4" required placeholder="-----BEGIN PUBLIC KEY-----"></textarea><span class="tip"><span>The key whose signature Fleet requires on every release manifest from now on.</span></span></label><input type="hidden" name="next" value="{back}">')
+                + self.action_form(action, "Use this manifest", fields='<label>Signed release manifest (JSON)<textarea name="manifest" rows="6" required spellcheck="false" placeholder="Paste the signed manifest JSON"></textarea><span class="tip"><span>A manifest signed with the pinned key. Fleet checks the signature and every image digest before it deploys.</span></span></label>')
                 + "</details>")
 
     def _release_document(self, form: dict[str, str]) -> dict[str, Any]:
