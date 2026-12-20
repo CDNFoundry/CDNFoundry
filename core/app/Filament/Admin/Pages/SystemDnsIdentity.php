@@ -13,6 +13,7 @@ use App\Support\PlatformDnsConfirmation;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
@@ -93,6 +94,7 @@ class SystemDnsIdentity extends Page
                         TextInput::make('hostname')->label('Hostname')->placeholder('ns1.cdn.example.net')->required()->maxLength(253),
                         TextInput::make('ipv4')->label(FilamentHelp::label('IPv4', 'The public address this nameserver answers on, published as glue.'))->placeholder('192.0.2.53')->required()->ipv4(),
                         TextInput::make('ipv6')->label(FilamentHelp::label('IPv6', 'Optional. Leave empty for IPv4-only authoritative DNS.'))->placeholder('2001:db8::53')->ipv6(),
+                        Toggle::make('shared')->label(FilamentHelp::label('Shared address', 'Turn on when several DNS nodes announce this address, for example by anycast you route. Fleet then lets one node leave while two others still serve it. CDNFoundry never announces routes.'))->default(false),
                     ])->columns(['default' => 1, 'md' => 3]),
                     Repeater::make('customer_pairs')->label(FilamentHelp::label('Customer nameserver pairs', 'The pairs customers set at their registrar. A domain is assigned one pair.'))
                         ->helperText('Readable pairs offered to customers for delegation, separate from the apex NS set above. Each pair needs two hostnames inside the platform domain with public addresses. A competing claim on a name always gets a different pair, so offer at least two.')
@@ -100,9 +102,11 @@ class SystemDnsIdentity extends Page
                             TextInput::make('first_hostname')->label('First hostname')->placeholder('ada.ns.cdn.example.net')->required()->maxLength(253),
                             TextInput::make('first_ipv4')->label('First IPv4')->placeholder('192.0.2.53')->required()->ipv4(),
                             TextInput::make('first_ipv6')->label('First IPv6')->placeholder('2001:db8::53')->ipv6(),
+                            Toggle::make('first_shared')->label(FilamentHelp::label('First address shared', 'Turn on when several DNS nodes announce this address, for example by anycast you route. Fleet then lets one node leave while two others still serve it. CDNFoundry never announces routes.'))->default(false),
                             TextInput::make('second_hostname')->label('Second hostname')->placeholder('bob.ns.cdn.example.net')->required()->maxLength(253),
                             TextInput::make('second_ipv4')->label('Second IPv4')->placeholder('198.51.100.53')->required()->ipv4(),
                             TextInput::make('second_ipv6')->label('Second IPv6')->placeholder('2001:db8:1::53')->ipv6(),
+                            Toggle::make('second_shared')->label(FilamentHelp::label('Second address shared', 'Turn on when several DNS nodes announce this address, for example by anycast you route. Fleet then lets one node leave while two others still serve it. CDNFoundry never announces routes.'))->default(false),
                         ])->columns(['default' => 1, 'md' => 3]),
                     TextEntry::make('hidden_primary')
                         ->label('Hidden primary')
@@ -172,16 +176,18 @@ class SystemDnsIdentity extends Page
                     ->schema([
                         RepeatableEntry::make('nameservers')
                             ->hiddenLabel()
-                            ->state(fn (): array => $this->preview['nameservers'] ?? [])
+                            ->state(fn (): array => collect($this->preview['nameservers'] ?? [])->map(fn (array $nameserver): array => [...$nameserver, 'shared' => self::sharedLabel($nameserver)])->all())
                             ->table([
                                 TableColumn::make('Hostname'),
                                 TableColumn::make('IPv4 glue'),
                                 TableColumn::make('IPv6 glue'),
+                                TableColumn::make('Shared'),
                             ])
                             ->schema([
                                 TextEntry::make('hostname')->placeholder('Not configured'),
                                 TextEntry::make('ipv4')->placeholder('Not configured'),
                                 TextEntry::make('ipv6')->placeholder('Not configured'),
+                                TextEntry::make('shared'),
                             ]),
                     ]),
                 Section::make('Customer nameserver pairs')
@@ -196,12 +202,14 @@ class SystemDnsIdentity extends Page
                                 TableColumn::make('Hostname'),
                                 TableColumn::make('IPv4 glue'),
                                 TableColumn::make('IPv6 glue'),
+                                TableColumn::make('Shared'),
                             ])
                             ->schema([
                                 TextEntry::make('pair'),
                                 TextEntry::make('hostname')->placeholder('Not configured'),
                                 TextEntry::make('ipv4')->placeholder('Not configured'),
                                 TextEntry::make('ipv6')->placeholder('Not configured'),
+                                TextEntry::make('shared'),
                             ]),
                     ]),
                 Section::make('Hidden primary')
@@ -290,8 +298,8 @@ class SystemDnsIdentity extends Page
         $state = $this->form->getState();
         if (isset($state['customer_pairs'])) {
             $state['customer_nameserver_pairs'] = collect($state['customer_pairs'])->map(fn (array $row): array => [
-                ['hostname' => $row['first_hostname'] ?? null, 'ipv4' => $row['first_ipv4'] ?? null, 'ipv6' => $row['first_ipv6'] ?? null],
-                ['hostname' => $row['second_hostname'] ?? null, 'ipv4' => $row['second_ipv4'] ?? null, 'ipv6' => $row['second_ipv6'] ?? null],
+                ['hostname' => $row['first_hostname'] ?? null, 'ipv4' => $row['first_ipv4'] ?? null, 'ipv6' => $row['first_ipv6'] ?? null, 'shared' => (bool) ($row['first_shared'] ?? false)],
+                ['hostname' => $row['second_hostname'] ?? null, 'ipv4' => $row['second_ipv4'] ?? null, 'ipv6' => $row['second_ipv6'] ?? null, 'shared' => (bool) ($row['second_shared'] ?? false)],
             ])->values()->all();
         }
         unset($state['customer_pairs']);
@@ -303,22 +311,28 @@ class SystemDnsIdentity extends Page
     private function withPairRows(array $settings): array
     {
         $settings['customer_pairs'] = collect($settings['customer_nameserver_pairs'] ?? [])->map(fn (array $pair): array => [
-            'first_hostname' => $pair[0]['hostname'] ?? null, 'first_ipv4' => $pair[0]['ipv4'] ?? null, 'first_ipv6' => $pair[0]['ipv6'] ?? null,
-            'second_hostname' => $pair[1]['hostname'] ?? null, 'second_ipv4' => $pair[1]['ipv4'] ?? null, 'second_ipv6' => $pair[1]['ipv6'] ?? null,
+            'first_hostname' => $pair[0]['hostname'] ?? null, 'first_ipv4' => $pair[0]['ipv4'] ?? null, 'first_ipv6' => $pair[0]['ipv6'] ?? null, 'first_shared' => (bool) ($pair[0]['shared'] ?? false),
+            'second_hostname' => $pair[1]['hostname'] ?? null, 'second_ipv4' => $pair[1]['ipv4'] ?? null, 'second_ipv6' => $pair[1]['ipv6'] ?? null, 'second_shared' => (bool) ($pair[1]['shared'] ?? false),
         ])->all();
 
         return $settings;
     }
 
-    /** @return list<array{pair:string,hostname:?string,ipv4:?string,ipv6:?string}> one row per customer nameserver, numbered by pair */
+    /** @return list<array{pair:string,hostname:?string,ipv4:?string,ipv6:?string,shared:string}> one row per customer nameserver, numbered by pair */
     private function customerPairRows(): array
     {
         return collect($this->preview['customer_nameserver_pairs'] ?? [])->flatMap(
             fn (array $pair, int $index): array => collect($pair)->map(fn (array $nameserver): array => [
                 'pair' => 'Pair '.($index + 1),
-                'hostname' => $nameserver['hostname'] ?? null, 'ipv4' => $nameserver['ipv4'] ?? null, 'ipv6' => $nameserver['ipv6'] ?? null,
+                'hostname' => $nameserver['hostname'] ?? null, 'ipv4' => $nameserver['ipv4'] ?? null, 'ipv6' => $nameserver['ipv6'] ?? null, 'shared' => self::sharedLabel($nameserver),
             ])->all(),
         )->values()->all();
+    }
+
+    /** @param array<string, mixed> $nameserver */
+    private static function sharedLabel(array $nameserver): string
+    {
+        return ($nameserver['shared'] ?? false) === true ? 'Shared' : 'One node';
     }
 
     /** @return list<string> the enabled DNS primary (normally one hidden PowerDNS), as "name (target)" */
