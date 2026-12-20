@@ -73,6 +73,30 @@ class OperationsApiTest extends TestCase
         $this->assertSame(['interactive', 'dns', 'edge', 'verification', 'tls', 'purge', 'bulk_maintenance', 'log_exports', 'assistant', 'notifications', 'log-push', 'change_log_recompile'], array_keys($response->json('data.queues')));
     }
 
+    public function test_mmdb_health_follows_the_last_successful_check_not_the_file_time(): void
+    {
+        Http::fake(['*' => Http::response('Ok.', 200)]);
+        $mmdb = tempnam(sys_get_temp_dir(), 'cdnf-mmdb-checked-');
+        file_put_contents($mmdb, 'unchanged-mmdb-content');
+        // The content last changed three days ago, and the updater verified it again an hour ago.
+        touch($mmdb, now()->subHours(72)->timestamp);
+        file_put_contents($mmdb.'.last-update', now()->subHour()->utc()->format('Y-m-d\\TH:i:s\\Z')."\n");
+        config(['services.geoip.database' => $mmdb]);
+        app(PlatformSettings::class)->update('telemetry', ['mmdb_stale_hours' => 48]);
+
+        try {
+            $admin = User::factory()->admin()->create();
+            $this->actingAs($admin)->getJson('/api/admin/system/components')->assertOk()
+                ->assertJsonPath('data.components.mmdb.status', 'healthy');
+            file_put_contents($mmdb.'.last-update', now()->subHours(49)->utc()->format('Y-m-d\\TH:i:s\\Z')."\n");
+            $this->actingAs($admin)->getJson('/api/admin/system/components')->assertOk()
+                ->assertJsonPath('data.components.mmdb.status', 'degraded');
+        } finally {
+            @unlink($mmdb);
+            @unlink($mmdb.'.last-update');
+        }
+    }
+
     public function test_component_health_detects_runtime_drift_pressure_and_stale_mmdb(): void
     {
         Http::fake(['*' => Http::response('Ok.', 200)]);
