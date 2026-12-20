@@ -26,6 +26,8 @@ See the [release notes](docs/operations/releases/v2.10.0.md).
 - **A service that logs every few minutes is no longer reported silent.** The operational log collector dropped a
   log counter after one quiet minute, so `OperationalCriticalServiceSilent` fired for the edge agent while it was
   logging. Counters are now kept for an hour.
+- **An assistant reply whose worker died shows as interrupted.** It stayed on **Preparing reply** for about an hour
+  until the queue redelivered it. After 4 minutes it now fails with "The reply was interrupted before it finished".
 - **The security release stops on a series branch created at its release.** Creating `autopatch/X.Y` at a release
   commit no longer tries to tag that release again.
 - **Hub query counts are parsed at 31 bits,** so a very large count falls back to the default instead of overflowing.
