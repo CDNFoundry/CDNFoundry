@@ -406,7 +406,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _dns_node_count(state)
     findings += _nameserver_locations(state)
     if nameservers is None:
-        skipped.append({"rule": "customer-pair-locations", "reason": "The control plane could not be read" + (f" ({nameservers_error})" if nameservers_error else "") + ", so the customer nameserver pairs are not checked."})
+        skipped.append({"rule": "customer-pair-locations", "reason": "The nameserver pairs of the control plane were not read" + (f" ({nameservers_error})" if nameservers_error else "") + ", so the customer pairs are not checked."})
     elif not nameservers.get("configured", True) and not nameservers.get("nameservers"):
         skipped.append({"rule": "customer-pair-locations", "reason": "System DNS identity has no customer nameserver pairs yet."})
     else:

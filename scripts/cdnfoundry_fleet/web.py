@@ -35,6 +35,8 @@ from .ssh import Target
 from . import inventory as inv
 from . import web_inventory as wv
 from . import web_patches as wp
+from . import web_topology as wt
+from . import topology as tp
 from .monitor import LiveHealth
 from .progress import Tracker
 from .state import FleetState
@@ -42,11 +44,11 @@ from .vault import Vault
 
 ASSETS = Path(__file__).parent / "web_assets"
 LOOPBACK = "127.0.0.1"
-PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
+PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
          ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls", "/nodes"]),
-    ("Operate", ["/inventory", "/upgrade", "/rollout", "/security", "/config", "/backups", "/ha"]),
+    ("Operate", ["/inventory", "/topology", "/upgrade", "/rollout", "/security", "/config", "/backups", "/ha"]),
     ("Protect", ["/rollback", "/secrets", "/history"]),
 ]
 MAX_KEPT_JOBS = 20
@@ -60,6 +62,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/tls": ("Certificates for the control, Grafana, and telemetry names.", "By default Caddy asks Let's Encrypt for them when the control node starts. That fails if the names do not point at the host or ports 80 and 443 are closed. Upload your own certificate to skip that."),
     "/nodes": ("Your hosts and how Fleet logs in to them.", "Add a host here, or open one to change its SSH login or install it alone. Every host must accept the Fleet SSH key shown on the Deploy page."),
     "/inventory": ("The hardware and system of every host.", "Fleet reads each host over SSH: processor, memory, disks, kernel, Docker, time sync, and containers. Findings list what needs attention. Reading is read-only."),
+    "/topology": ("Whether the design survives the loss of a host, a location, or a provider.", "Fleet checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation, lists each rule the design breaks with the change that fixes it, and names the next node to add. It changes nothing."),
     "/security": ("Security patches and known vulnerabilities of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look. A vulnerability without a patch is fixed by upgrading to a newer signed release."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
     "/rollout": ("How an upgrade moves through the fleet.", "One host at a time is the default. In waves, Fleet changes several hosts together, waits after each wave, and halts when the changed hosts pass a limit."),
@@ -192,6 +195,9 @@ class FleetWeb:
         self.backup_history_error = ''
         self.patch_found: sp.PatchCheck | None = None
         self.patch_error = ""
+        self.topology_pairs: dict[str, Any] | None = None
+        self.topology_pairs_error = ""
+        self.topology_pairs_read = ""
 
     # -- engine access -----------------------------------------------------------------------------------
     def _engine(self, work: Path, log: Callable[[str], None] = lambda _m: None, progress: Tracker | None = None) -> FleetEngine:
@@ -332,6 +338,27 @@ class FleetWeb:
         if not hardware:
             return '<p class="empty">Fleet has not read any host yet. Reading is read-only and takes a few seconds per host.</p>' + groups + refresh
         return head + groups + "<h2>Needs attention</h2>" + wv.findings_list(found, "Nothing needs attention across the fleet.") + "<h2>Hosts</h2>" + wv.inventory_table(data, table) + refresh
+
+    def _topology_page(self, state: dict[str, Any]) -> str:
+        if not state["nodes"]:
+            return '<p class="empty">No nodes yet. Add the control node on the Nodes page, then the roles you plan to run, and this page reviews the design.</p>'
+        result = tp.review(state, self.hardware(), self.topology_pairs, nameservers_error=self.topology_pairs_error)
+        parts = [wt.summary(result)]
+        if result["findings"]:
+            parts.append("<h2>Findings</h2>" + wt.findings_list(result["findings"]))
+        else:
+            parts.append('<p class="empty" data-testid="topology-clear">Every rule that ran passes. Nothing in the recorded design needs a change. The rules that did not run are listed below.</p>')
+        if result["next_node"]:
+            parts.append("<h2>Next node</h2>" + wt.next_node(result["next_node"]))
+        if result["skipped"]:
+            parts.append("<h2>Not checked</h2>" + wt.skipped_list(result["skipped"]))
+        read = f'Nameserver pairs read from the control plane at {esc(self.topology_pairs_read)}.' if self.topology_pairs is not None else "The nameserver pairs live in the control plane and have not been read in this session."
+        parts.append('<div class="actions">' + self.action_form("/topology/refresh", "Read the nameserver pairs", inline=True) + '<a class="btn" href="/inventory">Open Inventory to read hardware</a></div>'
+                     f'<p class="hint">{read} Reading is read-only.</p>')
+        if result["addresses"]:
+            parts.append("<h2>Shared nameserver addresses</h2>" + wt.addresses_table(result["addresses"], table))
+        parts.append("<h2>How each role is installed</h2>" + wt.install_table(result["install_paths"], table))
+        return "".join(parts)
 
     def _waves_choice(self) -> str:
         on = self.read(lambda e: e.rollout_settings()["mode"] == "waves")
@@ -952,6 +979,8 @@ class FleetWeb:
             return 200, self.layout(path, name, body, flash)
         if path == "/inventory":
             return 200, self.layout(path, "Inventory", self._inventory_page(nodes), flash)
+        if path == "/topology":
+            return 200, self.layout(path, "Topology", self._topology_page(state), flash)
         if path == "/security":
             return 200, self.layout(path, "Security", self._patches_page(current) + "<h2>Known vulnerabilities</h2>" + self._vulnerabilities(current), flash)
         if path == "/upgrade":
@@ -1050,6 +1079,16 @@ class FleetWeb:
         if path == "/live/refresh":
             threading.Thread(target=self.live.refresh, daemon=True).start()
             return "/", "Probing every host now. The numbers update in a few seconds."
+        if path == "/topology/refresh":
+            def read_pairs(e: FleetEngine) -> str:
+                try:
+                    answer = e.nameserver_addresses()
+                except FleetError as exc:
+                    self.topology_pairs_error = str(exc)[:200]
+                    raise
+                self.topology_pairs, self.topology_pairs_error, self.topology_pairs_read = answer, "", time.strftime("%Y-%m-%d %H:%M")
+                return f"{len(answer.get('nameservers', []))} nameserver address entries read"
+            return job("Read the nameserver pairs", read_pairs, "topology")
         if path == "/inventory/refresh":
             return job("Read the hardware of every host", lambda e: f"{len(e.collect_inventory())} host(s) read", "inventory")
         if path.startswith("/nodes/") and path.endswith("/inventory"):

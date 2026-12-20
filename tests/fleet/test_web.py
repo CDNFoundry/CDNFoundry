@@ -25,7 +25,7 @@ from cdnfoundry_fleet.web import FleetWeb, make_server, require_loopback  # noqa
 
 ROOT = Path(__file__).resolve().parents[2]
 PASS = "correct horse battery"
-PAGES = ["/", "/deploy", "/dns", "/tls", "/nodes", "/inventory", "/security", "/upgrade", "/config", "/rollback", "/backups", "/ha", "/secrets", "/history"]
+PAGES = ["/", "/deploy", "/dns", "/tls", "/nodes", "/inventory", "/topology", "/security", "/upgrade", "/config", "/rollback", "/backups", "/ha", "/secrets", "/history"]
 
 
 @dataclass
@@ -820,3 +820,66 @@ def test_a_dns_node_page_shows_the_nameserver_names_and_the_shared_addresses_it_
     assert "198.51.100.53" in page and "dns-1, dns-2" in page and 'data-testid="no-shared-addresses"' not in page
     assert "never announces or withdraws a route" in page
     assert "Nameserver addresses" not in get(port, "/nodes/control-1")[1]
+
+
+def add_placed(web, port, name, role, region, location, ip, **extra):
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": name, "role": role, "region": region, "location": location, "public_ipv4": ip, "ssh_port": "22", "ssh_user": "root", **extra})
+    assert status == 303
+
+
+def test_the_topology_page_is_in_the_navigation_and_starts_empty(served) -> None:
+    web, port = served
+    status, body, _ = get(port, "/topology")
+    assert status == 200 and 'href="/topology"' in body and "No nodes yet" in body
+
+
+def test_the_topology_page_lists_findings_with_their_fix_and_the_next_node_without_touching_a_host(served) -> None:
+    web, port = served
+    add_placed(web, port, "control-1", "control", "eu", "fra", "203.0.113.5")
+    add_placed(web, port, "dns-1", "dns", "eu", "fra", "203.0.113.6")
+    Fake.ran = []
+    status, body, _ = get(port, "/topology")
+    assert status == 200 and Fake.ran == []
+    assert 'data-rule="dns-node-count"' in body and "scripts/cdnfoundry-fleet add-node --node dns-" in body and "<h2>Next node</h2>" in body
+    assert "<h2>How each role is installed</h2>" in body and "Its own commands" in body and 'data-rule="edge-pops"' in body
+    assert "the customer pairs are not checked" in body and "have not been read in this session" in body
+
+
+def test_the_topology_page_shows_an_empty_state_when_the_design_passes(served) -> None:
+    web, port = served
+    for name, role, region, location, ip in (("control-1", "control", "eu", "fra", "203.0.113.5"), ("dns-1", "dns-edge", "eu", "fra", "203.0.113.6"), ("dns-2", "dns-edge", "as", "sin", "203.0.113.7")):
+        add_placed(web, port, name, role, region, location, ip)
+    status, body, _ = get(port, "/topology")
+    assert 'data-testid="topology-clear"' in body and 'data-rule="' not in body and "<h2>Next node</h2>" not in body
+
+
+def test_reading_the_nameserver_pairs_adds_the_pair_rule(served, monkeypatch) -> None:
+    from cdnfoundry_fleet.engine import FleetEngine
+
+    web, port = served
+    for name, role, region, location, ip in (("control-1", "control", "eu", "fra", "203.0.113.5"), ("dns-1", "dns-edge", "eu", "fra", "203.0.113.6"), ("dns-2", "dns-edge", "as", "sin", "203.0.113.7"), ("dns-3", "dns", "eu", "fra", "203.0.113.8")):
+        add_placed(web, port, name, role, region, location, ip)
+    pairs = {"ok": True, "configured": True, "nameservers": [{"hostname": "ns3.cdn.example.test", "use": "pair 1", "shared": False, "addresses": ["203.0.113.6"]},
+                                                             {"hostname": "ns4.cdn.example.test", "use": "pair 1", "shared": False, "addresses": ["203.0.113.8"]}]}
+    monkeypatch.setattr(FleetEngine, "nameserver_addresses", lambda self: pairs)
+    status, _, response = post(port, "/topology/refresh", {"csrf": web.csrf})
+    assert status == 303
+    wait_job(port, response.getheader("Location"))
+    body = get(port, "/topology")[1]
+    assert 'data-rule="customer-pair-locations"' in body and "Nameserver pairs read from the control plane at" in body
+
+
+def test_a_failed_read_of_the_nameserver_pairs_is_said_on_the_page(served, monkeypatch) -> None:
+    from cdnfoundry_fleet.common import FleetError
+    from cdnfoundry_fleet.engine import FleetEngine
+
+    web, port = served
+    add_placed(web, port, "control-1", "control", "eu", "fra", "203.0.113.5")
+
+    def refuse(self):
+        raise FleetError("the control plane did not answer")
+
+    monkeypatch.setattr(FleetEngine, "nameserver_addresses", refuse)
+    _, _, response = post(port, "/topology/refresh", {"csrf": web.csrf})
+    wait_job(port, response.getheader("Location"))
+    assert "the control plane did not answer" in get(port, "/topology")[1]
