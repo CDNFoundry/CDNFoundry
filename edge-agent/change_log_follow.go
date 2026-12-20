@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -76,6 +77,15 @@ func (c *client) changeLogVerifiedSequence() (uint64, bool) {
 	}
 	c.loadChangeLogPosition()
 	return c.changeLog.position.Sequence, true
+}
+
+// changeLogSource names where the last successful read came from: a hub's edge ID, or "control" when the
+// control plane answered after every hub failed or was in back-off. It is empty until a read has succeeded.
+func (c *client) changeLogSource() (string, bool) {
+	if !c.changeLog.enabled() || c.changeLog.lastSource == "" {
+		return "", false
+	}
+	return strings.TrimPrefix(c.changeLog.lastSource, "hub "), true
 }
 
 func (c *client) loadChangeLogPosition() {

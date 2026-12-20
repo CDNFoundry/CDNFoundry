@@ -2054,6 +2054,9 @@ func (c *client) heartbeat(sequence uint64) error {
 	}
 	if verified, following := c.changeLogVerifiedSequence(); following {
 		payload["change_log_verified_sequence"] = verified
+		if source, known := c.changeLogSource(); known {
+			payload["change_log_source"] = source
+		}
 	}
 	if applied, applying := c.logAppliedSequence(); applying {
 		payload["change_log_applied_sequence"] = applied
