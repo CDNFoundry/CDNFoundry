@@ -37,6 +37,12 @@ class Edge extends Model
     /** A regional hub: it relays the change log and holds no cells, so no serving query includes it. */
     public const KIND_HUB = 'hub';
 
+    /** The value of `change_log_source` for an agent that reads the log from the control plane. */
+    public const CHANGE_LOG_SOURCE_CONTROL = 'control';
+
+    /** The value of `change_log_source` for a report that names no known hub. */
+    public const CHANGE_LOG_SOURCE_UNKNOWN = 'unknown';
+
     protected static function booted(): void
     {
         static::addGlobalScope(new ServingEdgesScope);
@@ -77,6 +83,12 @@ class Edge extends Model
     public function cells(): HasMany
     {
         return $this->hasMany(EdgeCell::class);
+    }
+
+    /** The PoPs whose agent last reported this host as its change log source. Meaningful for a hub only. */
+    public function readers(): HasMany
+    {
+        return $this->hasMany(self::class, 'change_log_source');
     }
 
     public function poolEndpoints(): HasMany
@@ -196,6 +208,6 @@ class Edge extends Model
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'drained' => 'boolean', 'capacity' => 'array', 'origin_probe_worker_ready' => 'boolean', 'origin_probe_ipv4' => 'boolean', 'origin_probe_ipv6' => 'boolean', 'origin_probe_reported_at' => 'immutable_datetime', 'runtime_versions' => 'array', 'desired_runtime_versions' => 'array', 'runtime_versions_reported_at' => 'immutable_datetime', 'cell_slot_count' => 'integer', 'bootstrap_consumed_at' => 'immutable_datetime', 'bootstrap_expires_at' => 'immutable_datetime', 'identity_revoked_at' => 'immutable_datetime', 'identity_certificate_expires_at' => 'immutable_datetime', 'pending_identity_certificate_expires_at' => 'immutable_datetime', 'reported_identity_expires_at' => 'immutable_datetime', 'registered_at' => 'immutable_datetime', 'last_heartbeat_at' => 'immutable_datetime'];
+        return ['enabled' => 'boolean', 'drained' => 'boolean', 'capacity' => 'array', 'origin_probe_worker_ready' => 'boolean', 'origin_probe_ipv4' => 'boolean', 'origin_probe_ipv6' => 'boolean', 'origin_probe_reported_at' => 'immutable_datetime', 'runtime_versions' => 'array', 'desired_runtime_versions' => 'array', 'runtime_versions_reported_at' => 'immutable_datetime', 'cell_slot_count' => 'integer', 'bootstrap_consumed_at' => 'immutable_datetime', 'bootstrap_expires_at' => 'immutable_datetime', 'identity_revoked_at' => 'immutable_datetime', 'identity_certificate_expires_at' => 'immutable_datetime', 'pending_identity_certificate_expires_at' => 'immutable_datetime', 'reported_identity_expires_at' => 'immutable_datetime', 'registered_at' => 'immutable_datetime', 'last_heartbeat_at' => 'immutable_datetime', 'change_log_source_reported_at' => 'immutable_datetime'];
     }
 }

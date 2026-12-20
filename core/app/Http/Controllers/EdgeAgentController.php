@@ -258,6 +258,18 @@ class EdgeAgentController extends Controller
         return $valid;
     }
 
+    /** A reported change log source is `control` or a hub's edge ID; anything else is stored as `unknown`. */
+    private function knownChangeLogSource(string $reported): string
+    {
+        if ($reported === Edge::CHANGE_LOG_SOURCE_CONTROL) {
+            return $reported;
+        }
+
+        return Str::isUuid($reported) && Edge::withHubs()->whereKey($reported)->where('kind', Edge::KIND_HUB)->exists()
+            ? $reported
+            : Edge::CHANGE_LOG_SOURCE_UNKNOWN;
+    }
+
     public function heartbeat(Request $request): JsonResponse
     {
         $edge = $request->attributes->get('edge');
@@ -275,6 +287,7 @@ class EdgeAgentController extends Controller
             'active_sequence' => ['required', 'integer', 'min:0'], 'cells' => ['required', 'array', 'max:32'],
             'change_log_verified_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
+            'change_log_source' => ['sometimes', 'string', 'max:64'],
             'change_log_shadow' => ['sometimes', 'array', 'max:16'],
             'change_log_shadow.applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.segments_applied' => ['sometimes', 'integer', 'min:0'],
@@ -423,6 +436,10 @@ class EdgeAgentController extends Controller
             ...(isset($data['runtime_versions']) ? ['runtime_versions' => $data['runtime_versions'], 'runtime_versions_reported_at' => now()] : []),
             // The last change log sequence this agent verified, and the last it applied. Reported only; acknowledgement still follows the artifacts.
             ...(isset($data['change_log_verified_sequence']) ? ['change_log_verified_sequence' => $data['change_log_verified_sequence']] : []),
+            ...(isset($data['change_log_source']) ? [
+                'change_log_source' => $this->knownChangeLogSource($data['change_log_source']),
+                'change_log_source_reported_at' => now(),
+            ] : []),
             ...(isset($data['change_log_applied_sequence']) ? ['change_log_applied_sequence' => $data['change_log_applied_sequence']] : []),
         ]);
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
