@@ -175,6 +175,7 @@ job removes conversations with no activity for 30 days, up to 100 a day.
 | **This conversation has reached 12 questions** | The conversation is full | Choose **New conversation** |
 | **Ask a CDNFoundry question for the selected topic** | The question holds instructions to the assistant, encoded text, markup, or something that looks like a credential | Ask the question in plain words |
 | **Select the domain named in your question** | The question names a domain other than the selected one | Choose that domain first |
+| **The reply was interrupted before it finished** | The worker preparing the reply stopped, for example when its container was restarted or ran out of memory. A reply still waiting after 4 minutes is shown this way | Ask the question again. If it keeps happening, check Horizon restarts and memory |
 | **The configured model did not respond** | The endpoint could not be reached or answered with an error | Choose **Edit and retry**, then test the connection |
 | **The model did not answer within its time limit** | One model call took longer than the **Request timeout** | Choose **Edit and retry**. An administrator can raise **Request timeout** or use a faster model |
 | **The reply ran out of time while reading the figures** | The reply's lookups and model calls together passed 60 seconds | Ask about one thing at a time |

@@ -43,6 +43,9 @@ async function openTab(page: Page, name: string): Promise<void> {
     await tab.click();
     await settle(page);
     await expect(tab).toHaveAttribute('aria-selected', 'true');
+    // A tab loads its table after it opens and shows a loading placeholder until then; the image must show the table.
+    await expect(page.getByRole('tabpanel').locator('table, .fi-ta-empty-state').first()).toBeVisible({ timeout: 30_000 });
+    await settle(page);
 }
 
 async function openAction(page: Page, name: string | RegExp): Promise<void> {

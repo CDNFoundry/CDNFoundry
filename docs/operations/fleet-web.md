@@ -48,6 +48,9 @@ pick another port.
 
 **Expected result:** your browser shows the **Overview** page with a menu on the left.
 
+A field whose meaning is not obvious has a **?** beside its label. Point at it, or move into the field, to read its help.
+Press Escape to close the help.
+
 Fleet web listens on `127.0.0.1` only. It refuses any other address and any
 request that does not come from your own machine. To use it on a remote
 workstation, open an SSH tunnel to that port. Do not publish it.
@@ -69,6 +72,7 @@ held); try again when it has finished".
 | [Nodes](#nodes) | List hosts with their live state and hardware, add one, and install it |
 | [Inventory](#inventory) | See the processor, memory, disks, kernel, Docker, and containers of every host, and what needs attention |
 | [Upgrade](#upgrade) | Trust a release key, review a plan, and upgrade |
+| [Rollout](#rollout) | Choose one host at a time or waves, and set the limits that halt a rollout |
 | [Security](#security) | Check for a security patch of the running release, install it, turn on automatic installs, and see known vulnerabilities |
 | [Config](#config) | Set monitoring, central logs, and backups, and deploy changed configuration |
 | [Rollback](#rollback) | Return to the previous release |
@@ -287,11 +291,29 @@ steps 3 and 4. Show the plan again.
 
 When the rollout mode is **In waves**, or **Roll out in waves** is checked on the plan page, the plan also shows a
 **Waves** table and the action is named **Rollout in waves**. A halted rollout shows under **Rollout in waves** at the top of
-**Upgrade**, with the reason, **Resume the rollout**, and **Return the changed hosts** (type `ROLLBACK` to confirm). **Rollout
-settings** at the bottom of the page sets the mode and the limits. The section appears only while a rollout is held, and the
-limits are described in [Roll a release out in waves](fleet-waves.md).
+**Upgrade**, with the reason, **Resume the rollout**, and **Return the changed hosts** (type `ROLLBACK` to confirm). That
+section appears only while a rollout is held. The mode and the limits are set on [Rollout](#rollout).
 
 For the same steps in the command line, see [Upgrade](../deployment/upgrade.md).
+
+## Rollout
+
+**Where:** **Operate → Rollout**.
+
+It shows one form: **Rollout mode** (**One host at a time**, the default, or **In waves**) and the six limits of a rollout in
+waves. Point at the **?** beside a field, or move into the field, to see its allowed range. The limits are described in [Roll a release out in waves](fleet-waves.md).
+
+<div class="steps">
+
+1. Choose **Rollout mode**, and change the limits you need.
+2. Choose **Save rollout settings**.
+
+</div>
+
+**Expected result:** the page opens again with "Rollout settings saved" and the new values. The next upgrade uses the mode,
+unless you check or clear **Roll out in waves** on the plan page.
+
+**If it fails:** a value outside its range is refused with the name of the field, and nothing is saved.
 
 ## Security
 
@@ -536,7 +558,7 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 | DNS names and **Check DNS now** | `dns-names --check` (and `--standby-address` for HA) |
 | Certificates: own, local, automatic | `management-tls set`, `local`, `remove`, `list`, `ca` |
 | Release | `set-release`, `upgrade` (add `--manifest` only if you sign releases yourself) |
-| **Roll out in waves**, **Rollout settings** | `upgrade --waves`, `configure-rollout` |
+| **Roll out in waves**, **Rollout** page | `upgrade --waves`, `configure-rollout` |
 | **Resume the rollout**, **Return the changed hosts**, **Regions and PoPs** | `rollout resume`, `rollout rollback`, `rollout groups` (and `rollout status`) |
 | Security patches: check, install, automatic | `patches check`, `patches install`, `patches auto on --window 02:00-04:00 --passphrase-file FILE`, `patches auto off`, `patches auto resume`, `patches auto status` |
 | Review and **Deploy to servers** | `deploy --plan-only`, then `deploy --location pop-1=DE:EU` |

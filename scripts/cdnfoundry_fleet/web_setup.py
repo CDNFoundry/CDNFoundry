@@ -118,7 +118,8 @@ class WebGate:
     # -- forms -------------------------------------------------------------------------------------------
     def _field(self, label: str, name: str, *, hint: str = "", **attrs: str) -> str:
         extra = "".join(f' {k.rstrip("_")}="{esc(v)}"' for k, v in attrs.items())
-        return f'<label>{esc(label)}<input name="{name}"{extra}>{f"<span class=hint>{esc(hint)}</span>" if hint else ""}</label>'
+        tip = f'<span class="tip"><span>{esc(hint)}</span></span>' if hint else ""
+        return f'<label>{esc(label)}<input name="{name}"{extra}>{tip}</label>'
 
     def _unlock_form(self) -> str:
         return (f'<p>Enter the Fleet vault passphrase to continue.</p><form class="stack" method="post" action="/unlock"><input type="hidden" name="csrf" value="{esc(self.csrf)}">'
@@ -148,7 +149,7 @@ class WebGate:
             + "<h2>Other hosts</h2>"
             + '<label>One host per line: name role ipv4 [region]<textarea name="nodes" rows="5" spellcheck="false" '
               'placeholder="pop-1 dns-edge 203.0.113.10 EU&#10;pop-2 dns-edge 203.0.113.11 AS"></textarea>'
-              f'<span class="hint">Roles: {esc(", ".join(EXTRA_ROLES))}. A host with its own SSH port or user: add port=2222 user=ubuntu. You can change any login later.</span></label>'
+              f'<span class="tip"><span>Roles: {esc(", ".join(EXTRA_ROLES))}. A host with its own SSH port or user: add port=2222 user=ubuntu. You can change any login later.</span></span></label>'
             + "<h2>SSH</h2>"
             + self._field("SSH user for all hosts", "ssh_user", required="", value="root")
             + self._field("SSH port for all hosts", "ssh_port", type="number", min_="1", max_="65535", required="", value="22")

@@ -141,6 +141,15 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.9.0 to 2.10.0 {#from-2-9-0}
+
+- **Fleet:** check out `v2.10.0` in the Fleet checkout first, then upgrade as usual.
+- **Database:** no migration.
+- **Configuration:** the Horizon container gets a 1.5 GiB memory limit. Set `HORIZON_MEMORY` only if you run more
+  Horizon workers than the defaults.
+- **Backups:** after the upgrade, take one backup, check that the next prune succeeds, and acknowledge the backup
+  failures of 2.9.0 in **Operations**.
+
 ## From 2.8.6 to 2.9.0 {#from-2-8-6}
 
 - **Fleet:** check out `v2.9.0` in the Fleet checkout first, then upgrade as usual. Fleet 2.9.0 renders the new

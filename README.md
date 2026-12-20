@@ -158,7 +158,9 @@ lets you review the plan and deploy a signed release with digest-pinned images f
 use it on a remote workstation, open an SSH tunnel.
 
 Its **Security** page installs a verified security patch of the running release, now or every day in a
-maintenance window you set. Automatic installs are off until you turn them on.
+maintenance window you set. Automatic installs are off until you turn them on. Its **Rollout** page chooses
+between serial upgrades and health-gated waves. A field with help shows a question mark beside its label; hover it or
+focus the field to read the help.
 
 Fleet restores edge runtime keys into memory before Docker starts after a host reboot. To install boot
 recovery on an existing fleet and start stopped containers from its current release, update this checkout

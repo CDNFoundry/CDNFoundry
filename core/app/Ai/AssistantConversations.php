@@ -22,6 +22,12 @@ final class AssistantConversations
 
     public const TURN_LIMIT = 12;
 
+    /**
+     * A reply is claimed within two minutes and its job stops after 70 seconds, so one still unfinished after this long
+     * lost its worker. Without this it waits for the queue's hour-long redelivery.
+     */
+    public const ABANDONED_AFTER_MINUTES = 4;
+
     public function start(User $actor, ?Domain $domain = null): AssistantConversation
     {
         $scope = AssistantScope::forPanelUser($actor, $domain);
@@ -129,8 +135,23 @@ final class AssistantConversations
     public function history(User $actor, AssistantConversation $conversation): array
     {
         $this->authorize($actor, $conversation);
+        $this->finishAbandoned($conversation);
 
         return $conversation->turns()->orderBy('created_at')->orderBy('id')->limit(self::TURN_LIMIT)->get()->all();
+    }
+
+    private function finishAbandoned(AssistantConversation $conversation): void
+    {
+        $abandoned = $conversation->turns()->whereIn('status', ['pending', 'running'])
+            ->where('created_at', '<', now()->subMinutes(self::ABANDONED_AFTER_MINUTES))->pluck('id');
+        foreach ($abandoned as $id) {
+            DB::transaction(function () use ($id): void {
+                $turn = AssistantTurn::query()->lockForUpdate()->find($id);
+                if ($turn !== null && in_array($turn->status, ['pending', 'running'], true)) {
+                    $turn->finish('failed', error: 'assistant_reply_interrupted');
+                }
+            });
+        }
     }
 
     public function cancel(User $actor, AssistantConversation $conversation, string $turnId): void

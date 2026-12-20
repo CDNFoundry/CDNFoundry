@@ -179,6 +179,10 @@ sinks:
     type: prometheus_exporter
     inputs: [internal_metrics, operational_log_metrics]
     address: "${LOG_METRICS_ADDRESS}"
+    # A service that logs every few minutes must keep one counter. With the default 60 s flush a quiet series is
+    # dropped and comes back at 1, so increase() reads 0 and OperationalCriticalServiceSilent fires on a live service.
+    # The label set (host, role, service, level) is bounded, so an hour of retention costs little.
+    flush_period_secs: 3600
     suppress_timestamp: true
 
 tests:

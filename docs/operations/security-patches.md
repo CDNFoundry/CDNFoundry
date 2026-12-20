@@ -251,6 +251,9 @@ A live run (not a dry run) continues after the candidate is prepared:
    - no tag of that name exists. If one exists at this commit and an allowed signer signed it, the run resumes without
      creating it again. If it points at another commit, the run is blocked and reports the collision.
 
+   A push that only creates or advances the branch holds a release and nothing else, so the run stops with "nothing
+   new to tag". The release notes of earlier patches in that tree are history, not a candidate.
+
    It then signs the annotated tag `vX.Y.(Z+1)` with the project machine user's SSH key, checks it against
    `security/allowed_signers`, and pushes it with the App token (the workflow token would not start CI).
 4. **Publish.** The CI run of the tag publishes the images and the GitHub release exactly as for a normal release. Its

@@ -48,8 +48,8 @@ Hosts of one wave run side by side within two bounds. Both come from the rollout
 | `p95_latency_ms` | 2000 | 50 to 60000 | Halt when the 95th percentile request time of the changed hosts is above this. |
 | `store_lag_seconds` | 120 | 5 to 3600 | Halt when the lag of the changed hosts is above this. |
 
-Set them with `cdnfoundry-fleet configure-rollout --parallel-total 20 --soak-seconds 60`, or on the **Upgrade** page under
-**Rollout settings**. A value outside its range is refused. The rollout mode, `serial` (one host at a time, the default) or
+Set them with `cdnfoundry-fleet configure-rollout --parallel-total 20 --soak-seconds 60`, or on the Fleet web
+[Rollout](fleet-web.md#rollout) page. A value outside its range is refused. The rollout mode, `serial` (one host at a time, the default) or
 `waves`, decides what `upgrade` does when you give neither `--waves` nor `--no-waves`.
 
 A host of a pool of one is the only host of its role at that PoP. It still changes alone, and the plan shows it.

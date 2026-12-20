@@ -254,7 +254,7 @@ func TestHubRestartKeepsTheVerifiedIndexAndAnInconsistentOneIsDropped(t *testing
 }
 
 func TestQueryBoundedNeverExceedsItsLimit(t *testing.T) {
-	cases := map[string]int{"": 7, "3": 3, "50": 50, "51": 50, "99999999999": 50, "-1": 7, "x": 7}
+	cases := map[string]int{"": 7, "3": 3, "50": 50, "51": 50, "99999999999": 50, "2147483647": 50, "2147483648": 50, "4294967296": 50, "-1": 7, "x": 7}
 	for raw, want := range cases {
 		request := httptest.NewRequest(http.MethodGet, "/segments?limit="+raw, nil)
 		if got := queryBounded(request, "limit", 7, 50); got != want {

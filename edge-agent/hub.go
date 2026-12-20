@@ -434,9 +434,9 @@ func queryUint(r *http.Request, name string, fallback uint64) uint64 {
 }
 
 // queryBounded reads a small count from the query and never returns more than limit, so a caller cannot ask for an
-// unbounded wait or page.
+// unbounded wait or page. It parses at most 31 bits, so the value fits an int on every platform before the limit applies.
 func queryBounded(r *http.Request, name string, fallback, limit int) int {
-	value, err := strconv.ParseUint(r.URL.Query().Get(name), 10, 32)
+	value, err := strconv.ParseUint(r.URL.Query().Get(name), 10, 31)
 	if errors.Is(err, strconv.ErrRange) {
 		return limit
 	}

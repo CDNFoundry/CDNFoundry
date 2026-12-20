@@ -225,7 +225,8 @@ return [
         'purge' => ['connection' => 'redis', 'queue' => ['purge'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 128, 'tries' => 3, 'timeout' => 120],
         'bulk-maintenance' => ['connection' => 'redis', 'queue' => ['bulk_maintenance'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 192, 'tries' => 2, 'timeout' => 300],
         // A platform-wide recompile of the change log runs on its own lane, so it never queues ahead of a customer's change on `edge`. Add Horizon containers to add workers.
-        'change-log-recompile' => ['connection' => 'redis', 'queue' => ['change_log_recompile'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 256, 'tries' => 3, 'timeout' => 600, 'nice' => 5],
+        // The lane is empty except after a record format change, so it keeps one worker while idle and adds one every few seconds up to its maximum when chunks wait. Horizon refuses a minimum of 0.
+        'change-log-recompile' => ['connection' => 'redis', 'queue' => ['change_log_recompile'], 'balance' => 'auto', 'autoScalingStrategy' => 'size', 'minProcesses' => 1, 'maxProcesses' => 1, 'memory' => 256, 'tries' => 3, 'timeout' => 600, 'nice' => 5],
         // Request log exports have their own lane so a long export never delays bulk maintenance; one process runs them in turn.
         'log-exports' => ['connection' => 'redis', 'queue' => ['log_exports'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 192, 'tries' => 1, 'timeout' => 300],
         'assistant' => ['connection' => 'redis', 'queue' => ['assistant'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 128, 'tries' => 1, 'timeout' => 75, 'nice' => 5],

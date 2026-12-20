@@ -289,6 +289,31 @@ class AssistantConversationsTest extends TestCase
         $service->history($other, $conversation);
     }
 
+    public function test_a_reply_whose_worker_died_shows_as_interrupted_instead_of_waiting_for_redelivery(): void
+    {
+        $actor = User::factory()->create();
+        $service = app(AssistantConversations::class);
+        $conversation = $service->start($actor);
+        $fresh = $service->send($actor, $conversation, AssistantTopic::Documentation, 'Managed certificate validation', (string) Str::uuid());
+        $fresh->update(['status' => 'running']);
+
+        $this->travel(AssistantConversations::ABANDONED_AFTER_MINUTES - 1)->minutes();
+        $service->history($actor, $conversation);
+        $this->assertSame('running', $fresh->refresh()->status, 'a reply that may still be running is left alone');
+
+        $this->travel(2)->minutes();
+        $service->history($actor, $conversation);
+        $this->assertSame('failed', $fresh->refresh()->status);
+        $this->assertSame('assistant_reply_interrupted', $fresh->error);
+        $this->assertSame('failed', Operation::query()->findOrFail($fresh->operation_id)->status);
+
+        // The redelivered job, an hour later, finds the turn finished and publishes nothing.
+        Http::fake();
+        app()->call([new GenerateAssistantReply($fresh->id), 'handle']);
+        $this->assertSame('failed', $fresh->refresh()->status);
+        Http::assertNothingSent();
+    }
+
     public function test_a_cancelled_turn_cannot_publish_a_reply_and_deletion_keeps_the_budget_receipt(): void
     {
         $actor = User::factory()->create();

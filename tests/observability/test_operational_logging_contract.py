@@ -92,6 +92,14 @@ class OperationalLoggingContractTest(unittest.TestCase):
         for field in ("domain_id", "operation_id", "request_id", "task_id", "revision_id"):
             self.assertNotIn(field, labels)
 
+    def test_log_counters_outlive_the_silent_service_window(self) -> None:
+        # OperationalCriticalServiceSilent compares 30 minute windows. A counter dropped after a minute without a log
+        # line restarts at 1, increase() reads 0, and the alert fires for a service that logs every few minutes.
+        exporter = self.vector.split("    type: prometheus_exporter\n", 1)[1].split("\ntests:", 1)[0]
+        flush = re.search(r"^\s+flush_period_secs: (\d+)$", exporter, re.MULTILINE)
+        self.assertIsNotNone(flush, "the operational exporter must set flush_period_secs")
+        self.assertGreaterEqual(int(flush.group(1)), 3600)
+
     def test_normalized_envelope_contains_every_required_field(self) -> None:
         for field in (
             "timestamp", "level", "environment", "service", "role", "host", "event", "message",

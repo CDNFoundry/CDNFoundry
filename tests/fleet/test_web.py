@@ -739,8 +739,13 @@ def test_rollout_settings_are_saved_and_a_bad_value_is_refused(served) -> None:
     add_node(web, port)
     fields = {"csrf": web.csrf, "mode": "waves", "parallel_total": "20", "pop_share_percent": "34", "soak_seconds": "60",
               "error_rate_percent": "1.5", "p95_latency_ms": "1500", "store_lag_seconds": "90"}
-    assert post(port, "/rollout/settings", fields)[0] == 303
-    assert "Rollout settings" in get(port, "/upgrade")[1] and 'value="20"' in get(port, "/upgrade")[1]
+    status, _, response = post(port, "/rollout/settings", fields)
+    assert status == 303 and response.getheader("Location").startswith("/rollout")
+    rollout = get(port, "/rollout")[1]
+    assert "Save rollout settings" in rollout and 'value="20"' in rollout
+    # The settings live on their own page, not on Upgrade.
+    upgrade = get(port, "/upgrade")[1]
+    assert "Save rollout settings" not in upgrade and 'href="/rollout"' in upgrade
     status, body, _ = post(port, "/rollout/settings", {**fields, "parallel_total": "999"})
     assert status == 400 and "parallel_total" in body
 

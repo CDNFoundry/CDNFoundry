@@ -2,12 +2,12 @@ import { expect, test } from '@playwright/test';
 
 /*
  * Roadmap frontend rules for the Fleet web: every text, number, URL, search, and text-area input shows an example
- * placeholder, and every field whose meaning is not obvious from its label carries a hint line or a title. The crawl
+ * placeholder, and every field whose meaning is not obvious from its label carries a help tip, a hint line, or a title. The crawl
  * opens every page and every collapsed section, so a form inside a closed section is checked too. Nothing is submitted.
  * Behavior does not depend on theme or width, so only the light desktop project runs it.
  */
 
-const pages = ['/', '/nodes', '/inventory', '/security', '/upgrade', '/config', '/rollback', '/backups', '/ha', '/secrets', '/history', '/nodes/pop-singapore-a'];
+const pages = ['/', '/nodes', '/inventory', '/security', '/upgrade', '/rollout', '/config', '/rollback', '/backups', '/ha', '/secrets', '/history', '/nodes/pop-singapore-a'];
 
 const OBVIOUS_LABELS = new Set([
     'name', 'host', 'address', 'ssh user', 'ssh port', 'region', 'public ipv4', 'country code', 'continent code', 'role', 'node', 'secret',
@@ -27,7 +27,7 @@ for (const path of pages) {
             const labelText = (input: Element) => {
                 const label = input.closest('label');
                 const clone = label?.cloneNode(true) as HTMLElement | undefined;
-                clone?.querySelectorAll('input, textarea, select, .hint').forEach((child) => child.remove());
+                clone?.querySelectorAll('input, textarea, select, .hint, .tip').forEach((child) => child.remove());
                 return (clone?.textContent ?? input.getAttribute('aria-label') ?? (input as HTMLInputElement).name).replace(/\s+/g, ' ').trim();
             };
             for (const element of document.querySelectorAll('input, textarea, select')) {
@@ -38,7 +38,7 @@ for (const path of pages) {
                 if (field.tagName !== 'SELECT' && (field.getAttribute('placeholder') ?? '').trim() === '') out.push(`input "${label}" has no example placeholder`);
                 const text = label.toLowerCase();
                 const wrapper = field.closest('label');
-                const helped = wrapper?.querySelector('.hint') || wrapper?.getAttribute('title') || field.getAttribute('title') || field.getAttribute('aria-describedby');
+                const helped = wrapper?.querySelector('.hint, .tip') || wrapper?.getAttribute('title') || field.getAttribute('title') || field.getAttribute('aria-describedby');
                 // A label that tells the person what to type ("Type ROTATE to confirm") explains itself.
                 if (!helped && !obvious.includes(text) && !text.startsWith('type ') && text.length <= 60) out.push(`field "${label}" has no hint`);
             }

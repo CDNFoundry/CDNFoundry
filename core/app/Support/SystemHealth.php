@@ -437,7 +437,10 @@ final class SystemHealth
         if (! is_file($path) || ! is_readable($path) || filesize($path) === 0) {
             return $this->state('unavailable', ['error_code' => 'mmdb_missing']);
         }
-        $modified = filemtime($path);
+        // The updater rewrites the file only when its content changes, so the file can be older than the last check
+        // that verified it. That check writes the time to the .last-update sidecar; the file time is the fallback.
+        $checked = is_readable($path.'.last-update') ? strtotime(trim((string) file_get_contents($path.'.last-update'))) : false;
+        $modified = $checked !== false ? $checked : filemtime($path);
         if ($modified === false) {
             return $this->state('unavailable', ['error_code' => 'mmdb_stat_failed']);
         }

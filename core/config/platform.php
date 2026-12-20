@@ -43,7 +43,7 @@ return [
                 'finalization_delay_minutes' => ['type' => 'integer', 'label' => 'Finalization delay (minutes)', 'default' => 15, 'description' => 'Intervals newer than this delay are labelled provisional.', 'rules' => ['required', 'integer', 'between:5,1440']],
                 'ipv4_mask_bits' => ['type' => 'integer', 'label' => 'IPv4 display mask', 'default' => 24, 'description' => 'Prefix retained in normal views and exports.', 'rules' => ['required', 'integer', 'between:8,32']],
                 'ipv6_mask_bits' => ['type' => 'integer', 'label' => 'IPv6 display mask', 'default' => 48, 'description' => 'Prefix retained in normal views and exports.', 'rules' => ['required', 'integer', 'between:16,64']],
-                'mmdb_stale_hours' => ['type' => 'integer', 'label' => 'GeoIP database stale threshold (hours)', 'default' => 48, 'description' => 'Health reports the GeoIP database as stale when its file is older than this. The nodes refresh it on their own schedule.', 'rules' => ['required', 'integer', 'between:1,720']],
+                'mmdb_stale_hours' => ['type' => 'integer', 'label' => 'GeoIP database stale threshold (hours)', 'default' => 48, 'description' => 'Health reports the GeoIP database as stale when the last successful check by the updater is older than this. The nodes refresh it on their own schedule.', 'rules' => ['required', 'integer', 'between:1,720']],
             ],
         ],
         'certificates' => [
