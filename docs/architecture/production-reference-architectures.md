@@ -276,7 +276,7 @@ Fleet installs every role with `add-node` and then `node add`, or with **Add a n
 | `monitoring` | 1 | Not on an edge, so a busy PoP never hides its own alerts | [Monitoring and alerting](../operations/monitoring.md) |
 | `usage` | 0 or 1 | Only when usage accounting needs its own database | [Configuration](../reference/configuration.md) |
 
-Grow the role that is short of capacity, one node at a time, and let Fleet show the plan before each change.
+Grow the role that is short of capacity, one node at a time, and let Fleet show the plan before each change. `topology review` (and the **Topology** page in Fleet web) checks your inventory against this table and names the next node to add: see [Review your topology](../operations/review-your-topology.md).
 
 ## Growth path
 

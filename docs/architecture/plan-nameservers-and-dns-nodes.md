@@ -82,4 +82,6 @@ Fleet compares names with each node's own public addresses. For an anycast addre
 - [ ] With anycast, each address is announced from at least two locations, and you tested a withdrawal.
 - [ ] You know which domains each pair carries before you move a name: moving one changes what every domain on it must set at its registrar.
 
+Run `scripts/cdnfoundry-fleet topology review` to check most of this list against your inventory. It tests the placement of `ns1` and `ns2`, the customer pairs, and the shared addresses, and names the next DNS node to add. See [Review your topology](../operations/review-your-topology.md).
+
 For the other roles (control, hubs, monitoring, object store), see [Production reference architectures](production-reference-architectures.md).

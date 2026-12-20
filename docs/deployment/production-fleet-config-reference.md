@@ -92,7 +92,8 @@ A `features.monitoring` entry in the file overrides the preset.
 | `name` | yes | Lowercase letters, digits, and hyphens. Starts with a letter. 2 to 63 characters |
 | `role` | yes | `control`, `dns`, `edge`, `dns-edge`, `monitoring`, or `usage` (at most one; see [the dedicated usage database](../operations/usage-database.md)) |
 | `region` | yes in the CLI | Routing and operations label |
-| `location` | yes in the CLI | Site label |
+| `location` | yes in the CLI | Site label. The topology review treats hosts in one location as one failure |
+| `provider` | no | Who owns the host or its network, for example a cloud or a data centre. Letters, digits, spaces, dots, dashes, and underscores, up to 64 characters. The [topology review](../operations/review-your-topology.md) compares it. An empty value on `update-node` clears it |
 | `hostname` | no | Defaults to `NAME.OPERATOR_DOMAIN` |
 | `public_ipv4` | yes | Public or routed IPv4 address, used for inventory, allowlists, and certificates |
 | `public_ipv6` | no | IPv6 service address |

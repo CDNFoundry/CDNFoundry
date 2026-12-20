@@ -286,6 +286,9 @@ different menus. Check the condition before you suspect a fault:
 | **Hub is behind the change log** or **No edge reads from this hub** under **Needs attention** | The edge is a hub, and the condition holds: more than five minutes behind a published segment, or no PoP of its continent names it as its source |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |
 | **Show the plan for vX.Y.Z** on the Fleet web **Security** page | A check found a security patch of the running release and it passed every check |
+| **Next node** on the Fleet web **Topology** page | A rule finds a gap that one more node closes. A design that passes every rule has no next node |
+| **Shared nameserver addresses** on the Fleet web **Topology** page | You recorded a shared address with `node nameservers --address` |
+| The customer pair rule on **Topology** | You pressed **Read the nameserver pairs** and the control plane answered |
 | **Turn on automatic security patches** on the Fleet web **Security** page | Fleet signs releases with its own key: you have not pinned your own release key |
 | **Resume** on the Fleet web **Security** page | Automatic security patches are on and paused after a failed install |
 

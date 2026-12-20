@@ -37,6 +37,7 @@ Add a host to the plan.
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
+| `--provider` `PROVIDER` | Who owns the host or its network (a cloud, a data centre, or your own); the topology review compares it. An empty value clears it |
 | `--hostname` `HOSTNAME` | Public host name of the node |
 | `--public-ipv4` `PUBLIC_IPV4` | Public IPv4 address (required) |
 | `--public-ipv6` `PUBLIC_IPV6` | Public IPv6 address |
@@ -625,6 +626,15 @@ Test that Fleet can log in to hosts over SSH (the same test as Fleet web).
 | --- | --- |
 | `--node` `NODE` | repeatable; default is every host |
 
+## topology
+
+Review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something.
+
+| Option | Meaning |
+| --- | --- |
+| `--json` | Print the result as JSON |
+| `--offline` | Do not read the control plane; skip the rules that need its nameserver addresses |
+
 ## trust-release-key
 
 Trust the Ed25519 public key that signs release manifests.
@@ -644,6 +654,7 @@ Change a host in the plan.
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
+| `--provider` `PROVIDER` | Who owns the host or its network (a cloud, a data centre, or your own); the topology review compares it. An empty value clears it |
 | `--hostname` `HOSTNAME` | Public host name of the node |
 | `--public-ipv4` `PUBLIC_IPV4` | Public IPv4 address |
 | `--public-ipv6` `PUBLIC_IPV6` | Public IPv6 address |

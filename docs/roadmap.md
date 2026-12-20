@@ -207,9 +207,12 @@ yet run against real hosts.
 
 ### FEAT-7: Fleet installs every role and reviews the topology
 
-Status: **open**. Admitted by the owner on 2026-12-20. Fleet installs control, edge, DNS, DNS-edge, hub,
-object store, monitoring, and usage nodes, but nothing checks that a design survives the loss of a host, location,
-or provider before the operator builds it.
+Status: **done** on `dev` (2026-12-20). Admitted by the owner on 2026-12-20. Fleet installs control, edge, DNS, DNS-edge, hub,
+object store, monitoring, and usage nodes, and `topology review` and the Fleet web **Topology** page now check a design
+against the placement rules before the operator builds it. Six roles install through `add-node` and `node add`; control
+(`setup`, `deploy`, `control add-standby`) and usage (`bootstrap`) keep their own commands, and the review says so. Rules
+with no number in the documentation (disk size, a hub or object-store host's hardware) are left out. A test fails when a role is added without
+an install path, so every role a later item adds joins the review.
 
 | Field | Content |
 | --- | --- |

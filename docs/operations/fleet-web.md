@@ -71,6 +71,7 @@ held); try again when it has finished".
 | [Certificates](#certificates) | Use your own certificates, or a local one, for the control, Grafana, and telemetry names |
 | [Nodes](#nodes) | List hosts with their live state and hardware, add one, and install it |
 | [Inventory](#inventory) | See the processor, memory, disks, kernel, Docker, and containers of every host, and what needs attention |
+| [Topology](#topology) | See which placement rules the design breaks, the change that fixes each, and the next node to add |
 | [Upgrade](#upgrade) | Trust a release key, review a plan, and upgrade |
 | [Rollout](#rollout) | Choose one host at a time or waves, and set the limits that halt a rollout |
 | [Security](#security) | Check for a security patch of the running release, install it, turn on automatic installs, and see known vulnerabilities |
@@ -248,7 +249,11 @@ encrypted credential requirement for edge hosts.
 2. On the new host, add that line to `/root/.ssh/authorized_keys`. Do this
    **before** the next step. Fleet signs in with the key only.
 3. Under **Add a node**, enter the name (lowercase letters, digits, and
-   dashes), the role, the public IPv4 address, the SSH port, and the SSH user.
+   dashes), the role, the region, the location, the optional provider, the
+   public IPv4 address, the SSH port, and the SSH user. The
+   [Topology](#topology) page compares the region, location, and provider, so
+   fill them in. Without a region the node is in `global`, and without a
+   location it takes the region.
 4. Choose **Add node and show plan**.
 5. Read the plan on the node page. It lists every step Fleet will do.
 6. For an edge node, enter the two-letter country and continent codes. They place
@@ -542,6 +547,8 @@ network interfaces and speed, and every container with its status. Press **Read 
 every host**; Fleet runs one read-only command per host over SSH and records the result in
 the vault. It changes nothing on a host.
 
+**Hosts** shows each host's location and provider next to its role, the labels the [Topology](#topology) page compares.
+
 **Regions and PoPs** lists the enabled hosts by region and PoP, one row per PoP. A rollout in waves uses the PoP to keep
 hosts of one site from changing together. Record a host's PoP with `--pop` on `add-node` or `update-node`; a host with no
 PoP is its own PoP.
@@ -556,6 +563,24 @@ A host's own page adds its full hardware card, trend lines, disks, interfaces, c
 with a **Logs** link, **Check this host**, and **Read hardware again**. The log page shows the
 last 300 lines of one container and can follow it every 5 seconds. Values after names such
 as token, secret, and password are hidden, and only containers the host reported can be read.
+
+## Topology
+
+**Where:** **Operate**, **Topology**. **Who:** whoever runs Fleet web on the workstation.
+
+**Topology** checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation. It lists each rule the design breaks with the change that fixes it. It changes nothing on a host or in the plan.
+
+<Screenshot name="fleet-topology" alt="The Topology page with one error, the finding that ns1 and ns2 share a location, the next node to add with its commands, the rules that were not checked, and the table of how each role is installed." />
+
+1. Open **Topology**. The numbers at the top count findings, errors, warnings, and rules that were not checked.
+2. Read **Findings**. Each card names the problem and its rule, the nodes (each a link to its page), what is wrong, the fix, and a command to run.
+3. Read **Next node**. It names the role, region, and location that closes the most gaps, with the `add-node` and `node add` commands. It is shown only while a finding has a node that fixes it.
+4. Press **Read the nameserver pairs** to add the customer pair rule. Fleet reads the pairs from the active control node, the same read-only command it runs before a DNS node leaves. Opening the page never does this by itself.
+5. Press **Open Inventory to read hardware** to read the hosts, so the hardware rule can run.
+
+**Expected result:** when every rule that ran passes, the findings are replaced by "Every rule that ran passes", and the rules that did not run stay under **Not checked**. **Shared nameserver addresses** lists each shared address with its nodes and locations when you recorded any. **How each role is installed** lists the commands for all eight roles.
+
+**If it fails:** a failed **Read the nameserver pairs** keeps the other rules and shows the reason under **Not checked**. See [Review your topology](review-your-topology.md) for each rule and its source.
 
 ## Live view
 
@@ -587,6 +612,7 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 | Save a login for hosts without one | `ssh-defaults --ssh-user root --ssh-port 22`, or `node-ssh` per host |
 | Test connections | `test-connection` |
 | Inventory and **Read hardware** | `inventory` (add `--refresh` to read the hosts first, `--json` for scripts) |
+| **Topology** and **Read the nameserver pairs** | `topology review` (add `--json` for scripts, `--offline` to skip the control plane; exit code 7 when a rule finds something) |
 | The live view | `watch` (a table that refreshes; `--once` prints once) |
 | **Stop after this step** | Ctrl+C once; a second Ctrl+C interrupts at once |
 | DNS names and **Check DNS now** | `dns-names --check` (and `--standby-address` for HA) |

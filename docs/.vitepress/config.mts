@@ -251,6 +251,7 @@ const operate = [
       { text: 'The object store', link: '/operations/object-store' },
       { text: 'Run a regional hub', link: '/operations/regional-hubs' },
       { text: 'Add, remove, or re-role a node', link: '/operations/node-changes' },
+      { text: 'Review your topology', link: '/operations/review-your-topology' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
       { text: 'Security acceptance thresholds', link: '/operations/security-acceptance-thresholds' },
