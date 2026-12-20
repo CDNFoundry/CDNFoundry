@@ -4,7 +4,7 @@
 It lists what the code implements (Artisan commands, API route groups, real-runtime scripts, browser specs) and, for each,
 the tests that name it. A row with no test is shown as such; nothing is claimed from memory.
 
-    python3 scripts/ci/generate_feature_matrix.py --routes routes.json > docs/operations/validation/feature-matrix.md
+    python3 scripts/ci/generate_feature_matrix.py --routes routes.json > maintainers/records/validation/feature-matrix.md
 
 `routes.json` is the output of `php artisan route:list --json` (run it in the core container).
 """

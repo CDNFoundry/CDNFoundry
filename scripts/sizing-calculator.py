@@ -2,7 +2,7 @@
 """Rough CDNFoundry hardware calculator.
 
 The coefficients below come from the staging measurements in
-docs/operations/staging-qualification-2026-11-15.md, taken on 4 vCPU Intel Xeon
+maintainers/records/staging-qualification-2026-11-15.md, taken on 4 vCPU Intel Xeon
 E5-2697 v4 virtual machines serving a small cached object. They are planning
 figures, not guarantees. Change them here when you measure your own hardware.
 """
@@ -20,11 +20,11 @@ CONNECTIONS_PER_VCPU_WAF_OFF = 125
 CONNECTIONS_PER_VCPU_WAF_ON = 25
 # DNS: queries per second one vCPU answers with no loss, DNSdist, PowerDNS and the Vector that takes its dnstap stream together
 # (12,000 loss-free on about 3.9 cores). Set from
-# docs/operations/performance-audit-2026-11-21.md; the earlier 8,000 counted truncated replies as answers.
+# maintainers/records/performance-audit-2026-11-21.md; the earlier 8,000 counted truncated replies as answers.
 DNS_QPS_PER_VCPU = 3000
 # One domain is served by one cell per edge host, so a busy domain can need more than its cell's CPU while the
 # host is idle. Requests per second one CPU of a cell serves on its own (cached 10 KB object, many connections),
-# from tests/e2e/edge_cell_benchmark.py in docs/operations/performance-audit-2026-11-21.md.
+# from tests/e2e/edge_cell_benchmark.py in maintainers/records/performance-audit-2026-11-21.md.
 CELL_RPS_PER_CPU_WAF_OFF = 2500
 CELL_RPS_PER_CPU_WAF_ON = 340
 DEFAULT_CELL_CPUS = 1.0

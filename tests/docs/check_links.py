@@ -80,7 +80,8 @@ def maintained_documents() -> list[pathlib.Path]:
             path.relative_to(DOCS_ROOT).parts
         )
     ]
-    return [*PUBLIC_DOCUMENTS, *sorted(documents)]
+    internal = sorted((ROOT / "maintainers").rglob("*.md"))
+    return [*PUBLIC_DOCUMENTS, *sorted(documents), *internal]
 
 
 def content_lines(text: str) -> list[tuple[int, str]]:
