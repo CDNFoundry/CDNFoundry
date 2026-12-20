@@ -3,7 +3,7 @@ name: Security release
 # Tags a security patch once CI has qualified the head of its autopatch/X.Y branch, and confirms the publication after
 # CI has published the tag. Runs only default-branch code: it reads the candidate with git and never checks it out or
 # runs it. The signing key lives in the security-release environment, which only the default branch may use.
-# See docs/operations/security-patches.md.
+# See maintainers/security-patch-pipeline.md.
 on:
   workflow_run:
     workflows: [CI]

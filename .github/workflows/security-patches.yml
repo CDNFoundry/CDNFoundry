@@ -2,7 +2,7 @@ name: Security patches
 
 # Each day, and after every normal release, find the latest release, plan its security branch, and look for fixed
 # advisories in its dependencies and images. Detection and preparation run default-branch code with a read-only token
-# and no secrets. See docs/operations/security-patches.md.
+# and no secrets. See maintainers/security-patch-pipeline.md.
 on:
   schedule:
     - cron: '23 3 * * *'

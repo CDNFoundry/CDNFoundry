@@ -66,7 +66,7 @@ pushes to `main` and weekly. Both report to **Security → Code scanning**. See
 
 `Security patches` (`.github/workflows/security-patches.yml`) runs daily and after every release tag. It finds the
 latest release, plans its `autopatch/X.Y` branch, and looks for fixed advisories with a read-only token. See
-[Automated security patches](../operations/security-patches.md#daily-run).
+[Automated security patches](../operations/security-patches.md#how-patches-are-made).
 
 `publish-images` and `deploy-docs` run after `core`, `compose`, `backend-e2e`,
 `scale-e2e`, `go`, and `docs` pass. The `docs` job checks Markdown, duplicate
@@ -106,7 +106,7 @@ not greater than every other stable tag of its `X.Y` series, and from 2.9.0 on a
 0. It also refuses a tag on
 neither `main` nor `autopatch/X.Y`, a security patch tag on `main`, a tag on `autopatch/X.Y` whose release notes record no
 security patch, and a signer that may not sign that kind of tag. The signers come from `security/allowed_signers` on
-`main`: `release-owner` (the owner's key) signs every release, `security-patches` (the project machine user) signs
+`main`: `release-owner` (the project's release key) signs every release, `security-patches` (the security patch key) signs
 only security patches. Prerelease tags keep the rules above and are not checked by it.
 
 A security patch tag keeps the `VERSION` file of its base release. `scripts/ci/version_check.py` accepts a tag in the
