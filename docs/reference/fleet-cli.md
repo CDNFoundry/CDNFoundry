@@ -420,6 +420,21 @@ Move the control database from the embedded PostgreSQL to a server you operate, 
 | `--ca-file` `CA_FILE` | PEM file with the CA certificates that sign the server certificate |
 | `--confirm` `CONFIRM` | type MOVE CONTROL DATABASE to proceed |
 
+## node
+
+Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers (`nameservers`).
+
+| Option | Meaning |
+| --- | --- |
+| `--node` `NODE` | the node to change; add it to the plan with add-node first |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `change-role`) |
+| `--role` `ROLE` | change-role: the role the node gets (edge and dns-edge, dns and dns-edge) (one of `edge`, `dns`, `dns-edge`) |
+| `--country` `COUNTRY` | add, change-role: ISO country code of a new PoP (it places the PoP in Geo-DNS) |
+| `--continent` `CONTINENT` | add, change-role: continent code of a new PoP |
+| `--drain-seconds` `DRAIN_SECONDS` | remove, change-role: wait at least this long after DNS stops publishing a PoP before it stops (default: the TTL of the routing records) |
+| `--ns1` `NS1` | nameservers: the DNS node that answers for ns1 |
+| `--ns2` `NS2` | nameservers: the DNS node that answers for ns2 |
+
 ## node-ssh
 
 Record how to reach a node over SSH and pin its host key (the node must already authorise the Fleet public key).
