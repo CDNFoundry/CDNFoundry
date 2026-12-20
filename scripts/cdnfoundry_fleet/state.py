@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import databases, ha, rollout
+from .management import keep_nameservers, validate_nameservers
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
 from .common import (
@@ -313,6 +314,7 @@ class FleetState:
         databases.validate(state)
         validate_object_store(state)
         validate_dns_distribution(state)
+        validate_nameservers(state)
         if sum(1 for node in state.get("nodes", {}).values() if node.get("role") == "usage") > 1:
             raise ValidationError("At most one usage-role node is supported")
         if monitoring.get("mode") == "dedicated":
@@ -364,6 +366,8 @@ class FleetState:
         clean = self._normalize_node(state, node)
         candidate = copy.deepcopy(state)
         candidate.update(copy.deepcopy(top_level or {}))
+        if clean["role"] in {"dns", "dns-edge"}:
+            keep_nameservers(state, candidate)
         candidate["nodes"][name] = clean
         self.validate(candidate, require_secrets=False)
         if not self.dry_run:
@@ -380,6 +384,8 @@ class FleetState:
         merged["name"] = name
         clean = self._normalize_node(state, merged)
         candidate = copy.deepcopy(state)
+        if clean["role"] in {"dns", "dns-edge"} and state["nodes"][name]["role"] not in {"dns", "dns-edge"}:
+            keep_nameservers(state, candidate)
         candidate["nodes"][name] = clean
         self.validate(candidate, require_secrets=False)
         if not self.dry_run:
