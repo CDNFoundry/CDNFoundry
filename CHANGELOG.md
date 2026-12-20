@@ -538,7 +538,7 @@ See the [release notes](docs/operations/releases/v2.7.0.md).
 ### Changed
 
 - The roadmap is reset to an empty, admission-ready template. The closed security and analytics programme moved to
-  `docs/operations/security-and-analytics-programme-record.md`.
+  `maintainers/security/security-and-analytics-programme-record.md`.
 - The domain log API no longer returns edge or DNS cluster names to domain users. Administrators still receive them.
 - A service pool WAF change re-reconciles only that pool's domains, reports success after edges acknowledge it, and is
   refused when a domain would be left without a capable pool.
@@ -1261,7 +1261,7 @@ v2.0.0 is a breaking release with no upgrade from 1.x. See the
   one domain only; placements promote by quorum; Alertmanager sends to a
   required webhook with an always-firing `Watchdog`; every long-running
   service has a health check; origins see the real client address. See the
-  [roadmap](docs/roadmap.md) completion gate.
+  [roadmap](maintainers/roadmap.md) completion gate.
 - Coding-agent tooling: rewritten project skills with front matter, real file
   paths, commands, tests, and known traps, plus a new `cdnf-codebase-map`
   skill; `.claude/skills` links to `.agents/skills`; `.mcp.json` registers the
@@ -1284,10 +1284,10 @@ v2.0.0 is a breaking release with no upgrade from 1.x. See the
 - The documentation site footer and the archived README and CONTRIBUTING
   pages state the Apache License 2.0; CONTRIBUTING records that contributions
   are licensed under the same terms.
-- `docs/roadmap.md` is now the active platform rebuild roadmap: audit finding
+- `maintainers/roadmap.md` is now the active platform rebuild roadmap: audit finding
   register from a code audit, and risk-ordered phases toward a breaking 2.0.
-- `docs/roadmap.md` merges the 2026-10-30 codebase audit
-  (`docs/audit/2026-10-30-codebase-audit.md`): findings A1–A46 join the
+- `maintainers/roadmap.md` merges the 2026-10-30 codebase audit
+  (`maintainers/audit/2026-10-30-codebase-audit.md`): findings A1–A46 join the
   register, every A item is assigned to a phase with updated exit criteria,
   a "Before Phase 1" list holds date-bound and disclosure work, stale code
   references are corrected, and M11 moves to Phase 2.

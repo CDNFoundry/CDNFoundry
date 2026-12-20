@@ -65,4 +65,4 @@ symbol and caller queries over reading whole files.
 - Compose: `compose.dev.yml` (full dev stack), `compose.test.yml` (isolated SQLite test override), `compose.prod.yml` (profiles: control, dns, edge, telemetry, logs, tools).
 - Fleet installer: `scripts/cdnfoundry-fleet` → `scripts/cdnfoundry_fleet/*.py`; tests in `tests/fleet`. Two-node control plane: `ha.py` (state, bundle pieces), `control_cli.py` (the `control` commands), node scripts in `deploy/production/ha/`, real two-node test `tests/e2e/control_ha.py`.
 - Make targets: `make dev-test`, `make dev-e2e`, `make config-check`, `make openapi-check`, `make docs-check`, `make contract-check`.
-- Docs site: `docs/` (VitePress). Product contract: `AGENTS.md`. Roadmap: `docs/roadmap.md`.
+- Docs site: `docs/` (VitePress). Product contract: `AGENTS.md`. Roadmap: `maintainers/roadmap.md`.

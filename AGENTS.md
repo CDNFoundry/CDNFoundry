@@ -1,6 +1,6 @@
 # CDNFoundry implementation contract
 
-[The roadmap](docs/roadmap.md) tracks owner-approved features and fixes. Work proceeds on the `dev` branch in bounded increments. This file and the current documentation are the product contract. Build a small, production-grade private CDN with predictable failure behavior, bounded resource use, and low operational complexity. Stop when an implementation idea conflicts with this file or the documented behavior.
+[The roadmap](maintainers/roadmap.md) tracks owner-approved features and fixes. Work proceeds on the `dev` branch in bounded increments. This file and the current documentation are the product contract. Build a small, production-grade private CDN with predictable failure behavior, bounded resource use, and low operational complexity. Stop when an implementation idea conflicts with this file or the documented behavior.
 
 Every frontend stage (panels, fleet web, topology view, documentation site styling, screenshots, and UI copy) is built and reviewed with the vendored antislop skill, the single file `.agents/skills/antislop/SKILL.md`, together with `cdnf-ui-design`. Agents load it before touching frontend files and report its Delivery Gate result. antislop filters generic AI output; the CDNFoundry design system and this contract stay the source of direction.
 
@@ -34,11 +34,11 @@ Use descriptive production names. Never put roadmap phase numbers, `V2`, `New`, 
 
 ## Application security programme
 
-The owner admitted the [security programme](docs/operations/security-and-analytics-programme-record.md). These rules extend or narrow the rest of this file only for that programme; each capability is optional, disabled by default, and ships disabled until its roadmap gate passes.
+The owner admitted the [security programme](maintainers/security/security-and-analytics-programme-record.md). These rules extend or narrow the rest of this file only for that programme; each capability is optional, disabled by default, and ships disabled until its roadmap gate passes.
 
 - One private service is admitted by name: a local ClamAV scanner. It is not a second backend or panel, it is not public, and it adds no default per-domain process.
 - Security policy stays data-driven. Reloads are coalesced; one domain change never causes its own reload or server block.
-- Machine learning detection is not admitted. It needs a new owner decision and must pass the [security acceptance thresholds](docs/operations/security-acceptance-thresholds.md).
+- Machine learning detection is not admitted. It needs a new owner decision and must pass the [security acceptance thresholds](maintainers/security/security-acceptance-thresholds.md).
 - Security decisions never pass through Laravel, and the platform assistant stays outside the serving plane.
 - Panels may record security update intent. Fleet alone verifies, signs, and deploys; panels never get SSH, the Docker socket, command execution, or signing keys.
 
