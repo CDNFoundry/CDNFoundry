@@ -71,7 +71,7 @@ Fleet refuses a change that would leave a delegated name with nothing behind it:
 - it does not remove a node, or drop its DNS role, while `ns1`, `ns2`, or any customer pair name points at its address, and for 48 hours after you moved `ns1` or `ns2` away;
 - adding a DNS node never moves `ns1` or `ns2`.
 
-Fleet compares names with each node's own public addresses. It does not know which nodes announce an anycast address. Before you remove a node that announces one, withdraw its route and check that at least two other nodes still announce it.
+Fleet compares names with each node's own public addresses. For an anycast address, mark it **Shared address** in the System DNS identity and record the nodes that announce it with `node nameservers --address`. Fleet then lets a node leave while at least two others still serve the address, and refuses the removal that would leave fewer. See [Shared nameserver addresses](../operations/node-changes.md#shared-nameserver-addresses). Fleet takes your word for who announces an address and never changes a route: withdraw the node's route yourself before you remove it.
 
 ## Check your plan
 

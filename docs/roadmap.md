@@ -185,10 +185,12 @@ agent log (`change_log_source_changed`). DNS nodes take zones from the DNS prima
 
 ### FEAT-6: nameserver addresses shared by several DNS nodes
 
-Status: **open**. Admitted by the owner on 2026-12-20. Today each nameserver and each customer pair name has one IPv4
+Status: **done** on `dev` (2026-12-20). Admitted by the owner on 2026-12-20. Today each nameserver and each customer pair name has one IPv4
 and an optional IPv6 address (at most 8 nameservers and 8 pairs), and Fleet treats every address as held by one DNS
 node. A fleet with more DNS nodes than addresses spreads them only through pairs, or through anycast that Fleet cannot
 see, so Fleet refuses to remove any node behind an address even when other nodes announce it too.
+Implemented with tests and documentation. The shared-address node lifecycle scenario in `tests/e2e/node_lifecycle.py` is written but not
+yet run against real hosts.
 
 | Field | Content |
 | --- | --- |

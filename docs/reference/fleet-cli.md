@@ -422,7 +422,7 @@ Move the control database from the embedded PostgreSQL to a server you operate, 
 
 ## node
 
-Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers (`nameservers`).
+Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and shared addresses (`nameservers`).
 
 | Option | Meaning |
 | --- | --- |
@@ -434,6 +434,9 @@ Add, remove or re-role a node without interrupting traffic: show the plan (`plan
 | `--drain-seconds` `DRAIN_SECONDS` | remove, change-role: wait at least this long after DNS stops publishing a PoP before it stops (default: the TTL of the routing records) |
 | `--ns1` `NS1` | nameservers: the DNS node that answers for ns1 |
 | `--ns2` `NS2` | nameservers: the DNS node that answers for ns2 |
+| `--address` `ADDRESS` | nameservers: a shared nameserver address (marked shared in the System DNS identity); pair it with --nodes or --forget |
+| `--nodes` `NODES` | nameservers --address: the DNS nodes that announce the address, comma separated, at least two (for example dns-1,dns-2,dns-3) |
+| `--forget` | nameservers --address: drop Fleet's record of the address after it is out of the System DNS identity |
 
 ## node-ssh
 

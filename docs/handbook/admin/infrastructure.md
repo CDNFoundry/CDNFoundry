@@ -156,6 +156,17 @@ expire**, **SOA minimum TTL**, **Default TTL**).
 4. Check the update under **Operations**, then query a DNS node for the platform
    zone's SOA to see the new serial.
 
+Each nameserver and each customer pair name has a **Shared address** switch,
+off by default. Turn it on when several DNS nodes announce that address, for
+example by anycast that you route. The review window then shows **Shared** in
+that row, and **One node** for the others. The switch changes nothing in DNS: it
+tells Fleet that the address is not one node's own, so Fleet can let a node
+leave while two others still serve the address. CDNFoundry never announces or
+withdraws a route. After you turn it on, record the serving nodes with
+[`node nameservers --address`](../../operations/node-changes.md#shared-nameserver-addresses).
+The identity API accepts the same `shared` flag on every nameserver and pair
+entry; an omitted flag means `false`.
+
 Offer at least two customer pairs: every competing claim on a name needs a pair
 different from the current delegation. Changing the platform domain or the
 nameservers changes what every customer must set at their registrar, so plan it

@@ -240,7 +240,9 @@ domain, with a public IPv4 address and optionally an IPv6 address. Offer at
 least two pairs, because every competing claim needs a pair different from the
 current delegation. A pair is reserved only when it is not the current
 delegation, no other live claim holds it, and every enabled DNS cluster already
-publishes it.
+publishes it. Turn on **Shared address** for an address that several DNS nodes
+announce; the pair works the same, and Fleet then keeps two of those nodes when
+one leaves (see [Shared nameserver addresses](../operations/node-changes.md#shared-nameserver-addresses)).
 
 ### Disputes
 

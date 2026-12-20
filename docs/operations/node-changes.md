@@ -84,7 +84,27 @@ A new DNS node does not take over `ns1` or `ns2`. Fleet keeps both names on the 
 ./scripts/cdnfoundry-fleet node remove --node dns-3
 ```
 
-Fleet keeps at least two DNS nodes. It refuses to remove a node that answers for `ns1` or `ns2`, and a node that held one of those names during the last 48 hours, because resolvers can still hold its glue address. Before it stops anything, Fleet also asks the control plane for the addresses of every platform nameserver and every customer nameserver pair under System DNS identity, and refuses while one of them is the node's address. It refuses too when the control plane does not answer. The same checks apply when a role change drops DNS from a node. Withdraw any anycast route to the node first.
+Fleet keeps at least two DNS nodes. It refuses to remove a node that answers for `ns1` or `ns2`, and a node that held one of those names during the last 48 hours, because resolvers can still hold its glue address. Before it stops anything, Fleet also asks the control plane for the addresses of every platform nameserver and every customer nameserver pair under System DNS identity, and refuses while one of them is the node's address. It refuses too when the control plane does not answer. The same checks apply when a role change drops DNS from a node. A node behind a [shared address](#shared-nameserver-addresses) may leave while two others still serve it. Withdraw any anycast route to the node first.
+
+## Shared nameserver addresses
+
+A nameserver address that several DNS nodes announce, for example by anycast that you route, belongs to no single node. Mark it **Shared address** in the System DNS identity (see [System DNS identity](../handbook/admin/infrastructure.md#system-dns-identity)), then tell Fleet which DNS nodes serve it:
+
+```sh
+./scripts/cdnfoundry-fleet node nameservers --address 198.51.100.53 --nodes dns-3,dns-4,dns-5
+```
+
+Fleet asks the control plane first and refuses an address that is not marked shared. It also refuses a node that is not an enabled DNS node, and fewer than two nodes. Running the command again with another list replaces the record. `node status --node dns-4` and the node page in Fleet web list the shared addresses the node serves.
+
+A node may leave while at least two other enabled nodes still serve each shared address it is part of. `node remove`, and a role change that drops DNS, refuse when fewer would remain, and the message names the address. Fleet also refuses when the control plane marks an address shared, the address is the node's own, and you have not recorded the nodes that serve it. An address that is not shared behaves as before: any node whose own address a nameserver or pair uses stays.
+
+Fleet records what you tell it. It does not announce or withdraw a route and does not check who announces the address. Stop announcing the address from the node before you remove it. When you no longer use a shared address, take it out of the System DNS identity, then run:
+
+```sh
+./scripts/cdnfoundry-fleet node nameservers --address 198.51.100.53 --forget
+```
+
+A node that leaves the fleet or stops being a DNS node is dropped from the record.
 
 ## Move ns1 or ns2
 
