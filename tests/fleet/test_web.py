@@ -756,3 +756,36 @@ def test_resuming_without_a_held_rollout_fails_the_job_with_a_reason(served) -> 
     status, _body, response = post(port, "/rollout/resume", {"csrf": web.csrf})
     assert status == 303
     assert "No rollout in waves is held" in wait_job(port, response.getheader("Location"))
+
+
+def installed(web, *names: str) -> None:
+    with web.vault.session() as work:
+        for name in names:
+            web._engine(work).mark_installed(name)
+
+
+def test_a_node_page_shows_the_traffic_safe_add_plan_before_install_and_refuses_the_last_pop(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    add_node(web, port, "pop-1", "edge", "203.0.113.9")
+    page = get(port, "/nodes/pop-1")[1]
+    assert "Change without interrupting traffic" in page and "Add this node" in page
+    assert "endpoint withdrawn" in page and page.index("acknowledged every domain") < page.index("release its endpoint")
+    installed(web, "pop-1")
+    page = get(port, "/nodes/pop-1")[1]
+    assert 'data-testid="lifecycle-refusal"' in page and "is the last PoP" in page
+    assert "Remove this node" not in page
+    assert "Change without interrupting traffic" not in get(port, "/nodes/control-1")[1], "the HA page changes a control node"
+
+
+def test_removing_a_node_from_the_web_needs_the_typed_confirmation(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    add_node(web, port, "pop-1", "edge", "203.0.113.9")
+    add_node(web, port, "pop-2", "edge", "203.0.113.10")
+    installed(web, "pop-1", "pop-2")
+    page = get(port, "/nodes/pop-2")[1]
+    assert "Remove this node" in page and "REMOVE pop-2" in page and "Change the role to dns-edge" in page
+    status, body, _ = post(port, "/nodes/pop-2/lifecycle/remove", {"csrf": web.csrf, "confirm": "REMOVE pop-1"})
+    assert status == 400 and "Type exactly: REMOVE pop-2" in body
+    assert "pop-2" in web.read(lambda e: e.state())["nodes"]

@@ -786,6 +786,51 @@ class FleetWeb:
         return (f'<form class="{"inline" if inline else "stack"}" method="post" action="{action}">{self.csrf_field()}{fields}{typed}'
                 f'<button{" class=primary" if primary else ""}>{esc(label)}</button></form>')
 
+    def _lifecycle_plan(self, plan: Any) -> str:
+        if plan.refusal:
+            return f'<p class="hint" data-testid="lifecycle-refusal">Not possible now: {esc(plan.refusal)}</p>'
+        return "<ol>" + "".join(f"<li>{esc(s.label)}" + (f' <span class="hint">({esc(s.detail)})</span>' if s.detail else "") + "</li>" for s in plan.steps) + "</ol>"
+
+    def _lifecycle_section(self, name: str, node: dict[str, Any]) -> str:
+        """Add, remove and re-role this node without interrupting traffic: each change shows its plan, and runs only from here or the CLI."""
+        from . import node_lifecycle as nl
+
+        role = node["role"]
+        if role == "control":
+            return ""  # the HA page runs the control node changes
+        ops_plans, installed, last = self.read(lambda e: (
+            {change: e.node_lifecycle_ops().plan(change, name, target) for change, target in
+             [("add", None), ("remove", None)] + [("change-role", r) for a, r in sorted(nl.ROLE_CHANGES) if a == role]},
+            name in e.installed(), e.node_lifecycle_ops().last_change()))
+        geo = ('<label>Country code<input name="country" maxlength="2" required autocomplete="off" placeholder="DE"><span class="tip"><span>Places the PoP in Geo-DNS.</span></span></label>'
+               '<label>Continent code<input name="continent" maxlength="2" required autocomplete="off" placeholder="EU"></label>')
+        parts = ['<h2 id="change">Change without interrupting traffic</h2>']
+        if last and last.get("status") in nl.UNFINISHED:
+            parts.append(f'<p class="hint" data-testid="lifecycle-unfinished">The last change ({esc(last["action"])} {esc(last["node"])}) is {esc(last["status"])}. Roll it back before another change.</p>'
+                         + self.action_form("/nodes/lifecycle/rollback", "Roll back the last change", confirm="ROLLBACK"))
+        if not installed:
+            plan = ops_plans["add"]
+            parts.append("<h3>Add to the fleet</h3>" + self._lifecycle_plan(plan))
+            if not plan.refusal:
+                parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/add", "Add this node", primary=True, fields=geo if role in nl.EDGE_ROLES else ""))
+            return "".join(parts)
+        for change, plan in ops_plans.items():
+            if change == "add":
+                continue
+            if change == "remove":
+                parts.append("<h3>Remove from the fleet</h3>" + self._lifecycle_plan(plan))
+                if not plan.refusal:
+                    drain = ('<label>Minimum drain (seconds)<input name="drain_seconds" type="number" min="0" max="86400" placeholder="300">'
+                             '<span class="tip"><span>Fleet waits at least the TTL of the routing records.</span></span></label>') if role in nl.EDGE_ROLES else ""
+                    parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/remove", "Remove this node", fields=drain, confirm=f"REMOVE {name}"))
+            else:
+                target = plan.replacement
+                parts.append(f"<h3>Change the role to {esc(target)}</h3>" + self._lifecycle_plan(plan))
+                if not plan.refusal:
+                    fields = f'<input type="hidden" name="role" value="{esc(target)}">' + (geo if target in nl.EDGE_ROLES and role not in nl.EDGE_ROLES else "")
+                    parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/change-role", f"Change the role to {target}", fields=fields, confirm=f"{target.upper()} {name}"))
+        return "".join(parts)
+
     def page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
         flash = (query.get("msg") or [""])[0]
         if path.startswith("/jobs/"):
@@ -846,7 +891,8 @@ class FleetWeb:
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
                 '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
-                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>object-store</option></select></label>'
+                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option></select></label>'
+                '<label class="inline-field"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it.</span></span></label>'
                 '<label>Public IPv4<input name="public_ipv4" required autocomplete="off" placeholder="203.0.113.21"></label>'
                 '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"></label>'
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
@@ -877,9 +923,9 @@ class FleetWeb:
             enroll = any(s.kind == "enroll" for s in plan.steps)
             geo = ('<label>Country code<input name="country" value="US" maxlength="2" required placeholder="US"><span class="tip"><span>Places this PoP in Geo-DNS.</span></span></label>'
                    '<label>Continent code<input name="continent" value="NA" maxlength="2" required placeholder="NA"></label>') if enroll else ""
-            body = (facts + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
+            body = (facts + self._lifecycle_section(name, node) + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
                     + "<h2>Install only this host</h2><p>Most people use the <a href=\"/deploy\">Deploy page</a> to install everything in order.</p><ol>" + "".join(f"<li>{esc(s.label())}</li>" for s in plan.steps) + "</ol>"
-                    + self.action_form(f"/nodes/{esc(name)}/bootstrap", "Install and start this node", primary=True, fields=geo)
+                    + self.action_form(f"/nodes/{esc(name)}/bootstrap", "Install and start this node", primary=node["role"] == "control", fields=geo)
                     + '<h2>Recover after a reboot</h2><p>Restore this host\'s saved runtime keys and start stopped containers from its installed release.</p>'
                     + self.action_form(f"/nodes/{esc(name)}/recover", "Recover this host"))
             return 200, self.layout(path, name, body, flash)
@@ -1108,10 +1154,28 @@ class FleetWeb:
             with self.exclusive(), self.vault.session() as work:
                 engine = self._engine(work)
                 name = form["name"]
-                engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "public_ipv4": form["public_ipv4"]})
+                engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "public_ipv4": form["public_ipv4"], **({"draining": True} if form.get("draining") else {})})
                 engine.set_node_ssh(name, form["public_ipv4"], int(form["ssh_port"]), form["ssh_user"])
             self.vault.record("add-node", json.dumps({"operator": self.operator, "title": f"Add node {name}"}))
             return f"/nodes/{name}", f"Added {name}. Review the plan, then install."
+        if path == "/nodes/lifecycle/rollback":
+            need("ROLLBACK")
+            return job("Roll back the last node change", lambda e: json.dumps(e.node_lifecycle_ops().rollback()), "node-rollback")
+        if path.startswith("/nodes/") and "/lifecycle/" in path:
+            name, change = path.split("/")[2], path.rsplit("/", 1)[1]
+            if change == "add":
+                return job(f"Add {name}", lambda e: json.dumps(e.node_lifecycle_ops().add(name, country=form.get("country"), continent=form.get("continent"))), "node-add")
+            if change == "remove":
+                need(f"REMOVE {name}")
+                seconds = int(form["drain_seconds"]) if form.get("drain_seconds") else None
+                if seconds is not None and not 0 <= seconds <= 86400:
+                    raise ValidationError("The minimum drain must be between 0 and 86400 seconds")
+                return job(f"Remove {name}", lambda e: json.dumps(e.node_lifecycle_ops().remove(name, drain_seconds=seconds)), "node-remove")
+            if change == "change-role":
+                role = form.get("role", "")
+                need(f"{role.upper()} {name}")
+                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"))), "node-change-role")
+            raise ValidationError("Unknown node change")
         if path.startswith("/nodes/") and path.endswith("/bootstrap"):
             name = path.split("/")[2]
             def install(e: FleetEngine) -> Any:
