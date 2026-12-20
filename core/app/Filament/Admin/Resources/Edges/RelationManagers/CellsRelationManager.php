@@ -5,6 +5,7 @@ namespace App\Filament\Admin\Resources\Edges\RelationManagers;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
+use App\Models\Edge;
 use App\Models\DomainEdgeCell;
 use App\Models\EdgeCell;
 use App\Models\EdgePool;
@@ -28,6 +29,11 @@ use Illuminate\Support\Str;
 class CellsRelationManager extends RelationManager
 {
     protected static string $relationship = 'cells';
+
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return $ownerRecord instanceof Edge && ! $ownerRecord->isHub();
+    }
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
     {

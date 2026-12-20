@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources\Edges\Pages;
 
 use App\Filament\Admin\Resources\Edges\EdgeResource;
+use App\Filament\Admin\Resources\Edges\Widgets\HubNeedsAttention;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\Edge;
@@ -46,6 +47,18 @@ class ViewEdge extends ViewRecord
     public function getContentTabLabel(): ?string
     {
         return 'Overview';
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        $edge = $this->getRecord();
+
+        return $edge instanceof Edge && $edge->isHub() ? [HubNeedsAttention::class] : [];
+    }
+
+    public function getHeaderWidgetsColumns(): int|array
+    {
+        return 1;
     }
 
     protected function getHeaderActions(): array

@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources\Edges\RelationManagers;
 
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
+use App\Models\Edge;
 use App\Models\EdgePool;
 use App\Models\EdgePoolEndpoint;
 use App\Support\EdgePoolEndpointData;
@@ -25,6 +26,11 @@ class PoolEndpointsRelationManager extends RelationManager
     protected static string $relationship = 'poolEndpoints';
 
     protected static ?string $title = 'Pool endpoints';
+
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return $ownerRecord instanceof Edge && ! $ownerRecord->isHub();
+    }
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
     {
