@@ -55,6 +55,7 @@ class EdgeResource extends Resource
             TextInput::make('cell_slot_count')->label(FilamentHelp::label('Cell slots', 'OpenResty slots created during edge installation. Production Compose runs exactly eight cells per PoP, so the count is fixed.'))->numeric()->integer()->required()->minValue(Edge::CELL_SLOT_COUNT)->maxValue(Edge::CELL_SLOT_COUNT)->default(Edge::CELL_SLOT_COUNT)->disabled()->dehydrated(),
             Select::make('country_code')->label('Country')->options(array_combine(GeoVocabulary::countries(), GeoVocabulary::countries()))->searchable()->required(),
             Select::make('continent_code')->label('Continent')->options(array_combine(GeoVocabulary::CONTINENTS, GeoVocabulary::CONTINENTS))->required(),
+            TextInput::make('region')->label(FilamentHelp::label('Region', 'The Fleet region of this host. Fleet sets it at enrollment and offers each PoP the hubs of its region. Leave empty to group by continent.'))->maxLength(64)->regex(Edge::REGION_PATTERN)->placeholder('asia')->nullable(),
             TextInput::make('probe_group')->label(FilamentHelp::label('Probe group', 'Optional. Edges that leave through a different network from the rest of their continent share a label here, so origin checks sample each network. Leave empty to group by continent.'))->maxLength(40)->regex('/^[a-z0-9][a-z0-9._-]*$/')->placeholder('eu-west-transit')]);
     }
 
@@ -215,8 +216,8 @@ class EdgeResource extends Resource
                         ->url(fn (Edge $record): string => self::getUrl('view', [
                             'record' => $record,
                             'action' => 'rotateIdentity']))])->label('More')->icon('phosphor-dots-three')])->filters([
-                SelectFilter::make('kind')->label('Kind')->options([Edge::KIND_POP => 'PoP', Edge::KIND_HUB => 'Hub']),
-            ])->defaultSort('name');
+                                SelectFilter::make('kind')->label('Kind')->options([Edge::KIND_POP => 'PoP', Edge::KIND_HUB => 'Hub']),
+                            ])->defaultSort('name');
     }
 
     public static function getRelations(): array

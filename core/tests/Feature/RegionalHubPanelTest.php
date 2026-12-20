@@ -153,6 +153,17 @@ class RegionalHubPanelTest extends TestCase
         $this->assertSame([], RegionalHubStatus::problems($hub));
     }
 
+    public function test_a_hub_with_a_fleet_region_counts_the_pops_of_that_region_not_its_continent(): void
+    {
+        $hub = $this->edge('hub-eu-west', 'hub', ['region' => 'eu-west']);
+        $this->edge('pop-eu-east', 'pop', ['region' => 'eu-east']);
+
+        $this->assertSame([], RegionalHubStatus::problems($hub), 'a PoP of the same continent but another Fleet region is not its reader');
+
+        $this->edge('pop-eu-west', 'pop', ['region' => 'eu-west']);
+        $this->assertSame(['No edge reads from this hub'], array_column(RegionalHubStatus::problems($hub), 'text'));
+    }
+
     public function test_the_hub_page_renders_needs_attention_and_hides_it_when_clear(): void
     {
         $this->asAdmin();

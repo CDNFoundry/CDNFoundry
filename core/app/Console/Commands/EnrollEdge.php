@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 class EnrollEdge extends Command
 {
-    protected $signature = 'cdnf:edges:enroll {name : Edge name} {--country= : ISO country code} {--continent= : Continent code} {--ipv4= : Public IPv4 service address} {--ipv6= : Public IPv6 service address} {--hub : Enroll a regional hub that relays the change log, with no cells, pool, or service address} {--withdrawn : Create the service endpoint withdrawn, so DNS does not publish the PoP until Fleet releases it}';
+    protected $signature = 'cdnf:edges:enroll {name : Edge name} {--country= : ISO country code} {--continent= : Continent code} {--ipv4= : Public IPv4 service address} {--ipv6= : Public IPv6 service address} {--hub : Enroll a regional hub that relays the change log, with no cells, pool, or service address} {--withdrawn : Create the service endpoint withdrawn, so DNS does not publish the PoP until Fleet releases it} {--region= : Fleet region label, the region whose hubs the PoP is offered}';
 
     protected $description = 'Register a PoP (or, with --hub, a regional hub), put the cells of a PoP in the default shared pool, and print its edge ID and one-time bootstrap token as JSON for Fleet';
 
@@ -22,6 +22,13 @@ class EnrollEdge extends Command
         $country = strtoupper((string) $this->option('country'));
         $continent = strtoupper((string) $this->option('continent'));
         $name = (string) $this->argument('name');
+        $region = trim((string) $this->option('region'));
+        if ($region !== '' && preg_match(Edge::REGION_PATTERN, $region) !== 1) {
+            $this->error('Give a --region of letters, digits, spaces, dots, dashes, or underscores, at most 64 characters.');
+
+            return self::FAILURE;
+        }
+        $region = $region === '' ? null : $region;
         if (! in_array($country, GeoVocabulary::countries(), true) || ! in_array($continent, GeoVocabulary::CONTINENTS, true)) {
             $this->error('Give a valid --country and --continent code.');
 
@@ -33,7 +40,7 @@ class EnrollEdge extends Command
             return self::FAILURE;
         }
         if ($this->option('hub')) {
-            [$hub, $token] = $create->handle(['name' => $name, 'country_code' => $country, 'continent_code' => $continent, 'kind' => Edge::KIND_HUB], null, null);
+            [$hub, $token] = $create->handle(['name' => $name, 'country_code' => $country, 'continent_code' => $continent, 'region' => $region, 'kind' => Edge::KIND_HUB], null, null);
             $this->line(json_encode(['edge_id' => $hub->id, 'bootstrap_token' => $token, 'pool_id' => null, 'endpoint_id' => null], JSON_UNESCAPED_SLASHES));
 
             return self::SUCCESS;
@@ -46,7 +53,7 @@ class EnrollEdge extends Command
         }
         $ipv4 = (string) $this->option('ipv4');
         $ipv6 = (string) $this->option('ipv6');
-        [$edge, $token] = $create->handle(['name' => $name, 'country_code' => $country, 'continent_code' => $continent], null, null);
+        [$edge, $token] = $create->handle(['name' => $name, 'country_code' => $country, 'continent_code' => $continent, 'region' => $region], null, null);
         foreach ($edge->cells()->orderBy('slot')->get() as $cell) {
             $assign->handle($pool, $cell, null, null);
         }

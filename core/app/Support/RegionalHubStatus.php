@@ -12,8 +12,11 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class RegionalHubStatus
 {
-    /** A hub may trail a segment that was published less than this long ago without being reported as behind. */
-    public const BEHIND_GRACE_SECONDS = 300;
+    /**
+     * A hub may trail a segment that was published less than this long ago without being reported as behind. A hub
+     * reports every 30 seconds, so two minutes allows a few missed reports and still shows a stalled hub quickly.
+     */
+    public const BEHIND_GRACE_SECONDS = 120;
 
     /** The sequence of the newest segment that is published, or null when none is. */
     public static function newestPublishedSequence(): ?int
@@ -68,10 +71,17 @@ final class RegionalHubStatus
             ->where('change_log_source_reported_at', '>=', now()->subSeconds($fresh));
     }
 
-    /** PoPs in the hub's continent, which is the region Fleet offers the hub to. */
+    /**
+     * Enabled PoPs in the hub's region: its Fleet region when it has one, the region Fleet offers the hub to, and its
+     * continent for a hub enrolled before Fleet sent a region.
+     */
     public static function regionPopCount(Edge $hub): int
     {
-        return Edge::query()->where('continent_code', $hub->continent_code)->where('enabled', true)->count();
+        $query = Edge::query()->where('enabled', true);
+
+        return ($hub->region === null || $hub->region === ''
+            ? $query->where('continent_code', $hub->continent_code)
+            : $query->where('region', $hub->region))->count();
     }
 
     /**

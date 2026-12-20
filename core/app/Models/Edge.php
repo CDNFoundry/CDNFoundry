@@ -40,6 +40,9 @@ class Edge extends Model
     /** The value of `change_log_source` for an agent that reads the log from the control plane. */
     public const CHANGE_LOG_SOURCE_CONTROL = 'control';
 
+    /** A Fleet region label: the same rule Fleet applies to its inventory. */
+    public const REGION_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_. -]{0,63}$/';
+
     /** The value of `change_log_source` for a report that names no known hub. */
     public const CHANGE_LOG_SOURCE_UNKNOWN = 'unknown';
 

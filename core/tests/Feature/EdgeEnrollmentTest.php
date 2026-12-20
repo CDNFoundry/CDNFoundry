@@ -41,6 +41,19 @@ class EdgeEnrollmentTest extends TestCase
         $this->assertSame(1, Edge::query()->count());
     }
 
+    public function test_enrollment_stores_the_fleet_region_and_refuses_a_bad_one(): void
+    {
+        Queue::fake();
+
+        $this->assertSame(0, Artisan::call('cdnf:edges:enroll', ['name' => 'pop-1', '--country' => 'SG', '--continent' => 'AS', '--region' => 'asia']));
+        $this->assertSame('asia', Edge::withHubs()->where('name', 'pop-1')->value('region'));
+        $this->assertSame(0, Artisan::call('cdnf:edges:enroll', ['name' => 'hub-1', '--country' => 'SG', '--continent' => 'AS', '--region' => 'asia', '--hub' => true]));
+        $this->assertSame('asia', Edge::withHubs()->where('name', 'hub-1')->value('region'));
+        $this->assertSame(0, Artisan::call('cdnf:edges:enroll', ['name' => 'pop-2', '--country' => 'SG', '--continent' => 'AS']));
+        $this->assertNull(Edge::withHubs()->where('name', 'pop-2')->value('region'));
+        $this->assertSame(1, Artisan::call('cdnf:edges:enroll', ['name' => 'pop-3', '--country' => 'SG', '--continent' => 'AS', '--region' => '-bad;region']));
+    }
+
     public function test_enrollment_refuses_when_no_shared_pool_exists(): void
     {
         Queue::fake();

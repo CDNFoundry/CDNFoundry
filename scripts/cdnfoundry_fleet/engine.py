@@ -552,6 +552,9 @@ class FleetEngine:
             return False, "no control node with stored SSH access to enroll against"
         country, continent = self._geo
         command = (f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:edges:enroll {shlex.quote(name)} --country={shlex.quote(country or '')} --continent={shlex.quote(continent or '')}")
+        if state["nodes"][name].get("region"):
+            # The same region label decides which hubs Fleet offers the PoP, so the panel can count a hub's region.
+            command += f" --region={shlex.quote(state['nodes'][name]['region'])}"
         if state["nodes"][name]["role"] == "hub":
             # A hub relays the change log. It has no cells, no pool, and no service address.
             command += " --hub"

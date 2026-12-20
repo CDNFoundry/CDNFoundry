@@ -34,6 +34,8 @@ class R:
 class FakeSsh:
     """Answers like a node whose bundle validation fails after the PoP has been enrolled."""
 
+    commands: list[str] = []
+
     def __init__(self, work: Path) -> None:
         self.work = work
 
@@ -48,6 +50,7 @@ class FakeSsh:
             ref = command.rsplit(" ", 1)[-1]
             return R(0, ref + "\n")
         if "edges:enroll" in command:
+            FakeSsh.commands.append(command)
             return R(0, json.dumps({"edge_id": EDGE_ID, "bootstrap_token": "one-time-token"}) + "\n")
         if "validate.sh" in command and "sed" in command:
             return R(1, "", "rejected")
@@ -66,7 +69,7 @@ def test_enrollment_survives_a_bootstrap_that_fails_later(tmp_path: Path, monkey
     topology.write_text(json.dumps({"preset": "control-only", "global": {"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v0",
                                     "acme_email": "acme@example.test"},
                                     "nodes": [{"name": "control-1", "role": "control", "public_ipv4": "93.184.216.10"},
-                                              {"name": "pop-1", "role": "edge", "public_ipv4": "93.184.216.11"}]}))
+                                              {"name": "pop-1", "role": "edge", "region": "asia", "public_ipv4": "93.184.216.11"}]}))
     assert main(["setup", "--config", str(topology), "--no-render", *common]) == 0
     private, public = release.generate_key(tmp_path / "keys")
     needed = {n: f"registry.example/{n.lower()}@sha256:{'a' * 64}" for n in __import__("re").findall(r"\$\{(CDNF_[A-Z_]+_IMAGE)", (ROOT / "compose.prod.yml").read_text())}
@@ -80,6 +83,7 @@ def test_enrollment_survives_a_bootstrap_that_fails_later(tmp_path: Path, monkey
 
     code = main(["bootstrap", "--node", "pop-1", "--country", "DE", "--continent", "EU", *common])
     assert code == cli.EXIT_EXTERNAL  # validation failed, as arranged
+    assert "--region=asia" in FakeSsh.commands[-1], "the control plane learns the Fleet region the hub lists use"
 
     with Vault(vault, PASS).session() as work:
         state = json.loads((work / "fleet.json").read_text())
