@@ -55,7 +55,7 @@ their documented bounds. The per-user and per-domain caps are under
 | `tls` | 2 | 128 MiB | 3 | 120 s |
 | `purge` | 1 | 128 MiB | 3 | 120 s |
 | `bulk_maintenance` | 1 | 192 MiB | 2 | 300 s |
-| `change_log_recompile` | None while the queue is empty, up to 4 for each Horizon container | 256 MiB | 3 | 600 s |
+| `change_log_recompile` | 1 while the queue is empty, up to 4 for each Horizon container | 256 MiB | 3 | 600 s |
 | `log_exports` | 1 | 192 MiB | 1 | 300 s |
 | `assistant` | 1 | 128 MiB | 1 | 75 s |
 
