@@ -26,13 +26,14 @@ from cdnfoundry_fleet.vault import Vault  # noqa: E402
 from cdnfoundry_fleet.web import FleetWeb, esc, make_server  # noqa: E402
 
 PORT = int(os.environ.get("CDNF_FLEET_BROWSER_PORT", "18765"))
+# name, role, IPv4, IPv6, region, location, provider. Both DNS nodes sit in one location, so the Topology page shows a finding.
 NODES = [
-    ("control-1", "control", "203.0.113.10", None),
-    ("dns-1", "dns", "203.0.113.20", "2001:db8::20"),
-    ("dns-2", "dns", "203.0.113.21", None),
-    ("pop-singapore-a", "edge", "203.0.113.30", None),
-    ("pop-frankfurt-with-a-very-long-point-of-presence-name", "edge", "203.0.113.31", "2001:db8::31"),
-    ("monitoring-1", "monitoring", "203.0.113.40", None),
+    ("control-1", "control", "203.0.113.10", None, "eu", "frankfurt", "example-cloud"),
+    ("dns-1", "dns", "203.0.113.20", "2001:db8::20", "eu", "frankfurt", "example-cloud"),
+    ("dns-2", "dns", "203.0.113.21", None, "eu", "frankfurt", "example-cloud"),
+    ("pop-singapore-a", "edge", "203.0.113.30", None, "as", "singapore", "example-hosting"),
+    ("pop-frankfurt-with-a-very-long-point-of-presence-name", "edge", "203.0.113.31", "2001:db8::31", "eu", "frankfurt", "example-cloud"),
+    ("monitoring-1", "monitoring", "203.0.113.40", None, "eu", "frankfurt", "example-cloud"),
 ]
 
 BACKUPS = [{'status':'succeeded','snapshot_id':'a'*64,'size_bytes':1253702,'created_at':'2026-11-21 16:41:38'},
@@ -128,8 +129,8 @@ def main_() -> None:
     with vault.session() as session:
         store = FleetState(session)
         state = store.load()
-        for name, role, ipv4, ipv6 in NODES:
-            state = store.add_node(state, {"name": name, "role": role, "public_ipv4": ipv4, "public_ipv6": ipv6})
+        for name, role, ipv4, ipv6, region, location, provider in NODES:
+            state = store.add_node(state, {"name": name, "role": role, "public_ipv4": ipv4, "public_ipv6": ipv6, "region": region, "location": location, "provider": provider})
             save_target(session, Target(name, "127.0.0.1", 1, "root"))
     vault.record("setup", '{"operator": "fixture", "title": "Seed the browser fixture"}')
     server = make_server(FixtureWeb(vault, ROOT, work / "bundles", transport_factory=FixtureTransport), "127.0.0.1", PORT)

@@ -7,7 +7,7 @@ import { expectAccessible } from '../specs/helpers';
  */
 
 const pages = [
-    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
+    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['topology', '/topology'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
     ['config', '/config'], ['rollback', '/rollback'], ['backups', '/backups'], ['ha', '/ha'], ['secrets', '/secrets'], ['history', '/history'],
     ['node-detail', '/nodes/pop-singapore-a'],
 ] as const;
@@ -57,7 +57,7 @@ test('backup history refresh shows full snapshot IDs and remains usable on a pho
 
 test('navigation reaches every page and marks the current one', async ({ page }) => {
     await page.goto('/');
-    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
+    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
         ['Backups', '/backups'], ['HA', '/ha'], ['Secrets', '/secrets'], ['History', '/history'], ['Overview', '/']] as const) {
         await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}$`));
@@ -121,8 +121,8 @@ test('the nodes page shows the one Fleet public key to copy to a host before add
 
 test('node page shows the plan with the PoP enrollment step and asks for its location', async ({ page }) => {
     await page.goto('/nodes/pop-singapore-a');
-    await expect(page.getByRole('listitem').filter({ hasText: 'enroll' })).toBeVisible();
-    await expect(page.getByLabel('Country code')).toHaveValue('US');
+    await expect(page.getByText('pop-singapore-a: enroll')).toBeVisible();
+    await expect(page.locator('form[action$="/bootstrap"]').getByLabel('Country code')).toHaveValue('US');
     await expect(page.getByRole('button', { name: 'Install and start this node' })).toBeEnabled();
 });
 
@@ -212,6 +212,21 @@ test('inventory asks for a first read and the nodes page lists the live columns'
     await page.goto('/nodes');
     await expect(page.getByRole('columnheader', { name: 'Memory' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Cores' })).toBeVisible();
+});
+
+test('the topology page lists the finding of the seeded fleet with its fix and names the next node', async ({ page }) => {
+    await page.goto('/topology');
+    const finding = page.locator('[data-rule="nameservers-locations"]');
+    await expect(finding).toContainText('ns1 and ns2 depend on frankfurt');
+    await expect(finding.getByRole('link', { name: 'dns-1' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Next node' })).toBeVisible();
+    await expect(page.getByLabel('Commands to add the next node')).toContainText('add-node --node dns-');
+    await expect(page.getByRole('region', { name: 'How each role is installed' })).toContainText('Its own commands');
+    await page.getByRole('button', { name: 'Read the nameserver pairs' }).click();
+    await expect(page).toHaveURL(/\/jobs\//);
+    await expect(page.getByTestId('job-state')).toContainText('Failed', { timeout: 30_000 });
+    await page.goto('/topology');
+    await expect(page.getByText('were not read')).toBeVisible();
 });
 
 test('every topology host links to its page', async ({ page }) => {

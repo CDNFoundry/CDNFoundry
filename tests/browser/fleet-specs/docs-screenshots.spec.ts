@@ -5,7 +5,7 @@ import { documentationCaptureDirectory as output } from '../specs/documentation-
 // Captures the Fleet web screenshots the documentation shows, from the disposable fixture vault, in both themes.
 // Only an explicit documentation publication run writes to the documentation tree.
 
-const scenes = [['overview', '/'], ['nodes', '/nodes'], ['backups', '/backups'], ['security', '/fixture/security-patch']] as const;
+const scenes = [['overview', '/'], ['nodes', '/nodes'], ['topology', '/topology'], ['backups', '/backups'], ['security', '/fixture/security-patch']] as const;
 
 for (const [name, path] of scenes) {
     test(`documentation screenshot fleet ${name}`, async ({ page }, info) => {
