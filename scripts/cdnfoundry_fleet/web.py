@@ -42,11 +42,11 @@ from .vault import Vault
 
 ASSETS = Path(__file__).parent / "web_assets"
 LOOPBACK = "127.0.0.1"
-PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/config", "Config"),
+PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
          ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls", "/nodes"]),
-    ("Operate", ["/inventory", "/upgrade", "/security", "/config", "/backups", "/ha"]),
+    ("Operate", ["/inventory", "/upgrade", "/rollout", "/security", "/config", "/backups", "/ha"]),
     ("Protect", ["/rollback", "/secrets", "/history"]),
 ]
 MAX_KEPT_JOBS = 20
@@ -62,6 +62,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/inventory": ("The hardware and system of every host.", "Fleet reads each host over SSH: processor, memory, disks, kernel, Docker, time sync, and containers. Findings list what needs attention. Reading is read-only."),
     "/security": ("Security patches and known vulnerabilities of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look. A vulnerability without a patch is fixed by upgrading to a newer signed release."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
+    "/rollout": ("How an upgrade moves through the fleet.", "One host at a time is the default. In waves, Fleet changes several hosts together, waits after each wave, and halts when the changed hosts pass a limit."),
     "/config": ("Push changed configuration to hosts.", "Use after you change hosts or settings. Fleet shows which bundles changed and swaps them in one host at a time."),
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
     "/backups": ("Back up the fleet and restore a control node.", "Back up before every upgrade. Restoring needs a snapshot ID and typing RESTORE with it."),
@@ -346,7 +347,7 @@ class FleetWeb:
         rows = [[esc(str(i)), esc(w.name), esc(len(w.hosts)), esc(", ".join(w.hosts[:6]) + (f" and {len(w.hosts) - 6} more" if len(w.hosts) > 6 else ""))] for i, w in enumerate(waves, 1)]
         return ("<h2>Waves</h2>" + table(["Wave", "Name", "Hosts", "First hosts"], rows, numeric={0, 2}, label="Waves of a rollout")
                 + f'<p class="hint">Used when "Roll out in waves" is checked: up to {esc(settings["parallel_total"])} hosts at a time, {esc(settings["pop_share_percent"])} percent of a pool, '
-                  f'{esc(settings["soak_seconds"])} seconds of soak after each wave.</p>')
+                  f'{esc(settings["soak_seconds"])} seconds of soak after each wave. Change them on <a href="/rollout">Rollout</a>.</p>')
 
     def _rollout_held(self) -> str:
         record = self.read(lambda e: e.held_rollout())
@@ -371,7 +372,7 @@ class FleetWeb:
         fields = ('<label>Rollout mode<select name="mode">' + "".join(f'<option value="{m}"{" selected" if values["mode"] == m else ""}>{"One host at a time" if m == "serial" else "In waves"}</option>' for m in ro.ROLLOUT_MODES)
                   + '</select><span class="hint">In waves runs the waves of the plan for every upgrade; one host at a time is the default.</span></label>'
                   + "".join(f'<label>{esc(labels[k][0])}<input name="{k}" inputmode="decimal" value="{esc(values[k])}" placeholder="{esc(ro.SETTINGS[k][0])}" required><span class="hint">{esc(labels[k][1])}</span></label>' for k in ro.SETTINGS))
-        return "<h2>Rollout settings</h2>" + self.action_form("/rollout/settings", "Save rollout settings", fields=fields)
+        return self.action_form("/rollout/settings", "Save rollout settings", fields=fields)
 
     def _logs_page(self, path: str, nodes: dict[str, Any], query: dict[str, list[str]]) -> tuple[int, str]:
         name = path.split("/")[2]
@@ -897,7 +898,9 @@ class FleetWeb:
             else:
                 head = f"<p>Running release: <b>{esc(current['release'])}</b>. Your checkout is on <b>{esc(target)}</b>.</p>"
                 form_html = self.action_form("/upgrade/plan", f"Show the plan for {target}", primary=True)
-            return 200, self.layout(path, "Upgrade", self._rollout_held() + head + form_html + self._manual_release("/upgrade/plan" if current else "/upgrade/first", "/upgrade") + self._rollout_settings_form(), flash)
+            return 200, self.layout(path, "Upgrade", self._rollout_held() + head + form_html + self._manual_release("/upgrade/plan" if current else "/upgrade/first", "/upgrade"), flash)
+        if path == "/rollout":
+            return 200, self.layout(path, "Rollout", self._rollout_settings_form(), flash)
         if path == "/config":
             body = ("<h2>Features</h2>" + self._features_section(state) + "<h2>Management networks</h2>" + self._management_networks_section() + "<h2>Deploy changes</h2>"
                     "<p>Compares the bundles Fleet would render now with what each node runs, validates them on the node, and swaps them in one node at a time.</p>"
@@ -1146,7 +1149,7 @@ class FleetWeb:
             return job("Return the hosts of the rollout", lambda e: f"{len(e.abandon_rollout())} host(s) returned", "rollback")
         if path == "/rollout/settings":
             changes = {k: (form.get(k) or "").strip() or None for k in ("mode", *ro.SETTINGS)}
-            return self._sync("configure-rollout", lambda e: e.configure_rollout(changes), "/upgrade", "Rollout settings saved")
+            return self._sync("configure-rollout", lambda e: e.configure_rollout(changes), "/rollout", "Rollout settings saved")
         if path.startswith("/config/feature/"):
             feature = path.rsplit("/", 1)[1]
             if feature not in {"monitoring", "logs", "backups", "origin_probe", "upload_scanner"}:

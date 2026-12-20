@@ -7,7 +7,7 @@ import { expectAccessible } from '../specs/helpers';
  */
 
 const pages = [
-    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['security', '/security'], ['upgrade', '/upgrade'],
+    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
     ['config', '/config'], ['rollback', '/rollback'], ['backups', '/backups'], ['ha', '/ha'], ['secrets', '/secrets'], ['history', '/history'],
     ['node-detail', '/nodes/pop-singapore-a'],
 ] as const;
@@ -57,7 +57,7 @@ test('backup history refresh shows full snapshot IDs and remains usable on a pho
 
 test('navigation reaches every page and marks the current one', async ({ page }) => {
     await page.goto('/');
-    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Config', '/config'], ['Rollback', '/rollback'],
+    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
         ['Backups', '/backups'], ['HA', '/ha'], ['Secrets', '/secrets'], ['History', '/history'], ['Overview', '/']] as const) {
         await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}$`));
@@ -330,4 +330,22 @@ test('turning on automatic security patches asks for a window in the right shape
     await window.fill('02:00-04:00');
     await page.getByRole('button', { name: 'Turn on automatic security patches' }).click();
     await expect(page.getByText('/nonexistent/fleet-passphrase does not exist')).toBeVisible();
+});
+
+test('rollout settings are saved on their own page, not on Upgrade', async ({ page }) => {
+    await page.goto('/upgrade');
+    await expect(page.getByRole('button', { name: 'Save rollout settings' })).toHaveCount(0);
+    await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: 'Rollout', exact: true }).click();
+    await expect(page).toHaveURL(/\/rollout$/);
+    await page.getByLabel('Rollout mode').selectOption({ label: 'In waves' });
+    await page.getByLabel('Soak after each wave (seconds)').fill('60');
+    await page.getByRole('button', { name: 'Save rollout settings' }).click();
+    await expect(page).toHaveURL(/\/rollout/);
+    await expect(page.getByText('Rollout settings saved')).toBeVisible();
+    await expect(page.getByLabel('Soak after each wave (seconds)')).toHaveValue('60');
+    await expect(page.getByLabel('Rollout mode')).toHaveValue('waves');
+    await page.getByLabel('Soak after each wave (seconds)').fill('99999');
+    await page.getByRole('button', { name: 'Save rollout settings' }).click();
+    await expect(page.getByText(/soak_seconds/)).toBeVisible();
+    await noHorizontalOverflow(page);
 });
