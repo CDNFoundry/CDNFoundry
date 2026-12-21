@@ -56,10 +56,9 @@ export async function settle(page: Page): Promise<void> {
     await page.waitForTimeout(400);
 }
 
-export async function expectAccessible(page: Page): Promise<void> {
-    const results = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .analyze();
+export async function expectAccessible(page: Page, scope?: string): Promise<void> {
+    const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+    const results = await (scope ? builder.include(scope) : builder).analyze();
     const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`)).toEqual([]);
 }
