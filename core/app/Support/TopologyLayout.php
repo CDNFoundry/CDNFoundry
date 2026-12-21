@@ -14,11 +14,11 @@ class TopologyLayout
 
     public const MAX_NODES = 60;
 
-    public const BOX_W = 176;
+    public const BOX_W = 164;
 
     public const BOX_H = 44;
 
-    private const COLUMN_GAP = 36;
+    private const COLUMN_GAP = 28;
 
     private const ROW_GAP = 10;
 

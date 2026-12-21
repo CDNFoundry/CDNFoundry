@@ -3263,8 +3263,9 @@ button.cdn-outcome-bar:focus-visible {
 .cdn-topology.is-full .cdn-topology-view svg { max-height: calc(100dvh - 12rem); }
 .cdn-topology-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cdn-space-2); }
 .cdn-topology-hint { color: var(--cdn-text-subtle); font-size: 0.8125rem; }
-.cdn-topology-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cdn-space-3); align-items: start; }
-@media (min-width: 64rem) { .cdn-topology-body { grid-template-columns: minmax(0, 1fr) 18rem; } }
+.cdn-topology-body { position: relative; }
+.cdn-topology-side { margin-top: var(--cdn-space-3); }
+@media (min-width: 64rem) { .cdn-topology-side { position: absolute; top: var(--cdn-space-2); inset-inline-end: var(--cdn-space-2); z-index: 2; width: 18rem; max-height: calc(100% - 1rem); overflow: auto; margin-top: 0; } }
 .cdn-topology-view { overflow: hidden; background: var(--cdn-base); border-radius: var(--cdn-radius-lg); box-shadow: 0 0 0 1px var(--cdn-line); touch-action: none; cursor: grab; }
 .cdn-topology-view svg { display: block; width: 100%; height: auto; max-height: 36rem; }
 .cdn-topology-view:focus-visible { outline: 2px solid var(--cdn-focus); outline-offset: 2px; }
@@ -3272,7 +3273,7 @@ button.cdn-outcome-bar:focus-visible {
 .cdn-topology-side h3 { margin: 0 0 var(--cdn-space-2); color: var(--cdn-text-strong); font-weight: 600; overflow-wrap: anywhere; }
 .cdn-topology-side h4 { margin: var(--cdn-space-3) 0 var(--cdn-space-1); color: var(--cdn-text-strong); font-weight: 600; }
 .cdn-topology-side ul { margin: 0 0 var(--cdn-space-3); padding-inline-start: 1.1rem; list-style: disc; }
-.cdn-topology-empty, .cdn-topology-members, .cdn-topology-note, .cdn-topology-changed { color: var(--cdn-text-subtle); font-size: 0.8125rem; }
+.cdn-topology-members, .cdn-topology-note, .cdn-topology-changed { color: var(--cdn-text-subtle); font-size: 0.8125rem; }
 .cdn-topology-facts { display: grid; margin: 0; }
 .cdn-topology-facts div { display: flex; justify-content: space-between; gap: var(--cdn-space-3); border-top: 1px solid var(--cdn-hairline); padding: 0.375rem 0; }
 .cdn-topology-facts div:first-child { border-top: 0; }

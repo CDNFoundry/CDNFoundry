@@ -248,8 +248,7 @@ class FleetWeb:
         return (
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             f'{meta}<title>{esc(title)} - CDNFoundry Fleet</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/fleet.css"><script src="/assets/fleet.js" defer></script></head>'
-            f'<body><div class="shell"><aside class="side"><div class="brand">CDNFoundry Fleet</div><nav aria-label="Fleet">{nav}</nav>'
-            '<div class="side-foot"><button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch between the light and dark theme">Theme: <span data-theme-word>System</span></button></div></aside>'
+            f'<body><div class="shell"><aside class="side"><div class="brand"><span>CDNFoundry Fleet</span><button type="button" class="theme-toggle" data-theme-toggle title="Switch between system, light, and dark">Theme: <span data-theme-word>System</span></button></div><nav aria-label="Fleet">{nav}</nav></aside>'
             f'<main><header class="page-head"><h1>{esc(title)}</h1>{lede}</header>{notice}{guide}{body}</main></div></body></html>'
         )
 

@@ -100,12 +100,12 @@
                 <x-filament::button color="gray" size="sm" icon="phosphor-magnifying-glass-minus" x-on:click="zoom(1 / 1.4)" aria-label="Zoom out">Zoom out</x-filament::button>
                 <x-filament::button color="gray" size="sm" icon="phosphor-arrows-counter-clockwise" x-on:click="reset()">Reset view</x-filament::button>
                 <x-filament::button color="gray" size="sm" icon="phosphor-corners-out" x-on:click="toggleFull()" x-bind:aria-pressed="full" x-text="full ? 'Exit full screen' : 'Full screen'">Full screen</x-filament::button>
-                <span class="cdn-topology-hint">Drag to pan. Arrow keys pan, plus and minus zoom, Enter on a node opens its details.</span>
+                <span class="cdn-topology-hint">Select a node for its details. Drag to pan. Arrow keys pan, plus and minus zoom.</span>
             </div>
             <div class="cdn-topology-body">
                 <div class="cdn-topology-view" x-ref="view" tabindex="0" role="group" aria-label="Topology map. Use the arrow keys to pan and plus and minus to zoom." wire:ignore
                      x-on:wheel="wheel($event)" x-on:pointerdown="down($event)" x-on:pointermove="move($event)" x-on:pointerup="up()" x-on:pointercancel="up()">
-                    <svg x-ref="svg" viewBox="0 0 {{ $layout['width'] }} {{ $layout['height'] }}" width="{{ $layout['width'] }}" height="{{ $layout['height'] }}" role="img"
+                    <svg x-ref="svg" viewBox="0 0 {{ $layout['width'] }} {{ $layout['height'] }}" width="{{ $layout['width'] }}" height="{{ $layout['height'] }}" role="group"
                          aria-label="Platform topology: {{ $nodeById->take(30)->map(fn ($n) => $n['label'].' ('.$n['kind'].', '.($statusWords[$n['status']] ?? $n['status']).')')->implode(', ') }}">
                         @foreach ($layout['lanes'] as $lane)
                             <rect class="cdn-topology-lane" x="4" y="{{ $lane['y'] }}" width="{{ $layout['width'] - 8 }}" height="{{ $lane['h'] }}" rx="8" />
@@ -131,8 +131,7 @@
                         @endforeach
                     </svg>
                 </div>
-                <aside class="cdn-topology-side" aria-live="polite">
-                    <p class="cdn-topology-empty" x-show="!selected">Select a node to see its details.</p>
+                <aside class="cdn-topology-side" aria-live="polite" aria-label="Node details" x-show="selected" x-cloak>
                     <template x-if="selected && details[selected]">
                         <div>
                             <h3 x-ref="detailTitle" tabindex="-1" x-text="details[selected].label"></h3>

@@ -244,7 +244,6 @@
     var base = svg.getAttribute('viewBox').split(' ').map(Number);
     var box = base.slice();
     var side = one('.map-side', root);
-    var hint = one('.map-hint', root);
     var moving = false;
     var last = null;
 
@@ -267,7 +266,7 @@
     function select(name) {
       all('.node', svg).forEach(function (n) { n.classList.toggle('selected', n.getAttribute('data-node') === name); });
       all('.map-detail', side).forEach(function (d) { d.hidden = d.getAttribute('data-detail') !== name; });
-      if (hint) { hint.hidden = !!name; }
+      side.hidden = !name;
       var open = all('.map-detail', side).filter(function (d) { return !d.hidden; })[0];
       if (open) { one('h3', open).setAttribute('tabindex', '-1'); one('h3', open).focus(); }
     }

@@ -23,7 +23,7 @@ HEALTH_WORDS = {"online": "Online", "degraded": "Containers need attention", "of
 ACTIVITY_WORDS = {"live": "Current", "updating": "Fleet is working on it", "stale": "Stale", "failed": "Failed", "unknown": "Not probed"}
 LINK_WORDS = {"heartbeat": "Heartbeat to control", "changelog": "Reads the change log from its hub", "zone": "Zone transfer from the primary",
               "replication": "Control replication to the standby", "telemetry": "Telemetry to the monitoring host"}
-BOX_W, BOX_H, COL_GAP, ROW_GAP, LEFT, TOP, LANE_HEAD = 176, 44, 36, 10, 16, 8, 30
+BOX_W, BOX_H, COL_GAP, ROW_GAP, LEFT, TOP, LANE_HEAD = 164, 44, 28, 10, 16, 8, 30
 
 
 def esc(value: Any) -> str:
@@ -208,7 +208,8 @@ def render(model: dict[str, Any]) -> str:
         out.append(f'<path class="link" data-link="{esc(link["id"])}" data-kind="{link["kind"]}" data-activity="{link["activity"]}" d="{_edge_path(placed[link["from"]], placed[link["to"]])}"><title>{esc(word)}</title></path>')
     for name, (x, y) in placed.items():
         m = nodes[name]
-        sub = f'{m["role"]}{" (standby)" if m["standby"] else ""}, {m["pop"]}'
+        where = m["location"] if m["pop"] == name else m["pop"]
+        sub = f'{m["role"]}{" (standby)" if m["standby"] else ""}{", " + where if where else ""}'
         out.append(
             f'<a class="node" href="/nodes/{esc(name)}" data-node="{esc(name)}" data-health="{m["health"]}"{" data-busy" if m["busy"] else ""} role="button" aria-label="{esc(name)}, {esc(m["role"])}, {esc(m["health_word"])}. Open details.">'
             f'<rect x="{x}" y="{y}" width="{BOX_W}" height="{BOX_H}" rx="6"/><circle class="dot" cx="{x + 14}" cy="{y + 15}" r="5"/>'
@@ -224,10 +225,10 @@ def render(model: dict[str, Any]) -> str:
     tools = ('<div class="map-tools" role="toolbar" aria-label="Map controls">'
              '<button type="button" data-map-act="in" aria-label="Zoom in">+</button><button type="button" data-map-act="out" aria-label="Zoom out">-</button>'
              '<button type="button" data-map-act="reset">Reset view</button><button type="button" data-map-act="full" aria-pressed="false">Full screen</button>'
-             '<span class="hint">Drag to pan. Arrow keys pan, plus and minus zoom, Enter on a host opens its details.</span></div>')
+             '<span class="hint">Select a host for its details. Drag to pan. Arrow keys pan, plus and minus zoom.</span></div>')
     hidden_note = '<p class="hint">Some hosts are grouped into a counted box. Open Inventory for the full list.</p>' if lay["counted"] else ""
     return (f'<div class="fleet-map" data-testid="fleet-map" data-fresh="{model["fresh_seconds"]}">{tools}'
             f'<div class="map-body"><div class="map-view" tabindex="0" role="group" aria-label="Fleet map. Use the arrow keys to pan and plus and minus to zoom.">'
-            f'<svg viewBox="0 0 {lay["width"]} {lay["height"]}" width="{lay["width"]}" height="{lay["height"]}" role="img" aria-label="{esc(label)}">{"".join(out)}</svg></div>'
-            f'<aside class="map-side" aria-live="polite"><p class="empty map-hint">Select a host to see its details.</p>{"".join(detail_html(nodes[n], links) for n in placed)}</aside></div>'
+            f'<svg viewBox="0 0 {lay["width"]} {lay["height"]}" width="{lay["width"]}" height="{lay["height"]}" role="group" aria-label="{esc(label)}">{"".join(out)}</svg></div>'
+            f'<aside class="map-side" aria-live="polite" aria-label="Host details" hidden>{"".join(detail_html(nodes[n], links) for n in placed)}</aside></div>'
             f'<ul class="map-legend" aria-label="Line states">{legend}</ul><div class="map-kinds">{toggles}</div>{hidden_note}</div>')

@@ -74,7 +74,7 @@ test('keyboard users can tab to the navigation with a visible focus ring', async
 
 test('overview draws the topology with an accessible name and every seeded node', async ({ page }) => {
     await page.goto('/');
-    const svg = page.getByRole('img', { name: /Fleet map/ });
+    const svg = page.getByRole('group', { name: /^Fleet map: / });
     await expect(svg).toBeVisible();
     await expect(svg).toHaveAttribute('aria-label', /control-1 \(control, /);
     await expect(svg).toHaveAttribute('aria-label', /pop-frankfurt-with-a-very-long-point-of-presence-name \(edge, /);
@@ -171,10 +171,13 @@ test('history lists the seeded action with its operator', async ({ page }) => {
 });
 
 test('a link or button on every page leads somewhere that exists', async ({ page, request }) => {
+    // Each target is requested once: the map and the menu repeat the same links on several pages.
+    const checked = new Set<string>();
     for (const [, path] of pages) {
         await page.goto(path);
         const hrefs = await page.locator('main a[href]').evaluateAll((links) => links.map((l) => (l as HTMLAnchorElement).getAttribute('href') ?? ''));
-        for (const href of hrefs.filter((h) => h.startsWith('/'))) {
+        for (const href of hrefs.filter((h) => h.startsWith('/') && !checked.has(h))) {
+            checked.add(href);
             expect((await request.get(href)).status(), `${path} links to ${href}`).toBe(200);
         }
     }
@@ -481,7 +484,7 @@ test('a relation kind can be hidden', async ({ page }) => {
 
 test('the theme toggle follows the system and keeps the choice', async ({ page }) => {
     await page.goto('/');
-    const toggle = page.getByRole('button', { name: /Switch between the light and dark theme/ });
+    const toggle = page.getByRole('button', { name: /^Theme: / });
     await expect(toggle).toContainText('System');
     await toggle.click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

@@ -30,7 +30,7 @@ a, button, summary, label[for], select, input[type=submit] { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .shell { display: grid; grid-template-columns: 16.25rem minmax(0, 1fr); min-height: 100vh; }
 .side { min-width: 0; padding: 0 0.5rem 1rem; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; }
-.side .brand { display: flex; align-items: center; height: 3.625rem; padding: 0 0.75rem; margin: 0 -0.5rem 0.75rem; font-weight: 600; color: var(--strong); border-bottom: 1px solid var(--hairline); }
+.side .brand { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; height: 3.625rem; padding: 0 0.75rem; margin: 0 -0.5rem 0.75rem; font-weight: 600; color: var(--strong); border-bottom: 1px solid var(--hairline); }
 .nav-group { display: grid; gap: 0.125rem; margin-bottom: 1rem; }
 .nav-label { padding: 0 0.75rem 0.25rem; font-size: 0.8125rem; font-weight: 500; color: var(--subtle); }
 .side nav a { display: flex; align-items: center; padding: 0 0.75rem; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; min-height: 2.75rem; font-weight: 500; }
@@ -192,8 +192,7 @@ ul.findings pre.log { margin: 0; }
 .tablewrap.roomy table { min-width: 44rem; }
 
 /* Theme toggle and the sidebar foot. */
-.side-foot { padding: 0.5rem 0.25rem 0; border-top: 1px solid var(--hairline); }
-.theme-toggle { width: 100%; justify-content: flex-start; text-align: left; box-shadow: none; }
+.theme-toggle { min-height: 2.75rem; padding: 0 0.5rem; font-size: 0.8125rem; font-weight: 500; box-shadow: none; }
 .theme-toggle[hidden] { display: none; }
 
 /* Setup steps: one list, a finished step collapses to its title and result. */
@@ -218,7 +217,7 @@ ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: non
 .fleet-map { margin: 0.75rem 0; }
 .map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
 .map-tools button { min-width: 2.75rem; }
-.map-body { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: 0.75rem; align-items: start; }
+.map-body { position: relative; }
 .map-view { position: relative; overflow: hidden; background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); min-height: 14rem; touch-action: none; cursor: grab; }
 .map-view.dragging { cursor: grabbing; }
 .map-view svg { display: block; width: 100%; height: auto; max-height: 34rem; }
@@ -226,11 +225,11 @@ ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: non
 .fleet-map.is-full .map-body { flex: 1; min-height: 0; }
 .fleet-map.is-full .map-view { height: 100%; }
 .fleet-map.is-full .map-view svg { height: 100%; max-height: none; }
-.map-side { background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; min-width: 0; }
+.map-side { position: absolute; top: 0.5rem; right: 0.5rem; z-index: 2; width: 16rem; max-width: calc(100% - 1rem); max-height: calc(100% - 1rem); overflow: auto; background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-xs); padding: 0.75rem; min-width: 0; }
+.map-side[hidden] { display: none; }
 .map-side h3 { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
 .map-side h4 { margin: 0.75rem 0 0.25rem; }
 .map-side ul { margin: 0 0 0.75rem; padding-left: 1.1rem; }
-.map-side .empty { border: 0; padding: 0; background: none; }
 .map-side dl.facts { grid-template-columns: minmax(0, 1fr); box-shadow: none; }
 .map-detail[hidden] { display: none; }
 .fleet-map svg text { fill: var(--text); font: 12px var(--font); }
@@ -254,6 +253,7 @@ ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: non
 .fleet-map .link[data-activity=stale] { stroke: var(--warning-dot); stroke-dasharray: 10 4; }
 .fleet-map .link[data-activity=failed] { stroke: var(--danger-dot); stroke-width: 2; stroke-dasharray: 1 4; }
 .fleet-map .link[data-activity=unknown] { stroke: var(--subtle); stroke-dasharray: 1 3; opacity: 0.7; }
+.fleet-map .link[data-kind=telemetry] { stroke-width: 1; opacity: 0.55; }
 .fleet-map .link[hidden] { display: none; }
 @keyframes link-flow { to { stroke-dashoffset: -24; } }
 @media (prefers-reduced-motion: reduce) { .fleet-map .link { animation: none !important; } }
@@ -268,8 +268,7 @@ ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: non
 .map-kinds label.check { min-height: 2rem; }
 
 @media (max-width: 760px) {
-  .side-foot { border-top: 0; padding: 0 0 0.5rem; }
-  .map-body { grid-template-columns: minmax(0, 1fr); }
+  .map-side { position: static; width: auto; max-width: none; max-height: none; margin-top: 0.5rem; }
   .step-result { margin-left: 0; flex-basis: 100%; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   table { font-size: 0.8125rem; }
