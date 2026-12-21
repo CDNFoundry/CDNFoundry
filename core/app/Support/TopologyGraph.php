@@ -2,10 +2,10 @@
 
 namespace App\Support;
 
+use App\Filament\Admin\Resources\Edges\EdgeResource;
 use App\Models\ControlNode;
 use App\Models\DnsCluster;
 use App\Models\Edge;
-use App\Filament\Admin\Resources\Edges\EdgeResource;
 use App\Models\EdgeCell;
 use Carbon\CarbonInterface;
 
@@ -73,7 +73,7 @@ class TopologyGraph
                 $hub->last_heartbeat_at === null || $hub->last_heartbeat_at->lt(now()->subSeconds($heartbeatSeconds)) => 'failed',
                 default => 'healthy',
             };
-            $nodes[] = $this->node('edge:'.$hub->id, 'hub', $hub->name, $status, $hub->country_code, version: $hub->agent_version, region: $hub->region, reportedAt: $hub->last_heartbeat_at, url: EdgeResource::getUrl('view', ['record' => $hub]));
+            $nodes[] = $this->node('edge:'.$hub->id, 'hub', $hub->name, $status, $hub->country_code, version: $hub->agent_version, region: $hub->region, reportedAt: $hub->last_heartbeat_at, url: EdgeResource::getUrl('view', ['record' => $hub], isAbsolute: false, panel: 'admin'));
             $links[] = ['from' => $primary, 'to' => 'edge:'.$hub->id, 'kind' => 'heartbeat', 'activity' => $fresh($hub->last_heartbeat_at, $heartbeatSeconds)];
         }
         $hubIds = $hubs->pluck('id')->map(fn ($id): string => (string) $id)->all();
@@ -89,7 +89,7 @@ class TopologyGraph
                 $edge->drained => 'pending',
                 default => 'healthy',
             };
-            $nodes[] = $this->node($id, 'edge', $edge->name, $status, $edge->country_code.($edge->drained ? ', drained' : '').($edge->cells_count > self::MAX_CELLS_PER_EDGE ? ", {$edge->cells_count} cells" : ''), version: $edge->agent_version, region: $edge->region, cells: $edge->cells_count, reportedAt: $edge->last_heartbeat_at, url: EdgeResource::getUrl('view', ['record' => $edge]));
+            $nodes[] = $this->node($id, 'edge', $edge->name, $status, $edge->country_code.($edge->drained ? ', drained' : '').($edge->cells_count > self::MAX_CELLS_PER_EDGE ? ", {$edge->cells_count} cells" : ''), version: $edge->agent_version, region: $edge->region, cells: $edge->cells_count, reportedAt: $edge->last_heartbeat_at, url: EdgeResource::getUrl('view', ['record' => $edge], isAbsolute: false, panel: 'admin'));
             $links[] = ['from' => $primary, 'to' => $id, 'kind' => 'heartbeat', 'activity' => $edge->enabled ? $fresh($edge->last_heartbeat_at, $heartbeatSeconds) : 'unknown'];
             if ($edge->change_log_source !== null && in_array($edge->change_log_source, $hubIds, true)) {
                 $links[] = ['from' => $id, 'to' => 'edge:'.$edge->change_log_source, 'kind' => 'changelog', 'activity' => $edge->enabled ? $fresh($edge->change_log_source_reported_at, $heartbeatSeconds) : 'unknown'];

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\TopologyGraph;
 use App\Support\TopologyLayout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class TopologyTest extends TestCase
@@ -84,7 +85,7 @@ class TopologyTest extends TestCase
     {
         $now = now();
         foreach (array_chunk(range(1, 230), 50) as $chunk) {
-            Edge::query()->insert(array_map(fn (int $i): array => ['name' => sprintf('pop-%03d', $i), 'country_code' => 'DE', 'continent_code' => 'EU', 'region' => 'r'.($i % 4), 'enabled' => true,
+            Edge::query()->insert(array_map(fn (int $i): array => ['id' => (string) Str::uuid(), 'name' => sprintf('pop-%03d', $i), 'country_code' => 'DE', 'continent_code' => 'EU', 'region' => 'r'.($i % 4), 'enabled' => true,
                 'last_heartbeat_at' => $i % 17 === 0 ? $now->copy()->subDay() : $now, 'created_at' => $now, 'updated_at' => $now], $chunk));
         }
 
