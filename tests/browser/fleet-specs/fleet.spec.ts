@@ -435,15 +435,12 @@ test('zoom, pan, full screen, and details work with the mouse', async ({ page })
     await page.goto(MAP);
     const svg = page.locator('.map-view svg');
     const box = async () => (await svg.getAttribute('viewBox'))!.split(' ').map(Number);
+    // A phone starts zoomed in, so the view is reset first and compared with itself.
+    await page.getByRole('button', { name: 'Reset view' }).click();
     const first = await box();
     await page.getByRole('button', { name: 'Zoom in' }).click();
     const zoomed = await box();
     expect(zoomed[2]).toBeLessThan(first[2]);
-    await page.getByRole('button', { name: 'Zoom out' }).click();
-    await page.getByRole('button', { name: 'Reset view' }).click();
-    expect(await box()).toEqual(first);
-    await page.getByRole('button', { name: 'Zoom in' }).click();
-    const zoomed = await box();
     const view = await page.locator('.map-view').boundingBox();
     await page.mouse.move(view!.x + 6, view!.y + view!.height - 6);
     await page.mouse.down();
@@ -452,7 +449,9 @@ test('zoom, pan, full screen, and details work with the mouse', async ({ page })
     const panned = await box();
     expect(panned[0]).not.toBe(zoomed[0]);
     expect(panned[2]).toBe(zoomed[2]);
+    await page.getByRole('button', { name: 'Zoom out' }).click();
     await page.getByRole('button', { name: 'Reset view' }).click();
+    expect(await box()).toEqual(first);
     await page.getByRole('button', { name: 'Full screen' }).click();
     await expect(page.getByTestId('fleet-map')).toHaveClass(/is-full/);
     await page.keyboard.press('Escape');
@@ -469,6 +468,7 @@ test('zoom, pan, full screen, and details work with the mouse', async ({ page })
 test('the map works from the keyboard', async ({ page }) => {
     await page.goto(MAP);
     const svg = page.locator('.map-view svg');
+    await page.getByRole('button', { name: 'Reset view' }).click();
     const start = (await svg.getAttribute('viewBox'))!;
     await page.locator('.map-view').focus();
     await page.keyboard.press('+');
@@ -479,6 +479,8 @@ test('the map works from the keyboard', async ({ page }) => {
     await page.keyboard.press('f');
     await expect(page.getByTestId('fleet-map')).toHaveClass(/is-full/);
     await page.keyboard.press('Escape');
+    await page.keyboard.press('+');
+    await page.keyboard.press('+');
     await page.locator('.node[data-node="fx-hub-eu"]').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.map-detail:not([hidden]) h3')).toHaveText('fx-hub-eu');
