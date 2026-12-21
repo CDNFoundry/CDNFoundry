@@ -142,6 +142,8 @@ const scenes: Scene[] = [
         act: async (page) => {
             await page.getByTestId('response-time-cache').selectOption('MISS');
             await expect(page.getByTestId('response-time-overall')).toBeVisible();
+            // The card is taller than the window, where the sticky top bar would be drawn over it.
+            await page.addStyleTag({ content: '.fi-topbar-ctn, .fi-topbar { visibility: hidden !important; }' });
             await settle(page);
         },
         clip: (page) => page.getByTestId('response-time'),

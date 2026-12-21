@@ -51,7 +51,8 @@ function fixture_columns(string $sql): array
 
 function fixture_rows(string $sql, array $params): array
 {
-    if (stripos($sql, 'UNION ALL') !== false) {
+    // A union at the top is a query this stand-in cannot shape; the response time read unions rollups inside one SELECT.
+    if (stripos($sql, 'UNION ALL') !== false && ! str_contains($sql, '_quantiles')) {
         return [];
     }
     $columns = fixture_columns($sql);
