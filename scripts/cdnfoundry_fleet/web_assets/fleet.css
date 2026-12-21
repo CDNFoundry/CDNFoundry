@@ -190,3 +190,87 @@ ul.findings .rule { color: var(--subtle); font-size: 0.8125rem; }
 ul.findings pre.log { margin: 0; }
 .tablewrap.roomy td { white-space: normal; max-width: 26rem; overflow-wrap: anywhere; }
 .tablewrap.roomy table { min-width: 44rem; }
+
+/* Theme toggle and the sidebar foot. */
+.side-foot { padding: 0.5rem 0.25rem 0; border-top: 1px solid var(--hairline); }
+.theme-toggle { width: 100%; justify-content: flex-start; text-align: left; box-shadow: none; }
+.theme-toggle[hidden] { display: none; }
+
+/* Setup steps: one list, a finished step collapses to its title and result. */
+.steps { display: grid; gap: 0.5rem; margin: 1rem 0; }
+details.step { background: var(--base); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line); padding: 0 1rem; }
+details.step > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; min-height: 2.75rem; list-style-position: inside; }
+details.step > summary > b { color: var(--strong); font-weight: 600; }
+details.step[open] > summary { border-bottom: 1px solid var(--hairline); margin-bottom: 0.75rem; }
+.step-result { margin-left: auto; color: var(--subtle); font-size: 0.8125rem; }
+.step-body { padding-bottom: 1rem; }
+.step-body > h3:first-child { margin-top: 0; }
+
+/* Plan, confirm, progress: the same three marks on every action page. */
+ol.phases { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; list-style: none; margin: 0 0 1rem; padding: 0; color: var(--subtle); font-size: 0.8125rem; }
+ol.phases li { display: inline-flex; align-items: center; gap: 0.4rem; }
+ol.phases li::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+ol.phases li[data-state=done]::before { background: var(--success-dot); box-shadow: none; }
+ol.phases li[data-state=now] { color: var(--strong); font-weight: 600; }
+ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: none; }
+
+/* The fleet map: region lanes, role columns, relations drawn only while they are known. */
+.fleet-map { margin: 0.75rem 0; }
+.map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+.map-tools button { min-width: 2.75rem; }
+.map-body { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: 0.75rem; align-items: start; }
+.map-view { position: relative; overflow: hidden; background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); min-height: 14rem; touch-action: none; cursor: grab; }
+.map-view.dragging { cursor: grabbing; }
+.map-view svg { display: block; width: 100%; height: auto; max-height: 34rem; }
+.fleet-map.is-full { position: fixed; inset: 0; z-index: 50; margin: 0; padding: 1rem; background: var(--canvas); overflow: auto; display: flex; flex-direction: column; }
+.fleet-map.is-full .map-body { flex: 1; min-height: 0; }
+.fleet-map.is-full .map-view { height: 100%; }
+.fleet-map.is-full .map-view svg { height: 100%; max-height: none; }
+.map-side { background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; min-width: 0; }
+.map-side h3 { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
+.map-side h4 { margin: 0.75rem 0 0.25rem; }
+.map-side ul { margin: 0 0 0.75rem; padding-left: 1.1rem; }
+.map-side .empty { border: 0; padding: 0; background: none; }
+.map-side dl.facts { grid-template-columns: minmax(0, 1fr); box-shadow: none; }
+.map-detail[hidden] { display: none; }
+.fleet-map svg text { fill: var(--text); font: 12px var(--font); }
+.fleet-map .tier-name { fill: var(--subtle); font-weight: 500; font-size: 11px; }
+.fleet-map .lane { fill: var(--canvas); stroke: var(--hairline); }
+.fleet-map .lane-name { fill: var(--strong); font-weight: 600; }
+.fleet-map .node rect { fill: var(--base); stroke: var(--line); }
+.fleet-map .node .s { fill: var(--subtle); font-size: 11px; }
+.fleet-map .node { cursor: pointer; }
+.fleet-map .node:hover rect, .fleet-map .node.selected rect { fill: var(--tint); stroke: var(--strong); }
+.fleet-map .node:focus-visible rect { stroke: var(--focus); stroke-width: 2.5; }
+.fleet-map .node .dot { fill: var(--subtle); }
+.fleet-map .node[data-health=online] .dot { fill: var(--success-dot); }
+.fleet-map .node[data-health=degraded] .dot { fill: var(--warning-dot); }
+.fleet-map .node[data-health=offline] .dot { fill: var(--danger-dot); }
+.fleet-map .node[data-health=offline] rect { stroke: var(--danger-dot); }
+.fleet-map .node.counted rect { stroke-dasharray: 4 3; }
+.fleet-map .link { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.fleet-map .link[data-activity=live] { stroke: var(--success-dot); stroke-dasharray: 6 6; animation: link-flow 1.2s linear infinite; }
+.fleet-map .link[data-activity=updating] { stroke: var(--brand); stroke-width: 2; stroke-dasharray: 2 5; animation: link-flow 0.8s linear infinite; }
+.fleet-map .link[data-activity=stale] { stroke: var(--warning-dot); stroke-dasharray: 10 4; }
+.fleet-map .link[data-activity=failed] { stroke: var(--danger-dot); stroke-width: 2; stroke-dasharray: 1 4; }
+.fleet-map .link[data-activity=unknown] { stroke: var(--subtle); stroke-dasharray: 1 3; opacity: 0.7; }
+.fleet-map .link[hidden] { display: none; }
+@keyframes link-flow { to { stroke-dashoffset: -24; } }
+@media (prefers-reduced-motion: reduce) { .fleet-map .link { animation: none !important; } }
+.map-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; list-style: none; margin: 0.5rem 0 0; padding: 0; color: var(--subtle); font-size: 0.8125rem; }
+.map-legend .key { display: inline-block; width: 1.5rem; height: 0; margin-right: 0.4rem; vertical-align: middle; border-top: 2px solid var(--line); }
+.map-legend .key[data-activity=live] { border-top: 2px dashed var(--success-dot); }
+.map-legend .key[data-activity=stale] { border-top: 2px dashed var(--warning-dot); }
+.map-legend .key[data-activity=failed] { border-top: 2px dotted var(--danger-dot); }
+.map-legend .key[data-activity=unknown] { border-top: 2px dotted var(--subtle); }
+.map-legend .key[data-activity=updating] { border-top: 3px dotted var(--brand); }
+.map-kinds { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+.map-kinds label.check { min-height: 2rem; }
+
+@media (max-width: 760px) {
+  .side-foot { border-top: 0; padding: 0 0 0.5rem; }
+  .map-body { grid-template-columns: minmax(0, 1fr); }
+  .step-result { margin-left: 0; flex-basis: 100%; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  table { font-size: 0.8125rem; }
+}
