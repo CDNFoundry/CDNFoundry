@@ -402,8 +402,11 @@ export default defineConfig({
       const defaultFence = markdown.renderer.rules.fence
       markdown.renderer.rules.fence = (tokens, index, options, environment, self) => {
         const token = tokens[index]
-        if (token.info.trim() === 'mermaid') {
-          return `<MermaidDiagram graph="${encodeURIComponent(token.content)}" />`
+        // "mermaid" draws a diagram. "mermaid steps" also offers Play, Pause, and Step controls.
+        const info = token.info.trim()
+        if (info === 'mermaid' || info === 'mermaid steps') {
+          const steps = info === 'mermaid steps' ? ' steps' : ''
+          return `<MermaidDiagram graph="${encodeURIComponent(token.content)}"${steps} />`
         }
         return defaultFence?.(tokens, index, options, environment, self) ?? ''
       }
