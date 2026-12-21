@@ -429,8 +429,9 @@ body {
   width: auto;
   max-width: 100%;
   height: auto;
-  max-height: min(52vh, 28rem);
   margin: 0 auto;
+  /* Fit the width, but never shrink the text below three quarters of its drawn size. The frame scrolls instead. */
+  min-width: calc(var(--cdnf-natural, 0px) * 0.75);
 }
 
 .vp-doc .cdnf-diagram-svg svg,
@@ -452,6 +453,14 @@ body {
   color: var(--cdnf-d-text) !important;
   fill: var(--cdnf-d-text) !important;
   stroke: none;
+}
+
+/* VitePress gives paragraphs a tall line height and margins. Mermaid measured its labels without them. */
+.vp-doc .cdnf-diagram-svg svg p,
+.vp-doc .cdnf-diagram-svg svg span.nodeLabel,
+.vp-doc .cdnf-diagram-svg svg span.edgeLabel {
+  margin: 0 !important;
+  line-height: 1.5 !important;
 }
 
 /* Nodes, one rule per kind. */
@@ -682,7 +691,7 @@ html.cdnf-diagram-open {
 }
 
 .vp-doc .cdnf-diagram-expanded .cdnf-diagram-svg svg {
-  max-height: none;
+  min-width: var(--cdnf-natural, 0px);
 }
 
 .vp-doc .cdnf-diagram-fallback strong {
@@ -708,7 +717,7 @@ html.cdnf-diagram-open {
   box-shadow: 0 1px 2px rgb(8 31 42 / 8%);
 }
 
-/* A phone shows the diagram at a readable size and scrolls sideways instead of shrinking the text. */
+/* A narrow screen shows the diagram at a readable size and scrolls sideways instead of shrinking the text. */
 @media (max-width: 640px) {
   .vp-doc .cdnf-diagram {
     padding: 0.5rem;
@@ -720,7 +729,6 @@ html.cdnf-diagram-open {
 
   .vp-doc .cdnf-diagram-svg svg {
     min-width: min(var(--cdnf-natural, 40rem), 40rem);
-    max-height: none;
   }
 
   .vp-doc .cdnf-diagram-toolbar {

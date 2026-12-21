@@ -139,11 +139,28 @@ function collectSteps(svg: SVGElement): Step[] {
     })
   }
 
+  // A wrapped message label is drawn as one text element per line. Group the lines by the arrow below them.
   const texts = Array.from(svg.querySelectorAll('.messageText'))
   const lines = Array.from(svg.querySelectorAll('.messageLine0, .messageLine1'))
-  return texts.map((text, index) => ({
-    elements: [text, ...(lines[index] ? [lines[index]] : [])],
-    label: (text.textContent ?? '').trim()
+  const middle = (element: Element): number => {
+    const box = element.getBoundingClientRect()
+    return box.top + box.height / 2
+  }
+  const lineMiddles = lines.map(middle)
+  const grouped: Element[][] = lines.map(() => [])
+  texts.forEach((text) => {
+    const at = middle(text)
+    let target = lineMiddles.findIndex((line) => line >= at - 1)
+    if (target < 0) {
+      target = lines.length - 1
+    }
+    if (target >= 0) {
+      grouped[target].push(text)
+    }
+  })
+  return lines.map((line, index) => ({
+    elements: [...grouped[index], line],
+    label: grouped[index].map((text) => (text.textContent ?? '').trim()).join(' ')
   }))
 }
 </script>
@@ -376,6 +393,9 @@ async function renderDiagram(): Promise<void> {
 
     try {
       const { default: mermaid } = await import('mermaid')
+      // Mermaid measures each label once. Measure with the font the page really uses, not a fallback.
+      await document.fonts.load('15px "Inter Variable"').catch(() => undefined)
+      await document.fonts.ready
       mermaid.initialize({
         securityLevel: 'strict',
         startOnLoad: false,
@@ -385,7 +405,7 @@ async function renderDiagram(): Promise<void> {
           fontSize: '15px'
         },
         flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis' },
-        sequence: { useMaxWidth: true, wrap: false }
+        sequence: { useMaxWidth: true, wrap: true, width: 170, messageMargin: 40 }
       })
       const id = `cdnf-mermaid-${++chartSequence}`
       const { svg } = await mermaid.render(id, source.value)
