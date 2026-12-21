@@ -9,6 +9,7 @@ use App\Filament\Admin\Pages\PlatformSettings;
 use App\Filament\Admin\Pages\RequestLogs;
 use App\Filament\Admin\Pages\SystemDnsIdentity;
 use App\Filament\Admin\Pages\Telemetry;
+use App\Filament\Admin\Pages\Topology;
 use App\Filament\Admin\Resources\AuditLogs\AuditLogResource;
 use App\Filament\Admin\Resources\DnsClusters\DnsClusterResource;
 use App\Filament\Admin\Resources\EdgePools\EdgePoolResource;
@@ -45,7 +46,7 @@ final class AdminNavigation
                 self::liveOperationalLogs(),
             ]),
             self::group('Infrastructure', 'phosphor-squares-four', self::items([
-                EdgeResource::class, EdgePoolResource::class, DnsClusterResource::class, SystemDnsIdentity::class,
+                Topology::class, EdgeResource::class, EdgePoolResource::class, DnsClusterResource::class, SystemDnsIdentity::class,
             ])),
             self::group('Security and access', 'phosphor-shield-check', self::items([
                 UserResource::class, PlatformRulesetResource::class, UpdateRequestResource::class, ApiTokens::class, AuditLogResource::class,
