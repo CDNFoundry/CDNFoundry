@@ -6,10 +6,54 @@ pageClass: cdnf-wide
 
 # Infrastructure screens
 
-The **Infrastructure** group of the admin menu shows the platform's servers as
+The **Infrastructure** group of the admin menu (**Topology**, **Edges**, **Service pools**, **DNS primary**, and **System DNS identity**) shows the platform's servers as
 the control plane sees them. These screens record what each server should do and
 show what it reports. They never log in to a server: Fleet installs and removes
 hosts, and each server pulls its configuration from the control plane.
+
+## Topology
+
+**Where:** **Infrastructure → Topology**, at `/admin/topology`.
+**Who:** administrators.
+
+<Screenshot name="admin-topology" alt="The Topology page: the control plane, DNS clusters, regional hubs, PoPs, and the telemetry pipeline drawn in region rows and role columns, with a line legend under the map and a details panel beside it." caption="Topology. The platform as the control plane records it." />
+
+**Topology** draws the platform from what the control plane already records: the control node and its standby, each DNS
+cluster, each regional hub, each PoP, and the telemetry pipeline. Rows are regions and columns are roles. Each box shows
+the name, its role and a dot with its health; the health is also its name, so color is never the only signal. It reads
+the same bounded graph as the administrator topology API and changes nothing.
+
+A line is drawn only for a relation the control plane records:
+
+| Line | Drawn between | It is current when |
+| --- | --- | --- |
+| **Heartbeat to control** | Control and each PoP or hub | The PoP or hub reported inside the edge heartbeat window |
+| **Reads the change log from its hub** | A PoP and the hub its agent reported | The agent reported that source inside the heartbeat window |
+| **Zone updates from control** | Control and each DNS cluster | Never moves: the last health test is shown as **Recorded**, because no freshness window says it is current |
+| **Control replication** | The active and the standby control node | The standby reported in the last 5 minutes |
+| **Telemetry pipeline** | Vector and ClickHouse | Never moves: shown as **Recorded** |
+
+A line moves only while it is **Current**. **Stale** (reported, but not recently), **Failed** (a host is failed),
+**Recorded**, and **Not reported** are still lines with their own pattern and name in the legend. Under your system's
+reduced motion setting nothing moves. The panel records no traffic volume, so no line shows one, and no line is drawn from
+a PoP to telemetry because nothing records that relation.
+
+1. Open **Topology**. The map fits the page.
+2. Select a node, or focus it and press **Enter**. The side panel shows its kind, health, version (the agent version of a
+   PoP or hub), region, cells, last report, and its lines. A PoP, hub, or edge links to its page under **Edges**.
+3. Press **Zoom in**, **Zoom out**, or **Reset view**, or press `+`, `-`, and `0` with the map focused. Drag to pan, or use the
+   arrow keys. Hold Ctrl and scroll to zoom with the wheel.
+4. Press **Full screen**, or press `f` with the map focused. **Escape** leaves full screen.
+5. Clear a box under the map to hide one kind of line.
+
+**Expected result:** health and line states update every 10 seconds while the tab is visible and stop while it is hidden. If
+a PoP is added or removed, the page says so and offers **Reload the map**. With ClickHouse down the page still loads, and
+only the **Telemetry** column shows *Failed*.
+
+The map draws at most 60 nodes. A column in one region shows the first 6 nodes and one dashed box such as *+5 more pops*,
+whose health is the worst of the nodes it holds and whose side panel lists their names. The graph holds at most 200 PoPs
+and 50 hubs. Hardware such as processor and memory is read by Fleet and is shown on its [Topology page](../../operations/fleet-web.md#fleet-map), not here, because
+the control plane does not record it.
 
 ## Edges
 

@@ -292,6 +292,8 @@ different menus. Check the condition before you suspect a fault:
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |
 | **Rollout in waves** at the top of **Upgrade** in Fleet web | A rollout in waves is held after a halt |
+| **Topology** under **Infrastructure** in the admin panel | You are an administrator. A domain user never sees it, and opening `/admin/topology` returns 403 |
+| **Theme** button in Fleet web | The menu is fully shown. On a phone it is at the end of the menu strip that runs along the top |
 | **First-run setup** in the admin panel | The install is untouched (one user, no domains, no edges, no recorded change) and setup was never finished or skipped |
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |

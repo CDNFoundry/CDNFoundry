@@ -95,6 +95,7 @@ The panels use the Kumo design language (the design system behind `kumo`, MIT), 
 - **Overview:** one status line with a "Polling active" indicator, a KPI strip of at most five values, "Needs attention" (at most four rows, then a link), and the five most recent operations. Detailed charts live on the telemetry page.
 - **Log explorer:** the window and domain in one card, active filters as removable chips, an outcome chart whose bars narrow the window, then the table. A row opens in place to its fields in labelled groups; phones keep time, request, and status. Filters come from one definition (`App\Support\LogFilters`) shared with the API. Example: `Shared\Pages\RequestLogsPage`.
 - **Live views:** poll every ten seconds or more; Livewire stops polling while the tab is hidden.
+- **Topology map:** one interactive SVG model in two places, the administrator **Topology** page (`App\Filament\Admin\Pages\Topology`, Blade and Alpine, the CDNFoundry tokens) and the Fleet web map (`scripts/cdnfoundry_fleet/web_map.py`, native CSS and `fleet.js`). Each draws region rows by role columns, bounds each cell (6 nodes) and the map (60 nodes) with a counted box, and draws a line only for a relation the system records. Each line carries an activity (`live`, `updating` in Fleet only, `stale`, `failed`, `unknown`, and `recorded` in the panel only); only `live` and `updating` move, every state has its own dash pattern and a word in the legend, and `prefers-reduced-motion` stops all motion. The map is a server-rendered SVG, and a small script adds zoom (buttons, `+`, `-`, `0`, Ctrl and wheel), pan (drag, arrow keys), full screen (`f`, Escape), and a details panel (Enter or click on a node). The poll runs every 10 seconds while the tab is visible and only changes the state of the existing elements. The layout is pure and unit-tested: `App\Support\TopologyLayout` in the panel, `web_map.layout` in Fleet. Neither adds a dependency, a probe, or a metric.
 - **Copy:** at most one description line per card; explanations go to the documentation. Run the `antislop` skill (`.agents/skills/antislop/SKILL.md`) on every screen and on UI copy.
 - **KPI strip:** one card with hairline dividers (`<x-ui.kpi-strip>`), at most five values, never separate boxes. A ratio adds a meter.
 - **Rows:** a record's facts are label-and-value rows (`<x-ui.detail-section>`); a value made of several facts shows chips, a long list collapses with "Show N more", and copy is an icon on the same line.
@@ -129,6 +130,7 @@ The specs in `tests/browser/specs`:
 | Spec | Covers |
 | --- | --- |
 | `spike.spec.ts` | Key workflows, with snapshots |
+| `topology.spec.ts` | The administrator Topology page: nodes, line states, zoom, pan, details, full screen, keyboard, reduced motion, and access |
 | `every-screen.spec.ts` | Loads every screen of both panels and runs axe on each |
 | `zz-crawl.spec.ts` | Runs last. Opens every sidebar link, list record, action, and tab, and fails on any server error or uncaught JavaScript error |
 | `first-run-setup.spec.ts` | Hides the first-run wizard once the system has data |
