@@ -136,6 +136,16 @@ const scenes: Scene[] = [
     { name: 'app-tls-mode', panel: 'app', path: domainPage, act: (page) => openOverviewAction(page, 'tls-mode') },
     { name: 'app-under-attack', panel: 'app', path: domainPage, act: (page) => openAction(page, 'Under attack mode') },
     { name: 'app-analytics', panel: 'app', path: '/app/analytics' },
+    {
+        // The response time card alone, with the cache filter on MISS so the table shows how requests that reached the origin were timed.
+        name: 'app-response-time', panel: 'app', path: '/app/analytics',
+        act: async (page) => {
+            await page.getByTestId('response-time-cache').selectOption('MISS');
+            await expect(page.getByTestId('response-time-overall')).toBeVisible();
+            await settle(page);
+        },
+        clip: (page) => page.getByTestId('response-time'),
+    },
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
     { name: 'app-api-tokens', panel: 'app', path: '/app/tokens' },
     { name: 'app-notifications', panel: 'app', path: '/app/notifications' },

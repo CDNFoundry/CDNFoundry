@@ -99,6 +99,14 @@ function fixture_value(string $column, int $index, int $key, array $domainIds, D
     $hosts = ['www.example.test', 'api.example.test', 'very-long-subdomain-name-for-a-marketing-campaign.example.test', 'xn--bcher-kva.example.test', 'cdn.shop.example.test', 'static.example.test'];
     $paths = ['/', '/index.html', '/api/v1/orders?page=2', '/assets/app.3f9a1c.js', '/images/products/a-very-long-product-image-name-with-many-words-0042.webp', '/login', '/wp-login.php', '/search?q=winter+jackets'];
 
+    if (str_ends_with($column, '_quantiles')) {
+        // P50, P95, and P99 of a response time measure; the WAF state counts microseconds, the others milliseconds.
+        $base = 8 + ($index * 13 + strlen($column)) % 40;
+        $scale = $column === 'waf_quantiles' ? 40 : 1;
+
+        return [$base * $scale, $base * 5 * $scale, $base * 14 * $scale];
+    }
+
     return match ($column) {
         'bucket' => gmdate('Y-m-d H:i:s', $key),
         'domain_id' => $domainIds[$index % count($domainIds)],
