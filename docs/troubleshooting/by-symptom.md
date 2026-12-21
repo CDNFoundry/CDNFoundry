@@ -187,6 +187,22 @@ The `backup.create` and `backup.prune` operations fail in **Operations**, and th
 **Fix:** upgrade to a release that keeps the restic cache in `storage/restic-cache`. Then take a backup again with
 `POST /api/admin/backups` or `php artisan cdnf:backups:create --wait`, and acknowledge the old failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
 
+## Backups fail because the repository is locked
+
+The `backup.create` and `backup.prune` operations fail in **Operations** every night, and their error says
+`unable to create lock in backend: repository is already locked exclusively by PID ...`, with a lock created hours or
+days ago.
+
+1. Open **Operations** with **Unresolved failures** on and open the failed backup.
+2. Compare the lock's creation time with the last backup or prune that stopped without finishing, for example one the
+   out-of-memory killer ended. A killed restic run leaves its exclusive lock in the repository.
+
+**Fix:** from 2.11.0 on, a backup or prune that finds the repository locked runs `restic unlock` once and tries again.
+`restic unlock` removes only stale locks, so a run that is still working keeps its lock and the new run still fails.
+On an earlier release, run `restic unlock` once in the core container, with the same repository settings the
+application uses, then take a backup again with `php artisan cdnf:backups:create --wait` and acknowledge the old
+failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
+
 ## Fleet refuses an object store change
 
 `object-store add`, `remove`, `replace`, `configure-object-store`, `update-node` or `remove-node` stops with a message

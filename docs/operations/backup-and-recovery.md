@@ -199,6 +199,12 @@ component degraded until a later check succeeds. The `ControlBackupStale` alert
 fires when the newest verified backup is older than `operations.backup_stale_hours`
 or the last integrity check failed.
 
+A backup, prune, or check that is killed before it finishes leaves its lock in the
+repository. When a later run finds the repository locked, it runs `restic unlock`
+once and tries again. `restic unlock` removes only stale locks, so a run that is still
+working keeps its lock and the new run fails. See
+[Backups fail because the repository is locked](../troubleshooting/by-symptom.md#backups-fail-because-the-repository-is-locked).
+
 `make dev-recovery-e2e` backs up to a disposable S3-compatible store and restores
 into a clean PostgreSQL on a development stack. It is not part of the CI pipeline and
 does not replace a restore rehearsal on your own infrastructure with your own
