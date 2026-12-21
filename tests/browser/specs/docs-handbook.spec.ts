@@ -178,6 +178,7 @@ const scenes: Scene[] = [
     { name: 'admin-assistant', panel: 'admin', path: '/admin/assistant' },
     { name: 'admin-telemetry', panel: 'admin', path: '/admin/telemetry' },
     { name: 'admin-request-logs', panel: 'admin', path: '/admin/logs' },
+    { name: 'admin-topology', panel: 'admin', path: '/admin/topology' },
     { name: 'admin-edges', panel: 'admin', path: '/admin/edges' },
     { name: 'admin-edge-view', panel: 'admin', path: (page) => firstLink(page, '/admin/edges', /\/admin\/edges\/[0-9a-f]{8}-[0-9a-f-]+$/) },
     { name: 'admin-hub-view', panel: 'admin', path: hubPage },
