@@ -224,8 +224,8 @@ an install path, so every role a later item adds joins the review.
 
 ### FEAT-8: a fuller latency breakdown in the response time panel
 
-Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
-day, to be built after the FEAT items before it, one at a time.
+Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
+Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: one cell at 0.5 CPU changes throughput by under 2 percent with WAF off and on; rollup size at most 25 percent above the seeded benchmark; 30-day panel P95 under 1 s on the seeded portfolio. Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
 
 The response time panel on the Analytics page (`ResponseTimeWidget`, read through `AnalyticsStore::responseTimes()`)
 shows P50, P95, and P99 of two measures, **Total time** and **Origin time**, with the **Hostnames**, **Paths**,
@@ -328,8 +328,8 @@ before the first byte was sent, not counting the wait for the origin." A measure
 
 ### FEAT-9: a redesigned Fleet web and a live infrastructure topology
 
-Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
-day, to be built after the FEAT items before it, one at a time.
+Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
+Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: one cell at 0.5 CPU changes throughput by under 2 percent with WAF off and on; rollup size at most 25 percent above the seeded benchmark; 30-day panel P95 under 1 s on the seeded portfolio. Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
 
 **What exists today.** Fleet web is about 2,200 lines of Python that render HTML on the server (`web.py`,
 `web_setup.py`, `web_inventory.py`, `web_patches.py`, `web_topology.py`), plus one stylesheet and one script
@@ -390,8 +390,8 @@ This is not a monitoring screen: charts and history stay in Grafana.
 
 ### FEAT-10: accurate, interactive Mermaid diagrams with animated traffic flows
 
-Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
-day, to be built after the FEAT items before it, one at a time.
+Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
+Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: one cell at 0.5 CPU changes throughput by under 2 percent with WAF off and on; rollup size at most 25 percent above the seeded benchmark; 30-day panel P95 under 1 s on the seeded portfolio. Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
 
 **What exists today.** The documentation has 100 Mermaid diagrams on 60 pages: 78 flowcharts, 12 sequence diagrams, 8
 state diagrams, and 2 entity diagrams. `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows
