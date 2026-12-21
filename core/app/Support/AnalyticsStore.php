@@ -453,7 +453,7 @@ final class AnalyticsStore
                 $select[] = "countIf({$sample}) AS {$measure}_requests, quantilesTDigestIf{$levels}({$value}, {$sample}) AS {$measure}_quantiles";
             }
             $events = "cdnf.edge_events WHERE {$scope} AND event_type != 'tls' AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64}";
-            $source = $this->amongBusiest($events, '(hostname, path)', ['topKIf('.self::RESPONSE_TIME_ROWS.", 10)((hostname, path), ".self::RESPONSE_TIME_MEASURES[$order]['raw'][0].')']);
+            $source = $this->amongBusiest($events, '(hostname, path)', ['topKIf('.self::RESPONSE_TIME_ROWS.', 10)((hostname, path), '.self::RESPONSE_TIME_MEASURES[$order]['raw'][0].')']);
             $settings = $this->twoReads();
         } else {
             foreach ($measures as $measure) {
