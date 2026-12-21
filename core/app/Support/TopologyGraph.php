@@ -7,6 +7,7 @@ use App\Models\ControlNode;
 use App\Models\DnsCluster;
 use App\Models\Edge;
 use App\Models\EdgeCell;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 
 /**
@@ -92,7 +93,7 @@ class TopologyGraph
             $nodes[] = $this->node($id, 'edge', $edge->name, $status, $edge->country_code.($edge->drained ? ', drained' : '').($edge->cells_count > self::MAX_CELLS_PER_EDGE ? ", {$edge->cells_count} cells" : ''), version: $edge->agent_version, region: $edge->region, cells: $edge->cells_count, reportedAt: $edge->last_heartbeat_at, url: EdgeResource::getUrl('view', ['record' => $edge], isAbsolute: false, panel: 'admin'));
             $links[] = ['from' => $primary, 'to' => $id, 'kind' => 'heartbeat', 'activity' => $edge->enabled ? $fresh($edge->last_heartbeat_at, $heartbeatSeconds) : 'unknown'];
             if ($edge->change_log_source !== null && in_array($edge->change_log_source, $hubIds, true)) {
-                $links[] = ['from' => $id, 'to' => 'edge:'.$edge->change_log_source, 'kind' => 'changelog', 'activity' => $edge->enabled ? $fresh($edge->change_log_source_reported_at, $heartbeatSeconds) : 'unknown'];
+                $links[] = ['from' => $id, 'to' => 'edge:'.$edge->change_log_source, 'kind' => 'changelog', 'activity' => $edge->enabled ? $fresh(Carbon::make($edge->change_log_source_reported_at), $heartbeatSeconds) : 'unknown'];
             }
             foreach (($cells[$edge->id] ?? collect())->take(self::MAX_CELLS_PER_EDGE) as $cell) {
                 $cellStatus = match (true) {
