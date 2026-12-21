@@ -505,7 +505,7 @@ def test_topology_links_every_host_and_names_its_state(served) -> None:
     add_node(web, port, "control-1")
     web.live.refresh()
     page = get(port, "/")[1]
-    assert 'href="/nodes/control-1"' in page and "control-1: Containers need attention" in page and "8 cores" in page
+    assert 'href="/nodes/control-1"' in page and "control-1, control, Containers need attention" in page and "8 cores" in page
 
 
 def test_check_one_host_runs_as_a_job_for_that_host_only(served) -> None:
