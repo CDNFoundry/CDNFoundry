@@ -224,8 +224,8 @@ an install path, so every role a later item adds joins the review.
 
 ### FEAT-8: a fuller latency breakdown in the response time panel
 
-Status: **proposed**, not admitted. Recorded on 2026-12-21 at the owner's request; nothing is built until the owner
-admits it.
+Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
+day, to be built after the FEAT items before it, one at a time.
 
 The response time panel on the Analytics page (`ResponseTimeWidget`, read through `AnalyticsStore::responseTimes()`)
 shows P50, P95, and P99 of two measures, **Total time** and **Origin time**, with the **Hostnames**, **Paths**,
@@ -328,8 +328,8 @@ before the first byte was sent, not counting the wait for the origin." A measure
 
 ### FEAT-9: a redesigned Fleet web and a live infrastructure topology
 
-Status: **proposed**, not admitted. Recorded on 2026-12-21 at the owner's request; nothing is built until the owner
-admits it.
+Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
+day, to be built after the FEAT items before it, one at a time.
 
 **What exists today.** Fleet web is about 2,200 lines of Python that render HTML on the server (`web.py`,
 `web_setup.py`, `web_inventory.py`, `web_patches.py`, `web_topology.py`), plus one stylesheet and one script
@@ -390,8 +390,8 @@ This is not a monitoring screen: charts and history stay in Grafana.
 
 ### FEAT-10: accurate, interactive Mermaid diagrams with animated traffic flows
 
-Status: **proposed**, not admitted. Recorded on 2026-12-21 at the owner's request; nothing is built until the owner
-admits it.
+Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
+day, to be built after the FEAT items before it, one at a time.
 
 **What exists today.** The documentation has 100 Mermaid diagrams on 60 pages: 78 flowcharts, 12 sequence diagrams, 8
 state diagrams, and 2 entity diagrams. `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows
