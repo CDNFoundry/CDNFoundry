@@ -51,6 +51,8 @@ test.describe('topology', () => {
     test('zoom, pan, full screen, and details work with the mouse', async ({ page }) => {
         const svg = page.locator('.cdn-topology-view svg');
         const box = async () => (await svg.getAttribute('viewBox'))!.split(' ').map(Number);
+        // A phone starts zoomed in, so the view is reset first and compared with itself.
+        await page.getByRole('button', { name: 'Reset view' }).click();
         const first = await box();
         await page.getByRole('button', { name: 'Zoom in' }).click();
         expect((await box())[2]).toBeLessThan(first[2]);
@@ -83,6 +85,7 @@ test.describe('topology', () => {
 
     test('works from the keyboard', async ({ page }) => {
         const svg = page.locator('.cdn-topology-view svg');
+        await page.getByRole('button', { name: 'Reset view' }).click();
         const start = await svg.getAttribute('viewBox');
         await page.locator('.cdn-topology-view').focus();
         await page.keyboard.press('+');
