@@ -328,8 +328,22 @@ before the first byte was sent, not counting the wait for the origin." A measure
 
 ### FEAT-9: a redesigned Fleet web and a live infrastructure topology
 
-Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
-Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: one cell at 0.5 CPU changes throughput by under 2 percent with WAF off and on; rollup size at most 25 percent above the seeded benchmark; 30-day panel P95 under 1 s on the seeded portfolio. Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
+Status: **implemented on `dev`, gates open**. Recorded on 2026-12-21 at the owner's request and admitted by the owner
+the same day. Implementation: every Fleet web page uses the new tokens, the four menu groups, the system or manual
+theme, phone width, collapsing setup steps, and the Plan, Confirm, Progress marks; `web_map.py` replaces
+`topology_svg()` and the Overview and Topology pages draw the same fleet map (all roles, grouped by region, counted
+node above 6 per cell or 60 nodes); `/api/live` carries the map and the page polls it every 10 seconds; the admin
+**Topology** page (`TopologyLayout`, Blade and Alpine) draws `TopologyGraph`, which now has hubs, version, region,
+cells, last report, and a `kind` and `activity` per link. Only current lines move; stale and failed lines stop and
+carry a word. Documentation: Fleet web guide, Admin handbook Topology section, symptom table, frontend guide, and
+screenshots in both themes. Automated evidence: `tests/fleet` and `tests/ci` (one unrelated sandbox failure, a
+read-only filesystem in `test_live_activation`), host PHPUnit on SQLite for `Topology*` and `AnalyticsOutageTest`,
+pint, and phpstan with the baseline unchanged. Browser evidence: all four Fleet projects pass with refreshed
+snapshots; the panel `topology.spec.ts` passes in all four projects. The full panel suite was not run. Open gates:
+the 200-PoP timing is proved only as a PHP unit (build and layout under 1 second), not as a browser render of 200
+seeded edges; CPU, memory, and disk are shown only in Fleet web because the panel records no hardware; DNS and
+telemetry-pipeline links are shown as recorded, never animated, because they have no freshness window; no run
+against a live fleet.
 
 **What exists today.** Fleet web is about 2,200 lines of Python that render HTML on the server (`web.py`,
 `web_setup.py`, `web_inventory.py`, `web_patches.py`, `web_topology.py`), plus one stylesheet and one script
@@ -390,8 +404,8 @@ This is not a monitoring screen: charts and history stay in Grafana.
 
 ### FEAT-10: accurate, interactive Mermaid diagrams with animated traffic flows
 
-Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
-Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: one cell at 0.5 CPU changes throughput by under 2 percent with WAF off and on; rollup size at most 25 percent above the seeded benchmark; 30-day panel P95 under 1 s on the seeded portfolio. Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
+Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
+day, to be built after the FEAT items before it, one at a time.
 
 **What exists today.** The documentation has 100 Mermaid diagrams on 60 pages: 78 flowcharts, 12 sequence diagrams, 8
 state diagrams, and 2 entity diagrams. `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows

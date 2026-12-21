@@ -63,6 +63,20 @@ held); try again when it has finished".
 
 ## The pages
 
+The menu has four groups: **Set up**, **Nodes**, **Operate**, and **Security**. The **Theme** button at the foot of the menu
+cycles between **System**, **Light**, and **Dark**; **System** follows your operating system, and the choice you make stays in
+this browser. On a phone the menu runs along the top and every page fits the width.
+
+| Group | Pages |
+| --- | --- |
+| **Set up** | Overview, Deploy, DNS names, Certificates |
+| **Nodes** | Nodes, Inventory, Topology |
+| **Operate** | Upgrade, Rollout, Config, Backups, HA, Rollback, History |
+| **Security** | Security, Secrets |
+
+Every action that changes a host follows the same three marks, shown above its page: **Plan**, **Confirm**, **Progress**.
+The page that lists what will happen is **Confirm**, and the page that follows the steps is **Progress**.
+
 | Page | Use it to |
 | --- | --- |
 | [Overview](#overview) | See the fleet at a glance and run a health check |
@@ -71,6 +85,7 @@ held); try again when it has finished".
 | [Certificates](#certificates) | Use your own certificates, or a local one, for the control, Grafana, and telemetry names |
 | [Nodes](#nodes) | List hosts with their live state and hardware, add one, and install it |
 | [Inventory](#inventory) | See the processor, memory, disks, kernel, Docker, and containers of every host, and what needs attention |
+| [Fleet map](#fleet-map) | See every host by region and role, and which relations are current |
 | [Topology](#topology) | See which placement rules the design breaks, the change that fixes each, and the next node to add |
 | [Upgrade](#upgrade) | Trust a release key, review a plan, and upgrade |
 | [Rollout](#rollout) | Choose one host at a time or waves, and set the limits that halt a rollout |
@@ -86,6 +101,10 @@ held); try again when it has finished".
 
 Deploy is the road from an empty plan to installed hosts, in two steps. Nothing is
 installed until you confirm in step 2. Every page also has a **What is this page?** box.
+
+Deploy lists its steps as **Step 1 of 2, a: Connect your hosts**, **b: DNS names and certificates**, **d: Release**, and
+**Step 2: Review and confirm**. A step that is done collapses to its title and its result. The first step still to do is
+marked **Next**; open any collapsed step to see it again.
 
 **Step 1: prepare.**
 
@@ -167,11 +186,11 @@ log tail, stays in [History](#history).
 
 ## Overview
 
-<Screenshot name="fleet-overview" alt="The Fleet web Overview page with four counters, a topology diagram, a Needs attention box, and a Run check button." />
+<Screenshot name="fleet-overview" alt="The Fleet web Overview page with four counters, the fleet map, a Needs attention box, and a Run check button." />
 
 The page shows four counters: the number of nodes, the release, how many nodes
-were healthy at the last check, and the backup mode. Below them, a diagram
-groups the nodes by role: Control, DNS, Edge, and Telemetry.
+were healthy at the last check, and the backup mode. Below them is the [fleet map](#fleet-map).
+When every step of the road to a running CDN is done, the road collapses to one line.
 
 **Run a check:**
 
@@ -179,7 +198,7 @@ groups the nodes by role: Control, DNS, Edge, and Telemetry.
 2. Wait for the action page to finish.
 3. Return to **Overview**.
 
-**Expected result:** every dot in the diagram turns green, and **Needs attention**
+**Expected result:** every dot on the map turns green, and **Needs attention**
 says "Every check passed." A failed check appears there as a line such as
 `pop-singapore-a: <check name>`.
 
@@ -566,9 +585,9 @@ as token, secret, and password are hidden, and only containers the host reported
 
 ## Topology
 
-**Where:** **Operate**, **Topology**. **Who:** whoever runs Fleet web on the workstation.
+**Where:** **Nodes**, **Topology**. **Who:** whoever runs Fleet web on the workstation.
 
-**Topology** checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation. It lists each rule the design breaks with the change that fixes it. It changes nothing on a host or in the plan.
+**Topology** starts with the [fleet map](#fleet-map) and then checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation. It lists each rule the design breaks with the change that fixes it. It changes nothing on a host or in the plan.
 
 <Screenshot name="fleet-topology" alt="The Topology page with one error, the finding that ns1 and ns2 share a location, the next node to add with its commands, the rules that were not checked, and the table of how each role is installed." />
 
@@ -582,12 +601,52 @@ as token, secret, and password are hidden, and only containers the host reported
 
 **If it fails:** a failed **Read the nameserver pairs** keeps the other rules and shows the reason under **Not checked**. See [Review your topology](review-your-topology.md) for each rule and its source.
 
+## Fleet map
+
+**Where:** **Overview** and **Nodes**, **Topology**. **Who:** whoever runs Fleet web on the workstation.
+
+<Screenshot name="fleet-map" alt="The fleet map for a fleet with every role: region rows, role columns, a host with a stale probe, a host that is unreachable, and a counted box for hosts over the bound, with the line legend under the map." />
+
+The map draws every host you recorded. Rows are regions, and columns are roles: **Control** (the standby sits beside it),
+**DNS** (the `dns` and `dns-edge` roles), **Hubs**, **Edges**, and **Services** (object store, usage, and monitoring).
+Each box shows the host name, its role and PoP, and a dot with its health. A line is drawn only for a relation Fleet
+already knows from your plan:
+
+| Line | Drawn between | When |
+| --- | --- | --- |
+| Heartbeat to control | Each edge, DNS, hub, usage, and object store host and the active control node | Always, while both exist |
+| Reads the change log from its hub | An edge or DNS-edge host and the first hub of its region | Only when its region has a hub |
+| Zone transfer from the primary | Each DNS host and the active control node | Always, while both exist |
+| Control replication to the standby | The active control node and the standby | Only with a standby |
+| Telemetry to the monitoring host | Every other host and the monitoring host | Only when monitoring runs on its own host |
+
+A line moves only while the relation is current. **Current** means both hosts answered the last probe and the probe is no older
+than two probe rounds (at least 90 seconds). **Fleet is working on it** means an action is running a step on one of them.
+**Stale** means a probe is older than that, **Failed** means a host was unreachable, and **Not probed** means Fleet has not
+probed it yet. Only **Current** and **Fleet is working on it** move. The state is also in the line's name, the legend under
+the map, and the host's details, so nothing depends on color or motion. Under your system's reduced motion setting no line
+moves. Fleet never measures traffic, so a line has no volume.
+
+1. Select a host, or focus it and press **Enter**. The side panel shows its role, health, version, hardware
+   (cores, memory, system disk) when Fleet has read it, region, location, PoP, and every line it has, with a link to its
+   node page. Press **Escape** to close it.
+2. Use **Zoom in**, **Zoom out**, and **Reset view**, or press `+`, `-`, and `0` while the map has focus. Drag the map or press
+   the arrow keys to pan. Hold Ctrl and scroll to zoom with the wheel.
+3. Press **Full screen**, or press `f` with the map focused. **Escape** leaves full screen.
+4. Clear a box under the map to hide one kind of line.
+
+**Expected result:** the dots and lines change by themselves every 10 seconds while the tab is visible, with no page reload.
+A cell with more than 6 hosts shows the first 6 and one dashed box such as **+5 more edges** that links to **Inventory**.
+The map never draws more than 60 hosts.
+
+**If it fails:** a map with every line **Not probed** has not been probed yet. Press **Probe now** on **Overview**.
+
 ## Live view
 
 While Fleet web is open it probes every host every 60 seconds with the same read-only
 command, so the **Overview**, **Nodes**, and **Inventory** pages show whether each host is
 online, has containers that need attention, or is unreachable, with memory and disk gauges.
-The topology diagram colors each host by that state and links to its page. The numbers
+The [fleet map](#fleet-map) colors each host by that state and its lines by the age of the probe. The numbers
 refresh by themselves while the tab is visible, and **Probe now** reads once on demand.
 
 - Probing is read-only, runs at most 6 hosts at a time, and is skipped while an action runs.

@@ -23,6 +23,7 @@ from cdnfoundry_fleet.progress import plan_steps  # noqa: E402
 from cdnfoundry_fleet.ssh import Target, save_target, SshTransport, Result  # noqa: E402
 from cdnfoundry_fleet.state import FleetState  # noqa: E402
 from cdnfoundry_fleet.vault import Vault  # noqa: E402
+from cdnfoundry_fleet import web_map  # noqa: E402
 from cdnfoundry_fleet.web import FleetWeb, esc, make_server  # noqa: E402
 
 PORT = int(os.environ.get("CDNF_FLEET_BROWSER_PORT", "18765"))
@@ -61,6 +62,16 @@ PATCH = patches.PatchCheck(
     env_images={**PATCH_RUNNING["env_images"], "CDNF_CORE_IMAGE": IMAGE.format("core", "c" * 64)},
     status={"run_at": "2026-12-14T03:23:00Z", "result": "published"})
 
+# A fleet with every role for the map scenes: a stale edge, a failed hub, one host being rolled out, and one cell over its bound.
+MAP_NODES = [
+    ("fx-control", "control", "eu", "frankfurt"), ("fx-standby", "control", "eu", "amsterdam"), ("fx-dns-a", "dns", "eu", "frankfurt"), ("fx-dns-edge", "dns-edge", "as", "singapore"),
+    ("fx-hub-eu", "hub", "eu", "frankfurt"), ("fx-hub-as", "hub", "as", "singapore"), ("fx-store", "object-store", "eu", "frankfurt"), ("fx-usage", "usage", "eu", "frankfurt"),
+    ("fx-monitoring", "monitoring", "eu", "frankfurt"), ("fx-edge-as-1", "edge", "as", "singapore"), ("fx-edge-as-2", "edge", "as", "singapore"),
+    *[(f"fx-edge-eu-{i}", "edge", "eu", "frankfurt") for i in range(1, 9)],
+]
+MAP_STALE, MAP_FAILED, MAP_BUSY = "fx-edge-as-2", "fx-hub-as", "fx-edge-eu-2"
+MAP_HARDWARE = {"cpu_cores": 8, "mem_total_mb": 16384, "disks": [{"label": "system", "total_gb": 160.0}]}
+
 # How long each kind of upgrade step takes in the documentation scene, in seconds.
 STEP_SECONDS = {"prepull": 41.2, "provision": 7.4, "upload": 2.1, "validate": 16.8, "activate": 33.5, "gate": 12.9}
 UPGRADE_RELEASE = "v2.1.0"
@@ -80,10 +91,20 @@ class FixtureWeb(FleetWeb):
             # A verified patch of a running release, as a check would leave it. No check reaches GitHub or the checkout.
             self.fixture_running, self.patch_found = PATCH_RUNNING, PATCH
             return 200, self.layout(path, "Fixture", '<p><a href="/security">Open Security</a></p>')
+        if path == "/fixture/map":
+            return 200, self.layout(path, "Fleet map", self._fixture_map())
         if path != "/fixture/rolling-upgrade":
             return super().page(path, query)
         job = self.run_job("Rolling upgrade", self._staged_upgrade, "upgrade")
         return 200, self.layout(path, "Fixture", f'<p><a href="/jobs/{esc(job.id)}">Open the rolling upgrade</a></p>')
+
+    def _fixture_map(self) -> str:
+        now = time.time()
+        nodes = {n: {"role": r, "region": region, "location": loc, "pop": n, "enabled": True} for n, r, region, loc in MAP_NODES}
+        state = {"global": {"release": "v2.1.0"}, "nodes": nodes, "ha": {"standby": "fx-standby"}, "features": {"monitoring": {"mode": "dedicated", "host": "fx-monitoring"}}}
+        live = {n: {"state": "offline" if n == MAP_FAILED else "online", "at": now - (900 if n == MAP_STALE else 4)} for n in nodes}
+        model = web_map.build(state, live=live, results={}, hardware={n: MAP_HARDWARE for n in nodes}, installed=set(nodes), busy={MAP_BUSY}, now=now, interval=60)
+        return web_map.render(model)
 
     def _patches_page(self, current):
         return super()._patches_page(current or self.fixture_running)

@@ -63,7 +63,7 @@ class AnalyticsOutageTest extends TestCase
             }
         }
 
-        foreach (['filament.admin.pages.telemetry', 'filament.admin.pages.admin-dashboard', 'filament.app.pages.analytics', 'filament.app.resources.domains.view'] as $name) {
+        foreach (['filament.admin.pages.telemetry', 'filament.admin.pages.topology', 'filament.admin.pages.admin-dashboard', 'filament.app.pages.analytics', 'filament.app.resources.domains.view'] as $name) {
             $this->assertContains($name, $visited);
         }
     }
