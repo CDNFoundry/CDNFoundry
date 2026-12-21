@@ -40,6 +40,8 @@ An HTTPS request goes through three steps:
 
 ```mermaid
 flowchart LR
+    accTitle: How a CDN serves a request
+    accDescr: A client asks DNS for the service address, connects to the edge gateway and an OpenResty cell, and gets a cached response on a hit. On a miss the cell asks the validated origin.
     subgraph Discover["1 · Discover"]
       Client["Client"] -->|"DNS query"| Resolver["Resolver"]
       Resolver --> DNS["DNSdist + PowerDNS"]
@@ -54,6 +56,8 @@ flowchart LR
       Cell -->|"bounded request"| Origin["Validated origin"] --> Cell
     end
 ```
+
+This is the short version. [Authoritative DNS](../architecture/data-flows.md#authoritative-dns) and [Customer HTTP and HTTPS](../architecture/data-flows.md#customer-http-and-https) walk through each step and name the code.
 
 ### 1. DNS chooses a service address
 
