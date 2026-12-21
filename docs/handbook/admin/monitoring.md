@@ -36,6 +36,11 @@ domain is chosen, and the latest hours of one domain's events when you choose a 
 The path and event-level tables of **Cache and origin** and **Response time** read one
 domain, so with **Domain** empty they say to select one.
 
+The **Response time** card works as it does for a domain user, across every domain
+or the one chosen in **Domain**, with one more breakdown, **Edges**, and the
+**Edge** filter applied. Its bar, **Cache** filter, and eight timings are described
+in [Analytics and request logs](../domain-user/analytics-and-logs.md#response-time).
+
 Each section reports its own failure, so one failed query leaves the others on
 screen.
 
