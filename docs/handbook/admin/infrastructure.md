@@ -50,6 +50,12 @@ a PoP to telemetry because nothing records that relation.
 a PoP is added or removed, the page says so and offers **Reload the map**. With ClickHouse down the page still loads, and
 only the **Telemetry** column shows *Failed*.
 
+The page reads the same payload as `GET /admin/system/topology`. Each node carries `id`, `kind` (`control`, `dns`, `hub`,
+`edge`, `cell`, or `telemetry`), `label`, `status`, `detail`, `version`, `region`, `cells`, `reported_at`, and `url`. Each link
+carries `from`, `to`, `kind` (`heartbeat`, `changelog`, `zone`, `replication`, `cells`, or `telemetry`), `status`, and
+`activity` (`live`, `stale`, `failed`, `recorded`, or `unknown`). Cells are in the API payload but are counted in their PoP
+on the page, not drawn.
+
 The map draws at most 60 nodes. A column in one region shows the first 6 nodes and one dashed box such as *+5 more pops*,
 whose health is the worst of the nodes it holds and whose side panel lists their names. The graph holds at most 200 PoPs
 and 50 hubs. Hardware such as processor and memory is read by Fleet and is shown on its [Topology page](../../operations/fleet-web.md#fleet-map), not here, because
