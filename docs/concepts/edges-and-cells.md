@@ -7,9 +7,11 @@ description: Understand CDNFoundry edge enrollment, runtime cells, placement, an
 
 ```mermaid
 flowchart TB
+    accTitle: Stable placement of a domain on cells
+    accDescr: A domain is placed in a shared pool, or in a quarantine pool when an administrator quarantines it. Each pool owns one cell slot on every edge that joins it, and the cell keeps its fixed name.
     subgraph Placement["Stable placement"]
-      Domain["Domain desired state"] --> Shared["Pool shared-default"]
-      Domain -. "when quarantined" .-> Quarantine["Pool quarantine-default"]
+      Domain["Domain desired state"] --> Shared["A shared pool"]
+      Domain -. "when quarantined" .-> Quarantine["A quarantine pool"]
     end
     subgraph EdgeA["Edge A"]
       Shared --> SharedA["cell-01"]
@@ -20,6 +22,8 @@ flowchart TB
       Quarantine --> QuarantineB["cell-02"]
     end
 ```
+
+The pool and cell names here are examples. An administrator names pools, and a cell keeps the fixed name of its slot. Code path: `core/app/Http/Controllers/Admin/EdgePoolController.php` (pool kinds) and `core/app/Http/Controllers/Admin/SecurityOperationsController.php` (quarantine placement).
 
 An **edge** is one enrolled host with one agent identity. A **pool** is a stable
 service class. Its kind is `shared`, `reserved`, `quarantine`, or `dedicated`.

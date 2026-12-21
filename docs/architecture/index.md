@@ -17,6 +17,8 @@ TSIG-signed transfers, and DNSdist answers the public query in front of it.
 
 ```mermaid
 flowchart LR
+    accTitle: CDNFoundry planes
+    accDescr: The management plane holds the panels, API, workers, PostgreSQL, edge-control, and the hidden PowerDNS primary. DNS nodes pull zones from the primary. Edge agents connect outbound to edge-control. DNS and edge hosts send telemetry to the observability plane, and Grafana reads from it.
     subgraph Management["Management plane (control host)"]
       UI["Panels + API"] --> App["Laravel + workers"]
       App --> State[("PostgreSQL + Valkey")]
@@ -25,21 +27,21 @@ flowchart LR
     end
 
     subgraph Runtime["Traffic planes"]
-      Secondary["PowerDNS secondary"] --> DNS["DNSdist"]
+      DNS["DNSdist"] --> Secondary["PowerDNS secondary"]
       Agent["Edge agent"] --> Edge["Gateway + bounded cells"]
     end
 
     subgraph Operations["Observability plane"]
       Collect["Vector + exporters"] --> Stores["ClickHouse + Prometheus + Loki"]
-      Stores --> Grafana["Grafana"]
+      Grafana["Grafana"] --> Stores
     end
 
     Agent -->|"outbound mTLS"| EdgeControl
     App -->|"revisioned reconciliation"| Primary
-    Primary -->|"TSIG-signed AXFR, node pulls"| Secondary
+    Secondary -->|"TSIG-signed transfer, the node pulls"| Primary
     DNS -. "telemetry" .-> Collect
     Edge -. "telemetry" .-> Collect
-    State -. "sanitized metadata" .-> Grafana
+    Grafana -. "reads sanitized views" .-> State
 ```
 
 ## DNS namespaces and addresses

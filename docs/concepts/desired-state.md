@@ -7,6 +7,8 @@ description: How CDNFoundry saves what you asked for in PostgreSQL, then updates
 
 ```mermaid
 stateDiagram-v2
+    accTitle: Life of one change
+    accDescr: A committed revision queues one unique job. A newer revision supersedes it, or it is rendered, then rejected on validation failure or activated. An activated revision is acknowledged or fails, and a rejected or failed one leaves the previous valid state.
     [*] --> Committed: transaction commits revision
     Committed --> Queued: unique job dispatched
     Queued --> Superseded: newer revision exists
@@ -21,6 +23,8 @@ stateDiagram-v2
     Superseded --> [*]
     PreviousValid --> [*]
 ```
+
+Code path: `core/app/Jobs/ReconcileDnsZone.php` and `core/app/Jobs/ReconcileEdgeDomain.php` (a deployment ends `succeeded`, `failed`, or `obsolete`), and the `status` column of `edge_revisions` (`validated` or `rejected`).
 
 The diagram shows the life of one change. PostgreSQL is the source of truth
 (*desired state*) for domains, DNS records, platform identity, the DNS primary,

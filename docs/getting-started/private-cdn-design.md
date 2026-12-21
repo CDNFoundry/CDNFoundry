@@ -64,6 +64,8 @@ requests.
 
 ```mermaid
 flowchart TB
+    accTitle: Control plane outside the traffic path
+    accDescr: Operator intent becomes desired state and is reconciled asynchronously to authoritative DNS and the HTTP edge, which carry customer traffic. DNS and edge send telemetry events outside the traffic path.
     subgraph Control["Control plane · outside traffic path"]
       Intent["Operator intent"] --> Desired[("Desired state")] --> Reconcile["Async reconciliation"]
     end
@@ -78,6 +80,8 @@ flowchart TB
       Edge -. "events" .-> Observe
     end
 ```
+
+The [data flows page](../architecture/data-flows.md) draws each path step by step.
 
 ## The six systems you need
 
@@ -195,6 +199,8 @@ PostgreSQL. Do not treat a manual change on a runtime as the source of truth.
 
 ```mermaid
 flowchart LR
+    accTitle: Two-POP reference topology
+    accDescr: A control and telemetry host runs the panel, workers, edge-control, databases, and Grafana. Two DNS and edge hosts pull zones from the hidden primary and connect outbound to edge-control, and send telemetry back.
     subgraph ControlHost["Control and telemetry host"]
       Web["Panel/API"]
       Workers["Workers"]
@@ -218,8 +224,8 @@ flowchart LR
       Edge2["OpenResty + agent"]
     end
     Workers -->|"private API"| Primary["Hidden PowerDNS primary"]
-    Primary -->|"signed transfers"| NS1
-    Primary -->|"signed transfers"| NS2
+    NS1 -->|"pulls signed transfers"| Primary
+    NS2 -->|"pulls signed transfers"| Primary
     Edge1 -->|"edge agent: outbound mTLS"| EdgeControl
     Edge2 -->|"edge agent: outbound mTLS"| EdgeControl
     EdgeControl --> Workers

@@ -9,6 +9,8 @@ This page lists the tables CDNFoundry keeps in PostgreSQL, grouped by purpose, a
 
 ```mermaid
 erDiagram
+    accTitle: Core PostgreSQL tables and their relations
+    accDescr: Users are assigned to domains. A domain owns its DNS records, deployments, edge revisions, placements, certificates, cache purges, rules, and usage rollups. Edges run cells, join pools through endpoints, and receive artifacts and tasks.
     USERS ||--o{ DOMAIN_USER : assigned
     DOMAINS ||--o{ DOMAIN_USER : grants
     DOMAINS ||--o{ DNS_RECORDS : owns
@@ -19,7 +21,8 @@ erDiagram
     EDGE_POOLS ||--o{ EDGE_POOL_ENDPOINTS : participates
     EDGES ||--o{ EDGE_POOL_ENDPOINTS : attaches
     EDGES ||--o{ EDGE_CELLS : runs
-    EDGE_REVISIONS ||--o{ EDGE_ARTIFACTS : renders
+    EDGES ||--o{ EDGE_ARTIFACTS : receives
+    DOMAINS ||--o{ EDGE_ARTIFACTS : renders
     EDGES ||--o{ EDGE_TASKS : executes
     DOMAINS ||--o{ TLS_CERTIFICATES : owns
     DOMAINS ||--o{ CACHE_PURGES : requests
@@ -29,6 +32,8 @@ erDiagram
     DOMAINS ||--o{ USAGE_ROLLUPS : aggregates
     USERS ||--o{ OPERATIONS : initiates
 ```
+
+Code path: `core/database/schema/pgsql-schema.sql` for the foreign keys, plus the migrations after it (for example `request_rules`). An artifact belongs to one edge and one domain and carries the revision number it was rendered for. It has no foreign key to `edge_revisions`.
 
 | Group | Tables and purpose |
 | --- | --- |

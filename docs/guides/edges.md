@@ -22,6 +22,8 @@ An edge is one point of presence (PoP): a host that serves traffic through bound
 
 ```mermaid
 sequenceDiagram
+    accTitle: Moving a domain to another pool
+    accDescr: The control plane publishes the current revision to the target cells and waits for the edge quorum, then publishes the target pool addresses in DNS. The source cells keep serving for the placement drain period, and a final revision without them retires the source.
     box Control plane
       participant CP as Control plane
       participant DNS as Platform DNS
@@ -37,6 +39,8 @@ sequenceDiagram
     Note over CP,Source: Source keeps serving for the placement drain period
     CP->>Source: Publish a revision without the source cells
 ```
+
+Code path: `core/app/Jobs/ReconcileEdgeDomain.php` and `core/app/Actions/PlanDomainEdgeCells.php` (placement and drain). The drain period is the `placement_drain_seconds` setting.
 
 ::: warning Never clone identity state
 An edge-agent volume belongs to one edge row and host. Restore it only to that

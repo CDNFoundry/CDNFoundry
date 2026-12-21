@@ -44,6 +44,8 @@ One control host, and two combined DNS and edge hosts in different failure domai
 
 ```mermaid
 flowchart LR
+    accTitle: Reference architecture A: regional POPs
+    accDescr: Operators use the control plane. DNS nodes pull zones from the hidden primary and edge agents connect outbound to edge-control. Resolvers reach the DNS nodes of each POP, clients reach the gateways, and cells reach validated origins.
     subgraph Management["Control region"]
       Operators["Operators"] --> CONTROL["Control plane"] --> State[("PostgreSQL + Valkey")]
       EC["edge-control"] --> CONTROL
@@ -91,6 +93,8 @@ Separate control, telemetry, DNS, and edge hosts, so each can scale and be maint
 
 ```mermaid
 flowchart TB
+    accTitle: Reference architecture B: separated management network
+    accDescr: A private management network holds the control applications, edge-control, telemetry, and the hidden primary. DNS hosts pull zones from the primary and edge hosts connect outbound to edge-control. Both send bounded telemetry back.
     subgraph Management["Private management network"]
       Control["Control applications + workers"]
       EdgeControl["edge-control<br/>mTLS ingress"]
@@ -152,6 +156,8 @@ Add edge capacity in more locations. Domain state and runtime formats stay share
 
 ```mermaid
 flowchart LR
+    accTitle: Reference architecture C: Geo-Unicast
+    accDescr: Authoritative DNS answers with the address of the POP for the client region, or the fallback POP. Each POP delivers to validated origins.
     subgraph Selection["Geo-Unicast selection"]
       DNS["Authoritative DNS"] --> POP1["POP 1 address"]
       DNS --> POP2["POP 2 address"]
@@ -190,6 +196,8 @@ Simple Anycast publishes one pool address pair (IPv4 and IPv6) from several edge
 
 ```mermaid
 flowchart TB
+    accTitle: Reference architecture D: operator-routed Simple Anycast
+    accDescr: Clients reach one shared service IP that the operator routes to several POPs with BGP. Each POP agent reports readiness to the control plane.
     subgraph Routing["Internet routing"]
       Clients["Internet clients"] --> Anycast["Shared service IP"]
     end
@@ -199,10 +207,11 @@ flowchart TB
       Anycast -->|"BGP"| POPC["POP C"]
     end
     subgraph ControlPlane["Control plane"]
-      Control["CDNFoundry"] -. "runtime + readiness" .-> POPA
-      Control -.-> POPB
-      Control -.-> POPC
+      Control["CDNFoundry"]
     end
+    POPA -. "agent: readiness and acknowledgements, outbound mTLS" .-> Control
+    POPB -.-> Control
+    POPC -.-> Control
 ```
 
 Use this only when you can prove all of these:
