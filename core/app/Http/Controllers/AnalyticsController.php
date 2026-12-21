@@ -54,10 +54,10 @@ class AnalyticsController extends Controller
     {
         Gate::authorize('view', $domain);
         // Edges are internal names, so only the administrator API breaks down by edge.
-        $input = $request->validate(['by' => ['nullable', 'string', Rule::in(['hostname', 'path', 'country'])], 'order' => ['nullable', 'string', Rule::in(['total', 'origin'])]]);
+        $input = $request->validate(['by' => ['nullable', 'string', Rule::in(['hostname', 'path', 'country'])], 'order' => ['nullable', 'string', Rule::in(array_keys(AnalyticsStore::RESPONSE_TIME_MEASURES))], 'cache' => ['nullable', 'string', Rule::in(AnalyticsStore::RESPONSE_TIME_CACHE_RESULTS)]]);
         $by = $input['by'] ?? null;
         $range = $store->range($request, $by === 'path');
 
-        return response()->json(['data' => $store->responseTimes($domain, $range, $by, $input['order'] ?? 'total'), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->responseTimes($domain, $range, $by, $input['order'] ?? 'total', cache: $input['cache'] ?? null), 'meta' => $store->metadata($range)]);
     }
 }

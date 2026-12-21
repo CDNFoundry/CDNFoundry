@@ -375,61 +375,111 @@ final class AnalyticsStore
     /** Most groups one response time breakdown returns. */
     public const RESPONSE_TIME_ROWS = 100;
 
+    /** The cache results a response time read can be limited to. */
+    public const RESPONSE_TIME_CACHE_RESULTS = ['HIT', 'MISS'];
+
     /**
-     * P50, P95, and P99 of total and origin response time with the requests each was measured on. Without a breakdown the
-     * answer is one row for the whole scope. Paths are read from raw events, so that range is at most 24 hours; everything
-     * else comes from the rollup percentile states.
+     * Every response time measure: the label a reader sees, the unit the stored state counts, and where the state lives.
+     * `total`, `origin`, and `origin_ttfb` keep their states in the traffic rollups; the others are in the latency rollup pair.
+     * `raw` is the sample condition and the value on a raw event. The rollup views of the latency pair repeat these
+     * expressions in SQL, so a change here belongs in docker/clickhouse/migrations/2026_12_21_edge_latency_breakdown.sql too.
+     */
+    public const RESPONSE_TIME_MEASURES = [
+        'total' => ['label' => 'Total time', 'raw' => ["server_protocol != ''", 'request_time_ms']],
+        'ttfb' => ['label' => 'TTFB', 'raw' => ['edge_ttfb_ms IS NOT NULL', 'ifNull(edge_ttfb_ms, 0)']],
+        'processing' => ['label' => 'Edge processing', 'raw' => ['edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)', 'toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0))']],
+        'waf' => ['label' => 'WAF', 'raw' => ['waf_processing_us > 0', 'waf_processing_us'], 'microseconds' => true],
+        'connect' => ['label' => 'Origin connect', 'raw' => ['ifNull(upstream_connect_ms, 0) > 0', 'ifNull(upstream_connect_ms, 0)']],
+        'origin_ttfb' => ['label' => 'Origin TTFB', 'raw' => ['upstream_header_ms IS NOT NULL', 'ifNull(upstream_header_ms, 0)']],
+        'origin' => ['label' => 'Origin response', 'raw' => ['origin_latency_ms IS NOT NULL', 'ifNull(origin_latency_ms, 0)']],
+        'transfer' => ['label' => 'Content transfer', 'raw' => ['edge_ttfb_ms IS NOT NULL', 'toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0))']],
+    ];
+
+    /** The columns of the latency rollup pair behind each measure it holds: its sample count and its percentile state. */
+    private const LATENCY_PAIR_COLUMNS = [
+        'ttfb' => ['ttfb_samples', 'edge_ttfb_q'], 'processing' => ['processing_samples', 'edge_processing_q'],
+        'transfer' => ['transfer_samples', 'content_transfer_q'], 'connect' => ['connect_samples', 'origin_connect_q'],
+        'waf' => ['waf_samples', 'waf_q'],
+    ];
+
+    /**
+     * P50, P95, and P99 of response time measures with the requests each was measured on. Without a breakdown the answer is
+     * one row for the whole scope with every measure. With one, each group carries total time, origin response time, and the
+     * measure that ranks the groups. Paths are read from raw events, so that range is at most 24 hours; everything else
+     * comes from the rollup percentile states.
      *
      * The path breakdown measures only the busiest paths, picked as amongBusiest() describes.
      *
      * A total time is recorded only where the event also carries the protocol: the collector stores 0 for a missing timing,
-     * which a sub-millisecond response also has. A missing origin time is null and never enters the origin states.
+     * which a sub-millisecond response also has. A missing timing is null and never enters a state, so a measure with no
+     * sample reports no requests and null percentiles, never 0. The WAF time is stored in microseconds and reported in
+     * milliseconds. A cache result limits every measure to HIT or MISS requests.
      *
      * @param  Domain|array<int, Domain>|null  $domain
-     * @param  'total'|'origin'  $order  the measure that ranks the groups; groups without a sample of it are left out
+     * @param  string  $order  the measure that ranks the groups (a key of RESPONSE_TIME_MEASURES); groups without a sample of it are left out
+     * @param  ?string  $cache  HIT or MISS to read only those requests
      * @return list<array<string, int|string|null>>
      */
-    public function responseTimes(Domain|array|null $domain, array $range, ?string $by = null, string $order = 'total', ?string $edgeId = null): array
+    public function responseTimes(Domain|array|null $domain, array $range, ?string $by = null, string $order = 'total', ?string $edgeId = null, ?string $cache = null): array
     {
         $keys = $by === null ? [] : (self::RESPONSE_TIME_DIMENSIONS[$by] ?? throw ValidationException::withMessages(['by' => 'The response time breakdown is invalid.']));
-        $order = $order === 'origin' ? 'origin' : 'total';
+        if (! array_key_exists($order, self::RESPONSE_TIME_MEASURES)) {
+            throw ValidationException::withMessages(['order' => 'The response time measure is invalid.']);
+        }
+        if ($cache !== null && ! in_array($cache, self::RESPONSE_TIME_CACHE_RESULTS, true)) {
+            throw ValidationException::withMessages(['cache' => 'The cache result is invalid.']);
+        }
+        $measures = $by === null ? array_keys(self::RESPONSE_TIME_MEASURES) : array_values(array_unique(['total', 'origin', $order]));
         $scope = $this->edgeScope($domain);
         $parameters = $this->parameters($range, $domain);
         if ($edgeId !== null) {
             $scope .= ' AND edge_id = {edge_id:String}';
             $parameters['edge_id'] = $edgeId;
         }
+        if ($cache !== null) {
+            $scope .= ' AND cache_status = {cache_result:String}';
+            $parameters['cache_result'] = $cache;
+        }
         $levels = '(0.5, 0.95, 0.99)';
         $settings = [];
+        $select = [];
         if ($by === 'path') {
             $this->requireSingleDomain($domain, 'Paths');
             if ($range['from']->diffInSeconds($range['to']) > self::RAW_MAX_HOURS * 3600) {
                 throw ValidationException::withMessages(['from' => 'Path ranges must be no longer than 24 hours.']);
             }
-            $measures = "countIf(server_protocol != '') AS total_requests, quantilesTDigestIf{$levels}(request_time_ms, server_protocol != '') AS total_quantiles, "
-                ."countIf(origin_latency_ms IS NOT NULL) AS origin_requests, quantilesTDigestIf{$levels}(ifNull(origin_latency_ms, 0), origin_latency_ms IS NOT NULL) AS origin_quantiles";
+            foreach ($measures as $measure) {
+                [$sample, $value] = self::RESPONSE_TIME_MEASURES[$measure]['raw'];
+                $select[] = "countIf({$sample}) AS {$measure}_requests, quantilesTDigestIf{$levels}({$value}, {$sample}) AS {$measure}_quantiles";
+            }
             $events = "cdnf.edge_events WHERE {$scope} AND event_type != 'tls' AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64}";
-            $sampled = $order === 'origin' ? 'origin_latency_ms IS NOT NULL' : "server_protocol != ''";
-            $source = $this->amongBusiest($events, '(hostname, path)', ['topKIf('.self::RESPONSE_TIME_ROWS.", 10)((hostname, path), {$sampled})"]);
+            $source = $this->amongBusiest($events, '(hostname, path)', ['topKIf('.self::RESPONSE_TIME_ROWS.", 10)((hostname, path), ".self::RESPONSE_TIME_MEASURES[$order]['raw'][0].')']);
             $settings = $this->twoReads();
         } else {
-            $measures = "sumIf(requests, protocol != '') AS total_requests, quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '') AS total_quantiles, "
-                ."sum(origin_latency_samples) AS origin_requests, quantilesTDigestMerge{$levels}(origin_latency_q) AS origin_quantiles";
-            [$source, $days] = $this->responseTimeRollup($scope, $range, $keys);
+            foreach ($measures as $measure) {
+                $select[] = match (true) {
+                    $measure === 'total' => "sumIf(requests, protocol != '') AS total_requests, quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '') AS total_quantiles",
+                    $measure === 'origin' => "sum(origin_latency_samples) AS origin_requests, quantilesTDigestMerge{$levels}(origin_latency_q) AS origin_quantiles",
+                    $measure === 'origin_ttfb' => "sum(origin_ttfb_samples) AS origin_ttfb_requests, quantilesTDigestMerge{$levels}(origin_ttfb_q) AS origin_ttfb_quantiles",
+                    default => "sum({$measure}_samples) AS {$measure}_requests, quantilesTDigestMerge{$levels}({$measure}_q) AS {$measure}_quantiles",
+                };
+            }
+            [$source, $days] = $this->responseTimeRollup($scope, $range, $keys, $measures);
             $parameters = [...$parameters, ...$days];
         }
         $columns = implode(', ', $keys);
         $grouping = $by === null ? '' : " GROUP BY {$columns} HAVING {$order}_requests > 0 ORDER BY {$order}_requests DESC, {$columns} LIMIT ".self::RESPONSE_TIME_ROWS;
-        $rows = $this->query('SELECT '.($by === null ? '' : "{$columns}, ")."{$measures} FROM {$source}{$grouping}", $parameters, $settings);
+        $rows = $this->query('SELECT '.($by === null ? '' : "{$columns}, ").implode(', ', $select)." FROM {$source}{$grouping}", $parameters, $settings);
 
-        return array_map(function (array $row) use ($keys): array {
+        return array_map(function (array $row) use ($keys, $measures): array {
             $result = array_intersect_key($row, array_flip($keys));
-            foreach (['total', 'origin'] as $measure) {
+            foreach ($measures as $measure) {
                 $requests = (int) ($row["{$measure}_requests"] ?? 0);
+                $divisor = (self::RESPONSE_TIME_MEASURES[$measure]['microseconds'] ?? false) ? 1000 : 1;
                 $result["{$measure}_requests"] = $requests;
                 foreach (['p50', 'p95', 'p99'] as $index => $percentile) {
                     $value = $row["{$measure}_quantiles"][$index] ?? null;
-                    $result["{$measure}_{$percentile}_ms"] = $requests > 0 && is_numeric($value) ? (int) round((float) $value) : null;
+                    $result["{$measure}_{$percentile}_ms"] = $requests > 0 && is_numeric($value) ? (int) round((float) $value / $divisor) : null;
                 }
             }
 
@@ -438,27 +488,52 @@ final class AnalyticsStore
     }
 
     /**
-     * The hourly rollup holds the whole range. Past two days the whole UTC days in the middle come from the daily rollup,
-     * which has the same states and up to 24 times fewer rows, so both ends keep the hourly boundaries.
+     * The hourly rollups hold the whole range. Past two days the whole UTC days in the middle come from the daily rollups,
+     * which have the same states and up to 24 times fewer rows, so both ends keep the hourly boundaries. The traffic rollup
+     * and the latency pair are read only for the measures that need them. A measure whose state is in the traffic rollup but
+     * whose sample count is in the pair (origin first byte) reads both and merges them by the breakdown keys.
      *
      * @param  list<string>  $keys
+     * @param  list<string>  $measures
      * @return array{0: string, 1: array<string, string>}
      */
-    private function responseTimeRollup(string $scope, array $range, array $keys): array
+    private function responseTimeRollup(string $scope, array $range, array $keys, array $measures): array
     {
+        // Each column is [name, expression in the traffic rollup, expression in the latency pair]; null means that table has none,
+        // so its reads supply an empty value and both reads of a union have the same columns in the same order.
+        $empty = "arrayReduce('quantilesTDigestState(0.5, 0.95, 0.99)', CAST([], 'Array(UInt32)'))";
+        $columns = [];
+        foreach ($measures as $measure) {
+            array_push($columns, ...match ($measure) {
+                'total' => [['protocol', 'protocol', null, "''"], ['requests', 'requests', null, '0'], ['edge_latency_q', 'edge_latency_q', null, $empty]],
+                'origin' => [['origin_latency_samples', 'origin_latency_samples', null, '0'], ['origin_latency_q', 'origin_latency_q', null, $empty]],
+                'origin_ttfb' => [['origin_ttfb_q', 'ttfb_q', null, $empty], ['origin_ttfb_samples', null, 'origin_ttfb_samples', '0']],
+                default => [["{$measure}_samples", null, self::LATENCY_PAIR_COLUMNS[$measure][0], '0'], ["{$measure}_q", null, self::LATENCY_PAIR_COLUMNS[$measure][1], $empty]],
+            });
+        }
+        $list = fn (int $table): string => implode(', ', [...$keys, ...array_map(fn (array $column): string => ($column[$table] ?? $column[3]).' AS '.$column[0], $columns)]);
+        $tables = [];
+        if (array_intersect($measures, ['total', 'origin', 'origin_ttfb']) !== []) {
+            $tables['edge_traffic'] = $list(1);
+        }
+        if (array_diff($measures, ['total', 'origin']) !== []) {
+            $tables['edge_latency'] = $list(2);
+        }
         $within = 'interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64}';
-        if ($range['from']->diffInSeconds($range['to']) <= 2 * 86400) {
-            return ["cdnf.edge_traffic_hourly WHERE {$scope} AND {$within}", []];
+        $days = 'interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}';
+        $short = $range['from']->diffInSeconds($range['to']) <= 2 * 86400;
+        $parts = [];
+        foreach ($tables as $table => $select) {
+            $parts[] = $short
+                ? "SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within}"
+                : "SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within} AND NOT ({$days}) UNION ALL SELECT {$select} FROM cdnf.{$table}_daily WHERE {$scope} AND {$days}";
         }
         $from = $range['from']->utc();
         $firstDay = $from->equalTo($from->startOfDay()) ? $from : $from->startOfDay()->addDay();
-        $columns = implode(', ', [...$keys, 'protocol', 'requests', 'origin_latency_samples', 'edge_latency_q', 'origin_latency_q']);
-        $days = 'interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}';
 
         return [
-            "(SELECT {$columns} FROM cdnf.edge_traffic_hourly WHERE {$scope} AND {$within} AND NOT ({$days}) "
-                ."UNION ALL SELECT {$columns} FROM cdnf.edge_traffic_daily WHERE {$scope} AND {$days})",
-            ['first_day' => $firstDay->format('Y-m-d H:i:s'), 'last_day' => $range['to']->utc()->startOfDay()->format('Y-m-d H:i:s')],
+            count($parts) === 1 ? "({$parts[0]})" : '('.implode(' UNION ALL ', $parts).')',
+            $short ? [] : ['first_day' => $firstDay->format('Y-m-d H:i:s'), 'last_day' => $range['to']->utc()->startOfDay()->format('Y-m-d H:i:s')],
         ];
     }
 
