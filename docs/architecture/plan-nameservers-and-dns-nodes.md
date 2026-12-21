@@ -27,6 +27,8 @@ More names would not help: a resolver only ever asks the two names of the domain
 
 ```mermaid
 flowchart LR
+    accTitle: Two ways to put nodes behind a name
+    accDescr: With unicast, each nameserver address leads to one DNS node. With anycast, each address leads to several nodes in different locations.
     subgraph Unicast["Unicast: one address, one node"]
       A1["ns1 address"] --> N1["DNS node in location A"]
       A2["ns2 address"] --> N2["DNS node in location B"]

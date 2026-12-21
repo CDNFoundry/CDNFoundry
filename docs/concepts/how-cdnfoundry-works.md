@@ -22,6 +22,8 @@ or the edge has activated the change.
 
 ```mermaid
 flowchart TB
+    accTitle: Object relationships
+    accDescr: A user owns domains. A domain has DNS records, a hostname with an origin, and TLS, cache, and security policy. A proxied hostname uses an active pool, whose service addresses and assigned cells carry traffic. Each domain revision produces a DNS deployment and signed artifacts for the cells.
     subgraph Intent["Operator intent"]
       User["User"] --> Domain["Domain"]
       Domain --> Records["DNS records"]
@@ -90,31 +92,7 @@ A Geo-DNS record is written as a limited set of country, continent, and default
 answers. A proxied record needs a safe, explicit origin. DNS then publishes the
 platform pool addresses, not the origin address.
 
-The DNS workflow is:
-
-```mermaid
-sequenceDiagram
-    box Request
-      participant U as User
-      participant C as Control plane
-    end
-    box Reconciliation
-      participant W as Runtime worker
-      participant P as Hidden PowerDNS primary
-    end
-    box DNS nodes
-      participant N as PowerDNS secondary + DNSdist
-    end
-    U->>C: Authorized record mutation
-    C->>C: Validate + commit revision + audit
-    C-->>U: Operation receipt
-    C->>W: Dispatch after commit
-    W->>W: Render + checksum + validate
-    W->>P: Activate candidate zone
-    P-->>W: Verify acknowledgement
-    W-->>C: Record deployment result
-    N->>P: TSIG-signed transfer of the raised serial
-```
+The [DNS publication sequence](../guides/dns.md#reconciliation) shows each step. In short:
 
 The worker writes the zone to one hidden PowerDNS primary beside the control
 plane, over a private API. That primary answers no public query. Each DNS node
@@ -151,19 +129,7 @@ Laravel, PostgreSQL, ClickHouse, and Grafana are not part of this path.
 
 ## How changes become active
 
-```mermaid
-stateDiagram-v2
-    [*] --> Desired: transaction committed
-    Desired --> Queued: job dispatched
-    Queued --> Superseded: newer revision exists
-    Queued --> Candidate: latest revision rendered
-    Candidate --> Rejected: validation fails
-    Candidate --> Active: atomic activation
-    Active --> Acknowledged: target verification
-    Active --> Failed: verification fails
-    Rejected --> Previous: preserve last valid
-    Failed --> Previous: preserve or restore last valid
-```
+The [life of one change](desired-state.md) shows the states a revision passes through, from committed to acknowledged, and how a rejected or failed candidate leaves the previous valid state in place.
 
 Operations show this progress to users and API clients. Poll the operation and
 check each target's deployment state. For changes that visitors see, also test
