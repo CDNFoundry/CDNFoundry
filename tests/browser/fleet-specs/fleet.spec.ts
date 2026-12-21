@@ -439,9 +439,19 @@ test('zoom, pan, full screen, and details work with the mouse', async ({ page })
     const zoomed = await box();
     expect(zoomed[2]).toBeLessThan(first[2]);
     await page.getByRole('button', { name: 'Zoom out' }).click();
-    await page.locator('.map-view').dispatchEvent('pointerdown', { clientX: 400, clientY: 300, pointerId: 1, bubbles: true });
     await page.getByRole('button', { name: 'Reset view' }).click();
     expect(await box()).toEqual(first);
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    const zoomed = await box();
+    const view = await page.locator('.map-view').boundingBox();
+    await page.mouse.move(view!.x + 6, view!.y + view!.height - 6);
+    await page.mouse.down();
+    await page.mouse.move(view!.x + 90, view!.y + view!.height - 40, { steps: 4 });
+    await page.mouse.up();
+    const panned = await box();
+    expect(panned[0]).not.toBe(zoomed[0]);
+    expect(panned[2]).toBe(zoomed[2]);
+    await page.getByRole('button', { name: 'Reset view' }).click();
     await page.getByRole('button', { name: 'Full screen' }).click();
     await expect(page.getByTestId('fleet-map')).toHaveClass(/is-full/);
     await page.keyboard.press('Escape');
@@ -478,8 +488,9 @@ test('the map works from the keyboard', async ({ page }) => {
 test('a relation kind can be hidden', async ({ page }) => {
     await page.goto(MAP);
     await page.getByLabel('Telemetry to the monitoring host').uncheck();
-    await expect(page.locator('path.link[data-kind="telemetry"]').first()).toBeHidden();
-    await expect(page.locator('path.link[data-kind="heartbeat"]').first()).toBeVisible();
+    const shown = (kind: string) => page.locator(`path.link[data-kind="${kind}"]`).evaluateAll((links) => links.map((link) => getComputedStyle(link).display !== 'none'));
+    expect(await shown('telemetry')).not.toContain(true);
+    expect(await shown('heartbeat')).not.toContain(false);
 });
 
 test('the theme toggle follows the system and keeps the choice', async ({ page }) => {

@@ -325,7 +325,7 @@
     });
     all('[data-map-kind]', root).forEach(function (box2) {
       box2.addEventListener('change', function () {
-        all('.link[data-kind=' + box2.getAttribute('data-map-kind') + ']', svg).forEach(function (l) { l.hidden = !box2.checked; });
+        all('.link[data-kind=' + box2.getAttribute('data-map-kind') + ']', svg).forEach(function (l) { if (box2.checked) { l.removeAttribute('hidden'); } else { l.setAttribute('hidden', ''); } });
       });
     });
     if (view.clientWidth && view.clientWidth < 700) { zoom(2.2, base[0], base[1]); }
