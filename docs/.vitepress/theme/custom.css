@@ -829,3 +829,9 @@ html.cdnf-diagram-open {
   color: var(--cdn-text-subtle);
   opacity: 1;
 }
+
+/* A long path in inline code, such as a Code path line, wraps instead of widening the page on a phone. */
+.vp-doc p:not(pre) > code,
+.vp-doc li:not(pre) > code {
+  overflow-wrap: anywhere;
+}
