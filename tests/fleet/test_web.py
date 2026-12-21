@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import sys
 import threading
 import time
@@ -883,3 +884,31 @@ def test_a_failed_read_of_the_nameserver_pairs_is_said_on_the_page(served, monke
     _, _, response = post(port, "/topology/refresh", {"csrf": web.csrf})
     wait_job(port, response.getheader("Location"))
     assert "the control plane did not answer" in get(port, "/topology")[1]
+
+
+def test_the_menu_has_four_groups_and_a_theme_button(served) -> None:
+    web, port = served
+    page = get(port, "/")[1]
+    labels = re.findall(r'<span class="nav-label">([^<]+)</span>', page)
+    assert labels == ["Set up", "Nodes", "Operate", "Security"]
+    assert 'data-theme-toggle' in page and 'Theme: <span data-theme-word>System</span>' in page
+
+
+def test_deploy_steps_are_one_list_and_only_finished_steps_collapse(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    page = get(port, "/deploy")[1]
+    steps = re.findall(r'<details class="step" id="(\w+)" data-state="(\w+)"( open)?>', page)
+    assert [s[0] for s in steps] == ["connect", "dns", "release"]
+    assert all(state == "open" and opened for _id, state, opened in steps)
+    assert web._steps([("a", "Done step", "<p>body</p>", True, "all good"), ("b", "Next step", "<p>b</p>", False, "")]).count(" open>") == 1
+    done = web._steps([("a", "Done step", "<p>body</p>", True, "all good"), ("b", "Next step", "<p>b</p>", False, "")])
+    assert 'data-state="done"><summary>' in done and "all good" in done and ">Next<" in done
+
+
+def test_confirm_and_progress_pages_show_where_the_action_stands(served) -> None:
+    web, port = served
+    add_node(web, port)
+    _, _, r = post(port, "/check", {"csrf": web.csrf})
+    page = wait_job(port, r.getheader("Location"))
+    assert '<ol class="phases"' in page and '<li aria-current=step data-state="now">Progress</li>' in page
