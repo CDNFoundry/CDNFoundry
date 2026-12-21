@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 
 class ResticBackupRepository
@@ -94,10 +95,32 @@ class ResticBackupRepository
         if (! $this->configured()) {
             throw new RuntimeException('Encrypted off-host backup repository is not configured.');
         }
-        $process = new Process($command, null, $this->environment());
-        $process->setTimeout($timeout)->mustRun();
+        $process = $this->process($command, $timeout);
+        $process->run();
+        if (! $process->isSuccessful() && $this->lockedByAnotherRun($process)) {
+            // A run that was killed (for example by the out-of-memory killer) leaves its exclusive lock behind, and every
+            // later backup and prune then fails until someone unlocks the repository. `restic unlock` removes only stale
+            // locks (not refreshed for 30 minutes, or held by a process that no longer exists), so a live run keeps its lock.
+            $this->process(['restic', 'unlock'], 300)->mustRun();
+            $process = $this->process($command, $timeout);
+            $process->run();
+        }
+        if (! $process->isSuccessful()) {
+            throw new ProcessFailedException($process);
+        }
 
         return $process->getOutput();
+    }
+
+    /** @param  list<string>  $command */
+    protected function process(array $command, int $timeout): Process
+    {
+        return (new Process($command, null, $this->environment()))->setTimeout($timeout);
+    }
+
+    private function lockedByAnotherRun(Process $process): bool
+    {
+        return str_contains($process->getErrorOutput().$process->getOutput(), 'repository is already locked');
     }
 
     /**
