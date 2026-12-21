@@ -11,10 +11,31 @@ A hub is a cache, not a source of truth. It holds no signing key, runs no cell, 
 
 ## How the log reaches a host
 
-```text
-control plane  ->  hub (2 per region)  ->  edge agent
-   (signs)        (verifies, caches)       (verifies, records)
+```mermaid steps
+sequenceDiagram
+    accTitle: How the change log reaches an edge host
+    accDescr: The control plane signs log segments. A hub long-polls the control plane, verifies each segment, and caches it. An edge agent asks its first hub, then the second hub, then the control region, and verifies every segment itself before recording the sequence in its heartbeat.
+    box Control region
+      participant C as Control plane
+    end
+    box Region
+      participant H as Hub
+    end
+    box PoP host
+      participant A as Edge agent
+    end
+    C->>C: Cut and sign a segment of the log
+    H->>C: Ask for segments after the last verified one
+    C-->>H: Wait up to 20 seconds, then 304 or the new segments
+    H->>H: Verify digest, signature, and the chain to the previous segment
+    H->>C: Fetch the objects the segment names, check each digest
+    A->>H: Ask for segments after the last one verified
+    H-->>A: Signed segments and objects
+    A->>A: Verify every segment again, whichever source answered
+    A-->>C: Heartbeat with the verified sequence
 ```
+
+Code path: `core/app/Jobs/PublishChangeLogSegments.php` and `core/app/Http/Controllers/ChangeLogDeliveryController.php` (the control plane side), `edge-agent/hub.go` (the hub), and `edge-agent/change_log_follow.go` and `edge-agent/change_log_source.go` (the agent: source order, fallback, and backoff).
 
 1. The control plane cuts and signs segments of the log. It serves them from PostgreSQL, or from the [object store](../operations/object-store.md) when that is on.
 2. Each hub asks the control plane for segments after the last one it verified. When none are new, the control plane holds the request for up to 20 seconds and answers `304`. This is a long poll. A new segment ends the wait at once.
