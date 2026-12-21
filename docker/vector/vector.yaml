@@ -289,6 +289,12 @@ transforms:
       header_seconds = parse_float(to_string(header.seconds)) ?? -1.0
       .upstream_header_ms = null
       if header_seconds >= 0.0 && header_seconds <= 3600.0 { .upstream_header_ms = to_int(header_seconds * 1000.0) }
+      # The edge time to first byte is whole milliseconds from the cell. Anything missing, negative, or implausible stays null and is
+      # never a zero sample; one that exceeds the total request time (the cell's clock is cached per event loop turn) is capped to it.
+      ttfb = to_int(.edge_ttfb_ms) ?? -1
+      .edge_ttfb_ms = null
+      if ttfb >= 0 && ttfb <= 3600000 { .edge_ttfb_ms = ttfb }
+      if .edge_ttfb_ms != null && to_int!(.edge_ttfb_ms) > .request_time_ms { .edge_ttfb_ms = .request_time_ms }
       del(.request_time); del(.upstream_connect_time); del(.upstream_header_time)
       protocol = downcase(to_string(.server_protocol) ?? "")
       .server_protocol = ""
@@ -826,6 +832,81 @@ tests:
               assert_eq!(.bytes_sent, 1234)
               assert_eq!(.cell, "cell-07")
               assert!(.pop != "forged-pop")
+  - name: keep_edge_time_to_first_byte_only_when_measured
+    inputs:
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /measured
+          request_time: "0.250"
+          edge_ttfb_ms: 120
+          upstream_connect_time: "0.001, 0.004"
+          upstream_header_time: "0.010, 0.080"
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /absent
+          request_time: "0.250"
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /null
+          request_time: "0.250"
+          edge_ttfb_ms: null
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /negative
+          request_time: "0.250"
+          edge_ttfb_ms: -5
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /garbage
+          request_time: "0.250"
+          edge_ttfb_ms: "soon"
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /late
+          request_time: "0.250"
+          edge_ttfb_ms: 400
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /instant
+          request_time: "0.000"
+          edge_ttfb_ms: 0
+    outputs:
+      - extract_from: billing_edge_events
+        conditions:
+          - type: vrl
+            source: |-
+              if .path == "/measured" { assert_eq!(.edge_ttfb_ms, 120); assert_eq!(.upstream_header_ms, 80); assert_eq!(.upstream_connect_ms, 4) }
+              else if .path == "/late" { assert_eq!(.edge_ttfb_ms, 250) }
+              else if .path == "/instant" { assert_eq!(.edge_ttfb_ms, 0) }
+              else { assert_eq!(.edge_ttfb_ms, null) }
   - name: derive_bounded_live_metrics_from_an_edge_request
     inputs:
       - insert_at: edge_metric_events

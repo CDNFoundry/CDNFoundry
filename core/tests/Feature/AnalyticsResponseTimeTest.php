@@ -37,10 +37,10 @@ class AnalyticsResponseTimeTest extends TestCase
         ]))]);
 
         $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time")->assertOk()
-            ->assertJsonPath('data', [[
-                'total_requests' => 40, 'total_p50_ms' => 12, 'total_p95_ms' => 181, 'total_p99_ms' => 900,
-                'origin_requests' => 0, 'origin_p50_ms' => null, 'origin_p95_ms' => null, 'origin_p99_ms' => null,
-            ]])
+            ->assertJsonPath('data.0.total_requests', 40)->assertJsonPath('data.0.total_p50_ms', 12)->assertJsonPath('data.0.total_p95_ms', 181)->assertJsonPath('data.0.total_p99_ms', 900)
+            ->assertJsonPath('data.0.origin_requests', 0)->assertJsonPath('data.0.origin_p50_ms', null)->assertJsonPath('data.0.origin_p99_ms', null)
+            // A measure the store returned nothing for has no requests and no percentile, never a zero.
+            ->assertJsonPath('data.0.ttfb_requests', 0)->assertJsonPath('data.0.ttfb_p50_ms', null)->assertJsonPath('data.0.transfer_p99_ms', null)
             ->assertJsonPath('meta.units.latency', 'milliseconds');
 
         Http::assertSent(function (Request $request) use ($domain): bool {
@@ -48,6 +48,7 @@ class AnalyticsResponseTimeTest extends TestCase
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
             return str_contains($sql, 'FROM cdnf.edge_traffic_hourly WHERE domain_id = {domain_id:UInt64}')
+                && str_contains($sql, 'FROM cdnf.edge_latency_hourly WHERE domain_id = {domain_id:UInt64}')
                 && str_contains($sql, "sumIf(requests, protocol != '') AS total_requests")
                 && str_contains($sql, "(edge_latency_q, protocol != '')")
                 && str_contains($sql, 'sum(origin_latency_samples) AS origin_requests')
@@ -70,7 +71,7 @@ class AnalyticsResponseTimeTest extends TestCase
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
             return str_contains($sql, 'FROM cdnf.edge_traffic_hourly WHERE domain_id = {domain_id:UInt64} AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64} AND NOT (interval_start >= {first_day:DateTime}')
-                && str_contains($sql, 'UNION ALL SELECT country, protocol')
+                && str_contains($sql, 'UNION ALL SELECT country, protocol AS protocol')
                 && str_contains($sql, 'FROM cdnf.edge_traffic_daily WHERE domain_id = {domain_id:UInt64} AND interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}')
                 && str_contains($sql, 'GROUP BY country HAVING total_requests > 0 ORDER BY total_requests DESC, country LIMIT 100')
                 && $query['param_first_day'] === '2026-11-09 00:00:00'
@@ -99,6 +100,78 @@ class AnalyticsResponseTimeTest extends TestCase
             && str_contains($request->body(), "countIf(server_protocol != '') AS total_requests")
             && str_contains($request->body(), '(ifNull(origin_latency_ms, 0), origin_latency_ms IS NOT NULL)')
             && str_contains($request->body(), 'GROUP BY hostname, path HAVING origin_requests > 0 ORDER BY origin_requests DESC, hostname, path'));
+    }
+
+    public function test_a_measure_in_the_latency_pair_reads_only_the_pair_and_a_waf_time_is_reported_in_milliseconds(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        Http::fake(['clickhouse.test*' => Http::response(json_encode([
+            'hostname' => 'www.timing.example.test', 'total_requests' => 9, 'total_quantiles' => [1, 2, 3], 'origin_requests' => 0, 'origin_quantiles' => [null, null, null],
+            'waf_requests' => 9, 'waf_quantiles' => [420.0, 2600.0, 14800.0],
+        ]))]);
+
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time?by=hostname&order=waf")->assertOk()
+            ->assertJsonPath('data.0.waf_requests', 9)->assertJsonPath('data.0.waf_p50_ms', 0)->assertJsonPath('data.0.waf_p95_ms', 3)->assertJsonPath('data.0.waf_p99_ms', 15);
+
+        Http::assertSent(function (Request $request): bool {
+            $sql = $request->body();
+
+            return str_contains($sql, 'FROM cdnf.edge_latency_hourly WHERE domain_id = {domain_id:UInt64}')
+                && str_contains($sql, 'sum(waf_samples) AS waf_requests')
+                && str_contains($sql, 'GROUP BY hostname HAVING waf_requests > 0 ORDER BY waf_requests DESC, hostname LIMIT 100');
+        });
+    }
+
+    public function test_origin_first_byte_takes_its_states_from_the_traffic_rollup_and_its_samples_from_the_pair(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        Http::fake(['clickhouse.test*' => Http::response('')]);
+
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time?by=country&order=origin_ttfb")->assertOk();
+
+        Http::assertSent(function (Request $request): bool {
+            $sql = $request->body();
+
+            return str_contains($sql, 'ttfb_q AS origin_ttfb_q')
+                && str_contains($sql, 'origin_ttfb_samples AS origin_ttfb_samples')
+                && str_contains($sql, 'UNION ALL SELECT country')
+                && str_contains($sql, 'sum(origin_ttfb_samples) AS origin_ttfb_requests');
+        });
+    }
+
+    public function test_the_cache_filter_limits_every_read_and_refuses_other_values(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        Http::fake(['clickhouse.test*' => Http::response('')]);
+
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time?cache=HIT")->assertOk();
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time?by=path&cache=MISS")->assertOk();
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time?cache=BYPASS")->assertUnprocessable();
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time?order=speed")->assertUnprocessable();
+
+        $sent = Http::recorded()->map(function (array $pair): array {
+            parse_str((string) parse_url($pair[0]->url(), PHP_URL_QUERY), $query);
+
+            return [$pair[0]->body(), $query['param_cache_result'] ?? null];
+        });
+        $this->assertCount(2, $sent);
+        $this->assertSame(['HIT', 'MISS'], $sent->pluck(1)->all());
+        foreach ($sent as [$sql]) {
+            $this->assertStringContainsString('cache_status = {cache_result:String}', $sql);
+        }
+    }
+
+    public function test_paths_rank_by_the_measure_and_read_each_sample_from_the_raw_event(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        Http::fake(['clickhouse.test*' => Http::response('')]);
+
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/analytics/response-time?by=path&order=processing")->assertOk();
+
+        Http::assertSent(fn (Request $request): bool => str_contains($request->body(), 'countIf(edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)) AS processing_requests')
+            && str_contains($request->body(), 'toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0))')
+            && str_contains($request->body(), 'topKIf(100, 10)((hostname, path), edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL))')
+            && str_contains($request->body(), 'HAVING processing_requests > 0 ORDER BY processing_requests DESC'));
     }
 
     public function test_a_domain_user_reads_only_assigned_domains_and_never_edges(): void
@@ -147,7 +220,7 @@ class AnalyticsResponseTimeTest extends TestCase
             ->assertStatus(503)->assertJsonPath('code', 'analytics_unavailable');
     }
 
-    public function test_the_domain_card_shows_both_measures_for_assigned_domains_only(): void
+    public function test_the_domain_card_shows_every_measure_for_assigned_domains_only(): void
     {
         [$user, $domain] = $this->ownedDomain();
         $other = Domain::query()->create(['name' => 'other.example.test', 'display_name' => 'Other', 'lifecycle_state' => DomainLifecycleState::Active, 'revision' => 1, 'nameservers_verified_at' => now()]);
@@ -160,7 +233,7 @@ class AnalyticsResponseTimeTest extends TestCase
         Livewire::withoutLazyLoading()->actingAs($user)
             ->test(AnalyticsResponseTime::class, ['pageFilters' => ['range' => '24h', 'domains' => [(string) $domain->id, (string) $other->id]]])
             ->assertSee('Total time includes sending the response to the client.')
-            ->assertSee('Requests measured')->assertSee('1,200')->assertSee('No data')->assertSee('www.timing.example.test')
+            ->assertSee('Requests measured')->assertSee('1,200')->assertSee('No requests measured')->assertSee('Edge processing')->assertSee('WAF')->assertSee('www.timing.example.test')
             ->assertDontSee('Edges')
             ->call('selectTab', 'edge')->assertStatus(404);
 
@@ -191,6 +264,17 @@ class AnalyticsResponseTimeTest extends TestCase
 
         Livewire::withoutLazyLoading()->actingAs($user)->test(AnalyticsResponseTime::class, ['pageFilters' => ['range' => '24h']])
             ->assertSee('Response times could not be loaded.')->assertDontSee('Requests measured');
+    }
+
+    public function test_changing_the_cache_filter_or_measure_during_an_outage_keeps_the_card_loaded(): void
+    {
+        [$user] = $this->ownedDomain();
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Http::fake(['clickhouse.test*' => Http::response('', 500)]);
+
+        Livewire::withoutLazyLoading()->actingAs($user)->test(AnalyticsResponseTime::class, ['pageFilters' => ['range' => '24h']])
+            ->set('cache', 'HIT')->set('measure', 'processing')->call('selectTab', 'country')
+            ->assertOk()->assertSee('Response times could not be loaded.')->assertDontSee('Requests measured');
     }
 
     /** @return array{0: User, 1: Domain} */

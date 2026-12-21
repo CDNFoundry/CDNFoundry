@@ -266,7 +266,28 @@
                         "schema": {
                             "enum": [
                                 "total",
+                                "ttfb",
+                                "processing",
+                                "waf",
+                                "connect",
+                                "origin_ttfb",
                                 "origin",
+                                "transfer",
+                                null
+                            ],
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "cache",
+                        "in": "query",
+                        "schema": {
+                            "enum": [
+                                "HIT",
+                                "MISS",
                                 null
                             ],
                             "type": [
@@ -13059,7 +13080,28 @@
                         "schema": {
                             "enum": [
                                 "total",
+                                "ttfb",
+                                "processing",
+                                "waf",
+                                "connect",
+                                "origin_ttfb",
                                 "origin",
+                                "transfer",
+                                null
+                            ],
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "cache",
+                        "in": "query",
+                        "schema": {
+                            "enum": [
+                                "HIT",
+                                "MISS",
                                 null
                             ],
                             "type": [

@@ -68,6 +68,7 @@ from the collector's own settings and never reads them from the event.
 | `upload_engine` | `clamav <version>/<signature database number>`, or empty when the scanner did not answer |
 | `request_time_ms` | unsigned integer, 0 when the timing is missing or over 3,600 seconds |
 | `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt |
+| `edge_ttfb_ms` | nullable unsigned integer: milliseconds from the first byte of the request to the cell sending the response headers. Null when the cell did not reach that point, such as a TLS error, and never 0 for a missing sample. A value above `request_time_ms` is capped to it |
 | `server_protocol` | `h2`, `h3`, `http/1.1`, or empty |
 | `ssl_protocol`, `ssl_cipher` | 16 and 64 characters |
 | `scheme` | `http`, `https`, or empty |
@@ -162,6 +163,7 @@ ClickHouse materialized views roll raw events into smaller tables as they arrive
 | Edge usage hourly (`edge_usage_hourly`) | domain, hour. Counters: allowed requests, `bytes_in`, `bytes_out` (bytes sent) and cache hits, the same definitions as the cell counters. Blocked requests and other events are not counted. `edge_usage_hourly_start` records the first hour it holds in full | 400 days |
 | Traffic 1-minute (`edge_traffic_1m`) | domain, PoP, region, edge, method, protocol, IP version, status, cache status, origin role, WAF action, security class, country. It has no hostname, so it stays small | 48 hours |
 | Traffic hourly and daily (`edge_traffic_hourly`, `edge_traffic_daily`) | the 1-minute keys plus hostname and TLS version and cipher | 400 days, 3 years |
+| Latency hourly and daily (`edge_latency_hourly`, `edge_latency_daily`) | domain, hostname, country, edge, cache status. One P50, P95, and P99 state for each of edge time to first byte, edge processing, content transfer, origin connect (new connections only), and WAF time (microseconds), with the requests counted for each, and the number of origin first byte samples. The total, origin response, and origin first byte states stay in the traffic rollups. It has no backfill, so history starts when it was created | 400 days, 3 years |
 | Volume 1-minute and hourly (`edge_volume_1m`, `edge_volume_hourly`) | domain, PoP, region, edge, cell, country. Counters: requests, `bytes_in` (upload) and `bytes_sent` (download). Nothing per hostname, path, or client | 48 hours, 400 days |
 | DNS hourly (`dns_hourly`) | domain, zone, hour, type, response code, geography, cluster | 400 days |
 | Rule matches (`rule_matches_hourly`) | requests per rule reference and mode (`enforce` or `shadow`), per domain and hour | 400 days |
@@ -179,6 +181,12 @@ only for rows with a `server_protocol`. A cell sends the protocol with every
 timing it records, while `request_time_ms` alone cannot tell a missing timing
 from a response under a millisecond. Grafana reads the same states without this
 filter.
+
+Edge processing is the edge time to first byte minus `upstream_header_ms`, and
+only when the request had no origin attempt or the origin sent its headers.
+Content transfer is `request_time_ms` minus the edge time to first byte. Both are
+computed when the rollup row is written and in the 24-hour path query, never
+stored on the raw event.
 
 ### Assistant usage
 

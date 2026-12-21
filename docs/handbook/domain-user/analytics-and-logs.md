@@ -46,6 +46,37 @@ Not every part of the page can follow every filter. A part that cannot says so,
 for example **Not narrowed by the path filter**, instead of showing unfiltered
 numbers as filtered.
 
+### Response time
+
+**Where:** the **Response time** card on **Analytics**.
+**Who:** every domain user, for the domains assigned to them.
+
+<Screenshot name="app-response-time" alt="The Response time card with the median split bar, the Cache filter set to MISS, the table of timings in four groups, and the breakdown tabs." caption="Response time with the Cache filter on MISS." :width="1108" :height="1285" />
+
+The card shows how long requests took, split into the CDN's own time, the
+origin's time, and the time to deliver the response. The time covers the
+filters at the top of the page.
+
+1. Read the bar under **Cache**. It splits the median request into **Edge
+   processing**, **Origin TTFB**, and **Content transfer**. Medians do not add up
+   exactly, so read the bar as proportions.
+2. Read the table. Its rows are in four groups: **Overview** (**Total time**,
+   **TTFB**), **CDN** (**Edge processing**, **WAF**), **Origin** (**Origin
+   connect**, **Origin TTFB**, **Origin response**), and **Delivery**
+   (**Content transfer**). Hover a timing or a column title for what it means.
+3. Set **Cache** to **HIT** or **MISS** to limit the bar, the table, and the
+   breakdown to those requests. **All** is the default.
+4. Pick **Hostnames**, **Paths**, or **Countries**, and choose a timing in the
+   list under the table to rank and measure the groups by it. **Show more** lists
+   up to 100 groups.
+
+A timing nobody was measured on reads **No requests measured**, for example
+**Origin connect** with **Cache** on **HIT**. A time under one millisecond reads
+**under 1 ms**. **Paths** covers the last 24 hours of the range and needs one
+domain. If the analytics database is unavailable, the card says **Response times
+could not be loaded. Serving is not affected.** The timings, what each includes,
+and their limits are in [Analytics](../../guides/analytics.md#response-time).
+
 **Empty or unavailable:**
 
 - No domain assigned to you yet: the summary reads **Nothing to show**.

@@ -51,7 +51,8 @@ function fixture_columns(string $sql): array
 
 function fixture_rows(string $sql, array $params): array
 {
-    if (stripos($sql, 'UNION ALL') !== false) {
+    // A union at the top is a query this stand-in cannot shape; the response time read unions rollups inside one SELECT.
+    if (stripos($sql, 'UNION ALL') !== false && ! str_contains($sql, '_quantiles')) {
         return [];
     }
     $columns = fixture_columns($sql);
@@ -98,6 +99,14 @@ function fixture_value(string $column, int $index, int $key, array $domainIds, D
     $wave = fn (int $base): int => (int) round($base * (1.4 + sin($index / 3)) / ($index % 7 + 1) * 3);
     $hosts = ['www.example.test', 'api.example.test', 'very-long-subdomain-name-for-a-marketing-campaign.example.test', 'xn--bcher-kva.example.test', 'cdn.shop.example.test', 'static.example.test'];
     $paths = ['/', '/index.html', '/api/v1/orders?page=2', '/assets/app.3f9a1c.js', '/images/products/a-very-long-product-image-name-with-many-words-0042.webp', '/login', '/wp-login.php', '/search?q=winter+jackets'];
+
+    if (str_ends_with($column, '_quantiles')) {
+        // P50, P95, and P99 of a response time measure; the WAF state counts microseconds, the others milliseconds.
+        $base = 8 + ($index * 13 + strlen($column)) % 40;
+        $scale = $column === 'waf_quantiles' ? 40 : 1;
+
+        return [$base * $scale, $base * 5 * $scale, $base * 14 * $scale];
+    }
 
     return match ($column) {
         'bucket' => gmdate('Y-m-d H:i:s', $key),

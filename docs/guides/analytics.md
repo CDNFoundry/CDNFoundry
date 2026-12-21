@@ -100,22 +100,41 @@ Notification channels can subscribe to **Server errors jumped** and **Response t
 
 ### Response time
 
-The **Response time** card shows the P50, P95, and P99 of two timings, each with
-the number of requests it was measured on. P95 is the time that 95 of every 100
-measured requests stayed within.
+The **Response time** card shows the P50, P95, and P99 of eight timings, each
+with the number of requests it was measured on. P95 is the time that 95 of every
+100 measured requests stayed within. The timings sit in four groups, so you can
+tell the CDN's own time, the origin's time, and the delivery time apart. Hover
+a timing or a percentile name to read what it means, with an example.
 
-| Timing | What it covers |
-| --- | --- |
-| Total time | From the first byte of the request to the last byte of the response at the cell. It includes sending the response to the client, so a large download or a slow client network raises it. |
-| Origin time | The origin's response time on the last attempt. Requests answered from cache or refused by the edge have none. |
+| Group | Timing | What it covers |
+| --- | --- | --- |
+| Overview | **Total time** | From the first byte of the request to the last byte of the response at the cell. It includes sending the response to the client, so a large download or a slow client network raises it. |
+| Overview | **TTFB** | From the first byte of the request to the cell sending the response headers. |
+| CDN | **Edge processing** | TTFB minus the wait for the origin: the rules, the WAF, the cache lookup, and the request and response handling in the cell. On a cache HIT or a response the edge answered itself, it is the whole TTFB. Opening the origin connection counts as origin time. |
+| CDN | **WAF** | The time the WAF took to inspect the request, only on requests it inspected. |
+| Origin | **Origin connect** | The TCP connect and TLS handshake to the origin, only on requests that opened a new connection. |
+| Origin | **Origin TTFB** | From the cell contacting the origin to the origin's response headers. It includes the connect time. |
+| Origin | **Origin response** | From the cell contacting the origin to the last byte of its response. It adds the body transfer to the origin TTFB. Requests answered from cache or refused by the edge have none. |
+| Delivery | **Content transfer** | Total time minus TTFB: the body on its way to the client. It depends on the client's network and the size of the response, so it measures the client more than the CDN. |
 
-Requests with no recorded timing are left out, not counted as zero. A response
-served in under a millisecond is recorded and counts as 0 ms.
+Above the table, a bar splits the **median** request into **Edge processing**,
+**Origin TTFB**, and **Content transfer**. Medians of separate timings do not add
+up exactly, so read the bar as proportions.
 
-Below the two timings, choose a breakdown by hostname, path, or country, and
-whether it shows total or origin time. Groups with the most measured requests
-come first, at most 100. Paths are not in the rollups, so that breakdown reads
-the request events of at most the last 24 hours of the range, which are kept for
+The **Cache** filter limits every timing, the bar, and the breakdown to all
+requests, only cache **HIT**, or only cache **MISS**. For example, set it to
+**MISS** to see how long requests that went to the origin took, or to **HIT** to
+see the CDN's overhead alone.
+
+A timing with no measured request in the range reads **No requests measured**,
+never 0. Requests with no recorded timing are left out. A time under one
+millisecond reads **under 1 ms**, because the cell measures whole milliseconds
+(the WAF time is measured in microseconds and shown in milliseconds).
+
+Below the table, choose a breakdown by hostname, path, or country, and which
+timing it shows. Groups with the most measured requests of that timing come
+first, at most 100. Paths are not in the rollups, so that breakdown reads the
+request events of at most the last 24 hours of the range, which are kept for
 7 days. It first picks the busiest paths with a bounded estimate, then measures
 those exactly, so paths with very few requests can differ between two readings.
 The other numbers come from the traffic rollups over the whole range.
@@ -127,20 +146,44 @@ domain at a time. Select one domain to see them.**
 Administrators have the same card on **Traffic analytics**, with a breakdown
 by edge and the page's domain and edge filters.
 
+**What these times do not include:**
+
+- Every time is measured in the cell. None includes the client's TCP and TLS
+  handshake, the network path between the client and the edge, or the edge
+  gateway's routing hop. TTFB here is server-side TTFB, not what a browser
+  measures.
+- The cell measures whole milliseconds, so a cache HIT that takes less than 1 ms
+  reads **under 1 ms**.
+- The cell reads its clock once per event loop turn to keep the cost near zero.
+  On a busy worker the TTFB can lag by the time that turn took.
+- **Origin connect** counts new connections only. A reused connection reports 0 ms
+  and is not measured, and a new connection that took under 1 ms looks the same.
+  After a failover retry, the origin timings describe the last attempt.
+- **Edge processing** is not measured for a request that reached the origin but
+  got no response headers, because the wait cannot be separated from the cell's own
+  time.
+- **WAF** has no sample for requests the WAF did not inspect.
+- History from before the cell reported the TTFB has no TTFB, edge processing, or
+  content transfer. Those read **No requests measured** for older ranges, and
+  nothing is backfilled.
+
 The API serves the same numbers:
 
 - `GET /api/domains/{domain}/analytics/response-time`
 - `GET /api/admin/analytics/response-time`, across all domains
 
 Both take `from` and `to`, `by` (`hostname`, `path`, `country`, and for
-administrators `edge`), and `order` (`total` or `origin`, which ranks the groups
-and leaves out those without that timing). Without `by`, `data` holds one row for
-the whole range. Each row has `total_requests`, `total_p50_ms`, `total_p95_ms`,
-`total_p99_ms` and the matching `origin_` fields; a percentile is `null` when
-nothing was measured. With `by=path` the range is at most 24 hours and the domain
-endpoint is the only one that answers: `GET /api/admin/analytics/response-time?by=path`
-returns 422 with `errors.domain_id`, because paths are not in any rollup. An
-administrator reads the paths of one domain from the domain endpoint.
+administrators `edge`), `order`, and `cache` (`HIT` or `MISS`). `order` is the
+timing that ranks the groups and leaves out those without it: `total`, `ttfb`,
+`processing`, `waf`, `connect`, `origin_ttfb`, `origin`, or `transfer`. Without
+`by`, `data` holds one row for the whole range with every timing. With `by`, each
+row has the group, `total` and `origin`, and the `order` timing. Each timing has
+`<timing>_requests`, `<timing>_p50_ms`, `<timing>_p95_ms`, and `<timing>_p99_ms`,
+such as `processing_p95_ms`; a percentile is `null` when nothing was measured.
+With `by=path` the range is at most 24 hours and the domain endpoint is the only
+one that answers: `GET /api/admin/analytics/response-time?by=path` returns 422
+with `errors.domain_id`, because paths are not in any rollup. An administrator
+reads the paths of one domain from the domain endpoint.
 
 ### Cache and origin
 

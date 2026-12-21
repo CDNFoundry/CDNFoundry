@@ -84,13 +84,21 @@ def main() -> None:
             run('docker', 'rm', name)
             start(current)
             verify(1)
-            for migration in sorted((ROOT / 'docker/clickhouse/migrations').glob('*.sql')):
-                result = subprocess.run(['docker', 'exec', '-i', name, 'clickhouse-client', '--user', 'cdnf',
-                                         '--password', 'isolated-clickhouse', '--multiquery'],
-                                        input=migration.read_text(), text=True, capture_output=True, timeout=60)
-                result.check_returncode()
+            # Every migration is idempotent: a second pass over a migrated database changes nothing and fails nothing.
+            for _ in range(2):
+                for migration in sorted((ROOT / 'docker/clickhouse/migrations').glob('*.sql')):
+                    result = subprocess.run(['docker', 'exec', '-i', name, 'clickhouse-client', '--user', 'cdnf',
+                                             '--password', 'isolated-clickhouse', '--multiquery'],
+                                            input=migration.read_text(), text=True, capture_output=True, timeout=60)
+                    result.check_returncode()
             insert()
             verify(2)
+            # The edge time to first byte and the latency rollup pair exist after the upgrade, and the views fill them. The event
+            # inserted here has no edge time to first byte, so it is a row with no sample and never a zero.
+            assert query("SELECT count() FROM system.columns WHERE database = 'cdnf' AND table = 'edge_events' AND name = 'edge_ttfb_ms'").stdout.strip() == '1'
+            assert query('SELECT sum(ttfb_samples), count() > 0 FROM cdnf.edge_latency_hourly').stdout.split() == ['0', '1']
+            assert query('SELECT count() > 0 FROM cdnf.edge_latency_daily').stdout.strip() == '1'
+            assert query('SELECT quantilesTDigestMerge(0.5)(edge_ttfb_q)[1] FROM cdnf.edge_latency_hourly').stdout.strip() in ('nan', '\\N')
             run('docker', 'restart', '--time', '30', name)
             for _ in range(60):
                 if query('SELECT 1', check=False).returncode == 0:
@@ -98,7 +106,7 @@ def main() -> None:
                 time.sleep(1)
             verify(2)
             print(json.dumps({'qualification': 'clickhouse_upgrade', 'previous': PREVIOUS, 'current': current,
-                              'schema_migrations': 'passed', 'data_continuity': 'passed',
+                              'schema_migrations': 'passed', 'latency_rollups': 'passed', 'data_continuity': 'passed',
                               'aggregate_queries': 'passed', 'readonly_permissions': 'passed', 'restart': 'passed'}))
         finally:
             run('docker', 'rm', '-f', name, check=False)
