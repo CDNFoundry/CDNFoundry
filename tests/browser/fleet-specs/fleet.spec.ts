@@ -74,10 +74,10 @@ test('keyboard users can tab to the navigation with a visible focus ring', async
 
 test('overview draws the topology with an accessible name and every seeded node', async ({ page }) => {
     await page.goto('/');
-    const svg = page.getByRole('group', { name: /Fleet topology/ });
+    const svg = page.getByRole('img', { name: /Fleet map/ });
     await expect(svg).toBeVisible();
-    await expect(svg).toHaveAttribute('aria-label', /control-1 \(control\)/);
-    await expect(svg).toHaveAttribute('aria-label', /pop-frankfurt-with-a-very-long-point-of-presence-name \(edge\)/);
+    await expect(svg).toHaveAttribute('aria-label', /control-1 \(control, /);
+    await expect(svg).toHaveAttribute('aria-label', /pop-frankfurt-with-a-very-long-point-of-presence-name \(edge, /);
 });
 
 test('run check starts a job, shows its progress page, and ends with the unreachable nodes under needs attention', async ({ page }) => {
@@ -229,9 +229,11 @@ test('the topology page lists the finding of the seeded fleet with its fix and n
     await expect(page.getByText('were not read')).toBeVisible();
 });
 
-test('every topology host links to its page', async ({ page }) => {
+test('every map host opens its details, with a link to its page', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('link', { name: /^pop-singapore-a, / }).click();
+    await page.getByRole('button', { name: /^pop-singapore-a, / }).click();
+    await expect(page.locator('.map-detail:not([hidden])')).toContainText('Version');
+    await page.getByRole('link', { name: 'Open the node page' }).click();
     await expect(page).toHaveURL(/\/nodes\/pop-singapore-a$/);
     await expect(page.getByRole('heading', { name: 'Hardware and system' })).toBeVisible();
 });
@@ -385,4 +387,116 @@ test('field help shows on hover and focus, and Escape hides it', async ({ page }
     await expect(help).toHaveCSS('opacity', '1');
     await expectAccessible(page);
     await noHorizontalOverflow(page);
+});
+
+/* The fleet map, drawn from a fixture fleet with every role, a stale edge, a failed hub, and one host being rolled out. */
+const MAP = '/fixture/map';
+
+test('the map draws every role, and only current relations move', async ({ page }) => {
+    const problems = collect(page);
+    await page.goto(MAP);
+    await expect(page.getByTestId('fleet-map')).toBeVisible();
+    for (const name of ['fx-control', 'fx-standby', 'fx-dns-a', 'fx-dns-edge', 'fx-hub-eu', 'fx-hub-as', 'fx-store', 'fx-usage', 'fx-monitoring', 'fx-edge-as-1']) {
+        await expect(page.locator(`.node[data-node="${name}"]`)).toHaveCount(1);
+    }
+    await expect(page.locator('.node.counted')).toHaveCount(1);
+    await expect(page.locator('.node[data-node="fx-hub-as"]')).toHaveAttribute('data-health', 'offline');
+    const state = (id: string) => page.locator(`path.link[data-link="${id}"]`);
+    await expect(state('heartbeat:fx-edge-as-1>fx-control')).toHaveAttribute('data-activity', 'live');
+    await expect(state('heartbeat:fx-edge-as-2>fx-control')).toHaveAttribute('data-activity', 'stale');
+    await expect(state('heartbeat:fx-hub-as>fx-control')).toHaveAttribute('data-activity', 'failed');
+    await expect(state('heartbeat:fx-edge-eu-2>fx-control')).toHaveAttribute('data-activity', 'updating');
+    await expect(state('replication:fx-control>fx-standby')).toHaveAttribute('data-activity', 'live');
+    const animation = (id: string) => state(id).evaluate((el) => getComputedStyle(el).animationName);
+    expect(await animation('heartbeat:fx-edge-as-1>fx-control')).not.toBe('none');
+    expect(await animation('heartbeat:fx-edge-as-2>fx-control')).toBe('none');
+    expect(await animation('heartbeat:fx-hub-as>fx-control')).toBe('none');
+    await expect(page.getByRole('list', { name: 'Line states' })).toContainText('Stale');
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page.getByTestId('fleet-map')).toHaveScreenshot('map.png');
+    expect(problems).toEqual([]);
+});
+
+test('under reduced motion no line moves and every state is still named', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(MAP);
+    const moving = await page.locator('path.link').evaluateAll((els) => els.filter((el) => getComputedStyle(el).animationName !== 'none').length);
+    expect(moving).toBe(0);
+    await expect(page.locator('path.link[data-activity="failed"] title').first()).toHaveText(/Failed/);
+    await expect(page.locator('path.link[data-activity="stale"] title').first()).toHaveText(/Stale/);
+});
+
+test('zoom, pan, full screen, and details work with the mouse', async ({ page }) => {
+    await page.goto(MAP);
+    const svg = page.locator('.map-view svg');
+    const box = async () => (await svg.getAttribute('viewBox'))!.split(' ').map(Number);
+    const first = await box();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    const zoomed = await box();
+    expect(zoomed[2]).toBeLessThan(first[2]);
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await page.locator('.map-view').dispatchEvent('pointerdown', { clientX: 400, clientY: 300, pointerId: 1, bubbles: true });
+    await page.getByRole('button', { name: 'Reset view' }).click();
+    expect(await box()).toEqual(first);
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    await expect(page.getByTestId('fleet-map')).toHaveClass(/is-full/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('fleet-map')).not.toHaveClass(/is-full/);
+    await page.locator('.node[data-node="fx-edge-as-2"]').click();
+    const detail = page.locator('.map-detail:not([hidden])');
+    await expect(detail).toContainText('fx-edge-as-2');
+    await expect(detail).toContainText('8 cores');
+    await expect(detail).toContainText('v2.1.0');
+    await expect(detail).toContainText('Stale');
+    await expect(detail.getByRole('link', { name: 'Open the node page' })).toHaveAttribute('href', '/nodes/fx-edge-as-2');
+});
+
+test('the map works from the keyboard', async ({ page }) => {
+    await page.goto(MAP);
+    const svg = page.locator('.map-view svg');
+    const start = (await svg.getAttribute('viewBox'))!;
+    await page.locator('.map-view').focus();
+    await page.keyboard.press('+');
+    expect(await svg.getAttribute('viewBox')).not.toBe(start);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('0');
+    expect(await svg.getAttribute('viewBox')).toBe(start);
+    await page.keyboard.press('f');
+    await expect(page.getByTestId('fleet-map')).toHaveClass(/is-full/);
+    await page.keyboard.press('Escape');
+    await page.locator('.node[data-node="fx-hub-eu"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.map-detail:not([hidden]) h3')).toHaveText('fx-hub-eu');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.map-detail:not([hidden])')).toHaveCount(0);
+});
+
+test('a relation kind can be hidden', async ({ page }) => {
+    await page.goto(MAP);
+    await page.getByLabel('Telemetry to the monitoring host').uncheck();
+    await expect(page.locator('path.link[data-kind="telemetry"]').first()).toBeHidden();
+    await expect(page.locator('path.link[data-kind="heartbeat"]').first()).toBeVisible();
+});
+
+test('the theme toggle follows the system and keeps the choice', async ({ page }) => {
+    await page.goto('/');
+    const toggle = page.getByRole('button', { name: /Switch between the light and dark theme/ });
+    await expect(toggle).toContainText('System');
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await toggle.click();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
+});
+
+test('the deploy page lists its steps, and the navigation has four groups', async ({ page }) => {
+    await page.goto('/deploy');
+    await expect(page.locator('details.step')).toHaveCount(3);
+    await expect(page.locator('details.step[data-state="open"]').first()).toHaveAttribute('open', '');
+    await expect(page.locator('.nav-label')).toHaveText(['Set up', 'Nodes', 'Operate', 'Security']);
+    await expectAccessible(page);
 });
