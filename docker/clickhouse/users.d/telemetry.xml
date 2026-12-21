@@ -73,6 +73,8 @@
         <query>GRANT ALTER DELETE ON cdnf.edge_daily</query>
         <query>GRANT ALTER DELETE ON cdnf.dns_daily</query>
         <query>GRANT ALTER DELETE ON cdnf.edge_traffic_daily</query>
+        <query>GRANT ALTER DELETE ON cdnf.edge_latency_hourly</query>
+        <query>GRANT ALTER DELETE ON cdnf.edge_latency_daily</query>
         <query>GRANT ALTER DELETE ON system.*</query>
       </grants>
     </cdnf_zones>
@@ -103,6 +105,8 @@
         <query>GRANT SELECT ON cdnf.edge_traffic_1m</query>
         <query>GRANT SELECT ON cdnf.edge_traffic_hourly</query>
         <query>GRANT SELECT ON cdnf.edge_traffic_daily</query>
+        <query>GRANT SELECT ON cdnf.edge_latency_hourly</query>
+        <query>GRANT SELECT ON cdnf.edge_latency_daily</query>
         <query>GRANT SELECT ON cdnf.edge_usage_5m</query>
         <query>GRANT SELECT ON cdnf.edge_usage_hourly</query>
         <query>GRANT SELECT ON cdnf.edge_usage_hourly_start</query>
