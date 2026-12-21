@@ -3918,6 +3918,10 @@ end
 -- the snapshot carries. It runs last, so nothing a client, an origin or a response rule set under the prefix survives, and it
 -- is built from this request only, never from a cached response. A snapshot without the field sends none.
 function M.public_headers()
+    -- The edge time to first byte: the request's first byte to the response headers leaving this hook, in whole milliseconds. It
+    -- is one subtraction and one log variable. ngx.now() is the event loop's cached time, so on a busy worker it can lag by the
+    -- time the current iteration took; that is accepted to keep the cost near zero.
+    ngx.var.cdn_edge_ttfb_ms = math.floor((ngx.now() - ngx.req.start_time()) * 1000)
     local host = M.request_host()
     local config = state.hosts[host]
     local public = config and config.settings and config.settings.public_headers
