@@ -19,26 +19,32 @@ A hostname has one required primary origin and at most one optional backup. It
 never has a weighted, percentage, geographic, or arbitrary origin pool. All cells
 run the same shared, data-driven OpenResty runtime.
 
-```mermaid
+A request reaches the origin only after the cell has refused unknown hosts, applied the security policy, and missed the cache. The full order is in [Customer HTTP and HTTPS](../architecture/data-flows.md#customer-http-and-https). This is what the cell does for the origin hop:
+
+```mermaid steps
 flowchart LR
-    subgraph Admit["Request admission"]
-      Request["Client request"] --> Host{"Known host?"}
-      Host -- No --> Reject["Reject"]
-      Host -- Yes --> Security["Security policy"] --> Cache{"Cache hit?"}
-      Cache -- Yes --> Return["Return response"]
-    end
-    subgraph Protect["Origin protection"]
-      Cache -- No --> Resolve["Resolve origin"] --> Safe{"Safe public target?"}
-      Safe -- No --> Fail["Fail closed"]
-    end
-    subgraph Fetch["Bounded fetch"]
-      Safe -- Yes --> Origin{"Active origin"}
-      Origin --> Primary["Primary"]
-      Origin --> Backup["Backup"]
-      Primary --> Return
-      Backup --> Return
-    end
+    accTitle: Origin selection and destination safety
+    accDescr: On a cache miss the cell checks the cache-only modes, picks the primary or backup origin, takes a connection slot, resolves the origin name, refuses any destination that is not allowed, and checks the numeric address again at connect time.
+    Miss["Cache miss or bypass"] e1@--> Mode{"Cache-only or stale-only mode?"}:::decision
+    Mode -- Yes --> Closed["503 without an origin request"]:::fault
+    Mode e2@-->|No| Role["Pick the primary or backup origin"]
+    Role e3@--> Slot{"Circuit open or no connection slot?"}:::decision
+    Slot -- Yes --> Busy["503 origin_circuit_open or origin_capacity_exceeded"]:::fault
+    Slot e4@-->|No| Resolve["Resolve the origin name"]
+    Resolve e5@--> Safe{"Public address, allowed port, not blocked?"}:::decision
+    Safe -- No --> Fail["502 blocked_destination, nothing is sent"]:::fault
+    Safe e6@-->|Yes| Peer["Connect to the numeric address, check it again"]
+    Peer e7@--> Origin(["Origin"]):::outside
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
+    e4@{ animate: true }
+    e5@{ animate: true }
+    e6@{ animate: true }
+    e7@{ animate: true }
 ```
+
+Code path: `docker/openresty/runtime.lua` (`origin_access` and `balance`) and `docker/openresty/origin_resolver.lua`.
 
 ::: warning Private origins are not supported
 Origins on private networks (RFC1918), loopback, link-local, metadata, platform
@@ -293,6 +299,33 @@ serving. A cell normally uses the primary.
    delay.
 3. After `recovery_threshold` successful primary requests, it returns to the
    primary.
+
+```mermaid steps
+sequenceDiagram
+    accTitle: Active-passive origin failover
+    accDescr: Primary failures reach the threshold and the cell switches to the backup. After the hold-down and failback delay the cell tries the primary again, and returns to it after the recovery threshold of successes.
+    participant C as Client
+    participant E as Cell
+    participant P as Primary origin
+    participant B as Backup origin
+    C->>E: Request
+    E->>P: Request to the primary
+    P-->>E: DNS, connection, timeout, or 5xx failure
+    Note over E: Count consecutive primary failures
+    E->>P: Later requests also fail
+    Note over E: The count reaches failure_threshold, the cell switches to the backup
+    C->>E: Next request
+    E->>B: Request to the backup
+    B-->>E: Response
+    E-->>C: Response, with the role and reason in the cell status
+    Note over E: Stay on the backup for the longer of hold_down_seconds and failback_delay_seconds
+    C->>E: Request after the delay
+    E->>P: Try the primary again
+    P-->>E: Success
+    Note over E: recovery_threshold successes in a row return the cell to the primary
+```
+
+Code path: `docker/openresty/runtime.lua` (`origin_access` chooses the role, `origin_done` counts failures and recoveries). The state lives in the cell, so cells can switch at slightly different times.
 
 Cells may switch at slightly different times, because each uses its own bounded
 evidence.
