@@ -15,8 +15,9 @@
         $config = ['details' => $details, 'ids' => md5($nodeById->keys()->implode(',')), 'statusWords' => $statusWords, 'activityWords' => $activityWords];
     @endphp
 
-    @assets
-        <script>
+    {{-- Inline, with the request's CSP nonce: @assets writes its script without one, and the panel policy would block it. --}}
+    <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
+        if (!window.cdnfTopologyMap) {
             window.cdnfTopologyMap = function (config) {
                 return {
                     details: config.details, selected: null, full: false, changed: false, box: null, base: null, moving: null, timer: null,
@@ -96,8 +97,8 @@
                     },
                 };
             };
-        </script>
-    @endassets
+        }
+    </script>
 
     @if ($layout['nodes'] === [])
         <x-ui.empty-state title="Nothing to draw yet" description="Enroll an edge or add a DNS cluster and it appears here." />
@@ -107,7 +108,7 @@
                 <x-filament::button color="gray" size="sm" icon="phosphor-magnifying-glass-plus" x-on:click="zoom(1.4)" aria-label="Zoom in">Zoom in</x-filament::button>
                 <x-filament::button color="gray" size="sm" icon="phosphor-magnifying-glass-minus" x-on:click="zoom(1 / 1.4)" aria-label="Zoom out">Zoom out</x-filament::button>
                 <x-filament::button color="gray" size="sm" icon="phosphor-arrows-counter-clockwise" x-on:click="reset()">Reset view</x-filament::button>
-                <x-filament::button color="gray" size="sm" icon="phosphor-corners-out" x-on:click="toggleFull()" x-bind:aria-pressed="full" x-text="full ? 'Exit full screen' : 'Full screen'">Full screen</x-filament::button>
+                <x-filament::button color="gray" size="sm" icon="phosphor-corners-out" x-on:click="toggleFull()" x-bind:aria-pressed="full"><span x-text="full ? 'Exit full screen' : 'Full screen'">Full screen</span></x-filament::button>
                 <span class="cdn-topology-hint">Select a node for its details. Drag to pan. Arrow keys pan, plus and minus zoom.</span>
             </div>
             <div class="cdn-topology-body">
