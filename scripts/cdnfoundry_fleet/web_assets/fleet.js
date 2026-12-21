@@ -275,6 +275,16 @@
       return [box[0] + (event.clientX - r.left) / r.width * box[2], box[1] + (event.clientY - r.top) / r.height * box[3]];
     }
 
+    // A host reached with the keyboard scrolls into the visible part of the map.
+    svg.addEventListener('focusin', function (event) {
+      var node = event.target.closest && event.target.closest('.node');
+      var rect = node && one('rect', node);
+      if (!rect) { return; }
+      var x = Number(rect.getAttribute('x')), y = Number(rect.getAttribute('y')), w = Number(rect.getAttribute('width')), h = Number(rect.getAttribute('height'));
+      if (x < box[0] || y < box[1] || x + w > box[0] + box[2] || y + h > box[1] + box[3]) {
+        box[0] = x + w / 2 - box[2] / 2; box[1] = y + h / 2 - box[3] / 2; put();
+      }
+    });
     one('.map-tools', root).addEventListener('click', function (event) {
       var act = event.target.getAttribute && event.target.getAttribute('data-map-act');
       if (act === 'in') { zoom(1.4); } else if (act === 'out') { zoom(1 / 1.4); } else if (act === 'reset') { reset(); } else if (act === 'full') { full(!root.classList.contains('is-full')); }

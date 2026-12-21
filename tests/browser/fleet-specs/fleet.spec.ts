@@ -234,6 +234,7 @@ test('the topology page lists the finding of the seeded fleet with its fix and n
 
 test('every map host opens its details, with a link to its page', async ({ page }) => {
     await page.goto('/');
+    await page.getByRole('button', { name: 'Reset view' }).click();
     await page.getByRole('button', { name: /^pop-singapore-a, / }).click();
     await expect(page.locator('.map-detail:not([hidden])')).toContainText('Version');
     await page.getByRole('link', { name: 'Open the node page' }).click();

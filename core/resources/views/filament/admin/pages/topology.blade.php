@@ -41,6 +41,14 @@
                     pan(dx, dy) { this.box[0] += dx * this.box[2]; this.box[1] += dy * this.box[3]; this.put(); },
                     reset() { this.box = [...this.base]; this.put(); },
                     toggleFull() { this.full = !this.full; },
+                    reveal(event) {
+                        const rect = event.target.closest('.cdn-topology-node')?.querySelector('rect');
+                        if (!rect) { return; }
+                        const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((name) => Number(rect.getAttribute(name)));
+                        if (x < this.box[0] || y < this.box[1] || x + w > this.box[0] + this.box[2] || y + h > this.box[1] + this.box[3]) {
+                            this.box[0] = x + w / 2 - this.box[2] / 2; this.box[1] = y + h / 2 - this.box[3] / 2; this.put();
+                        }
+                    },
                     select(id) { this.selected = id; if (id) { this.$nextTick(() => this.$refs.detailTitle?.focus()); } },
                     wheel(event) {
                         if (!event.ctrlKey && !event.metaKey) { return; }
@@ -105,7 +113,7 @@
             <div class="cdn-topology-body">
                 <div class="cdn-topology-view" x-ref="view" tabindex="0" role="group" aria-label="Topology map. Use the arrow keys to pan and plus and minus to zoom." wire:ignore
                      x-on:wheel="wheel($event)" x-on:pointerdown="down($event)" x-on:pointermove="move($event)" x-on:pointerup="up()" x-on:pointercancel="up()">
-                    <svg x-ref="svg" viewBox="0 0 {{ $layout['width'] }} {{ $layout['height'] }}" width="{{ $layout['width'] }}" height="{{ $layout['height'] }}" role="group"
+                    <svg x-ref="svg" x-on:focusin="reveal($event)" viewBox="0 0 {{ $layout['width'] }} {{ $layout['height'] }}" width="{{ $layout['width'] }}" height="{{ $layout['height'] }}" role="group"
                          aria-label="Platform topology: {{ $nodeById->take(30)->map(fn ($n) => $n['label'].' ('.$n['kind'].', '.($statusWords[$n['status']] ?? $n['status']).')')->implode(', ') }}">
                         @foreach ($layout['lanes'] as $lane)
                             <rect class="cdn-topology-lane" x="4" y="{{ $lane['y'] }}" width="{{ $layout['width'] - 8 }}" height="{{ $lane['h'] }}" rx="8" />
