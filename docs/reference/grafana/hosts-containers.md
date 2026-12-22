@@ -35,7 +35,7 @@ The hosts under the platform: which are up, CPU, memory, disk, network, clock of
 
 <Screenshot name="grafana-hosts-containers" alt="The Hosts and containers dashboard in Grafana, top of the page, with its filters and time range." caption="The top of Hosts and containers: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
-**Alerts that open this dashboard:** `HostClockDrift`, `HostClockUnsynchronized`, `LokiHostFilesystemCritical`, `LokiHostFilesystemPressure`. See the [alert reference](../alerts.md).
+**Alerts that open this dashboard:** `HostClockDrift`, `HostClockUnsynchronized`, `LokiHostFilesystemCritical`, `LokiHostFilesystemPressure`, `PacketFilterNotAttached`. See the [alert reference](../alerts.md).
 
 ## Variables
 

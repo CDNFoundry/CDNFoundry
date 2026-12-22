@@ -238,6 +238,14 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Read the scanner log for `freshclam` messages. Scanning continues with the old signatures, so recently published threats pass. Restore outbound HTTPS from the host, then restart the scanner to check at once.
 
+## Packet filter not attached {#packet-filter-not-attached}
+
+**Open:** on the operator's machine, `cdnfoundry-fleet packet-filter status NODE`. The host keeps serving; it only lacks the [early packet filter](fleet-engine.md#packet-filter).
+
+**Likely causes:** The kernel or the network driver refused the program, another XDP program already holds the interface, a named interface does not exist or the host has no default route, a newly enabled filter was not confirmed in time, or the loader container stopped.
+
+**First action:** Read the reason in the status, then the log with `docker compose --env-file .env.prod --profile '*' logs packet-filter` on the host. After fixing the cause, run `cdnfoundry-fleet packet-filter enable NODE` again. To stop the alert without the filter, run `cdnfoundry-fleet packet-filter disable NODE`. The counters are the `cdnf_packet_filter_*` series of the host's node metrics.
+
 ## Update failed or stalled {#update-failed}
 
 **Open:** Admin → Security updates, then the Fleet log on the operator's machine.
