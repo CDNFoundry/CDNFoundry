@@ -546,6 +546,15 @@ class Renderer:
             "EDGE_STORE_FROM_CHANGE_LOG": "false",
             # Purges are read from the signed purge log only on a node that turns it on.
             "EDGE_PURGE_MARKERS": "false",
+            # Route health for anycast stays off until an operator turns it on for a node with update-node --extra-env.
+            "EDGE_ANYCAST_HEALTH": "false",
+            "EDGE_ANYCAST_ADDRESSES": "",
+            "EDGE_ANYCAST_STORE_LAG_SECONDS": "60",
+            "EDGE_ANYCAST_HOLD_SECONDS": "30",
+            "EDGE_ANYCAST_DISK_MIN_FREE_PERCENT": "5",
+            "EDGE_ANYCAST_UPLINK_MBPS": "0",
+            "EDGE_ANYCAST_UPLINK_SATURATED_PERCENT": "95",
+            "EDGE_ANYCAST_UPLINK_SOURCE": "/dev/null",
             "EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS": "256",
             "EDGE_GATEWAY_IDLE_TIMEOUT_SECONDS": "120",
             "EDGE_GATEWAY_HALF_CLOSE_TIMEOUT_SECONDS": "30",

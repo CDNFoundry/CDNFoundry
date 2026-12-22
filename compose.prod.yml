@@ -1350,9 +1350,21 @@ services:
       EDGE_DNS_API_KEY: ${EDGE_DNS_API_KEY}
       # Keep the socket path stable while Fleet starts and stops the optional probe worker.
       EDGE_PROBE_SOCKET: ${EDGE_PROBE_SOCKET}
+      # Signed serve or withdraw statement for the operator's route speaker (docs/operations/simple-anycast.md). Off by default.
+      EDGE_ANYCAST_HEALTH: ${EDGE_ANYCAST_HEALTH}
+      EDGE_ANYCAST_ADDRESSES: ${EDGE_ANYCAST_ADDRESSES}
+      EDGE_ANYCAST_STORE_LAG_SECONDS: ${EDGE_ANYCAST_STORE_LAG_SECONDS}
+      EDGE_ANYCAST_HOLD_SECONDS: ${EDGE_ANYCAST_HOLD_SECONDS}
+      EDGE_ANYCAST_DISK_MIN_FREE_PERCENT: ${EDGE_ANYCAST_DISK_MIN_FREE_PERCENT}
+      EDGE_ANYCAST_UPLINK_MBPS: ${EDGE_ANYCAST_UPLINK_MBPS}
+      EDGE_ANYCAST_UPLINK_SATURATED_PERCENT: ${EDGE_ANYCAST_UPLINK_SATURATED_PERCENT}
     volumes:
       - origin-probe-socket:/run/probe
       - edge-agent-state:/var/lib/cdnfoundry/agent
+      # The route speaker on the host reads the statement from this volume's directory.
+      - edge-route-health:/var/lib/cdnfoundry/route-health
+      # The host's uplink byte counters (/sys/class/net/<interface>/statistics), or /dev/null when saturation is not watched.
+      - ${EDGE_ANYCAST_UPLINK_SOURCE:?EDGE_ANYCAST_UPLINK_SOURCE is required}:/run/uplink:ro
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime
       - edge-store-memory:/var/lib/cdnfoundry/store
       - ${EDGE_STATE_ENCRYPTION_KEY_FILE:?EDGE_STATE_ENCRYPTION_KEY_FILE is required}:/run/secrets/edge-state-encryption.key:ro
@@ -1686,6 +1698,7 @@ volumes:
       device: tmpfs
       o: size=${EDGE_STORE_SIZE:?EDGE_STORE_SIZE is required},uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
   edge-agent-state: {}
+  edge-route-health: {}
   hub-state: {}
   hub-cache: {}
   origin-probe-socket: {}
