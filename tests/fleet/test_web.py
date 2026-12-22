@@ -209,6 +209,27 @@ def test_the_add_form_takes_a_region_a_location_and_a_provider(served) -> None:
     assert (node["region"], node["location"]) == ("global", "global") and "provider" not in node
 
 
+def test_an_application_node_is_added_with_its_private_address_and_stays_held(served) -> None:
+    web, port = served
+    add_node(web, port)
+    status, _, _ = post(port, "/nodes/control-1/private-address", {"csrf": web.csrf, "private_address": "10.20.0.10"})
+    assert status == 303 and web.read(lambda e: e.state())["nodes"]["control-1"]["private_address"] == "10.20.0.10"
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "app-1", "role": "application", "public_ipv4": "203.0.113.6",
+                                          "private_address": "10.20.0.11", "ssh_port": "22", "ssh_user": "root"})
+    assert status == 303
+    node = web.read(lambda e: e.state())["nodes"]["app-1"]
+    assert node["private_address"] == "10.20.0.11" and node["draining"] is True
+    page = get(port, "/nodes/app-1")[1]
+    assert "Add this node" in page and 'action="/nodes/app-1/private-address"' in page and "behind the control node" in page
+
+
+def test_a_public_address_is_refused_as_a_private_address(served) -> None:
+    web, port = served
+    add_node(web, port)
+    status, _, _ = post(port, "/nodes/control-1/private-address", {"csrf": web.csrf, "private_address": "8.8.8.8"})
+    assert status == 400 and "private_address" not in web.read(lambda e: e.state())["nodes"]["control-1"]
+
+
 def test_add_node_shows_its_plan_and_the_one_fleet_public_key(served, tmp_path: Path) -> None:
     web, port = served
     status, _, r = add_node(web, port)
