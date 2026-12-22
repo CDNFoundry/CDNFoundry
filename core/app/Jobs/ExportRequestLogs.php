@@ -10,6 +10,7 @@ use App\Models\Domain;
 use App\Models\Operation;
 use App\Models\User;
 use App\Support\AnalyticsStore;
+use App\Support\Cluster;
 use App\Support\LogFilters;
 use App\Support\PlatformSettings;
 use Carbon\CarbonImmutable;
@@ -143,6 +144,12 @@ class ExportRequestLogs implements ShouldQueue
         }
         if (! app(PlatformSettings::class)->requestLogsEnabled()) {
             $operation->update(['status' => 'failed', 'finished_at' => now(), 'error' => 'request_logs_disabled: Request logs are turned off by the administrator.']);
+
+            return;
+        }
+        // With several nodes the request may have been accepted on a host that does not keep the files, so the room is checked here again.
+        if (Cluster::enabled() && ! self::hasRoom()) {
+            $operation->update(['status' => 'failed', 'finished_at' => now(), 'error' => 'export_storage_full: Export storage is full. Try again later.']);
 
             return;
         }
