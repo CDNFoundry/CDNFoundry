@@ -525,6 +525,63 @@ the lists that IPsum combines are not checked yet.
 Cost check on the development host with generated data (cost only, not accuracy), one CPU: training on 900,000 visitor
 records with ten values took 1.4 s, scoring 100,000 took under 0.2 s, and the stored model is 372 bytes.
 
+### FEAT-14: verified crawlers
+
+Status: **open, planned for 2.12.0**, before the challenge and block actions of FEAT-13, which depend on it. Admitted by the
+owner on 2026-12-23. Step 1 is a gate.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Recognize a real search or AI crawler by its address, not by its name. A verified crawler can skip the challenge. A visitor that only claims to be one is marked as a false crawler, and the customer can log, challenge or block it. |
+| Defaults | Off for the platform and off for every domain. An administrator turns it on in Platform settings, then a customer enables it per domain. The starting action for false crawlers is log. |
+| Groups | Search engines and AI crawlers are separate, so a customer can admit one and refuse the other. |
+| Step 1: check the sources | For each operator: the official source, its terms, how often it really changes, IPv6 coverage, and whether the operator says the list is complete. An operator that fails is not offered. The result is recorded in `maintainers/security/`. |
+| Candidate sources | The address files that Bing, Apple, DuckDuckGo, OpenAI and Perplexity publish. Google publishes files too, but they refused the download from the development host, so another allowed way to read them or its reverse DNS method must be proved first. Meta publishes no file on the page checked and is left out. |
+| Runtime | The control plane downloads the files in the background and publishes one bounded, signed data set through the existing IP list path. A request never waits for DNS or a download. The address is looked up only when the user agent names a known crawler. |
+| Failure | A failed, empty, malformed or suddenly much smaller or larger file keeps the last valid version. A file that has not been read successfully for a set time stops marking visitors as false crawlers; it never causes a block. |
+| Safety | A verified crawler skips the challenge only. Firewall rules, the WAF, rate limits and the customer's own block rules still apply. No false-crawler action is offered for an operator whose list is not known to be complete, IPv6 included. |
+| Later | Signed requests (Web Bot Auth). The IETF working group draft was still active and unfinished in October 2026, so it is not built now. |
+| Tests | Default-off, validation and permission tests; hostile, truncated and stale files; e2e with real cells over IPv4 and IPv6 for a true crawler, a false one and an unknown client; the benchmark gate (PERF-44) off and on; browser specs. |
+| Docs | The security guide, which says today that no crawler ranges are shipped, platform settings, both handbooks, limits, the API reference, telemetry, and troubleshooting for a blocked crawler. |
+
+First check on 2026-12-23: Bing 29 networks, Apple 24, DuckDuckGo 486, OpenAI 421 in three files, Perplexity 31 in two files. All
+are IPv4 only and none was malformed. The Bing file carries a creation date of January 2024, so the date in a file does not
+prove that it is current. None of the pages or files that were read states a licence or terms.
+
+### FEAT-15: virtual patches for known vulnerabilities
+
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Steps 1 and 2 are gates.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Narrow rules that stop requests exploiting one known vulnerability (CVE) while the customer has not updated the application yet. They add to the OWASP rules, which are general. |
+| Defaults | Off for the platform and off for every domain. An administrator turns them on in Platform settings, then a customer enables them per domain. The starting action is log, then block. A customer can turn off one patch. |
+| Step 1: check the rules | The candidate is the CrowdSec Hub rule set (MIT). Check the licence and credit it needs, and convert the rules with a tool that refuses any rule it cannot convert exactly. Rules for software that customers do not host are left out. The CISA list of exploited vulnerabilities (CC0) decides which patches come first. |
+| Step 2: check the accuracy | Every shipped patch stops its own attack sample and passes the recorded normal traffic of the WAF corpus. A patch that stops a normal request is not shipped. The limits are added to the [security acceptance thresholds](security/security-acceptance-thresholds.md) and approved by the owner before block is offered. |
+| Runtime | One data-driven rule set in the existing cell, with no CrowdSec service and no extra HTTP call. One combined pattern looks at the path first; only a request that matches is compared with the full rule. The body is read only when a matching rule needs it, within the existing body limit. It works without the managed WAF. |
+| Delivery | The rule set is built, tested and pinned in the repository and ships with a signed release. Cells never download rules. Whether a new patch may also ship as a security patch release needs an owner decision, because those releases may change only dependencies today. |
+| Failure | An invalid rule set never replaces the active one. A platform switch stops all patches at once. Each match appears in security events with the CVE, the domain and the action. |
+| Performance limits | Turned off: CPU per request within 3 % of today. Turned on: a budget for CPU and memory per cell, set and measured in step 2. |
+| Tests | Conversion tests with refused rules; the attack sample and normal samples of every patch; default-off, permission and rollback tests; e2e with real cells over IPv4 and IPv6; the benchmark gate (PERF-44) off and on; browser specs. |
+| Docs | The managed WAF and security guides, a generated list of patches, platform settings, both handbooks, limits, the API reference, telemetry, the third-party licence notice, and troubleshooting for a blocked normal request. |
+
+First check on 2026-12-23: the CrowdSec Hub had 239 rules named as virtual patches. 199 of them start from fixed text in the path, which
+suits the combined pattern; the other 40 need a closer look. The Hub also has a folder of attack samples, but the one
+sample that was read has no normal requests, so those must come from our own corpus.
+
+Cost check for FEAT-14 and FEAT-15 on the development host, one CPU, best of five runs, with a trial script (cost only, not accuracy).
+A cached request costs about 344 to 384 µs of CPU on the benchmark host, which is a different machine.
+
+| Step | Cost per request |
+| --- | --- |
+| One combined pattern for 188 distinct path texts | 1.2 µs |
+| The same 188 texts compared one by one | 5.6 µs |
+| Looking for a crawler name in the user agent | 0.4 µs |
+| Looking up an address in 2,000 ranges | 0.2 µs |
+
+Two of six sample normal paths matched the combined pattern, because some texts are as short as `/api/`. Those requests also pay for the
+full comparison, which was not measured.
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
