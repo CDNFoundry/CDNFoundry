@@ -13,6 +13,7 @@ from . import control_cli, rollout
 from .rollout import ROLLOUT_MODES
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
+from .database_cluster import MEMBERS as DATABASE_MEMBERS
 from .databases import TARGETS as DATABASE_TARGETS
 from .render import Renderer
 from .state import (
@@ -35,7 +36,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "database"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -59,7 +60,7 @@ SETUP_FEATURE_FIELDS = {
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
 SETUP_NODE_FIELDS = {
     "name", "role", "region", "location", "pop", "provider", "hostname", "public_ipv4", "public_ipv6",
-    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "private_address", "release", "extra_env",
+    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "private_address", "database_member", "release", "extra_env",
     "enabled", "draining", "health",
 }
 
@@ -272,6 +273,14 @@ def parser() -> argparse.ArgumentParser:
     object_store.add_argument("--failed", action="store_true", help="replace: the old node is dead; do not contact it and rebuild its copies from the others")
     object_store.add_argument("--change", choices=["add", "remove", "replace"], help="plan: which change to show")
 
+    database = sub.add_parser("database", parents=[command_common], help="Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`)")
+    database.add_argument("database_action", choices=["status", "plan", "enable", "disable", "switchover", "add-replica", "remove-replica", "replace", "rollback", "pooler"],
+                          help="status shows the members; plan shows what a change would do; rollback undoes an `enable` that did not finish")
+    database.add_argument("--node", help="add-replica, remove-replica and replace: the database node")
+    database.add_argument("--with-node", help="replace: the node that takes its place, added with add-node --disabled")
+    database.add_argument("--change", choices=["enable", "disable", "switchover", "add-replica", "remove-replica", "replace"], help="plan: which change to show")
+    database.add_argument("--mode", choices=["enabled", "disabled"], help="pooler: turn connection pooling in transaction mode on or off")
+
     render = sub.add_parser("render", parents=[command_common], help="Generate the host bundles")
     render.add_argument("--node", help="Node name")
 
@@ -454,6 +463,7 @@ def _node_arguments(
     target.add_argument("--log-ipv4", help="IPv4 address the log collector reaches this node on")
     target.add_argument("--log-ipv6", help="IPv6 address the log collector reaches this node on")
     target.add_argument("--private-address", help="Address on the private network or VPN between the control node and the application nodes")
+    target.add_argument("--database-member", choices=DATABASE_MEMBERS, help="What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica")
     target.add_argument("--release", help="Release manifest version to deploy to this node")
     target.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE environment setting for this node; repeat for more")
     target.add_argument("--disabled", action="store_true", default=None if optional else False, help="Keep the node in the plan but deploy nothing to it")
@@ -537,6 +547,7 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "log_ipv4": "log_ipv4",
         "log_ipv6": "log_ipv6",
         "private_address": "private_address",
+        "database_member": "database_member",
         "release": "release",
     }
     for target, arg_name in mapping.items():
@@ -1404,6 +1415,46 @@ def _object_store(args: argparse.Namespace, engine: Any) -> int:
     return EXIT_OK
 
 
+def _database(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.database_ops()
+    action = args.database_action
+    if action == "status":
+        print(json.dumps(ops.status(), indent=2))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Undo the database change that did not finish")
+        print(json.dumps(ops.rollback()))
+        return EXIT_OK
+    if action == "pooler":
+        if not args.mode:
+            raise ValidationError("database pooler needs --mode enabled or disabled")
+        _confirm(args, f"Turn connection pooling {'on' if args.mode == 'enabled' else 'off'}; the application services restart")
+        print(json.dumps(ops.set_pooler(args.mode == "enabled")))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change:
+        raise ValidationError("database plan needs --change")
+    if change in {"add-replica", "remove-replica", "replace"} and not args.node:
+        raise ValidationError(f"database {change} needs --node")
+    if change == "replace" and not args.with_node:
+        raise ValidationError("replace needs --with-node, the node that takes its place")
+    plan = ops.plan(change, args.node, args.with_node)
+    print("\n".join(plan.describe()))
+    if plan.refusal:
+        return EXIT_VALIDATION
+    if action == "plan":
+        return EXIT_OK
+    _confirm(args, f"Run the database change {change}")
+    if change == "replace":
+        result = ops.replace(args.node, args.with_node)
+    elif change in {"add-replica", "remove-replica"}:
+        result = getattr(ops, change.replace("-", "_"))(args.node)
+    else:
+        result = getattr(ops, change)()
+    print(json.dumps(result))
+    return EXIT_OK
+
+
 def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir: Path, tracker: Any) -> int:
     from . import management
     from .engine import ControlActions, FleetEngine
@@ -1671,6 +1722,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return outcome(engine.reconcile_origin_probe())
     elif args.command == "object-store":
         return _object_store(args, engine)
+    elif args.command == "database":
+        return _database(args, engine)
     elif args.command == "node":
         return _node_lifecycle(args, engine)
     elif args.command == "rollout":

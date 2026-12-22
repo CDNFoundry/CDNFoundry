@@ -1,6 +1,7 @@
 """Automatic database failover and connection pooling: off by default, what each bundle holds, every refusal, and the lifecycle order."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ from test_application_nodes import app, compose, control, render
 from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  (fixtures)
 
 from cdnfoundry_fleet import database_cluster as model
-from cdnfoundry_fleet.common import ValidationError
+from cdnfoundry_fleet.common import FleetError, ValidationError
+from cdnfoundry_fleet.database_ops import DatabaseOps
 from cdnfoundry_fleet.state import FleetState
 
 CONTROL = "10.20.0.1"
@@ -140,3 +142,103 @@ def test_failover_and_the_manual_standby_exclude_each_other(store) -> None:  # n
     state = store.load()
     state["ha"] = {"mode": "two-node"}
     assert "control remove-standby" in model.refusal(state)
+
+
+class Hosts:
+    """Answers what Patroni and etcd would, and records every command in order."""
+
+    def __init__(self, store: FleetState) -> None:  # noqa: F811
+        self.store, self.calls, self.leader, self.fail = store, [], "control-1", ""
+
+    def run(self, target: dict, command: str, stdin: str | None) -> str:
+        self.calls.append((target["name"], command))
+        if self.fail and self.fail in command:
+            raise FleetError("injected")
+        if "switchover --candidate" in command:
+            self.leader = command.split("--candidate ")[1].split()[0]
+        if "patronictl -c /etc/patroni.yml list" in command:
+            return json.dumps([{"Member": name, "Role": "Leader" if name == self.leader else "Sync Standby", "State": "streaming"}
+                               for name in ("control-1", "db-1", "db-3")])
+        return ""
+
+    def ops(self, tmp_path: Path) -> DatabaseOps:
+        return DatabaseOps(self.store, tmp_path, run=self.run, push=lambda n: self.calls.append((n, "push")),
+                           install=lambda n: self.calls.append((n, "install")), apply_config=lambda: self.calls.append(("*", "apply")),
+                           say=lambda _m: None, sleep=lambda _s: None)
+
+    def index(self, name: str, part: str) -> int:
+        return next(i for i, (n, c) in enumerate(self.calls) if n == name and part in c)
+
+
+def test_enable_restarts_postgresql_once_after_etcd_has_a_majority(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    hosts = Hosts(store)
+    assert hosts.ops(tmp_path).enable()["database_failover"] == "on"
+    order = [hosts.index("control-1", "up -d --no-deps etcd"), hosts.index("db-2", "install"), hosts.index("db-1", "install"),
+             hosts.index("control-1", "stop control-db"), hosts.index("control-1", "up -d --no-deps database-member"),
+             hosts.index("control-1", "--wait-timeout 180 control-db"), hosts.index("db-1", "up -d --no-deps database-member"),
+             hosts.index("*", "apply")]
+    assert order == sorted(order)
+    state = store.load()
+    assert model.active(state) and not state["nodes"]["db-1"]["draining"] and not state["nodes"]["db-2"]["draining"]
+    assert not any("down -v" in c for n, c in hosts.calls if n == "control-1")
+
+
+def test_a_failed_enable_rolls_back_to_the_single_database(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    hosts = Hosts(store)
+    ops = hosts.ops(tmp_path)
+    hosts.fail = "up -d --no-deps database-member"
+    with pytest.raises(FleetError, match="injected"):
+        ops.enable()
+    assert ops.last_change()["status"] == "failed"
+    with pytest.raises(ValidationError):
+        ops.disable() if False else ops._begin("switchover")
+    hosts.fail = ""
+    hosts.calls.clear()
+    assert ops.rollback()["database_failover"] == "off"
+    assert not model.active(store.load())
+    assert hosts.index("db-1", "down -v") < hosts.index("control-1", "--entrypoint sh control-db")
+    assert not any("down -v" in c for n, c in hosts.calls if n == "control-1")
+
+
+def test_rollback_refuses_when_another_member_is_the_primary(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    hosts = Hosts(store)
+    ops = hosts.ops(tmp_path)
+    hosts.fail = "--wait-timeout 180 control-db"
+    with pytest.raises(FleetError):
+        ops.enable()
+    hosts.fail, hosts.leader = "", "db-1"
+    with pytest.raises(ValidationError, match="database disable"):
+        ops.rollback()
+    assert model.active(store.load())
+
+
+def test_disable_moves_the_primary_back_before_it_removes_the_copies(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    turn_on(store)
+    hosts = Hosts(store)
+    hosts.leader = "db-1"
+    assert hosts.ops(tmp_path).disable() == {"database_failover": "off"}
+    assert hosts.index("control-1", "switchover --candidate control-1") < hosts.index("db-1", "down -v")
+    assert not model.active(store.load()) and store.load()["nodes"]["db-1"]["draining"]
+
+
+def test_a_replica_is_added_and_removed_without_touching_the_others(store, tmp_path) -> None:  # noqa: F811
+    fleet(store, replica=True)
+    turn_on(store)
+    hosts = Hosts(store)
+    ops = hosts.ops(tmp_path)
+    assert ops.add_replica("db-3")["added"] == "db-3"
+    assert ops.remove_replica("db-3") == {"removed": "db-3"}
+    assert "db-3" not in store.load()["nodes"]
+    assert not any("stop control-db" in c for _n, c in hosts.calls)
+
+
+def test_changes_are_refused_while_the_feature_is_off(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    ops = Hosts(store).ops(tmp_path)
+    for action in ("disable", "switchover", "add-replica", "remove-replica", "replace"):
+        assert "off" in ops.plan(action, "db-1", "db-2").refusal
+    assert ops.status()["database_failover"] == "off"
