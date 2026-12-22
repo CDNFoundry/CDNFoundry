@@ -19,7 +19,8 @@ from . import manifest as mf
 from .common import ValidationError
 
 ROLE_PROFILES = {
-    "control": {"control", "telemetry", "object-store", "object-store-balancer"},
+    "control": {"control", "telemetry", "object-store", "object-store-balancer", "application-listeners"},
+    "application": {"application"},
     "dns": {"dns"},
     "edge": {"edge"},
     "dns-edge": {"dns", "edge"},

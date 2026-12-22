@@ -59,7 +59,7 @@ SETUP_FEATURE_FIELDS = {
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
 SETUP_NODE_FIELDS = {
     "name", "role", "region", "location", "pop", "provider", "hostname", "public_ipv4", "public_ipv6",
-    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "release", "extra_env",
+    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "private_address", "release", "extra_env",
     "enabled", "draining", "health",
 }
 
@@ -447,6 +447,7 @@ def _node_arguments(
     target.add_argument("--monitor-ipv6", help="IPv6 address the monitoring role reaches this node on")
     target.add_argument("--log-ipv4", help="IPv4 address the log collector reaches this node on")
     target.add_argument("--log-ipv6", help="IPv6 address the log collector reaches this node on")
+    target.add_argument("--private-address", help="Address on the private network or VPN between the control node and the application nodes")
     target.add_argument("--release", help="Release manifest version to deploy to this node")
     target.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE environment setting for this node; repeat for more")
     target.add_argument("--disabled", action="store_true", default=None if optional else False, help="Keep the node in the plan but deploy nothing to it")
@@ -529,6 +530,7 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "monitor_ipv6": "monitor_ipv6",
         "log_ipv4": "log_ipv4",
         "log_ipv6": "log_ipv6",
+        "private_address": "private_address",
         "release": "release",
     }
     for target, arg_name in mapping.items():

@@ -24,6 +24,7 @@ ROLE_PROFILES = {
     "usage": {"usage"},
     "hub": {"hub"},
     "object-store": {"object-store-node"},
+    "application": {"application"},
 }
 
 
@@ -114,6 +115,7 @@ def select_services(
     object_store: bool = False,
     object_store_balancer: bool = False,
     dns_lightning: bool = False,
+    application_listeners: bool = False,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
         raise ValidationError(f"Unsupported role: {role}")
@@ -138,6 +140,9 @@ def select_services(
         active_profiles.add("dns-lightning-primary")
     if dns_lightning and "dns" in active_profiles:
         active_profiles.add("dns-lightning-node")
+
+    if application_listeners and role == "control":
+        active_profiles.add("application-listeners")
 
     selected: set[str] = set()
     for name, service in services.items():

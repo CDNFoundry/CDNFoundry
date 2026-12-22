@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from . import application
 from . import databases, ha, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
@@ -34,7 +35,7 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
@@ -315,6 +316,7 @@ class FleetState:
         ha.validate(state)
         databases.validate(state)
         validate_object_store(state)
+        application.validate(state)
         validate_dns_distribution(state)
         validate_nameservers(state)
         validate_shared_addresses(state)
@@ -365,6 +367,9 @@ class FleetState:
             raise ValidationError(f"Node already exists: {name}")
         if node.get("role") == "object-store" and object_store_kind(state) == "distributed":
             # A node of a running cluster receives no request until it holds its share: `object-store add` activates it.
+            node = {**node, "draining": node.get("draining", True)}
+        if node.get("role") == application.ROLE:
+            # The gateway sends nothing to a new application node: `node add` puts it in once it answers its health check.
             node = {**node, "draining": node.get("draining", True)}
         clean = self._normalize_node(state, node)
         candidate = copy.deepcopy(state)
@@ -449,6 +454,8 @@ class FleetState:
             "monitor_ipv6": validate_ip(node.get("monitor_ipv6")),
             "log_ipv4": validate_ip(node.get("log_ipv4")),
             "log_ipv6": validate_ip(node.get("log_ipv6")),
+            # The private address the databases and an application node use to reach each other. Kept only when set.
+            **({"private_address": application.validate_private_address(node["private_address"])} if node.get("private_address") else {}),
             "release": validate_release(node.get("release") or state["global"]["release"]),
             "extra_env": extra_env,
             "enabled": validate_bool(node.get("enabled", True), "node.enabled"),
