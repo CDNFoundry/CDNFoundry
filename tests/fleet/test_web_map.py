@@ -102,6 +102,14 @@ def test_the_whole_map_never_draws_more_than_the_node_bound() -> None:
     assert html.count('data-node="edge-') <= wm.MAX_NODES
 
 
+def test_lines_that_join_every_host_to_one_start_hidden_and_each_region_is_counted() -> None:
+    state = fleet({"control-1": node("control"), "edge-1": node("edge"), "edge-2": node("edge")})
+    html = wm.render(model(state, {"control-1": probe(), "edge-1": probe(), "edge-2": probe("offline")}))
+    paths = [part.split(">")[0] for part in html.split("<path ")[1:]]
+    assert paths and all((" hidden" in path) == ('data-kind="heartbeat"' in path or 'data-kind="telemetry"' in path) for path in paths)
+    assert 'data-map-kind="heartbeat">' in html and "3 hosts, 1 unreachable" in html
+
+
 def test_every_state_is_a_word_as_well_as_a_style() -> None:
     state = fleet({"control-1": node("control"), "edge-1": node("edge")})
     html = wm.render(model(state, {"control-1": probe(), "edge-1": probe("offline")}))

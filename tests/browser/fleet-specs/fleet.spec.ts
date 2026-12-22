@@ -6,6 +6,9 @@ import { expectAccessible } from '../specs/helpers';
  * host: the fixture's nodes point at a closed local port, so checks fail fast the way an outage would.
  */
 
+// The seasonal decoration follows the date, so these pages load without it. season.spec.ts covers it.
+test.beforeEach(async ({ page }) => page.route('**/assets/season.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' })));
+
 const pages = [
     ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['topology', '/topology'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
     ['config', '/config'], ['rollback', '/rollback'], ['backups', '/backups'], ['ha', '/ha'], ['secrets', '/secrets'], ['history', '/history'],
@@ -396,7 +399,35 @@ test('field help shows on hover and focus, and Escape hides it', async ({ page }
 /* The fleet map, drawn from a fixture fleet with every role, a stale edge, a failed hub, and one host being rolled out. */
 const MAP = '/fixture/map';
 
-test('the map draws every role, and only current relations move', async ({ page }) => {
+test('a selected host can be unselected again', async ({ page }) => {
+    await page.goto(MAP);
+    await page.locator('[data-map-act=reset]').click();
+    const node = page.locator('.fleet-map .node[data-node]').first();
+    const side = page.locator('.map-side');
+    await node.click();
+    await expect(side).toBeVisible();
+    await node.click();
+    await expect(side).toBeHidden();
+    await expect(page.locator('.fleet-map .node.selected')).toHaveCount(0);
+
+    await node.click();
+    await expectAccessible(page);
+    await side.getByRole('button', { name: 'Close' }).press('Enter');
+    await expect(side).toBeHidden();
+    await expect(node).toBeFocused();
+
+    await node.click();
+    const at = (await page.locator('.fleet-map .map-view').boundingBox())!;
+    await page.mouse.move(at.x + 4, at.y + at.height - 4);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 60, at.y + at.height - 30);
+    await page.mouse.up();
+    await expect(side, 'a drag keeps the details open').toBeVisible();
+    await page.mouse.click(at.x + 4, at.y + at.height - 4);
+    await expect(side).toBeHidden();
+});
+
+test('the map draws every role, and no line moves', async ({ page }) => {
     const problems = collect(page);
     await page.goto(MAP);
     await expect(page.getByTestId('fleet-map')).toBeVisible();
@@ -411,10 +442,8 @@ test('the map draws every role, and only current relations move', async ({ page 
     await expect(state('heartbeat:fx-hub-as>fx-control')).toHaveAttribute('data-activity', 'failed');
     await expect(state('heartbeat:fx-edge-eu-2>fx-control')).toHaveAttribute('data-activity', 'updating');
     await expect(state('replication:fx-control>fx-standby')).toHaveAttribute('data-activity', 'live');
-    const animation = (id: string) => state(id).evaluate((el) => getComputedStyle(el).animationName);
-    expect(await animation('heartbeat:fx-edge-as-1>fx-control')).not.toBe('none');
-    expect(await animation('heartbeat:fx-edge-as-2>fx-control')).toBe('none');
-    expect(await animation('heartbeat:fx-hub-as>fx-control')).toBe('none');
+    const animated = await page.locator('path.link').evaluateAll((els) => els.filter((el) => getComputedStyle(el).animationName !== 'none').length);
+    expect(animated).toBe(0);
     await expect(page.getByRole('list', { name: 'Line states' })).toContainText('Stale');
     await expectAccessible(page);
     await noHorizontalOverflow(page);
@@ -422,11 +451,8 @@ test('the map draws every role, and only current relations move', async ({ page 
     expect(problems).toEqual([]);
 });
 
-test('under reduced motion no line moves and every state is still named', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+test('every line state is named', async ({ page }) => {
     await page.goto(MAP);
-    const moving = await page.locator('path.link').evaluateAll((els) => els.filter((el) => getComputedStyle(el).animationName !== 'none').length);
-    expect(moving).toBe(0);
     await expect(page.locator('path.link[data-activity="failed"] title').first()).toHaveText(/Failed/);
     await expect(page.locator('path.link[data-activity="stale"] title').first()).toHaveText(/Stale/);
 });
@@ -490,10 +516,35 @@ test('the map works from the keyboard', async ({ page }) => {
 
 test('a relation kind can be hidden', async ({ page }) => {
     await page.goto(MAP);
-    await page.getByLabel('Telemetry to the monitoring host').uncheck();
     const shown = (kind: string) => page.locator(`path.link[data-kind="${kind}"]`).evaluateAll((links) => links.map((link) => getComputedStyle(link).display !== 'none'));
+    // One line per host would cover the map, so these start hidden.
     expect(await shown('telemetry')).not.toContain(true);
+    expect(await shown('heartbeat')).not.toContain(true);
+    expect(await shown('changelog')).not.toContain(false);
+    await page.getByLabel('Heartbeat to control').check();
     expect(await shown('heartbeat')).not.toContain(false);
+    await page.getByLabel('Heartbeat to control').uncheck();
+    expect(await shown('heartbeat')).not.toContain(true);
+    // The selected host shows its own lines.
+    await page.getByRole('button', { name: 'Reset view' }).click();
+    await page.locator('.node[data-node="fx-hub-eu"]').click();
+    await expect(page.locator('path.link[data-link="heartbeat:fx-hub-eu>fx-control"]')).not.toHaveAttribute('hidden');
+    expect((await shown('heartbeat')).filter(Boolean)).toHaveLength(1);
+});
+
+test('dragging pans from anywhere, selects no text, and opens nothing', async ({ page }) => {
+    await page.goto(MAP);
+    await page.getByRole('button', { name: 'Reset view' }).click();
+    const svg = page.locator('.map-view svg');
+    const before = await svg.getAttribute('viewBox');
+    const at = (await page.locator('.fleet-map .node[data-node="fx-control"]').boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 + 60, at.y + at.height / 2 + 40, { steps: 5 });
+    await page.mouse.up();
+    expect(await svg.getAttribute('viewBox')).not.toBe(before);
+    await expect(page.locator('.map-side')).toBeHidden();
+    expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
 });
 
 test('the theme toggle follows the system and keeps the choice', async ({ page }) => {

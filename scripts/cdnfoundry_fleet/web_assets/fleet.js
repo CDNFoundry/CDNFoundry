@@ -246,6 +246,9 @@
     var side = one('.map-side', root);
     var moving = false;
     var last = null;
+    var start = null;
+    var dragged = false;
+    var chosen = '';
 
     function put() { svg.setAttribute('viewBox', box.map(function (n) { return Math.round(n * 10) / 10; }).join(' ')); }
     function zoom(factor, cx, cy) {
@@ -264,11 +267,28 @@
       if (button) { button.setAttribute('aria-pressed', String(on)); button.textContent = on ? 'Exit full screen' : 'Full screen'; }
     }
     function select(name) {
+      // The chosen host again, or no host, closes the details. Focus returns to the host only when it was inside them.
+      var before = chosen;
+      var inside = side.contains(document.activeElement);
+      if (name === chosen) { name = ''; }
+      chosen = name;
       all('.node', svg).forEach(function (n) { n.classList.toggle('selected', n.getAttribute('data-node') === name); });
       all('.map-detail', side).forEach(function (d) { d.hidden = d.getAttribute('data-detail') !== name; });
       side.hidden = !name;
+      svg.classList.toggle('chosen', !!name);
+      paintLinks();
       var open = all('.map-detail', side).filter(function (d) { return !d.hidden; })[0];
       if (open) { one('h3', open).setAttribute('tabindex', '-1'); one('h3', open).focus(); }
+      else if (before && inside) { all('.node', svg).filter(function (n) { return n.getAttribute('data-node') === before; }).forEach(function (n) { n.focus({ preventScroll: true }); }); }
+    }
+    // A cleared kind of line still shows for the chosen host.
+    function paintLinks() {
+      var kinds = all('[data-map-kind]', root).filter(function (k) { return k.checked; }).map(function (k) { return k.getAttribute('data-map-kind'); });
+      all('path.link', svg).forEach(function (l) {
+        var own = !!chosen && (l.getAttribute('data-from') === chosen || l.getAttribute('data-to') === chosen);
+        l.classList.toggle('own', own);
+        l.toggleAttribute('hidden', !own && kinds.indexOf(l.getAttribute('data-kind')) < 0);
+      });
     }
     function point(event) {
       var r = svg.getBoundingClientRect();
@@ -291,7 +311,7 @@
     });
     svg.addEventListener('click', function (event) {
       var node = event.target.closest && event.target.closest('.node[data-node]');
-      if (node) { event.preventDefault(); select(node.getAttribute('data-node')); }
+      if (node) { event.preventDefault(); if (!dragged) { select(node.getAttribute('data-node')); } }
     });
     view.addEventListener('wheel', function (event) {
       if (!event.ctrlKey && !event.metaKey) { return; }
@@ -299,20 +319,25 @@
       var p = point(event);
       zoom(event.deltaY < 0 ? 1.2 : 1 / 1.2, p[0], p[1]);
     }, { passive: false });
-    view.addEventListener('pointerdown', function (event) {
-      if (event.target.closest && event.target.closest('.node')) { return; }
-      moving = true; last = [event.clientX, event.clientY]; view.classList.add('dragging');
-      view.setPointerCapture(event.pointerId);
-    });
+    // A drag may start on a host. The pointer is captured only once it moves, so a plain press still reaches the host.
+    view.addEventListener('pointerdown', function (event) { moving = true; dragged = false; start = last = [event.clientX, event.clientY]; });
+    view.addEventListener('dragstart', function (event) { event.preventDefault(); });
     view.addEventListener('pointermove', function (event) {
       if (!moving) { return; }
+      if (event.buttons === 0) { stop(); return; }
+      if (!dragged) {
+        if (Math.hypot(event.clientX - start[0], event.clientY - start[1]) <= 4) { return; }
+        dragged = true; view.classList.add('dragging'); view.setPointerCapture(event.pointerId);
+      }
       var r = svg.getBoundingClientRect();
-      box[0] -= (event.clientX - last[0]) / r.width * box[2];
-      box[1] -= (event.clientY - last[1]) / r.height * box[3];
-      last = [event.clientX, event.clientY]; put();
+      box[0] -= (event.clientX - last[0]) / r.width * box[2]; box[1] -= (event.clientY - last[1]) / r.height * box[3];
+      last = [event.clientX, event.clientY];
+      put();
     });
-    function stop() { moving = false; view.classList.remove('dragging'); }
-    view.addEventListener('pointerup', stop);
+    function stop() { moving = false; view.classList.remove('dragging'); setTimeout(function () { dragged = false; }, 0); }
+    // A press on the empty map that is not a drag closes the details.
+    view.addEventListener('pointerup', function (event) { if (moving && !dragged && !event.target.closest('.node')) { select(''); } stop(); });
+    side.addEventListener('click', function (event) { if (event.target.closest('[data-map-close]')) { select(''); } });
     view.addEventListener('pointercancel', stop);
     root.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
@@ -334,9 +359,7 @@
       if (event.target === view) { event.preventDefault(); }
     });
     all('[data-map-kind]', root).forEach(function (box2) {
-      box2.addEventListener('change', function () {
-        all('.link[data-kind=' + box2.getAttribute('data-map-kind') + ']', svg).forEach(function (l) { if (box2.checked) { l.removeAttribute('hidden'); } else { l.setAttribute('hidden', ''); } });
-      });
+      box2.addEventListener('change', paintLinks);
     });
     if (view.clientWidth && view.clientWidth < 700) { zoom(2.2, base[0], base[1]); }
   }

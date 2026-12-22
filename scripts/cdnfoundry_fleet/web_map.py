@@ -3,7 +3,8 @@
 Pure functions. The model comes from the sealed state, the live probe, the hardware Fleet last read, and the running
 actions. A relation is drawn only when the configuration defines it (a heartbeat to the active control node, a hub of
 the same region, a zone transfer from the primary, replication to the standby, telemetry to the monitoring host). A
-line moves only while both ends were probed inside the freshness window or a Fleet action is working on one of them.
+line is current only while both ends were probed inside the freshness window. Heartbeat and telemetry lines join every
+host to one other, so they start hidden and show for the selected host.
 Nothing here measures traffic, and no volume is drawn.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any
 FRESH_FLOOR_SECONDS = 90
 MAX_PER_CELL = 6
 MAX_NODES = 60
+HIDDEN_KINDS = {"heartbeat", "telemetry"}
 
 TIERS: list[tuple[str, tuple[str, ...]]] = [
     ("Control", ("control",)), ("DNS", ("dns", "dns-edge")), ("Hubs", ("hub",)), ("Edges", ("edge",)),
@@ -153,7 +155,10 @@ def layout(nodes: dict[str, dict[str, Any]]) -> dict[str, Any]:
             if hidden:
                 boxes.append({"hidden": hidden, "x": x, "y": y + LANE_HEAD + min(len(names), MAX_PER_CELL) * (BOX_H + ROW_GAP), "tier": TIERS[tier][0], "region": region})
         height = LANE_HEAD + rows * (BOX_H + ROW_GAP) + 6
-        lane_rects.append({"region": region, "y": lane_top - 4, "h": height})
+        members = [n for names in cells.values() for n in names]
+        down = sum(nodes[n]["health"] == "offline" for n in members)
+        summary = ("1 host" if len(members) == 1 else f"{len(members)} hosts") + (f", {down} unreachable" if down else "")
+        lane_rects.append({"region": region, "summary": summary, "y": lane_top - 4, "h": height})
         y += height + 14
     width = LEFT * 2 + len(TIERS) * BOX_W + (len(TIERS) - 1) * COL_GAP
     return {"placed": placed, "counted": boxes, "lanes": lane_rects, "width": width, "height": y}
@@ -199,13 +204,13 @@ def render(model: dict[str, Any]) -> str:
     placed = lay["placed"]
     out = []
     for lane in lay["lanes"]:
-        out.append(f'<rect class="lane" x="4" y="{lane["y"]}" width="{lay["width"] - 8}" height="{lane["h"]}" rx="8"/><text class="lane-name" x="14" y="{lane["y"] + 19}">{esc(lane["region"])}</text>')
+        out.append(f'<rect class="lane" x="4" y="{lane["y"]}" width="{lay["width"] - 8}" height="{lane["h"]}" rx="8"/><text class="lane-name" x="14" y="{lane["y"] + 19}">{esc(lane["region"])}<tspan class="lane-count" dx="8">{esc(lane["summary"])}</tspan></text>')
     for i, (title, _roles) in enumerate(TIERS):
         out.append(f'<text class="tier-name" x="{LEFT + i * (BOX_W + COL_GAP)}" y="{TOP + 8}">{esc(title)}</text>')
     drawn = [link for link in links if link["from"] in placed and link["to"] in placed]
     for link in drawn:
         word = f'{LINK_WORDS[link["kind"]]}: {link["from"]} to {link["to"]}, {ACTIVITY_WORDS[link["activity"]]}'
-        out.append(f'<path class="link" data-link="{esc(link["id"])}" data-kind="{link["kind"]}" data-activity="{link["activity"]}" d="{_edge_path(placed[link["from"]], placed[link["to"]])}"><title>{esc(word)}</title></path>')
+        out.append(f'<path class="link"{" hidden" if link["kind"] in HIDDEN_KINDS else ""} data-from="{esc(link["from"])}" data-to="{esc(link["to"])}" data-link="{esc(link["id"])}" data-kind="{link["kind"]}" data-activity="{link["activity"]}" d="{_edge_path(placed[link["from"]], placed[link["to"]])}"><title>{esc(word)}</title></path>')
     for name, (x, y) in placed.items():
         m = nodes[name]
         where = m["location"] if m["pop"] == name else m["pop"]
@@ -220,15 +225,15 @@ def render(model: dict[str, Any]) -> str:
                    f'<rect x="{cell["x"]}" y="{cell["y"]}" width="{BOX_W}" height="{BOX_H}" rx="6"/><text class="n" x="{cell["x"] + 14}" y="{cell["y"] + 26}">+{count} more {esc(cell["tier"].lower())}</text></a>')
     label = "Fleet map: " + ", ".join(f"{n} ({m['role']}, {m['health_word']})" for n, m in list(nodes.items())[:30]) + ("..." if len(nodes) > 30 else "")
     kinds = sorted({link["kind"] for link in drawn})
-    toggles = "".join(f'<label class="check"><input type="checkbox" data-map-kind="{k}" checked>{esc(LINK_WORDS[k])}</label>' for k in kinds)
+    toggles = "".join(f'<label class="check"><input type="checkbox" data-map-kind="{k}"{"" if k in HIDDEN_KINDS else " checked"}>{esc(LINK_WORDS[k])}</label>' for k in kinds)
     legend = "".join(f'<li><span class="key" data-activity="{a}" aria-hidden="true"></span>{esc(w)}</li>' for a, w in ACTIVITY_WORDS.items())
     tools = ('<div class="map-tools" role="toolbar" aria-label="Map controls">'
              '<button type="button" data-map-act="in" aria-label="Zoom in">+</button><button type="button" data-map-act="out" aria-label="Zoom out">-</button>'
              '<button type="button" data-map-act="reset">Reset view</button><button type="button" data-map-act="full" aria-pressed="false">Full screen</button>'
-             '<span class="hint">Select a host for its details. Drag to pan. Arrow keys pan, plus and minus zoom.</span></div>')
+             '<span class="hint">Select a host for its details, and again to close them. Drag to pan.</span></div>')
     hidden_note = '<p class="hint">Some hosts are grouped into a counted box. Open Inventory for the full list.</p>' if lay["counted"] else ""
     return (f'<div class="fleet-map" data-testid="fleet-map" data-fresh="{model["fresh_seconds"]}">{tools}'
             f'<div class="map-body"><div class="map-view" tabindex="0" role="group" aria-label="Fleet map. Use the arrow keys to pan and plus and minus to zoom.">'
             f'<svg viewBox="0 0 {lay["width"]} {lay["height"]}" width="{lay["width"]}" height="{lay["height"]}" role="group" aria-label="{esc(label)}">{"".join(out)}</svg></div>'
-            f'<aside class="map-side" aria-live="polite" aria-label="Host details" hidden>{"".join(detail_html(nodes[n], links) for n in placed)}</aside></div>'
+            f'<aside class="map-side" aria-live="polite" aria-label="Host details" hidden><button type="button" class="map-close" data-map-close>Close</button>{"".join(detail_html(nodes[n], links) for n in placed)}</aside></div>'
             f'<ul class="map-legend" aria-label="Line states">{legend}</ul><div class="map-kinds">{toggles}</div>{hidden_note}</div>')
