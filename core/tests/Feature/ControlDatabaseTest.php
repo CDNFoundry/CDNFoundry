@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Support\ResticBackupRepository;
 use App\Support\TrimmedFailedJobProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -42,5 +43,14 @@ class ControlDatabaseTest extends TestCase
 
         putenv('DB_POOLED');
         unset($_ENV['DB_POOLED'], $_SERVER['DB_POOLED']);
+    }
+
+    public function test_backups_use_the_server_itself_when_connections_are_pooled(): void
+    {
+        config(['database.connections.pgsql.host' => 'db-pooler', 'database.connections.pgsql.direct_host' => null]);
+        $this->assertSame('db-pooler', app(ResticBackupRepository::class)->environment()['PGHOST']);
+
+        config(['database.connections.pgsql.direct_host' => 'control-db']);
+        $this->assertSame('control-db', app(ResticBackupRepository::class)->environment()['PGHOST']);
     }
 }

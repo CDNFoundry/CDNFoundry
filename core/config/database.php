@@ -105,6 +105,8 @@ return [
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
+            // Set when DB_HOST is a transaction pooler: dumps and restores need a server connection of their own.
+            'direct_host' => env('DB_DIRECT_HOST'),
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
