@@ -521,6 +521,8 @@ class Renderer:
             "EDGE_STORE_SIZE": "2g",
             # The store is filled from the change log only on a node that turns it on with update-node --extra-env.
             "EDGE_STORE_FROM_CHANGE_LOG": "false",
+            # Purges are read from the signed purge log only on a node that turns it on.
+            "EDGE_PURGE_MARKERS": "false",
             "EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS": "256",
             "EDGE_GATEWAY_IDLE_TIMEOUT_SECONDS": "120",
             "EDGE_GATEWAY_HALF_CLOSE_TIMEOUT_SECONDS": "30",

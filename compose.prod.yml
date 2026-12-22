@@ -1305,6 +1305,8 @@ services:
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:?EDGE_RUNTIME_STORE is required}
       # Fill the store from the verified change log instead of only from the artifacts (needs the store and EDGE_HUBS). Off by default.
       EDGE_STORE_FROM_CHANGE_LOG: ${EDGE_STORE_FROM_CHANGE_LOG:?EDGE_STORE_FROM_CHANGE_LOG is required}
+      # Read the signed purge log and keep purge markers in the store (needs the store). Off by default.
+      EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:?EDGE_PURGE_MARKERS is required}
       EDGE_STATE_ENCRYPTION_KEY_FILE: /run/secrets/edge-state-encryption.key
       EDGE_GATEWAY_STATUS_URL: ${EDGE_GATEWAY_STATUS_URL}
       EDGE_TELEMETRY_URL: http://vector:8686

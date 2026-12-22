@@ -184,6 +184,36 @@ function Store:ip_list(id)
     return decoded_record("lists", id, record)
 end
 
+-- Big-endian unsigned integer of 8 bytes. Purge sequences and cache epochs stay far below 2^53.
+local function number_at(value, offset)
+    local result = 0
+    for index = offset, offset + 7 do result = result * 256 + value:byte(index) end
+    return result
+end
+
+-- The purge markers of one cache key (by its md5) and one domain, read in one transaction. Returns nil without an
+-- error when the store has no purge state: the agent does not follow the purge log, and there is nothing to apply.
+function Store:purge(url_hash, domain)
+    local txn, err = begin(self)
+    if not txn then return nil, err end
+    local state, state_err = read(self, txn, "meta", "purge_state")
+    local url, url_err, epoch, epoch_err
+    if state then
+        url, url_err = read(self, txn, "purge_urls", url_hash)
+        epoch, epoch_err = read(self, txn, "purge_epochs", domain)
+    end
+    finish(txn)
+    if state_err or url_err or epoch_err then return nil, state_err or url_err or epoch_err end
+    if not state then return nil end
+    if #state ~= 17 or (url and #url ~= 16) or (epoch and #epoch ~= 16) then return nil, "purge record has an unexpected size" end
+    local floor = number_at(state, 10)
+    return {
+        ready = state:byte(1) == 1,
+        generation = math.max(floor, url and number_at(url, 1) or 0),
+        epoch = epoch and number_at(epoch, 1) or 0,
+    }
+end
+
 -- Calls visit(hostname) for the names a cell serves, at most limit of them.
 function Store:each_host(cell, limit, visit)
     local txn, err = begin(self)

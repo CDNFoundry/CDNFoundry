@@ -190,6 +190,25 @@ Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=false` and d
 | `change_log_apply_failed` | A fetch or the write failed, for example an object that does not match its digest. Nothing was applied. The agent tries the next source |
 | `change_log_segment_refused` | The segment failed signature or chain verification, as for any agent following the log |
 
+### Purge on the log
+
+Edges can read purges from the signed [purge log](../architecture/change-log.md#the-purge-log) instead of receiving one task for each purge. It needs the runtime store on the node. It is off by default, and nodes with it off keep receiving tasks, so a mixed fleet works.
+
+<div class="steps">
+
+1. Upgrade the control plane, hubs, edge agents, and cells to one release that has the purge log.
+2. [Turn the runtime store on](#turn-the-runtime-store-on) for the node, if it is off.
+3. In the admin panel, open **Settings**, turn **Deliver purges on the log** on in the **Purge log** group, and save.
+4. On the control node, run `cdnfoundry-fleet update-node --node NAME --extra-env EDGE_PURGE_MARKERS=true`, then deploy the node.
+
+</div>
+
+**Check it:** after the node's next heartbeat, a new URL purge creates no task for that node, its status reaches `succeeded`, and a request for the URL is a `MISS`. The control database holds the node's position in `edges.purge_log_applied_sequence`.
+
+**Turn it off:** set `EDGE_PURGE_MARKERS=false` for the node and deploy it. Keep `EDGE_RUNTIME_STORE` on: the cells keep honouring the markers already in the store. The next heartbeat hands the node back to tasks, including tasks for open purges it had not applied. If you also turn the runtime store off, purge everything for the affected domains afterwards. Turning the **Purge log** setting off returns every node to tasks and keeps already written log entries readable.
+
+A purge on the log stays `running` while a following node has not applied it, as a task purge does for a node that is down. It no longer waits for a node that is disabled or removed.
+
 ### Settings
 
 | Setting | Where | Meaning |

@@ -233,6 +233,14 @@ return [
                 'recompile_chunk_domains' => ['type' => 'integer', 'label' => 'Recompile chunk (domains)', 'default' => 1000, 'description' => 'Domains one job compiles and writes to the change log in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer; a smaller one spreads the work over more workers.', 'rules' => ['required', 'integer', 'between:500,2000']],
             ],
         ],
+        'purge_log' => [
+            'label' => 'Purge log',
+            'description' => 'Delivers URL and full-cache purges to edges as one signed log that each edge reads, instead of one task for each edge. It is off by default. An edge uses it only when its agent has EDGE_PURGE_MARKERS turned on; every other edge keeps receiving purge tasks.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Deliver purges on the log', 'default' => false, 'description' => 'When on, a purge is written to the purge log, and edges that follow it read it and need no task. When off, every edge gets a task, as before. Turning it off does not remove purges already written.', 'rules' => ['required', 'boolean']],
+                'entries_per_response' => ['type' => 'integer', 'label' => 'Purges per response', 'default' => 1000, 'description' => 'The most purges one response to an edge holds. An edge that is behind reads the rest in the next response.', 'rules' => ['required', 'integer', 'between:100,5000']],
+            ],
+        ],
         'origin_safety' => [
             'label' => 'Origin destination safety',
             'description' => 'Additional network policy applied in both the control plane and edge agent after DNS resolution.',

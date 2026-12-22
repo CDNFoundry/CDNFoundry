@@ -462,6 +462,16 @@ new input. Other unknown stored fields still fail validation.
 
 - `recompile_chunk_domains`: how many domains one job compiles and writes to the [change log](../architecture/change-log.md) in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer. A smaller chunk spreads the work over more workers. A change applies to the next recompile plan, not to one in flight. Saving it changes no runtime state.
 
+## Purge log
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | false | true or false |
+| `entries_per_response` | 1,000 | 100–5,000 |
+
+- `enabled`: **Deliver purges on the log**. Edges whose agent has `EDGE_PURGE_MARKERS` on read purges from the signed [purge log](../architecture/change-log.md#the-purge-log) and get no task. Every other edge keeps receiving tasks. Turning it off returns every edge to tasks.
+- `entries_per_response`: **Purges per response**. The most purges one response holds. An agent asks for at most 1,000 at a time, so a higher value has no effect on the shipped agent.
+
 ## Origin safety
 
 | Field | Default | Allowed |

@@ -1013,6 +1013,7 @@ services:
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
       # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
+      EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-a:9105/metrics
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.10.10","fd00:cd0f:10::10"]'
@@ -1217,6 +1218,7 @@ services:
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
       # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
+      EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-b:9105/metrics
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.20.10"]'

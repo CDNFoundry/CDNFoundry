@@ -14,7 +14,7 @@ A cache keeps copies of origin responses on the edge. A hit is served from the c
 | Storage | Each cell has its own persistent cache volume. Keys separate domain, policy, epoch, and URL generation |
 | Key | Lookup and URL purge use the same normalized key |
 | Full purge | Raises a per-domain epoch number. Nothing scans the disk |
-| URL purge | One durable task per edge |
+| URL purge | One durable task per edge, or one entry in the purge log that edges read |
 | Development mode | Bypasses the cache until a fixed time |
 | Failure | The same task is retried and the backlog is visible |
 
@@ -66,8 +66,10 @@ sequenceDiagram
 
 Code path: `core/app/Actions/DispatchCachePurge.php`, `edge-agent/main.go` (`runCachePurge`) and `edge-agent/cache_purges.go`, and the `cache_purge` action in `docker/openresty/runtime.lua` (`control`). An agent restores the stored purges to a cell that restarted.
 
+An edge with purge markers reads purges from the signed [purge log](../architecture/change-log.md#the-purge-log) instead. It writes them to its runtime store, the cells read them there, and it gets no task. This is off by default; see [Purge on the log](../operations/runtime-generations.md#purge-on-the-log).
+
 ::: info Purge completion
-A `202` reply proves only that the purge tasks exist. Check the purge status, then
+A `202` reply proves only that the purge is recorded. Check the purge status, then
 request the URL and look for a MISS.
 :::
 
@@ -242,8 +244,8 @@ Use `{"type": "all"}` for a full purge. Follow progress with `GET /api/domains/{
 - `urls`, which accepts 1 to 100 distinct URLs and generates exact cache keys.
 
 The payload is limited to 128 KiB. A domain may have at most 1,000 outstanding
-(pending or running) purges. The control plane creates one durable task per eligible edge and returns
-`202`. The idempotency key and task ID make repeats safe.
+(pending or running) purges. The control plane records the purge, creates one durable task per edge that
+does not read the purge log, and returns `202`. The idempotency key and task ID make repeats safe.
 
 A purge URL must be absolute, use `http` or `https`, belong to the domain, use
 the default port, and carry no credentials (`user@`) and no fragment (`#`).
@@ -260,6 +262,9 @@ cell restart. A purge that would exceed the 50,000-key bound fails with
 `cache_purge_capacity_exceeded` instead of being forgotten. Failed delivery
 keeps the same task, records `last_error`, and retries with a bounded delay.
 Traffic continues throughout.
+
+An edge with [purge markers](../architecture/change-log.md#the-purge-log) has no 16 MiB dictionary bound and no
+50,000-key bound: markers are records in its runtime store, are never evicted early, and survive a cell restart.
 
 **If the purge does not finish:** read the purge status and its `last_error`. Fix the edge or its connection and the retry completes the same task. If you get `cache_purge_capacity_exceeded`, the agent already holds 50,000 URL purges. Use a full purge instead.
 

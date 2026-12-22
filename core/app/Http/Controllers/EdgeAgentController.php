@@ -36,6 +36,7 @@ use App\Support\OriginHealth;
 use App\Support\OriginPolicy;
 use App\Support\PlatformSettings;
 use App\Support\PowerDnsClient;
+use App\Support\PurgeLog;
 use App\Support\RuntimeVersions;
 use App\Support\SecurityConfig;
 use App\Support\SharedKeyEpochs;
@@ -289,6 +290,7 @@ class EdgeAgentController extends Controller
             'change_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_source' => ['sometimes', 'string', 'max:64'],
             'change_log_served_sequence' => ['sometimes', 'integer', 'min:0'],
+            'purge_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow' => ['sometimes', 'array', 'max:16'],
             'change_log_shadow.applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.segments_applied' => ['sometimes', 'integer', 'min:0'],
@@ -453,6 +455,13 @@ class EdgeAgentController extends Controller
         ]);
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
         $edge->refresh();
+        // Reporting a purge log position enrols a host and keeps it enrolled; no longer reporting one hands it back to tasks.
+        if (isset($data['purge_log_applied_sequence'])) {
+            PurgeLog::note($edge, (int) $data['purge_log_applied_sequence']);
+        } elseif ($edge->purge_log_applied_sequence !== null) {
+            PurgeLog::leave($edge);
+        }
+        PurgeLog::settle();
         $endpointRoutingChanged = false;
         if (isset($data['gateway'])) {
             $gatewayReady = (bool) ($data['gateway']['ready'] ?? false);
@@ -910,9 +919,13 @@ class EdgeAgentController extends Controller
         if ($row->type === 'cache_purge' && $row->cache_purge_id !== null) {
             $purge = CachePurge::query()->find($row->cache_purge_id);
             if ($purge !== null) {
-                $tasks = $purge->tasks()->get();
-                $terminal = $tasks->isNotEmpty() && $tasks->every(fn (EdgeTask $task): bool => in_array($task->status, ['succeeded', 'failed'], true));
-                $purge->update(['status' => $terminal ? ($tasks->contains('status', 'failed') ? 'failed' : 'succeeded') : 'running']);
+                if ($purge->delivered_by_log) {
+                    PurgeLog::refreshStatus($purge);
+                } else {
+                    $tasks = $purge->tasks()->get();
+                    $terminal = $tasks->isNotEmpty() && $tasks->every(fn (EdgeTask $task): bool => in_array($task->status, ['succeeded', 'failed'], true));
+                    $purge->update(['status' => $terminal ? ($tasks->contains('status', 'failed') ? 'failed' : 'succeeded') : 'running']);
+                }
             }
         }
         if ($row->type === 'emergency_mode' && isset($row->payload['operation_id'])) {

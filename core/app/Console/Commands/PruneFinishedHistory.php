@@ -9,6 +9,7 @@ use App\Models\DomainNameTombstone;
 use App\Models\EdgeTask;
 use App\Models\TlsOrder;
 use App\Support\PlatformSettings;
+use App\Support\PurgeLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,10 @@ class PruneFinishedHistory extends Command
         $days = fn (string $key): Carbon => now()->subDays($settings->integer('operations', $key));
 
         $purges = CachePurge::query()->whereIn('status', ['succeeded', 'failed'])->where('updated_at', '<', $days('cache_purge_retention_days'))->orderBy('updated_at')->limit($batch)->pluck('id');
+        // Recorded before the delete: a purge log reader behind a deleted row must be told that it missed something.
+        if ($purges->isNotEmpty()) {
+            PurgeLog::notePruned((int) CachePurge::query()->whereIn('id', $purges)->where('delivered_by_log', true)->max('sequence'));
+        }
         $purgesDeleted = $purges->isEmpty() ? 0 : CachePurge::query()->whereIn('id', $purges)->delete();
 
         $tasks = EdgeTask::query()->whereIn('status', ['succeeded', 'failed'])->where('updated_at', '<', $days('edge_task_retention_days'))->orderBy('updated_at')->limit($batch)->pluck('id');

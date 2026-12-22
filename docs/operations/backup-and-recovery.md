@@ -277,6 +277,8 @@ Then it runs migrations, writes a restore receipt, and queues global DNS, edge, 
 
 Never give a normal long-running `core` container permanent restore permission.
 
+If any edge reads the [purge log](../architecture/change-log.md#the-purge-log), a restored database can number new purges below the position those edges already applied, and they would not read them. Before you accept purges, set the sequence above every position: `SELECT setval('cache_purge_sequence', <a number above the last purge sequence before the failure>);`. Then purge everything for the domains that purged between the backup and the failure.
+
 ## Post-restore qualification
 
 Check each of these:

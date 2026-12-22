@@ -967,6 +967,21 @@ function M.store_error(message)
     end
 end
 
+-- The purge markers of the store, when the agent keeps them there. A store without them is looked at again after a
+-- second, so a cell that never gets markers pays almost nothing and one that does sees them within that second.
+function M.store_purge(base, domain)
+    local S = M.STORE
+    if not S.handle then return nil end
+    if not S.purging and S.purge_checked and ngx.now() - S.purge_checked < 1 then return nil end
+    local found, err = S.handle:purge(ngx.md5_bin(base), domain)
+    if err then
+        M.store_error(err)
+        return nil, err
+    end
+    S.purging, S.purge_checked = found ~= nil, ngx.now()
+    return found
+end
+
 function M.store_attach(decoded)
     local S = M.STORE
     local info = decoded.store
@@ -2987,6 +3002,17 @@ local function request_cache_key(domain, host, cache, cache_rule)
     local runtime_epoch = tonumber(dictionary:get("cache:epoch:" .. domain)) or 0
     local epoch = math.max(configured_epoch, runtime_epoch)
     local generation = ngx.shared.cache_purges:get("u:" .. ngx.md5(base)) or 0
+    -- With purge markers in the store they are authoritative and never evicted. The dictionary still counts, so a
+    -- purge that reached this cell as a command before or after the store had markers is never undone.
+    local marked, marker_error = M.store_purge(base, domain)
+    if marker_error or (marked and not marked.ready) then
+        -- What was purged cannot be known yet, so nothing is looked up in or admitted to the cache.
+        return "uncacheable|purge_state", 0, "uncacheable", "purge_state_unavailable"
+    end
+    if marked then
+        epoch = math.max(epoch, marked.epoch)
+        generation = math.max(generation, marked.generation)
+    end
     local rule_action = cache_rule and cache_rule.action
     -- The TTL and the policy digest depend only on the domain's cache settings and the matching rule, which a loaded snapshot
     -- never changes, so they are computed once per settings table and rule and kept while that snapshot is in use.

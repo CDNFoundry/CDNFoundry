@@ -26,4 +26,16 @@ return [
     // The optional object store: off unless it is turned on and has an endpoint. While it is off, segments stay in
     // PostgreSQL and delivery reads them there.
     'store_enabled' => filter_var(env('OBJECT_STORE_ENABLED', false), FILTER_VALIDATE_BOOLEAN) && (string) env('OBJECT_STORE_ENDPOINT', '') !== '',
+    // The purge log: purges written as one ordered list that each edge reads.
+    'purge_log' => [
+        // The longest a request may wait for a new purge, and how often the wait looks for one.
+        'wait_maximum_seconds' => 20,
+        'poll_interval_milliseconds' => 100,
+        // The largest response body, whatever the entry limit says.
+        'response_bytes' => 2097152,
+        // Requests per minute and identity on the purge log routes.
+        'requests_per_minute' => 12000,
+        // An edge that asked for the log this recently is served by it and gets no purge task.
+        'enrolment_seconds' => 900,
+    ],
 ];
