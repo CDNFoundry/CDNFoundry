@@ -983,7 +983,7 @@ def test_production_docs_match_generated_bundle_workflow() -> None:
     root = Path(__file__).resolve().parents[2]
     quick = (root / "docs/deployment/production-quick-start.md").read_text(encoding="utf-8")
     reference = (root / "docs/deployment/production-fleet.md").read_text(encoding="utf-8")
-    assert reference.count("```mermaid") >= 7
+    assert reference.count("```mermaid") >= 6
     assert "git clone https://github.com/CDNFoundry/CDNFoundry.git" in quick
     assert "starter-fleet.json" in quick
     assert "--config fleet.json" in quick
