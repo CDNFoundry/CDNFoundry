@@ -16,44 +16,53 @@ hosts, and each server pulls its configuration from the control plane.
 **Where:** **Infrastructure → Topology**, at `/admin/topology`.
 **Who:** administrators.
 
-<Screenshot name="admin-topology" alt="The Topology page: the control plane, DNS clusters, regional hubs, PoPs, and the telemetry pipeline drawn in region rows and role columns, with a line legend under the map and a details panel beside it." caption="Topology. The platform as the control plane records it." />
+<Screenshot name="admin-topology" alt="The Topology page: the telemetry row with its event rate on top, then the control plane, DNS clusters, regional hubs, and PoPs in region rows and role columns, with a line legend under the map." caption="Topology. The platform as the control plane records it." />
 
-**Topology** draws the platform from what the control plane already records: the control node and its standby, each DNS
-cluster, each regional hub, each PoP, and the telemetry pipeline. Rows are regions and columns are roles. Each box shows
-the name, its role and a dot with its health; the health is also its name, so color is never the only signal. It reads
-the same bounded graph as the administrator topology API and changes nothing.
+**Topology** draws the platform from what the control plane already records. The **Telemetry** row at the top shows the path of
+analytics events. Below it, rows are regions and columns are roles: the control node and its standby, each DNS cluster,
+each regional hub, and each PoP. Each box shows the name, a note, and a dot with its health; the health is also a word in
+its details, so color is never the only signal. The name of a region is followed by its number of PoPs and how many are failed
+or disabled. The page reads the same bounded graph as the administrator topology API and changes nothing.
 
-A line is drawn only for a relation the control plane records:
+A line is drawn only for a relation the control plane records or Prometheus measures:
 
 | Line | Drawn between | It is current when |
 | --- | --- | --- |
 | **Heartbeat to control** | Control and each PoP or hub | The PoP or hub reported inside the edge heartbeat window |
 | **Reads the change log from its hub** | A PoP and the hub its agent reported | The agent reported that source inside the heartbeat window |
-| **Zone updates from control** | Control and each DNS cluster | Never moves: the last health test is shown as **Recorded**, because no freshness window says it is current |
+| **Zone updates from control** | Control and each DNS cluster | Never: the last health test is shown as **Recorded**, because no freshness window says it is current |
 | **Control replication** | The active and the standby control node | The standby reported in the last 5 minutes |
-| **Telemetry pipeline** | Vector and ClickHouse | Never moves: shown as **Recorded** |
+| **Telemetry events** | PoPs and DNS, Vector, and ClickHouse | Events moved in the last 5 minutes |
+| **Metrics read by Prometheus** | Vector, ClickHouse, and Loki, each to Prometheus | The last scrape of that service succeeded |
 
-A line moves only while it is **Current**. **Stale** (reported, but not recently), **Failed** (a host is failed),
-**Recorded**, and **Not reported** are still lines with their own pattern and name in the legend. Under your system's
-reduced motion setting nothing moves. The panel records no traffic volume, so no line shows one, and no line is drawn from
-a PoP to telemetry because nothing records that relation.
+A line is **Current**, **Stale** (reported, but not recently), **Failed**, **Recorded**, or **Not reported**. Each has its own
+pattern in the legend. No line moves.
 
-1. Open **Topology**. The map fits the page.
+**Heartbeat to control** starts hidden, because one line per PoP would cover the map and the dot of a PoP already says whether
+it reports. Select a node to see all of its own lines.
+
+The number on the line between Vector and ClickHouse is the average number of events per minute that Vector sent to ClickHouse
+over the last 5 minutes. *Losing 12 events/min* on a failed line means Vector dropped events it could not store. *No events*
+means nothing was sent. A box with *Did not answer* failed its health check, which waits at most 2 seconds. Without
+Prometheus the row is still drawn, and its lines say **Not reported**.
+
+1. Open **Topology**. The map opens at full width from the top. Drag to see more, or press **Zoom out**.
 2. Select a node, or focus it and press **Enter**. The side panel shows its kind, health, version (the agent version of a
-   PoP or hub), region, cells, last report, and its lines. A PoP, hub, or edge links to its page under **Edges**.
+   PoP or hub), region, cells, last report, and its lines, and the map dims the lines of other nodes. A PoP, hub, or edge links to its page under **Edges**.
+   Select the node again, select an empty part of the map, or press **Close details** or **Escape** to close it.
 3. Press **Zoom in**, **Zoom out**, or **Reset view**, or press `+`, `-`, and `0` with the map focused. Drag to pan, or use the
    arrow keys. Hold Ctrl and scroll to zoom with the wheel.
 4. Press **Full screen**, or press `f` with the map focused. **Escape** leaves full screen.
-5. Clear a box under the map to hide one kind of line.
+5. Select or clear a box under the map to show or hide one kind of line. The selected node shows its own lines either way.
 
 **Expected result:** health and line states update every 10 seconds while the tab is visible and stop while it is hidden. If
 a PoP is added or removed, the page says so and offers **Reload the map**. With ClickHouse down the page still loads, and
-only the **Telemetry** column shows *Failed*.
+only the **Telemetry** row shows *Failed*.
 
-The page reads the same payload as `GET /admin/system/topology`. Each node carries `id`, `kind` (`control`, `dns`, `hub`,
+The page reads the same payload as `GET /admin/system/topology`, at most 15 seconds old for the telemetry row. Each node carries `id`, `kind` (`control`, `dns`, `hub`,
 `edge`, `cell`, or `telemetry`), `label`, `status`, `detail`, `version`, `region`, `cells`, `reported_at`, and `url`. Each link
-carries `from`, `to`, `kind` (`heartbeat`, `changelog`, `zone`, `replication`, `cells`, or `telemetry`), `status`, and
-`activity` (`live`, `stale`, `failed`, `recorded`, or `unknown`). Cells are in the API payload but are counted in their PoP
+carries `from`, `to`, `kind` (`heartbeat`, `changelog`, `zone`, `replication`, `cells`, `telemetry`, or `metrics`), `status`,
+`activity` (`live`, `stale`, `failed`, `recorded`, or `unknown`), and `label` (the event rate, or null). Cells are in the API payload but are counted in their PoP
 on the page, not drawn.
 
 The map draws at most 60 nodes. A column in one region shows the first 6 nodes and one dashed box such as *+5 more pops*,

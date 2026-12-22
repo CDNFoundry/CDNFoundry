@@ -620,20 +620,23 @@ already knows from your plan:
 | Control replication to the standby | The active control node and the standby | Only with a standby |
 | Telemetry to the monitoring host | Every other host and the monitoring host | Only when monitoring runs on its own host |
 
-A line moves only while the relation is current. **Current** means both hosts answered the last probe and the probe is no older
+**Current** means both hosts answered the last probe and the probe is no older
 than two probe rounds (at least 90 seconds). **Fleet is working on it** means an action is running a step on one of them.
 **Stale** means a probe is older than that, **Failed** means a host was unreachable, and **Not probed** means Fleet has not
-probed it yet. Only **Current** and **Fleet is working on it** move. The state is also in the line's name, the legend under
-the map, and the host's details, so nothing depends on color or motion. Under your system's reduced motion setting no line
-moves. Fleet never measures traffic, so a line has no volume.
+probed it yet. The state is also in the line's name, the legend under the map, and the host's details, so nothing depends on
+color. No line moves. Fleet never measures traffic, so a line has no volume.
+
+Heartbeat and telemetry lines start hidden, because they join every host to one other and would cover the map. Select a host
+to see all of its own lines, or select the box of that kind under the map to show them all. The name of a region is followed
+by its number of hosts and how many are unreachable.
 
 1. Select a host, or focus it and press **Enter**. The side panel shows its role, health, version, hardware
    (cores, memory, system disk) when Fleet has read it, region, location, PoP, and every line it has, with a link to its
-   node page. Press **Escape** to close it.
+   node page. Select the host again, select an empty part of the map, or press **Close** or **Escape** to close it.
 2. Use **Zoom in**, **Zoom out**, and **Reset view**, or press `+`, `-`, and `0` while the map has focus. Drag the map or press
    the arrow keys to pan. Hold Ctrl and scroll to zoom with the wheel.
 3. Press **Full screen**, or press `f` with the map focused. **Escape** leaves full screen.
-4. Clear a box under the map to hide one kind of line.
+4. Select or clear a box under the map to show or hide one kind of line. The selected host shows its own lines either way.
 
 **Expected result:** the dots and lines change by themselves every 10 seconds while the tab is visible, with no page reload.
 A cell with more than 6 hosts shows the first 6 and one dashed box such as **+5 more edges** that links to **Inventory**.

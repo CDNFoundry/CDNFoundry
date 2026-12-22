@@ -130,7 +130,7 @@ The specs in `tests/browser/specs`:
 | Spec | Covers |
 | --- | --- |
 | `spike.spec.ts` | Key workflows, with snapshots |
-| `topology.spec.ts` | The administrator Topology page: nodes, line states, zoom, pan, details, full screen, keyboard, reduced motion, and access |
+| `topology.spec.ts` | The administrator Topology page: nodes, line states, zoom, pan, details, full screen, keyboard, telemetry row, and access |
 | `every-screen.spec.ts` | Loads every screen of both panels and runs axe on each |
 | `zz-crawl.spec.ts` | Runs last. Opens every sidebar link, list record, action, and tab, and fails on any server error or uncaught JavaScript error |
 | `first-run-setup.spec.ts` | Hides the first-run wizard once the system has data |
