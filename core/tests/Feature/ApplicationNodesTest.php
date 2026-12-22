@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ExportRequestLogs;
 use App\Jobs\RunScheduledCommand;
 use App\Support\Cluster;
+use App\Support\SystemHealth;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -121,6 +122,14 @@ class ApplicationNodesTest extends TestCase
         $this->assertSame('log_exports', (new RunScheduledCommand('cdnf:log-exports:prune', 'log_exports'))->queue);
         $this->assertSame('scheduled', (new RunScheduledCommand('cdnf:metrics:snapshot'))->queue);
         $this->assertSame('log_exports', (new ExportRequestLogs('x'))->queue);
+    }
+
+    public function test_the_scheduled_lane_is_watched_only_with_several_nodes(): void
+    {
+        $this->assertNotContains('scheduled', SystemHealth::lanes());
+        $this->asNode('app-1');
+        $this->assertContains('scheduled', SystemHealth::lanes());
+        $this->assertArrayHasKey('scheduled', $this->horizon('app-1', 'application')['defaults']);
     }
 
     /** @return array<string, mixed> */
