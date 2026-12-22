@@ -491,6 +491,14 @@ test('zoom, pan, full screen, and details work with the mouse', async ({ page })
     await expect(detail.getByRole('link', { name: 'Open the node page' })).toHaveAttribute('href', '/nodes/fx-edge-as-2');
 });
 
+test('the first view of the overview map shows a whole host', async ({ page }) => {
+    await page.goto('/');
+    const view = (await page.locator('.fleet-map .map-view').boundingBox())!;
+    const hosts = await Promise.all((await page.locator('.fleet-map .node[data-node] rect').all()).map((host) => host.boundingBox()));
+    // A host box is 175 units wide; below 100 px its name cannot be read.
+    expect(hosts.some((h) => h && h.width > 100 && h.x >= view.x && h.y >= view.y && h.x + h.width <= view.x + view.width && h.y + h.height <= view.y + view.height)).toBe(true);
+});
+
 test('the map works from the keyboard', async ({ page }) => {
     await page.goto(MAP);
     const svg = page.locator('.map-view svg');

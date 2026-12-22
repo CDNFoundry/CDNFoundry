@@ -364,7 +364,13 @@
     all('[data-map-kind]', root).forEach(function (box2) {
       box2.addEventListener('change', paintLinks);
     });
-    if (view.clientWidth && view.clientWidth < 700) { zoom(2.2, base[0], base[1]); }
+    // A narrow screen starts readable at the first columns, and tall enough to show the hosts of a short, wide map.
+    if (view.clientWidth && view.clientWidth < 700) {
+      box[2] = base[2] / 2.2;
+      box[3] = Math.min(base[3], box[2] * 0.9);
+      svg.style.aspectRatio = box[2] + ' / ' + box[3];
+      put();
+    }
   }
 
   var LINK_WORD = { live: 'Current', updating: 'Fleet is working on it', stale: 'Stale', failed: 'Failed', unknown: 'Not probed' };
