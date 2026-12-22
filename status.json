@@ -133,62 +133,12 @@
   {
    "ecosystem": "image",
    "from": "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
-   "id": "CVE-2026-97044",
-   "package": "caddy",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
-   "id": "CVE-2026-97047",
-   "package": "caddy",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
-  },
-  {
-   "ecosystem": "image",
-   "from": "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
-   "id": "CVE-2026-97048",
-   "package": "caddy",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
-   "id": "CVE-2026-97049",
-   "package": "caddy",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
    "id": "CVE-2026-97050",
    "package": "caddy",
    "reason": "no image in the same tag line fixes it",
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-97050"
-  },
-  {
-   "ecosystem": "image",
-   "from": "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
-   "id": "CVE-2026-97053",
-   "package": "caddy",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
   },
   {
    "ecosystem": "image",
@@ -199,26 +149,6 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-124747"
-  },
-  {
-   "ecosystem": "image",
-   "from": "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168",
-   "id": "CVE-2026-97044",
-   "package": "chrislusf/seaweedfs",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168",
-   "id": "CVE-2026-97047",
-   "package": "chrislusf/seaweedfs",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
   },
   {
    "ecosystem": "image",
@@ -349,6 +279,16 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-54369"
+  },
+  {
+   "ecosystem": "image",
+   "from": "debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747",
+   "id": "CVE-2026-146838",
+   "package": "debian",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146838"
   },
   {
    "ecosystem": "image",
@@ -563,6 +503,16 @@
   {
    "ecosystem": "image",
    "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146838",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146838"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
    "id": "CVE-2026-113351",
    "package": "golang",
    "reason": "there is no upstream fix",
@@ -619,6 +569,16 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-137717"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-144713",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-144713"
   },
   {
    "ecosystem": "image",
@@ -1252,116 +1212,6 @@
   },
   {
    "ecosystem": "image",
-   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
-   "id": "CVE-2026-137181",
-   "package": "grafana/grafana",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-137181"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
-   "id": "CVE-2026-97044",
-   "package": "grafana/grafana",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
-   "id": "CVE-2026-97047",
-   "package": "grafana/grafana",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
-   "id": "CVE-2026-97048",
-   "package": "grafana/grafana",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
-   "id": "CVE-2026-97049",
-   "package": "grafana/grafana",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
-   "id": "CVE-2026-97053",
-   "package": "grafana/grafana",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
-   "id": "CVE-2026-97044",
-   "package": "grafana/loki",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
-   "id": "CVE-2026-97047",
-   "package": "grafana/loki",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
-   "id": "CVE-2026-97048",
-   "package": "grafana/loki",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
-   "id": "CVE-2026-97049",
-   "package": "grafana/loki",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
-   "id": "CVE-2026-97053",
-   "package": "grafana/loki",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
-  },
-  {
-   "ecosystem": "image",
    "from": "nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7",
    "id": "CVE-2026-124747",
    "package": "nginx",
@@ -1489,6 +1339,16 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-124747"
+  },
+  {
+   "ecosystem": "image",
+   "from": "node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e",
+   "id": "CVE-2026-127109",
+   "package": "node",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-127109"
   },
   {
    "ecosystem": "image",
@@ -2243,6 +2103,16 @@
   {
    "ecosystem": "image",
    "from": "postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b",
+   "id": "CVE-2026-144713",
+   "package": "postgres",
+   "reason": "no image in the same tag line fixes it",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-144713"
+  },
+  {
+   "ecosystem": "image",
+   "from": "postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b",
    "id": "CVE-2026-40355",
    "package": "postgres",
    "reason": "no image in the same tag line fixes it",
@@ -2662,56 +2532,6 @@
   },
   {
    "ecosystem": "image",
-   "from": "postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b",
-   "id": "CVE-2026-97044",
-   "package": "postgres",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b",
-   "id": "CVE-2026-97047",
-   "package": "postgres",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
-  },
-  {
-   "ecosystem": "image",
-   "from": "postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b",
-   "id": "CVE-2026-97048",
-   "package": "postgres",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b",
-   "id": "CVE-2026-97049",
-   "package": "postgres",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b",
-   "id": "CVE-2026-97053",
-   "package": "postgres",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
-  },
-  {
-   "ecosystem": "image",
    "from": "powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23",
    "id": "CVE-2026-76642",
    "package": "powerdns/dnsdist-21",
@@ -2779,6 +2599,16 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-136270"
+  },
+  {
+   "ecosystem": "image",
+   "from": "powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23",
+   "id": "CVE-2026-146838",
+   "package": "powerdns/dnsdist-21",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146838"
   },
   {
    "ecosystem": "image",
@@ -3123,12 +2953,32 @@
   {
    "ecosystem": "image",
    "from": "powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758",
+   "id": "CVE-2026-144713",
+   "package": "powerdns/pdns-auth-51",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-144713"
+  },
+  {
+   "ecosystem": "image",
+   "from": "powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758",
    "id": "CVE-2026-54369",
    "package": "powerdns/pdns-auth-51",
    "reason": "there is no upstream fix",
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-54369"
+  },
+  {
+   "ecosystem": "image",
+   "from": "powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758",
+   "id": "CVE-2026-146838",
+   "package": "powerdns/pdns-auth-51",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146838"
   },
   {
    "ecosystem": "image",
@@ -3483,26 +3333,6 @@
   {
    "ecosystem": "image",
    "from": "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a",
-   "id": "CVE-2026-97044",
-   "package": "prom/alertmanager",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a",
-   "id": "CVE-2026-97047",
-   "package": "prom/alertmanager",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a",
    "id": "CVE-2026-84445",
    "package": "prom/alertmanager",
    "reason": "no image in the same tag line fixes it",
@@ -3539,36 +3369,6 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-97031"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a",
-   "id": "CVE-2026-97048",
-   "package": "prom/alertmanager",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a",
-   "id": "CVE-2026-97049",
-   "package": "prom/alertmanager",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a",
-   "id": "CVE-2026-97053",
-   "package": "prom/alertmanager",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
   },
   {
    "ecosystem": "image",
@@ -3739,26 +3539,6 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-78669"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc",
-   "id": "CVE-2026-97044",
-   "package": "prom/blackbox-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc",
-   "id": "CVE-2026-97047",
-   "package": "prom/blackbox-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
   },
   {
    "ecosystem": "image",
@@ -4042,36 +3822,6 @@
   },
   {
    "ecosystem": "image",
-   "from": "prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc",
-   "id": "CVE-2026-97048",
-   "package": "prom/blackbox-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc",
-   "id": "CVE-2026-97049",
-   "package": "prom/blackbox-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc",
-   "id": "CVE-2026-97053",
-   "package": "prom/blackbox-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
-  },
-  {
-   "ecosystem": "image",
    "from": "prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0",
    "id": "CVE-2026-56854",
    "package": "prom/node-exporter",
@@ -4099,26 +3849,6 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-78669"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0",
-   "id": "CVE-2026-97044",
-   "package": "prom/node-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0",
-   "id": "CVE-2026-97047",
-   "package": "prom/node-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
   },
   {
    "ecosystem": "image",
@@ -4242,36 +3972,6 @@
   },
   {
    "ecosystem": "image",
-   "from": "prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0",
-   "id": "CVE-2026-97048",
-   "package": "prom/node-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0",
-   "id": "CVE-2026-97049",
-   "package": "prom/node-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0",
-   "id": "CVE-2026-97053",
-   "package": "prom/node-exporter",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
-  },
-  {
-   "ecosystem": "image",
    "from": "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7",
    "id": "CVE-2026-85280",
    "package": "prom/prometheus",
@@ -4309,26 +4009,6 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-78669"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7",
-   "id": "CVE-2026-97044",
-   "package": "prom/prometheus",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7",
-   "id": "CVE-2026-97047",
-   "package": "prom/prometheus",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97047"
   },
   {
    "ecosystem": "image",
@@ -4379,36 +4059,6 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-97031"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7",
-   "id": "CVE-2026-97048",
-   "package": "prom/prometheus",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7",
-   "id": "CVE-2026-97049",
-   "package": "prom/prometheus",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
-  },
-  {
-   "ecosystem": "image",
-   "from": "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7",
-   "id": "CVE-2026-97053",
-   "package": "prom/prometheus",
-   "reason": "no image in the same tag line fixes it",
-   "severity": "HIGH",
-   "source": "Trivy",
-   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
   },
   {
    "ecosystem": "image",
@@ -4743,6 +4393,16 @@
   {
    "ecosystem": "image",
    "from": "timberio/vector:0.58.0-debian@sha256:1c1ea358c617ea0b23003d5af87f7a678b30f8f7096437e680380c47fc13d2d9",
+   "id": "CVE-2026-146838",
+   "package": "timberio/vector",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146838"
+  },
+  {
+   "ecosystem": "image",
+   "from": "timberio/vector:0.58.0-debian@sha256:1c1ea358c617ea0b23003d5af87f7a678b30f8f7096437e680380c47fc13d2d9",
    "id": "CVE-2026-103111",
    "package": "timberio/vector",
    "reason": "no image in the same tag line fixes it",
@@ -5052,7 +4712,348 @@
   }
  ],
  "excepted": [],
- "fixes": [],
+ "fixes": [
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-137181",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-137181"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97044",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97044"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97048",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97048"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97049",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97049"
+  },
+  {
+   "ecosystem": "image",
+   "from": "grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b",
+   "id": "CVE-2026-97053",
+   "package": "grafana/grafana",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "to": "grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-97053"
+  }
+ ],
  "latest_patch": null,
  "latest_release": {
   "commit": "c61d8a5b32ee485d694af3602d38e6195bc2aa95",
@@ -5061,8 +5062,8 @@
   "tag": "v2.10.0"
  },
  "minimum_severity": "HIGH",
- "result": "blocked-fixes",
- "run_at": "2026-12-21T10:54:23Z",
+ "result": "fix-available",
+ "run_at": "2026-12-22T10:30:27Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.10",
  "sources": {
