@@ -459,8 +459,7 @@ a diagram.
 
 ### FEAT-11: origin load balancing with pools, steering and health-based failover
 
-Status: **open, planned for the release after the next one** (not part of the release that closes the performance
-programme items now in progress). Admitted by the owner on 2026-12-23.
+Status: **open, planned for 2.12.0 or 2.13.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
 failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
