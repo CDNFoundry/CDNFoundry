@@ -943,6 +943,11 @@ This stage removes the walls. Nothing else reaches the target without it.
   task rows per second at the control plane (calculated); purge markers are never evicted early.
 - **Acceptance:** 2,000 URL purges per second for one hour: p95 from accepted to stale on 99 % of hosts below 2 s,
   and no purged object served afterwards in a sampled check of 10,000 keys.
+- **Status (implemented, hardware acceptance not met):** purges can travel on one signed, ordered log read through the
+  hubs, off by default. The edge writes URL markers and full-purge epochs into the runtime store, and a purge completes by
+  applied sequence. Hosts that do not follow the log keep their tasks. A long poll with a 100 ms pause groups purges; there
+  are no pre-cut segments. Qualified on one host over IPv4 and IPv6: 1,800 purges, accepted to stale 0.62 s at p95. **Open
+  gate:** 2,000 purges per second for one hour with the sampled check of 10,000 keys, which needs hardware.
 
 #### Stage: control plane at a million domains
 

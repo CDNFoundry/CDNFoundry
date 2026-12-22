@@ -12,6 +12,8 @@ single source of truth; `make version-check` enforces it.
 - **An optional packet filter for edge and DNS hosts**, off by default: `cdnfoundry-fleet packet-filter`. It drops
   malformed packets and limits new connections and UDP packets per source. It does not absorb a flood larger than the
   uplink. See [Fleet engine](docs/operations/fleet-engine.md).
+- **An optional purge log**, off by default. Edges can read URL and domain purges from one signed log and keep them in
+  their runtime store, instead of receiving one task for each purge. See [Cache](docs/guides/cache.md).
 
 ### Changed
 
