@@ -6,12 +6,19 @@ import DocTabs from './DocTabs.vue'
 import MermaidDiagram from './MermaidDiagram.vue'
 import PageFeedback from './PageFeedback.vue'
 import Screenshot from './Screenshot.vue'
+import Season from './Season.vue'
+import '../../../core/resources/season/season.css'
 import './custom.css'
 
 export default {
   extends: DefaultTheme,
   Layout() {
-    return h(DefaultTheme.Layout, null, { 'doc-after': () => h(PageFeedback) })
+    return h(DefaultTheme.Layout, null, {
+      'doc-after': () => h(PageFeedback),
+      'home-hero-after': () => h(Season, { part: 'greeting' }),
+      'sidebar-nav-after': () => h(Season, { part: 'scene' }),
+      'nav-bar-content-after': () => h(Season, { part: 'toggle' })
+    })
   },
   enhanceApp({ app }) {
     // Loaded only on the API reference page, so the other pages do not carry Scalar.
