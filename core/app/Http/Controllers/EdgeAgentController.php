@@ -288,6 +288,7 @@ class EdgeAgentController extends Controller
             'change_log_verified_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_source' => ['sometimes', 'string', 'max:64'],
+            'change_log_served_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow' => ['sometimes', 'array', 'max:16'],
             'change_log_shadow.applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.segments_applied' => ['sometimes', 'integer', 'min:0'],
@@ -300,6 +301,13 @@ class EdgeAgentController extends Controller
             'change_log_shadow.differences' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.entries_rejected' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.rejection' => ['sometimes', 'string', 'max:500'],
+            'change_log_shadow.log_only' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.refused' => ['sometimes', 'array', 'max:20'],
+            'change_log_shadow.refused.*' => ['array'],
+            'change_log_shadow.refused.*.sequence' => ['required', 'integer', 'min:0'],
+            'change_log_shadow.refused.*.kind' => ['required', 'string', 'max:32'],
+            'change_log_shadow.refused.*.key' => ['required', 'string', 'max:255'],
+            'change_log_shadow.refused_more' => ['sometimes', 'boolean'],
             'change_log_shadow.samples' => ['sometimes', 'array', 'max:5'],
             'change_log_shadow.samples.*' => ['string', 'max:300'],
             'identity_expires_at' => ['sometimes', 'integer', 'min:0'],
@@ -434,13 +442,14 @@ class EdgeAgentController extends Controller
                 ...(isset($data['change_log_shadow']) ? ['change_log_shadow' => [...$data['change_log_shadow'], 'reported_at' => now()->toIso8601String()]] : []),
             ]),
             ...(isset($data['runtime_versions']) ? ['runtime_versions' => $data['runtime_versions'], 'runtime_versions_reported_at' => now()] : []),
-            // The last change log sequence this agent verified, and the last it applied. Reported only; acknowledgement still follows the artifacts.
+            // The last change log sequence this agent verified, and the last it applied. The sequence the cells serve acknowledges a revision only when acknowledging by sequence is on.
             ...(isset($data['change_log_verified_sequence']) ? ['change_log_verified_sequence' => $data['change_log_verified_sequence']] : []),
             ...(isset($data['change_log_source']) ? [
                 'change_log_source' => $this->knownChangeLogSource($data['change_log_source']),
                 'change_log_source_reported_at' => now(),
             ] : []),
             ...(isset($data['change_log_applied_sequence']) ? ['change_log_applied_sequence' => $data['change_log_applied_sequence']] : []),
+            ...(isset($data['change_log_served_sequence']) ? ['change_log_served_sequence' => $data['change_log_served_sequence']] : []),
         ]);
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
         $edge->refresh();

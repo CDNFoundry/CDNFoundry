@@ -11,7 +11,9 @@ use App\Models\DomainEdgeCell;
 use App\Models\DomainEdgePlacement;
 use App\Models\Edge;
 use App\Models\EdgeArtifact;
+use App\Models\EdgeRevision;
 use App\Models\Operation;
+use App\Support\ComputedPlacement;
 use App\Support\PlatformSettings;
 use Illuminate\Support\Facades\DB;
 
@@ -53,6 +55,48 @@ class PromoteReadyEdgePlacements
     }
 
     /**
+     * The change log entry that carries the desired revision, and the domain it belongs to. Null where hosts are judged
+     * by their artifacts: acknowledging by sequence is off, or the revision was written before placement was published.
+     *
+     * @return array{sequence: int, domain: string}|null
+     */
+    private static function logEntryOfRevision(DomainEdgePlacement $placement): ?array
+    {
+        if (! ComputedPlacement::acknowledgingBySequence()) {
+            return null;
+        }
+        $sequence = EdgeRevision::query()->where('domain_id', $placement->domain_id)->where('revision', $placement->desired_revision)->value('change_log_sequence');
+        $name = Domain::query()->whereKey($placement->domain_id)->value('name');
+
+        return $sequence === null || $name === null ? null : ['sequence' => (int) $sequence, 'domain' => (string) $name];
+    }
+
+    /**
+     * A host has the revision when the sequence its cells serve is at or past the entry that carries the revision, and it
+     * withheld nothing that could affect the domain. A host that reports no served sequence is judged by its artifact.
+     *
+     * @param  array{sequence: int, domain: string}|null  $entry
+     */
+    private static function acknowledgedBySequence(Edge $edge, ?array $entry): bool
+    {
+        if ($entry === null || (int) $edge->change_log_served_sequence < $entry['sequence']) {
+            return false;
+        }
+        $report = $edge->capacity['change_log_shadow'] ?? null;
+        if (! is_array($report) || ! is_array($report['refused'] ?? null) || ($report['refused_more'] ?? true) !== false) {
+            return false;
+        }
+        foreach ($report['refused'] as $refused) {
+            // Only another domain's withheld record leaves this one alone; a shared object could affect it.
+            if (! is_array($refused) || ($refused['key'] ?? null) === $entry['domain'] || ! in_array($refused['kind'] ?? null, ['domain', 'placement'], true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Healthy participants must acknowledge, but a participant that has not
      * done so within the grace window is lagging: it is left to catch up from
      * its own cursor and stops counting, so one slow PoP never blocks a pool.
@@ -69,12 +113,16 @@ class PromoteReadyEdgePlacements
         if ($participants->isEmpty()) {
             return;
         }
-        $acknowledged = $participants->filter(function (Edge $edge) use ($placement, $targetPool): bool {
+        $entry = self::logEntryOfRevision($placement);
+        $acknowledged = $participants->filter(function (Edge $edge) use ($entry, $placement, $targetPool): bool {
             $cellsReady = DomainEdgeCell::query()->where('domain_id', $placement->domain_id)->where('edge_id', $edge->id)
                 ->where('desired_revision', $placement->desired_revision)->whereNotNull('target_cell_id')
                 ->whereHas('targetCell', fn ($query) => $query->where('status', 'ready')->where('drained', false))->count();
             if ($cellsReady < $targetPool->replicas_per_edge) {
                 return false;
+            }
+            if (self::acknowledgedBySequence($edge, $entry)) {
+                return true;
             }
             $artifact = EdgeArtifact::query()->where('edge_id', $edge->id)->where('domain_id', $placement->domain_id)
                 ->where('revision', $placement->desired_revision)->latest('sequence')->first();

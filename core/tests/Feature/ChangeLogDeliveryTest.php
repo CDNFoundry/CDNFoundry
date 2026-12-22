@@ -218,6 +218,22 @@ class ChangeLogDeliveryTest extends TestCase
         ])->assertUnprocessable();
     }
 
+    public function test_a_pop_heartbeat_records_the_served_sequence_and_what_it_withheld(): void
+    {
+        $pop = $this->enrol('pop');
+        $pop->cells()->create(['slot' => 1, 'edge_pool_id' => null, 'status' => 'unassigned']);
+
+        $this->sendHeartbeat($pop, ['change_log_applied_sequence' => 90, 'change_log_served_sequence' => 88, 'change_log_shadow' => ['log_only' => 1, 'refused' => [], 'refused_more' => false]])->assertOk();
+        $pop->refresh();
+        $this->assertSame(88, (int) $pop->change_log_served_sequence);
+        $this->assertSame([[], false, 1], [$pop->capacity['change_log_shadow']['refused'], $pop->capacity['change_log_shadow']['refused_more'], $pop->capacity['change_log_shadow']['log_only']]);
+
+        $withheld = ['sequence' => 88, 'kind' => 'domain', 'key' => 'one.example.test'];
+        $this->sendHeartbeat($pop, ['change_log_shadow' => ['refused' => [$withheld], 'refused_more' => true]])->assertOk();
+        $this->assertSame([$withheld], $pop->refresh()->capacity['change_log_shadow']['refused']);
+        $this->sendHeartbeat($pop, ['change_log_shadow' => ['refused' => array_fill(0, 21, $withheld)]])->assertUnprocessable();
+    }
+
     public function test_a_pop_heartbeat_records_the_source_it_reads_the_log_from(): void
     {
         $pop = $this->enrol('pop');

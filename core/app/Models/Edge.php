@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\AppendEdgeLocationEntries;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Models\Scopes\ServingEdgesScope;
 use App\Support\PlatformSettings;
@@ -56,6 +57,13 @@ class Edge extends Model
             }
         });
         static::deleted(fn () => SharedKeyEpochs::rotateAfterHostLoss());
+        // Where a host serves from the change log: its country and whether it serves are log objects, one entry each.
+        static::saved(function (Edge $edge): void {
+            if ($edge->wasRecentlyCreated || $edge->wasChanged(['country_code', 'enabled', 'drained', 'identity_revoked_at'])) {
+                AppendEdgeLocationEntries::changed($edge);
+            }
+        });
+        static::deleted(fn (Edge $edge) => AppendEdgeLocationEntries::changed($edge, removed: true));
         static::updated(function (Edge $edge): void {
             if (! $edge->wasChanged('country_code')) {
                 return;

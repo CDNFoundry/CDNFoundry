@@ -11,6 +11,8 @@ use App\Models\ChangeLogRecompileChunk;
 use App\Models\Domain;
 use App\Models\DomainEdgePlacement;
 use App\Models\EdgePool;
+use App\Support\ComputedPlacement;
+use App\Support\PlacementLayout;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -70,13 +72,14 @@ class CompileChangeLogChunk implements ShouldBeUniqueUntilProcessing, ShouldQueu
         $placements = DomainEdgePlacement::query()->whereIn('domain_id', $domains->modelKeys())->get()->keyBy('domain_id');
         $pools = EdgePool::query()->whereIn('id', $placements->flatMap(fn (DomainEdgePlacement $placement): array => [$placement->active_pool_id, $placement->target_pool_id])->filter()->unique()->all())->get()->keyBy('id');
 
+        $layout = ComputedPlacement::publishing() ? PlacementLayout::load() : null;
         $groups = [];
         $skipped = 0;
         $rejected = 0;
         $firstError = null;
         foreach ($domains as $domain) {
             try {
-                $objects = $this->objects($domain, $placements->get($domain->id), $pools);
+                $objects = $this->objects($domain, $placements->get($domain->id), $pools, $layout);
             } catch (Throwable $exception) {
                 $rejected++;
                 $firstError ??= mb_substr("domain {$domain->id}: ".$exception->getMessage(), 0, 500);
@@ -155,12 +158,15 @@ class CompileChangeLogChunk implements ShouldBeUniqueUntilProcessing, ShouldQueu
      * @param  Collection<int, EdgePool>  $pools
      * @return list<array{kind: string, key: string, body: array<mixed>|null}>|null
      */
-    private function objects(Domain $domain, ?DomainEdgePlacement $placement, $pools): ?array
+    private function objects(Domain $domain, ?DomainEdgePlacement $placement, $pools, ?PlacementLayout $layout): ?array
     {
         $retiring = $domain->lifecycle_state === DomainLifecycleState::Deprovisioning && $domain->deprovision_after?->isPast();
         $records = $retiring ? collect() : $domain->dnsRecords->where('mode', 'proxied')->sortBy('name')->values();
         if ($records->isEmpty()) {
-            return [['kind' => 'domain', 'key' => $domain->name, 'body' => null]];
+            return [
+                ['kind' => 'domain', 'key' => $domain->name, 'body' => null],
+                ...(ComputedPlacement::publishing() ? [['kind' => 'placement', 'key' => $domain->name, 'body' => null]] : []),
+            ];
         }
         if ($placement === null) {
             return null;
@@ -172,6 +178,6 @@ class CompileChangeLogChunk implements ShouldBeUniqueUntilProcessing, ShouldQueu
         $poolNames = $pools->filter(fn (EdgePool $pool): bool => in_array($pool->id, [$placement->active_pool_id, $placement->target_pool_id], true))->pluck('name')->sort()->values()->all();
         $snapshot = CompileDomainSnapshot::execute($domain, $domain->revision, $targetPool, $poolNames, $records);
 
-        return AppendDomainChangeLogEntries::objects($domain, $snapshot, $targetPool);
+        return AppendDomainChangeLogEntries::objects($domain, $snapshot, $targetPool, $layout);
     }
 }
