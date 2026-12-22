@@ -101,6 +101,7 @@ runs them through `cdnfoundry-fleet control ...` (see
 
 | Command | What it does | Schedule |
 | --- | --- | --- |
+| `cdnf:development:demo {--domains=150} {--user-id=} {--heartbeat} {--list} {--remove}` | Fills a local stack with many labelled demo items that never serve traffic. Use [the demo script](../development/review-fixtures.md#many-demo-items), which handles their telemetry too. | `--heartbeat` every 15 seconds, on a local stack only |
 | `cdnf:development:review {--user-id=} {--inspect} {--remove}` | Manages two labelled local-only review domains without DNS, routing or certificates. Use [the review fixture script](../development/review-fixtures.md) to refresh and clean synthetic telemetry too. Refuses environments other than local. | Manual, development only |
 
 ## DNS and domains

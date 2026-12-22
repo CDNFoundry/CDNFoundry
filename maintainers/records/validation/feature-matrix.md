@@ -69,6 +69,7 @@ command or route prefix; that shows a test exists, not that it passes. Passing i
 | `cdnf:change-log:republish` | `RepublishChangeLog.php` | `ChangeLogPublisherTest.php`, `change_log_publish.py` |
 | `cdnf:backups:restore` | `RestoreControlBackup.php` | `BackupApiTest.php`, `DedicatedUsageDatabaseTest.php`, `remote_control_database.py` |
 | `cdnf:backups:restore-usage` | `RestoreUsageBackup.php` | `DedicatedUsageDatabaseTest.php` |
+| `cdnf:development:demo` | `SeedDevelopmentDemo.php` | `DevelopmentDemoTest.php` |
 | `cdnf:development:review` | `SeedDevelopmentReview.php` | `DevelopmentReviewTest.php` |
 | `cdnf:dns:identity:seed` | `SeedPlatformDnsIdentity.php` | `AdminDnsOperationTest.php`, `test_release.py` |
 | `cdnf:platform:settings:set` | `SetPlatformSettings.php` | `SystemSettingsTest.php` |
