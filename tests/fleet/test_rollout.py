@@ -158,7 +158,7 @@ def test_the_first_failure_stops_new_starts_and_lets_running_hosts_finish() -> N
 
     def work(name: str) -> bool:
         started.append(name)
-        time.sleep(0.02)
+        time.sleep(0 if name == "p0-1" else 0.5)  # the failure is always seen first, also on a busy machine
         return name != "p0-1"
 
     left = ro.run_bounded(sorted(nodes), work, nodes, sizes, settings, parallel=2)
