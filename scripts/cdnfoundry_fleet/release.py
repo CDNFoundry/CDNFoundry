@@ -20,9 +20,9 @@ from .common import ValidationError
 
 ROLE_PROFILES = {
     "control": {"control", "telemetry", "object-store", "object-store-balancer"},
-    "dns": {"dns"},
-    "edge": {"edge"},
-    "dns-edge": {"dns", "edge"},
+    "dns": {"dns", "packet-filter"},
+    "edge": {"edge", "packet-filter"},
+    "dns-edge": {"dns", "edge", "packet-filter"},
     "monitoring": {"telemetry"},
     "hub": {"hub"},
     "object-store": {"object-store-node"},

@@ -1526,6 +1526,34 @@ services:
           cpus: "${EDGE_GATEWAY_CPUS:-2}"
           pids: 128
 
+  # The optional XDP packet filter of edge and DNS hosts, off unless `packet-filter enable` names the host. Stopping it, or
+  # its process ending for any reason, detaches the program.
+  packet-filter:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [BPF, NET_ADMIN, PERFMON]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 32
+    image: ${CDNF_EDGE_GATEWAY_IMAGE:?CDNF_EDGE_GATEWAY_IMAGE must be an immutable image reference}
+    profiles: [packet-filter]
+    user: "0:0"
+    entrypoint: [/usr/local/bin/packet-filter]
+    command: [run]
+    network_mode: host
+    volumes:
+      - packet-filter-state:/var/lib/cdnfoundry/packet-filter
+      - packet-filter-metrics:/var/lib/cdnfoundry/packet-filter-metrics
+    read_only: true
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, packet-filter, health]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 10s
+
   edge-gateway-state-init:
     logging: *bounded-logging
     <<: *hardened
@@ -1613,6 +1641,8 @@ volumes:
   prometheus: {}
   grafana-data: {}
   grafana-plugins:
+  packet-filter-state:
+  packet-filter-metrics:
   edge-runtime-memory:
     driver_opts:
       type: tmpfs
