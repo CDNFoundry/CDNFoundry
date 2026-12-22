@@ -550,14 +550,23 @@ test('dragging pans from anywhere, selects no text, and opens nothing', async ({
 test('the theme toggle follows the system and keeps the choice', async ({ page }) => {
     await page.goto('/');
     const toggle = page.getByRole('button', { name: /^Theme: / });
-    await expect(toggle).toContainText('System');
+    const shows = async (name: string, icon: string) => {
+        await expect(toggle).toHaveAccessibleName(`Theme: ${name}`);
+        await expect(toggle).toHaveAttribute('title', `Theme: ${name}`);
+        await expect(toggle.locator('svg:visible')).toHaveAttribute('data-icon', icon);
+    };
+    await shows('System', 'system');
     await toggle.click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await toggle.click();
+    await shows('Light', 'light');
+    await toggle.press('Enter');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await shows('Dark', 'dark');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await shows('Dark', 'dark');
     await toggle.click();
+    await shows('System', 'system');
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
 });
 

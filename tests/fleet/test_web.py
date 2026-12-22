@@ -891,7 +891,7 @@ def test_the_menu_has_four_groups_and_a_theme_button(served) -> None:
     page = get(port, "/")[1]
     labels = re.findall(r'<span class="nav-label">([^<]+)</span>', page)
     assert labels == ["Set up", "Nodes", "Operate", "Security"]
-    assert 'data-theme-toggle' in page and 'Theme: <span data-theme-word>System</span>' in page
+    assert 'data-theme-toggle data-choice="system" aria-label="Theme: System"' in page
 
 
 def test_deploy_steps_are_one_list_and_only_finished_steps_collapse(served) -> None:

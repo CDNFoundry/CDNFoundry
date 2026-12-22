@@ -219,13 +219,16 @@
   /* ---- theme: follows the system until the toggle chooses; the choice stays in this browser ---- */
   function initTheme() {
     var button = one('[data-theme-toggle]');
-    var word = one('[data-theme-word]');
     var order = ['system', 'light', 'dark'];
     var names = { system: 'System', light: 'Light', dark: 'Dark' };
     function current() { try { return localStorage.getItem('fleet-theme') || 'system'; } catch (e) { return 'system'; } }
     function apply(choice) {
       if (choice === 'system') { document.documentElement.removeAttribute('data-theme'); } else { document.documentElement.setAttribute('data-theme', choice); }
-      if (word) { word.textContent = names[choice]; }
+      if (button) {
+        button.setAttribute('data-choice', choice);
+        button.setAttribute('aria-label', 'Theme: ' + names[choice]);
+        button.title = 'Theme: ' + names[choice];
+      }
     }
     apply(current());
     if (button) {

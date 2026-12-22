@@ -194,7 +194,11 @@ ul.findings pre.log { margin: 0; }
 .tablewrap.roomy table { min-width: 44rem; }
 
 /* Theme toggle and the sidebar foot. */
-.theme-toggle { min-height: 2.75rem; padding: 0 0.5rem; font-size: 0.8125rem; font-weight: 500; box-shadow: none; }
+.theme-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2.75rem; min-height: 2.75rem; margin-right: -0.5rem; padding: 0; color: var(--subtle); background: transparent; border-color: transparent; box-shadow: none; }
+.theme-toggle:hover { color: var(--strong); background: var(--tint); }
+.theme-toggle:focus-visible { outline-offset: -2px; }
+.theme-toggle svg { display: none; }
+.theme-toggle[data-choice="system"] [data-icon="system"], .theme-toggle[data-choice="light"] [data-icon="light"], .theme-toggle[data-choice="dark"] [data-icon="dark"] { display: block; }
 .theme-toggle[hidden] { display: none; }
 
 /* Setup steps: one list, a finished step collapses to its title and result. */
