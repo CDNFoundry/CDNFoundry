@@ -1077,6 +1077,12 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   larger than the uplink.
 - **Acceptance:** a 4-core DNS host answers 50,000 queries per second with no loss; an edge host keeps serving cached
   traffic at its sized rate during a SYN flood of 5 million packets per second.
+- **Status of PERF-35 (implemented, hardware acceptance not met):** an optional XDP filter, off by default and enabled
+  per host by Fleet: malformed packet drops and SYN and UDP limits per IPv4 address and IPv6 /64, a self-test before
+  attaching, a generic-mode fallback, a confirmation window that detaches an unconfirmed filter, counters and the
+  `PacketFilterNotAttached` alert. `tests/e2e/packet_filter.py` passed with real packets between network namespaces.
+  Open: the packet and query rates and driver mode on real network cards, and the DNSdist AF_XDP path, which needs
+  DNSdist on the host network and is not built.
 
 ##### PERF-15: DNS for a million zones
 
@@ -1466,7 +1472,7 @@ The milestone is **not complete**: PERF-5 is open and one PERF-40 acceptance lin
 on 11 December and is not met: cached CPU per request is 280 to 310 µs with a 1-CPU cell and 344 to 497 µs from 1 to 32
 workers, above 250 µs, and a cell at saturation is throttled. Release 2.5.1 runs on staging and is not qualified; see the
 [10 December record](records/staging-qualification-2026-12-10.md). The defects it found are fixed in release 2.5.2,
-which staging runs since 10 December. Short post-upgrade checks passed; this is not a qualification. PERF-35 stays proposed.
+which staging runs since 10 December. Short post-upgrade checks passed; this is not a qualification.
 
 | Item | Status | Commits | Qualification |
 | --- | --- | --- | --- |
