@@ -1,5 +1,6 @@
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
 @import '@fontsource-variable/inter/index.css';
+@import '../../../season/season.css';
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
@@ -398,6 +399,51 @@ body,
 }
 
 .cdn-sidebar-link:hover {
+    color: var(--cdn-text-strong);
+}
+
+/* The panels switch theme with a class, so the shared season colors are told which scheme is on. */
+.cdn-season {
+    color-scheme: light;
+}
+
+.dark .cdn-season {
+    color-scheme: dark;
+}
+
+/* The seasonal scene stands on the line of the sidebar footer, on every page. */
+.fi-sidebar > .cdn-season-banner {
+    flex: none;
+    justify-content: center;
+    padding-inline: var(--cdn-space-4);
+}
+
+.fi-sidebar > .cdn-season-banner .cdn-season-scene {
+    width: 12rem;
+    max-width: 100%;
+}
+
+.cdn-season-toggle {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--cdn-radius-md);
+    color: var(--cdn-text-subtle);
+}
+
+.cdn-season-toggle:hover {
+    background: var(--cdn-tint);
+    color: var(--cdn-text-strong);
+}
+
+.fi-simple-page .cdn-season-banner {
+    margin-bottom: var(--cdn-space-6);
+    border-bottom: 1px solid var(--cdn-line);
+    color: var(--cdn-text-strong);
+}
+
+/* On a dashboard the scene stands on a line of its own above the page title. */
+.fi-page .cdn-season-banner {
+    border-bottom: 1px solid var(--cdn-line);
     color: var(--cdn-text-strong);
 }
 

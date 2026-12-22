@@ -34,6 +34,7 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | `ASSISTANT_DOCUMENTATION_PATH` | image-managed | Local assistant documentation corpus. The production image bundles the guides and reference pages. Development reads the checkout. |
 | `ASSISTANT_DOCUMENTATION_VERSION` | image-managed | Version returned with each documentation result. The production build supplies the release version. Development reads the checkout's `VERSION` file. |
 | `CDNF_RELEASE_VERSION` | image-managed | Release tag the core image was built from, such as `v2.8.6`. The panels, **Release** on the Overview, and the update API report it, so a security patch shows its own number while `VERSION` stays at the base release. A build without a release tag, such as development, reports the checkout's `VERSION`. |
+| `CDNF_SEASON` | control | Decoration of the panels on a few days of the year: `auto` (default) or `off`. `preview` is for the disposable browser stack |
 | `CDNF_BROWSER_ASSISTANT` | disposable browser qualification | Enable the seeded assistant conversation fixture with `true`. Production ignores this setting. |
 | `SESSION_SECURE_COOKIE` | HTTPS control | Secure-cookie flag; production default `true` |
 | `CONTROL_BIND` | control | Host publication for web; default `127.0.0.1:8080` |
