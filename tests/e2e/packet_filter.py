@@ -220,6 +220,18 @@ def check_generic_mode_and_confirmation() -> None:
     time.sleep(16)
     state = status()
     assert state["attached"] and state["confirmed"] and program_attached(), state
+    # What Fleet does before it changes a running filter: the loader has run far longer than its window, and still gets a new one.
+    docker("run", "--rm", "--network", "none", "--user", "0", "-v", f"{VOLUMES[0]}:{STATE}", "--entrypoint", "packet-filter", IMAGE, "unconfirm")
+    time.sleep(6)
+    state = status()
+    assert state["attached"] and not state["confirmed"] and program_attached(), state
+    state = status(lambda s: not s["attached"])
+    assert "not confirmed" in state["reason"] and not program_attached(), state
+    print("PASS a withdrawn confirmation opens a new window, after which the filter detaches by itself")
+    # A restart attaches it again, unconfirmed, as Fleet does after every change.
+    docker("restart", "-t", "5", FILTER)
+    assert status(lambda s: s["attached"])["confirmed"] is False
+    docker("exec", FILTER, "packet-filter", "confirm")
     docker("stop", "-t", "10", FILTER)
     assert not program_attached(), "a stopped filter stayed attached"
     traffic_works("after stop")

@@ -3,7 +3,7 @@
 //	packet-filter run        attach, and stay attached while running
 //	packet-filter status     the running filter's state as JSON
 //	packet-filter confirm    keep the filter: without it, a filter that needs confirmation detaches again
-//	packet-filter unconfirm  require a confirmation again
+//	packet-filter unconfirm  require a confirmation again, within a new window
 //	packet-filter health     succeeds while the loader is alive and reporting
 package main
 
@@ -120,7 +120,12 @@ func run(ctx context.Context, cfg config, cfgErr error) error {
 				fmt.Printf("packet-filter: attached to %v\n", attached)
 			}
 		}
+		was := current.Confirmed
 		current.Confirmed = confirmed(cfg)
+		if was && !current.Confirmed {
+			// A withdrawn confirmation opens a new window: the filter being changed keeps working meanwhile.
+			deadline = now.Add(cfg.Confirm)
+		}
 		if f != nil {
 			counted, err := f.packets()
 			if err != nil {
