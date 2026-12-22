@@ -248,6 +248,7 @@ awk -v app_key="$app_key" \
       values["CDNF_EDGE_GATEWAY_IMAGE"]="ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:" release
       values["CDNF_MMDB_UPDATER_IMAGE"]="ghcr.io/cdnfoundry/cdnfoundry-mmdb-updater:" release
       values["CDNF_LIGHTNING_STREAM_IMAGE"]="ghcr.io/cdnfoundry/cdnfoundry-lightning-stream:" release
+      values["CDNF_CONTROL_DB_IMAGE"]="ghcr.io/cdnfoundry/cdnfoundry-control-db:" release
       values["HOST_BIND_IPV6"]=host_bind_ipv6; values["EDGE_CONTROL_URL"]=edge_control_url
       values["EDGE_CONTROL_BIND"]=edge_control_bind; values["EDGE_STATUS_TOKEN"]=edge_status_token
     }
