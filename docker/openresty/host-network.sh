@@ -29,8 +29,14 @@ source_config=${EDGE_HOST_SOURCE_CONFIG:-/usr/local/openresty/nginx/conf/nginx.c
 source_server=${EDGE_HOST_SOURCE_SERVER:-/etc/nginx/conf.d/default.conf}
 work=${EDGE_HOST_WORK_DIR:-/var/lib/nginx/tmp/host}
 mkdir -p "${work:?}/conf.d"
+# A configuration test (-t) runs in a second container that shares the socket directory with the running cell: it must
+# neither remove that cell's socket nor follow addresses.
+testing=false
+for argument in "$@"; do
+    case "$argument" in -t|-T) testing=true ;; esac
+done
 # nginx refuses to bind a unix socket whose file is left over from a killed process.
-rm -f "${sockets:?}/${cell:?}.sock" "${work:?}/origin.sock" "${work:?}/score.sock"
+[ "$testing" = true ] || rm -f "${sockets:?}/${cell:?}.sock" "${work:?}/origin.sock" "${work:?}/score.sock"
 
 connections=${EDGE_WORKER_CONNECTIONS:-4096}
 case "$connections" in ''|*[!0-9]*) fail 'EDGE_WORKER_CONNECTIONS must be a number' ;; esac
@@ -143,5 +149,5 @@ follow_listeners() {
 }
 
 [ "${EDGE_HOST_RENDER_ONLY:-false}" != true ] || exit 0
-follow_listeners &
+[ "$testing" = true ] || follow_listeners &
 exec "${EDGE_ENTRYPOINT:-/usr/local/bin/cdnfoundry-edge-entrypoint}" "$@"

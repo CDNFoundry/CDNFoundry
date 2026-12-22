@@ -9,7 +9,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def render(tmp_path: pathlib.Path, **extra: str) -> subprocess.CompletedProcess[str]:
+def render(tmp_path: pathlib.Path, *arguments: str, **extra: str) -> subprocess.CompletedProcess[str]:
     resolv = tmp_path / "resolv.conf"
     resolv.write_text("search example.com\nnameserver 127.0.0.53\nnameserver 2001:db8::53\nnameserver bad;value\n")
     environment = {
@@ -20,7 +20,7 @@ def render(tmp_path: pathlib.Path, **extra: str) -> subprocess.CompletedProcess[
         "EDGE_HOST_SOURCE_SERVER": str(ROOT / "docker/nginx/edge-runtime.conf"),
         "EDGE_RESOLV_CONF": str(resolv), "EDGE_HOST_RENDER_ONLY": "true", **extra,
     }
-    return subprocess.run(["sh", str(ROOT / "docker/openresty/host-network.sh")], env=environment, capture_output=True, text=True, timeout=30)
+    return subprocess.run(["sh", str(ROOT / "docker/openresty/host-network.sh"), *arguments], env=environment, capture_output=True, text=True, timeout=30)
 
 
 def test_rewrites_every_fixed_listener(tmp_path: pathlib.Path) -> None:
@@ -54,3 +54,13 @@ def test_rewrites_every_fixed_listener(tmp_path: pathlib.Path) -> None:
 ])
 def test_refuses_invalid_settings(tmp_path: pathlib.Path, setting: dict[str, str]) -> None:
     assert render(tmp_path, **setting).returncode == 1
+
+
+def test_a_configuration_test_leaves_the_running_cells_socket(tmp_path: pathlib.Path) -> None:
+    socket = tmp_path / "sockets/cell-02.sock"
+    socket.parent.mkdir()
+    socket.write_text("")
+    assert render(tmp_path, "openresty", "-t").returncode == 0
+    assert socket.exists()
+    assert render(tmp_path, "openresty", "-g", "daemon off;").returncode == 0
+    assert not socket.exists()
