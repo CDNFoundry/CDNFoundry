@@ -20,7 +20,7 @@ You need:
 - an enabled control node: it publishes DNS for the PoPs and keeps their state;
 - the new node in the plan before you add it (`add-node`), with the [Fleet SSH key](fleet-web.md#add-and-install-a-node) on the host.
 
-This page covers PoPs (`edge` and `dns-edge`), DNS nodes (`dns`), and regional hubs (`hub`). The [object store](object-store.md) has its own commands, and `node` hands an `object-store` node to them. A second control node goes through [control plane high availability](set-up-control-plane-ha.md).
+This page covers PoPs (`edge` and `dns-edge`), DNS nodes (`dns`), regional hubs (`hub`), and [application nodes](application-nodes.md) (`application`). The [object store](object-store.md) has its own commands, and `node` hands an `object-store` node to them. A second control node goes through [control plane high availability](set-up-control-plane-ha.md).
 
 ## Show the plan first
 
@@ -144,6 +144,47 @@ Fleet checks that public DNS already returns the new node's addresses for the mo
 
 `node remove --node hub-eu-1` marks the hub draining, applies the configuration so every edge stops listing it, waits one heartbeat, then stops and retires it. An edge moves to its other hub, or to the control region. See [Run a regional hub](regional-hubs.md).
 
+## Add an application node
+
+Read [Application nodes](application-nodes.md) first. You need a private network or VPN between the control node and the new host.
+
+<div class="steps">
+
+1. Set the control node's private address once. Deploy the change.
+
+   ```sh
+   ./scripts/cdnfoundry-fleet update-node --node control-1 --private-address 10.20.0.10
+   ```
+
+2. Add the host to the plan. An application node starts held out of the gateway.
+
+   ```sh
+   ./scripts/cdnfoundry-fleet add-node --node app-1 --role application --region eu --location frankfurt \
+     --public-ipv4 192.0.2.90 --private-address 10.20.0.11
+   ```
+
+3. Show the plan, then run it.
+
+   ```sh
+   ./scripts/cdnfoundry-fleet node add --node app-1
+   ```
+
+</div>
+
+Fleet opens the listeners on the control node, installs the node, waits until it answers its health check, and only then puts it behind the gateway. When it is the first application node, the control node then restarts its application services so that one scheduler is elected across the nodes. The new node serves meanwhile.
+
+**Expected result:** the command prints `{"added": "app-1", "role": "application"}`. The panel still shows you signed in.
+
+## Remove an application node
+
+```sh
+./scripts/cdnfoundry-fleet node remove --node app-1
+```
+
+Fleet first checks that the control node answers. It takes the node out of the gateway, waits at least 60 seconds for its requests (`--drain-seconds` for longer), and runs `./stop.sh` on it; running jobs finish first. When it was the last application node, the control node returns to a single scheduler before anything stops, and the listeners close.
+
+**Expected result:** the command prints `"removed": "app-1"`. The named volumes on the host stay.
+
 ## Change a node's role
 
 Fleet changes these roles in place:
@@ -180,4 +221,5 @@ The message names the reason. See [Fleet refuses a node change](../troubleshooti
 - A DNS node counts as ready when its platform zone SOA serial matches a serving DNS node. Fleet does not compare every zone.
 - Fleet does not withdraw anycast routes. Withdraw them before a remove.
 - ClickHouse and logs are not separate Fleet roles. They move with `configure-monitoring` and `configure-logs`.
+- An application node cannot be added while a control standby exists.
 - A node that holds the usage database, or the monitoring or logs host, cannot be removed until that work moves to another node.

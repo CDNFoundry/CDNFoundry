@@ -38,6 +38,16 @@ final class SystemHealth
      */
     private const QUEUE_LIMITS = ['change_log_recompile' => ['depth' => null, 'age' => 3600]];
 
+    /**
+     * The lanes that have workers here: with several application nodes, scheduled commands have their own.
+     *
+     * @return list<string>
+     */
+    public static function lanes(): array
+    {
+        return Cluster::enabled() ? [...self::QUEUES, 'scheduled'] : self::QUEUES;
+    }
+
     public const PUBLIC_CACHE_KEY = 'service_health:public_snapshot';
 
     public const ASSISTANT_CACHE_KEY = 'service_health:assistant_snapshot';
@@ -63,7 +73,7 @@ final class SystemHealth
                 $checks[] = ['name' => $label, 'status' => $this->publicState($components[$component]['status'] ?? null)];
             }
             if ($key === 'control') {
-                foreach (self::QUEUES as $queue) {
+                foreach (self::lanes() as $queue) {
                     $checks[] = ['name' => str($queue)->replace('_', ' ')->headline().' queue', 'status' => $this->publicState($queues[$queue]['status'] ?? null)];
                 }
             }
@@ -326,7 +336,7 @@ final class SystemHealth
 
     public function queues(): array
     {
-        return collect(self::QUEUES)->mapWithKeys(function (string $queue): array {
+        return collect(self::lanes())->mapWithKeys(function (string $queue): array {
             try {
                 $redis = Redis::connection();
                 $ready = (int) $redis->llen("queues:{$queue}");

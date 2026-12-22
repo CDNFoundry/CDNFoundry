@@ -33,7 +33,7 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
@@ -47,6 +47,7 @@ Add a host to the plan.
 | `--monitor-ipv6` `MONITOR_IPV6` | IPv6 address the monitoring role reaches this node on |
 | `--log-ipv4` `LOG_IPV4` | IPv4 address the log collector reaches this node on |
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
+| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN between the control node and the application nodes |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |
@@ -59,7 +60,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -660,7 +661,7 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
@@ -674,6 +675,7 @@ Change a host in the plan.
 | `--monitor-ipv6` `MONITOR_IPV6` | IPv6 address the monitoring role reaches this node on |
 | `--log-ipv4` `LOG_IPV4` | IPv4 address the log collector reaches this node on |
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
+| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN between the control node and the application nodes |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |
