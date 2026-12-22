@@ -162,13 +162,20 @@ and on demand. It always runs the code of the default branch, with a read-only t
 3. **Detect fixes.** It reads what the latest tag ships: the packages in `core/composer.lock` (without development
    packages), the shipped packages in `core/package-lock.json`, the modules in both `go.mod` files, every pinned image in
    `compose.prod.yml` and the Dockerfiles, and the eight project images of the verified release manifest. It asks the
-   GitHub Advisory Database and OSV about every package, and scans every image with the Trivy image CI pins.
+   GitHub Advisory Database, OSV and Packagist about every package, and scans every image with the Trivy image CI pins.
 4. **Decide.** A fix qualifies when its severity is at or above the repository variable `SECURITY_PATCH_MIN_SEVERITY`
    (default `HIGH`) and a fixed version exists in the same major version, or a newer image exists in the same tag line
    (a rebuilt project image counts when a newer base image digest removes the finding). When the sources disagree on the
    first fixed version, the later one is used. All of a day's fixes go into one candidate.
+
+   CI refuses more than the minimum severity: `composer audit` fails on any advisory Packagist lists, also for a
+   development package, and `npm audit` fails from moderate up. Such an advisory never starts a patch on its own, but it
+   joins a patch that has a qualifying fix, because the patch could not pass CI without it. If it has no fix in the same
+   major version, or Packagist or the GitHub Advisory Database does not answer, no candidate is pushed and the run
+   reports why.
 5. **Prepare the candidate.** A second job, also without a token, applies the smallest change on the base tag:
-   `composer update <package> --with-dependencies --no-install --no-scripts --no-plugins`,
+   `composer update <package> --with-dependencies --no-install --no-scripts --no-plugins` (only the packages that moved are
+   kept from the new lockfile, because a newer Composer also rewrites the metadata of the others),
    `npm install <package>@<version> --package-lock-only --ignore-scripts --no-save`, `go get <module>@<version>` then
    `go mod tidy`, or an image reference change. It writes the release notes, regenerates the release index with the base
    release's own generator, and runs the patch content check. Each fix is recorded with its advisory id, package or
@@ -183,7 +190,7 @@ A day without a qualifying fix changes no branch, tag, or release.
 | `no-fix` | Every source answered and nothing qualifies. |
 | `fix-available` | A candidate was planned. |
 | `not-fully-checked` | A source did not answer. It is never reported as a day without fixes. |
-| `blocked-fixes` | Findings qualify by severity but cannot be fixed automatically. |
+| `blocked-fixes` | Findings qualify by severity but cannot be fixed automatically, or an open advisory makes CI refuse every patch. |
 | `blocked` | The latest release failed a check, or its series conflicts with a newer normal release. |
 | `published` | Set by the release workflow when a patch tag, its release, both assets, and every image are confirmed. |
 | `publish-failed` | Set by the release workflow when that confirmation fails. The run summary names what is missing. |
@@ -205,6 +212,7 @@ A dry run writes no feed.
 These are reported in the run summary, never skipped silently:
 
 - the fix exists only in a new major version;
+- an advisory without a fix in the same major version makes the dependency audit of CI refuse every patch;
 - there is no upstream fix, or no newer image in the same tag line fixes it;
 - the candidate needs a change the patch content rule forbids (the prepare job fails and names the rule).
 
