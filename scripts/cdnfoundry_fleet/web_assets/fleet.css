@@ -275,3 +275,13 @@ ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: non
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   table { font-size: 0.8125rem; }
 }
+
+/* Seasonal decoration (core/resources/season). It is placed over free space of the page header, so it never moves the page. */
+.cdn-season { color-scheme: light; }
+:root[data-theme="dark"] .cdn-season { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cdn-season { color-scheme: dark; } }
+.page-head { position: relative; }
+.page-head > .cdn-season-banner { position: absolute; right: 0; bottom: 0; justify-content: flex-end; color: var(--strong); }
+.page-head > .cdn-season-banner .cdn-season-scene { width: 13rem; max-width: none; }
+.cdn-season-toggle { min-width: 2.75rem; padding: 0; margin-left: 0.5rem; box-shadow: none; }
+@media (max-width: 760px) { .page-head > .cdn-season-banner { display: none; } .cdn-season-toggle { margin-left: auto; } }

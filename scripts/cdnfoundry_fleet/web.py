@@ -44,6 +44,9 @@ from .state import FleetState
 from .vault import Vault
 
 ASSETS = Path(__file__).parent / "web_assets"
+# The seasonal decoration, drawn once for every CDNFoundry page. A Fleet tool copied without the checkout goes without it.
+SEASON_ASSETS = Path(__file__).resolve().parents[2] / "core/resources/season"
+SEASON_FILES = {"season.css": "text/css", "season.js": "text/javascript", "new-year.svg": "image/svg+xml", "lunar-new-year.svg": "image/svg+xml", "nowruz.svg": "image/svg+xml"}
 LOOPBACK = "127.0.0.1"
 PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
          ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
@@ -140,6 +143,10 @@ class Job(Tracker):
     def __init__(self, job_id: str, title: str) -> None:
         super().__init__()
         self.id, self.title = job_id, title
+
+
+def season_head() -> str:
+    return '<script type="module" src="/assets/season.js"></script>' if (SEASON_ASSETS / "season.js").is_file() else ""
 
 
 class FleetWeb:
@@ -247,7 +254,7 @@ class FleetWeb:
         guide = f'<details class="help"><summary>About this page</summary><p>{esc(how)}</p></details>' if how else ""
         return (
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'{meta}<title>{esc(title)} - CDNFoundry Fleet</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/fleet.css"><script src="/assets/fleet.js" defer></script></head>'
+            f'{meta}<title>{esc(title)} - CDNFoundry Fleet</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/fleet.css"><script src="/assets/fleet.js" defer></script>{season_head()}</head>'
             f'<body><div class="shell"><aside class="side"><div class="brand"><span>CDNFoundry Fleet</span><button type="button" class="theme-toggle" data-theme-toggle title="Switch between system, light, and dark">Theme: <span data-theme-word>System</span></button></div><nav aria-label="Fleet">{nav}</nav></aside>'
             f'<main><header class="page-head"><h1>{esc(title)}</h1>{lede}</header>{notice}{guide}{body}</main></div></body></html>'
         )
@@ -1556,6 +1563,13 @@ def make_server(web: FleetWeb, host: str = LOOPBACK, port: int = 8765) -> http.s
                 return self._send(200, (ASSETS / "fleet.css").read_text(), "text/css")
             if url.path == "/assets/fleet.js":
                 return self._send(200, (ASSETS / "fleet.js").read_text(), "text/javascript")
+            if url.path.startswith("/assets/season/"):
+                name = url.path.removeprefix("/assets/season/")
+                if name not in SEASON_FILES or not (SEASON_ASSETS / name).is_file():
+                    return self._send(404, "Not found", "text/plain")
+                return self._send(200, (SEASON_ASSETS / name).read_text(encoding="utf-8"), SEASON_FILES[name] + "; charset=utf-8")
+            if url.path == "/assets/season.js":
+                return self._send(200, (ASSETS / "season.js").read_text(), "text/javascript")
             if url.path == "/assets/favicon.svg":
                 return self._send(200, (ASSETS / "favicon.svg").read_text(), "image/svg+xml")
             parts = url.path.strip("/").split("/")
