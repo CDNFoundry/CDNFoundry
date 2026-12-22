@@ -17,6 +17,7 @@ import textwrap
 import time
 import uuid
 
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "control_db_failover"
 ETCD = "quay.io/coreos/etcd@sha256:6ae247c7666ceec554c51ba1f9bc8dd2212f975370dbd65710c9ca0e36ae1fff"
 PGDATA = "/var/lib/postgresql/18/docker"
@@ -114,7 +115,9 @@ class Patroni(Cluster):
     image = "cdnf-dbfo-patroni:test"
 
     def build(self) -> None:
-        run("docker", "build", "-q", "-t", self.image, "-f", str(FIXTURES / "patroni.Dockerfile"), str(FIXTURES), timeout=900)
+        # The image a release publishes, so the measured Patroni is the one a fleet runs.
+        context = ROOT / "docker" / "control-db"
+        run("docker", "build", "-q", "-t", self.image, str(context), timeout=900)
 
     def up(self) -> None:
         members = ("etcd1", "etcd2", "etcd3")

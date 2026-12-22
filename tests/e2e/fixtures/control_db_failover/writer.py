@@ -36,7 +36,7 @@ def write(worker: int) -> None:
                 connection.close()
             connection = None
         busy.pop(worker, None)
-        time.sleep(0.02)
+        time.sleep(0.04)
 
 
 workers = 0

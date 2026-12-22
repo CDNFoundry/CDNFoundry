@@ -1,0 +1,14 @@
+click==8.5.1
+dnspython==2.9.2
+patroni==4.1.6
+prettytable==3.19.0
+psutil==7.2.2
+psycopg==3.3.10
+psycopg-binary==3.3.10
+python-dateutil==4.0.0
+python-etcd==0.4.5
+PyYAML==6.0.5
+tzdata==2026.6
+urllib3==2.8.1
+wcwidth==0.9.6
+ydiff==1.4.2
