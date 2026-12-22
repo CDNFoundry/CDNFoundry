@@ -145,6 +145,8 @@ def plan_node(host: str, before: dict[str, Any] | None, after: dict[str, Any]) -
     recreated: set[str] = set()
     if before["services"] is not None and after["services"] is not None:
         recreated = {s for s in set(before["services"]) | set(after["services"]) if before["services"].get(s) != after["services"].get(s)}
+        if "packet-filter" not in after["services"]:
+            recreated.discard("packet-filter")  # `packet-filter disable` removes its container before the bundle changes
         if ("origin-probe" in before["services"]) != ("origin-probe" in after["services"]):
             recreated.discard("origin-probe")
             rows.append(Change(host, "origin-probe", "worker profile changed", "reconcile",

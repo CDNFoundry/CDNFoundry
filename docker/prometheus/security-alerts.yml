@@ -33,6 +33,14 @@ groups:
           summary: An upload scanner has used the same virus signatures for over three days, so its updates are failing
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#upload-signatures-stale
           dashboard_url: /d/cdnf-security-overview
+      - alert: PacketFilterNotAttached
+        expr: cdnf_packet_filter_attached == 0 or (time() - node_textfile_mtime_seconds{file=~".*cdnfoundry_packet_filter.prom"}) > 300
+        for: 10m
+        labels: { team: noc, severity: warning, dashboard: cdnf-hosts-containers }
+        annotations:
+          summary: A host that should run the packet filter has none attached, or its loader stopped reporting
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#packet-filter-not-attached
+          dashboard_url: /d/cdnf-hosts-containers
       - alert: UpdateDeploymentFailed
         expr: cdnfoundry_update_requests_failed > 0
         for: 5m

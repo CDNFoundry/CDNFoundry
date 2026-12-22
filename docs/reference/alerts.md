@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 96 alerts.
+There are 97 alerts.
 
 ## Team: noc
 
@@ -50,6 +50,7 @@ There are 96 alerts.
 | `EdgeMapStale` | warning | 2m | An edge endpoint has not acknowledged its desired map | [Runbook](../operations/runbooks.md#stale-edge-map-or-endpoint-mismatch) | Config & purge propagation |
 | `EdgeOriginFailureRatioHigh` | warning | 5m | More than 10 percent of requests that reached an origin failed there | [Runbook](../operations/runbooks.md#origin-failure) | Origin health |
 | `EdgePop5xxRatioHigh` | warning | 5m | More than 10 percent of one PoP's responses are 5xx | [Runbook](../operations/runbooks.md#edge-5xx-ratio-high) | PoP detail |
+| `PacketFilterNotAttached` | warning | 10m | A host that should run the packet filter has none attached, or its loader stopped reporting | [Runbook](../operations/runbooks.md#packet-filter-not-attached) | Hosts and containers |
 | `SLOBurnDnsAnswerSlow` | warning | 15m | DNS answer success is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#dns-answer-burn) | SLOs |
 | `SLOBurnEdge5xxSlow` | warning | 15m | Edge 5xx ratio is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-5xx-burn) | SLOs |
 | `SLOBurnEdgeAvailabilitySlow` | warning | 15m | Edge availability is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-availability-burn) | SLOs |

@@ -84,6 +84,10 @@ DNS can share the edge host. Measured in the 2026-11-21 audit with real answers:
 - **A random-name (NXDOMAIN) flood** costs PowerDNS about 3 times the CPU of a positive query.
 - The earlier figure of 16,000 queries per second "clean" was measured from one load generator, and DNSdist's per-source rule answered nearly all of it with empty truncated replies.
 
+## Packet filter
+
+The optional [packet filter](fleet-engine.md#packet-filter) needs Linux 5.9 or later and uses about 21 MB of kernel memory for its tables plus a small process (128 MB limit). Driver mode needs a network card whose driver supports XDP. No packet rate on a real network card has been measured, so these sizes do not assume the filter.
+
 ## Control plane
 
 | Deployment | Control host | Database host | Telemetry host | Monitoring host | Status |

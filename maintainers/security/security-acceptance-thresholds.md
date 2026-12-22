@@ -5,7 +5,7 @@ description: The numbers a new inspection engine must meet before it may block o
 
 # Security acceptance thresholds
 
-**Version 1, 8 December 2026.** Every engine in the [roadmap](../roadmap.md) is judged against these numbers. Changing a
+**Version 2, 23 December 2026.** Every engine in the [roadmap](../roadmap.md) is judged against these numbers. Changing a
 number needs the owner's approval and a reason recorded in the table at the end. A failed threshold is never lowered to make
 a test pass.
 
@@ -21,8 +21,9 @@ a test pass.
 All are synthetic. They show coverage, not the accuracy a real site will see. The reference values are the
 [WAF verification baseline](../../docs/operations/waf-verification-baseline.md).
 
-No learned model is admitted today. Its rows are the bar a new proposal has to meet; see the
-[machine learning record](ml-waf-feasibility.md).
+No learned model that inspects requests is admitted today. Its rows are the bar a new proposal has to meet; see the
+[machine learning record](ml-waf-feasibility.md). The traffic score of FEAT-13 scores visitors, not requests, and has its
+own limits [below](#traffic-score).
 
 **Injection categories** are CRS 930 to 934 and 941 to 944. Protocol, method, scanner and multipart rules (911 to 922) are
 checks a learned model is not expected to replace; the native safeguards and the managed WAF keep them.
@@ -49,6 +50,29 @@ per second so that latency is not queueing.
 | Engine agent memory per edge | 1 GiB |
 | Feature present but disabled | CPU per request within 3% of today |
 
+## Traffic score {#traffic-score}
+
+For the optional visitor score of FEAT-13. An action is offered to customers only while its row is met.
+
+| Action | Normal visitors wrongly flagged, at most |
+| --- | --- |
+| Log | 1 in 100 |
+| Challenge | 1 in 1,000 |
+| Block | 1 in 10,000 |
+| Challenge or block of a verified search crawler | None |
+
+| Measure | Must meet |
+| --- | --- |
+| Usefulness | Finds at least 20% more attacking visitors than simple counting rules, with no more normal visitors flagged |
+| Evidence for block | At least 30,000 known-normal visitors with none wrongly blocked |
+| Per site | The limits hold on every test site, not only on average |
+| API and mobile app traffic | Measured separately, because an app cannot solve a browser challenge |
+| Safety stop | A sudden rise in flagged visitors returns the score to log only and raises an alert. The trigger is set with the model |
+| Data | Traffic the model was not trained on, from a later period |
+
+A known-normal visitor logged in successfully or returned over several days, and caused no security event. A sample is
+checked by hand. If the block row is not met, customers get log and challenge only.
+
 ## Uploads
 
 | Measure | Limit |
@@ -63,3 +87,4 @@ per second so that latency is not queueing.
 | Version | Change | Reason | Approved by |
 | --- | --- | --- | --- |
 | 1 | First set | Set before engine work, from the 2026-11-26 baseline | Owner, 8 December 2026 |
+| 2 | Added the traffic score limits | FEAT-13 admits a visitor score. Set by judgement before any measurement, stricter the more an action hurts a visitor | Owner, 23 December 2026 |

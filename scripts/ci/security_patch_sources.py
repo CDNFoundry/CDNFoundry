@@ -1,4 +1,4 @@
-"""Where the daily security patch run reads facts: GitHub, OSV, image registries, and Trivy.
+"""Where the daily security patch run reads facts: GitHub, OSV, Packagist, image registries, and Trivy.
 
 Every source is untrusted input with a bounded answer. A source that cannot be reached is recorded as not answering, so
 the day's result becomes "not fully checked", never "no fixes". Tests and the fixture dry run replace these classes with
@@ -48,9 +48,14 @@ def request(url: str, *, data: bytes | None = None, headers: dict[str, str] | No
     return body, answered
 
 
+def severity_word(severity: str) -> str:
+    """One word per severity: GitHub and OSV also write MODERATE for MEDIUM. A word nobody knows is UNKNOWN."""
+    word = severity.upper().replace("MODERATE", "MEDIUM")
+    return word if word in SEVERITIES else "UNKNOWN"
+
+
 def severity_at_least(severity: str, minimum: str) -> bool:
-    severity = severity.upper() if severity.upper() in SEVERITIES else "UNKNOWN"
-    return SEVERITIES.index(severity) >= SEVERITIES.index(minimum.upper())
+    return SEVERITIES.index(severity_word(severity)) >= SEVERITIES.index(severity_word(minimum))
 
 
 # -- versions -----------------------------------------------------------------------------------------------------------
@@ -79,6 +84,9 @@ class Advisory:
     url: str
     aliases: list[str] = field(default_factory=list)
     sources: set[str] = field(default_factory=set)
+
+    def __post_init__(self) -> None:
+        self.severity = severity_word(self.severity)
 
 
 # -- GitHub ---------------------------------------------------------------------------------------------------------------
@@ -159,6 +167,42 @@ class Osv:
                 fixed = [event["fixed"] for r in affected.get("ranges") or [] for event in r.get("events") or [] if "fixed" in event]
                 found.append(Advisory(vuln_id, ecosystem, package, severity, fixed, f"https://osv.dev/vulnerability/{vuln_id}",
                                       list(detail.get("aliases") or []), {"OSV"}))
+        return found
+
+
+# -- Packagist ----------------------------------------------------------------------------------------------------------------
+
+def affected_until(constraint: str, version: str) -> tuple[bool, list[str]]:
+    """Whether a Composer constraint such as ">=2.6.0,<2.11.1|>=3.0,<3.0.4" holds `version`, and the first fixed version
+    of each of its ranges. A range that ends with "<=" names no fixed version."""
+    compare = {">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, "<": lambda a, b: a < b,
+               "!=": lambda a, b: a != b, "=": lambda a, b: a == b, "==": lambda a, b: a == b, "": lambda a, b: a == b}
+    affected, fixed = False, []
+    for part in re.split(r"\s*\|\|?\s*", constraint.strip()):
+        terms = re.findall(r"(>=|<=|!=|==|>|<|=|)\s*(v?\d[^\s,]*)", part)
+        affected |= part == "*" or bool(terms) and all(compare[op](version_key(version), version_key(bound)) for op, bound in terms)
+        fixed += [bound for op, bound in terms if op == "<"]
+    return affected, fixed
+
+
+class Packagist:
+    """The advisory feed `composer audit` reads. It can hold an advisory days before GitHub reviews it, or one GitHub never lists."""
+
+    def advisories(self, ecosystem: str, packages: dict[str, str]) -> list[Advisory]:
+        if ecosystem != "composer":
+            return []
+        body, _ = request("https://packagist.org/api/security-advisories/", data=urllib.parse.urlencode([("packages[]", n) for n in sorted(packages)]).encode())
+        answer = json.loads(body).get("advisories")
+        found: list[Advisory] = []
+        # PHP writes an empty map as [].
+        for name, entries in (answer if isinstance(answer, dict) else {}).items():
+            for entry in entries if name in packages else []:
+                affected, fixed = affected_until(str(entry.get("affectedVersions", "")), packages[name])
+                if not affected:
+                    continue
+                known = [str(s.get("remoteId")) for s in entry.get("sources") or [] if str(s.get("remoteId", "")).startswith("GHSA-")]
+                names = [*known, entry["advisoryId"], *([entry["cve"]] if entry.get("cve") else [])]
+                found.append(Advisory(names[0], ecosystem, name, str(entry.get("severity") or "UNKNOWN"), fixed, entry.get("link") or "", names[1:], {"Packagist"}))
         return found
 
 

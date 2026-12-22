@@ -25,6 +25,7 @@ scraped:
   log-collector: operational-log-collector
   loki: loki
   node-exporter: node
+  packet-filter: node
   prometheus: prometheus
   scheduler: cdnfoundry-control
   vector: vector

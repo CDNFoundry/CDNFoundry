@@ -462,6 +462,16 @@ Show the distributed object store (`status`), show a change first (`plan`), add,
 | `--failed` | replace: the old node is dead; do not contact it and rebuild its copies from the others |
 | `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`) |
 
+## packet-filter
+
+The optional XDP packet filter of an edge or DNS host: attach it and keep it only if the host still answers (`enable`), detach it at once (`disable`), or show what it does (`status`).
+
+| Option | Meaning |
+| --- | --- |
+| `--syn-per-second` `SYN_PER_SECOND` | New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000) |
+| `--udp-per-second` `UDP_PER_SECOND` | UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000) |
+| `--interface` `INTERFACE` | Public interface to attach to; repeat for several (default: the interfaces of the default routes) |
+
 ## patches
 
 Security patches of the running release: check, install, and automatic installs.

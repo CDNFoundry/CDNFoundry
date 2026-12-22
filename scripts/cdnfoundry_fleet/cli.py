@@ -35,7 +35,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -406,6 +406,12 @@ def parser() -> argparse.ArgumentParser:
     hw.add_argument("--node", action="append", default=[], help="Node name; repeat for several (default: every node)")
     hw.add_argument("--refresh", action="store_true", help="Read the hosts over SSH now and record the result")
     hw.add_argument("--json", action="store_true", help="Print the result as JSON")
+    pf = sub.add_parser("packet-filter", parents=[command_common], help="the optional XDP packet filter of an edge or DNS host: attach it and keep it only if the host still answers (`enable`), detach it at once (`disable`), or show what it does (`status`)")
+    pf.add_argument("packet_filter_action", choices=["enable", "disable", "status"])
+    pf.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the filter)")
+    pf.add_argument("--syn-per-second", type=int, help="New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000)")
+    pf.add_argument("--udp-per-second", type=int, help="UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000)")
+    pf.add_argument("--interface", action="append", default=[], help="Public interface to attach to; repeat for several (default: the interfaces of the default routes)")
     topo = sub.add_parser("topology", parents=[command_common], help="review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something")
     topo.add_argument("topology_action", choices=["review"], help="review lists each rule the design breaks, the change that fixes it, and the next node to add")
     topo.add_argument("--json", action="store_true", help="Print the result as JSON")
@@ -1524,6 +1530,22 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             print("\nNeeds attention:" + ("".join("\n  - " + f for f in found) if found else " nothing"))
             if len(recorded) < len(names):
                 print(f"\n{len(names) - len(recorded)} host(s) have not been read. Run with --refresh.")
+        return EXIT_OK
+    if args.command == "packet-filter":
+        from . import packet_filter
+
+        if args.packet_filter_action == "status":
+            print(json.dumps(packet_filter.status(engine, args.node), indent=2))
+            return EXIT_OK
+        if not args.node:
+            raise ValidationError(f"{args.packet_filter_action} needs a node name")
+        if args.packet_filter_action == "disable":
+            print(json.dumps(packet_filter.disable(engine, args.node)))
+            return EXIT_OK
+        changes = {name: value for name, value in (("syn_per_second", args.syn_per_second), ("udp_per_second", args.udp_per_second)) if value is not None}
+        if args.interface:
+            changes["interfaces"] = args.interface
+        print(json.dumps(packet_filter.enable(engine, args.node, changes)))
         return EXIT_OK
     if args.command == "topology":
         from . import topology

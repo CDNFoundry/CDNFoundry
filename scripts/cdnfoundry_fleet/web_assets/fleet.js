@@ -219,13 +219,16 @@
   /* ---- theme: follows the system until the toggle chooses; the choice stays in this browser ---- */
   function initTheme() {
     var button = one('[data-theme-toggle]');
-    var word = one('[data-theme-word]');
     var order = ['system', 'light', 'dark'];
     var names = { system: 'System', light: 'Light', dark: 'Dark' };
     function current() { try { return localStorage.getItem('fleet-theme') || 'system'; } catch (e) { return 'system'; } }
     function apply(choice) {
       if (choice === 'system') { document.documentElement.removeAttribute('data-theme'); } else { document.documentElement.setAttribute('data-theme', choice); }
-      if (word) { word.textContent = names[choice]; }
+      if (button) {
+        button.setAttribute('data-choice', choice);
+        button.setAttribute('aria-label', 'Theme: ' + names[choice]);
+        button.title = 'Theme: ' + names[choice];
+      }
     }
     apply(current());
     if (button) {
@@ -361,7 +364,13 @@
     all('[data-map-kind]', root).forEach(function (box2) {
       box2.addEventListener('change', paintLinks);
     });
-    if (view.clientWidth && view.clientWidth < 700) { zoom(2.2, base[0], base[1]); }
+    // A narrow screen starts readable at the first columns, and tall enough to show the hosts of a short, wide map.
+    if (view.clientWidth && view.clientWidth < 700) {
+      box[2] = base[2] / 2.2;
+      box[3] = Math.min(base[3], box[2] * 0.9);
+      svg.style.aspectRatio = box[2] + ' / ' + box[3];
+      put();
+    }
   }
 
   var LINK_WORD = { live: 'Current', updating: 'Fleet is working on it', stale: 'Stale', failed: 'Failed', unknown: 'Not probed' };

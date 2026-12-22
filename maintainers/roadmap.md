@@ -457,6 +457,74 @@ a diagram.
 | Tests | `tests/browser/docs-specs/documentation.spec.ts`, extended with diagram rendering, step mode, full screen, reduced motion, and visual snapshots of the main flows in both themes. `tests/docs/check_built_site.py` for render and fallback checks. `make docs-check`. |
 | Docs | Every page with a changed or new diagram, `docs/contributing/documentation.md` for the diagram style, the code-reference rule, and when to animate, and `docs/development/frontend.md` if the theme pattern changes. |
 
+### FEAT-11: origin load balancing with pools, steering and health-based failover
+
+Status: **open, planned for 2.12.0 or 2.13.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
+
+Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
+failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
+
+| Field | Content |
+| --- | --- |
+| Requirement | A proxied hostname can use an origin pool instead of a single origin. (1) A pool spreads requests over several origins by weight. (2) A hostname can choose a pool by the visitor's country or continent, with a default pool. (3) Health checks take a failed origin out before visitors reach it, and return it after it recovers. (4) Optional steering prefers the fastest healthy origin. (5) When a whole pool is down, traffic moves to the next pool in a fixed order. |
+| Build order | Weighted pools, then selection by country or continent, then health-based removal, then latency steering. Each step is usable and tested alone. |
+| Contract change | `AGENTS.md` says "One proxied hostname has one explicitly validated origin". The first increment changes it to: every origin of a pool is explicitly validated. The destination rules, the check of the resolved address before each connection, and the retry budget apply to each origin unchanged. |
+| Durable state | New tables for pools and their origins, and a reference from the DNS record, all owned by PostgreSQL and delivered as change log objects. An existing origin and backup keep working unchanged and are not converted. Going back means pointing the record at its single origin again; the last valid state stays active if a pool is refused. |
+| Runtime | Cells choose the origin from data they already hold and never call Laravel. Health used for steering is measured and kept on the edge host, so it works while the control plane is down. If every origin looks unhealthy, the cell still tries the configured order instead of refusing all traffic. Changes to health or latency must not make traffic jump back and forth: both use thresholds and a hold-down. |
+| Session affinity | A visitor can stay on one origin while it is healthy (optional, off by default). |
+| Bounds and permissions | Off by default behind a platform switch. Fixed limits on origins per pool, pools per hostname, pools per domain, and health checks per edge and per destination, set in the first increment and measured. A pool belongs to one domain, and domain users manage only pools of their assigned domains. No worker, timer, server block or reload per domain. The cache key does not depend on the chosen origin. |
+| Not included | Load balancing of traffic that is not HTTP, arbitrary steering expressions, and health-checked Geo-DNS answers for records that are not proxied. |
+| Tests | Unit and Lua tests for selection, weights, hold-down and all-down behaviour; policy and validation tests; an e2e script with real origins over IPv4 and IPv6 that fails, slows down and recovers an origin and stops the control plane; a check that the request path stays within its latency budget; browser specs for the pool screens in both themes and sizes. |
+| Docs | Proxy and origins, CDN fundamentals, compared with other CDNs, the Domain User and Admin handbooks, platform settings, the API reference, the origin health dashboard and its alerts, and troubleshooting. |
+
+### FEAT-12: an Investigate page for addresses, networks, domains and URLs
+
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23, without URL scanning.
+
+Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
+administrators read through the API only. No screen answers "who is this and what did it do".
+
+| Field | Content |
+| --- | --- |
+| Requirement | One page with one search box that accepts an IP address or network, an ASN, a domain, a URL or a request ID, and shows one report for it. (1) **Own data:** country, network, traffic, security events, matched rules, IP lists and reputation, with actions to block, challenge or add to an IP list through the existing rules and lists. (2) **Public threat lists:** whether the value is on a list of known bad networks, Tor exits or malware and phishing URLs. (3) **Outside domains:** registration, DNS and certificate details, read only when someone asks. |
+| Build order | Own data, then public threat lists, then outside domains. Each step is usable and tested alone. |
+| Not included | Opening, rendering or scanning a URL. A URL is only compared with stored data and lists, and is never fetched. The page itself never blocks automatically; acting on lists and scores is FEAT-13. |
+| Durable state | Settings for the page and for each list source, and list versions that can be rebuilt by downloading again. A failed or invalid download keeps the last valid list and shows its age. Turning the feature off removes the page and changes no traffic. |
+| Privacy | Searched values and visitor addresses are never sent to a list provider: lists are downloaded and compared locally. The outside domain lookup sends the domain name only, to its registry, DNS and certificate log. A search by full address is for administrators and is written to the audit log; domain users see masked addresses, as today. |
+| Bounds and permissions | Off by default. Domain users see only data of their assigned domains; administrators see the platform. Every read has a time range, a row limit and a timeout, and an address search reaches back at most the seven days raw events are kept. Lookups are rate limited per user, run as operations when they leave the platform, and refuse internal names and addresses. When ClickHouse is down the page still loads and says which parts are unavailable. |
+| Licences | Only list sources whose licence allows this use in an open source product. Each source is checked and recorded before it is added. |
+| Tests | Policy and masking tests for both user types, input parsing (IPv4, IPv6, punycode, hostile values), outage and stale list behaviour, refusal of internal targets, proof that a searched URL is never requested, query cost at the target data size, and browser specs in both themes and sizes. |
+| Docs | A new guide, the Domain User and Admin handbooks, platform settings, the API reference, the telemetry and privacy pages, limits, and troubleshooting. |
+
+### FEAT-13: threat lists and a traffic score that customers can act on
+
+Status: **open, planned for 2.12.0**, together with FEAT-12. Admitted by the owner on 2026-12-23. The first step is a gate:
+nothing is built on a source or a model before it passes.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Two optional protections. (1) **Threat lists:** a visitor address on a public list of known bad addresses. (2) **Traffic score:** a small model that learns from the platform's own traffic and scores visitors by behavior, with the reasons. An administrator turns each one on in Platform settings. Customers can then enable it per domain and choose what happens: log, challenge or block. |
+| Defaults | Off for the platform and off for every domain. When a customer turns it on, the starting action is log, and the screen shows what challenge or block would have caught in the last days before they choose it. |
+| Step 1: check the sources | For each list: the licence and the terms of its upstream lists, who may use it commercially, download limits, real update history, and overlap with search crawlers, public resolvers, large CDNs and shared mobile addresses. A source that fails is not added. The result is recorded in `maintainers/security/`. |
+| Step 2: check the model | On traffic it has not seen, compared with simple counting rules: how many attackers it finds and how many normal visitors it flags. The limits are fixed in the [security acceptance thresholds](security/security-acceptance-thresholds.md#traffic-score), approved by the owner on 2026-12-23. A model that is not better than simple rules is dropped. Challenge and block are offered only after it passes; log may ship first. |
+| Candidate lists | IPsum (addresses on three or more lists), Spamhaus DROP, Phishing.Database for lookups in FEAT-12, and the Tor exit list as a label only. URLhaus only with the operator's own key, and never as training data, because its terms forbid it. |
+| Candidate model | The logistic regression that ClickHouse already contains (`stochasticLogisticRegression`), trained once a day on totals per visitor. No new service, GPU or cloud. A streaming anomaly detector is added only if this misses too much. |
+| Runtime | Nothing is computed during a request. Lists and scores reach the cells as one bounded, signed, versioned data set through the existing IP list path, so a request costs one more lookup in memory. The last valid version stays active when a download, a training run, ClickHouse or the control plane fails, and an entry expires by itself. |
+| Performance limits | Turned off: CPU per request within 3 % of today. Turned on: a budget for CPU, memory per cell and data set size, set and measured in step 2. Training and scoring run with fixed ClickHouse CPU, memory and time limits, below interactive queries, and are skipped when the server is busy. |
+| Safety | Verified search crawlers, fleet addresses and the customer's allow list are never acted on. A shared address (many normal visitors, one attacker) is challenged at most. A new model or list replaces the old one only when its size and results stay within bounds. A platform switch stops all actions at once. Each action is visible in security events with its source and reason. |
+| Privacy | Visitor addresses never leave the platform. The model learns from traffic totals only; a customer decides whether their domain takes part, and no customer sees another customer's data or name. |
+| Tests | Policy, validation and default-off tests; hostile and truncated list files; expiry, rollback and outage behaviour; e2e with real cells over IPv4 and IPv6 for each action; the benchmark gate (PERF-44) with the feature off and on; browser specs for the platform and domain settings. |
+| Docs | A new guide with the source licences and credits, security limitations, platform settings, both handbooks, limits, the API reference, telemetry, and troubleshooting for a wrongly blocked visitor. |
+
+First check on 2026-12-23, of the published files: IPsum had 157,130 addresses, updated the day before, none malformed or
+private; 19,767 were on three or more lists. Five Bing crawler addresses were on one list only and none on two or more, so
+the single-list level is not safe to act on. No address of Cloudflare, Google DNS or Quad9 was listed at any level. Spamhaus DROP had
+1,769 IPv4 and 91 IPv6 networks. Googlebot was not checked because its address file refused the download. The licences of
+the lists that IPsum combines are not checked yet.
+
+Cost check on the development host with generated data (cost only, not accuracy), one CPU: training on 900,000 visitor
+records with ten values took 1.4 s, scoring 100,000 took under 0.2 s, and the stored model is 372 bytes.
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
@@ -1038,6 +1106,12 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   larger than the uplink.
 - **Acceptance:** a 4-core DNS host answers 50,000 queries per second with no loss; an edge host keeps serving cached
   traffic at its sized rate during a SYN flood of 5 million packets per second.
+- **Status of PERF-35 (implemented, hardware acceptance not met):** an optional XDP filter, off by default and enabled
+  per host by Fleet: malformed packet drops and SYN and UDP limits per IPv4 address and IPv6 /64, a self-test before
+  attaching, a generic-mode fallback, a confirmation window that detaches an unconfirmed filter, counters and the
+  `PacketFilterNotAttached` alert. `tests/e2e/packet_filter.py` passed with real packets between network namespaces.
+  Open: the packet and query rates and driver mode on real network cards, and the DNSdist AF_XDP path, which needs
+  DNSdist on the host network and is not built.
 
 ##### PERF-15: DNS for a million zones
 
@@ -1427,7 +1501,7 @@ The milestone is **not complete**: PERF-5 is open and one PERF-40 acceptance lin
 on 11 December and is not met: cached CPU per request is 280 to 310 µs with a 1-CPU cell and 344 to 497 µs from 1 to 32
 workers, above 250 µs, and a cell at saturation is throttled. Release 2.5.1 runs on staging and is not qualified; see the
 [10 December record](records/staging-qualification-2026-12-10.md). The defects it found are fixed in release 2.5.2,
-which staging runs since 10 December. Short post-upgrade checks passed; this is not a qualification. PERF-35 stays proposed.
+which staging runs since 10 December. Short post-upgrade checks passed; this is not a qualification.
 
 | Item | Status | Commits | Qualification |
 | --- | --- | --- | --- |
@@ -1687,9 +1761,9 @@ earlier work.
 
 Moved from the previous roadmap, still not admitted:
 
-- Machine learning detection, until a candidate passes the
+- Machine learning detection other than the traffic score of FEAT-13, until a candidate passes the
   [thresholds](security/security-acceptance-thresholds.md) in a new owner-admitted proposal.
 - Scheduled or automatic security updates, and previewing an update in the panel.
-- Bot scoring, shared reputation enforcement and an interactive CAPTCHA.
+- Bot scoring and shared reputation enforcement beyond FEAT-13, and an interactive CAPTCHA.
 - Origin shield and HTTP/3. Both are proposed for admission as PERF-25 and PERF-36 in the performance programme.
 - A rewrite of the documentation site or of all dashboards.

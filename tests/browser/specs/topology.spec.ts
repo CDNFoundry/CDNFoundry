@@ -1,9 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
 
 // The administrator Topology page: the control plane, DNS clusters, hubs, PoPs, and telemetry drawn from the bounded graph.
 // The seed's heartbeats age during a long run, so a test never depends on a PoP still being fresh: it checks that the PoPs
 // seeded as silent for days are failed.
+
+// The whole map must be on screen before the mouse is moved to a point of it: a point outside the window reaches nothing.
+const mapBox = async (page: Page) => {
+    const view = page.locator('.cdn-topology-view');
+    await view.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+    return (await view.boundingBox())!;
+};
 
 test.describe('topology', () => {
     test.beforeEach(async ({ page }) => {
@@ -23,6 +30,8 @@ test.describe('topology', () => {
         await expect(map.getByRole('button', { name: /^edge-frankfurt-a, edge, Failed/ })).toBeVisible();
         await expect(page.getByRole('list', { name: 'Line states' })).toContainText('Stale');
         await expectAccessible(page);
+        // Tall enough for the whole map, so the sticky top bar does not cover a part of it.
+        await page.setViewportSize({ width: page.viewportSize()!.width, height: 1200 });
         await expect(map).toHaveScreenshot('topology-map.png', { mask: [page.locator('.cdn-topology-side')] });
     });
 
@@ -50,12 +59,11 @@ test.describe('topology', () => {
         await page.getByRole('button', { name: 'Reset view' }).click();
         expect(await box()).toEqual(first);
         await page.getByRole('button', { name: 'Zoom in' }).click();
-        const view = page.locator('.cdn-topology-view');
-        const at = await view.boundingBox();
+        const at = await mapBox(page);
         const zoomed = await box();
-        await page.mouse.move(at!.x + 20, at!.y + at!.height - 20);
+        await page.mouse.move(at.x + 20, at.y + at.height - 20);
         await page.mouse.down();
-        await page.mouse.move(at!.x + 120, at!.y + at!.height - 60);
+        await page.mouse.move(at.x + 120, at.y + at.height - 60);
         await page.mouse.up();
         const panned = await box();
         expect(panned[0]).not.toBe(zoomed[0]);
@@ -125,7 +133,7 @@ test.describe('topology', () => {
         await expect(node).toBeFocused();
 
         await open();
-        const at = (await page.locator('.cdn-topology-view').boundingBox())!;
+        const at = await mapBox(page);
         await page.mouse.move(at.x + 4, at.y + at.height - 4);
         await page.mouse.down();
         await page.mouse.move(at.x + 60, at.y + at.height - 30);

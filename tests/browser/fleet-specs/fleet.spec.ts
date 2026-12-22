@@ -491,6 +491,14 @@ test('zoom, pan, full screen, and details work with the mouse', async ({ page })
     await expect(detail.getByRole('link', { name: 'Open the node page' })).toHaveAttribute('href', '/nodes/fx-edge-as-2');
 });
 
+test('the first view of the overview map shows a whole host', async ({ page }) => {
+    await page.goto('/');
+    const view = (await page.locator('.fleet-map .map-view').boundingBox())!;
+    const hosts = await Promise.all((await page.locator('.fleet-map .node[data-node] rect').all()).map((host) => host.boundingBox()));
+    // A host box is 175 units wide; below 100 px its name cannot be read.
+    expect(hosts.some((h) => h && h.width > 100 && h.x >= view.x && h.y >= view.y && h.x + h.width <= view.x + view.width && h.y + h.height <= view.y + view.height)).toBe(true);
+});
+
 test('the map works from the keyboard', async ({ page }) => {
     await page.goto(MAP);
     const svg = page.locator('.map-view svg');
@@ -550,14 +558,23 @@ test('dragging pans from anywhere, selects no text, and opens nothing', async ({
 test('the theme toggle follows the system and keeps the choice', async ({ page }) => {
     await page.goto('/');
     const toggle = page.getByRole('button', { name: /^Theme: / });
-    await expect(toggle).toContainText('System');
+    const shows = async (name: string, icon: string) => {
+        await expect(toggle).toHaveAccessibleName(`Theme: ${name}`);
+        await expect(toggle).toHaveAttribute('title', `Theme: ${name}`);
+        await expect(toggle.locator('svg:visible')).toHaveAttribute('data-icon', icon);
+    };
+    await shows('System', 'system');
     await toggle.click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await toggle.click();
+    await shows('Light', 'light');
+    await toggle.press('Enter');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await shows('Dark', 'dark');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await shows('Dark', 'dark');
     await toggle.click();
+    await shows('System', 'system');
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
 });
 

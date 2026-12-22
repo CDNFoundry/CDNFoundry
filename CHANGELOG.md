@@ -7,12 +7,24 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Added
+
+- **An optional packet filter for edge and DNS hosts**, off by default: `cdnfoundry-fleet packet-filter`. It drops
+  malformed packets and limits new connections and UDP packets per source. It does not absorb a flood larger than the
+  uplink. See [Fleet engine](docs/operations/fleet-engine.md).
+
 ### Changed
 
+- **Fleet web shows the theme as an icon.** The button next to the name shows a monitor, a sun, or a moon for System,
+  Light, and Dark.
 - **A domain page summary.** The three values above a domain's cards became a summary: serving, nameservers, DNS
   records, certificate, protection, and cache, each as a word with a note, and requests per hour for the last 24 hours
   with the day's requests, bandwidth, and share from cache. See
   [A domain page](docs/handbook/domain-user/domain-page.md#summary).
+
+### Fixed
+
+- **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
 
 ## [2.10.0] - 2026-12-20
 

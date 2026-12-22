@@ -139,6 +139,21 @@ def table(headers: list[str], rows: list[list[str]], numeric: set[int] | None = 
     return f'<div class="tablewrap" role="region" tabindex="0" aria-label="{esc(label)}"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
+# Phosphor Icons, regular weight (MIT): the monitor, sun, and moon of the theme button.
+THEME_ICONS = {
+    "system": "M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Z",
+    "light": "M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z",
+    "dark": "M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z",
+}
+
+
+def theme_button() -> str:
+    """The icon button that cycles System, Light, and Dark; the style sheet shows the icon of the current choice."""
+    icons = "".join(f'<svg data-icon="{choice}" viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="{path}"/></svg>'
+                    for choice, path in THEME_ICONS.items())
+    return f'<button type="button" class="theme-toggle" data-theme-toggle data-choice="system" aria-label="Theme: System" title="Theme: System">{icons}</button>'
+
+
 class Job(Tracker):
     def __init__(self, job_id: str, title: str) -> None:
         super().__init__()
@@ -255,7 +270,7 @@ class FleetWeb:
         return (
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             f'{meta}<title>{esc(title)} - CDNFoundry Fleet</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/fleet.css"><script src="/assets/fleet.js" defer></script>{season_head()}</head>'
-            f'<body><div class="shell"><aside class="side"><div class="brand"><span>CDNFoundry Fleet</span><button type="button" class="theme-toggle" data-theme-toggle title="Switch between system, light, and dark">Theme: <span data-theme-word>System</span></button></div><nav aria-label="Fleet">{nav}</nav></aside>'
+            f'<body><div class="shell"><aside class="side"><div class="brand"><span>CDNFoundry Fleet</span>{theme_button()}</div><nav aria-label="Fleet">{nav}</nav></aside>'
             f'<main><header class="page-head"><h1>{esc(title)}</h1>{lede}</header>{notice}{guide}{body}</main></div></body></html>'
         )
 
