@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Str;
 use Pdo\Mysql;
+use Pdo\Pgsql;
 
 return [
 
@@ -112,6 +113,9 @@ return [
             'sslrootcert' => env('DB_SSLROOTCERT') ?: null,
             'options' => extension_loaded('pdo_pgsql') ? [
                 PDO::ATTR_TIMEOUT => (int) env('DB_CONNECT_TIMEOUT', 3),
+                // Behind PgBouncer in transaction mode the next statement may run on another server connection, where a
+                // named prepared statement does not exist. Pooled connections send parameters without naming statements.
+                Pgsql::ATTR_DISABLE_PREPARES => (bool) env('DB_POOLED', false),
             ] : [],
         ],
 
