@@ -279,7 +279,7 @@ func (d domainFixture) split(defaults map[string]any) []logChange {
 
 func applierFor(t *testing.T) *logApplier {
 	t.Helper()
-	applier, err := openLogApplier(t.TempDir())
+	applier, err := openLogApplier(t.TempDir(), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +514,7 @@ func agentWithLog(t *testing.T, fixture *logFixture) *client {
 	c.changeLog = changeLogFollower{hubs: []hubEndpoint{{ID: "a"}}, failures: map[string]sourceFailure{}, fixed: true}
 	c.changeLog.sources, c.changeLog.control = []relaySource{fixture}, fixture
 	applier := applierFor(t)
-	c.logApply = &logApplyState{applier: applier, assigned: map[string]bool{}, decisions: map[string]*domainDecision{}, reported: map[string]string{}, now: time.Now}
+	c.logApply = newLogApplyState(applier)
 	return c
 }
 

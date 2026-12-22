@@ -32,7 +32,7 @@ type logObjectResolver interface {
 }
 
 // domainPlacement is what the agent knows about one domain from its artifact: where it is placed on this host.
-// The log does not carry it. PERF-4 replaces this with placement that the agent computes.
+// An artifact carries it; a host that follows the log computes it from the placement objects instead.
 type domainPlacement struct {
 	Revision uint64
 	Cells    []string
@@ -285,6 +285,11 @@ func validateSharedObject(kind, key string, body []byte) error {
 		if name, _ := object["name"].(string); name != key || !validPoolName(name) {
 			return errors.New("a pool object must carry the name that keys it")
 		}
+		if replicas, present := object["replicas_per_edge"]; present {
+			if count, ok := replicas.(float64); !ok || count < 1 || count > maximumReplicas || count != float64(int(count)) {
+				return errors.New("a pool object needs between 1 and 32 cells per host")
+			}
+		}
 	case kindCacheProfile:
 		if name, _ := object["name"].(string); name != key || asMap(object["profile"]) == nil {
 			return errors.New("a cache profile needs its name and a profile object")
@@ -301,6 +306,12 @@ func validateSharedObject(kind, key string, body []byte) error {
 		if _, ok := object["ruleset"]; !ok || key != "managed" {
 			return errors.New("the WAF rule set object needs a ruleset")
 		}
+	case kindPlacement:
+		_, err := decodePlacement(key, body)
+		return err
+	case kindEdgeLocation:
+		_, err := decodeEdgeLocation(key, body)
+		return err
 	case kindCertificate:
 		if id, _ := object["id"].(string); id != key || object["certificate_pem"] == nil {
 			return errors.New("a certificate object needs its identifier and certificate")

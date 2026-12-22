@@ -20,6 +20,7 @@ func (c *client) configureLogApply() error {
 	return nil
 }
 func (c *client) logApplyEnabled() bool              { return false }
+func (c *client) logServedSequence() uint64          { return 0 }
 func (c *client) logAppliedPosition() chainPosition  { return chainPosition{} }
 func (c *client) logAppliedSequence() (uint64, bool) { return 0, false }
 func (c *client) applyLogSegment(relaySource, verifiedSegment) error {

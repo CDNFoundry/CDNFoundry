@@ -2060,6 +2060,7 @@ func (c *client) heartbeat(sequence uint64) error {
 	}
 	if applied, applying := c.logAppliedSequence(); applying {
 		payload["change_log_applied_sequence"] = applied
+		payload["change_log_served_sequence"] = c.logServedSequence()
 		payload["change_log_shadow"] = c.logStatus()
 	}
 	if c.controlRoute.Checksum != "" {
