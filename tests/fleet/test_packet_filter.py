@@ -315,3 +315,11 @@ def test_status_reads_every_host_that_has_the_filter(store: FleetState) -> None:
 def test_the_probe_reports_an_address_that_does_not_answer() -> None:
     results = pf.probe({"role": "edge", "public_ipv4": "127.0.0.1"}, "example.test", timeout=0.2)
     assert set(results) == {"TCP 127.0.0.1 port 80", "TCP 127.0.0.1 port 443"}
+
+
+def test_a_removed_host_leaves_no_filter_settings_for_a_later_host_of_the_same_name(store: FleetState) -> None:  # noqa: F811
+    fleet(store)
+    put(store, **{"dns-1": {}, "pop-1": {}})
+    with store.locked():
+        store.remove_node(store.load(), "dns-1")
+    assert set(pf.hosts(store.load())) == {"pop-1"}

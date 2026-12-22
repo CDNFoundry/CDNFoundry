@@ -406,6 +406,7 @@ class FleetState:
         candidate = copy.deepcopy(state)
         candidate["nodes"].pop(name)
         drop_from_shared_addresses(candidate, name)
+        candidate["features"].get("packet_filter", {}).get("hosts", {}).pop(name, None)
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:
                 raise ValidationError(f"Node {name} is configured as the {feature} host")
