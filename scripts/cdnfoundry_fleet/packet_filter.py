@@ -36,7 +36,12 @@ TEXTFILES = "/textfile"
 # A step that fails stops the command, so a host is never reported detached when Docker could not be asked.
 DETACH = (f"ids=$(docker ps -aq --filter label=com.docker.compose.service={SERVICE}) && {{ [ -z \"$ids\" ] || docker rm -f $ids >/dev/null; }} && "
           f"volumes=$(docker volume ls -q --filter label=com.docker.compose.volume={VOLUMES[0]}) && {{ [ -z \"$volumes\" ] || docker volume rm $volumes >/dev/null; }}")
-EXEC = f"docker compose --env-file .env.prod --profile '*' exec -T {SERVICE} packet-filter"
+COMPOSE = "docker compose --env-file .env.prod --profile '*'"
+EXEC = f"{COMPOSE} exec -T {SERVICE} packet-filter"
+# A one-off container, so the confirmation can be withdrawn whether or not the loader is running.
+UNCONFIRM = f"{COMPOSE} run --rm --no-deps -T {SERVICE} unconfirm"
+# A restarted loader attaches again with a new confirmation window, also when the deployment changed nothing.
+RESTART = f"{COMPOSE} restart {SERVICE}"
 
 
 def hosts(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -174,15 +179,43 @@ def _wait_attached(engine: Any, name: str, sleep: Callable[[float], None]) -> di
         except FleetError as exc:
             problem = str(exc)
         else:
-            if report.get("attached") or report.get("reason"):
+            # "stopped" is the last word of the loader that the restart replaced.
+            if report.get("attached") or report.get("reason") not in (None, "", "stopped"):
                 return report
         sleep(2)
     raise FleetError(f"{name}: {problem}")
 
 
+def _apply(engine: Any, node: dict[str, Any], settings: dict[str, Any], before: dict[str, bool], *, running: bool,
+           domain: str, prober: Callable[..., dict[str, bool]], sleep: Callable[[float], None]) -> dict[str, Any]:
+    """Deploy one set of settings unconfirmed and confirm it only after the loader reports and the host still answers."""
+    name = node["name"]
+    _save(engine, name, settings)
+    if running:
+        # From here on a host that Fleet can no longer reach frees itself.
+        engine.run_on(name, UNCONFIRM)
+    outcome = engine.apply_config()
+    if not outcome.ok:
+        raise FleetError(f"{outcome.failed}: {outcome.detail}")
+    engine.run_on(name, UNCONFIRM)
+    engine.run_on(name, RESTART)
+    report = _wait_attached(engine, name, sleep)
+    if not report.get("attached"):
+        raise FleetError(f"{name}: the filter is not attached: {report.get('reason')}")
+    after = prober(node, domain)
+    lost = sorted(check for check, ok in before.items() if ok and not after.get(check))
+    if lost:
+        raise FleetError(f"{name}: stopped answering with the filter attached: {', '.join(lost)}")
+    engine.run_on(name, f"{EXEC} confirm")
+    return report
+
+
 def enable(engine: Any, name: str, changes: dict[str, Any], *, prober: Callable[..., dict[str, bool]] = probe,
            sleep: Callable[[float], None] = time.sleep, say: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Attach the filter on one installed host, check that it still answers, and keep it only then."""
+    """Attach the filter on one installed host, or change its settings, and keep the result only if the host still answers.
+
+    A first attach that fails is removed. A failed change puts the previous settings back.
+    """
     say = say or engine.say
     state = engine.state()
     node = _node(engine, state, name)
@@ -192,39 +225,39 @@ def enable(engine: Any, name: str, changes: dict[str, Any], *, prober: Callable[
         raise ValidationError(f"{name} is not installed yet; deploy it first")
     if engine.held_rollout():
         raise ValidationError("A rollout in waves is held; finish it before changing the packet filter")
-    settings = normalize({**hosts(state).get(name, {}), **changes})
+    previous = hosts(state).get(name)
+    settings = normalize({**(previous or {}), **changes})
     release = engine.run_on(name, "uname -r").strip()
     kernel = re.match(r"(\d+)\.(\d+)", release)
     if kernel is None or (int(kernel[1]), int(kernel[2])) < MINIMUM_KERNEL:
         raise ValidationError(f"{name} runs kernel {release}; the packet filter needs {MINIMUM_KERNEL[0]}.{MINIMUM_KERNEL[1]} or later")
     pending, _ = engine.config_plan()
-    if pending.steps and name not in hosts(state):
+    if pending.steps:
         raise ValidationError("Other configuration changes are not deployed yet; run `apply-config` first, so a refused filter can be undone alone")
     domain = state["global"]["platform_domain"]
     before = prober(node, domain)
-    previous = hosts(state).get(name)
-    _save(engine, name, settings)
+
+    def apply(wanted: dict[str, Any], running: bool) -> dict[str, Any]:
+        return _apply(engine, node, wanted, before, running=running, domain=domain, prober=prober, sleep=sleep)
+
+    lost_host = (f"An unconfirmed filter detaches by itself within {CONFIRM_SECONDS} seconds; then run "
+                 f"`packet-filter disable {name}`")
     try:
-        outcome = engine.apply_config()
-        if not outcome.ok:
-            raise FleetError(f"{outcome.failed}: {outcome.detail}")
-        report = _wait_attached(engine, name, sleep)
-        if not report.get("attached"):
-            raise FleetError(f"{name}: the filter is not attached: {report.get('reason')}")
-        after = prober(node, domain)
-        lost = sorted(check for check, ok in before.items() if ok and not after.get(check))
-        if lost:
-            raise FleetError(f"{name}: stopped answering with the filter attached: {', '.join(lost)}")
-        engine.run_on(name, f"{EXEC} confirm")
+        report = apply(settings, previous is not None)
     except Exception as exc:
         if previous is None:
             say(f"{name}: {exc}. Removing the filter again.")
             try:
                 disable(engine, name, say=say)
             except FleetError as undo:
-                raise FleetError(f"{exc}. Removing it also failed: {undo}. An unconfirmed filter detaches by itself within "
-                                 f"{CONFIRM_SECONDS} seconds; then run `packet-filter disable {name}`") from exc
-        raise
+                raise FleetError(f"{exc}. Removing it also failed: {undo}. {lost_host}") from exc
+            raise
+        say(f"{name}: {exc}. Putting the previous settings back.")
+        try:
+            apply(normalize(previous), True)
+        except FleetError as undo:
+            raise FleetError(f"{exc}. Restoring the previous settings also failed: {undo}. The fleet records the previous settings. {lost_host}") from exc
+        raise FleetError(f"{exc}. The previous settings are attached again") from exc
     if not any(before.values()):
         say(f"{name}: this workstation reached no public service before attaching, so only the loader's own report was checked")
     generic = [i["name"] for i in report.get("interfaces", []) if i.get("mode") == "generic"]

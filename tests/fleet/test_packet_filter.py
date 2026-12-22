@@ -129,6 +129,7 @@ class Engine:
     unreachable: bool = False
     commands: list[str] = field(default_factory=list)
     applied: list[list[str]] = field(default_factory=list)
+    deployed: list[int | None] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
 
@@ -152,6 +153,8 @@ class Engine:
 
     def apply_config(self) -> Any:
         self.applied.append(sorted(pf.hosts(self.state())))
+        self.deployed.append(pf.hosts(self.state()).get("pop-1", {}).get("syn_per_second"))
+        self.commands.append("apply")
         ok, self.apply_ok = self.apply_ok, True  # only the first deployment fails
         return SimpleNamespace(ok=ok, failed="pop-1", detail="the health gate failed")
 
@@ -200,6 +203,53 @@ def test_a_failed_enable_detaches_and_restores_the_previous_bundle(store: FleetS
     assert pf.hosts(store.load()) == {} and target.applied[-1] == []
 
 
+def steps(commands: list[str]) -> list[str]:
+    names = {pf.UNCONFIRM: "unconfirm", pf.RESTART: "restart", f"{pf.EXEC} confirm": "confirm", "apply": "apply"}
+    return [names[command] for command in commands if command in names]
+
+
+@pytest.mark.parametrize(("options", "answers", "reason"), [
+    ({}, [True, False, True], "stopped answering"),
+    ({"apply_ok": False}, [True, True], "the health gate failed"),
+    ({"reports": [{"attached": False, "reason": "interface eth9: no such device"}, {"attached": True, "interfaces": []}]}, [True, True], "eth9"),
+])
+def test_a_failed_change_puts_the_previous_settings_back(store: FleetState, options: dict[str, Any], answers: list[bool], reason: str) -> None:  # noqa: F811
+    target = engine(store, **options)
+    put(store, pop_1={"syn_per_second": 500})
+    with pytest.raises(FleetError, match=f"{reason}.*previous settings are attached again"):
+        enable(target, answers=answers, syn_per_second=10)
+    assert target.deployed == [10, 500] and pf.hosts(store.load())["pop-1"]["syn_per_second"] == 500
+    assert pf.DETACH not in target.commands
+    ran = steps(target.commands)
+    # Unconfirmed before every deployment, restarted after it, and only the restored settings are confirmed.
+    assert ran[:2] == ["unconfirm", "apply"] and ran[-5:] == ["unconfirm", "apply", "unconfirm", "restart", "confirm"]
+    assert ran.count("confirm") == 1
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_a_failed_restore_says_how_to_remove_the_filter(store: FleetState, lost: bool) -> None:  # noqa: F811
+    target = engine(store)
+    put(store, pop_1={"syn_per_second": 500})
+    if lost:
+        def apply() -> Any:
+            target.unreachable = True
+            return SimpleNamespace(ok=True)
+
+        target.apply_config = apply  # type: ignore[method-assign]
+    with pytest.raises(FleetError, match="Restoring the previous settings also failed.*detaches by itself within 180 seconds.*packet-filter disable pop-1"):
+        enable(target, answers=[True, False, False], syn_per_second=10)
+    assert pf.hosts(store.load())["pop-1"]["syn_per_second"] == 500
+    assert not any(command.endswith(" confirm") for command in target.commands)
+    assert steps(target.commands)[0] == "unconfirm"
+
+
+def test_enable_again_with_nothing_to_deploy_still_restarts_the_loader_and_confirms(store: FleetState) -> None:  # noqa: F811
+    target = engine(store, reports=[{"attached": False, "reason": "stopped"}, {"attached": True, "interfaces": []}])
+    put(store, pop_1={})
+    assert enable(target)["attached"]
+    assert steps(target.commands) == ["unconfirm", "apply", "unconfirm", "restart", "confirm"]
+
+
 def test_a_host_lost_after_attaching_is_reported_with_the_self_detach(store: FleetState) -> None:  # noqa: F811
     target = engine(store)
 
@@ -231,7 +281,7 @@ def test_disable_detaches_first_and_works_when_the_fleet_does_not_list_the_host(
     with store.locked():
         assert pf.disable(target, "pop-1") == {"node": "pop-1", "attached": False}
         pf.disable(target, "dns-1")
-    assert target.commands == [pf.DETACH, pf.DETACH]
+    assert [command for command in target.commands if command != "apply"] == [pf.DETACH, pf.DETACH]
     assert target.applied == [[]] and pf.hosts(store.load()) == {}
 
 
