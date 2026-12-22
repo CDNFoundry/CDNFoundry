@@ -192,6 +192,27 @@ old node:
 cdnfoundry-fleet control rejoin
 ```
 
+```mermaid steps
+sequenceDiagram
+    accTitle: Control-plane switchover
+    accDescr: Fleet demotes the active node, which stops its application services and makes its databases read-only. Fleet then promotes the standby with the final write positions, which raises the control epoch and starts the services. Edges move to the new node through their second control address. After you apply the DNS changes, rejoin rebuilds the old node as the standby.
+    participant F as Fleet
+    participant O as Old active node
+    participant S as Standby node
+    participant E as Edge agents
+    F->>O: Demote: stop services, make databases read-only
+    O-->>F: Final write positions
+    F->>S: Promote with those positions
+    S->>S: Replay to the positions, promote both databases and Valkey, raise control_epoch
+    F->>S: Start the application services
+    E->>S: Connect through the second control address
+    S-->>E: Responses carry the higher epoch
+    F-->>F: Print the DNS record changes to apply
+    F->>O: Rejoin: rebuild it as the standby
+```
+
+Code path: `scripts/cdnfoundry_fleet/control_cli.py` (`demote`, `promote`, `switchover`, `rejoin`) and `core/app/Support/ControlPlane.php` (the epoch, the fence, and `mayRun`). After a lost active node, `promote` runs without the demote step, and keep the old node off until `rejoin`.
+
 ## After the active node is lost
 
 1. Confirm the node is down or isolated. Edges, DNS, and HTTP are still serving.

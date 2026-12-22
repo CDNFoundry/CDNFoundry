@@ -15,10 +15,12 @@ The primary is hidden: it answers no public queries. The control plane never cal
 
 ```mermaid
 flowchart LR
+    accTitle: Default DNS zone distribution
+    accDescr: Laravel writes zones to the hidden primary through the private PowerDNS API. Each DNS node pulls the catalog zone and the zones from the primary with TSIG-signed transfers. A PoP agent on each node reads a changes feed from Laravel over mTLS and asks the local PowerDNS API to pull a zone.
     Laravel["Laravel (Horizon)"] -->|"PowerDNS API, private network"| Primary["pdns-primary (control host)"]
-    Primary -->|"catalog zone + zones, TSIG-signed, TCP 5300"| Node1["DNS node 1"]
-    Primary --> Node2["DNS node 2"]
-    Primary --> NodeN["DNS node N"]
+    Node1["DNS node 1"] -->|"pulls catalog zone + zones, TSIG-signed, TCP 5300"| Primary
+    Node2["DNS node 2"] --> Primary
+    NodeN["DNS node N"] --> Primary
     Agent["PoP agent on each node"] -->|"changes feed over mTLS"| Laravel
     Agent -->|"local API: pull zone"| Node1
 ```
@@ -101,11 +103,13 @@ In this mode the primary stores its zones in the PowerDNS LMDB backend instead o
 
 ```mermaid
 flowchart LR
+    accTitle: Zone distribution with Lightning Stream
+    accDescr: Laravel writes zones to the primary, which stores them in LMDB. A Lightning Stream container copies the database to the object store as snapshots, and a receiving container beside each DNS node reads the snapshots into that node's LMDB database.
     Laravel["Laravel (Horizon)"] -->|"PowerDNS API, batched on the bulk lane"| Primary["pdns-primary (LMDB)"]
     Primary --- LSP["pdns-lightning-primary (sync)"]
     LSP -->|"snapshots, S3"| Store[("object store, bucket cdnfoundry-dns-lightning")]
-    Store -->|"read-only key"| LSN1["pdns-lightning-node (receive) on node 1"]
-    Store --> LSN2["... node N"]
+    LSN1["pdns-lightning-node (receive) on node 1"] -->|"reads snapshots, read-only key"| Store
+    LSN2["... node N"] --> Store
     LSN1 --- Node1["pdns-auth (LMDB) on node 1"]
 ```
 

@@ -15,6 +15,8 @@ migrations, enrollment, backups, and acceptance checks apply here.
 
 ```mermaid
 flowchart TB
+  accTitle: Multi-region quick start topology
+  accDescr: A management region holds the control plane, edge-control, the hidden DNS primary, and telemetry. Regional POPs run edge agents, DNS, and gateways with cells. Resolvers reach DNSdist and clients reach the gateways.
   ExternalDNS["External management DNS"] -. "publishes names" .-> CONTROL
   subgraph Management["Management region"]
     CONTROL["Control plane"] --> PG[("PostgreSQL")]
@@ -24,7 +26,7 @@ flowchart TB
   end
   subgraph Regions["Regional POPs"]
     Agents["Edge agents"] -->|"outbound mTLS"| EDGEAPI
-    DNSAPIS --> PDNS["Private PowerDNS"]
+    PDNS["Private PowerDNS"] -->|"pulls signed transfers"| DNSAPIS
     DNSDIST["DNSdist"] --> PDNS
     GATEWAYS["Gateway + bounded cells"] --> Origins["Validated origins"]
   end
@@ -33,6 +35,8 @@ flowchart TB
   DNSDIST -. "telemetry" .-> TELEMETRY
   GATEWAYS -. "telemetry" .-> TELEMETRY
 ```
+
+The [reference architectures](../architecture/production-reference-architectures.md) explain each layout.
 
 ::: danger Keep management DNS outside CDNFoundry
 Publish `control.<operator-zone>`, `edge-control.<operator-zone>`, and

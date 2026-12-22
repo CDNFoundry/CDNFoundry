@@ -19,13 +19,17 @@ the one you need.
 
 ```mermaid
 flowchart LR
-    R["Resolver"] -->|"UDP or TCP"| D["DNSdist"]
+    accTitle: A DNS query
+    accDescr: A resolver asks DNSdist, which asks a private PowerDNS server. PowerDNS reads a local GeoIP file for Geo-DNS records. DNSdist returns the answer and sends a best-effort event to Vector.
+    R(["Resolver"]):::outside -->|"UDP or TCP"| D["DNSdist"]
     D --> P["PowerDNS (private)"]
-    P -->|"Geo-DNS records only"| G["Local GeoIP file"]
+    P -->|"Geo-DNS records only"| G[("Local GeoIP file")]:::store
     P --> D
     D --> R
     D -. "best effort" .-> V["Vector"]
 ```
+
+The [step-by-step version](../architecture/data-flows.md#authoritative-dns) names the code path.
 
 1. A resolver sends the query to DNSdist. It is the only public DNS endpoint.
 2. DNSdist asks a private PowerDNS server.
@@ -39,12 +43,16 @@ with the `aa` flag.
 
 ```mermaid
 flowchart LR
-    C["Client"] --> G["Edge gateway"]
+    accTitle: An HTTP request through a PoP
+    accDescr: A client connects to the edge gateway, which routes to an OpenResty cell. The cell answers from the cache on a hit and asks the origin on a miss, and sends a best-effort event to Vector.
+    C(["Client"]):::outside --> G["Edge gateway"]
     G --> E["OpenResty cell"]
-    E -->|"hit"| K[("Cache")]
-    E -->|"miss"| O["Your origin"]
+    E -->|"hit"| K[("Cache")]:::store
+    E -->|"miss"| O(["Your origin"]):::outside
     E -. "best effort" .-> V["Vector"]
 ```
+
+The [step-by-step version](../architecture/data-flows.md#customer-http-and-https) names the code path.
 
 1. DNS gave the client the address of a PoP.
 2. The gateway sends the connection to the right cell by host name.
@@ -63,14 +71,18 @@ can correctly produce a bypass instead. See [Cache and purge](../guides/cache.md
 
 ```mermaid
 flowchart LR
-    U["Panel or API"] --> L["Laravel"]
-    L -->|"write and bump revision"| S[("PostgreSQL")]
+    accTitle: A configuration change
+    accDescr: The panel or API asks Laravel to write the change and raise the revision in PostgreSQL. One unique job renders and signs an artifact for the edge agent and writes the DNS zone to the hidden PowerDNS primary. The agent validates, activates, and acknowledges.
+    U(["Panel or API"]):::outside --> L["Laravel"]
+    L -->|"write and bump revision"| S[("PostgreSQL")]:::store
     L -->|"one unique job"| Q["Worker"]
     Q -->|"render, sign"| A["Artifact"]
-    A --> X["Edge agent"]
+    A -->|"agent pulls"| X["Edge agent"]
     X -->|"validate, activate, acknowledge"| C["Cells"]
-    Q --> N["PowerDNS"]
+    Q -->|"zone"| N["Hidden PowerDNS primary"]
 ```
+
+The [detailed version](../architecture/data-flows.md#runtime-mutation) names the code path.
 
 1. You save a change. Laravel checks permission and input.
 2. Laravel writes the new desired state and raises the revision in one
@@ -90,12 +102,16 @@ new revision.
 
 ```mermaid
 flowchart LR
+    accTitle: Telemetry
+    accDescr: OpenResty cells and DNSdist send events to Vector, which redacts and bounds them and writes to ClickHouse. The analytics pages and Grafana read from ClickHouse.
     E["OpenResty cells"] --> V["Vector"]
     D["DNSdist"] --> V
-    V -->|"redact, bound"| C[("ClickHouse")]
+    V -->|"redact, bound"| C[("ClickHouse")]:::store
     C --> A["Analytics and usage"]
     C --> R["Grafana"]
 ```
+
+The [detailed version](../guides/analytics.md#how-events-reach-clickhouse) names the code path.
 
 1. Cells and DNS nodes send events to Vector on the same host.
 2. Vector removes cookies, authorization headers, bodies, and query strings,

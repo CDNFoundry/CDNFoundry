@@ -16,6 +16,8 @@ need upstream transit controls or provider scrubbing.
 
 ```mermaid
 flowchart TD
+    accTitle: Order of security checks in a cell
+    accDescr: A request passes the host, emergency, method, and size checks, then client identification and containment, detections and WAF scoring, firewall rules and rate-limit rules, the managed WAF decision and challenges, request and concurrency limits, the HTTPS redirect and maintenance response, and request rules before it reaches the cache or the origin.
     Request["Incoming request"] --> Bounds["Host, emergency, method and size checks"]
     Bounds --> Client["Trusted client IP and containment"]
     Client --> Detect["Configured detections and WAF scoring"]
@@ -27,6 +29,8 @@ flowchart TD
     RequestRules --> Serve["Cache or validated origin"]
     Serve -.-> Event["Redacted telemetry"]
 ```
+
+Code path: `docker/openresty/runtime.lua` (`access`). A check that refuses the request records its reason and ends the request, so a later check never runs.
 
 | Layer | Purpose |
 | --- | --- |

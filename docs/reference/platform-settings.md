@@ -305,7 +305,7 @@ serving traffic.
 | `deprovision_delay_days` | 7 | 1–365 |
 | `domain_reclaim_cooldown_days` | 7 | 1–365 |
 
-- `deprovision_delay_days`: a disabled domain keeps serving its last valid DNS and edge state for this long. Removal then starts asynchronously.
+- `deprovision_delay_days`: a deleted domain keeps serving its last valid DNS and edge state for this long. Removal then starts asynchronously.
 - `domain_reclaim_cooldown_days`: a fully removed domain name stays reserved for this long before another account can claim it.
 
 ## Domain monitoring

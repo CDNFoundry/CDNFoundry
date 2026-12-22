@@ -13,10 +13,12 @@ has acknowledged the new revision.
 
 ```mermaid
 flowchart LR
+    accTitle: Idempotent request and operation states
+    accDescr: A mutation with an Idempotency-Key returns an operation receipt. The same key with the same input returns the recorded response, and the same key with different input returns 409 idempotency_conflict. An operation moves from pending to running, then succeeds or fails, and a supported retry returns it to pending.
     subgraph Request["Idempotent request"]
       Mutation["Mutation + key"] --> Receipt["Operation receipt"]
-      Mutation -->|"same input"| Replay["Recorded response"]
-      Mutation -->|"different input"| Conflict["409 conflict"]
+      Mutation -->|"same key, same input"| Replay["Recorded response"]
+      Mutation -->|"same key, different input"| Conflict["409 idempotency_conflict"]:::fault
     end
     subgraph Lifecycle["Asynchronous operation"]
       Receipt --> Pending --> Running
@@ -25,6 +27,8 @@ flowchart LR
       Failed -->|"supported retry"| Pending
     end
 ```
+
+Code path: `core/app/Http/Middleware/IdempotentRequest.php` and the `status` check on `operations` (`pending`, `running`, `succeeded`, `failed`).
 
 A revision is a number that only goes up and is never reused. DNS and edge
 deployments store the desired revision and the active revision separately. This

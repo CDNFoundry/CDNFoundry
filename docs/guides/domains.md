@@ -23,10 +23,14 @@ nameservers at the registrar back first if the site must stay online.
 
 ```mermaid
 flowchart LR
+    accTitle: Steps to add and retire a domain
+    accDescr: Create the domain, set the two nameservers at your registrar so it is verified, and activate it. You can disable and re-enable it. Delete starts retirement, after which the name is free to reclaim.
     A["Create"] --> B["Pending verification"]
     B -->|"Set the two nameservers at your registrar"| D["Verified and Active"]
     D -->|"Disable"| E["Disabled"]
-    E -->|"Delete"| F["Retiring, then free to reclaim"]
+    E -->|"Activate"| D
+    D -->|"Delete"| F["Retiring, then free to reclaim"]
+    E -->|"Delete"| F
 ```
 
 Saving a change is not the same as the change being live. After each step, open
@@ -194,13 +198,14 @@ service. The panel then shows **Unknown** and nothing else changes.
 
 ## Disable and delete
 
-**Disable** keeps the last valid DNS and edge state for the window set by
-`dns_lifecycle.deprovision_delay_days`. After that, the scheduler removes the
-zone in bounded steps and retires the domain.
+**Disable** keeps the last valid DNS and edge state and stops new DNS changes
+from being published. You can activate the domain again at any time.
 
 **Delete** is in the **More actions** menu on the domain page, and in the API as
 `DELETE /api/domains/{domain}`. It asks for confirmation and states the delay before
-the zone is removed. It starts retirement in the background. It does not remove the row at
+the zone is removed. The delay is `dns_lifecycle.deprovision_delay_days`. After it,
+the scheduler removes the zone in bounded steps and retires the domain. Delete
+starts retirement in the background. It does not remove the row at
 once. Each PoP must acknowledge its tombstone first, and the name then stays
 reserved for `domain_reclaim_cooldown_days` before anyone can reclaim it.
 

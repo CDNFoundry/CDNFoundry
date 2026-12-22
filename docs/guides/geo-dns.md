@@ -19,6 +19,8 @@ Every Geo-DNS record has a required default answer set. It can also have country
 
 ```mermaid
 flowchart TD
+    accTitle: Geo-DNS answer selection
+    accDescr: PowerDNS reads the client subnet or resolver address, looks it up in the local MMDB, and answers with the country set, else the continent set, else the default set.
     subgraph Identify["Identify client location"]
       Query["DNS query"] --> Address["ECS or resolver address"] --> Lookup["Local MMDB"]
     end
@@ -30,6 +32,8 @@ flowchart TD
       Continent -->|No| DefaultSet["Default answers"]
     end
 ```
+
+Code path: `core/app/Support/GeoDnsCompiler.php` compiles the record into the PowerDNS script that tests the country, then the continent, then returns the default. `docker/pdns/pdns.conf` turns on the GeoIP backend and EDNS Client Subnet handling.
 
 For example, with country `SG`, continent `EU`, and default answer sets:
 

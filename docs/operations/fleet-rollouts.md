@@ -40,6 +40,28 @@ Rollouts have no panel screen. Use the API. Both calls need administrator access
 
 Canary edges always form wave 1. Later edges follow in deterministic waves.
 
+## Waves and gates
+
+```mermaid
+flowchart TD
+    accTitle: Fleet rollout waves
+    accDescr: A rollout dispatches one wave at a time, at most the parallel limit at once. An edge must have a recent heartbeat, a ready listener, and not be drained, or the rollout pauses. A failed edge or an exceeded mixed-version window also pauses it. The next wave starts only when every earlier edge has succeeded, and the rollout succeeds when every edge has.
+    Start["Rollout created: pending"] --> Wave["Take the lowest wave with pending edges"]
+    Wave --> Earlier{"Every earlier wave succeeded?"}:::decision
+    Earlier -- No --> Wait["Wait for the running edges"]
+    Earlier -- Yes --> Ready{"Edge heartbeat under 30 s, listener ready, not drained?"}:::decision
+    Ready -- No --> Pause1["Paused: edge_not_ready"]:::fault
+    Ready -- Yes --> Dispatch["Dispatch one runtime_upgrade task, up to maximum_parallel"]
+    Dispatch --> Report["Edge reports its digests: succeeded"]
+    Report --> Done{"Every edge succeeded?"}:::decision
+    Done -- Yes --> Success["Rollout succeeded"]:::healthy
+    Done -- No --> Wave
+    Dispatch -. "an edge fails" .-> Pause2["Paused: edge_upgrade_failed"]:::fault
+    Dispatch -. "window exceeded" .-> Pause3["Paused: mixed_version_window_exceeded"]:::fault
+```
+
+Code path: `core/app/Jobs/AdvanceFleetRollout.php` (wave order, the readiness check, and the pause reasons) and `core/app/Http/Controllers/Admin/FleetRolloutController.php` (the start, resume, and rollback calls).
+
 ## What happens on each edge
 
 1. The control plane queues one typed intent for the edge.

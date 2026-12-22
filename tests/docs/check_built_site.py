@@ -231,9 +231,14 @@ def main() -> int:
         ),
     )
     diagram_style_markers = {
-        "compact diagram height": "max-height:min(52vh,28rem)",
+        "readable diagram size": "--cdnf-natural",
         "large diagram view": ".cdnf-diagram-expanded",
         "diagram size control": ".cdnf-diagram-toggle",
+        "diagram controls": ".cdnf-diagram-button",
+        "diagram step highlight": ".cdnf-step-active",
+        "diagram main path animation guard": ".edge-animation-slow",
+        "diagram kind styles": ".node.store",
+        "diagram reduced motion": "prefers-reduced-motion:reduce",
     }
     for feature, marker in diagram_style_markers.items():
         if marker not in compiled_css:

@@ -7,7 +7,7 @@ description: Set cache rules for a domain, bypass the cache while developing, pu
 
 This page shows how to set the cache rules of a domain, bypass the cache for a short time, and purge cached content. **You need:** a proxied hostname on the domain. See [Proxy and origins](proxy-and-origins.md).
 
-A cache keeps copies of origin responses on the edge. A hit is served from the copy. A miss goes to your origin. A purge removes copies.
+A cache keeps copies of origin responses on the edge. A hit is served from the copy. A miss goes to your origin. A purge makes the copies unreachable, so the next request fetches a fresh one.
 
 | Concern | How it works |
 | --- | --- |
@@ -18,22 +18,53 @@ A cache keeps copies of origin responses on the edge. A hit is served from the c
 | Development mode | Bypasses the cache until a fixed time |
 | Failure | The same task is retried and the backlog is visible |
 
-```mermaid
+One key serves both the lookup and the URL purge. The cell builds it from the scheme, the host, and the normalized URL, then adds the domain epoch, the URL generation, and a digest of the cache policy:
+
+```mermaid steps
 flowchart LR
-    subgraph Read["Request path"]
-      Request["Request"] --> Normalize["Normalize key"] --> Epoch["Domain epoch"]
-      Epoch --> Lookup{"Fresh object?"}
-      Lookup -- Yes --> Hit["HIT"]
-      Lookup -- No --> Origin["Fetch origin"] --> Admit{"Eligible + bounded?"}
-      Admit -- Yes --> Store["Atomic store"]
-      Admit -- No --> Bypass["BYPASS"]
-    end
-    subgraph Purge["Purge path"]
-      Full["Full purge"] --> Increment["Increment epoch"]
-      URL["URL purge"] --> Normalize
-      Normalize --> Task["Per-edge delete"]
-    end
+    accTitle: Cache lookup
+    accDescr: A request builds the cache key from the normalized URL, the domain epoch, the URL generation, and the policy digest. A fresh object is a hit. Otherwise the cell asks the origin and stores the response only when policy and bounds allow.
+    Request(["Request"]):::outside e1@--> Key["Key: scheme, host, URL, epoch, URL generation, policy"]
+    Key e2@--> Lookup{"Fresh object under this key?"}:::decision
+    Lookup e3@-->|Yes| Hit["HIT"]:::healthy
+    Lookup -- No --> Origin["Fetch from the validated origin"] --> Admit{"Eligible and within bounds?"}:::decision
+    Admit -- Yes --> Store["Store atomically"]
+    Admit -- No --> Bypass["BYPASS: serve without storing"]
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
 ```
+
+Code path: `docker/openresty/runtime.lua` (`request_cache_key`) for the key in the cell, and `core/app/Support/CacheKey.php` for the same key in the control plane.
+
+## How a purge reaches every cell
+
+A purge never scans or deletes files. It changes the key, so the old object is no longer found and the next request is a miss. A full purge raises the domain epoch. A URL purge raises the generation of the purged URLs.
+
+```mermaid steps
+sequenceDiagram
+    accTitle: Cache purge
+    accDescr: The API records a purge and one task per enabled edge in one transaction and answers 202. Each edge agent stores the purge on disk, tells every cell, and acknowledges. The next request for the purged key is a miss.
+    box Control plane
+      participant API as API or panel
+      participant DB as PostgreSQL
+    end
+    box Edge host
+      participant A as Edge agent
+      participant C as OpenResty cells
+    end
+    API->>DB: One transaction: raise the epoch for a full purge, record the purge and one task per enabled edge
+    DB-->>API: Committed, the API answers 202 with the operation ID
+    A->>API: Poll for tasks over the outbound mTLS connection
+    API-->>A: Cache purge task
+    A->>A: Persist the purge on disk before telling any cell
+    A->>C: Local control request to every cell on the host
+    C->>C: Store the new epoch or the purge ID for each URL key
+    A-->>API: Acknowledge, the purge counts as delivered
+    Note over C: The next request for the purged key is a MISS
+```
+
+Code path: `core/app/Actions/DispatchCachePurge.php`, `edge-agent/main.go` (`runCachePurge`) and `edge-agent/cache_purges.go`, and the `cache_purge` action in `docker/openresty/runtime.lua` (`control`). An agent restores the stored purges to a cell that restarted.
 
 ::: info Purge completion
 A `202` reply proves only that the purge tasks exist. Check the purge status, then

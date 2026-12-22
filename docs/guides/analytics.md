@@ -11,21 +11,29 @@ This page shows how to read traffic, DNS, and log data for a domain, how the pla
 
 Edge servers and DNS servers send events to Vector, a log shipper. Vector removes private fields, then writes the events to ClickHouse, a column database for analytics.
 
+## How events reach ClickHouse
+
 ```mermaid
 flowchart LR
+    accTitle: Telemetry from Vector to ClickHouse
+    accDescr: OpenResty cells send JSON access events and DNSdist sends dnstap events to Vector. Vector authenticates, redacts, and bounds them, and writes through disk buffers that drop the newest events when full. ClickHouse keeps raw events for seven days and builds aggregates. The analytics API reads them, and an hourly job writes usage rows to PostgreSQL.
     subgraph Collect["Collect and protect"]
-      DNS["DNSdist dnstap"] --> Vector["Vector"]
-      Edge["OpenResty JSON"] --> Vector
-      Vector --> Redact["Redact + bound"] --> Buffer["Disk buffer"]
+      Edge(["OpenResty cells"]):::outside --> Vector["Vector"]
+      DNS(["DNSdist dnstap"]):::outside --> Vector
+      Vector --> Redact["Check node secret, redact, bound"]
+      Redact --> Buffer["Disk buffer per table, drop newest when full"]
     end
     subgraph Store["Store and aggregate"]
-      Buffer --> Raw[("ClickHouse raw")] --> Aggregate[("Aggregates")]
+      Buffer --> Raw[("ClickHouse raw events, 7 days")]:::store
+      Raw --> Aggregate[("Hourly and daily aggregates")]:::store
     end
     subgraph Consume["Consume"]
-      Aggregate --> API["Analytics API"]
-      Aggregate --> Rollup["Hourly rollup"] --> PG[("Usage totals")] --> Export["JSON/CSV"]
+      Aggregate --> API["Analytics API through AnalyticsStore"]
+      Aggregate --> Rollup["Hourly usage rollup job"] --> PG[("Usage totals in PostgreSQL")]:::store --> Export["JSON or CSV export"]
     end
 ```
+
+Code path: `docker/vector/vector.yaml` (sources, redaction, the ClickHouse sinks and their disk buffers), `docker/clickhouse/init.sql` (raw tables, retention, and the materialized views that build the aggregates), `core/app/Support/AnalyticsStore.php`, and `core/app/Jobs/BuildUsageRollups.php`. If ClickHouse is down, the API answers `503` with `analytics_unavailable`, and serving is not affected.
 
 | Data class | What you get |
 | --- | --- |

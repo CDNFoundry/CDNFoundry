@@ -21,6 +21,8 @@ The fleet has three hosts:
 
 ```mermaid
 flowchart LR
+  accTitle: Quick start topology
+  accDescr: A management host holds the control plane, edge-control, and the hidden DNS primary. Regional POPs run edge agents, DNS, and gateways with cells. Resolvers reach DNSdist and clients reach the gateways.
   MgmtDNS["External management DNS"] -. "publishes names" .-> Control
 
   subgraph Management["Management"]
@@ -31,7 +33,7 @@ flowchart LR
 
   subgraph POPs["Regional POPs"]
     Agents["Edge agents"] -->|"outbound mTLS"| EdgeControl
-    DNSAPI --> PowerDNS["Private PowerDNS"]
+    PowerDNS["Private PowerDNS"] -->|"pulls signed transfers"| DNSAPI
     DNSdist["DNSdist"] --> PowerDNS
     Edge["Gateway + bounded cells"] --> Origins["Validated origins"]
   end
@@ -41,6 +43,8 @@ flowchart LR
   DNSdist -. "telemetry" .-> Observe["Telemetry"]
   Edge -. "telemetry" .-> Observe
 ```
+
+The [reference architectures](../architecture/production-reference-architectures.md) explain each layout.
 
 Only DNSdist is public on port 53. PowerDNS and its database stay private. See the [glossary](../reference/glossary.md) for terms such as edge, origin, and PoP.
 

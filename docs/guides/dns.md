@@ -22,23 +22,6 @@ This page shows how to manage the DNS records of a domain, import and export a z
 | `ANY` queries | Truncated over UDP and answered `NOTIMP` over TCP (RFC 8482), so they cannot be used to amplify traffic |
 | Other classes | Queries outside the Internet class, such as `CHAOS` `version.bind`, are answered `REFUSED` by DNSdist and never reach PowerDNS |
 
-```mermaid
-flowchart LR
-    subgraph Desired["Desired state"]
-      Change["Record or import change"] --> Revision["Commit revision"]
-    end
-    subgraph Candidate["Build candidate"]
-      Revision --> Render["Canonical RRsets + serial"] --> Validate["Validate zone"]
-      Validate -- failure --> Preserve["Keep previous zones"]
-    end
-    subgraph Activate["Publish and transfer"]
-      Validate --> Primary["Enabled hidden primary"]
-      Primary --> Receipt["Primary deployment acknowledgement"]
-      Primary -->|"TSIG-signed transfer"| Nodes["Private secondary nodes"]
-      Nodes --> Public["Public DNSdist answers"]
-    end
-```
-
 ::: danger Never expose PowerDNS directly
 DNSdist is the only public authoritative listener. Keep the raw PowerDNS API
 and daemon private behind the source-restricted TLS gateway.
@@ -85,6 +68,37 @@ every-minute render does not move it.
 exported. Re-importing with replacement recreates the desired customer records.
 
 ## Reconciliation
+
+```mermaid steps
+sequenceDiagram
+    accTitle: Publishing a DNS change
+    accDescr: An authorized change commits a new revision and returns an operation receipt. One unique job renders and checksums the zone, writes it to the hidden primary and verifies it, and records the result. Secondary nodes then pull the raised serial over a TSIG-signed transfer. A failure keeps the previous zone.
+    box Control plane
+      participant U as User or API client
+      participant C as Control plane
+      participant W as Runtime worker
+    end
+    box DNS
+      participant P as Hidden PowerDNS primary
+      participant N as Secondary node and DNSdist
+    end
+    U->>C: Record or import change
+    C->>C: Validate, commit the revision and audit event
+    C-->>U: 202 with an operation receipt
+    C->>W: Dispatch one unique job after the commit
+    W->>W: Render canonical record sets and a checksum
+    W->>P: Write the candidate zone through the private API
+    alt Primary rejects or fails verification
+      P-->>W: Error, the previous zone stays active
+      W->>W: Record the failure and retry with backoff
+    else Primary accepts
+      P-->>W: Verified, the deployment is acknowledged
+      W-->>C: Record the deployment result
+      N->>P: TSIG-signed transfer of the raised serial
+    end
+```
+
+Code path: `core/app/Jobs/ReconcileDnsZone.php`, `core/app/Support/PowerDnsZone.php` (render), and `core/app/Support/PowerDnsClient.php` (`activate` writes the zone and checks it, or rolls it back). The control plane never connects to a DNS node to publish a zone.
 
 Reconciliation is how a desired record becomes a live DNS answer. The enabled,
 healthy hidden primary has one deployment row per active domain. A worker

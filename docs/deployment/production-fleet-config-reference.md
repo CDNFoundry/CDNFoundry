@@ -9,16 +9,24 @@ This page lists every field of the Fleet setup file and what a rendered bundle c
 
 ```mermaid
 flowchart LR
+  accTitle: From the Fleet setup file to one bundle per host
+  accDescr: Fleet keeps the setup file, secrets, certificate authorities, and topology in a protected state. It renders one bundle per host role: control, DNS, DNS and edge, edge, hub, usage database, object store, and monitoring. Each bundle holds only what its host needs.
   subgraph Authority["Protected authority"]
-    JSON["Fleet JSON"] --> STATE["Secrets + PKI + topology"]
+    JSON["Fleet JSON"] --> STATE[("Secrets + PKI + topology")]:::store
   end
-  subgraph Bundles["Per-node bundles"]
-    STATE --> C["Control"]
-    STATE --> D["DNS"]
-    STATE --> E["Edge"]
-    STATE --> M["Telemetry"]
+  subgraph Bundles["Per-node bundles, one per host role"]
+    STATE --> C["control"]
+    STATE --> D["dns"]
+    STATE --> DE["dns-edge"]
+    STATE --> E["edge"]
+    STATE --> H["hub"]
+    STATE --> U["usage"]
+    STATE --> O["object-store"]
+    STATE --> M["monitoring"]
   end
 ```
+
+Code path: `scripts/cdnfoundry_fleet/render.py` (the renderer, and `start_order` for the order hosts start in) and `scripts/cdnfoundry_fleet/actions.py` (`ROLE_ORDER`, the roles).
 
 Copy `deploy/production/examples/starter-fleet.json` or `multi-region-fleet.json` to a protected local `fleet.json`, and change your data there. The files in the repository are templates. Do not edit the scripts or the generated Compose files to configure a fleet.
 
