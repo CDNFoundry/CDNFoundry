@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\AccountLimits;
 use App\Support\ControlPlaneMetrics;
 use App\Support\PlatformSettings;
+use App\Support\TrimmedFailedJobProvider;
 use Filament\Forms\Components\TagsInput;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Columns\IconColumn;
@@ -20,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Failed\DatabaseUuidFailedJobProvider;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -36,6 +38,14 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(PlatformSettings::class, fn (): PlatformSettings => new PlatformSettings);
+        // Failed jobs in the database keep a bounded part of their exception.
+        $this->app->extend('queue.failer', function (object $failer, $app): object {
+            $config = $app['config']['queue.failed'];
+
+            return $failer instanceof DatabaseUuidFailedJobProvider
+                ? new TrimmedFailedJobProvider($app['db'], $config['database'], $config['table'])
+                : $failer;
+        });
         // Keep console commands run as root from creating compiled views that
         // the unprivileged PHP-FPM process cannot later refresh.
         $effectiveUserId = function_exists('posix_geteuid') ? posix_geteuid() : getmyuid();
