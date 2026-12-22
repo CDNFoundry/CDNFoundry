@@ -360,10 +360,12 @@ It never filters the addresses of the fleet's own hosts or the [management netwo
    cdnfoundry-fleet packet-filter enable pop-1
    ```
 
-   Change a rate with `--syn-per-second` or `--udp-per-second` (10 to 10,000,000), and name interfaces with `--interface` when the default routes are not the public ones. Run the same command again to change a running filter. The container is then recreated, so the host is unfiltered for a few seconds.
+   Change a rate with `--syn-per-second` or `--udp-per-second` (10 to 10,000,000), and name interfaces with `--interface` when the default routes are not the public ones. Run the same command again to change a running filter, or to attach one that detached itself. The loader restarts, so the host is unfiltered for a few seconds.
 3. Read the result. `"attached": true` means the program runs. `checks` lists the public services that answered before and still answer now.
 
-`enable` first asks the host's public addresses for a DNS answer or a TCP connection on ports 80 and 443, deploys the filter, asks again, and keeps the filter only if nothing that answered before has stopped. It removes the filter again if the kernel or the driver refuses the program, if a check fails, or if the deployment fails. A filter that Fleet does not confirm detaches by itself after three minutes, so a lost connection cannot leave it in place.
+`enable` first asks the host's public addresses for a DNS answer or a TCP connection on ports 80 and 443, deploys the filter, asks again, and keeps it only if nothing that answered before has stopped. It fails if the kernel or the driver refuses the program, if a check fails, or if the deployment fails. A first attach that fails is removed. A failed change puts the previous settings back and checks them the same way; if that also fails, the message says so and gives the `disable` command.
+
+Every attach and every change starts unconfirmed. A filter that Fleet does not confirm detaches by itself after three minutes, so a lost connection cannot leave it in place.
 
 The program runs in the network driver where the driver supports XDP. Attaching it there can reset the link for a moment with some drivers, so enable one host at a time. Otherwise it runs in the kernel's generic mode, which protects less and costs more CPU; `enable` and the status say so.
 
