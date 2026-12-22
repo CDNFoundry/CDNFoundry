@@ -71,7 +71,7 @@ final class DispatchCachePurge
             return $purge;
         });
         if ($purge->delivered_by_log) {
-            PurgeLog::announce((int) $purge->sequence);
+            PurgeLog::announce();
         }
         if ($type === 'all') {
             ReconcileEdgeDomain::dispatch($domain->id)->afterCommit();

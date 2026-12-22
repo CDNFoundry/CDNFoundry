@@ -5,9 +5,12 @@ namespace App\Support;
 use App\Models\CachePurge;
 use App\Models\Edge;
 use App\Models\EdgeTask;
+use App\Models\Operation;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -17,7 +20,10 @@ use Throwable;
  */
 final class PurgeLog
 {
-    private const HEAD_KEY = 'purge_log:head';
+    private const TASKS_PER_LEAVE = 500;
+
+    /** Counts announcements, so a waiting reader looks in the database only after a purge was committed. */
+    private const GENERATION_KEY = 'purge_log:generation';
 
     public static function enabled(): bool
     {
@@ -47,30 +53,44 @@ final class PurgeLog
             ->orWhere('purge_log_polled_at', '<', now()->subSeconds((int) config('change_log.purge_log.enrolment_seconds'))));
     }
 
-    /** The newest sequence a reader can ask for. The cache is a hint; the database has the answer when it is empty. */
-    public static function head(): int
-    {
-        try {
-            $hint = Cache::get(self::HEAD_KEY);
-        } catch (Throwable) {
-            $hint = null;
-        }
-
-        return $hint !== null ? (int) $hint : self::databaseHead();
-    }
-
     public static function databaseHead(): int
     {
         return (int) CachePurge::query()->where('delivered_by_log', true)->max('sequence');
     }
 
-    /** Called after the purge's transaction commits, so a waiting reader looks only for what is already visible. */
-    public static function announce(int $sequence): void
+    /** The highest sequence whose rows were pruned: a reader behind it cannot be told what it missed. */
+    public static function prunedSequence(): int
+    {
+        return (int) DB::table('purge_log_state')->where('id', 1)->value('pruned_sequence');
+    }
+
+    public static function notePruned(int $sequence): void
+    {
+        DB::table('purge_log_state')->where('id', 1)->where('pruned_sequence', '<', $sequence)->update(['pruned_sequence' => $sequence]);
+    }
+
+    /** @phpstan-impure */
+    public static function hasNewer(int $after): bool
+    {
+        return CachePurge::query()->where('delivered_by_log', true)->where('sequence', '>', $after)->exists() || self::prunedSequence() > $after;
+    }
+
+    /** A hint that changes with every announced purge. Null when the cache is unreachable. */
+    public static function generation(): ?int
     {
         try {
-            if ((int) Cache::get(self::HEAD_KEY, 0) < $sequence) {
-                Cache::put(self::HEAD_KEY, $sequence, 3600);
-            }
+            return (int) Cache::get(self::GENERATION_KEY, 0);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** Called after the purge's transaction commits, so a waiting reader looks only for what is already visible. */
+    public static function announce(): void
+    {
+        try {
+            Cache::add(self::GENERATION_KEY, 0, 86400);
+            Cache::increment(self::GENERATION_KEY);
         } catch (Throwable $exception) {
             report($exception);
         }
@@ -89,20 +109,23 @@ final class PurgeLog
 
     /**
      * The entries after a sequence, oldest first, and the signed envelope a reader verifies. The entries travel as one
-     * canonical JSON text, so the digest the reader checks covers exactly the bytes it parses.
+     * canonical JSON text, so the digest the reader checks covers exactly the bytes it parses. `floor` is above zero
+     * when rows the reader has not seen were pruned: everything it cached up to that sequence is stale.
      *
-     * @return array{entries_json: string, after: int, first: int, last: int, count: int, digest: string, signature: string, head: int}|null
+     * @return array{entries_json: string, after: int, first: int, last: int, count: int, floor: int, digest: string, signature: string, head: int}|null
      */
     public static function batch(int $after, int $limit): ?array
     {
+        $pruned = self::prunedSequence();
+        $floor = $pruned > $after ? $pruned : 0;
         $entries = [];
         $bytes = 0;
         $maximumBytes = (int) config('change_log.purge_log.response_bytes');
-        $purges = CachePurge::query()->with('domain:id,name')->where('delivered_by_log', true)->where('sequence', '>', $after)
+        $purges = CachePurge::query()->with('domain:id,name')->whereHas('domain')->where('delivered_by_log', true)->where('sequence', '>', $after)
             ->orderBy('sequence')->limit($limit)->get(['id', 'domain_id', 'type', 'cache_epoch', 'cache_keys', 'sequence', 'created_at']);
         foreach ($purges as $purge) {
             $entry = [
-                'sequence' => (int) $purge->sequence, 'domain' => (string) $purge->domain?->name, 'type' => $purge->type,
+                'sequence' => (int) $purge->sequence, 'domain' => (string) $purge->domain?->getAttribute('name'), 'type' => $purge->type,
                 'cache_epoch' => (int) $purge->cache_epoch, 'cache_keys' => array_values($purge->cache_keys ?? []),
                 'at' => $purge->created_at?->getTimestamp() ?? time(),
             ];
@@ -113,59 +136,116 @@ final class PurgeLog
             $entries[] = $entry;
             $bytes += $size;
         }
-        if ($entries === []) {
+        if ($entries === [] && $floor === 0) {
             return null;
         }
         $json = ArtifactSigner::encode($entries);
-        $first = $entries[0]['sequence'];
-        $last = $entries[array_key_last($entries)]['sequence'];
+        $first = $entries === [] ? 0 : $entries[0]['sequence'];
+        $last = $entries === [] ? $floor : $entries[array_key_last($entries)]['sequence'];
         $digest = hash('sha256', $json);
 
         return [
-            'entries_json' => $json, 'after' => $after, 'first' => $first, 'last' => $last, 'count' => count($entries), 'digest' => $digest,
-            'signature' => ArtifactSigner::sign(self::message($after, $first, $last, count($entries), $digest)),
-            'head' => max(self::head(), $last),
+            'entries_json' => $json, 'after' => $after, 'first' => $first, 'last' => $last, 'count' => count($entries), 'floor' => $floor, 'digest' => $digest,
+            'signature' => ArtifactSigner::sign(self::message($after, $first, $last, count($entries), $floor, $digest)),
+            'head' => max(self::databaseHead(), $last),
         ];
     }
 
-    public static function message(int $after, int $first, int $last, int $count, string $digest): string
+    public static function message(int $after, int $first, int $last, int $count, int $floor, string $digest): string
     {
-        return "purge-log|{$after}|{$first}|{$last}|{$count}|{$digest}";
+        return "purge-log|{$after}|{$first}|{$last}|{$count}|{$floor}|{$digest}";
     }
 
     /**
-     * Settles purges that edges have applied. A purge delivered on the log is done when its tasks (for hosts that do
-     * not follow the log) are finished and every host that follows the log has applied it.
+     * Records what a host applied. Applying is monotonic and never beyond the log, and reporting is what keeps a host
+     * enrolled. Returns whether its position moved.
      */
-    public static function settle(int $limit = 200): int
+    public static function note(Edge $edge, int $sequence): bool
     {
-        $applied = self::followers(Edge::query()->where('enabled', true)->whereNull('identity_revoked_at'))->min('purge_log_applied_sequence');
-        if ($applied === null) {
-            return 0;
-        }
-        $settled = 0;
-        $purges = CachePurge::query()->where('delivered_by_log', true)->whereIn('status', ['pending', 'running'])
-            ->where('sequence', '<=', (int) $applied)->orderBy('sequence')->limit($limit)->get();
-        foreach ($purges as $purge) {
-            $settled += self::refreshStatus($purge) ? 1 : 0;
+        $sequence = min($sequence, max(self::databaseHead(), self::prunedSequence()));
+        $moved = $edge->purge_log_applied_sequence === null || $sequence > (int) $edge->purge_log_applied_sequence;
+        $polled = $edge->purge_log_polled_at;
+        $stale = $polled === null || CarbonImmutable::parse($polled)->lt(now()->subSeconds(30));
+        if ($moved || $stale) {
+            $edge->forceFill([
+                'purge_log_applied_sequence' => $moved ? $sequence : $edge->purge_log_applied_sequence, 'purge_log_polled_at' => now(),
+            ])->save();
         }
 
-        return $settled;
+        return $moved;
     }
 
-    /** Recomputes a purge's status from its tasks and, when it is on the log, from how far the followers have applied. */
+    /**
+     * A host that stopped following the log gets tasks for the purges it has not applied and that are still open. One
+     * call creates a bounded number; the host stays a follower until a call finds no more, so none is skipped.
+     */
+    public static function leave(Edge $edge): void
+    {
+        $purges = CachePurge::query()->with('domain:id,name')->whereHas('domain')->where('delivered_by_log', true)
+            ->whereIn('status', ['pending', 'running'])->where('sequence', '>', (int) $edge->purge_log_applied_sequence)
+            ->orderBy('sequence')->limit(self::TASKS_PER_LEAVE)->get();
+        foreach ($purges as $purge) {
+            EdgeTask::query()->firstOrCreate(['edge_id' => $edge->id, 'cache_purge_id' => $purge->id], [
+                'id' => (string) Str::uuid(), 'type' => 'cache_purge', 'status' => 'pending', 'payload' => [
+                    'purge_id' => (int) $purge->sequence, 'domain_id' => $purge->domain_id, 'domain' => $purge->domain?->getAttribute('name'), 'type' => $purge->type,
+                    'cache_epoch' => (int) $purge->cache_epoch, 'cache_keys' => $purge->cache_keys,
+                ],
+            ]);
+        }
+        $done = $purges->count() < self::TASKS_PER_LEAVE;
+        $edge->forceFill([
+            'purge_log_applied_sequence' => $done ? null : (int) $purges->last()->sequence, 'purge_log_polled_at' => null,
+        ])->save();
+    }
+
+    /**
+     * Settles purges that every following host has applied and whose tasks are finished. It works on a bounded batch
+     * with a fixed number of statements, because every heartbeat calls it.
+     */
+    public static function settle(int $limit = 2000): int
+    {
+        $purges = CachePurge::query()->where('delivered_by_log', true)->whereIn('status', ['pending', 'running'])
+            ->where('sequence', '<=', self::appliedByAll())
+            ->whereDoesntHave('tasks', fn (Builder $tasks) => $tasks->whereNotIn('status', ['succeeded', 'failed']))
+            ->withExists(['tasks as has_failed_task' => fn (Builder $tasks) => $tasks->where('status', 'failed')])
+            ->orderBy('sequence')->limit($limit)->get(['id', 'operation_id']);
+        foreach (['succeeded' => false, 'failed' => true] as $status => $failed) {
+            $settled = $purges->where('has_failed_task', $failed);
+            if ($settled->isEmpty()) {
+                continue;
+            }
+            CachePurge::query()->whereKey($settled->modelKeys())->update(['status' => $status, 'updated_at' => now()]);
+            Operation::query()->whereKey($settled->pluck('operation_id')->filter()->all())->update([
+                'status' => $status, 'error' => $failed ? 'One or more edges did not apply the purge.' : null, 'finished_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return $purges->count();
+    }
+
+    /** Recomputes one purge's status from its tasks and, when it is on the log, from how far the followers have applied. */
     public static function refreshStatus(CachePurge $purge): bool
     {
-        $tasks = $purge->tasks()->get();
-        $tasksDone = $tasks->every(fn (EdgeTask $task): bool => in_array($task->status, ['succeeded', 'failed'], true));
-        $behind = $purge->delivered_by_log
-            && self::followers(Edge::query()->where('enabled', true)->whereNull('identity_revoked_at'))->where('purge_log_applied_sequence', '<', $purge->sequence)->exists();
-        $terminal = $tasksDone && ! $behind && ($tasks->isNotEmpty() || $purge->delivered_by_log);
-        $status = $terminal ? ($tasks->contains('status', 'failed') ? 'failed' : 'succeeded') : 'running';
+        $tasksDone = ! $purge->tasks()->whereNotIn('status', ['succeeded', 'failed'])->exists();
+        $behind = $purge->delivered_by_log && self::appliedByAll() < $purge->sequence;
+        $terminal = $tasksDone && ! $behind && ($purge->delivered_by_log || $purge->tasks()->exists());
+        $status = $terminal ? ($purge->tasks()->where('status', 'failed')->exists() ? 'failed' : 'succeeded') : 'running';
         if ($purge->status !== $status) {
             $purge->update(['status' => $status]);
         }
 
         return $terminal;
+    }
+
+    /**
+     * The sequence every follower has applied. A follower that stopped reporting still counts, as a host with a pending
+     * task does: it leaves by reporting that it no longer follows, or by being disabled or removed.
+     */
+    private static function appliedByAll(): int
+    {
+        $lowest = Edge::query()->where('enabled', true)->whereNull('identity_revoked_at')->whereNotNull('purge_log_applied_sequence')
+            ->min('purge_log_applied_sequence');
+
+        return $lowest === null ? PHP_INT_MAX : (int) $lowest;
     }
 }

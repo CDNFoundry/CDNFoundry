@@ -32,9 +32,9 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
         Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
         Route::post('/hub/heartbeat', [ChangeLogDeliveryController::class, 'hubHeartbeat']);
     });
+    // The purge log: an agent that keeps purge markers in its store reads it here, and so does a hub that relays it.
+    Route::get('/purge-log', [PurgeLogController::class, 'entries'])->middleware(['edge.auth', 'throttle:purge-log']);
     Route::middleware(['edge.auth', 'edge.serving', 'throttle:purge-log'])->group(function (): void {
-        // The purge log: an agent that keeps purge markers in its store reads it here.
-        Route::get('/purge-log', [PurgeLogController::class, 'entries']);
         Route::post('/purge-log/applied', [PurgeLogController::class, 'applied']);
     });
     Route::middleware(['edge.auth', 'edge.serving', 'throttle:edge-agent'])->group(function (): void {

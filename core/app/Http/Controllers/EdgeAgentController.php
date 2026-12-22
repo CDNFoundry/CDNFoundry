@@ -290,6 +290,7 @@ class EdgeAgentController extends Controller
             'change_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_source' => ['sometimes', 'string', 'max:64'],
             'change_log_served_sequence' => ['sometimes', 'integer', 'min:0'],
+            'purge_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow' => ['sometimes', 'array', 'max:16'],
             'change_log_shadow.applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.segments_applied' => ['sometimes', 'integer', 'min:0'],
@@ -454,6 +455,13 @@ class EdgeAgentController extends Controller
         ]);
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
         $edge->refresh();
+        // Reporting a purge log position enrols a host and keeps it enrolled; no longer reporting one hands it back to tasks.
+        if (isset($data['purge_log_applied_sequence'])) {
+            PurgeLog::note($edge, (int) $data['purge_log_applied_sequence']);
+        } elseif ($edge->purge_log_applied_sequence !== null) {
+            PurgeLog::leave($edge);
+        }
+        PurgeLog::settle();
         $endpointRoutingChanged = false;
         if (isset($data['gateway'])) {
             $gatewayReady = (bool) ($data['gateway']['ready'] ?? false);

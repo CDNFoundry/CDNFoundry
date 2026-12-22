@@ -23,6 +23,12 @@ return new class extends Migration
             $table->unsignedBigInteger('purge_log_applied_sequence')->nullable();
             $table->timestampTz('purge_log_polled_at')->nullable();
         });
+        // The highest sequence whose log rows were pruned. A reader behind it is told to drop everything it cached before it.
+        Schema::create('purge_log_state', function (Blueprint $table): void {
+            $table->unsignedSmallInteger('id')->primary();
+            $table->unsignedBigInteger('pruned_sequence')->default(0);
+        });
+        DB::table('purge_log_state')->insert(['id' => 1, 'pruned_sequence' => 0]);
         DB::table('system_settings')->insertOrIgnore([
             'group' => 'purge_log', 'revision' => 1, 'created_at' => now(), 'updated_at' => now(),
             'values' => json_encode(['enabled' => false, 'entries_per_response' => 1000], JSON_THROW_ON_ERROR),
@@ -32,6 +38,7 @@ return new class extends Migration
     public function down(): void
     {
         DB::table('system_settings')->where('group', 'purge_log')->delete();
+        Schema::dropIfExists('purge_log_state');
         Schema::table('edges', function (Blueprint $table): void {
             $table->dropColumn(['purge_log_applied_sequence', 'purge_log_polled_at']);
         });

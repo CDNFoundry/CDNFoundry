@@ -35,7 +35,19 @@ class PurgeLogTest extends TestCase
 
         $this->assertFalse($purge->delivered_by_log);
         $this->assertDatabaseHas('edge_tasks', ['edge_id' => $edge->id, 'cache_purge_id' => $purge->id]);
-        $this->withHeaders($this->identity($edge))->getJson('/edge/v1/purge-log')->assertNotFound()->assertJsonPath('error.code', 'purge_log_disabled');
+        $this->withHeaders($this->identity($edge))->get('/edge/v1/purge-log')->assertStatus(304);
+    }
+
+    public function test_purges_already_written_stay_readable_after_the_setting_is_turned_off(): void
+    {
+        $this->turnOn();
+        $headers = $this->identity($this->enrol());
+        $this->follow($headers);
+        $purge = $this->purge();
+
+        app(PlatformSettings::class)->update('purge_log', ['enabled' => false, 'entries_per_response' => 1000]);
+
+        $this->withHeaders($headers)->getJson('/edge/v1/purge-log?after=0')->assertOk()->assertJsonPath('data.last', $purge->sequence);
     }
 
     public function test_the_routes_refuse_an_unauthenticated_caller(): void
@@ -49,7 +61,7 @@ class PurgeLogTest extends TestCase
         $this->turnOn();
         $follower = $this->enrol();
         $other = $this->enrol();
-        $this->withHeaders($this->identity($follower))->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+        $this->follow($this->identity($follower));
 
         $purge = $this->purge();
 
@@ -64,7 +76,7 @@ class PurgeLogTest extends TestCase
         $this->turnOn();
         $edge = $this->enrol();
         $headers = $this->identity($edge);
-        $this->withHeaders($headers)->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+        $this->follow($headers);
         $first = $this->purge(['https://example.test/a.css']);
         $second = $this->purge(['https://example.test/b.css', 'https://example.test/c.css']);
 
@@ -76,7 +88,7 @@ class PurgeLogTest extends TestCase
         $this->assertSame('example.test', $entries[0]['domain']);
         $this->assertSame($second->cache_keys, $entries[1]['cache_keys']);
         $this->assertSame(hash('sha256', $data['entries_json']), $data['digest']);
-        $message = PurgeLog::message(0, $first->sequence, $second->sequence, 2, $data['digest']);
+        $message = PurgeLog::message(0, $first->sequence, $second->sequence, 2, 0, $data['digest']);
         $this->assertTrue(sodium_crypto_sign_verify_detached(sodium_hex2bin($data['signature']), $message, sodium_hex2bin(ArtifactSigner::publicKey())));
 
         $rest = $this->withHeaders($headers)->getJson('/edge/v1/purge-log?after='.$first->sequence)->assertOk();
@@ -89,7 +101,7 @@ class PurgeLogTest extends TestCase
         $this->turnOn(['entries_per_response' => 100]);
         $edge = $this->enrol();
         $headers = $this->identity($edge);
-        $this->withHeaders($headers)->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+        $this->follow($headers);
         foreach (range(1, 3) as $number) {
             $this->purge(["https://example.test/{$number}.css"]);
         }
@@ -116,7 +128,7 @@ class PurgeLogTest extends TestCase
         $one = $this->enrol();
         $two = $this->enrol();
         foreach ([$one, $two] as $edge) {
-            $this->withHeaders($this->identity($edge))->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+            $this->follow($this->identity($edge));
         }
         $purge = $this->purge();
         $this->assertSame('running', $purge->status);
@@ -133,7 +145,7 @@ class PurgeLogTest extends TestCase
     {
         $this->turnOn();
         $edge = $this->enrol();
-        $this->withHeaders($this->identity($edge))->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+        $this->follow($this->identity($edge));
         $purge = $this->purge();
 
         $this->withHeaders($this->identity($edge))->postJson('/edge/v1/purge-log/applied', ['sequence' => $purge->sequence + 1000])->assertOk()
@@ -145,7 +157,7 @@ class PurgeLogTest extends TestCase
         $this->turnOn();
         $follower = $this->enrol();
         $other = $this->enrol();
-        $this->withHeaders($this->identity($follower))->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+        $this->follow($this->identity($follower));
         $purge = $this->purge();
 
         $this->withHeaders($this->identity($follower))->postJson('/edge/v1/purge-log/applied', ['sequence' => $purge->sequence])->assertOk();
@@ -160,7 +172,7 @@ class PurgeLogTest extends TestCase
     {
         $this->turnOn();
         $edge = $this->enrol();
-        $this->withHeaders($this->identity($edge))->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+        $this->follow($this->identity($edge));
         $edge->forceFill(['purge_log_polled_at' => now()->subHour()])->save();
 
         $purge = $this->purge();
@@ -174,7 +186,7 @@ class PurgeLogTest extends TestCase
         $this->turnOn();
         $edge = $this->enrol();
         $headers = $this->identity($edge);
-        $this->withHeaders($headers)->get('/edge/v1/purge-log?after=0')->assertStatus(304);
+        $this->follow($headers);
         $purge = $this->purge(null);
 
         $entry = json_decode($this->withHeaders($headers)->getJson('/edge/v1/purge-log?after=0')->json('data.entries_json'), true)[0];
@@ -182,6 +194,87 @@ class PurgeLogTest extends TestCase
         $this->assertSame([], $entry['cache_keys']);
         $this->assertSame((int) $purge->cache_epoch, $entry['cache_epoch']);
         $this->assertGreaterThan(1, $entry['cache_epoch']);
+    }
+
+    public function test_a_reader_behind_the_pruned_rows_is_told_the_floor_it_must_drop(): void
+    {
+        $this->turnOn();
+        $edge = $this->enrol();
+        $headers = $this->identity($edge);
+        $this->follow($headers);
+        $old = $this->purge(['https://example.test/old.css']);
+        $this->withHeaders($headers)->postJson('/edge/v1/purge-log/applied', ['sequence' => $old->sequence])->assertOk();
+        $old->refresh()->forceFill(['updated_at' => now()->subYear()])->saveQuietly();
+        $this->artisan('cdnf:history:prune')->assertSuccessful();
+        $this->assertDatabaseMissing('cache_purges', ['id' => $old->id]);
+
+        $data = $this->withHeaders($headers)->getJson('/edge/v1/purge-log?after=0')->assertOk()->json('data');
+        $this->assertSame([0, $old->sequence, 0, $old->sequence], [$data['first'], $data['last'], $data['count'], $data['floor']]);
+        $message = PurgeLog::message(0, 0, $old->sequence, 0, $old->sequence, $data['digest']);
+        $this->assertTrue(sodium_crypto_sign_verify_detached(sodium_hex2bin($data['signature']), $message, sodium_hex2bin(ArtifactSigner::publicKey())));
+        $this->withHeaders($headers)->get('/edge/v1/purge-log?after='.$old->sequence)->assertStatus(304);
+    }
+
+    public function test_a_hub_reads_the_log_but_reports_nothing(): void
+    {
+        $this->turnOn();
+        $follower = $this->enrol();
+        $this->follow($this->identity($follower));
+        $purge = $this->purge();
+        $hub = $this->enrol(Edge::KIND_HUB);
+
+        $this->withHeaders($this->identity($hub))->getJson('/edge/v1/purge-log?after=0')->assertOk()->assertJsonPath('data.last', $purge->sequence);
+        $this->withHeaders($this->identity($hub))->postJson('/edge/v1/purge-log/applied', ['sequence' => 1])->assertForbidden();
+        $this->assertNull(Edge::withHubs()->findOrFail($hub->id)->purge_log_applied_sequence);
+    }
+
+    public function test_a_heartbeat_enrols_a_host_and_one_without_the_report_hands_it_back_to_tasks(): void
+    {
+        $this->turnOn();
+        $edge = $this->enrol();
+        $headers = $this->identity($edge);
+        $heartbeat = $this->heartbeat();
+        $this->withHeaders($headers)->postJson('/edge/v1/heartbeat', [...$heartbeat, 'purge_log_applied_sequence' => 0])->assertOk();
+
+        $purge = $this->purge();
+        $this->assertTrue($purge->delivered_by_log);
+        $this->assertDatabaseMissing('edge_tasks', ['cache_purge_id' => $purge->id]);
+
+        $this->withHeaders($headers)->postJson('/edge/v1/heartbeat', $heartbeat)->assertOk();
+
+        $this->assertNull($edge->refresh()->purge_log_applied_sequence);
+        $this->assertDatabaseHas('edge_tasks', ['edge_id' => $edge->id, 'cache_purge_id' => $purge->id, 'status' => 'pending']);
+        $this->assertSame('running', $purge->refresh()->status);
+    }
+
+    public function test_a_purge_settles_from_a_heartbeat_when_its_only_follower_is_removed(): void
+    {
+        $this->turnOn();
+        $gone = $this->enrol();
+        $stays = $this->enrol();
+        $this->follow($this->identity($gone));
+        $purge = $this->purge();
+        EdgeTask::query()->where('cache_purge_id', $purge->id)->update(['status' => 'succeeded']);
+        $gone->update(['enabled' => false]);
+
+        $this->withHeaders($this->identity($stays))->postJson('/edge/v1/heartbeat', $this->heartbeat())->assertOk();
+
+        $this->assertSame('succeeded', $purge->refresh()->status);
+        $this->assertSame('succeeded', Operation::query()->findOrFail($purge->operation_id)->status);
+    }
+
+    /** A host follows the log once it has reported a position, which a reader of the log alone has not. */
+    private function follow(array $headers): void
+    {
+        $this->withHeaders($headers)->postJson('/edge/v1/purge-log/applied', ['sequence' => 0])->assertOk();
+    }
+
+    /** @return array<string, mixed> */
+    private function heartbeat(): array
+    {
+        return ['agent_version' => 'test', 'listener_ready' => true, 'active_sequence' => 0, 'cells' => [
+            ['name' => 'cell-01', 'status' => 'ready', 'capacity' => ['assigned_domain_count' => 0]],
+        ]];
     }
 
     /** @param  array<string, mixed>  $values */
@@ -199,16 +292,20 @@ class PurgeLogTest extends TestCase
         return DispatchCachePurge::execute($domain, $urls === null ? 'all' : 'urls', $urls ?? [], User::factory()->create(), null)->refresh();
     }
 
-    private function enrol(): Edge
+    private function enrol(string $kind = 'pop'): Edge
     {
-        $edge = Edge::query()->create(['name' => 'pop-'.bin2hex(random_bytes(3)), 'country_code' => 'DE', 'continent_code' => 'EU', 'enabled' => true, 'registered_at' => now(), 'kind' => 'pop', 'cell_slot_count' => 8]);
+        $edge = Edge::query()->create(['name' => 'pop-'.bin2hex(random_bytes(3)), 'country_code' => 'DE', 'continent_code' => 'EU', 'enabled' => true, 'registered_at' => now(), 'kind' => $kind, 'cell_slot_count' => 8]);
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         $csr = openssl_csr_new(['commonName' => $edge->id], $key, ['digest_alg' => 'sha256']);
         openssl_csr_export($csr, $csrPem);
         $signed = EdgeCertificateAuthority::sign($csrPem, $edge->id);
         $edge->update(['identity_certificate' => $signed['certificate'], 'identity_certificate_serial' => $signed['serial'], 'identity_certificate_expires_at' => $signed['expires_at']]);
 
-        return $edge->refresh();
+        if ($kind === Edge::KIND_POP) {
+            $edge->cells()->create(['name' => 'cell-01', 'status' => 'ready']);
+        }
+
+        return Edge::withHubs()->findOrFail($edge->id);
     }
 
     /** @return array<string, string> */
