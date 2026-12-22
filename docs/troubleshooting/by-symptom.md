@@ -263,6 +263,15 @@ purpose so that no later host changes. The reason names the wave and the host or
 While a rollout is held, `upgrade` to another release, `apply-config`, and a whole-fleet `rollback` are refused. See
 [Roll a release out in waves](../operations/fleet-waves.md).
 
+## Some clients are cut off, or the packet filter is not attached
+
+This applies only to a host with the [packet filter](../operations/fleet-engine.md#packet-filter).
+
+1. Run `cdnfoundry-fleet packet-filter status NODE`. `"attached": false` with a `reason` means the host runs without the filter; see [the alert runbook](../operations/runbooks.md#packet-filter-not-attached).
+2. When clients lose DNS answers or new connections, read `ipv4/dropped/syn_rate`, `udp_rate` and the IPv6 counters in the status. A rising count means a source is above its rate: often many users behind one address, or a monitoring system.
+3. Raise the rate with `cdnfoundry-fleet packet-filter enable NODE --udp-per-second 50000` (or `--syn-per-second`), or add your own network to the management networks.
+4. To rule the filter out, run `cdnfoundry-fleet packet-filter disable NODE`. It detaches at once.
+
 ## A change does not show up
 
 For a redirect, rewrite, header, or cache-rule change, also check the domain's

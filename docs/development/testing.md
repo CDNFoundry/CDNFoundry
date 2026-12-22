@@ -178,6 +178,8 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 
 ### Gateway ingress
 
+`python3 tests/e2e/packet_filter.py` qualifies the packet filter with real IPv4 and IPv6 packets between two network namespaces inside a disposable privileged container that has no network. It builds the edge gateway image unless `PACKET_FILTER_IMAGE` names one, and needs a kernel with XDP links (5.9 or later). Rates on real network cards are not covered.
+
 `python3 tests/e2e/gateway_ingress.py` qualifies the gateway runtime without a browser. It needs the development edge profile and the locally built `cdnfoundry/edge-gateway:qualification` image. `make dev-gateway-e2e` builds that image and runs the script.
 
 - A disposable three-backend shared-pool topology must route three Host names to three distinct cells and reject an unrelated hostname.

@@ -32,6 +32,7 @@ profile of `compose.prod.yml`.
 | `logs` | `log-collector` and `docker-socket-proxy` on the current host. Combine it once with a role profile |
 | `origin-probe` | The optional `origin-probe` worker (the edge-agent image started with `--origin-probe-worker`), beside the edge profile on the same host. It has no published port, joins only `egress`, and talks to `edge-agent` over the `origin-probe-socket` volume. Fleet starts and stops it from the platform's origin monitoring policy |
 | `upload-scanner` | The optional ClamAV `upload-scanner`, beside the edge profile on the same host. It has no published port, joins only `egress` for daily signature updates, and cells reach it over the `upload-scanner-socket` volume. See [Upload scanning](../guides/upload-scanning.md) |
+| `packet-filter` | The optional `packet-filter` (the edge-gateway image started as `packet-filter`) on an edge or DNS host. It runs on the host network as root with only the `BPF`, `NET_ADMIN` and `PERFMON` capabilities, publishes no port, and has the volumes `packet-filter-state` and `packet-filter-metrics`. See [Packet filter](../operations/fleet-engine.md#packet-filter) |
 | `tools` | The one-shot `migrate`, `pdns-migrate`, and `clickhouse-migrate` services. Run them on purpose |
 
 `compose.prod.yml` is the only production Compose file. Fleet generates a
@@ -97,7 +98,7 @@ firewalls.
 `object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
 `grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-gateway-state`,
-`pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
+`packet-filter-state` and `packet-filter-metrics` (only on a host with the packet filter), `pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
 `mmdb`, `origin-probe-socket` (the Unix socket shared by `edge-agent` and the
 origin probe worker), one cache volume for each cell (`cell-01-cache` to
 `cell-08-cache`), and the data and config volumes of both Caddy services

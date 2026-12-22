@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, management as mg
+from . import databases, ha, management as mg, packet_filter
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -151,6 +151,7 @@ class Renderer:
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
         self._apply_generated_overrides(state, node, filtered)
+        packet_filter.apply_compose(state, node, base, filtered)
         prune_top_level(filtered)
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
 
@@ -1529,6 +1530,8 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("logs")
         if self._upload_scanner_enabled(state, node):
             profiles.append("upload-scanner")
+        if packet_filter.settings_for(state, node):
+            profiles.append("packet-filter")
         return " ".join(f"--profile {profile}" for profile in profiles)
 
     def _upload_scanner_enabled(self, state: dict[str, Any], node: dict[str, Any]) -> bool:

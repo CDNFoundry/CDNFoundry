@@ -789,6 +789,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "deploy",
         "patches",
         "topology",
+        "packet-filter",
     }
     subparsers = next(action for action in cli._actions if isinstance(action, argparse._SubParsersAction))
     assert set(subparsers.choices) == commands
