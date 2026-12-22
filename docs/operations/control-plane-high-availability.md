@@ -21,7 +21,7 @@ With high availability you run two control nodes:
 - the **standby** node holds a streaming copy of both PostgreSQL databases and a
   Valkey replica, and runs no application service until you promote it.
 
-There is no third node, no cluster, and no automatic failover. Two nodes cannot tell
+There is no third control node, no cluster, and no automatic failover. Two nodes cannot tell
 a dead peer from a broken link between them. A standby that promoted itself during a
 network fault would leave two nodes accepting writes, and desired state would fork.
 Because DNS and HTTP keep serving while control is down, a few minutes without control
@@ -269,7 +269,8 @@ nodes, so an external dead-man alarm fires if both nodes go silent.
 
 ## Limitations
 
-- Two nodes only. No consensus, no automatic failover, no floating address.
+- Two control nodes only. No consensus, no automatic failover, no floating address.
+- A standby cannot be combined with [application nodes](application-nodes.md), which add PHP hosts but no database or Valkey copy.
 - Replication is asynchronous.
 - ClickHouse, Grafana, Loki, and Vector are single instances. Only the usage rollup
   tables are backed up (see [Backup and recovery](./backup-and-recovery.md)). Raw logs

@@ -221,6 +221,7 @@ const operate = [
       { text: 'Backup and recovery', link: '/operations/backup-and-recovery' },
       { text: 'Control-plane high availability', link: '/operations/control-plane-high-availability' },
       { text: 'Set up HA step by step', link: '/operations/set-up-control-plane-ha' },
+      { text: 'Application nodes', link: '/operations/application-nodes' },
       { text: 'Scaling', link: '/operations/scaling' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },

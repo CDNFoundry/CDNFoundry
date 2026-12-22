@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import node_lifecycle as plans
+from . import application, node_lifecycle as plans
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from . import management
 from .management import NAMESERVER_LABELS, nameserver_holders
@@ -25,6 +25,8 @@ COMPOSE = "docker compose --env-file .env.prod"
 READY_SECONDS = 1800
 PUBLISH_SECONDS = 900
 DNS_SECONDS = 1800
+# Requests an application node accepted before it left the gateway finish within the web server's read timeout.
+APPLICATION_DRAIN_SECONDS = 60
 POLL_SECONDS = 10
 # Extra time after the routing TTL before a drained PoP stops, for resolvers that count the TTL from a late answer.
 DRAIN_GRACE_SECONDS = 30
@@ -247,6 +249,9 @@ class NodeLifecycleOps:
         if record.get("snapshot"):
             self.store.restore(record["snapshot"])
             self._activate("the inventory from before the change")
+        if "stop" in undo:
+            # The node was installed by the failed change: its workers must not keep taking jobs.
+            self.e.run_on(name, "./stop.sh")
         if "start" in undo:
             self.e.run_on(name, "./start.sh")
         if "undrain" in undo:
@@ -279,6 +284,8 @@ class NodeLifecycleOps:
         if role == "object-store":
             return self.e.object_store_ops().add(name)
         self._require(plan)
+        if role == application.ROLE:
+            return self._add_application(name, len(plan.steps))
         if role in plans.EDGE_ROLES and not (country and continent):
             raise ValidationError("A PoP needs its country and continent codes (they place it in Geo-DNS): pass --country and --continent")
 
@@ -313,6 +320,74 @@ class NodeLifecycleOps:
         log = status["change_log"]
         return status["registered"] and log["verified_sequence"] is not None and log["head_sequence"] - log["verified_sequence"] <= HUB_LAG_ENTRIES
 
+    # -- application nodes -------------------------------------------------------------------------------
+
+    def _web_answers(self, host: str, url: str) -> bool:
+        self.e.run_on(host, f"curl -fsS --max-time 5 -o /dev/null {url}/api/health")
+        return True
+
+    def _set_clustered(self, value: bool) -> None:
+        with self.store.transaction() as candidate:
+            candidate["features"]["application"] = {"cluster": value}
+
+    def _add_application(self, name: str, total: int) -> dict[str, Any]:
+        state = self.store.load()
+        control = application.control_node(state)
+        url = f"http://{application.bracketed(application.address(state['nodes'][name]))}:{application.WEB_PORT}"
+        local = f"http://127.0.0.1:{application.WEB_PORT}"
+
+        def body() -> dict[str, Any]:
+            self._keep_inventory()
+            self.say(f"1/{total} opening the application listeners on {control['name']}")
+            self._activate("the application listeners")
+            self._undo("stop")
+            self.say(f"2/{total} installing {name}")
+            outcome = self.e.bootstrap(name, country=None, continent=None, log=self.say, withdrawn=False)
+            if not getattr(outcome, "ok", True):
+                raise FleetError(f"Installing {name} stopped at {outcome.failed}: {outcome.detail}")
+            self._wait(f"{name} to answer its health check", READY_SECONDS, lambda: self._web_answers(control["name"], url))
+            self.store.update_node(self.store.load(), name, {"draining": False})
+            self._activate(f"{name} behind the gateway")
+            if not application.clustered(self.store.load()):
+                self._set_clustered(True)
+                self._activate("one elected scheduler across the nodes")
+                self._wait(f"{control['name']} to answer its health check", READY_SECONDS, lambda: self._web_answers(control["name"], local))
+            return {"added": name, "role": application.ROLE}
+
+        return self._guard("add", name, body)
+
+    def _remove_application(self, name: str, drain_seconds: int | None) -> dict[str, Any]:
+        control = application.control_node(self.store.load())["name"]
+        local = f"http://127.0.0.1:{application.WEB_PORT}"
+        try:
+            self._web_answers(control, local)
+        except FleetError as exc:
+            raise ValidationError(f"{control} does not answer its health check, so {name} stays: removing it could leave nothing serving the panels and the API ({exc})") from exc
+
+        def body() -> dict[str, Any]:
+            self._keep_inventory()
+            last = not [n for n in application.nodes(self.store.load()) if n["name"] != name]
+            if last and application.clustered(self.store.load()):
+                self._set_clustered(False)
+                self._activate(f"a single scheduler on {control}")
+                self._wait(f"{control} to answer its health check", READY_SECONDS, lambda: self._web_answers(control, local))
+            self.store.update_node(self.store.load(), name, {"draining": True})
+            self._activate(f"the gateway without {name}")
+            self.sleep(max(drain_seconds or 0, APPLICATION_DRAIN_SECONDS))
+            self.say(f"stopping the services on {name}")
+            self._undo("start")
+            self.e.run_on(name, "./stop.sh")
+            if last:
+                # The next bundle no longer names the service, so it is removed while the current one still does.
+                self.e.run_on(control, f"{COMPOSE} --profile application-listeners rm -sf application-listeners")
+            self.say(f"removing {name} from the inventory")
+            self.store.remove_node(self.store.load(), name)
+            self._activate(f"the other nodes without {name}")
+            self.e.forget_installed(name)
+            return {"removed": name, "next": f"{name} is stopped with its volumes kept; wipe the host before you reuse it"}
+
+        return self._guard("remove", name, body)
+
     # -- remove ------------------------------------------------------------------------------------------
 
     def remove(self, name: str, *, drain_seconds: int | None = None) -> dict[str, Any]:
@@ -321,6 +396,8 @@ class NodeLifecycleOps:
         if role == "object-store":
             return self.e.object_store_ops().remove(name)
         self._require(plan)
+        if role == application.ROLE:
+            return self._remove_application(name, drain_seconds)
         if role in plans.DNS_ROLES:
             self._require_no_delegation(name)
         enrolled = role in plans.EDGE_ROLES or role == "hub"

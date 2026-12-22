@@ -35,6 +35,11 @@ ships FIX-1, FEAT-1 to FEAT-3, and the parts of PERF-2, PERF-3, PERF-5, PERF-15,
 PERF-34, PERF-37 and PERF-40 that their status notes record, every new capability off by default. Each item's open
 gates stay listed under it. Every other item of the programme, and FEAT-4, is still open and continues on `dev` after 2.9.0.
 
+**Release 2.11.0, hardware and staging tests (owner decision, 23 December 2026).** The owner releases 2.11.0 without the
+tests that need hardware or a staging fleet this repository does not have: line-rate and flood tests, the 330 host tests,
+the benchmark host targets and the live fleet checks. They are **not tested yet**. They do not block the release, they stay
+listed as open gates on their items, and they are never reported as passed. Every test that can run here still has to pass.
+
 ## Open fixes
 
 ### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
@@ -459,7 +464,7 @@ a diagram.
 
 ### FEAT-11: origin load balancing with pools, steering and health-based failover
 
-Status: **open, planned for 2.12.0 or 2.13.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
+Status: **open, planned for 2.12.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
 failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
@@ -518,7 +523,7 @@ nothing is built on a source or a model before it passes.
 
 First check on 2026-12-23, of the published files: IPsum had 157,130 addresses, updated the day before, none malformed or
 private; 19,767 were on three or more lists. Five Bing crawler addresses were on one list only and none on two or more, so
-the single-list level is not safe to act on. No address of Cloudflare, Google DNS or Quad9 was listed at any level. Spamhaus DROP had
+the single-list level is not safe to act on. No address of the large CDN and public resolvers that were checked was listed at any level. Spamhaus DROP had
 1,769 IPv4 and 91 IPv6 networks. Googlebot was not checked because its address file refused the download. The licences of
 the lists that IPsum combines are not checked yet.
 
@@ -581,6 +586,25 @@ A cached request costs about 344 to 384 µs of CPU on the benchmark host, which 
 
 Two of six sample normal paths matched the combined pattern, because some texts are as short as `/api/`. Those requests also pay for the
 full comparison, which was not measured.
+
+### FEAT-16: OpenTelemetry export of logs and traces
+
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs are built first, traces second.
+
+| Field | Content |
+| --- | --- |
+| Requirement | A customer can send the logs and the traces of a domain to their own observability tool in the standard OpenTelemetry format (OTLP over HTTPS). It is a new destination kind next to the HTTPS and S3 kinds of Log push, not a replacement. |
+| Defaults | Off for the platform and off for every domain. An administrator allows it in Platform settings, then a customer adds a destination. |
+| Destination | A type (traces or logs), an OTLP endpoint, a name, and optional custom headers. Header values are secret: stored encrypted, never shown again, and excluded from browser autofill, so a saved password cannot land in them. |
+| Logs | The datasets of Log push as OTLP log records, with the same fields, redaction and client address truncation. A log carries the trace ID when its request was traced, so the tool can link both. |
+| Traces | One trace for a sampled request, built from the times the edge already measures: security, cache, connection to the origin, and the origin response. The edge passes the standard `traceparent` header to the origin, so the customer's application continues the same trace. A header sent by a visitor is not trusted unless the customer chooses that. |
+| Sampling | A share of requests per domain, 1 % by default, with a platform maximum. The decision is made once for each request at the edge. |
+| Runtime | Nothing is sent during a request. The existing `log-pusher` worker reads the log store and delivers, with the late-row, retry and gap handling of Log push. No new service and nothing per domain. |
+| Failure | A slow or failed destination never affects serving, the central logs or another destination. It retries with a growing delay and reports missed rows. |
+| Bounds and permissions | The destination address checks, batch limits and destination limits of Log push; at most 10 headers; the same policy as Log push. Limits on trace volume count against the raw row budget of PERF-28. |
+| Performance limits | Turned off: CPU per request within 3 % of today. Turned on: a budget for CPU and for stored bytes per traced request, set and measured before traces ship. |
+| Tests | OTLP output checked by a real OpenTelemetry Collector in an e2e; validation, permission, secret and default-off tests; outage, retry and gap behavior; `traceparent` to the origin over IPv4 and IPv6; the benchmark gate (PERF-44) off and on; browser specs. |
+| Docs | The Log push guide, a page about connecting common tools, platform settings, both handbooks, limits, the API reference, telemetry, and troubleshooting. |
 
 ## Performance and scalability programme
 
@@ -784,7 +808,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   that leaves fewer than three nodes, fewer than two serving nodes or breaks the master quorum, a master seat moved
   with the Raft group, and the previous inventory restored when a step fails. `configure-object-store --mode
   external` points Laravel at an S3-compatible service you run or rent (https only, bucket, region, keys from the
-  vault) and Fleet runs no store; Amazon S3 and Cloudflare R2 are documented, with the egress costs. Commits are in the
+  vault) and Fleet runs no store; two hosted S3 services are documented, with the egress costs. Commits are in the
   branch history under `feat: add the object-store ...`. Tests run: `tests/fleet/test_object_store_cluster.py`,
   `tests/fleet/test_object_store_lifecycle.py` and the full Fleet suite; `tests/e2e/object_store_cluster.py` on the
   real images, measured on 19 December 2026 on one Docker host (three nodes, one balancer, a disposable PostgreSQL): a domain was published through the balancer 78 ms after its commit; while one node (a master and a volume server) was killed, one writer and two readers made 531 operations with 0 errors, no segment was lost (90 segments and 96 objects verified), and the node's volumes were back to two copies 49 s after the kill once it restarted; adding a fourth node took 47 s and removing it with 3 volumes of data on it took 54 s, with every volume left on two copies; replacing a failed master took 157 s and left three Raft voters; the whole log (125 segments) still verified; and an external S3 service over TLS published in 113 ms. **Open:** the traffic between the SeaweedFS processes (gRPC ports) is not encrypted, only the
@@ -943,6 +967,11 @@ This stage removes the walls. Nothing else reaches the target without it.
   task rows per second at the control plane (calculated); purge markers are never evicted early.
 - **Acceptance:** 2,000 URL purges per second for one hour: p95 from accepted to stale on 99 % of hosts below 2 s,
   and no purged object served afterwards in a sampled check of 10,000 keys.
+- **Status (implemented, hardware acceptance not met):** purges can travel on one signed, ordered log read through the
+  hubs, off by default. The edge writes URL markers and full-purge epochs into the runtime store, and a purge completes by
+  applied sequence. Hosts that do not follow the log keep their tasks. A long poll with a 100 ms pause groups purges; there
+  are no pre-cut segments. Qualified on one host over IPv4 and IPv6: 1,800 purges, accepted to stale 0.62 s at p95. **Open
+  gate:** 2,000 purges per second for one hour with the sampled check of 10,000 keys, which needs hardware.
 
 #### Stage: control plane at a million domains
 
@@ -962,6 +991,12 @@ This stage removes the walls. Nothing else reaches the target without it.
   neither.
 - **Owner decision (19 December 2026):** measure Laravel Octane; ship it only as an optional mode, off by
   default, if it clearly lowers p95 latency. PHP-FPM stays the default.
+- **Status (in progress, 23 December 2026):** the optional `application` role is built, off by default, with its Fleet lifecycle
+  in the CLI and Fleet web, one elected scheduler and balancing at the gateway. In a local test with two nodes over IPv4 the
+  scheduler moved in 44 s and no request failed when the scheduler holder or a node was killed. Octane lowered p95 by
+  12 to 82 % on the measured paths at about five times the PHP memory; its optional mode is still to be built. **Not
+  tested yet:** a run on real hosts, the load at scale and Horizon sizing. **Not built:** automatic Valkey failover;
+  application nodes together with a two-node control plane.
 
 ##### PERF-31: PostgreSQL at a million domains
 

@@ -32,6 +32,10 @@ class QueueTimingContractTest extends TestCase
         $this->assertEqualsCanonicalizing($lanes, SystemHealth::QUEUES);
 
         foreach (glob(app_path('Jobs/*.php')) as $file) {
+            // Its lane is an argument, and its default lane exists only with several application nodes: see ApplicationNodesTest.
+            if (basename($file) === 'RunScheduledCommand.php') {
+                continue;
+            }
             $this->assertSame(1, preg_match("/onQueue\\('([\\w-]+)'\\)/", (string) file_get_contents($file), $match), basename($file).' must name its lane.');
             $this->assertContains($match[1], $lanes, basename($file).' uses a lane no supervisor serves.');
         }

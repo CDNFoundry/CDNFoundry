@@ -215,7 +215,7 @@ Compose restarts a hung process when its health check fails.
 | Container | Check |
 | --- | --- |
 | `edge-control` | `/healthz` answers |
-| `horizon` | `horizon:status` reports running |
+| `horizon` | `cdnf:horizon:check`: the Horizon master of this container is running and not paused |
 | `scheduler` | `cdnf:scheduler:check`, which needs a heartbeat from the last 150 seconds |
 | `edge-agent` | `edge-agent --healthcheck`, which needs a loop run in the last 3 minutes |
 | edge gateway | `/healthz` answers |
