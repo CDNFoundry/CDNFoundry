@@ -30,7 +30,8 @@ def sql(query):
     return run([*COMPOSE, 'exec', '-T', 'clickhouse', 'clickhouse-client', '--user', 'cdnf', '--password', 'cdnf-dev-only', '--multiquery'], query)
 
 
-def refresh(rows, remove=False):
+def clear(rows):
+    """Remove the telemetry of these domains, and of no other, from every table that keeps a domain ID."""
     if not rows:
         return
     ids = ','.join(str(r['id']) for r in rows)
@@ -42,6 +43,12 @@ def refresh(rows, remove=False):
         if not isinstance(table, str) or not re.fullmatch(r'[a-z_][a-z0-9_]*', table):
             raise RuntimeError('Unexpected telemetry table name; cleanup stopped.')
         sql(f'ALTER TABLE cdnf.{table} DELETE WHERE domain_id IN ({ids}) SETTINGS mutations_sync=2;')
+
+
+def refresh(rows, remove=False):
+    if not rows:
+        return
+    clear(rows)
     if remove:
         return
     populated = next(r for r in rows if r['name'] == 'review-populated.invalid')

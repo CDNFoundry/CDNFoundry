@@ -72,6 +72,10 @@ Schedule::call(fn () => Cache::put('operations:scheduler_heartbeat', now()->toIs
 
 Schedule::command('cdnf:control:observe')->everyMinute()->withoutOverlapping();
 
+// Demo PoPs of a development stack have no agent, so this keeps the ones that report current.
+// In process and well inside the heartbeat window: one minute apart, every demo PoP would fail between two runs.
+Schedule::call(fn () => Artisan::call('cdnf:development:demo', ['--heartbeat' => true]))->name('development-demo-heartbeat')->everyFifteenSeconds()->environments(['local']);
+
 // A node that is not the writable active control node runs no scheduled work: a returning old active
 // node or a standby with its scheduler started must not repeat backups, renders, or TLS maintenance.
 foreach (Schedule::events() as $event) {
