@@ -35,6 +35,11 @@ ships FIX-1, FEAT-1 to FEAT-3, and the parts of PERF-2, PERF-3, PERF-5, PERF-15,
 PERF-34, PERF-37 and PERF-40 that their status notes record, every new capability off by default. Each item's open
 gates stay listed under it. Every other item of the programme, and FEAT-4, is still open and continues on `dev` after 2.9.0.
 
+**Release 2.11.0, hardware and staging tests (owner decision, 23 December 2026).** The owner releases 2.11.0 without the
+tests that need hardware or a staging fleet this repository does not have: line-rate and flood tests, the 330 host tests,
+the benchmark host targets and the live fleet checks. They are **not tested yet**. They do not block the release, they stay
+listed as open gates on their items, and they are never reported as passed. Every test that can run here still has to pass.
+
 ## Open fixes
 
 ### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
@@ -459,7 +464,7 @@ a diagram.
 
 ### FEAT-11: origin load balancing with pools, steering and health-based failover
 
-Status: **open, planned for 2.12.0 or 2.13.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
+Status: **open, planned for 2.12.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
 failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
@@ -986,6 +991,12 @@ This stage removes the walls. Nothing else reaches the target without it.
   neither.
 - **Owner decision (19 December 2026):** measure Laravel Octane; ship it only as an optional mode, off by
   default, if it clearly lowers p95 latency. PHP-FPM stays the default.
+- **Status (in progress, 23 December 2026):** the optional `application` role is built, off by default, with its Fleet lifecycle
+  in the CLI and Fleet web, one elected scheduler and balancing at the gateway. In a local test with two nodes over IPv4 the
+  scheduler moved in 44 s and no request failed when the scheduler holder or a node was killed. Octane lowered p95 by
+  12 to 82 % on the measured paths at about five times the PHP memory; its optional mode is still to be built. **Not
+  tested yet:** a run on real hosts, the load at scale and Horizon sizing. **Not built:** automatic Valkey failover;
+  application nodes together with a two-node control plane.
 
 ##### PERF-31: PostgreSQL at a million domains
 
