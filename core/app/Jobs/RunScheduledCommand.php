@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * A scheduled command run by a queue worker instead of a new PHP process, used with several application nodes. Only one run of a
- * command waits or runs at a time. The lock is short, so a run lost with its node delays the command by minutes, not hours.
+ * command waits or runs at a time. The lock outlives the time limit of a run, and a run lost with its node delays the command by minutes, not hours.
  */
 class RunScheduledCommand implements ShouldBeUnique, ShouldQueue
 {
@@ -23,7 +23,7 @@ class RunScheduledCommand implements ShouldBeUnique, ShouldQueue
 
     public int $timeout = 240;
 
-    public int $uniqueFor = 120;
+    public int $uniqueFor = 270;
 
     public function __construct(public string $command, string $queue = 'scheduled')
     {
