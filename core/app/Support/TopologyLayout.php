@@ -5,7 +5,7 @@ namespace App\Support;
 /**
  * Where each node of the TopologyGraph is drawn: region lanes top to bottom, role columns left to right. A cell of the
  * map over MAX_PER_CELL nodes shows a counted node for the rest, and the whole map never draws more than MAX_NODES nodes,
- * so 200 PoPs stay one readable screen. A cell's cells are counted in its PoP's details, never drawn one by one.
+ * so 200 PoPs stay one readable screen. The telemetry pipeline has its own lane on top, drawn as the path events take. A cell's cells are counted in its PoP's details, never drawn one by one.
  * Pure: the graph in, coordinates out.
  */
 class TopologyLayout
@@ -18,13 +18,13 @@ class TopologyLayout
 
     public const BOX_H = 44;
 
-    private const COLUMN_GAP = 28;
+    private const COLUMN_GAP = 60;
 
     private const ROW_GAP = 10;
 
     private const LEFT = 16;
 
-    private const TOP = 30;
+    private const TOP = 8;
 
     private const LANE_HEAD = 30;
 
@@ -34,7 +34,14 @@ class TopologyLayout
         'dns' => ['title' => 'DNS', 'kinds' => ['dns']],
         'hub' => ['title' => 'Hubs', 'kinds' => ['hub']],
         'edge' => ['title' => 'PoPs', 'kinds' => ['edge']],
-        'telemetry' => ['title' => 'Telemetry', 'kinds' => ['telemetry']],
+    ];
+
+    private const TELEMETRY_ROW_GAP = 36;
+
+    /** Column and row of each telemetry node: events run along the first row, and Prometheus reads the services around it. */
+    private const TELEMETRY = [
+        'telemetry:sources' => [0, 0], 'telemetry:vector' => [1, 0], 'telemetry:clickhouse' => [2, 0],
+        'telemetry:prometheus' => [1, 1], 'telemetry:loki' => [2, 1],
     ];
 
     private const SEVERITY = ['healthy' => 0, 'unknown' => 1, 'disabled' => 1, 'pending' => 2, 'degraded' => 3, 'failed' => 4];
@@ -63,14 +70,30 @@ class TopologyLayout
             $lane = $node['kind'] === 'edge' || $node['kind'] === 'hub' ? ($node['region'] ?: 'No region') : 'Platform';
             $lanes[$lane][$columnOf[$node['kind']]][] = $node;
         }
-        ksort($lanes);
+        uksort($lanes, fn (string $a, string $b): int => [$a !== 'Platform', $a] <=> [$b !== 'Platform', $b]);
 
         $drawn = [];
         $placement = [];
         $groupOf = [];
         $laneRects = [];
+        $width = self::LEFT * 2 + count(self::COLUMNS) * self::BOX_W + (count(self::COLUMNS) - 1) * self::COLUMN_GAP;
         $y = self::TOP;
-        $budget = self::MAX_NODES;
+        $telemetry = array_values(array_filter($graph['nodes'], fn (array $node): bool => isset(self::TELEMETRY[$node['id']])));
+        if ($telemetry !== []) {
+            $step = intdiv($width - self::LEFT * 2 - self::BOX_W, 2);
+            foreach ($telemetry as $node) {
+                [$column, $row] = self::TELEMETRY[$node['id']];
+                $at = [self::LEFT + $column * $step, $y + self::LANE_HEAD + $row * (self::BOX_H + self::TELEMETRY_ROW_GAP)];
+                $placement[$node['id']] = $at;
+                $drawn[] = $node + ['x' => $at[0], 'y' => $at[1], 'w' => self::BOX_W, 'h' => self::BOX_H];
+            }
+            $height = self::LANE_HEAD + 2 * self::BOX_H + self::TELEMETRY_ROW_GAP + 16;
+            $laneRects[] = ['name' => 'Telemetry', 'summary' => null, 'y' => $y - 4, 'h' => $height];
+            $y += $height + 14;
+        }
+        $columnsY = $y + 6;
+        $y += 22;
+        $budget = self::MAX_NODES - count($telemetry);
         foreach ($lanes as $laneName => $columns) {
             ksort($columns);
             $rows = 0;
@@ -102,7 +125,7 @@ class TopologyLayout
                 $rows = max($rows, count($show) + ($rest === [] ? 0 : 1));
             }
             $height = self::LANE_HEAD + max(1, $rows) * (self::BOX_H + self::ROW_GAP) + 6;
-            $laneRects[] = ['name' => $laneName, 'y' => $y - 4, 'h' => $height];
+            $laneRects[] = ['name' => $laneName, 'summary' => $this->summary(array_merge(...array_values($columns))), 'y' => $y - 4, 'h' => $height];
             $y += $height + 14;
         }
 
@@ -120,20 +143,43 @@ class TopologyLayout
 
                 continue;
             }
-            $links[$id] = ['id' => $id, 'kind' => $link['kind'], 'from' => $from, 'to' => $to, 'status' => $link['status'], 'activity' => $link['activity'], 'd' => $this->path($placement[$from], $placement[$to])];
+            $links[$id] = ['id' => $id, 'kind' => $link['kind'], 'from' => $from, 'to' => $to, 'status' => $link['status'], 'activity' => $link['activity'], 'label' => $link['label'] ?? null,
+                'd' => $this->path($placement[$from], $placement[$to]), 'lx' => intdiv($placement[$from][0] + $placement[$to][0] + self::BOX_W, 2), 'ly' => intdiv($placement[$from][1] + $placement[$to][1] + self::BOX_H, 2) - 8];
         }
 
         $columnTitles = [];
         foreach (array_values(self::COLUMNS) as $index => $column) {
-            $columnTitles[] = ['title' => $column['title'], 'x' => self::LEFT + $index * (self::BOX_W + self::COLUMN_GAP)];
+            $columnTitles[] = ['title' => $column['title'], 'x' => self::LEFT + $index * (self::BOX_W + self::COLUMN_GAP), 'y' => $columnsY];
         }
 
         return [
-            'width' => self::LEFT * 2 + count(self::COLUMNS) * self::BOX_W + (count(self::COLUMNS) - 1) * self::COLUMN_GAP,
+            'width' => $width,
             'height' => max($y, self::TOP + 60),
             'lanes' => $laneRects, 'columns' => $columnTitles, 'nodes' => $drawn, 'links' => array_values($links),
             'counted' => count(array_filter($drawn, fn (array $n): bool => $n['kind'] === 'group')),
         ];
+    }
+
+    /**
+     * How many PoPs a region has and how many need a look, so a reader does not count boxes.
+     *
+     * @param  list<array<string, mixed>>  $members
+     */
+    private function summary(array $members): ?string
+    {
+        $pops = array_filter($members, fn (array $node): bool => $node['kind'] === 'edge');
+        if ($pops === []) {
+            return null;
+        }
+        $counts = array_count_values(array_column($pops, 'status'));
+        $parts = [count($pops) === 1 ? '1 PoP' : count($pops).' PoPs'];
+        foreach (['failed', 'disabled'] as $status) {
+            if (isset($counts[$status])) {
+                $parts[] = $counts[$status].' '.$status;
+            }
+        }
+
+        return implode(', ', $parts);
     }
 
     private function worse(string $a, string $b): string

@@ -37,6 +37,7 @@ use App\Support\OriginHealth;
 use App\Support\RequestRuleData;
 use App\Support\RequestRulePresets;
 use App\Support\SecurityRuleData;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -437,4 +438,9 @@ foreach ([
         'counter_state' => $counterState, 'reconciliation' => $reconciliationState === null ? null : ['state' => $reconciliationState],
     ]);
 }
+// The topology map reads service health and Prometheus, which this stack does not have. A fixed answer keeps its telemetry row stable.
+Cache::forever('topology:platform', [
+    'components' => array_fill_keys(['vector', 'clickhouse', 'prometheus', 'loki'], ['status' => 'healthy']),
+    'telemetry' => ['sent' => 1240.0, 'lost' => 0.0, 'pops' => 3, 'up' => ['vector' => true, 'clickhouse' => true, 'loki' => true]],
+]);
 echo "browser seed complete\n";

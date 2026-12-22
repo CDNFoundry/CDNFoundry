@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\DnsCluster;
 use App\Models\Edge;
 use App\Models\User;
+use App\Support\TelemetryMetrics;
 use App\Support\TopologyGraph;
 use App\Support\TopologyLayout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -63,13 +65,59 @@ class TopologyTest extends TestCase
         // A PoP that reads from control has only its heartbeat line: no relation is invented for it.
         $this->assertArrayNotHasKey("changelog:edge:{$control->id}>edge:{$hub->id}", $links->all());
         $this->assertSame('failed', $links["heartbeat:control:self>edge:{$stale->id}"]['activity']);
-        $this->assertSame('recorded', $links['telemetry:telemetry:vector>telemetry:clickhouse']['activity']);
+        // Without a measurement the pipeline is drawn, and nothing is claimed about it.
+        $this->assertSame('unknown', $links['telemetry:telemetry:vector>telemetry:clickhouse']['activity']);
         $this->assertSame('hub', $nodes["edge:{$hub->id}"]['kind']);
         $this->assertSame('v2.11.0', $nodes["edge:{$reader->id}"]['version']);
         $this->assertSame('eu', $nodes["edge:{$reader->id}"]['region']);
         $this->assertNotNull($nodes["edge:{$reader->id}"]['url']);
         // No line is drawn from a PoP to telemetry: nothing records that relation.
         $this->assertSame([], $links->filter(fn (array $link): bool => $link['kind'] === 'telemetry' && str_starts_with($link['from'], 'edge:'))->all());
+    }
+
+    public function test_the_telemetry_row_shows_what_prometheus_measured(): void
+    {
+        $healthy = array_fill_keys(['clickhouse', 'vector', 'prometheus', 'loki'], ['status' => 'healthy']);
+        $measured = ['sent' => 1240.0, 'lost' => 0.0, 'pops' => 3, 'up' => ['vector' => true, 'clickhouse' => true, 'loki' => false]];
+        $read = function (array $components, ?array $telemetry): array {
+            $graph = app(TopologyGraph::class)->build($components, $telemetry);
+
+            return [collect($graph['links'])->keyBy(fn (array $link): string => $link['from'].'>'.$link['to']), collect($graph['nodes'])->keyBy('id')];
+        };
+        $pipeline = 'telemetry:vector>telemetry:clickhouse';
+
+        [$links, $nodes] = $read($healthy, $measured);
+        $this->assertSame(['live', '1.2K events/min'], [$links[$pipeline]['activity'], $links[$pipeline]['label']]);
+        $this->assertSame('live', $links['telemetry:sources>telemetry:vector']['activity']);
+        $this->assertSame('3 sending events', $nodes['telemetry:sources']['detail']);
+        $this->assertSame('live', $links['telemetry:vector>telemetry:prometheus']['activity']);
+        $this->assertSame('failed', $links['telemetry:loki>telemetry:prometheus']['activity']);
+
+        [$links] = $read($healthy, ['lost' => 12.0] + $measured);
+        $this->assertSame(['failed', 'Losing 12 events/min'], [$links[$pipeline]['activity'], $links[$pipeline]['label']]);
+
+        [$links, $nodes] = $read($healthy, ['sent' => 0.0, 'pops' => 0] + $measured);
+        $this->assertSame(['recorded', 'No events'], [$links[$pipeline]['activity'], $links[$pipeline]['label']]);
+        $this->assertSame('unknown', $nodes['telemetry:sources']['status']);
+
+        [$links, $nodes] = $read(['clickhouse' => ['status' => 'unavailable']] + $healthy, $measured);
+        $this->assertSame(['failed', null], [$links[$pipeline]['activity'], $links[$pipeline]['label']]);
+        $this->assertSame('Did not answer', $nodes['telemetry:clickhouse']['detail']);
+    }
+
+    public function test_telemetry_metrics_come_from_one_prometheus_query_and_are_null_without_it(): void
+    {
+        $row = fn (string $measure, string $value): array => ['metric' => ['measure' => $measure], 'value' => [1, $value]];
+        Http::fake(['*/api/v1/query*' => Http::sequence()
+            ->push(['data' => ['result' => [$row('sent', '61.5'), $row('pops', '2'), $row('lost', 'NaN'), $row('up_vector', '1'), $row('up_loki', '0')]]])
+            ->push(['data' => ['result' => []]])
+            ->push([], 503)]);
+
+        $metrics = app(TelemetryMetrics::class);
+        $this->assertSame(['sent' => 61.5, 'lost' => 0.0, 'pops' => 2, 'up' => ['vector' => true, 'loki' => false]], $metrics->read());
+        $this->assertSame(['sent' => 0.0, 'lost' => 0.0, 'pops' => 0, 'up' => []], $metrics->read());
+        $this->assertNull($metrics->read());
+        Http::assertSentCount(3);
     }
 
     public function test_a_disabled_pop_has_an_unknown_activity_and_never_a_live_one(): void

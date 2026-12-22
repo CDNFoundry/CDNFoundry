@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
 
 // The administrator Topology page: the control plane, DNS clusters, hubs, PoPs, and telemetry drawn from the bounded graph.
-// The seed's heartbeats age during a long run, so a test never depends on a PoP still being fresh: it checks that a line
-// moves exactly when its activity is "live", and that the PoPs seeded as silent for days are failed.
+// The seed's heartbeats age during a long run, so a test never depends on a PoP still being fresh: it checks that the PoPs
+// seeded as silent for days are failed.
 
 test.describe('topology', () => {
     test.beforeEach(async ({ page }) => {
@@ -26,26 +26,17 @@ test.describe('topology', () => {
         await expect(map).toHaveScreenshot('topology-map.png', { mask: [page.locator('.cdn-topology-side')] });
     });
 
-    test('only current lines move, and a failed line never does', async ({ page }) => {
+    test('no line moves, and every state is named', async ({ page }) => {
         const rows = await page.locator('.cdn-topology-link').evaluateAll((links) =>
-            links.map((link) => ({ activity: (link as SVGElement).dataset.activity, animated: getComputedStyle(link).animationName !== 'none' })),
+            links.map((link) => getComputedStyle(link).animationName),
         );
         expect(rows.length).toBeGreaterThan(0);
-        for (const row of rows) expect(row.animated, `a ${row.activity} line`).toBe(row.activity === 'live');
+        expect(new Set(rows)).toEqual(new Set(['none']));
         const failed = page.locator('.cdn-topology-link[data-activity="failed"]').first();
         await expect(failed).toHaveCount(1);
         await expect(failed.locator('title')).toHaveText(/Failed/);
         // The seeded PoP that reads from a hub has its own line, labelled with its relation.
         await expect(page.locator('.cdn-topology-link[data-kind="changelog"] title').first()).toHaveText(/Reads the change log from its hub: edge-singapore-a to hub-singapore-a/);
-    });
-
-    test('under reduced motion nothing moves and every state keeps its name', async ({ page }) => {
-        await page.emulateMedia({ reducedMotion: 'reduce' });
-        await page.goto('/admin/topology');
-        await settle(page);
-        const moving = await page.locator('.cdn-topology-link').evaluateAll((links) => links.filter((l) => getComputedStyle(l).animationName !== 'none').length);
-        expect(moving).toBe(0);
-        await expect(page.locator('.cdn-topology-link[data-activity="failed"] title').first()).toHaveText(/Failed/);
     });
 
     test('zoom, pan, full screen, and details work with the mouse', async ({ page }) => {
@@ -74,7 +65,10 @@ test.describe('topology', () => {
         await expect(page.getByTestId('topology-map')).toHaveClass(/is-full/);
         await page.keyboard.press('Escape');
         await expect(page.getByTestId('topology-map')).not.toHaveClass(/is-full/);
-        await page.locator('.cdn-topology-node[data-node^="edge:"]').filter({ hasText: 'edge-singapore-a' }).click();
+        const pop = page.locator('.cdn-topology-node[data-node^="edge:"]').filter({ hasText: 'edge-singapore-a' });
+        // Focus brings a node below the visible part of the map into view.
+        await pop.focus();
+        await pop.click();
         const side = page.locator('.cdn-topology-side');
         await expect(side.getByRole('heading', { name: 'edge-singapore-a' })).toBeVisible();
         await expect(side).toContainText('Health');
@@ -103,10 +97,105 @@ test.describe('topology', () => {
         await expect(page.locator('.cdn-topology-side h3')).toHaveCount(0);
     });
 
+    test('a selected node can be unselected again', async ({ page }) => {
+        await page.getByRole('button', { name: 'Reset view' }).click();
+        const node = page.locator('.cdn-topology-node').filter({ hasText: 'Control plane' });
+        const side = page.locator('.cdn-topology-side');
+        const open = async () => {
+            await node.click();
+            await expect(side).toBeVisible();
+            await expect(node).toHaveClass(/is-selected/);
+        };
+        const closed = async () => {
+            await expect(side).toBeHidden();
+            await expect(page.locator('.cdn-topology-node.is-selected')).toHaveCount(0);
+        };
+        await open();
+        await node.click();
+        await closed();
+
+        await open();
+        await expectAccessible(page);
+        await side.getByRole('button', { name: 'Close details' }).click();
+        await closed();
+
+        await open();
+        await side.getByRole('button', { name: 'Close details' }).press('Enter');
+        await closed();
+        await expect(node).toBeFocused();
+
+        await open();
+        const at = (await page.locator('.cdn-topology-view').boundingBox())!;
+        await page.mouse.move(at.x + 4, at.y + at.height - 4);
+        await page.mouse.down();
+        await page.mouse.move(at.x + 60, at.y + at.height - 30);
+        await page.mouse.up();
+        await expect(side, 'a drag keeps the details open').toBeVisible();
+        await page.mouse.click(at.x + 4, at.y + at.height - 4);
+        await closed();
+    });
+
+    test('a tab that stayed open across an update runs the script of the page it shows', async ({ page }) => {
+        // What an older release left in the tab: a map without a way to close the details.
+        await page.evaluate(() => {
+            const current = (window as any).cdnfTopologyMap;
+            (window as any).cdnfTopologyMap = (config: unknown) => ({ ...current(config), deselect: undefined });
+            (window as any).Livewire.navigate('/admin/edges');
+        });
+        await page.waitForURL(/\/admin\/edges/);
+        await page.evaluate(() => (window as any).Livewire.navigate('/admin/topology'));
+        await page.waitForURL(/\/admin\/topology/);
+        await settle(page);
+        await page.getByRole('button', { name: 'Reset view' }).click();
+        await page.locator('.cdn-topology-node').filter({ hasText: 'Control plane' }).click();
+        const side = page.locator('.cdn-topology-side');
+        await expect(side).toBeVisible();
+        await side.getByRole('button', { name: 'Close details' }).click();
+        await expect(side).toBeHidden();
+    });
+
+    test('the telemetry row shows the path of events and what Prometheus measured', async ({ page }) => {
+        const map = page.getByTestId('topology-map');
+        await expect(map.locator('.cdn-topology-volume')).toHaveText('1.2K events/min');
+        await expect(page.locator('.cdn-topology-link[data-kind="telemetry"][data-activity="live"]')).toHaveCount(2);
+        await expect(page.locator('.cdn-topology-link[data-kind="metrics"][data-activity="live"]')).toHaveCount(3);
+        await page.getByRole('button', { name: 'Reset view' }).click();
+        await page.locator('.cdn-topology-node').filter({ hasText: 'ClickHouse' }).click();
+        await expect(page.locator('.cdn-topology-side')).toContainText('Telemetry events: Vector, 1.2K events/min');
+        await page.keyboard.press('Escape');
+        await page.getByLabel('Telemetry events').uncheck();
+        await expect(map.locator('.cdn-topology-volume')).toBeHidden();
+    });
+
     test('a kind of line can be hidden', async ({ page }) => {
+        const shown = (kind: string) => page.locator(`.cdn-topology-link[data-kind="${kind}"]`).evaluateAll((links) => links.filter((link) => getComputedStyle(link).display !== 'none').length);
+        // One heartbeat line per PoP would cover the map, so that kind starts hidden.
+        expect(await shown('heartbeat')).toBe(0);
+        expect(await shown('telemetry')).toBe(2);
+        await page.getByLabel('Heartbeat to control').check();
+        expect(await shown('heartbeat')).toBeGreaterThan(1);
         await page.getByLabel('Heartbeat to control').uncheck();
-        await expect(page.locator('.cdn-topology-link[data-kind="heartbeat"]').first()).toBeHidden();
-        await expect(page.locator('.cdn-topology-link[data-kind="telemetry"]').first()).toBeVisible();
+        expect(await shown('heartbeat')).toBe(0);
+        // The selected node shows its own lines.
+        await page.getByRole('button', { name: 'Reset view' }).click();
+        const hub = page.locator('.cdn-topology-node').filter({ hasText: 'hub-singapore-a' });
+        await hub.focus();
+        await hub.click();
+        expect(await shown('heartbeat')).toBe(1);
+    });
+
+    test('dragging pans from anywhere, selects no text, and opens nothing', async ({ page }) => {
+        await page.getByRole('button', { name: 'Reset view' }).click();
+        const svg = page.locator('.cdn-topology-view svg');
+        const before = await svg.getAttribute('viewBox');
+        const at = (await page.locator('.cdn-topology-node').filter({ hasText: 'Control plane' }).boundingBox())!;
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(at.x + at.width / 2 + 60, at.y + at.height / 2 + 40, { steps: 5 });
+        await page.mouse.up();
+        expect(await svg.getAttribute('viewBox')).not.toBe(before);
+        await expect(page.locator('.cdn-topology-side')).toBeHidden();
+        expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
     });
 
     test('the page is in the Infrastructure group', async ({ page, isMobile }) => {

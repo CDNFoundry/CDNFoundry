@@ -9,6 +9,7 @@ use App\Models\Edge;
 use App\Models\EdgeCell;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Number;
 
 /**
  * The fleet as nodes and links, for the topology view and its API. Bounded: at most MAX_EDGES edges and
@@ -18,10 +19,11 @@ use Carbon\CarbonInterface;
  *
  * A link exists only for a relation the control plane already records: a heartbeat to control, a PoP reading the
  * change log from a hub (the source its agent reported), a DNS cluster's zone transfer from the primary, control
- * replication to the standby, and the telemetry pipeline inside the platform. Each link carries an `activity` that
+ * replication to the standby, and the telemetry pipeline inside the platform, as Prometheus measured it. Each link carries an `activity` that
  * says whether that record is current: `live` (reported inside its freshness window), `stale` (reported, but not
  * recently), `failed` (an end is failed), `recorded` (the last result is good and no freshness window says it is
- * current, so it is drawn still), or `unknown` (never reported). Nothing is sampled and no volume is drawn.
+ * current, so it is drawn still), or `unknown` (never reported). Only the telemetry pipeline
+ * carries a volume, in `label`: the events per minute that reached ClickHouse.
  */
 class TopologyGraph
 {
@@ -33,8 +35,11 @@ class TopologyGraph
 
     private const SEVERITY = ['healthy' => 0, 'unknown' => 1, 'disabled' => 1, 'pending' => 2, 'degraded' => 3, 'failed' => 4];
 
-    /** @param array<string, array<string, mixed>> $components output of SystemHealth::components() */
-    public function build(array $components): array
+    /**
+     * @param  array<string, array<string, mixed>>  $components  output of SystemHealth::components()
+     * @param  array{sent: float, lost: float, pops: int, up: array<string, bool>}|null  $telemetry  output of TelemetryMetrics::read()
+     */
+    public function build(array $components, ?array $telemetry = null): array
     {
         $nodes = [];
         $links = [];
@@ -107,15 +112,9 @@ class TopologyGraph
             }
         }
 
-        foreach (['vector' => 'Vector', 'clickhouse' => 'ClickHouse'] as $key => $label) {
-            $state = $components[$key]['status'] ?? null;
-            $nodes[] = $this->node('telemetry:'.$key, 'telemetry', $label, match ($state) {
-                'healthy' => 'healthy',
-                null => 'unknown',
-                default => 'failed',
-            }, 'Telemetry');
-        }
-        $links[] = ['from' => 'telemetry:vector', 'to' => 'telemetry:clickhouse', 'kind' => 'telemetry', 'activity' => 'recorded'];
+        [$telemetryNodes, $telemetryLinks] = $this->telemetry($components, $telemetry);
+        array_push($nodes, ...$telemetryNodes);
+        array_push($links, ...$telemetryLinks);
 
         $byId = collect($nodes)->keyBy('id');
         $links = array_map(function (array $link) use ($byId): array {
@@ -124,10 +123,60 @@ class TopologyGraph
             $status = self::SEVERITY[$a] >= self::SEVERITY[$b] ? $a : $b;
 
             // A failed end stops the line: the relation is not current whatever its last report said.
-            return ['from' => $link['from'], 'to' => $link['to'], 'kind' => $link['kind'], 'status' => $status, 'activity' => $status === 'failed' ? 'failed' : $link['activity']];
+            return ['from' => $link['from'], 'to' => $link['to'], 'kind' => $link['kind'], 'status' => $status, 'activity' => $status === 'failed' ? 'failed' : $link['activity'], 'label' => $status === 'failed' ? null : ($link['label'] ?? null)];
         }, $links);
 
         return ['nodes' => $nodes, 'links' => $links, 'truncated' => Edge::query()->count() > self::MAX_EDGES];
+    }
+
+    /**
+     * Events go from the PoPs and DNS nodes through Vector to ClickHouse, and Prometheus reads the metrics of each service.
+     *
+     * @param  array<string, array<string, mixed>>  $components
+     * @param  array{sent: float, lost: float, pops: int, up: array<string, bool>}|null  $measured
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private function telemetry(array $components, ?array $measured): array
+    {
+        $pops = $measured['pops'] ?? 0;
+        $nodes = [$this->node('telemetry:sources', 'telemetry', 'PoPs and DNS', $pops > 0 ? 'healthy' : 'unknown', match (true) {
+            $measured === null => 'Not measured',
+            $pops === 0 => 'No events in 5 minutes',
+            default => $pops.' sending events',
+        })];
+        foreach (['vector' => ['Vector', 'Collects events'], 'clickhouse' => ['ClickHouse', 'Stores analytics'], 'prometheus' => ['Prometheus', 'Metrics and alerts'], 'loki' => ['Loki', 'Stores service logs']] as $key => [$label, $purpose]) {
+            $state = $components[$key]['status'] ?? null;
+            $nodes[] = $this->node('telemetry:'.$key, 'telemetry', $label, match ($state) {
+                'healthy' => 'healthy',
+                null => 'unknown',
+                default => 'failed',
+            }, match ($state) {
+                'healthy' => $purpose,
+                null => 'Not checked',
+                default => 'Did not answer',
+            });
+        }
+
+        $links = [
+            ['from' => 'telemetry:sources', 'to' => 'telemetry:vector', 'kind' => 'telemetry', 'activity' => $measured === null ? 'unknown' : ($pops > 0 ? 'live' : 'recorded')],
+            match (true) {
+                $measured === null => ['activity' => 'unknown', 'label' => null],
+                $measured['lost'] > 0 => ['activity' => 'failed', 'label' => 'Losing '.$this->perMinute($measured['lost'])],
+                $measured['sent'] > 0 => ['activity' => 'live', 'label' => $this->perMinute($measured['sent'])],
+                default => ['activity' => 'recorded', 'label' => 'No events'],
+            } + ['from' => 'telemetry:vector', 'to' => 'telemetry:clickhouse', 'kind' => 'telemetry'],
+        ];
+        foreach (['vector', 'clickhouse', 'loki'] as $key) {
+            $up = $measured['up'][$key] ?? null;
+            $links[] = ['from' => 'telemetry:'.$key, 'to' => 'telemetry:prometheus', 'kind' => 'metrics', 'activity' => $up === null ? 'unknown' : ($up ? 'live' : 'failed')];
+        }
+
+        return [$nodes, $links];
+    }
+
+    private function perMinute(float $events): string
+    {
+        return $events < 1 ? 'Under 1 event/min' : Number::abbreviate($events, maxPrecision: 1).(round($events) === 1.0 ? ' event/min' : ' events/min');
     }
 
     private function recordedActivity(DnsCluster $cluster): string
