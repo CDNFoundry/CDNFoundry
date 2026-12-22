@@ -23,24 +23,8 @@ func (c *client) noteRotation(publicKey, endorsement string) error {
 	if slices.Contains(c.trustedSigningKeys(), publicKey) {
 		return nil
 	}
-	signature, err := hex.DecodeString(endorsement)
-	if err != nil || len(signature) != ed25519.SignatureSize {
-		return errors.New("invalid signing key endorsement")
-	}
-	next, err := hex.DecodeString(publicKey)
-	if err != nil || len(next) != ed25519.PublicKeySize {
-		return errors.New("invalid endorsed signing key")
-	}
-	endorsed := false
-	for _, trusted := range c.trustedSigningKeys() {
-		key, err := hex.DecodeString(trusted)
-		if err == nil && len(key) == ed25519.PublicKeySize && ed25519.Verify(key, []byte(rotationPrefix+publicKey), signature) {
-			endorsed = true
-			break
-		}
-	}
-	if !endorsed {
-		return errors.New("signing key endorsement is not signed by a trusted key")
+	if err := endorsedBy(c.trustedSigningKeys(), publicKey, endorsement); err != nil {
+		return err
 	}
 	if len(c.id.AcceptedPublicKeys) >= 2 {
 		return errors.New("too many endorsed signing keys")
@@ -51,6 +35,25 @@ func (c *client) noteRotation(publicKey, endorsement string) error {
 	}
 	logger.Info("signing key endorsed; both keys are accepted until the new one is used", "event", "signing_key_endorsed", "edge_id", c.id.EdgeID)
 	return nil
+}
+
+// endorsedBy checks that one of the trusted keys signed the next key.
+func endorsedBy(trusted []string, publicKey, endorsement string) error {
+	signature, err := hex.DecodeString(endorsement)
+	if err != nil || len(signature) != ed25519.SignatureSize {
+		return errors.New("invalid signing key endorsement")
+	}
+	next, err := hex.DecodeString(publicKey)
+	if err != nil || len(next) != ed25519.PublicKeySize {
+		return errors.New("invalid endorsed signing key")
+	}
+	for _, candidate := range trusted {
+		key, err := hex.DecodeString(candidate)
+		if err == nil && len(key) == ed25519.PublicKeySize && ed25519.Verify(key, []byte(rotationPrefix+publicKey), signature) {
+			return nil
+		}
+	}
+	return errors.New("signing key endorsement is not signed by a trusted key")
 }
 
 // verifySigned checks a payload signature and its scoped delivery signature against each trusted

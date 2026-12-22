@@ -133,6 +133,8 @@ type client struct {
 	changeLog changeLogFollower
 	// logApply is set only when the store is filled from the change log (EDGE_STORE_FROM_CHANGE_LOG).
 	logApply *logApplyState
+	// purges is set only with EDGE_PURGE_MARKERS: the agent then follows the purge log and writes markers into the store.
+	purges *purgeFollower
 }
 type manifest struct {
 	Sequence                              uint64  `json:"sequence"`
@@ -271,6 +273,9 @@ func main() {
 	if err := c.configureLogApply(); err != nil {
 		fatal(err)
 	}
+	if err := c.configurePurgeLog(); err != nil {
+		fatal(err)
+	}
 	if err := c.restoreBackup(); err != nil {
 		logger.Error("encrypted runtime recovery failed", "event", "runtime_recovery_failed", "edge_id", c.id.EdgeID, "error_code", "runtime_recovery_failed", "error", err.Error())
 	}
@@ -281,6 +286,14 @@ func main() {
 	once := env("EDGE_ONCE", "false") == "true"
 	if !once {
 		go c.probeLoop(ctx)
+	}
+	if c.purges != nil {
+		c.refreshPurgeSources()
+		if once {
+			c.purges.step(ctx, c.id.EdgeID, time.Now())
+		} else {
+			go c.purges.run(ctx, c.id.EdgeID)
+		}
 	}
 	var lastFailure string
 	var lastFailureAt time.Time
@@ -293,6 +306,7 @@ func main() {
 			logger.Error("edge identity renewal failed", "event", "edge_identity_renewal_failed", "edge_id", c.id.EdgeID, "error_code", "edge_identity_renewal_failed", "error", err.Error())
 		}
 		failed := false
+		c.refreshPurgeSources()
 		// The DNS node is brought up to date first, so this synchronization's heartbeat reports it.
 		c.dnsReport = c.syncDNS()
 		if err := c.sync(); err != nil {
@@ -556,10 +570,18 @@ func (c *client) runCachePurge(task edgeTask) (map[string]any, string) {
 		"task_id": task.ID, "action": "cache_purge", "domain": task.Payload.Domain,
 		"type": task.Payload.PurgeType, "cache_epoch": task.Payload.CacheEpoch, "purge_id": task.Payload.PurgeID, "cache_keys": keys,
 	}
-	if err := c.persistPurge(persistedPurge{
+	record := persistedPurge{
 		PurgeID: task.Payload.PurgeID, Domain: task.Payload.Domain, Type: task.Payload.PurgeType,
 		Epoch: task.Payload.CacheEpoch, Keys: keys, At: time.Now().Unix(),
-	}); err != nil {
+	}
+	if c.purges != nil {
+		// The cells read the store, so this is all a purge needs; no key limit applies and no cell is told.
+		if err := c.purges.applyPurgeTask(record); err != nil {
+			return map[string]any{"status": "failed", "failure_reason": "cache_purge_persist_failed"}, "failed"
+		}
+		return map[string]any{"status": "completed", "type": task.Payload.PurgeType}, "succeeded"
+	}
+	if err := c.persistPurge(record); err != nil {
 		reason := "cache_purge_persist_failed"
 		if errors.Is(err, errPurgeCapacity) {
 			reason = "cache_purge_capacity_exceeded"
@@ -2062,6 +2084,9 @@ func (c *client) heartbeat(sequence uint64) error {
 		payload["change_log_applied_sequence"] = applied
 		payload["change_log_served_sequence"] = c.logServedSequence()
 		payload["change_log_shadow"] = c.logStatus()
+	}
+	if c.purges != nil {
+		payload["purge_log_applied_sequence"] = c.purges.applied.Load()
 	}
 	if c.controlRoute.Checksum != "" {
 		payload["control_addresses_checksum"] = c.controlRoute.Checksum
