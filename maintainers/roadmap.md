@@ -477,6 +477,25 @@ failed visitor requests, scheduled health checks only report, and a slow origin 
 | Tests | Unit and Lua tests for selection, weights, hold-down and all-down behaviour; policy and validation tests; an e2e script with real origins over IPv4 and IPv6 that fails, slows down and recovers an origin and stops the control plane; a check that the request path stays within its latency budget; browser specs for the pool screens in both themes and sizes. |
 | Docs | Proxy and origins, CDN fundamentals, compared with other CDNs, the Domain User and Admin handbooks, platform settings, the API reference, the origin health dashboard and its alerts, and troubleshooting. |
 
+### FEAT-12: an Investigate page for addresses, networks, domains and URLs
+
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23, without URL scanning.
+
+Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
+administrators read through the API only. No screen answers "who is this and what did it do".
+
+| Field | Content |
+| --- | --- |
+| Requirement | One page with one search box that accepts an IP address or network, an ASN, a domain, a URL or a request ID, and shows one report for it. (1) **Own data:** country, network, traffic, security events, matched rules, IP lists and reputation, with actions to block, challenge or add to an IP list through the existing rules and lists. (2) **Public threat lists:** whether the value is on a list of known bad networks, Tor exits or malware and phishing URLs. (3) **Outside domains:** registration, DNS and certificate details, read only when someone asks. |
+| Build order | Own data, then public threat lists, then outside domains. Each step is usable and tested alone. |
+| Not included | Opening, rendering or scanning a URL. A URL is only compared with stored data and lists, and is never fetched. No automatic blocking from a threat list. |
+| Durable state | Settings for the page and for each list source, and list versions that can be rebuilt by downloading again. A failed or invalid download keeps the last valid list and shows its age. Turning the feature off removes the page and changes no traffic. |
+| Privacy | Searched values and visitor addresses are never sent to a list provider: lists are downloaded and compared locally. The outside domain lookup sends the domain name only, to its registry, DNS and certificate log. A search by full address is for administrators and is written to the audit log; domain users see masked addresses, as today. |
+| Bounds and permissions | Off by default. Domain users see only data of their assigned domains; administrators see the platform. Every read has a time range, a row limit and a timeout, and an address search reaches back at most the seven days raw events are kept. Lookups are rate limited per user, run as operations when they leave the platform, and refuse internal names and addresses. When ClickHouse is down the page still loads and says which parts are unavailable. |
+| Licences | Only list sources whose licence allows this use in an open source product. Each source is checked and recorded before it is added. |
+| Tests | Policy and masking tests for both user types, input parsing (IPv4, IPv6, punycode, hostile values), outage and stale list behaviour, refusal of internal targets, proof that a searched URL is never requested, query cost at the target data size, and browser specs in both themes and sizes. |
+| Docs | A new guide, the Domain User and Admin handbooks, platform settings, the API reference, the telemetry and privacy pages, limits, and troubleshooting. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
