@@ -111,6 +111,8 @@ ol.roadmap li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-item
 ol.roadmap li:first-child { border-top: 0; }
 h3 { margin: 1.25rem 0 0.5rem; }
 code { overflow-wrap: anywhere; }
+/* Inline code keeps to the line height of its text, so a change in the monospace font metrics never moves the lines around it. */
+:not(pre) > code { line-height: 1; }
 .snapshot-id { display: block; min-width: 12rem; max-width: 18rem; white-space: normal; overflow-wrap: anywhere; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
