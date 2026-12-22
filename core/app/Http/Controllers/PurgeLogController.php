@@ -34,10 +34,11 @@ class PurgeLogController extends Controller
         $deadline = microtime(true) + $wait;
         $generation = PurgeLog::generation();
         if ($wait > 0 && ! PurgeLog::hasNewer($after)) {
-            while (microtime(true) < $deadline) {
+            for ($round = 1; microtime(true) < $deadline; $round++) {
                 usleep((int) config('change_log.purge_log.poll_interval_milliseconds') * 1000);
                 $current = PurgeLog::generation();
-                if ($current !== $generation && PurgeLog::hasNewer($after)) {
+                // The counter is only a hint, so the database is also asked about once a second.
+                if (($current !== $generation || $round % 10 === 0) && PurgeLog::hasNewer($after)) {
                     break;
                 }
                 $generation = $current;
