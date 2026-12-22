@@ -51,6 +51,21 @@ generated corpus. Start with Observe.
 - Only the managed WAF and the upload scanner can be updated alone. Everything else moves with a platform release.
 - An image archive is trusted because it matches the digest you gave Fleet. Get that digest from a source you trust.
 
+## Early packet filter {#packet-filter}
+
+The [packet filter](fleet-engine.md#packet-filter) on edge and DNS hosts is not protection against large floods.
+
+| Case | What happens | What you can do |
+| --- | --- | --- |
+| A flood larger than the host's network link | The link is full before the filter sees a packet. Nothing on the host can help | Use upstream DDoS protection, or spread the traffic over more sites |
+| A flood with many or forged source addresses | Each address is far below the per-source rate, so it passes. Forged sources can also push real ones out of the tables, which only resets their allowance | SYN cookies and the DNS and HTTP limits still apply; use upstream protection |
+| Many users behind one address (carrier NAT, a large resolver) | They share one allowance and can lose packets above it | Raise the rate for that host, or add the network to the management networks if you trust it fully |
+| A forged fleet or management source address | It is not filtered | Filter forged sources at your network edge |
+| Established TCP traffic, such as a flood of `ACK` packets | Passes; the filter keeps no connection state | Upstream protection |
+| A driver without XDP support | Generic mode: slower, with much less headroom | Use a network card whose driver supports XDP |
+
+Packet rates on real network cards have not been measured. It was tested with real packets between virtual interfaces only, so size a host without counting on the filter.
+
 ## Acceptance thresholds {#thresholds}
 
 The security acceptance thresholds are the numbers a change must meet. Their detection
