@@ -7,7 +7,7 @@ description: One ordered, signed log of immutable objects that the control plane
 
 The change log is one ordered list of changes to the objects that edges serve. The control plane writes each changed object once. It does not write a copy for each edge. A signed segment of the log, and the objects it names, are stored in a private object store: one service, a cluster of nodes, or an external S3-compatible service.
 
-This page describes what the control plane writes. Edge agents verify the log through [regional hubs](regional-hubs.md). An agent whose store is [filled from the log](#how-an-agent-applies-the-log) also applies it. Delivery and acknowledgement still use the per-edge artifacts, which are unchanged. The log is written in parallel so it can be proven first.
+This page describes what the control plane writes. Edge agents verify the log through [regional hubs](regional-hubs.md). An agent whose store is [filled from the log](#how-an-agent-applies-the-log) also applies it. Delivery still uses the per-edge artifacts, and by default so does acknowledgement. The log is written in parallel so it can be proven first.
 
 ## What the control plane writes
 
@@ -70,7 +70,7 @@ The publisher writes the objects first, then the segment, then `head.json`. A se
 
 ## Writing every domain again
 
-A change to a value never needs a platform-wide recompile. A platform setting is one shared object, so it is one entry, and a domain's own change compiles that domain. Every domain has to be written again only when the **record format** changes: a domain record or a shared object gains, loses, or renames a field. The format is the number `AppendDomainChangeLogEntries::RECORD_FORMAT`. A release that changes the shape of an object raises it. A log that was never written (an installation that upgrades with domains already in it) counts as an older format too.
+A change to a value never needs a platform-wide recompile. A platform setting is one shared object, so it is one entry, and a domain's own change compiles that domain. Every domain has to be written again only when the **record format** changes: a domain record or a shared object gains, loses, or renames a field. The format is the number `AppendDomainChangeLogEntries::RECORD_FORMAT`. A release that changes the shape of an object raises it by two, because the format counts one higher while [placement is published](#placement-in-the-log). A log that was never written (an installation that upgrades with domains already in it) counts as an older format too.
 
 The scheduler runs `cdnf:change-log:recompile` every five minutes. It starts a recompile only when the newest completed run wrote an older format, and it does nothing otherwise. You can also run it by hand. See [the command](../operations/cli-commands.md).
 
@@ -132,13 +132,43 @@ Both paths run on every activation in this increment. For each domain the agent 
 
 A difference that stays `artifact_ahead` for 30 seconds while the log is fully applied is reported as a **difference**, because both builders were given the same change and disagree. The agent logs `change_log_shadow_difference` once for each such domain and reports the count and up to five samples in the heartbeat. After a restart the agent has no memory of earlier decisions, so the first comparison treats the artifact as the newer one.
 
-The agent takes the placement of a domain (its cells, its revision, and the country of the public header) from the artifact, because the log does not carry it. Retiring the artifacts needs a log object for placement, which belongs to the acknowledgement-by-sequence work.
+The agent takes the placement of a domain (its cells, its revision, and the country of the public header) from the artifact, unless placement is published to the log.
+
+## Placement in the log
+
+This is optional and off by default. Turn on **Publish placement to the change log** in [Platform settings](../reference/platform-settings.md), after every edge agent runs a release that knows it. Saving the setting queues a global reconcile, which writes two more kinds of object:
+
+| Object kind | Key | Holds |
+| --- | --- | --- |
+| `edge_location` | The host's identifier | Its country, whether it serves (enabled, not drained, identity valid), and the cells each pool has on it |
+| `placement` | The domain name | The domain's revision, its pools, and an explicit list of cells for each host where the plan differs from the computed one |
+
+Every `pool` object also carries the number of cells that serve one domain on a host.
+
+A host computes its own cells. It ranks the cells of the domain's pool by the SHA-256 of `<domain>:<cell>`, highest first, and takes as many as the pool asks for. The control plane ranks the same way when it places a new domain, so a new domain needs no override. A domain keeps the cell it already has, so domains placed before the setting was on, and domains whose first cell was full, carry an override for that host. A host that is not serving computes no cells. A host fetches only its own location.
+
+With placement published, the revision decides which source serves a domain:
+
+| The log's placement | What serves |
+| --- | --- |
+| A newer revision than the artifact | The log, at the computed cells |
+| The same revision | The artifact's cells. If the host computes other cells, that is reported as a difference |
+| An older revision | The artifact, until the log catches up |
+| Cells on this host and no artifact at all | The log. The heartbeat counts these domains as `log_only` |
+
+### Acknowledgement by sequence
+
+The heartbeat reports `change_log_served_sequence`: the last sequence the agent had applied when it built the runtime that its cells serve. It is 0 while the log does not hold the host's location. The heartbeat also lists what the host withheld up to that sequence, at most 20 objects: entries it refused, and domains it still serves from an older artifact because the log record is missing or invalid. `refused_more` says that there are others. The agent keeps its refusals with the applied position, so a restart does not forget them.
+
+With **Acknowledge by change log sequence** also on, a host has a domain revision when its served sequence is at or past the `placement` entry of that revision, and nothing it withheld could affect the domain. Another domain's withheld record does not matter. A refused shared object does, and so does `refused_more`. In every other case, the host is judged by its artifact as before. The [promotion quorum](../guides/edges.md#promotion-by-quorum) is unchanged.
+
+Code path: `ComputedPlacement`, `AppendEdgeLocationEntries`, and `PromoteReadyEdgePlacements` in the control plane; `change_log_placement.go` and `change_log_shadow.go` in the agent.
 
 ## What is not done yet
 
-- **The artifacts still run beside the log.** Delivery, acknowledgement, and the cell placement of a domain use the per-edge artifacts. The log is applied and compared, and used where only it carries a change.
+- **The artifacts still run beside the log.** Delivery, and by default acknowledgement and cell placement, use the per-edge artifacts. The log is applied and compared, and used where only it carries a change.
 - **Each activation still compiles the whole runtime.** The agent applies a segment in one transaction, but the store the cells read is rebuilt from the whole domain set at the next activation, so the work per change is not yet proportional to the entries.
-- **Placement overrides are not log objects.** Quarantine and dedicated cells and hosts still follow the per-edge placement.
+- **Placement still has database rows.** The control plane plans a row for each domain on each host and derives the overrides from it. Those rows and the per-edge artifacts are retired together.
 - **No full snapshots.** A snapshot every 6 hours for new or recovering hosts is not written. A new host reads the whole log from the first segment.
 - **No retention.** Objects and segments are kept. Keeping 3 revisions and the 50 GB bound are part of the scale acceptance below.
 - **Certificates are not sealed.** The log carries public certificate material only.

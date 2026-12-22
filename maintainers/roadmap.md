@@ -773,8 +773,8 @@ This stage removes the walls. Nothing else reaches the target without it.
   applies. The heartbeat carries the applied sequence and the control plane stores it. Fleet renders the switch.
   A bug found on the way is fixed: logged domain records named certificates by a cast integer instead of the
   identifier. **Open:** the 1,000,000-domain, 330-host acceptance; each activation still compiles the whole runtime, so
-  work is not yet proportional to the entries; placement and the public country header still come from the artifact
-  (PERF-4 computes placement and publishes both as log objects); full snapshots for a new host; retiring the
+  work is not yet proportional to the entries; placement and the public country header come from the
+  artifact unless the settings of PERF-4 are on; full snapshots for a new host; retiring the
   artifacts. Tests run: Go unit tests with and without cgo, `ChangeLogAppendTest`, `ChangeLogDeliveryTest`,
   `ChangeLogPublisherTest`, the Fleet suite, `tests/e2e/change_log_apply.py`, and `openresty_runtime.py` and
   `runtime_store.py` with the mode off. See [the change log](../docs/architecture/change-log.md).
@@ -792,6 +792,16 @@ This stage removes the walls. Nothing else reaches the target without it.
   override entry. Pruning keeps the last 3 revisions per object and deletes in chunks.
 - **Acceptance:** heartbeat p99 below 20 ms at 330 hosts; "deployed" status correct for 1,000,000 domains with one
   query; no per-domain per-edge table remains.
+- **Status (22 December 2026): implemented in part, scale gate open.** Two Platform settings, both off by default:
+  `edge_runtime.publish_placement` writes `placement` and `edge_location` objects to the change log, and
+  `edge_runtime.acknowledge_by_sequence` counts a revision as deployed when the host reports a served sequence at or past
+  it and does not name the domain among the entries it withheld. The agent computes the cells of each domain with the same
+  ranking as the control plane, keeps refused entries in its store, and serves whichever of the log and the artifact holds
+  the newer revision. Tests run: Go unit tests with and without cgo, `ComputedPlacementTest`, `ChangeLogDeliveryTest`, the
+  full PHP suite, and `tests/e2e/change_log_apply.py` (two revisions without artifacts served and deployed by sequence in
+  13 seconds). **Open:** heartbeat p99 at 330 hosts and the 1,000,000-domain query; the per-domain per-edge rows and the
+  artifacts are not retired; a shared change rescans every placement on the host; agent memory at 1,000,000 domains is not
+  measured; the served sequence is not shown in the panels.
 
 ##### PERF-23: purges on the log, markers in the store
 

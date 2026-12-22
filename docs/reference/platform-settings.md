@@ -433,6 +433,8 @@ source IP address.
 | `placement_drain_seconds` | 300 | 30–86,400 |
 | `promotion_quorum_percent` | 100 | 1–100 |
 | `promotion_grace_seconds` | 120 | 30–3,600 |
+| `publish_placement` | Off | On or off |
+| `acknowledge_by_sequence` | Off | On or off |
 | `probe_min_vantage_points` | 2 | 2–20 |
 | `probe_result_max_age_seconds` | 180 | 30–3,600 |
 | `max_domain_artifact_bytes` | 2,097,152 | 65,536–16,777,216 |
@@ -441,6 +443,8 @@ source IP address.
 - `placement_drain_seconds`: the minimum overlap after a new placement is active before the old one may drain.
 - `promotion_quorum_percent`: the share of healthy PoPs that must acknowledge a placement before it is promoted. At least one must always acknowledge.
 - `promotion_grace_seconds`: a PoP that has not acknowledged after this long in deploying counts as lagging. It stops counting toward the quorum and catches up on its own.
+- `publish_placement`: **Publish placement to the change log**. Writes where each domain is placed, and each host's country and cells, as [change log objects](../architecture/change-log.md#placement-in-the-log). Turn it on only after every edge agent runs this release: an older agent skips objects it does not know.
+- `acknowledge_by_sequence`: **Acknowledge by change log sequence**. Counts a host as having a domain revision when its cells serve the change log up to that revision and it withheld nothing that could affect the domain. It needs `publish_placement`. A host that does not apply the log is still judged by its artifact.
 - `probe_min_vantage_points`: how many other PoPs must report on a PoP before failed probes can withdraw it from DNS. A fleet with fewer never withdraws a PoP on probes.
 - `probe_result_max_age_seconds`: a probe result older than this no longer counts.
 - `max_domain_artifact_bytes`: the hard size limit for one per-domain edge artifact before signing.

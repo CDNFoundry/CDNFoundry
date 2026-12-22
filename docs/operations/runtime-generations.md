@@ -162,6 +162,21 @@ This is for one node at a time, after the [runtime store](#the-runtime-store) is
 
 A `change_log_shadow_difference` event means the log and the artifacts built different records for one domain. The artifact keeps serving that domain. Keep the node on, collect the event, and report it as a defect: it must be zero before the artifacts can be retired.
 
+### Let the host acknowledge from the log
+
+When every node fills its store from the log and reports no difference, you can stop waiting for artifacts:
+
+<div class="steps">
+
+1. Check that every edge agent runs the same release as the control plane. An older agent skips placement objects.
+2. In **Settings → Platform settings**, turn on **Publish placement to the change log**. The global reconcile writes every host and every domain once.
+3. Wait for `edges.change_log_served_sequence` of each node to reach the newest published sequence. In `capacity.change_log_shadow`, `refused` is empty, `refused_more` is false, and `differences` is 0.
+4. Turn on **Acknowledge by change log sequence**. A changed domain becomes active once the nodes serve its sequence.
+
+</div>
+
+To go back, turn both settings off. Hosts are judged by their artifacts again, which were delivered all along. See [placement in the log](../architecture/change-log.md#placement-in-the-log).
+
 ### Turn the log mode off
 
 Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=false` and deploy the node. The next activation builds every record from the artifacts alone and the node serves exactly as it did before. The `change-log-state` directory in the agent state volume can stay; the agent catches up from it when the switch is on again, or you can delete it to start from the first segment.

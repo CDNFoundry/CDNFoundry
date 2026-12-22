@@ -182,6 +182,8 @@ counting, keeps its own cursor, and catches up without blocking the pool.
 `cdnf:edge:promote-placements` walks every deploying placement each minute in
 chunks, so a backlog of stuck placements cannot hide newer ones.
 
+An acknowledgement is the edge's activation of the domain's artifact. A platform can also accept the change log sequence a host serves. See [acknowledgement by sequence](../architecture/change-log.md#acknowledgement-by-sequence).
+
 Automatic placement chooses only enabled, non-withdrawn pools of kind `shared`. Only an administrator moves a domain to a `quarantine`, `reserved`, or `dedicated` pool, and it stays there until an administrator moves it again. A proxied name is published in the zone before its placement is active. It follows the default shared pool until the placement is promoted, so MX, TXT, and every other record resolve right after activation.
 
 ## Drain and movement
