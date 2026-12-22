@@ -488,13 +488,42 @@ administrators read through the API only. No screen answers "who is this and wha
 | --- | --- |
 | Requirement | One page with one search box that accepts an IP address or network, an ASN, a domain, a URL or a request ID, and shows one report for it. (1) **Own data:** country, network, traffic, security events, matched rules, IP lists and reputation, with actions to block, challenge or add to an IP list through the existing rules and lists. (2) **Public threat lists:** whether the value is on a list of known bad networks, Tor exits or malware and phishing URLs. (3) **Outside domains:** registration, DNS and certificate details, read only when someone asks. |
 | Build order | Own data, then public threat lists, then outside domains. Each step is usable and tested alone. |
-| Not included | Opening, rendering or scanning a URL. A URL is only compared with stored data and lists, and is never fetched. No automatic blocking from a threat list. |
+| Not included | Opening, rendering or scanning a URL. A URL is only compared with stored data and lists, and is never fetched. The page itself never blocks automatically; acting on lists and scores is FEAT-13. |
 | Durable state | Settings for the page and for each list source, and list versions that can be rebuilt by downloading again. A failed or invalid download keeps the last valid list and shows its age. Turning the feature off removes the page and changes no traffic. |
 | Privacy | Searched values and visitor addresses are never sent to a list provider: lists are downloaded and compared locally. The outside domain lookup sends the domain name only, to its registry, DNS and certificate log. A search by full address is for administrators and is written to the audit log; domain users see masked addresses, as today. |
 | Bounds and permissions | Off by default. Domain users see only data of their assigned domains; administrators see the platform. Every read has a time range, a row limit and a timeout, and an address search reaches back at most the seven days raw events are kept. Lookups are rate limited per user, run as operations when they leave the platform, and refuse internal names and addresses. When ClickHouse is down the page still loads and says which parts are unavailable. |
 | Licences | Only list sources whose licence allows this use in an open source product. Each source is checked and recorded before it is added. |
 | Tests | Policy and masking tests for both user types, input parsing (IPv4, IPv6, punycode, hostile values), outage and stale list behaviour, refusal of internal targets, proof that a searched URL is never requested, query cost at the target data size, and browser specs in both themes and sizes. |
 | Docs | A new guide, the Domain User and Admin handbooks, platform settings, the API reference, the telemetry and privacy pages, limits, and troubleshooting. |
+
+### FEAT-13: threat lists and a traffic score that customers can act on
+
+Status: **open, planned for 2.12.0**, together with FEAT-12. Admitted by the owner on 2026-12-23. The first step is a gate:
+nothing is built on a source or a model before it passes.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Two optional protections. (1) **Threat lists:** a visitor address on a public list of known bad addresses. (2) **Traffic score:** a small model that learns from the platform's own traffic and scores visitors by behavior, with the reasons. An administrator turns each one on in Platform settings. Customers can then enable it per domain and choose what happens: log, challenge or block. |
+| Defaults | Off for the platform and off for every domain. When a customer turns it on, the starting action is log, and the screen shows what challenge or block would have caught in the last days before they choose it. |
+| Step 1: check the sources | For each list: the licence and the terms of its upstream lists, who may use it commercially, download limits, real update history, and overlap with search crawlers, public resolvers, large CDNs and shared mobile addresses. A source that fails is not added. The result is recorded in `maintainers/security/`. |
+| Step 2: check the model | On traffic it has not seen, compared with simple counting rules: how many attackers it finds and how many normal visitors it flags. The limits are added to the [security acceptance thresholds](security/security-acceptance-thresholds.md) with the owner's approval before the measurement. A model that is not better than simple rules is dropped. Challenge and block are offered only after it passes; log may ship first. |
+| Candidate lists | IPsum (addresses on three or more lists), Spamhaus DROP, Phishing.Database for lookups in FEAT-12, and the Tor exit list as a label only. URLhaus only with the operator's own key, and never as training data, because its terms forbid it. |
+| Candidate model | The logistic regression that ClickHouse already contains (`stochasticLogisticRegression`), trained once a day on totals per visitor. No new service, GPU or cloud. A streaming anomaly detector is added only if this misses too much. |
+| Runtime | Nothing is computed during a request. Lists and scores reach the cells as one bounded, signed, versioned data set through the existing IP list path, so a request costs one more lookup in memory. The last valid version stays active when a download, a training run, ClickHouse or the control plane fails, and an entry expires by itself. |
+| Performance limits | Turned off: CPU per request within 3 % of today. Turned on: a budget for CPU, memory per cell and data set size, set and measured in step 2. Training and scoring run with fixed ClickHouse CPU, memory and time limits, below interactive queries, and are skipped when the server is busy. |
+| Safety | Verified search crawlers, fleet addresses and the customer's allow list are never acted on. A shared address (many normal visitors, one attacker) is challenged at most. A new model or list replaces the old one only when its size and results stay within bounds. A platform switch stops all actions at once. Each action is visible in security events with its source and reason. |
+| Privacy | Visitor addresses never leave the platform. The model learns from traffic totals only; a customer decides whether their domain takes part, and no customer sees another customer's data or name. |
+| Tests | Policy, validation and default-off tests; hostile and truncated list files; expiry, rollback and outage behaviour; e2e with real cells over IPv4 and IPv6 for each action; the benchmark gate (PERF-44) with the feature off and on; browser specs for the platform and domain settings. |
+| Docs | A new guide with the source licences and credits, security limitations, platform settings, both handbooks, limits, the API reference, telemetry, and troubleshooting for a wrongly blocked visitor. |
+
+First check on 2026-12-23, of the published files: IPsum had 157,130 addresses, updated the day before, none malformed or
+private; 19,767 were on three or more lists. Five Bing crawler addresses were on one list only and none on two or more, so
+the single-list level is not safe to act on. No address of Cloudflare, Google DNS or Quad9 was listed at any level. Spamhaus DROP had
+1,769 IPv4 and 91 IPv6 networks. Googlebot was not checked because its address file refused the download. The licences of
+the lists that IPsum combines are not checked yet.
+
+Cost check on the development host with generated data (cost only, not accuracy), one CPU: training on 900,000 visitor
+records with ten values took 1.4 s, scoring 100,000 took under 0.2 s, and the stored model is 372 bytes.
 
 ## Performance and scalability programme
 
@@ -1732,9 +1761,9 @@ earlier work.
 
 Moved from the previous roadmap, still not admitted:
 
-- Machine learning detection, until a candidate passes the
+- Machine learning detection other than the traffic score of FEAT-13, until a candidate passes the
   [thresholds](security/security-acceptance-thresholds.md) in a new owner-admitted proposal.
 - Scheduled or automatic security updates, and previewing an update in the panel.
-- Bot scoring, shared reputation enforcement and an interactive CAPTCHA.
+- Bot scoring and shared reputation enforcement beyond FEAT-13, and an interactive CAPTCHA.
 - Origin shield and HTTP/3. Both are proposed for admission as PERF-25 and PERF-36 in the performance programme.
 - A rewrite of the documentation site or of all dashboards.
