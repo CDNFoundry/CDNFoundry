@@ -119,6 +119,7 @@ COPY docker/openresty/ip_list.lua /etc/cdnfoundry/ip_list.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
 COPY docker/openresty/challenge_solver.js /etc/cdnfoundry/challenge_solver.js
 COPY --chmod=755 docker/openresty/entrypoint.sh /usr/local/bin/cdnfoundry-edge-entrypoint
+COPY --chmod=755 docker/openresty/host-network.sh /usr/local/bin/cdnfoundry-edge-host-network
 
 ENTRYPOINT ["/usr/local/bin/cdnfoundry-edge-entrypoint"]
 CMD ["/usr/local/openresty/bin/openresty", "-g", "daemon off;"]
