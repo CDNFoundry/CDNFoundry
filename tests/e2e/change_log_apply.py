@@ -16,8 +16,10 @@ generated keys. The checks:
 5. a domain whose proxied records are removed is removed from the store by a tombstone;
 6. a segment altered on the hub is refused by the agent, the agent falls back to the control region, and the cell keeps
    serving throughout;
-7. entries that fail validation keep their previous records, are reported, and do not stop the log;
-8. the applied sequence reaches the control plane.
+7. with placement published, the host computes the cells the control plane planned; a changed domain and a new domain
+   whose artifacts were deleted are served from the log alone and deployed by the sequence the host serves;
+8. entries that fail validation keep their previous records, are reported, and do not stop the log;
+9. the applied sequence reaches the control plane.
 
 Needs the control image (CDNF_CORE_IMAGE) with its vendor volume (CDNF_CORE_VENDOR_VOLUME), the pinned images of
 compose.prod.yml, and the agent and cell images built from this checkout (CDNF_AGENT_IMAGE, CDNF_RUNTIME_IMAGE).
@@ -178,6 +180,19 @@ $row->update(['values' => [...$row->values, ...json_decode($argv[2], true, flags
 echo 'set';
 """
 
+PLACEMENT = r"""<?php
+require '/app/vendor/autoload.php';
+$app = require '/app/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+use App\Jobs\PublishChangeLogSegments;
+use App\Jobs\ReconcileAllEdgeDomains;
+use App\Models\Operation;
+$operation = Operation::query()->create(['type' => 'edge.global_reconcile', 'status' => 'pending', 'input' => []]);
+(new ReconcileAllEdgeDomains($operation->id))->handle();
+(new PublishChangeLogSegments)->handle();
+echo 'reconciled';
+"""
+
 APPEND = r"""<?php
 require '/app/vendor/autoload.php';
 $app = require '/app/bootstrap/app.php';
@@ -272,6 +287,7 @@ def main() -> None:
         write_php("domains.php", DOMAINS)
         write_php("settings.php", SETTINGS)
         write_php("append.php", APPEND)
+        write_php("placement.php", PLACEMENT)
         secure = certificate(work, "secure", ["secure.e2e.test", "www.secure.e2e.test"])
 
         # A disposable network with both address families; another run's subnet may be taken, so try a few.
@@ -479,7 +495,31 @@ def main() -> None:
             assert statuses and all(status == 200 for status in statuses), sorted(set(map(str, statuses)))
             print(f"6. the altered segment was refused, the control region delivered it, and {len(statuses)} requests during it all answered 200")
 
-            # 7. Entries that fail validation keep their previous records and do not stop the log.
+            # 7. The host computes placement from the log, and a revision is deployed by the sequence it serves.
+            core("/work/settings.php", "edge_runtime", json.dumps({"publish_placement": True, "acknowledge_by_sequence": True}))
+            core("/work/placement.php")
+            served = lambda: int(agent_row("change_log_served_sequence") or 0)
+            wait(lambda: served() == head(), "the host to serve the whole log", 90)
+            report = shadow()
+            assert report["refused"] == [] and report["refused_more"] is False and report["differences"] == 0, report
+            assert report["compared"] == 5 and report["equal"] == 5, f"the computed cells must be the planned ones: {report}"
+            sh("docker", "stop", agent)
+            create([{"name": "plain.e2e.test", "block": ["/by-sequence"]}, {"name": "logonly.e2e.test", "origin": origin4, "records": ["www.logonly.e2e.test"]}])
+            # Neither revision can arrive as an artifact, so only the log can deliver and acknowledge them.
+            deleted = scalar("WITH gone AS (DELETE FROM edge_artifacts a USING domains d WHERE d.id = a.domain_id AND a.revision = d.revision AND d.name IN ('plain.e2e.test', 'logonly.e2e.test') RETURNING 1) SELECT count(*) FROM gone")
+            assert deleted == "2", deleted
+            state = lambda name: scalar(f"SELECT p.state || ' ' || (d.active_edge_revision IS NOT DISTINCT FROM d.revision) FROM domains d JOIN domain_edge_placements p ON p.domain_id = d.id WHERE d.name = '{name}'")
+            assert state("plain.e2e.test") == "deploying false", state("plain.e2e.test")
+            started = time.time()
+            sh("docker", "start", agent)
+            wait(lambda: serve(hosts["plain"], "/by-sequence")["status"] == 403, "the change to be served without its artifact", 90)
+            wait(lambda: serves("www.logonly.e2e.test"), "a domain with no artifact to be served from the log", 90)
+            for name_ in ("plain.e2e.test", "logonly.e2e.test"):
+                wait(lambda name_=name_: state(name_) == "active true", f"{name_} to be deployed by sequence", 60)
+            assert shadow()["log_only"] == 1, shadow()
+            print(f"7. computed placement equals the plan; two revisions without artifacts were served and deployed by sequence {served()} in {time.time() - started:.1f} s")
+
+            # 8. Entries that fail validation keep their previous records and do not stop the log.
             broken = json.loads(scalar("SELECT body FROM change_log_objects WHERE digest = (SELECT digest FROM change_log WHERE kind = 'domain' AND key = 'plain.e2e.test' ORDER BY sequence DESC LIMIT 1)"))
             broken["hostnames"] = [{"hostname": "www.plain.e2e.test", "type": "A", "ttl": 60, "tls_certificate_id": None, "origin": {"port": 80}}]
             (work / "poison.json").write_text(json.dumps([
@@ -497,14 +537,14 @@ def main() -> None:
             # A later good entry for the same object is applied.
             create([{"name": "plain.e2e.test", "block": ["/after"]}])
             wait(lambda: serve(hosts["plain"], "/after")["status"] == 403, "a good entry to follow the rejected ones", 90)
-            print(f"7. two invalid entries were rejected and reported; the log went on: {report['rejection'][:100]}")
+            print(f"8. two invalid entries were rejected and reported; the log went on: {report['rejection'][:100]}")
 
-            # 8. What the control plane knows, and the measured cost.
+            # 9. What the control plane knows, and the measured cost.
             wait(lambda: applied() == head(), "the final applied sequence")
             assert int(agent_row("change_log_applied_sequence")) == head()
             times = [int(value) for value in re.findall(r'"apply_milliseconds":(\d+)', logs(agent))]
             memory = sh("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", agent).stdout.strip()
-            print(f"8. applied sequence {head()} reported; {len(times)} segments applied, apply time per segment max {max(times)} ms; agent memory {memory}")
+            print(f"9. applied sequence {head()} reported; {len(times)} segments applied, apply time per segment max {max(times)} ms; agent memory {memory}")
             print("e2e change log apply passed")
         except BaseException:
             try:
