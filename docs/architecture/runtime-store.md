@@ -24,8 +24,13 @@ The store is one [LMDB](https://www.symas.com/lmdb) environment per host (`data.
 | `lists` | domain ID | The IP lists of the domain |
 | `index:<cell>` | hostname | The digest of the host record. The names a cell serves are exactly the keys of its index |
 | `meta` | `store`, `cell:<cell>` | The identity of the store, and for each cell the content identity, sequence, and host count it should be serving |
+| `purge_urls` | MD5 of the cache key | With [purge markers](change-log.md#the-purge-log) on: the purge sequence and time of the newest purge of that URL |
+| `purge_epochs` | domain name | The cache epoch of the newest full purge |
+| `meta` | `purge_state`, `purge_count` | Whether the log has been read once, the applied purge sequence, the floor, and the number of URL markers |
 
 Every record starts with a 16-byte digest of its kind, key, and body. A cell checks the digest on every read, so a record moved under another key, a torn page, or a flipped bit is refused instead of served. A cell checks the digest in the index against the record as well.
+
+The purge records are not digested. They only ever add a number to a cache key, so a wrong one costs a cache miss.
 
 A cell reads only the keys of its own index. A hostname that is not in its index is unknown to that cell, even when another cell serves it.
 
@@ -48,6 +53,7 @@ A change to one domain writes that domain's record and its index entries, not th
 2. `state.hosts`, `state.certificates`, and `state.ip_lists` become lookups into the store. A request opens a short read transaction, copies one record, and closes it. A reader never blocks the agent's write transaction.
 3. The worker keeps decoded records in bounded least-recently-used caches: `EDGE_STORE_CACHE_ENTRIES` host records (default 4,096) and 512 certificate records. When the pointer names new content, every cached record is treated as stale and is read again on its next use.
 4. Certificate selection (`select_certificate`) reads the host record and its certificate through the same lookups. The converted certificate (DER) cache stays bounded at 512 entries.
+5. With purge markers in the store, each cacheable lookup also reads the URL marker, the domain's epoch, and the floor in one short transaction, and puts them into the cache key. While the log has not been read once, or the read fails, the request is neither served from nor stored in the cache, with the reason `purge_state_unavailable`.
 
 ## Failure behavior
 

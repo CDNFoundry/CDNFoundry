@@ -164,6 +164,18 @@ With **Acknowledge by change log sequence** also on, a host has a domain revisio
 
 Code path: `ComputedPlacement`, `AppendEdgeLocationEntries`, and `PromoteReadyEdgePlacements` in the control plane; `change_log_placement.go` and `change_log_shadow.go` in the agent.
 
+## The purge log
+
+Purges have their own log, beside the change log. It is off by default. An edge follows it only when its agent has `EDGE_PURGE_MARKERS` on; see [Purge on the log](../operations/runtime-generations.md#purge-on-the-log). Every other edge receives one purge task for each purge, as before.
+
+With the **Purge log** setting on and at least one edge following, a purge is written once, in `cache_purges`, and no task is created for a following edge. The log is that table, ordered by the purge sequence. The control plane cuts a batch when a reader asks: the purges after the reader's position, at most 1,000 and 2 MiB, signed with the artifact signing key. The signature covers the position asked for, the first and last sequence, the count, the floor, and the SHA-256 of the entries. A batch therefore proves that it holds every purge between the position asked for and its last sequence.
+
+A reader reads from its first hub, then its second, then the control plane. A hub long polls the control plane, verifies each batch, and keeps the newest 64 MiB in memory. It serves a batch as it was signed to any reader whose position falls inside it, answers `404` when it does not hold that part, and answers `503` when it has not heard from the control region for 60 seconds. A batch that fails verification changes nothing on the edge, and the agent asks the next source.
+
+The agent writes each batch into the [runtime store](runtime-store.md) in one transaction: a marker for each purged URL, the new cache epoch of each fully purged domain, and the applied position. The cell reads the marker for the key it looks up, so a purged object is not found again. A store that was lost, for example after a host restart of a memory-backed store, has no position, so the agent reads the log from the beginning. Until it has caught up, the cells cache nothing from that store.
+
+The control plane keeps log rows as long as **Finished cache purge retention (days)**. A reader whose position is older than a removed row is given a **floor**: every object cached before that sequence is treated as purged. This costs cache misses and never serves a purged object. The same happens when a store holds more than 4,000,000 URL markers: the oldest quarter is replaced by a floor. A marker older than the longest cache lifetime plus the longest stale window, 367 days, is pruned.
+
 ## What is not done yet
 
 - **The artifacts still run beside the log.** Delivery, and by default acknowledgement and cell placement, use the per-edge artifacts. The log is applied and compared, and used where only it carries a change.

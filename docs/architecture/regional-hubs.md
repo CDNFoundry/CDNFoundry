@@ -45,6 +45,8 @@ Code path: `core/app/Jobs/PublishChangeLogSegments.php` and `core/app/Http/Contr
 
 The agent records the last sequence it verified and reports it in its heartbeat. By default the agent does not apply the log to serving: the per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host. A node can opt in to [applying the log](change-log.md#how-an-agent-applies-the-log) with `EDGE_STORE_FROM_CHANGE_LOG=true`; it then also reports the last sequence it applied. An agent that follows the log also reports where it read from, a hub's edge ID or `control`, so the admin panel can show which edges read from which hub; see [Infrastructure screens](../handbook/admin/infrastructure.md#hubs).
 
+A hub also relays the [purge log](change-log.md#the-purge-log). It keeps the newest 64 MiB of batches in memory only, so a restarted hub starts at the end of the log, and a host that is behind reads the older part from its next source.
+
 ## Why a hub reads through the control plane
 
 A hub does not read the object store. It uses the same authorized edge endpoints as an agent, with its own edge identity. That keeps the object store private to the control region, keeps one place where access is decided, and lets the log be served from PostgreSQL when the store is off. The control plane serves about as many hub connections as there are hubs, not one per host.

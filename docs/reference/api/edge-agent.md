@@ -30,6 +30,8 @@ enabled edge.
 | `GET` | `/change-log/segments/{first}` | Fetch one signed segment (`digest`, `signature`, `document`). Immutable: `ETag` and `If-None-Match` answer `304` |
 | `GET` | `/change-log/objects/{digest}` | Fetch one object body by digest. Immutable, same caching |
 | `POST` | `/hub/heartbeat` | A [hub](../../architecture/regional-hubs.md) reports its version and the last change log sequence it verified |
+| `GET` | `/purge-log?after=&wait=&limit=` | Fetch one signed batch of purges after the sequence `after` (`entries_json`, `after`, `first`, `last`, `count`, `floor`, `digest`, `signature`, `head`, and `key_rotation`). With `wait` (seconds, at most 20) and nothing new, the request waits, then answers `304`. It also answers while the setting is off. A pop and a hub may call it |
+| `POST` | `/purge-log/applied` | A pop reports `sequence`, the last purge sequence it wrote to its store |
 | `GET` | `/dns/changes?cursor=` | Fetch up to 200 zones that changed on the DNS primary after the cursor, oldest first. A zone that changes again moves to the end. A deleted zone is reported with `deleted: true` |
 | `GET` | `/dns/transfer` | Fetch how to pull zones: the primary's address and port, the catalog zone, the TSIG key name, and the TSIG secret sealed to this edge's identity key |
 | `GET` | `/origin-policy?checksum=` | Fetch the signed platform origin destination policy (blocked addresses and networks, private allowlist). Returns only `unchanged` while the checksum matches |
@@ -102,9 +104,13 @@ a `key_rotation` object with the next public key and an endorsement signed by
 the current key. The agent accepts the next key only after it verifies that
 endorsement. See [Signing-key rotation](../../operations/signing-key-rotation.md).
 
-The change log routes answer from the object store when it is on and from PostgreSQL when it is off, with the same bytes. They answer `503 change_log_unavailable` when the store cannot be read, never `500`. A hub may call only these routes, `/register`, `/identity/renew`, `/control-addresses`, and `/hub/heartbeat`; every other route answers `403` for a hub. Delivery requests are limited to 12,000 a minute per client certificate.
+The change log routes answer from the object store when it is on and from PostgreSQL when it is off, with the same bytes. They answer `503 change_log_unavailable` when the store cannot be read, never `500`. A hub may call only these routes, `GET /purge-log`, `/register`, `/identity/renew`, `/control-addresses`, and `/hub/heartbeat`; every other route answers `403` for a hub. Delivery requests are limited to 12,000 a minute per client certificate.
 
 An agent that follows the change log reports `change_log_verified_sequence` and, once a read has succeeded, `change_log_source` in its heartbeat. The source is the edge ID of the hub it read from, or `control` when the control plane answered after every hub failed or was in back-off. The value is at most 64 characters. The control plane stores `control` as sent, stores a hub ID when it names an enrolled hub, and stores `unknown` for any other value. It stores the report time in `edges.change_log_source_reported_at`. A heartbeat without the field changes neither column, so an agent of an earlier version keeps working. The admin panel shows the stored source under **Reads from**; nothing else reads it.
+
+An agent with `EDGE_PURGE_MARKERS` on sends `purge_log_applied_sequence` in every heartbeat. That field, or a report to `/purge-log/applied`, makes the control plane treat the edge as following the [purge log](../../architecture/change-log.md#the-purge-log): it gets no purge task while it has reported within 15 minutes. A heartbeat without the field hands the edge back to tasks, and creates tasks for open purges it had not applied, at most 500 per heartbeat. The stored position never exceeds the newest purge in the log.
+
+The batch signature is Ed25519 over `purge-log|<after>|<first>|<last>|<count>|<floor>|<digest>`, where `digest` is the SHA-256 of `entries_json`.
 
 The control-address list uses the same delivery signature with the
 `control-addresses` scope.

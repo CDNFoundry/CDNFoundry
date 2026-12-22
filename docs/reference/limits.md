@@ -33,7 +33,10 @@ their documented bounds. The per-user and per-domain caps are under
 | URL purge | 100 URLs, 2,048 characters each, 128 KiB payload |
 | Cache key | 128 query arguments; none is cached beyond that |
 | Request rules | 50 per type per domain (lower with `request_rules_per_type`), 5 conditions per rule, 10 header changes per rule, 50 header changes per request; ignored cookie names 32 |
-| Persisted URL purges per PoP | 50,000 keys, kept one year |
+| Persisted URL purges per PoP (purge tasks) | 50,000 keys, kept one year |
+| URL purge markers per PoP ([purge log](../architecture/change-log.md#the-purge-log)) | 4,000,000, kept 367 days; beyond it the oldest quarter becomes a floor that makes older cached objects misses |
+| Purge log batch | 1,000 purges by default (**Purges per response**) and 2 MiB; 12,000 requests a minute per client certificate; a request waits at most 20 s |
+| Purge log cache on a hub | 64 MiB in memory |
 | Outstanding purges (pending or running) | 1,000 per domain |
 | Platform rulesets | 10 rulesets, 100 rules per ruleset, 500 listed domains per ruleset |
 | Rule presets | 50 user agents, 50 file extensions, and 48 allowed referer hosts per domain |

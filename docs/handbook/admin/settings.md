@@ -20,7 +20,7 @@ control database, and written to the audit log.
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Log push, Account limits, API rate limits, Edge runtime, Change log, Origin destination safety,
+logs, Log push, Account limits, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
 Active origin monitoring, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
@@ -43,6 +43,12 @@ domain already has and refuses only new items.
 **Change log** holds one field, **Recompile chunk (domains)**: how many domains one job writes to the
 [change log](../../architecture/change-log.md) at a time when the record format changes. It is 1,000 by default and
 accepts 500 to 2,000. Saving it changes no runtime state, and a recompile that is already running keeps its plan.
+
+**Purge log** holds **Deliver purges on the log**, off by default, and **Purges per response**, 1,000 by default
+and accepting 100 to 5,000. With the switch on, edges that have purge markers turned on read purges from the
+[purge log](../../architecture/change-log.md#the-purge-log) instead of receiving a task each. See
+[Purge on the log](../../operations/runtime-generations.md#purge-on-the-log) before you turn it on. Turning it off
+returns every edge to tasks.
 
 **Certificates** holds the managed certificate tunables: the certificate
 authority contact email, new orders per hour, the renewal window, the DNS
