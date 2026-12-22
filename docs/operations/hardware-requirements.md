@@ -1,6 +1,6 @@
 ---
 title: Hardware requirements
-description: How much CPU and RAM a CDNFoundry edge, DNS, control, application, hub, object-store and usage host needs for a given request rate, based on staging measurements.
+description: CPU and RAM for CDNFoundry edge, DNS, control, application, hub, object-store and usage hosts, based on staging measurements.
 ---
 
 # Hardware requirements
