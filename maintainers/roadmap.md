@@ -404,11 +404,11 @@ This is not a monitoring screen: charts and history stay in Grafana.
 
 ### FEAT-10: accurate, interactive Mermaid diagrams with animated traffic flows
 
-Status: **admitted**, in progress. Recorded on 2026-12-21 at the owner's request and admitted by the owner the same
-day, to be built after the FEAT items before it, one at a time.
+Status: **implemented on `dev`, two gates open**. Recorded and admitted on 2026-12-21.
+Implementation: done. `MermaidDiagram.vue` has zoom, a large view with focus return, step mode (Play, Pause, Step, Reset), a main path animation that starts only on a button and runs only while the diagram is on screen, and reduced-motion handling; one shared diagram style for both themes and phone width. Documentation: done. All 50 diagrams were checked against the code (18 correct, 28 fixed, 4 merged or removed) and 6 were added, so there are 52 on 32 pages, each changed page names its code path, and `docs/contributing/documentation.md` has the diagram rules; the inventory is `maintainers/records/diagram-inventory-2026-12-21.md`. The earlier count of 100 diagrams on 60 pages double counted the built Markdown copies under `docs/.vitepress/dist`. A documentation defect found on the way (the deprovision delay starts at delete, not disable) was corrected. Automated: `make docs-check` and `tests/docs/check_built_site.py` passed with 52 diagrams. Browser: `documentation.spec.ts` passed 52 of 52 across four projects with recaptured snapshots; the panel suite was not run. Mermaid: stay on 11.16.1. 11.17.2 and 13.0.0 both rendered all 32 pages in a trial (13.0.0 passed the built-site check and cut total JavaScript 4.2 percent), but the snapshots were taken on 11.16.1. The theme chunk grew 11.8 percent (7,104 bytes). Open gates: bump Mermaid with recaptured snapshots; two code findings recorded and not drawn as intended: `minimum_ready_percent` and `maximum_error_percent` on a fleet rollout are stored but never read by `AdvanceFleetRollout`, and the certificate order state `creating` is listed as open but never assigned. Unverified: whether DNSdist writes dnstap for a packet-cache hit.
 
-**What exists today.** The documentation has 100 Mermaid diagrams on 60 pages: 78 flowcharts, 12 sequence diagrams, 8
-state diagrams, and 2 entity diagrams. `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows
+**What exists today.** The documentation had 50 Mermaid diagrams on 30 pages (39 flowcharts, 6 sequence diagrams, 4
+state diagrams, and 1 entity diagram; an earlier count of 100 on 60 pages read the built copies as well). `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows
 the light and dark theme, offers a larger view, and shows the source when rendering fails. The built-site check counts
 diagrams and checks the size control. Mermaid is pinned at 11.16.1 and already supports edge animation (`animate` on a
 flowchart edge). The newest release is 13.0.0, a major version.
