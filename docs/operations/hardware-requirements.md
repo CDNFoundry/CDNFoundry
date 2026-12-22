@@ -1,6 +1,6 @@
 ---
 title: Hardware requirements
-description: How much CPU and RAM a CDNFoundry edge, DNS, control, hub, object-store and usage host needs for a given request rate, based on staging measurements.
+description: How much CPU and RAM a CDNFoundry edge, DNS, control, application, hub, object-store and usage host needs for a given request rate, based on staging measurements.
 ---
 
 # Hardware requirements
@@ -18,6 +18,7 @@ Each row is one node. Start here, then use the calculator below to size the edge
 | Node | Minimum to start (lab or test) | Recommended start (small production) | How many | What sets the size |
 | --- | --- | --- | --- | --- |
 | Control node | 4 vCPU, 8 GB RAM, 80 GB SSD | 8 vCPU, 16 GB RAM, 100 GB SSD | 1 (2 for high availability) | CPU. The 4 vCPU, 4 GB staging host averaged 58 % CPU with swap in use, so it was too small |
+| Application node (optional `core`, `web`, `horizon`, `scheduler`) | 2 vCPU, 4 GB RAM, 40 GB SSD | 4 vCPU, 8 GB RAM, 60 GB SSD | 0 or more | API requests and queued work. A production PHP process uses about 31 MiB, and the Horizon container is limited to 1.5 GB by default. See [Application nodes](application-nodes.md) |
 | Monitor node (Prometheus, Grafana, Loki, ClickHouse) | 4 vCPU, 8 GB RAM, 200 GB SSD | 8 vCPU, 16 GB RAM, 500 GB NVMe | 1 | Telemetry volume: about 49 bytes per request, so 100 requests per second on average is about 0.4 GB a day |
 | DNS node (DNSdist, PowerDNS) | 2 vCPU, 2 GB RAM, 20 GB SSD | 4 vCPU, 4 GB RAM, 40 GB SSD | 2 or more | Queries per second: about 12,000 with no loss on about 4 cores (DNSdist, PowerDNS and the Vector that takes the dnstap stream) |
 | Edge node (cells, gateway, agent) | 4 vCPU, 8 GB RAM, 50 GB SSD | 8 vCPU, 16 GB RAM, 100 GB NVMe | 2 or more | Requests per second and the WAF: about 275 per vCPU with the WAF off, 80 with it on |
@@ -28,7 +29,7 @@ Each row is one node. Start here, then use the calculator below to size the edge
 What was measured and what was not:
 
 - **Measured:** the edge and DNS request and query rates, the monitoring and telemetry CPU and memory (under 0.5 GB and about 14 % of one core for Prometheus, Grafana and Loki together at 3,000 requests per second), memory per domain, and the control host being CPU bound.
-- **Estimate:** the control and monitor node sizes, the DNS node minimum, the hub, object-store and usage node sizes (set from their container limits, not from a load test), and anything above the 4 vCPU hosts the staging fleet used. The staging hosts had 3.9 GB of RAM, which worked for edge and DNS with no swap but left only about 1.4 GB free.
+- **Estimate:** the control and monitor node sizes, the DNS node minimum, the application, hub, object-store and usage node sizes (set from their container limits, not from a load test), and anything above the 4 vCPU hosts the staging fleet used. The staging hosts had 3.9 GB of RAM, which worked for edge and DNS with no swap but left only about 1.4 GB free.
 - **Network:** 1 Gbit/s is enough to start. The staging path moved about 300 Mbit/s between hosts. Edge and DNS nodes need public IPv4, and IPv6 if you serve it. The control and monitor nodes can stay private.
 - **Combining nodes:** DNS and edge shared hosts in staging and that works. For a lab the control and monitor nodes can share one host of 8 vCPU and 16 GB. The single-node object store runs on the control host in a 1 GB container, so add 1 GB and its data to that host instead of a separate node.
 - **Smallest useful setup:** one control host, one monitor host (or shared with control), and two hosts that each run DNS and edge. DNS needs two hosts to have a second name server.

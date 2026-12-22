@@ -138,6 +138,7 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:change-log:recompile {--force} {--retry-failed} {--status}` | Writes every domain record to the change log again, in chunks on the `change_log_recompile` queue, when the record format is newer than the last completed run. Plans nothing when the log is current, continues a run whose chunks stopped moving, and refuses to plan again after a failed run. `--force` writes every domain again at the current format (appends nothing for a domain that did not change), `--retry-failed` runs the chunks of a failed run again, and `--status` prints the latest run: domains compiled, entries appended, skipped, rejected, chunks by state, and the average compile and append time of a finished chunk. | Every five minutes |
 | `cdnf:edge:prune-revisions {--limit=100000} {--seconds=600}` | Permanently removes expired derived edge revisions and artifacts while retaining active and rollback-protected state. One run deletes at most `--limit` revisions (1 to 1,000,000) and stops after `--seconds` (1 to 3,600). It visits domains in order and the next run starts after the last domain it reached, so every domain is reached in turn. The time one full pass takes is `cdnfoundry_sweep_cycle_seconds{sweep="revision_prune"}`. | Daily at 02:30 |
 | `cdnf:scheduler:check {--max-age=150}` | Exits non-zero unless the scheduler recorded its heartbeat within the allowed seconds. Used as the scheduler container health check. | Every 30 seconds by Compose |
+| `cdnf:horizon:check` | Exits non-zero unless the Horizon master of this host is running and not paused. Used as the Horizon container health check, so one node's Horizon does not answer for another's. | Every 30 seconds by Compose |
 | `cdnf:edge:promote-placements {--chunk=100} {--chunks=50}` | Promotes deploying placements whose healthy PoPs have acknowledged (the quorum), paging through every deploying placement in chunks. A PoP that has not acknowledged within the promotion grace window stops counting and catches up on its own. | Every minute |
 | `cdnf:edge:reconcile-stale-placements {--limit=100}` | Requeues interrupted stale placement deployments so they converge. Limit is clamped to 1–1,000. | Every minute |
 
@@ -189,7 +190,7 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:platform:settin
 
 ## Scheduler
 
-All command schedules use overlap prevention. Every scheduled task also runs only on the writable active control node (`onOneServer` plus the fence check), so a standby or a returning old node repeats nothing. The scheduler also runs framework
+All command schedules use overlap prevention. Every scheduled task also runs only on the writable active control node (`onOneServer` plus the fence check), so a standby or a returning old node repeats nothing. With [application nodes](application-nodes.md#one-scheduler), one elected scheduler starts the tasks and the minute commands run as queued jobs. The scheduler also runs framework
 or internal non-command work, which is intentionally not renamed here.
 
 | Scheduled command | Frequency | Purpose |

@@ -20,6 +20,8 @@ profile of `compose.prod.yml`.
 | Profile | Services |
 | --- | --- |
 | `control` | `caddy`, `core`, `web`, `edge-control`, `horizon`, `notifier`, `log-pusher`, `scheduler`, `control-db`, `redis`, `cache`, `pdns-db`, `pdns-primary`, `mmdb-updater`, `node-exporter` |
+| `application` | `core`, `web`, `horizon`, `scheduler`, `mmdb-updater`, `node-exporter` on an [application node](../operations/application-nodes.md). `web` listens on TCP 8080 of the node's private address, admitted for the control node only |
+| `application-listeners` | The `application-listeners` relay on the control node, only while an application node exists. It publishes PostgreSQL (5432), Valkey (6379 queues, 6380 cache), the PowerDNS API (8081), ClickHouse (8123), Prometheus (9090), Loki (3100), Alertmanager (9093), the object store (8333), and Vector metrics (9698) on the control node's private address, for those services the control node runs. Only application nodes are admitted |
 | `dns` | `pdns-auth`, `dnsdist`, `vector`, `node-exporter`, `mmdb-updater` |
 | `dns-lightning-primary` | The optional `pdns-lightning-primary` (Lightning Stream `sync`) beside `pdns-primary` on the control host, only with the Lightning Stream distribution. It has no published port, joins `control` and `egress`, and shares the `pdns-lmdb` volume with the primary. See [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream) |
 | `dns-lightning-node` | The optional `pdns-lightning-node` (Lightning Stream `receive`) beside `pdns-auth` on a DNS host. It publishes TCP 8500 (metrics) to the monitoring address, joins `dns-private` and `egress`, and shares the `pdns-lmdb` volume with `pdns-auth`. It never writes to the object store |

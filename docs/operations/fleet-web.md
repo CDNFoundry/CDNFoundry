@@ -269,7 +269,9 @@ encrypted credential requirement for edge hosts.
    **before** the next step. Fleet signs in with the key only.
 3. Under **Add a node**, enter the name (lowercase letters, digits, and
    dashes), the role, the region, the location, the optional provider, the
-   public IPv4 address, the SSH port, and the SSH user. The
+   public IPv4 address, the SSH port, and the SSH user. An `application` node
+   also needs its **Private address**, and it is always held out of service
+   until added. The
    [Topology](#topology) page compares the region, location, and provider, so
    fill them in. Without a region the node is in `global`, and without a
    location it takes the region.
@@ -296,7 +298,7 @@ Each change shows its plan as numbered steps. When Fleet would refuse the change
 
 | Shown | When |
 | --- | --- |
-| **Add to the fleet** and **Add this node** | The node is in the plan and not installed yet. Edge roles also ask for the country and continent codes |
+| **Add to the fleet** and **Add this node** | The node is in the plan and not installed yet, or it is an `application` node still held out of the gateway. Edge roles also ask for the country and continent codes |
 | **Remove from the fleet** and **Remove this node** | The node is installed. Edge roles have a **Minimum drain (seconds)** field |
 | **Change the role to** a role | The node is installed with `edge`, `dns`, or `dns-edge`, one entry for each role it can change to |
 | **Roll back the last change** | The last node change is running or failed |
@@ -319,6 +321,9 @@ last change**, type `ROLLBACK` and choose it. The procedures and the order of ea
 
 To add a hub, tick **Hold out of service until added** in the **Add a node** form. Fleet keeps it out of the edges' hub
 lists until **Add this node** finishes.
+
+On the page of a control or application node, **Private network** has the **Private address** field. **Save private
+address** records it in the plan. Deploy the changes to apply it. See [Application nodes](application-nodes.md).
 
 ## Upgrade
 
