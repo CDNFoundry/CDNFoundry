@@ -34,6 +34,15 @@
 	}
 }
 
+# Replace caller-supplied forwarding chains at the public trust boundary.
+(to_web) {
+	header_up X-Forwarded-For {remote_host}
+	header_up X-Forwarded-Proto https
+	header_up X-Forwarded-Port 443
+	header_up X-Forwarded-Host {$CONTROL_HOSTNAME}
+	header_down Location "http://{$CONTROL_HOSTNAME}" "https://{$CONTROL_HOSTNAME}"
+}
+
 {$CONTROL_HOSTNAME} {
 	# A two-node control plane serves an operator-supplied certificate (the standby cannot obtain one while
 	# idle). Without the HA bundle this directory does not exist and Caddy issues its own.
@@ -43,13 +52,15 @@
 
 	import management_only
 	encode zstd gzip
+	# Exports and reports are files on this node, so their downloads are never balanced to another one.
+	@local_files path /log-exports/* /api/log-exports/* /api/admin/reports/*
+	reverse_proxy @local_files web:8080 {
+		import to_web
+	}
 	reverse_proxy web:8080 {
-		# Replace caller-supplied forwarding chains at the public trust boundary.
-		header_up X-Forwarded-For {remote_host}
-		header_up X-Forwarded-Proto https
-		header_up X-Forwarded-Port 443
-		header_up X-Forwarded-Host {$CONTROL_HOSTNAME}
-		header_down Location "http://{$CONTROL_HOSTNAME}" "https://{$CONTROL_HOSTNAME}"
+		import to_web
+		# Fleet writes this file while application nodes exist: their addresses and how they are health checked.
+		import /etc/caddy/allowlists/application-upstreams*.caddy
 	}
 
 	header {

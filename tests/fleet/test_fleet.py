@@ -1632,7 +1632,7 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
 
     compose = yaml.safe_load((root / "compose.prod.yml").read_text(encoding="utf-8"))
     updater = compose["services"]["mmdb-updater"]
-    assert set(updater["profiles"]) == {"control", "dns", "edge"}
+    assert set(updater["profiles"]) == {"control", "dns", "edge", "application"}
     assert "mmdb-updater" in compose["services"]["core"]["depends_on"]
 
 

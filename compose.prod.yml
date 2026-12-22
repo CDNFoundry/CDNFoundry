@@ -96,6 +96,10 @@ x-core-env: &core-env
   CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-enforce}
   CONTROL_NODE_NAME: ${CONTROL_NODE_NAME}
   CONTROL_PEER_ADDRESSES: ${CONTROL_PEER_ADDRESSES}
+  # Several application nodes. The name is empty on a single node; Fleet names every node once an application node exists, which
+  # turns on the scheduler election. The kind is `control` or `application`.
+  APPLICATION_NODE_NAME: ${APPLICATION_NODE_NAME}
+  APPLICATION_NODE_KIND: ${APPLICATION_NODE_KIND}
   # The optional private object store that receives the signed change log segments and their objects. Fleet renders
   # OBJECT_STORE_ENABLED=false and empty values while it is off, and the change log is then served from PostgreSQL.
   OBJECT_STORE_ENABLED: ${OBJECT_STORE_ENABLED}
@@ -237,10 +241,34 @@ services:
     tmpfs: [/tmp]
     healthcheck: { test: [CMD, wget, -qO-, http://127.0.0.1:2019/healthz], interval: 10s, timeout: 3s, retries: 10 }
 
+  # The listeners an application node reaches on the control node: the databases, both Valkey instances, the PowerDNS API and
+  # the other private services. It runs only while an application node exists. Fleet renders the configuration and publishes the
+  # ports on the control node's private address alone, and its firewall admits the application nodes only. Adding it restarts
+  # nothing else.
+  application-listeners:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, SETGID, SETUID]
+    mem_limit: 128m
+    pids_limit: 128
+    image: ${CDNF_WEB_IMAGE:?CDNF_WEB_IMAGE must be an immutable image reference}
+    profiles: [application-listeners]
+    entrypoint: [nginx, -c, /etc/nginx/application-listeners.conf, -g, "daemon off;"]
+    volumes: [./generated/application/listeners.conf:/etc/nginx/application-listeners.conf:ro]
+    networks: [control, telemetry, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run, /var/log/nginx]
+    healthcheck:
+      test: [CMD, pgrep, nginx]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
   core:
     logging: *bounded-logging
     <<: *core
-    profiles: [control]
+    profiles: [control, application]
     networks:
       control: {}
       telemetry: {}
@@ -258,7 +286,7 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 256m
     image: ${CDNF_WEB_IMAGE:?CDNF_WEB_IMAGE must be an immutable image reference}
-    profiles: [control]
+    profiles: [control, application]
     ports: ["${CONTROL_BIND}:8080"]
     depends_on:
       core: { condition: service_healthy }
@@ -303,14 +331,15 @@ services:
   horizon:
     logging: *bounded-logging
     <<: *core
-    profiles: [control]
+    profiles: [control, application]
     # The start guard refuses a standby, a replica, and a node that a higher epoch replaced.
     command: [sh, -c, "php artisan cdnf:control:guard && exec php artisan horizon"]
     # Every lane's workers, their supervisors, and the restic runs of bulk maintenance share this limit.
     mem_limit: ${HORIZON_MEMORY:-1536m}
     stop_grace_period: 120s
     healthcheck:
-      test: [CMD-SHELL, "php artisan horizon:status | grep -q running"]
+      # This host's own Horizon: `horizon:status` is satisfied by the Horizon of any application node.
+      test: [CMD, php, artisan, cdnf:horizon:check]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -357,7 +386,7 @@ services:
   scheduler:
     logging: *bounded-logging
     <<: *core
-    profiles: [control]
+    profiles: [control, application]
     command: [sh, -c, "php artisan cdnf:control:guard && exec php artisan schedule:work"]
     stop_grace_period: 30s
     healthcheck:
@@ -1153,7 +1182,7 @@ services:
     <<: *hardened
     mem_limit: 128m
     image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
-    profiles: [control, dns, edge, telemetry]
+    profiles: [control, dns, edge, telemetry, application]
     command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --path.rootfs=/host/root, --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)]
     pid: host
     volumes:
@@ -1544,7 +1573,7 @@ services:
     mem_limit: 1g
     cpus: 1
     image: ${CDNF_MMDB_UPDATER_IMAGE:?CDNF_MMDB_UPDATER_IMAGE must be an immutable image reference}
-    profiles: [control, dns, edge]
+    profiles: [control, dns, edge, application]
     environment:
       MMDB_PROVIDER: ${MMDB_PROVIDER}
       MMDB_IPFIRE_DOWNLOAD_URL: ${MMDB_IPFIRE_DOWNLOAD_URL}
