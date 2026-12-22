@@ -457,6 +457,27 @@ a diagram.
 | Tests | `tests/browser/docs-specs/documentation.spec.ts`, extended with diagram rendering, step mode, full screen, reduced motion, and visual snapshots of the main flows in both themes. `tests/docs/check_built_site.py` for render and fallback checks. `make docs-check`. |
 | Docs | Every page with a changed or new diagram, `docs/contributing/documentation.md` for the diagram style, the code-reference rule, and when to animate, and `docs/development/frontend.md` if the theme pattern changes. |
 
+### FEAT-11: origin load balancing with pools, steering and health-based failover
+
+Status: **open, planned for the release after the next one** (not part of the release that closes the performance
+programme items now in progress). Admitted by the owner on 2026-12-23.
+
+Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
+failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
+
+| Field | Content |
+| --- | --- |
+| Requirement | A proxied hostname can use an origin pool instead of a single origin. (1) A pool spreads requests over several origins by weight. (2) A hostname can choose a pool by the visitor's country or continent, with a default pool. (3) Health checks take a failed origin out before visitors reach it, and return it after it recovers. (4) Optional steering prefers the fastest healthy origin. (5) When a whole pool is down, traffic moves to the next pool in a fixed order. |
+| Build order | Weighted pools, then selection by country or continent, then health-based removal, then latency steering. Each step is usable and tested alone. |
+| Contract change | `AGENTS.md` says "One proxied hostname has one explicitly validated origin". The first increment changes it to: every origin of a pool is explicitly validated. The destination rules, the check of the resolved address before each connection, and the retry budget apply to each origin unchanged. |
+| Durable state | New tables for pools and their origins, and a reference from the DNS record, all owned by PostgreSQL and delivered as change log objects. An existing origin and backup keep working unchanged and are not converted. Going back means pointing the record at its single origin again; the last valid state stays active if a pool is refused. |
+| Runtime | Cells choose the origin from data they already hold and never call Laravel. Health used for steering is measured and kept on the edge host, so it works while the control plane is down. If every origin looks unhealthy, the cell still tries the configured order instead of refusing all traffic. Changes to health or latency must not make traffic jump back and forth: both use thresholds and a hold-down. |
+| Session affinity | A visitor can stay on one origin while it is healthy (optional, off by default). |
+| Bounds and permissions | Off by default behind a platform switch. Fixed limits on origins per pool, pools per hostname, pools per domain, and health checks per edge and per destination, set in the first increment and measured. A pool belongs to one domain, and domain users manage only pools of their assigned domains. No worker, timer, server block or reload per domain. The cache key does not depend on the chosen origin. |
+| Not included | Load balancing of traffic that is not HTTP, arbitrary steering expressions, and health-checked Geo-DNS answers for records that are not proxied. |
+| Tests | Unit and Lua tests for selection, weights, hold-down and all-down behaviour; policy and validation tests; an e2e script with real origins over IPv4 and IPv6 that fails, slows down and recovers an origin and stops the control plane; a check that the request path stays within its latency budget; browser specs for the pool screens in both themes and sizes. |
+| Docs | Proxy and origins, CDN fundamentals, compared with other CDNs, the Domain User and Admin handbooks, platform settings, the API reference, the origin health dashboard and its alerts, and troubleshooting. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
