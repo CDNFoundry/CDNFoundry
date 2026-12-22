@@ -5,6 +5,9 @@ import { documentationCaptureDirectory as output } from '../specs/documentation-
 // Captures the Fleet web screenshots the documentation shows, from the disposable fixture vault, in both themes.
 // Only an explicit documentation publication run writes to the documentation tree.
 
+// The seasonal decoration follows the date, so these pages load without it. season.spec.ts covers it.
+test.beforeEach(async ({ page }) => page.route('**/assets/season.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' })));
+
 const scenes = [['overview', '/'], ['nodes', '/nodes'], ['topology', '/topology'], ['map', '/fixture/map'], ['backups', '/backups'], ['security', '/fixture/security-patch']] as const;
 
 for (const [name, path] of scenes) {

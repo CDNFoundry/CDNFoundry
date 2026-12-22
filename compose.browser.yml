@@ -22,6 +22,8 @@ services:
       CACHE_STORE: file
       SESSION_DRIVER: file
       QUEUE_CONNECTION: "null"
+      # Only a page that names a season is decorated, so no snapshot depends on the day of the run.
+      CDNF_SEASON: preview
       LOG_CHANNEL: stderr
       CLICKHOUSE_URL: http://127.0.0.1:8123
       PROMETHEUS_URL: http://127.0.0.1:1

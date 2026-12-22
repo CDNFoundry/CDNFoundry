@@ -47,6 +47,9 @@ async function expectNoOverflow(page: Page): Promise<void> {
     expect(wide, 'element wider than the viewport').toBe('');
 }
 
+// A summer day, so no snapshot depends on the day of the run. season.spec.ts covers the days of a new year.
+test.beforeEach(async ({ page }) => page.clock.setFixedTime(new Date('2027-07-01T12:00:00')));
+
 test('a newcomer can find request rules and use the panel and API instructions', async ({ page }, info) => {
     await page.goto('guides/request-rules');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Redirects, rewrites, headers, and cache rules');
