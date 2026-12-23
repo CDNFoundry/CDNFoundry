@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 97 alerts.
+There are 99 alerts.
 
 ## Team: noc
 
@@ -31,6 +31,7 @@ There are 97 alerts.
 | `EdgeGatewayUnready` | critical | 2m | One or more enabled edge gateways are not ready | [Runbook](../operations/runbooks.md#edge-or-cell-failure) | PoP detail |
 | `EdgeGlobal5xxRatioHigh` | critical | 5m | More than 5 percent of edge responses are 5xx across all PoPs | [Runbook](../operations/runbooks.md#edge-5xx-ratio-high) | Global traffic |
 | `EdgeProbeFailing` | critical | 3m | A synthetic HTTP, TLS, or DNS probe has failed for three minutes | [Runbook](../operations/runbooks.md#synthetic-probe-failing) | Synthetic probes |
+| `EveryEdgeRouteWithdrawn` | critical | 1m | Every edge host with route health asks to be withdrawn, so anycast may have nowhere to send traffic | [Runbook](../operations/runbooks.md#every-edge-route-withdrawn) | PoP fleet |
 | `PoolServingLastPublishedSet` | critical | 5m | Every endpoint of a pool looks unhealthy; DNS keeps the last published set | [Runbook](../operations/runbooks.md#pool-serving-last-published-set) | PoP fleet |
 | `PopTrafficDropped` | critical | 5m | A PoP that served traffic half an hour ago serves none while other PoPs do | [Runbook](../operations/runbooks.md#pop-traffic-dropped) | PoP fleet |
 | `SLOBurnDnsAnswerFast` | critical | 2m | DNS answer success is burning its error budget 14.4 times too fast over 1h and 5m | [Runbook](../operations/runbooks.md#dns-answer-burn) | SLOs |
@@ -50,6 +51,7 @@ There are 97 alerts.
 | `EdgeMapStale` | warning | 2m | An edge endpoint has not acknowledged its desired map | [Runbook](../operations/runbooks.md#stale-edge-map-or-endpoint-mismatch) | Config & purge propagation |
 | `EdgeOriginFailureRatioHigh` | warning | 5m | More than 10 percent of requests that reached an origin failed there | [Runbook](../operations/runbooks.md#origin-failure) | Origin health |
 | `EdgePop5xxRatioHigh` | warning | 5m | More than 10 percent of one PoP's responses are 5xx | [Runbook](../operations/runbooks.md#edge-5xx-ratio-high) | PoP detail |
+| `EdgeRouteWithdrawn` | warning | 5m | An edge host has asked its route speaker to withdraw the site for over five minutes | [Runbook](../operations/runbooks.md#edge-route-withdrawn) | PoP fleet |
 | `PacketFilterNotAttached` | warning | 10m | A host that should run the packet filter has none attached, or its loader stopped reporting | [Runbook](../operations/runbooks.md#packet-filter-not-attached) | Hosts and containers |
 | `SLOBurnDnsAnswerSlow` | warning | 15m | DNS answer success is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#dns-answer-burn) | SLOs |
 | `SLOBurnEdge5xxSlow` | warning | 15m | Edge 5xx ratio is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-5xx-burn) | SLOs |
