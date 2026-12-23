@@ -136,7 +136,9 @@ These hosts run [monitoring members](monitoring-cluster.md). The figures below a
 | Loki copy | 2 vCPU and 4 GB | the same as the log host, for 14 days |
 | Central Prometheus copy | 2 vCPU and 4 GB | the same as the monitoring host |
 
-An edge host exports about 10,600 series (node exporter 3,900, traffic Vector 5,200, log collector 1,500). A regional pair holds all of them for its hosts. The central Prometheus holds only the bounded series that leave each region.
+An edge host exports about 10,600 series (node exporter 3,900, traffic Vector 5,200, log collector 1,500), measured on a development host with many CPUs and containers. A regional pair holds all of them for its hosts, so size `--regional-memory-mb` by the number of hosts in the region. The 4 GB default is not measured at load; raise it for a region of more than a few dozen hosts and watch the member's memory.
+
+The central Prometheus holds only the bounded series that leave each region. With synthetic targets that use every label value a host can produce, each host adds at most 483 series per region, and 330 hosts in three regions come to 478,000 active series in the central Prometheus, counting both members of each pair and the deduplicated copy (`tests/e2e/monitoring_cardinality.py`).
 
 ## Calculator
 
