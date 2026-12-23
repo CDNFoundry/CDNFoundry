@@ -9,6 +9,8 @@ description: Read CDNFoundry health endpoints, component states, Prometheus metr
 
 This page explains how to tell whether the platform is healthy. You need administrator access, and for the metrics sections you need access to Prometheus and Alertmanager.
 
+This page describes one monitoring host. For a Prometheus pair per region, an Alertmanager cluster, and copies of Loki and Grafana, see [Monitoring across regions](monitoring-cluster.md).
+
 ::: info Metrics are evidence, not control state
 Use metrics to find and investigate symptoms. PostgreSQL holds the desired state. Revision acknowledgements and the last valid runtime state stay authoritative. Never repair a deployment by editing a dashboard or a derived metric.
 :::

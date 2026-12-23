@@ -22,6 +22,7 @@ from .actions import sync_script
 from .control_cli import Runner, bundle_digest
 from .database_ops import DatabaseOps
 from .object_store_ops import ObjectStoreOps
+from .monitoring_cluster_ops import MonitoringOps
 from .node_lifecycle_ops import NodeLifecycleOps
 from .inventory import collect as collect_inventory, redact
 from .progress import Tracker, plan_steps
@@ -705,6 +706,10 @@ class FleetEngine:
                                + f"; rm -rf {actions.REMOTE_ROOT}.next")
         if not r.ok:
             raise FleetError(f"{name}: updating the bundle failed: {(r.stderr or r.stdout).strip()[-300:]}")
+
+    def monitoring_ops(self) -> "MonitoringOps":
+        """The members of the monitoring cluster, wired to this engine's deploys and SSH logins."""
+        return MonitoringOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed, say=self.say)
 
     def database_ops(self) -> "DatabaseOps":
         """Automatic database failover, wired to this engine's deploys and SSH logins."""

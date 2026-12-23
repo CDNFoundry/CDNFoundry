@@ -81,6 +81,21 @@ Loki `3100`, ClickHouse `8123` and its exporter `9363`, Prometheus `9090`,
 Alertmanager `9093`, PostgreSQL `5432`, Valkey `6379`, and OpenResty control
 `9080`.
 
+## Monitoring members
+
+These listeners exist only with [monitoring members](../operations/monitoring-cluster.md). Each binds the private address of its host, and the Fleet firewall admits only the hosts in the last column.
+
+| Listener | On | Admitted |
+| --- | --- | --- |
+| Prometheus `9090` | A regional member | The central Prometheus and the other member of the pair |
+| Prometheus `9090` | A central Prometheus | The other central Prometheus and a Grafana copy |
+| Alertmanager `9093` | Every Alertmanager | Every Prometheus, Grafana copies, the other members |
+| Alertmanager cluster `9094`, TCP and UDP | Every Alertmanager, with two or more | The other members |
+| Loki push gateway `8444` | A Loki copy | Fleet node addresses, with TLS and the log token |
+| Loki `3100` | The log host and each copy | The central Prometheus and Grafana copies |
+| ClickHouse `9000` and `9363` | The monitoring host | `9000` Grafana copies, `9363` a second central Prometheus |
+| Grafana `3000` | The monitoring host | A second central Prometheus. A Grafana copy itself listens on `127.0.0.1:3000` only |
+
 ## Networks
 
 | Network | Property |

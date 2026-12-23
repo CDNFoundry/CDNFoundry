@@ -630,3 +630,27 @@ The Logs explorer also holds one saved template for each class of event (errors,
 **Likely causes:** The primary origin failed and traffic moved to the backup.
 
 **First action:** Repair the primary origin. Traffic returns when it is healthy.
+
+## Monitoring member down {#monitoring-member-down}
+
+**Open:** Telemetry pipeline.
+
+**Likely causes:** The host of a [monitoring member](monitoring-cluster.md) is down, its container stopped, or the private network or firewall no longer admits the port.
+
+**First action:** Run `scripts/cdnfoundry-fleet doctor`. It names the member that does not answer. The other member of the pair or cluster keeps working. If the host is lost, run `monitoring replace` with a new node.
+
+## Regional metrics missing {#regional-metrics-missing}
+
+**Open:** Telemetry pipeline, then the region in the alert's `federated` label.
+
+**Likely causes:** Both Prometheus members of the region are down, or the central Prometheus cannot reach them on port 9090 over the private network.
+
+**First action:** Check the members with `scripts/cdnfoundry-fleet doctor`. Serving is not affected. While the members run, they still raise the region's host and PoP alerts, but global alerts and dashboards do not see that region.
+
+## Alertmanager cluster split {#alertmanager-cluster-split}
+
+**Open:** Telemetry pipeline.
+
+**Likely causes:** Members cannot reach each other on port 9094, TCP and UDP, over the private network.
+
+**First action:** Run `scripts/cdnfoundry-fleet doctor` and check the private network between the members. Until they see each other, one alert can be notified more than once. No alert is lost.

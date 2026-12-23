@@ -33,7 +33,7 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
@@ -61,7 +61,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -426,6 +426,22 @@ Certificates for the control, grafana, and telemetry names.
 | `--cert-file` `CERT_FILE` | PEM certificate chain, your certificate first (set) |
 | `--key-file` `KEY_FILE` | PEM private key without a password (set) |
 
+## monitoring
+
+Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`).
+
+| Option | Meaning |
+| --- | --- |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`, `disable`) |
+| `--service` `SERVICE` | prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host (one of `alertmanager`, `central`, `grafana`, `loki`, `prometheus`) |
+| `--member` `MEMBER` | the node to add, remove or replace |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place; it must be installed |
+| `--region` `REGION` | prometheus: the region of the pair (default the node's region) |
+| `--retention-days` `RETENTION_DAYS` | configure: days of detail a regional Prometheus keeps (default 15) |
+| `--retention-gb` `RETENTION_GB` | configure: the most disk a regional Prometheus uses (default 50) |
+| `--regional-memory-mb` `REGIONAL_MEMORY_MB` | configure: memory limit of a regional Prometheus (default 4096) |
+| `--central-memory-mb` `CENTRAL_MEMORY_MB` | configure: memory limit of a central Prometheus (default 2048) |
+
 ## move-control-database
 
 Move the control database from the embedded PostgreSQL to a server you operate, through a verified backup and restore.
@@ -679,7 +695,7 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
