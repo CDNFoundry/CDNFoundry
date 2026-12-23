@@ -115,6 +115,10 @@ def render(work: Path) -> Path:
         for config in bundle.glob("generated/monitoring/prometheus.yml"):
             config.write_text(re.sub(r"(scrape_interval|evaluation_interval|scrape_timeout): \w+",
                                      lambda m: f"{m[1]}: {'4s' if m[1] == 'scrape_timeout' else '5s'}", config.read_text()))
+        for path in (bundle / "generated").rglob("*"):  # start.sh opens the configuration directories to the container users
+            path.chmod(path.stat().st_mode | (0o555 if path.is_dir() else 0o444))
+        if (bundle / "generated").is_dir():
+            (bundle / "generated").chmod(0o755)
         for secret in ("metrics-token", "alert-fallback-url"):
             path = bundle / "secrets" / secret
             if path.exists():  # as start.sh leaves them
