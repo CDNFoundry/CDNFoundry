@@ -7,6 +7,10 @@ description: Upgrade the edge runtime image set in canary waves through the API,
 
 A fleet rollout upgrades the edge runtime on many PoPs in small, checked waves. A PoP (point of presence) is one edge host. You start with a few canary edges, and later waves start only when the earlier ones are healthy.
 
+For example, you have 20 edge hosts and a new cell image that fails to start. A rollout sends it to the canary edge first. That edge does not report success, the rollout pauses, and the other 19 keep the image they run.
+
+**Who needs it:** teams that drive edge image updates through the API and run their own installer on each edge. To upgrade hosts with Fleet, use [Fleet rollouts in waves](fleet-waves.md) instead.
+
 **You need:** an administrator account or API token, four image references that each end in a registry digest, and the IDs of the edges you want to upgrade.
 
 ::: danger Rollout intent is not remote execution

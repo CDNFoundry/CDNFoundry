@@ -7,6 +7,12 @@ description: Operate pool-owned service pairs without giving CDNFoundry control 
 
 You will set up a service pool that uses one public IPv4 address, and optionally one IPv6 address, on several edges (PoPs). You need an address pair that your network operator or provider has approved, and at least one enrolled edge with free cell slots. Anycast means several locations share one IP address. The network routes each client to a nearby location.
 
+For example, edges in Frankfurt and Singapore both use `198.51.100.50`. Your network announces that address from both places, and a visitor in Asia is usually routed to Singapore.
+
+**When a location fails:** DNS keeps publishing the same address while another location is ready. Your network must stop announcing the address from the failed one, by hand or with [route health](#route-health).
+
+**Who needs it:** operators who own or are allowed to announce an address range and control its routing. Everyone else uses [one address per PoP](pool-service-endpoints.md).
+
 Simple Anycast lets an approved service pool use one public IPv4 address and
 optional IPv6 address across several explicitly attached edges or POPs. The
 pool owns the pair in PostgreSQL. Each edge endpoint is only a participation,

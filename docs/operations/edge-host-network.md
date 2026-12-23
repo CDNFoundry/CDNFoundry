@@ -7,6 +7,14 @@ description: Let the cells of one edge host listen on the pool addresses themsel
 
 Host network mode is an optional way to run one edge host. The cells listen on the pool service addresses themselves, and the [edge gateway](gateway-ingress.md) holds no listener, so no process copies bytes between a visitor and a cell. It is off by default, and you turn it on for one host at a time.
 
+## The problem it solves
+
+Normally the gateway accepts each connection and copies every byte between the visitor and the cell. On a busy host `fra-1` that serves large downloads, that copying costs CPU. In host network mode the visitor's connection goes straight to the cell. It is also the only mode that offers [HTTP/3](#http3).
+
+**When it fails:** if turning it on does not work, Fleet returns the host to the gateway path. While it is on, one cell serves a pool on the host, so restarting that cell interrupts the pool there until a cell takes over.
+
+**Who needs it:** hosts that are short of CPU because of the relay, or that should offer HTTP/3. Otherwise keep the gateway path.
+
 ## What changes
 
 | | Gateway path (default) | Host network mode |

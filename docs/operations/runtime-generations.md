@@ -7,6 +7,10 @@ description: Durable publication, validation, recovery, retention, and rollback 
 
 This page explains how an edge agent stores and switches the configuration its gateway and cells serve, and what you do if that storage breaks. You do not need to act in normal operation.
 
+For example, the agent is writing a new certificate for `www.example.com` when the host loses power. It writes a complete new copy of the configuration first and switches to it in one step. After the restart the host has either the old copy or the new one, never half of each.
+
+**When it fails:** the edge keeps serving the previous valid copy. Every edge works this way, with nothing to turn on. The optional [runtime store](#the-runtime-store) is a separate setting.
+
 The edge agent publishes the gateway and every cell runtime (an OpenResty cell is one bounded web-serving process group on the edge) as one immutable generation. The control plane (Laravel) still owns desired state and signed artifacts. This local layout is derived and can be rebuilt.
 
 ## On-disk format
