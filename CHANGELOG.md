@@ -36,6 +36,9 @@ single source of truth; `make version-check` enforces it.
 - **An optional shared cache for the edge hosts of one PoP**, off by default: `cdnfoundry-fleet peer-cache`. Each object has
   one owner host in the PoP, so the PoP stores and fetches it once instead of once per host. See
   [One cache per PoP](docs/operations/peer-cache.md).
+- **Optional private links between nodes**, off by default: `cdnfoundry-fleet network`. Fleet finds a private path between the
+  nodes that talk to each other, and sets up a WireGuard tunnel where there is none. Nobody copies a key or edits a network
+  file. See [How nodes connect](docs/operations/node-connections.md).
 - **Origin down time.** Origin health shows how long a failing origin has been down, when that started, and its last 10
   finished down times, in the panel and the API. The domain's Needs attention box shows the length too. See
   [Proxy and origins](docs/guides/proxy-and-origins.md#how-long-an-origin-has-been-down).

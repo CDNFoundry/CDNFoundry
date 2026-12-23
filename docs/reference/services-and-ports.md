@@ -44,6 +44,10 @@ manifest for each node. That manifest keeps only the services the node needs.
 It can also point Laravel, Valkey clients, Vector, or Grafana at external data
 endpoints.
 
+## Private network
+
+The optional [private network](../operations/node-connections.md) adds, on each node with a tunnel, the WireGuard interface `cdnf0` (or the next free name) and UDP `51830` (or the next free port), admitted from the public addresses of the node's peers only. Tunnel addresses come from `10.213.0.0/16` and `fd4e:c3f1:9a20::/64` unless you chose other ranges. A peer reaches only the ports its link needs.
+
 ## Production listeners
 
 | Listener | Default host bind | Exposure |

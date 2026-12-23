@@ -945,3 +945,29 @@ def test_confirm_and_progress_pages_show_where_the_action_stands(served) -> None
     _, _, r = post(port, "/check", {"csrf": web.csrf})
     page = wait_job(port, r.getheader("Location"))
     assert '<ol class="phases"' in page and '<li aria-current=step data-state="now">Progress</li>' in page
+
+
+def test_the_topology_page_shows_each_private_network_link_and_what_the_last_check_found(served) -> None:
+    web, port = served
+    add_placed(web, port, "control-1", "control", "eu", "fra", "203.0.113.5")
+    add_placed(web, port, "dns-1", "dns", "eu", "fra", "203.0.113.6")
+    assert 'data-testid="network-links"' not in get(port, "/topology")[1], "nothing changes while the network is off"
+
+    from cdnfoundry_fleet.common import atomic_json
+    from cdnfoundry_fleet.state import FleetState
+
+    link = {"path": "tunnel", "addresses": {"control-1": "10.213.0.1", "dns-1": "10.213.0.2"}, "groups": [], "family": 4}
+    with web.vault.session() as work:
+        store = FleetState(work)
+        with store.locked():
+            state = store.load()
+            state["features"]["network"] = {"enabled": True, "links": {"control-1|dns-1": link}, "nodes": {}}
+            store._write(state)
+    page = get(port, "/topology")[1]
+    assert "<h2>Private network links</h2>" in page and "Not checked" in page and "Check the links" in page
+
+    with web.vault.session() as work:
+        atomic_json(work / "deploy" / "network-status.json", {"checked_at": "2026-01-01T00:00:00Z", "links": [
+            {"nodes": ["control-1", "dns-1"], "path": "tunnel", "addresses": link["addresses"], "handshake": None, "problem": "dns-1: the tunnel interface is down"}]})
+    page = get(port, "/topology")[1]
+    assert "dns-1: the tunnel interface is down" in page and "10.213.0.2" in page and 'data-rule="private-link-down"' in page

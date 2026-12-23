@@ -473,6 +473,10 @@ The section says the release "has no known vulnerabilities in its scan", or list
 rows. Before the first release is recorded, it says so. A finding with no patch
 is fixed by upgrading to a newer release on [Upgrade](#upgrade).
 
+## Private network links
+
+While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it with the command line. This section has no screenshot yet.
+
 ## Config
 
 Use this when you changed fleet settings and want hosts to match.
@@ -541,7 +545,7 @@ With one control node, the page is a road in three steps. Deploy the control nod
    seconds (so moving them after a failure is quick), and `<standby name>.<operator domain>`
    points at the standby.
 2. **Prepare the standby host.** A fixed public IPv4, a private network or VPN between
-   the two control nodes (a local network or a WireGuard tunnel, see [Set up control-plane HA step by step](set-up-control-plane-ha.md)), TCP 5432, 5433, and 6379 open between their private addresses only,
+   the two control nodes (your own, or the [private network](node-connections.md) that Fleet sets up), TCP 5432, 5433, and 6379 open between their private addresses only,
    and the Fleet SSH key on the host.
 3. **Deploy the standby.** Type `ADD STANDBY`. Fleet installs the prerequisites, copies the
    secrets and the control certificate, sets up replication, and starts the standby. The step

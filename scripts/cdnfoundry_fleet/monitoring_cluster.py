@@ -21,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from . import network
 from .common import ValidationError
 from .object_store import LifecyclePlan, PlanStep
 
@@ -147,7 +148,8 @@ def monitoring_host(state: dict[str, Any]) -> str | None:
 
 
 def address(state: dict[str, Any], name: str) -> str:
-    return str(state["nodes"][name].get("private_address") or "")
+    """The one address the other members use: the private network's once it is on, else the entered private address."""
+    return network.group_address(state, name, "monitoring") or str(state["nodes"][name].get("private_address") or "")
 
 
 def bracketed(value: str) -> str:
@@ -244,6 +246,8 @@ def validate(state: dict[str, Any]) -> None:
         if not node.get("enabled", True):
             raise ValidationError(f"The monitoring member {name} is disabled")
         value = address(state, name)
+        if network.enabled(state):
+            continue  # the network gives every member its address before anything is rendered
         if not value:
             raise ValidationError(f"{name} has no private address. Set it with update-node --node {name} --private-address <address>")
         if value in addresses:

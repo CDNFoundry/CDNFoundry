@@ -34,7 +34,7 @@ The per host detail of a region (per CPU, per disk, per network device) is only 
 ## Before you start
 
 - Monitoring is configured (`configure-monitoring`).
-- Every member, and the monitoring host, has a private address, and no two share one. Set it with `add-node --private-address` or `update-node --node NAME --private-address ADDRESS`.
+- Every member, and the monitoring host, has a private address, and no two share one. Set it with `add-node --private-address` or `update-node --node NAME --private-address ADDRESS`. With the [private network](node-connections.md) on, you enter nothing: Fleet gives each member one address.
 - With a [standby control node](set-up-control-plane-ha.md), monitoring must be `dedicated`. Colocated monitoring moves in a failover, so Fleet refuses members there.
 - A Loki copy needs central logs (`configure-logs`).
 - A Grafana copy needs a PostgreSQL that it can reach from another host. With the database on the control node's internal network (`control-db`), Fleet refuses to render it.
