@@ -25,6 +25,8 @@ PREPARE_SCRIPT = Path(__file__).with_name("network-prepare.sh")
 PARALLEL = 8
 # A handshake happens at least every two minutes while the persistent keepalive runs.
 STALE_HANDSHAKE = 180
+# A handshake that was just lost is retried after five seconds, so a new tunnel gets several attempts.
+TUNNEL_CHECK_SECONDS = 20
 STATUS_FILE = "deploy/network-status.json"  # under a sealed directory, so the vault keeps it
 
 
@@ -62,11 +64,12 @@ class NetworkOps:
         self._install(state, name)
         self._run(state, name, f"nohup python3 {HOST_DIRECTORY}/host.py serve {shlex.quote(address)} {port} {token} 30 >/dev/null 2>&1 </dev/null &")
 
-    def _answers(self, state: dict[str, Any], source: str, source_address: str, target: str, target_address: str, port: int, token: str) -> bool:
+    def _answers(self, state: dict[str, Any], source: str, source_address: str, target: str, target_address: str, port: int, token: str,
+                 seconds: int = 6) -> bool:
         """Whether `target` itself answers `source` over these two addresses."""
         try:
             self._serve(state, target, target_address, port, token)
-            self._host(state, source, "check", source_address, target_address, port, token)
+            self._host(state, source, "check", source_address, target_address, port, token, seconds)
             return True
         except SshError:
             return False
@@ -209,8 +212,8 @@ class NetworkOps:
                     link["family"] = family
                     for node in (a, b):
                         self._configure(state, node, new, network.peers_of(state, old.get("links", {}), old.get("nodes", {}), node))
-                if (self._answers(state, a, link["addresses"][a], b, link["addresses"][b], probe, tokens[0])
-                        and self._answers(state, b, link["addresses"][b], a, link["addresses"][a], probe, tokens[1])):
+                if (self._answers(state, a, link["addresses"][a], b, link["addresses"][b], probe, tokens[0], TUNNEL_CHECK_SECONDS)
+                        and self._answers(state, b, link["addresses"][b], a, link["addresses"][a], probe, tokens[1], TUNNEL_CHECK_SECONDS)):
                     self.say(f"{a} <-> {b}: the tunnel over IPv{family} carries traffic both ways")
                     break
             else:
@@ -284,7 +287,7 @@ class NetworkOps:
                 probe = section["port"] + 1
                 for peer in peers:
                     link = section["links"][network.pair(name, peer)]
-                    if not self._answers(state, name, link["addresses"][name], peer, link["addresses"][peer], probe, secrets.token_hex(16)):
+                    if not self._answers(state, name, link["addresses"][name], peer, link["addresses"][peer], probe, secrets.token_hex(16), TUNNEL_CHECK_SECONDS):
                         raise ValidationError(f"The tunnel between {name} and {peer} did not answer with the new key")
             except FleetError:
                 section["nodes"][name]["public_key"] = old_key

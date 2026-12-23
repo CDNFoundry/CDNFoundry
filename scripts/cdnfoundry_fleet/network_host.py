@@ -267,10 +267,10 @@ def serve(address: str, port: int, token: str, seconds: int) -> None:
                     continue
 
 
-def check(source: str, address: str, port: int, token: str) -> None:
+def check(source: str, address: str, port: int, token: str, seconds: int = 6) -> None:
     """The named host, and only it, knows the token. It also reports the address it saw: a translated source would break its firewall."""
     failure: Exception | str = "no answer"
-    deadline = time.monotonic() + 6
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
             family = socket.AF_INET6 if ":" in address else socket.AF_INET
@@ -312,7 +312,7 @@ def main(arguments: list[str]) -> None:
     elif command == "serve":
         serve(rest[0], int(rest[1]), rest[2], int(rest[3]))
     elif command == "check":
-        check(rest[0], rest[1], int(rest[2]), rest[3])
+        check(rest[0], rest[1], int(rest[2]), rest[3], *map(int, rest[4:5]))
     else:
         raise SystemExit(f"Unknown command: {command}")
 

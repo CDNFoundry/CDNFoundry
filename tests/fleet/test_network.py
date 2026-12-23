@@ -87,7 +87,7 @@ class Hosts:
         return Result(0, "", "")
 
     def answers(self, source: str, rest: list[str]) -> bool:
-        source_address, address, _port, token = rest
+        source_address, address, _port, token = rest[:4]
         owners = [host for (host, served), value in self.serving.items() if served == address and value == token]
         if not owners:
             return False
