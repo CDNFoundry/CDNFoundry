@@ -70,3 +70,7 @@ A hub's state volume holds its edge identity, including a private key, in the ag
 ## Limits
 
 See [Limits](../reference/limits.md#regional-hubs) and the [configuration reference](../reference/configuration.md).
+
+## Telemetry through the hubs
+
+A hub can also collect the telemetry of the edges in its region and write it to ClickHouse. This is a separate option, off by default. See [Telemetry through hubs and a ClickHouse cluster](clickhouse-cluster.md).

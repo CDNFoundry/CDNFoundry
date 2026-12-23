@@ -96,6 +96,22 @@ These listeners exist only with [monitoring members](../operations/monitoring-cl
 | ClickHouse `9000` and `9363` | The monitoring host | `9000` Grafana copies, `9363` a second central Prometheus |
 | Grafana `3000` | The monitoring host | A second central Prometheus. A Grafana copy itself listens on `127.0.0.1:3000` only |
 
+## ClickHouse cluster and hub telemetry
+
+These listeners exist only with [hub telemetry or the ClickHouse cluster](../operations/clickhouse-cluster.md). Each binds the private address of its host, and the Fleet firewall admits only the hosts in the last column.
+
+| Listener | On | Admitted |
+| --- | --- | --- |
+| Hub telemetry `6441` request events, `6442` counts, `6443` security, `6444` DNS, `6445` origin probes | Every hub with a private address | Edge and DNS hosts, with a certificate of the telemetry CA on both sides |
+| Vector metrics `9598` | Every such hub | Fleet node addresses |
+| ClickHouse HTTP `8123` and native `9000` | Every ClickHouse server of the cluster | The other servers, control, application, hub, and monitoring hosts, and Grafana copies |
+| ClickHouse replication `9009` | Every ClickHouse server | The other servers |
+| Keeper client `9181` | Every Keeper member | The servers and the other members |
+| Keeper consensus `9234` | Every Keeper member | The other members |
+| Metrics `9363` | Every server and Keeper member | The monitoring host |
+
+`clickhouse-router` on each host that reads or writes telemetry listens on `8123` and `9000` inside its Docker network only. `telemetry-relay` on an edge or DNS host listens on the hub ports inside its Docker network only.
+
 ## Networks
 
 | Network | Property |
@@ -135,6 +151,8 @@ Do not remove these volumes during a routine stop, upgrade, or test. To recover,
 you need the control database, its encryption and signing keys, and your
 externally stored TLS material. The PowerDNS database and the edge snapshots
 can be rebuilt, but keeping them makes recovery faster.
+
+With the cluster, each Keeper host keeps `clickhouse-keeper-<generation>-<member id>`, and a hub that receives telemetry keeps `telemetry-hub-data`, its disk buffer.
 
 ## Container filesystems
 

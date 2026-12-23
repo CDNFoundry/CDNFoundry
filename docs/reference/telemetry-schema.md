@@ -132,6 +132,12 @@ compression, security and WAF fields, with these totals: requests, `bytes_in`,
 holds no client address, path or user agent. Vector writes them to
 `cdnf.edge_count_events`, a table that stores nothing and only feeds the rollups.
 
+With [hub telemetry or a ClickHouse cluster](../operations/clickhouse-cluster.md), the collector adds a random `event_id` to every request event, DNS event, and count record. A replicated table ignores a repeated insert of the same rows, and the id keeps two records that otherwise look the same from being taken for a repeat.
+
+## Cluster layout
+
+With the cluster, each table above is `cdnf.<name>_local`, a replicated table on every server of a shard, and `cdnf.<name>` is a `Distributed` table over all shards, so queries and inserts keep their names. Materialized views read and write the local tables. Rows are placed by `cityHash64(domain_id)`; DNS tables (`dns_events`, `dns_hourly`, `dns_daily`, `dns_traffic_1m`, `dns_top_names`) are spread at random, because a DNS event has no domain id when it arrives. `served_zones`, `assistant_usage_daily`, `edge_usage_hourly_start`, and `schema_migrations` are copied in full to every server.
+
 ## DNS events
 
 | Field | Type or bound |

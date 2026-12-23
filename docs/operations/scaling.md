@@ -81,6 +81,8 @@ Adding DNS capacity does not create an edge runtime. To add a DNS node to an exi
 
 Use the `telemetry` profile, or a generated monitoring-role bundle with an exact allowlist of edge sources. Set the control `CLICKHOUSE_URL` and the edge Vector endpoints to verified TLS. Keep ClickHouse and Prometheus private.
 
+For more than one ClickHouse server, or to collect telemetry through regional hubs, use [Telemetry through hubs and a ClickHouse cluster](clickhouse-cluster.md).
+
 Prove that a telemetry outage and a backlog drain do not affect serving. See the [ClickHouse or Vector outage runbook](./runbooks.md#clickhouse-or-vector-outage).
 
 ## External control data
