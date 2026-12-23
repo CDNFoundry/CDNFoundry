@@ -106,7 +106,7 @@ fi
 
 config=/usr/local/openresty/nginx/conf/nginx.conf
 syslog_access_log='^[[:space:]]*access_log syslog:server=vector:9000,'
-stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s;'
+stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s if=$cdn_log_weight;'
 case "${EDGE_ACCESS_LOG_STDOUT:-false}" in
     true|false) ;;
     *) echo 'EDGE_ACCESS_LOG_STDOUT must be true or false' >&2; exit 1 ;;
