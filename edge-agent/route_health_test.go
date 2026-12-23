@@ -79,6 +79,21 @@ func TestRouteLagCountsOnlyWhileTheSourceAnswers(t *testing.T) {
 	if stuck.lag(limit) != 0 || stuck.stale {
 		t.Fatal("catching up clears staleness")
 	}
+	// State that appeared since the last answer counts from a little before the host learned of it, and never more.
+	var late lagClock
+	late.observe(at(0), 10, 10)
+	late.observe(at(40), 11, 10)
+	late.lag(limit)
+	late.observe(at(97), 11, 10)
+	if late.lag(limit) != limit || late.stale {
+		t.Fatalf("lag=%v stale=%v at the limit", late.lag(limit), late.stale)
+	}
+	late.observe(at(98), 11, 10)
+	late.lag(limit)
+	if !late.stale {
+		t.Fatal("a host behind past the limit is stale")
+	}
+
 	var off lagClock
 	off.observe(at(0), 2, 1)
 	off.lag(0)

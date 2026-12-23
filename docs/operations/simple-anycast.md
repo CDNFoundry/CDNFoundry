@@ -121,7 +121,7 @@ One broken cell does not withdraw a host while another cell serves the same addr
 
 ### A control-plane outage never withdraws a host
 
-A host that serves its last valid state stays announced when the control plane or a hub is unreachable. `store_stale` counts time only while the source answers and names state newer than the host holds. Time spent in an outage is not counted, also when the outage starts while the host is behind. A host that was already stale stays withdrawn until it catches up. A change that the host rejects as invalid is not counted either, because every host would reject it at the same moment.
+A host that serves its last valid state stays announced when the control plane or a hub is unreachable. `store_stale` counts time only while the source answers and names state newer than the host holds. The count starts when the host first learns of the newer state, or at most 3 seconds earlier. Time spent in an outage is not counted, also when the outage starts while the host is behind. A host that was already stale stays withdrawn until it catches up. A change that the host rejects as invalid is not counted either, because every host would reject it at the same moment.
 
 ::: warning A shared fault can withdraw every host
 A large change that no host can apply within the lag limit, or saturation that reaches every site, can make every host say `withdraw` at once. Decide what your routers do then, for example keep the last announcement when no site is left. Raise `EDGE_ANYCAST_STORE_LAG_SECONDS`, or set it to `0`, before a very large bulk change. The alert **EveryEdgeRouteWithdrawn** reports this case.

@@ -97,6 +97,10 @@ type lagClock struct {
 func (l *lagClock) observe(now time.Time, head, applied uint64) {
 	if !l.contact.IsZero() && now.Sub(l.contact) > routeContactGap {
 		l.since = time.Time{}
+	} else if !l.contact.IsZero() && l.applied >= l.head && head > applied {
+		// The newer state appeared after the last answer. Count a little of that wait, so a host that learns of it late
+		// under load is not confirmed late.
+		l.since = now.Add(-min(now.Sub(l.contact), routeBehindPoll))
 	}
 	l.head, l.applied, l.contact = max(head, applied), applied, now
 }
