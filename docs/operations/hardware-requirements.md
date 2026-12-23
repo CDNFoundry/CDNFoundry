@@ -31,7 +31,7 @@ What was measured and what was not:
 
 - **Measured:** the edge and DNS request and query rates, the monitoring and telemetry CPU and memory (under 0.5 GB and about 14 % of one core for Prometheus, Grafana and Loki together at 3,000 requests per second), memory per domain, and the control host being CPU bound.
 - **Estimate:** the control and monitor node sizes, the DNS node minimum, the application, database, hub, object-store and usage node sizes (set from their container limits, not from a load test), and anything above the 4 vCPU hosts the staging fleet used. The staging hosts had 3.9 GB of RAM, which worked for edge and DNS with no swap but left only about 1.4 GB free.
-- **Network:** 1 Gbit/s is enough to start. The staging path moved about 300 Mbit/s between hosts. Edge and DNS nodes need public IPv4, and IPv6 if you serve it. The control and monitor nodes can stay private.
+- **Network:** 1 Gbit/s is enough to start. The staging path moved about 300 Mbit/s between hosts. Edge and DNS nodes need public IPv4, and IPv6 if you serve it. The control and monitor nodes can stay private. You do not need to build a private network between hosts: Fleet can [connect them itself](node-connections.md).
 - **Combining nodes:** DNS and edge shared hosts in staging and that works. For a lab the control and monitor nodes can share one host of 8 vCPU and 16 GB. The single-node object store runs on the control host in a 1 GB container, so add 1 GB and its data to that host instead of a separate node.
 - **Smallest useful setup:** one control host, one monitor host (or shared with control), and two hosts that each run DNS and edge. DNS needs two hosts to have a second name server.
 
