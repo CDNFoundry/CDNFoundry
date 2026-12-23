@@ -30,6 +30,9 @@ single source of truth; `make version-check` enforces it.
   withdraw statement that your own route speaker reads. CDNFoundry never runs BGP or changes routes. Manual Compose
   installs must add the `EDGE_ANYCAST_*` values from `.env.prod.example`. See
   [Simple anycast](docs/operations/simple-anycast.md).
+- **Optional monitoring across regions**, off by default: `cdnfoundry-fleet monitoring`. A Prometheus pair for each region,
+  an Alertmanager cluster, and copies of Loki and Grafana, so alerts still arrive while the control region is down. See
+  [Monitoring across regions](docs/operations/monitoring-cluster.md).
 
 ### Changed
 

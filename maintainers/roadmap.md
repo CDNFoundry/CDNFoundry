@@ -1365,6 +1365,14 @@ handbook page under 1 s p95 at 1,000,000 domains.
   active series.
 - **Fleet:** each of these roles is added and removed with the FEAT-4 lifecycle; removing the last member of a pair or
   quorum is refused.
+- **Status (23 December 2026):** implemented, off by default: `cdnfoundry-fleet monitoring` adds, replaces and removes a
+  Prometheus pair per region with bounded federation, a second central Prometheus, up to three Alertmanager members, and
+  copies of Loki and Grafana, on the new `observability` role or, for a regional Prometheus, on a hub. Tested with real
+  containers (`tests/e2e/monitoring_cluster.py`): each alert notified once with a member of every pair killed, the
+  independent address received a regional alert while the control region was stopped, and no request log reached Loki.
+  330 synthetic hosts gave 478,200 central series against the limit of 2,000,000. `tests/e2e/monitoring_cluster_rules.py`
+  takes about 11 minutes and is a release gate, not a CI step. Not tested yet: the lifecycle on real hosts, and the memory
+  of a regional Prometheus under load. Panels still query only the monitoring host's Prometheus.
 
 #### Stage: analytics, exports and Log Push you can trust
 
