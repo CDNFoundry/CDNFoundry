@@ -30,6 +30,7 @@ single source of truth; `make version-check` enforces it.
 ### Fixed
 
 - **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
+- **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
 
 ## [2.10.0] - 2026-12-20
 
