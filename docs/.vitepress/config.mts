@@ -241,6 +241,7 @@ const operate = [
       { text: 'Automated security patches', link: '/operations/security-patches' },
       { text: 'DNS nodes and the hidden primary', link: '/operations/dns-nodes' },
       { text: 'Edge gateway ingress', link: '/operations/gateway-ingress' },
+      { text: 'Edge host network mode', link: '/operations/edge-host-network' },
       { text: 'Bounded cell inventory', link: '/operations/cell-inventory' },
       { text: 'Multi-cell pools', link: '/operations/multi-cell-pools' },
       { text: 'Pool service endpoints', link: '/operations/pool-service-endpoints' },

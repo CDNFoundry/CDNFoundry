@@ -359,6 +359,12 @@ Check the repository and the local tools.
 | --- | --- |
 | `--json` | Print the result as JSON |
 
+## host-network
+
+The optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `status` shows where a host is.
+
+No options beyond the shared ones.
+
 ## init
 
 Create the fleet state and nothing else.

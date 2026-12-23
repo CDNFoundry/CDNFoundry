@@ -53,7 +53,7 @@ CDNFoundry treats any edit made there as drift.
 | --- | --- |
 | `edge-agent` | Enrollment, signed artifacts, atomic activation, heartbeat, tasks |
 | `cell-01` through `cell-08` | Fixed-name, resource-limited OpenResty slots. The control plane assigns each slot to a pool |
-| `edge-gateway` | Listens on the service addresses on the host network. Routes by destination, Host, and SNI to the assigned cells |
+| `edge-gateway` | Listens on the service addresses on the host network. Routes by destination, Host, and SNI to the assigned cells. In the optional [host network mode](../operations/edge-host-network.md) the cells listen on the service addresses and the gateway holds no listener |
 | `mmdb-updater` | Downloads, validates, and activates the GeoIP database in one step |
 | `packet-filter` | Optional, on edge and DNS hosts: attaches an XDP program that drops malformed packets and limits each source's new connections and UDP packets. See [Packet filter](../operations/fleet-engine.md#packet-filter) |
 | `upload-scanner` | Optional ClamAV daemon, one per edge host, reached by cells through a Unix socket and never published. While it is down, Block mode refuses uploads and Observe forwards them; other traffic is not affected |
