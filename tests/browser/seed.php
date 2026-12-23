@@ -205,7 +205,7 @@ $healthDomain = $domains['tenant-30.example.net'];
 $healthOrigin = ['host' => '8.8.8.8', 'port' => 443, 'scheme' => 'https', 'host_header' => 'origin.example', 'sni' => 'origin.example', 'verify_tls' => true,
     'connect_timeout_ms' => 1000, 'response_timeout_ms' => 5000, 'retry_count' => 0, 'websocket' => false,
     'health_check' => ['enabled' => true, 'path' => '/', 'interval_seconds' => 3600]];
-foreach (['observed', 'pending', 'disabled'] as $healthName) {
+foreach (['observed', 'pending', 'disabled', 'down'] as $healthName) {
     $origin = $healthOrigin;
     $origin['health_check']['enabled'] = $healthName !== 'disabled';
     $healthRecord = $healthDomain->dnsRecords()->create(['type' => 'A', 'name' => $healthName.'.'.$healthDomain->name, 'content' => '8.8.8.8',
@@ -218,6 +218,14 @@ foreach (['observed', 'pending', 'disabled'] as $healthName) {
                 ['group' => 'London', 'state' => 'healthy', 'at' => now()->subDay()->toIso8601String(), 'address_family' => 4, 'latency_ms' => 24],
                 ['group' => 'Singapore-with-a-long-probe-group-name-for-layout-testing', 'state' => 'unknown', 'address_family' => 6],
             ]]);
+    }
+    if ($healthName === 'down') {
+        // Two finished down times, then an outage that is 3 hours and 12 minutes old.
+        foreach ([[4000, false], [3880, true], [1700, false], [1655, true], [192, false], [100, false], [5, false]] as [$minutes, $answers]) {
+            $at = now()->subMinutes($minutes)->toIso8601String();
+            OriginHealth::record($healthRecord, 'primary', 'active', ['status' => $answers ? 'healthy' : 'unhealthy', 'scope' => $answers ? 'reachable' : 'origin', 'at' => $at,
+                'regions' => array_map(fn (string $group): array => ['group' => $group, 'state' => $answers ? 'healthy' : 'unhealthy', 'at' => $at, 'address_family' => 4, 'latency_ms' => $answers ? 24 : 2000], ['Frankfurt', 'Singapore'])]);
+        }
     }
 }
 
