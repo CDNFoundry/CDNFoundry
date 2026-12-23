@@ -169,7 +169,7 @@ class DatabaseOps:
                           PlanStep(f"install {witness['name']} and {standby['name']}, which complete the three etcd members"),
                           PlanStep("create the replication role in the running database"),
                           PlanStep("restart PostgreSQL once as a Patroni member on the same volume, behind the router named control-db",
-                                   "writes stop while it restarts, usually under half a minute; take a backup first"),
+                                   "writes stop while it restarts; take a backup first"),
                           PlanStep(f"copy the database to {standby['name']} and wait until it is synchronous"),
                           *([PlanStep(f"copy the database to {replica['name']} as an asynchronous replica")] if replica else []),
                           PlanStep("apply the configuration to every node", "firewall rules and monitoring targets")]

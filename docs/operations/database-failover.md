@@ -53,7 +53,17 @@ A primary that loses touch with etcd stops accepting writes before the standby i
 | One etcd member lost, then the primary | 23 s | 0 |
 | Standby lost, then the primary | Writes stopped until the old primary returned | 0 |
 
-These are figures from containers on one host. They are not a measurement across two sites.
+`tests/e2e/control_db_cluster.py` runs the changes themselves on containers, with the bundles Fleet renders. It measured these pauses in writes, with no committed row lost:
+
+| Change | Pause in writes |
+| --- | --- |
+| `database enable` | 13 s |
+| Primary killed | 19 s |
+| `database switchover` | 2 s |
+| Witness replaced | None |
+| `database disable` | 14 s |
+
+These are figures from containers on one host with a small database. They are not a measurement across two sites.
 
 ## Requirements
 
@@ -93,7 +103,7 @@ These are figures from containers on one host. They are not a measurement across
    cdnfoundry-fleet database enable
    ```
 
-PostgreSQL restarts once, as a Patroni member on the same volume. Writes stop while it restarts, usually for less than half a minute. The data is not copied or moved on the control node.
+PostgreSQL restarts once, as a Patroni member on the same volume. Writes stop while it restarts: 13 seconds in the test on one machine with a small database. The data is not copied or moved on the control node.
 
 Check the result. `protected` is `true` when the standby streams synchronously and etcd is healthy.
 
@@ -114,6 +124,16 @@ If `database enable` stops part way, `database status` shows the unfinished chan
 | Turn failover off | `database disable` | Moves the primary to the control node, stops the database nodes, removes their copies, and restarts PostgreSQL once as the single database |
 
 `database disable` is the only supported way to remove the standby or the witness for good. A database node holds copies and votes only, so Fleet removes its volumes. It never removes the control node's database volume.
+
+## Query the database by hand
+
+With failover on, `control-db` is the router and holds no database. Connect over TCP, which reaches the primary:
+
+```bash
+docker compose --env-file .env.prod exec control-db psql -h 127.0.0.1 -U cdnf -d cdnf
+```
+
+`psql` asks for the control database password.
 
 ## Upgrades
 
