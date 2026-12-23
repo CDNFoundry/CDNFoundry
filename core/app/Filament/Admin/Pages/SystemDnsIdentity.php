@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Pages;
 
 use App\Actions\SavePlatformDnsIdentity;
 use App\Exceptions\SafeguardException;
+use App\Filament\Shared\EarlierValuesAction;
 use App\Filament\Shared\Safeguard;
 use App\Http\Requests\Admin\PlatformDnsSettingsRequest;
 use App\Models\DnsCluster;
@@ -41,6 +42,12 @@ class SystemDnsIdentity extends Page
 
     /** @var list<array{field: string, address: string, status: string}> */
     public array $unanswered = [];
+
+    /** @return list<Action> */
+    protected function getHeaderActions(): array
+    {
+        return [EarlierValuesAction::make('dns_identity', fn (): string => '1')];
+    }
 
     public function mount(): void
     {

@@ -245,6 +245,8 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/admin/domains/{domain}/users/{user}` | Delete domain user | Required | Supported | `delete.admin.domains.domain.users.user` |
 | `GET` | `/admin/domains/{domain}/users` | List domain users | Required | No | `get.admin.domains.domain.users` |
 | `POST` | `/admin/domains/{domain}/users` | Create domain user | Required | Supported | `post.admin.domains.domain.users` |
+| `POST` | `/admin/earlier-values/{earlierValue}/restore` | Return to earlier values | Required | Supported | `post.admin.earlier-values.earlierValue.restore` |
+| `GET` | `/admin/earlier-values/{subject}/{id}` | List earlier values | Required | No | `get.admin.earlier-values.subject.id` |
 | `POST` | `/admin/edge-cells/{cell}/drain` | Drain edge cell | Required | Supported | `post.admin.edge-cells.cell.drain` |
 | `POST` | `/admin/edge-cells/{cell}/restart` | Restart edge cell | Required | Supported | `post.admin.edge-cells.cell.restart` |
 | `POST` | `/admin/edge-cells/{cell}/undrain` | Undrain edge cell | Required | Supported | `post.admin.edge-cells.cell.undrain` |

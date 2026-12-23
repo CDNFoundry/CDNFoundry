@@ -18,6 +18,23 @@ class EdgePool extends Model
     // Retained only for mixed-version database compatibility during contract.
     protected $hidden = ['waf_canary_state'];
 
+    /** The configuration a change can be returned to. State such as enabled or withdrawn has its own actions. */
+    public const KEPT_FIELDS = [
+        'name', 'minimum_ready_cells', 'replicas_per_edge', 'maximum_domains_per_cell', 'cache_profile', 'compression_profile',
+        'waf_capable', 'waf_runtime_version', 'upload_scan_capable', 'routing_mode', 'anycast_ipv4', 'anycast_ipv6',
+    ];
+
+    protected static function booted(): void
+    {
+        static::updating(function (self $pool): void {
+            if ($pool->isDirty(self::KEPT_FIELDS)) {
+                EarlierValue::keep('pool', $pool->getKey(), collect(self::KEPT_FIELDS)
+                    ->filter(fn (string $field): bool => array_key_exists($field, $pool->getRawOriginal()))
+                    ->mapWithKeys(fn (string $field): array => [$field => $pool->getOriginal($field)])->all());
+            }
+        });
+    }
+
     /** @return HasMany<EdgeCell, $this> */
     public function cells(): HasMany
     {

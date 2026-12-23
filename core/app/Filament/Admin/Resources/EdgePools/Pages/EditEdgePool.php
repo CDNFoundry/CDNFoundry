@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources\EdgePools\Pages;
 
 use App\Filament\Admin\Resources\EdgePools\EdgePoolResource;
+use App\Filament\Shared\EarlierValuesAction;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
@@ -16,6 +17,11 @@ use Illuminate\Validation\ValidationException;
 class EditEdgePool extends EditRecord
 {
     protected static string $resource = EdgePoolResource::class;
+
+    protected function getHeaderActions(): array
+    {
+        return [EarlierValuesAction::make('pool', fn (): string => (string) $this->record->getKey())];
+    }
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
