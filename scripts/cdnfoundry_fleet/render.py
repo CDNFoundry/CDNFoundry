@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application, database_cluster
+from . import application, database_cluster, monitoring_cluster, monitoring_render
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -180,8 +180,13 @@ class Renderer:
         self._apply_generated_overrides(state, node, filtered)
         host_network.apply_compose(state, node, base, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
+        monitoring_render.apply_compose(state, node, base, filtered)
         prune_top_level(filtered)
-        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
+        member = bool(monitoring_cluster.duties(state, node["name"]))
+        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
+        if member and "grafana" in monitoring_cluster.duties(state, node["name"]):
+            host = state["nodes"][monitoring_cluster.monitoring_host(state)]
+            env = monitoring_render.environment(state, node, env, self._environment(state, host, set(env), monitoring_host=True))
         if node["role"] == application.ROLE:
             env = {**env, **self._shared_application_environment(state), **application.environment(state, node)}
 
@@ -199,7 +204,8 @@ class Renderer:
             self.pki.copy_node_material(certificate_node, tmp / "pki", include_private_key=node["role"] not in {"edge", "dns-edge"})
             atomic_write(tmp / "compose.yml", dump_yaml(filtered), 0o600)
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
-            self._write_generated_configs(state, node, tmp, monitoring_host or watcher)
+            self._write_generated_configs(state, node, tmp, monitoring_host or watcher or member)
+            monitoring_render.write_files(self, state, node, filtered["services"], tmp)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
@@ -1615,6 +1621,8 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("telemetry")
         if state["features"]["logs"]["mode"] == "centralized":
             profiles.append("logs")
+        if monitoring_cluster.duties(state, node["name"]):
+            profiles.append(monitoring_cluster.PROFILE)
         if self._upload_scanner_enabled(state, node):
             profiles.append("upload-scanner")
         if packet_filter.settings_for(state, node):
@@ -1718,7 +1726,7 @@ chmod 0640 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-sec
                 key_permissions += """chown 0:82 secrets/restic-password
 chmod 0640 secrets/restic-password
 """
-        if self._is_monitoring_host(state, node) or node["role"] == "control":
+        if self._is_monitoring_host(state, node) or node["role"] == "control" or monitoring_cluster.duties(state, node["name"]):
             key_permissions += """if [ "$(id -u)" != "0" ]; then
     echo "Monitoring activation must run as root so the metrics token remains restricted and readable by its consumers." >&2
     exit 1

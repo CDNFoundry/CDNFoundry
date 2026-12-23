@@ -27,7 +27,9 @@ ROLE_PROFILES = {
     "edge": {"edge", "packet-filter"},
     "dns-edge": {"dns", "edge", "packet-filter"},
     "monitoring": {"telemetry"},
-    "hub": {"hub"},
+    # A hub can hold a region's Prometheus.
+    "hub": {"hub", "telemetry"},
+    "observability": {"telemetry"},
     "object-store": {"object-store-node"},
 }
 
