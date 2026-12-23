@@ -86,6 +86,7 @@ Turn it off with `scripts/cdnfoundry-fleet host-network disable-http3 NAME`. `ho
 - A client whose network blocks UDP stays on HTTP/2.
 - A domain that allows HTTP/2 also allows HTTP/3. A domain limited to HTTP/1.1 in its proxy defaults gets no `Alt-Svc` header and answers HTTP/3 with `505`.
 - Request logs and dashboards show the protocol as `h3`.
+- One connection carries 1000 requests. Then NGINX tells the client to open a new one (`GOAWAY`), as it does for HTTP/2. Requests already on their way at that moment are not processed. The protocol lets the client send them again, and browsers do. A load tool that does not retry counts a few failed requests here, and the cell logs none of them.
 
 ### What protects it
 
