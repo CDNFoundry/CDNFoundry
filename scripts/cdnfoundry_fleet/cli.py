@@ -37,7 +37,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -293,6 +293,14 @@ def parser() -> argparse.ArgumentParser:
     database.add_argument("--with-node", help="replace: the node that takes its place, added with add-node --disabled")
     database.add_argument("--change", choices=["enable", "disable", "switchover", "add-replica", "remove-replica", "replace"], help="plan: which change to show")
     database.add_argument("--mode", choices=["enabled", "disabled"], help="pooler: turn connection pooling in transaction mode on or off")
+
+    links = sub.add_parser("network", parents=[command_common], help="The private network between nodes: show the path of every pair (`plan`), accept and apply it (`apply`), check every link (`status`), renew keys (`rotate`), undo the last change (`rollback`), or turn it off (`disable`)")
+    links.add_argument("network_action", choices=("plan", "apply", "status", "rotate", "rollback", "disable"), help="What to do")
+    links.add_argument("--range4", help="IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses")
+    links.add_argument("--range6", help="IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64)")
+    links.add_argument("--port", type=int, help="First UDP port of the tunnel (default 51830)")
+    links.add_argument("--node", action="append", help="rotate: only these nodes (default every node with a tunnel)")
+    links.add_argument("--json", action="store_true", help="Print the result as JSON")
 
     render = sub.add_parser("render", parents=[command_common], help="Generate the host bundles")
     render.add_argument("--node", help="Node name")
@@ -1500,6 +1508,43 @@ def _object_store(args: argparse.Namespace, engine: Any) -> int:
     return EXIT_OK
 
 
+def _network(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.network_ops()
+    action = args.network_action
+    options = {"range4": args.range4, "range6": args.range6, "port": args.port}
+    if action == "status":
+        result = ops.status()
+        if args.json:
+            print(json.dumps(result, indent=2))
+        elif not result["enabled"]:
+            print("The private network is off. `network plan` shows what it would do.")
+        else:
+            for link in result["links"]:
+                seen = f", last handshake {link['handshake']} s ago" if link["handshake"] is not None else ""
+                print(f"{'FAIL' if link['problem'] else 'OK'}  {' <-> '.join(link['nodes'])}: {link['path'] or 'no path'}{seen}" + (f". {link['problem']}" if link["problem"] else ""))
+        return EXIT_EXTERNAL if any(link["problem"] for link in result["links"]) else EXIT_OK
+    if action in {"plan", "apply"}:
+        plan, _ = ops.plan(**options)
+        print("\n".join(plan.describe()))
+        if plan.refusals:
+            return EXIT_VALIDATION
+        if action == "plan":
+            return EXIT_OK
+        _confirm(args, "Set up these paths and move the services onto them")
+        print(json.dumps(ops.apply(**options)))
+        return EXIT_OK
+    if action == "rotate":
+        _confirm(args, "Give the tunnels new keys, one node at a time")
+        print(json.dumps(ops.rotate(args.node)))
+    elif action == "rollback":
+        _confirm(args, "Return to the network configuration from before the last change")
+        print(json.dumps(ops.rollback()))
+    else:
+        _confirm(args, "Turn the private network off and move the services back")
+        print(json.dumps(ops.disable()))
+    return EXIT_OK
+
+
 def _database(args: argparse.Namespace, engine: Any) -> int:
     ops = engine.database_ops()
     action = args.database_action
@@ -1530,6 +1575,7 @@ def _database(args: argparse.Namespace, engine: Any) -> int:
     if action == "plan":
         return EXIT_OK
     _confirm(args, f"Run the database change {change}")
+    engine.sync_network()
     if change == "replace":
         result = ops.replace(args.node, args.with_node)
     elif change in {"add-replica", "remove-replica"}:
@@ -1694,6 +1740,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             changes["interfaces"] = args.interface
         print(json.dumps(packet_filter.enable(engine, args.node, changes)))
         return EXIT_OK
+    if args.command == "network":
+        return _network(args, engine)
     if args.command == "topology":
         from . import topology
 

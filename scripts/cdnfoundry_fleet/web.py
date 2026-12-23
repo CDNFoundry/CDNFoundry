@@ -38,7 +38,9 @@ from . import web_patches as wp
 from . import web_topology as wt
 from . import web_map as wm
 from . import topology as tp
+from . import network
 from .monitor import LiveHealth
+from .network_ops import last_status
 from .progress import Tracker
 from .state import FleetState
 from .vault import Vault
@@ -339,7 +341,8 @@ class FleetWeb:
     def _topology_page(self, state: dict[str, Any]) -> str:
         if not state["nodes"]:
             return '<p class="empty">No nodes yet. Add the control node on the Nodes page, then the roles you plan to run, and this page reviews the design.</p>'
-        result = tp.review(state, self.hardware(), self.topology_pairs, nameservers_error=self.topology_pairs_error)
+        links = self.read(lambda e: last_status(e.work)) if network.enabled(state) else None
+        result = tp.review(state, self.hardware(), self.topology_pairs, nameservers_error=self.topology_pairs_error, links=links)
         parts = [self._topology(state), wt.summary(result)]
         if result["findings"]:
             parts.append("<h2>Findings</h2>" + wt.findings_list(result["findings"]))
@@ -352,6 +355,9 @@ class FleetWeb:
         read = f'Nameserver pairs read from the control plane at {esc(self.topology_pairs_read)}.' if self.topology_pairs is not None else "The nameserver pairs live in the control plane and have not been read in this session."
         parts.append('<div class="actions">' + self.action_form("/topology/refresh", "Read the nameserver pairs", inline=True) + '<a class="btn" href="/inventory">Open Inventory to read hardware</a></div>'
                      f'<p class="hint">{read} Reading is read-only.</p>')
+        if network.enabled(state):
+            parts.append("<h2>Private network links</h2>" + wt.links_section(network.section(state).get("links", {}), network.wanted(state), links, table)
+                         + '<div class="actions">' + self.action_form("/topology/links", "Check the links", inline=True) + "</div>")
         if result["addresses"]:
             parts.append("<h2>Shared nameserver addresses</h2>" + wt.addresses_table(result["addresses"], table))
         parts.append("<h2>How each role is installed</h2>" + wt.install_table(result["install_paths"], table))
@@ -1115,6 +1121,11 @@ class FleetWeb:
                 self.topology_pairs, self.topology_pairs_error, self.topology_pairs_read = answer, "", time.strftime("%Y-%m-%d %H:%M")
                 return f"{len(answer.get('nameservers', []))} nameserver address entries read"
             return job("Read the nameserver pairs", read_pairs, "topology")
+        if path == "/topology/links":
+            def check_links(e: FleetEngine) -> str:
+                found = e.network_ops().status()["links"]
+                return f"{len(found)} links, {sum(1 for row in found if row['problem'])} with a problem"
+            return job("Check the private network links", check_links, "topology")
         if path == "/inventory/refresh":
             return job("Read the hardware of every host", lambda e: f"{len(e.collect_inventory())} host(s) read", "inventory")
         if path.startswith("/nodes/") and path.endswith("/inventory"):

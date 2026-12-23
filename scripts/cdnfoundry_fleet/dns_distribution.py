@@ -80,7 +80,9 @@ def store_endpoint_for_nodes(state: dict[str, Any]) -> str:
     serving = store_module.serving_nodes(state)
     if kind != "distributed" or not serving:
         raise ValidationError("No object store node is available for the DNS nodes to read from")
-    return f"https://{serving[0]['public_ipv4']}:{store_module.S3_PORT}"
+    from .network import store_address  # network reads this module
+
+    return f"https://{store_address(state, serving[0])}:{store_module.S3_PORT}"
 
 
 def store_endpoint_for_primary(state: dict[str, Any]) -> str:

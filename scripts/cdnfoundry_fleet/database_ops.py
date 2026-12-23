@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import database_cluster as model
+from . import network
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .object_store import LifecyclePlan, PlanStep
 from .state import FleetState
@@ -222,7 +223,7 @@ class DatabaseOps:
                     return refuse(f"{name} is not the database standby or witness")
                 if not new or new.get("role") != model.ROLE or new.get("enabled", True):
                     return refuse(f"Add the replacement first: add-node --role database --database-member {kind} --disabled")
-                if new.get("database_member") != kind or not model.address(new):
+                if new.get("database_member") != kind or not (model.address(state, new) or network.enabled(state)):
                     return refuse(f"{other} must be a database {kind} with a private address")
                 plan.steps = [PlanStep(f"replace the etcd vote of {name} with {other}", "the other two members keep the majority"),
                               PlanStep(f"install {other}"),
@@ -451,7 +452,7 @@ class DatabaseOps:
                 candidate["nodes"][old]["enabled"] = False
                 candidate["nodes"][new].update({"enabled": True, "draining": True})
                 candidate["features"]["database_cluster"] = {**model.section(candidate), "joined": [*model.section(candidate).get("joined", []), new]}
-            address = model.bracketed(model.address(self.store.load()["nodes"][new]))
+            address = model.bracketed(model.address(self.store.load(), self.store.load()["nodes"][new]))
             self._on(control, f"{ETCD} exec -T etcd /usr/local/bin/etcdctl member add {new} --peer-urls=http://{address}:{model.ETCD_PEER_PORT}")
             # The survivors learn the new member's address for their access rules and their member lists.
             for node in (control, *[n["name"] for n in model.nodes(self.store.load()) if n["name"] != new]):
