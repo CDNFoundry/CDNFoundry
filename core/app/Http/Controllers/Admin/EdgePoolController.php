@@ -19,6 +19,7 @@ use App\Models\Operation;
 use App\Support\CompressionPolicy;
 use App\Support\EdgePoolEndpointData;
 use App\Support\EdgePoolRoutingData;
+use App\Support\ServingGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +52,9 @@ class EdgePoolController extends Controller
         abort_unless($endpoint->edge_pool_id === $pool->id, 404);
         abort_if($pool->isSimpleAnycast(), 409, 'Simple Anycast participation is managed by cell assignment.');
         $data = EdgePoolEndpointData::validate(array_merge($endpoint->only(['ipv4', 'ipv6', 'withdrawn']), $request->all()), $endpoint, $pool);
-        DB::transaction(function () use ($request, $endpoint, $data): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        $edge = Edge::query()->findOrFail($endpoint->edge_id);
+        ServingGuard::apply(fn () => ServingGuard::impact(['endpoints' => [$endpoint->id => $data]]), $endpoint, $edge->name, $confirmation, $request->user(), $request->ip(), function () use ($request, $endpoint, $data): void {
             $endpoint->update([...$data, 'revision' => $endpoint->revision + 1, 'gateway_state' => 'pending', 'readiness_reason' => 'gateway_not_acknowledged']);
             AuditLog::record($request->user(), 'edge.pool_endpoint_updated', $endpoint, ['revision' => $endpoint->revision], $request->ip());
         });
@@ -207,7 +210,9 @@ class EdgePoolController extends Controller
         } else {
             abort_if(DomainEdgePlacement::query()->where('active_pool_id', $pool->id)->orWhere('target_pool_id', $pool->id)->exists(), 409, 'A pool with active or target placements cannot be disabled.');
         }
-        DB::transaction(function () use ($request, $pool, $state): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        $impact = fn () => ServingGuard::impact($state === 'enable' ? [] : ['pools' => [$pool->id => ['enabled' => false]]]);
+        ServingGuard::apply($impact, $pool, $pool->name, $confirmation, $request->user(), $request->ip(), function () use ($request, $pool, $state): void {
             $pool->update(['enabled' => $state === 'enable', 'revision' => $pool->revision + 1]);
             AuditLog::record($request->user(), 'edge.pool_'.$state.'d', $pool, ['revision' => $pool->revision], $request->ip());
         });

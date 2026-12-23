@@ -1598,7 +1598,15 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
                                 "additionalProperties": true
                             }
                         }
@@ -4812,6 +4820,13 @@
                                     },
                                     "withdrawn": {
                                         "type": "boolean"
+                                    },
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
                                     }
                                 },
                                 "additionalProperties": true
@@ -4986,6 +5001,13 @@
                                 "properties": {
                                     "duration_minutes": {
                                         "type": "integer"
+                                    },
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
                                     }
                                 },
                                 "required": [
@@ -5238,7 +5260,15 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
                                 "additionalProperties": true
                             }
                         }

@@ -8,6 +8,7 @@ use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\Edge;
 use App\Support\GeoVocabulary;
+use App\Support\ServingGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -74,7 +75,8 @@ class EdgeController extends Controller
         $changes = match ($state) {
             'enable' => ['enabled' => true], 'disable' => ['enabled' => false], 'drain' => ['drained' => true], 'undrain' => ['drained' => false], default => abort(404)
         };
-        DB::transaction(function () use ($edge, $changes, $request, $state): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        ServingGuard::apply(fn () => ServingGuard::impact(['edges' => [$edge->id => $changes]]), $edge, $edge->name, $confirmation, $request->user(), $request->ip(), function () use ($edge, $changes, $request, $state): void {
             $edge->update($changes);
             AuditLog::record($request->user(), 'edge.'.$state, $edge, [], $request->ip());
         });

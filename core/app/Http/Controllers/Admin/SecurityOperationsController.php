@@ -13,6 +13,7 @@ use App\Models\DomainEdgePlacement;
 use App\Models\EdgePool;
 use App\Models\Operation;
 use App\Models\SecurityEvent;
+use App\Support\ServingGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,13 +40,12 @@ class SecurityOperationsController extends Controller
         abort_unless($pool->enabled && ! $pool->withdrawn, 409, 'Only an enabled serving pool can enter maintenance.');
         $data = $request->validate([
             'duration_minutes' => ['required', 'integer', 'between:1,'.config('security.emergency_duration_minutes_maximum')],
+            'confirm_name' => ['nullable', 'string', 'max:253'],
         ]);
-        [$mode, $operation] = DispatchEmergencyMode::activate(
-            'pool',
-            (string) $pool->id,
-            ['return_maintenance_response'],
-            (int) $data['duration_minutes'],
-            $request->user(),
+        [$mode, $operation] = ServingGuard::apply(
+            fn () => ServingGuard::impact(['maintenance' => [$pool->id => true]]),
+            $pool, $pool->name, $data['confirm_name'] ?? null, $request->user(), $request->ip(),
+            fn (): array => DispatchEmergencyMode::activate('pool', (string) $pool->id, ['return_maintenance_response'], (int) $data['duration_minutes'], $request->user()),
         );
         AuditLog::record($request->user(), 'security.pool_maintenance_started', $pool, [
             'mode_id' => $mode->id,
@@ -72,7 +72,8 @@ class SecurityOperationsController extends Controller
     public function withdraw(Request $request, EdgePool $pool): JsonResponse
     {
         abort_if($pool->withdrawn, 409, 'The service pool is already withdrawn.');
-        DB::transaction(function () use ($pool, $request): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        ServingGuard::apply(fn () => ServingGuard::impact(['pools' => [$pool->id => ['withdrawn' => true]]]), $pool, $pool->name, $confirmation, $request->user(), $request->ip(), function () use ($pool, $request): void {
             $pool->update(['withdrawn' => true, 'revision' => $pool->revision + 1]);
             AuditLog::record($request->user(), 'edge.pool_withdrawn', $pool, ['revision' => $pool->revision], $request->ip());
         });
