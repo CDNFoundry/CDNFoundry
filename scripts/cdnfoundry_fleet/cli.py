@@ -464,8 +464,8 @@ def parser() -> argparse.ArgumentParser:
     pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
     pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
     pc.add_argument("--ipv6", help="The host's private IPv6 address")
-    hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `status` shows where a host is")
-    hn.add_argument("host_network_action", choices=["enable", "disable", "status"])
+    hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
+    hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
     topo = sub.add_parser("topology", parents=[command_common], help="review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something")
     topo.add_argument("topology_action", choices=["review"], help="review lists each rule the design breaks, the change that fixes it, and the next node to add")
@@ -1790,7 +1790,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             return EXIT_OK
         if not args.node:
             raise ValidationError(f"{args.host_network_action} needs a node name")
-        action = host_network.enable if args.host_network_action == "enable" else host_network.disable
+        action = {"enable": host_network.enable, "disable": host_network.disable, "enable-http3": host_network.enable_http3,
+                  "disable-http3": host_network.disable_http3}[args.host_network_action]
         print(json.dumps(action(engine, args.node)))
         return EXIT_OK
     if args.command == "packet-filter":

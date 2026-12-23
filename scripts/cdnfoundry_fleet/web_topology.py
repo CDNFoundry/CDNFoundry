@@ -72,7 +72,7 @@ def links_section(links: dict[str, dict[str, Any]], wanted: list[str], status: d
             state = wv.state_word("ok", "Up")
         age = found.get("handshake") if found else None
         rows.append([node_links(pair), PATH_WORDS[link.get("path", "")], addresses, "-" if age is None else f"{esc(age)} s ago", state])
-    body = (table(["Nodes", "Path", "Addresses", "Last handshake", "State"], rows, label="Private network links") if rows
+    body = (table(["Nodes", "Path", "Addresses", "Last handshake", "State"], rows, label="Private network links").replace('class="tablewrap"', 'class="tablewrap roomy"', 1) if rows
             else '<p class="empty">No two nodes need a path yet.</p>')
     checked_at = (status or {}).get("checked_at")
     note = f"Last checked {esc(checked_at)}." if checked_at else "The links have not been checked yet."

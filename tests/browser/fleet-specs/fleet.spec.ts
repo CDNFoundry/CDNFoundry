@@ -235,6 +235,23 @@ test('the topology page lists the finding of the seeded fleet with its fix and n
     await expect(page.getByText('were not read')).toBeVisible();
 });
 
+test('the private network links show every path and state, and the check runs', async ({ page }) => {
+    const problems = collect(page);
+    await page.goto('/fixture/links');
+    const links = page.getByRole('region', { name: 'Private network links' });
+    await expect(links.getByRole('row').filter({ hasText: 'fx-standby' })).toContainText('Up');
+    await expect(links.getByRole('row').filter({ hasText: 'fx-edge-as-1' })).toContainText('no recent handshake');
+    await expect(links.getByRole('row').filter({ hasText: 'fx-usage' })).toContainText('Not checked');
+    await expect(links.getByRole('row').filter({ hasText: 'fx-hub-as' })).toContainText('network apply');
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page).toHaveScreenshot('network-links.png', { fullPage: true });
+    await page.getByRole('button', { name: 'Check the links' }).click();
+    await expect(page).toHaveURL(/\/jobs\//);
+    await expect(page.getByTestId('job-state')).toContainText('Finished', { timeout: 30_000 });
+    expect(problems).toEqual([]);
+});
+
 test('every map host opens its details, with a link to its page', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Reset view' }).click();
