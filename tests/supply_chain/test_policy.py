@@ -31,6 +31,8 @@ class ImageReferenceTests(unittest.TestCase):
 
         def execute(command, **kwargs):
             commands.append(command)
+            if command[-1].endswith('/vector.json') and '--show-suppressed' in command and '--format' in command:
+                (Path(directory) / 'vector.classified.json').write_text('{"Results": []}')
             return SimpleNamespace(returncode=1 if command[-1] == references[0] else 0)
 
         with tempfile.TemporaryDirectory() as directory, \
@@ -42,6 +44,24 @@ class ImageReferenceTests(unittest.TestCase):
             self.assertEqual(['failed', 'passed'], [row['status'] for row in summary['results']])
         self.assertFalse(any(command[:2] == ['docker', 'pull'] for command in commands))
         self.assertTrue(any(command[-1] == references[1] for command in commands))
+
+    def test_only_a_finding_with_an_installable_fix_fails_the_image_scan(self):
+        def finding(severity, installed, fixed):
+            return {'VulnerabilityID': 'CVE-TEST', 'PkgName': 'library', 'InstalledVersion': installed, 'FixedVersion': fixed, 'Severity': severity}
+
+        cases = [('lang-pkgs', finding('CRITICAL', 'v4.32.0', ''), 0), ('lang-pkgs', finding('CRITICAL', 'v4.32.0', '5.16.2'), 0),
+                 ('os-pkgs', finding('CRITICAL', '1.0-r0', ''), 0), ('lang-pkgs', finding('HIGH', '1.2.0', '1.2.1, 2.0.0'), 1),
+                 ('os-pkgs', finding('HIGH', '1:2.0-r0', '2.1-r0'), 1), ('lang-pkgs', finding('MEDIUM', '1.2.0', '1.2.1'), 0)]
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / 'image.classified.json'
+            for kind, item, expected in cases:
+                report.write_text(json.dumps({'Results': [{'Class': kind, 'Vulnerabilities': [item]}]}))
+                with self.subTest(item=item), patch.dict(policy.os.environ, {}, clear=True), patch('builtins.print') as printed:
+                    self.assertEqual(expected, policy.blocking_findings(report, 'image'))
+                    if item['Severity'] != 'MEDIUM':
+                        self.assertIn('CVE-TEST', printed.call_args.args[0])
+                with patch.dict(policy.os.environ, {'CDNF_SECURITY_REPORT_ONLY': '1'}), patch('builtins.print'):
+                    self.assertEqual(0, policy.blocking_findings(report, 'image'))
 
     def test_compose_images_require_a_digest_or_the_checked_runtime_variable(self):
         for reference in ('alpine:latest', 'postgres:18', '${ARBITRARY_IMAGE}', '${CDNF_CORE_IMAGE:-mutable}'):
