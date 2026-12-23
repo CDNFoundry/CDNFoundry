@@ -6,15 +6,18 @@ use App\Actions\DispatchEmergencyMode;
 use App\Filament\Admin\Resources\EdgePools\Pages\CreateEdgePool;
 use App\Filament\Admin\Resources\EdgePools\Pages\EditEdgePool;
 use App\Filament\Admin\Resources\EdgePools\Pages\ListEdgePools;
+use App\Filament\Shared\Safeguard;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\DomainEdgePlacement;
 use App\Models\EdgePool;
 use App\Models\EmergencyMode;
 use App\Models\PlatformDnsSetting;
+use App\Support\ChangeImpact;
 use App\Support\EdgeRoutingCompiler;
 use App\Support\FilamentHelp;
 use App\Support\RulesetPins;
+use App\Support\ServingGuard;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -159,14 +162,17 @@ class EdgePoolResource extends Resource
                     AuditLog::record(auth()->user(), 'edge.pool_enabled', $record, ['revision' => $record->revision], request()->ip());
                     ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
                 }),
-                Action::make('disable')->icon('phosphor-prohibit')->color('danger')->requiresConfirmation()->visible(fn (EdgePool $record): bool => $record->enabled)->action(function (EdgePool $record): void {
+                Safeguard::confirm(Action::make('disable')->icon('phosphor-prohibit')->color('danger'), fn (EdgePool $record): ChangeImpact => ServingGuard::impact(['pools' => [$record->id => ['enabled' => false]]]))
+                    ->visible(fn (EdgePool $record): bool => $record->enabled)->action(function (EdgePool $record, array $data, Action $action): void {
                     if (DomainEdgePlacement::query()->where('active_pool_id', $record->id)->orWhere('target_pool_id', $record->id)->exists()) {
                         Notification::make()->danger()->title('Move all active and target placements before disabling this pool')->send();
 
                         return;
                     }
-                    $record->update(['enabled' => false, 'revision' => $record->revision + 1]);
-                    AuditLog::record(auth()->user(), 'edge.pool_disabled', $record, ['revision' => $record->revision], request()->ip());
+                    Safeguard::apply($action, fn () => ServingGuard::impact(['pools' => [$record->id => ['enabled' => false]]]), $record, $record->name, $data, function () use ($record): void {
+                        $record->update(['enabled' => false, 'revision' => $record->revision + 1]);
+                        AuditLog::record(auth()->user(), 'edge.pool_disabled', $record, ['revision' => $record->revision], request()->ip());
+                    });
                     ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
                 }),
                 Action::make('delete')->label('Delete')->icon('phosphor-trash')->color('danger')->requiresConfirmation()
@@ -188,9 +194,12 @@ class EdgePoolResource extends Resource
                         $record->delete();
                         Notification::make()->success()->title('Service pool deleted')->send();
                     }),
-                Action::make('withdraw')->icon('phosphor-arrow-u-up-left')->color('danger')->requiresConfirmation()->visible(fn (EdgePool $record): bool => ! $record->withdrawn)->action(function (EdgePool $record): void {
-                    $record->update(['withdrawn' => true, 'revision' => $record->revision + 1]);
-                    AuditLog::record(auth()->user(), 'edge.pool_withdrawn', $record, ['revision' => $record->revision], request()->ip());
+                Safeguard::confirm(Action::make('withdraw')->icon('phosphor-arrow-u-up-left')->color('danger'), fn (EdgePool $record): ChangeImpact => ServingGuard::impact(['pools' => [$record->id => ['withdrawn' => true]]]))
+                    ->visible(fn (EdgePool $record): bool => ! $record->withdrawn)->action(function (EdgePool $record, array $data, Action $action): void {
+                    Safeguard::apply($action, fn () => ServingGuard::impact(['pools' => [$record->id => ['withdrawn' => true]]]), $record, $record->name, $data, function () use ($record): void {
+                        $record->update(['withdrawn' => true, 'revision' => $record->revision + 1]);
+                        AuditLog::record(auth()->user(), 'edge.pool_withdrawn', $record, ['revision' => $record->revision], request()->ip());
+                    });
                     ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
                 }),
                 Action::make('restore')->icon('phosphor-arrow-counter-clockwise')->color('success')->visible(fn (EdgePool $record): bool => $record->withdrawn)->action(function (EdgePool $record): void {
@@ -198,13 +207,16 @@ class EdgePoolResource extends Resource
                     AuditLog::record(auth()->user(), 'edge.pool_restored', $record, ['revision' => $record->revision], request()->ip());
                     ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
                 }),
-                Action::make('maintenance')->icon('phosphor-wrench')->label('Maintenance')->color('warning')->requiresConfirmation()
+                Safeguard::confirm(
+                    Action::make('maintenance')->icon('phosphor-wrench')->label('Maintenance')->color('warning'),
+                    fn (EdgePool $record): ChangeImpact => ServingGuard::impact(['maintenance' => [$record->id => true]]),
+                    [TextInput::make('duration_minutes')->label('Automatic expiry (minutes)')->numeric()->default(30)->minValue(1)->maxValue(config('security.emergency_duration_minutes_maximum'))->required()],
+                )
                     ->visible(fn (EdgePool $record): bool => $record->enabled && ! $record->withdrawn
                         && ! EmergencyMode::query()->where('target_type', 'pool')->where('target_id', (string) $record->id)->where('active', true)->exists())
-                    ->schema([
-                        TextInput::make('duration_minutes')->label('Automatic expiry (minutes)')->numeric()->default(30)->minValue(1)->maxValue(config('security.emergency_duration_minutes_maximum'))->required(),
-                    ])->action(function (EdgePool $record, array $data): void {
-                        [$mode, $operation] = DispatchEmergencyMode::activate('pool', (string) $record->id, ['return_maintenance_response'], (int) $data['duration_minutes'], auth()->user());
+                    ->action(function (EdgePool $record, array $data, Action $action): void {
+                        [$mode, $operation] = Safeguard::apply($action, fn () => ServingGuard::impact(['maintenance' => [$record->id => true]]), $record, $record->name, $data,
+                            fn (): array => DispatchEmergencyMode::activate('pool', (string) $record->id, ['return_maintenance_response'], (int) $data['duration_minutes'], auth()->user()));
                         AuditLog::record(auth()->user(), 'security.pool_maintenance_started', $record, ['mode_id' => $mode->id, 'expires_at' => $mode->expires_at], request()->ip());
                         Notification::make()->warning()->title('Pool maintenance queued')->body("Operation {$operation->id} will return HTTP 503 from this pool's cells until the control is cleared or expires.")->send();
                     }),

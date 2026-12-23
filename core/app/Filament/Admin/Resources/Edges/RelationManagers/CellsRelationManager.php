@@ -2,6 +2,7 @@
 
 namespace App\Filament\Admin\Resources\Edges\RelationManagers;
 
+use App\Filament\Shared\Safeguard;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
@@ -11,9 +12,11 @@ use App\Models\EdgeCell;
 use App\Models\EdgePool;
 use App\Models\EdgeTask;
 use App\Models\Operation;
+use App\Support\ChangeImpact;
 use App\Support\FilamentHelp;
 use App\Support\PlatformSettings;
 use App\Support\RulesetPins;
+use App\Support\ServingGuard;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Select;
@@ -170,7 +173,9 @@ class CellsRelationManager extends RelationManager
                             Notification::make()->success()->title('Service pool unassigned')
                                 ->body("{$cell->name} is now free. You can delete {$pool->name} after unassigning its remaining cells and removing active domain placements.")->send();
                         }),
-                    Action::make('drain')->icon('phosphor-pause-circle')->requiresConfirmation()->visible(fn (EdgeCell $record): bool => ! $record->drained)->action(fn (EdgeCell $record) => self::queue($record, 'drain')),
+                    Safeguard::confirm(Action::make('drain')->icon('phosphor-pause-circle'), fn (EdgeCell $record): ChangeImpact => ServingGuard::impact(['cells' => [$record->id => ['drained' => true]]]))
+                        ->visible(fn (EdgeCell $record): bool => ! $record->drained)
+                        ->action(fn (EdgeCell $record, array $data, Action $action) => Safeguard::apply($action, fn () => ServingGuard::impact(['cells' => [$record->id => ['drained' => true]]]), $record, $record->name, $data, fn () => self::queue($record, 'drain'))),
                     Action::make('undrain')->icon('phosphor-play-circle')->visible(fn (EdgeCell $record): bool => $record->drained)->action(fn (EdgeCell $record) => self::queue($record, 'undrain')),
                     Action::make('restart')->icon('phosphor-arrows-counter-clockwise')->color('warning')->requiresConfirmation()->action(fn (EdgeCell $record) => self::queue($record, 'restart')),
                 ])->label('Cell actions')->icon('phosphor-dots-three'),
