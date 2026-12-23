@@ -168,6 +168,8 @@ final class AnalyticsStore
         }
         $scope = $this->edgeScope($domain);
         $parameters = $this->parameters($range, $domain);
+        // Only these two views read request rows; every other one reads rollups, which are exact.
+        $weighted = in_array($view, ['security-paths', 'security-agents'], true) && RawRequestRows::anyPartial($domain);
         [$select, $group, $order, $table] = match ($view) {
             'timeseries', 'traffic' => ['toStartOfHour(interval_start) AS bucket, sum(requests) AS requests, sum(bytes_in) AS bytes_in, sum(bytes_out) AS bytes_out', 'bucket', 'bucket', 'edge_hourly'],
             'status-codes' => ['status, sum(requests) AS requests', 'status', 'sum(requests) DESC, status', 'edge_hourly'],
@@ -177,7 +179,8 @@ final class AnalyticsStore
             'origin' => ['sum(origin_errors) AS errors, sum(origin_latency_sum) AS latency_sum_ms, sum(origin_latency_samples) AS latency_samples, if(latency_samples = 0, 0, latency_sum_ms / latency_samples) AS average_latency_ms', '', 'errors DESC', 'edge_hourly'],
             'edges' => ['edge_id, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'edge_id', 'sum(requests) DESC, edge_id', 'edge_hourly'],
             'domains' => ["domain_id, sum(requests) AS requests, sum(bytes_in) AS bytes_in, sum(bytes_out) AS bytes_out, sumIf(requests, cache_status = 'HIT') AS cache_hits, sum(origin_errors) AS origin_errors, sum(security_blocks) AS security_blocks", 'domain_id', 'sum(requests) DESC, domain_id', 'edge_hourly'],
-            'compression' => self::singleDomain($domain) !== null
+            // A sampled domain's rows are a part of its requests, so its totals come from the rollup.
+            'compression' => self::singleDomain($domain) !== null && ! RawRequestRows::partial(self::singleDomain($domain))
                 ? ['compression_encoding AS encoding, compression_profile AS profile, compression_fallback AS fallback, count() AS requests, sum(bytes_out) AS delivered_bytes, round(sum(bytes_out * compression_ratio)) AS identity_bytes, greatest(identity_bytes - delivered_bytes, 0) AS bytes_saved, if(identity_bytes = 0, 0, round(bytes_saved / identity_bytes, 6)) AS savings_ratio', 'encoding, profile, fallback', 'bytes_saved DESC, encoding, profile, fallback', 'edge_events']
                 : ['compression_encoding AS encoding, compression_profile AS profile, compression_fallback AS fallback, sum(requests) AS requests, sum(compressed_bytes) AS delivered_bytes, round(sum(uncompressed_bytes)) AS identity_bytes, greatest(identity_bytes - delivered_bytes, 0) AS bytes_saved, if(identity_bytes = 0, 0, round(bytes_saved / identity_bytes, 6)) AS savings_ratio', 'encoding, profile, fallback', 'bytes_saved DESC, encoding, profile, fallback', 'edge_compression_hourly'],
             'volume-edges' => ['edge_id, sum(requests) AS requests, sum(bytes_in) AS upload_bytes, sum(bytes_sent) AS download_bytes', 'edge_id', 'download_bytes DESC, edge_id', 'edge_volume_hourly'],
@@ -188,8 +191,8 @@ final class AnalyticsStore
             'security-actions' => ['action, sum(requests) AS requests, sumIf(requests, action != \'allowed\') AS mitigated', 'action', 'sum(requests) DESC, action', 'security_hourly'],
             'security-countries' => ['country, sum(requests) AS requests, sumIf(requests, action != \'allowed\') AS mitigated', 'country', 'mitigated DESC, sum(requests) DESC, country', 'security_hourly'],
             'security-asns' => ['asn, sum(requests) AS requests, sumIf(requests, action != \'allowed\') AS mitigated', 'asn', 'mitigated DESC, sum(requests) DESC, asn', 'security_hourly'],
-            'security-paths' => ["path, count() AS requests, countIf(security_action = 'block' OR security_rule != '') AS mitigated", 'path', 'mitigated DESC, requests DESC, path', 'edge_events'],
-            'security-agents' => ["user_agent, count() AS requests, countIf(security_action = 'block' OR security_rule != '') AS mitigated", 'user_agent', 'mitigated DESC, requests DESC, user_agent', 'edge_events'],
+            'security-paths' => ['path, '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block' OR security_rule != ''").' AS mitigated', 'path', 'mitigated DESC, requests DESC, path', 'edge_events'],
+            'security-agents' => ['user_agent, '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block' OR security_rule != ''").' AS mitigated', 'user_agent', 'mitigated DESC, requests DESC, user_agent', 'edge_events'],
             'dns' => ['qtype, rcode, sum(queries) AS queries', 'qtype, rcode', 'sum(queries) DESC, qtype, rcode', 'dns_hourly'],
             default => throw ValidationException::withMessages(['view' => 'The analytics view is invalid.']),
         };
@@ -214,7 +217,9 @@ final class AnalyticsStore
         $settings = [];
         if ($view === 'security-paths') {
             // Ranked by mitigated requests first, so the candidates are the most mitigated paths and the busiest ones.
-            $source = $this->amongBusiest($source, 'path', ["topKIf(1000, 3)(path, security_action = 'block' OR security_rule != '')", 'topK(1000, 3)(path)']);
+            $source = $this->amongBusiest($source, 'path', $weighted
+                ? ["topKWeightedIf(1000, 3)(path, sample_weight, security_action = 'block' OR security_rule != '')", 'topKWeighted(1000, 3)(path, sample_weight)']
+                : ["topKIf(1000, 3)(path, security_action = 'block' OR security_rule != '')", 'topK(1000, 3)(path)']);
             $settings = $this->twoReads();
         }
 
@@ -291,7 +296,8 @@ final class AnalyticsStore
             "SELECT {$select} FROM cdnf.edge_hourly WHERE {$scope} AND ({$extra}) AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64} GROUP BY {$group} ORDER BY {$order} LIMIT 15",
             $this->parameters($range, $domain),
         );
-        $raw = function (string $select, string $group, string $order, string $extra = '1', string $source = 'edge_events', ?string $sourceScope = null) use ($domain, $rawRange, $scope): array {
+        $weighted = self::singleDomain($domain) !== null && RawRequestRows::partial(self::singleDomain($domain));
+        $raw = function (string $select, string $group, string $order, string $extra = '1', string $source = 'edge_events', ?string $sourceScope = null) use ($domain, $rawRange, $scope, $weighted): array {
             if ($rawRange === null || self::singleDomain($domain) === null) {
                 return [];
             }
@@ -299,7 +305,7 @@ final class AnalyticsStore
             $paths = str_contains($group, 'path');
 
             return $this->query(
-                "SELECT {$select} FROM ".($paths ? $this->amongBusiest($events, "({$group})", ["topK(100, 10)(({$group}))"]) : $events)." GROUP BY {$group} ORDER BY {$order} LIMIT 15",
+                "SELECT {$select} FROM ".($paths ? $this->amongBusiest($events, "({$group})", [$weighted ? "topKWeighted(100, 10)(({$group}), sample_weight)" : "topK(100, 10)(({$group}))"]) : $events)." GROUP BY {$group} ORDER BY {$order} LIMIT 15",
                 $this->parameters($rawRange, $domain),
                 $paths ? $this->twoReads() : [],
             );
@@ -317,6 +323,9 @@ final class AnalyticsStore
             $hours === 1 => 'the last hour of the range',
             default => "the last {$hours} hours of the range",
         };
+        if ($rawRange !== null && $weighted) {
+            $rawWindow .= ', estimated from sampled rows';
+        }
         // Cache results are few, so their share of the listed rows is their share of the range.
         $shares = static function (array $rows): array {
             $total = max(1, array_sum(array_column($rows, 'requests')));
@@ -335,7 +344,7 @@ final class AnalyticsStore
                 ['key' => 'edges', 'title' => 'Edges', 'description' => "Requests served by each edge over {$window}.", 'columns' => ['edge_id' => 'Edge', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
                     'rows' => $aggregate('edge_id, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'edge_id', 'sum(requests) DESC', $status)],
                 ['key' => 'paths', 'title' => 'Most requested paths', 'description' => "Paths by request count in {$rawWindow}.", 'columns' => ['hostname' => 'Hostname', 'path' => 'Path', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
-                    'rows' => $raw('hostname, path, count() AS requests, sum(bytes_out) AS bytes_out', 'hostname, path', 'requests DESC', "event_type = 'request' AND {$status}")],
+                    'rows' => $raw('hostname, path, '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::sum($weighted, 'bytes_out').' AS bytes_out', 'hostname, path', 'requests DESC', "event_type = 'request' AND {$status}")],
             ],
             'cache' => [
                 ['key' => 'outcomes', 'title' => 'Cache outcomes', 'description' => "How requests were answered over {$window}.", 'columns' => ['cache_status' => 'Cache result', 'requests' => 'Requests', 'share' => 'Share', 'bytes_out' => 'Bandwidth'],
@@ -343,17 +352,17 @@ final class AnalyticsStore
                 ['key' => 'hostnames', 'title' => 'Hostnames with the most misses and bypasses', 'description' => "Hostnames that reached the origin most often over {$window}.", 'columns' => ['hostname' => 'Hostname', 'requests' => 'Uncached requests'],
                     'rows' => $aggregate('hostname, sum(requests) AS requests', 'hostname', 'sum(requests) DESC', "hostname != '' AND upper(cache_status) IN ('MISS', 'BYPASS', 'EXPIRED')")],
                 ['key' => 'paths', 'title' => 'Paths that miss or bypass the cache', 'description' => "Candidates for a longer cache time in {$rawWindow}.", 'columns' => ['hostname' => 'Hostname', 'path' => 'Path', 'cache_status' => 'Cache result', 'requests' => 'Requests'],
-                    'rows' => $raw('hostname, path, cache_status, count() AS requests', 'hostname, path, cache_status', 'requests DESC', "event_type = 'request' AND upper(cache_status) IN ('MISS', 'BYPASS', 'EXPIRED')")],
+                    'rows' => $raw('hostname, path, cache_status, '.RawRequestRows::count($weighted).' AS requests', 'hostname, path, cache_status', 'requests DESC', "event_type = 'request' AND upper(cache_status) IN ('MISS', 'BYPASS', 'EXPIRED')")],
             ],
             'origin' => [
                 ['key' => 'failures', 'title' => 'Origin failures by hostname', 'description' => "Requests that failed at the origin or returned 5xx in {$rawWindow}.", 'columns' => ['hostname' => 'Hostname', 'failures' => 'Failures', 'origin_error' => 'Most common error'],
-                    'rows' => $raw('hostname, count() AS failures, topKIf(1)(origin_error, origin_error != \'\')[1] AS origin_error', 'hostname', 'failures DESC', "event_type = 'request' AND (status >= 500 OR origin_error != '')")],
+                    'rows' => $raw('hostname, '.RawRequestRows::count($weighted).' AS failures, topKIf(1)(origin_error, origin_error != \'\')[1] AS origin_error', 'hostname', 'failures DESC', "event_type = 'request' AND (status >= 500 OR origin_error != '')")],
                 ['key' => 'reasons', 'title' => 'Origin error reasons', 'description' => "What the edge recorded when the origin failed, in {$rawWindow}.", 'columns' => ['origin_error' => 'Reason', 'requests' => 'Requests'],
-                    'rows' => $raw('origin_error, count() AS requests', 'origin_error', 'requests DESC', "origin_error != ''")],
+                    'rows' => $raw('origin_error, '.RawRequestRows::count($weighted).' AS requests', 'origin_error', 'requests DESC', "origin_error != ''")],
                 ['key' => 'slowest', 'title' => 'Slowest origins', 'description' => "Average origin response time per hostname in {$rawWindow}.", 'columns' => ['hostname' => 'Hostname', 'average_ms' => 'Average (ms)', 'samples' => 'Samples'],
-                    'rows' => $raw('hostname, round(avg(origin_latency_ms)) AS average_ms, count() AS samples', 'hostname', 'average_ms DESC', 'origin_latency_ms IS NOT NULL')],
+                    'rows' => $raw('hostname, round('.($weighted ? 'avgWeighted(origin_latency_ms, sample_weight)' : 'avg(origin_latency_ms)').') AS average_ms, '.RawRequestRows::count($weighted).' AS samples', 'hostname', 'average_ms DESC', 'origin_latency_ms IS NOT NULL')],
                 ['key' => 'failed_paths', 'title' => 'Failed paths', 'description' => "Paths with the most 5xx responses in {$rawWindow}.", 'columns' => ['hostname' => 'Hostname', 'path' => 'Path', 'status' => 'Status', 'requests' => 'Requests'],
-                    'rows' => $raw('hostname, path, status, count() AS requests', 'hostname, path, status', 'requests DESC', "event_type = 'request' AND status >= 500")],
+                    'rows' => $raw('hostname, path, status, '.RawRequestRows::count($weighted).' AS requests', 'hostname, path, status', 'requests DESC', "event_type = 'request' AND status >= 500")],
             ],
             'dns' => [
                 ['key' => 'types', 'title' => 'Query types and responses', 'description' => "DNS answers by type and response code over {$window}.", 'columns' => ['qtype' => 'Type', 'rcode' => 'Response', 'queries' => 'Queries'],
@@ -432,6 +441,8 @@ final class AnalyticsStore
         $measures = $by === null ? array_keys(self::RESPONSE_TIME_MEASURES) : array_values(array_unique(['total', 'origin', $order]));
         $scope = $this->edgeScope($domain);
         $parameters = $this->parameters($range, $domain);
+        // Only the breakdown by path reads request rows.
+        $weighted = in_array('path', $keys, true) && self::singleDomain($domain) !== null && RawRequestRows::anyPartial($domain);
         if ($edgeId !== null) {
             $scope .= ' AND edge_id = {edge_id:String}';
             $parameters['edge_id'] = $edgeId;
@@ -450,10 +461,14 @@ final class AnalyticsStore
             }
             foreach ($measures as $measure) {
                 [$sample, $value] = self::RESPONSE_TIME_MEASURES[$measure]['raw'];
-                $select[] = "countIf({$sample}) AS {$measure}_requests, quantilesTDigestIf{$levels}({$value}, {$sample}) AS {$measure}_quantiles";
+                $quantiles = $weighted ? "quantilesTDigestWeightedIf{$levels}({$value}, sample_weight, {$sample})" : "quantilesTDigestIf{$levels}({$value}, {$sample})";
+                $select[] = RawRequestRows::count($weighted, $sample)." AS {$measure}_requests, {$quantiles} AS {$measure}_quantiles";
             }
             $events = "cdnf.edge_events WHERE {$scope} AND event_type != 'tls' AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64}";
-            $source = $this->amongBusiest($events, '(hostname, path)', ['topKIf('.self::RESPONSE_TIME_ROWS.', 10)((hostname, path), '.self::RESPONSE_TIME_MEASURES[$order]['raw'][0].')']);
+            $sample = self::RESPONSE_TIME_MEASURES[$order]['raw'][0];
+            $source = $this->amongBusiest($events, '(hostname, path)', [$weighted
+                ? 'topKWeightedIf('.self::RESPONSE_TIME_ROWS.", 10)((hostname, path), sample_weight, {$sample})"
+                : 'topKIf('.self::RESPONSE_TIME_ROWS.", 10)((hostname, path), {$sample})"]);
             $settings = $this->twoReads();
         } else {
             foreach ($measures as $measure) {
@@ -540,9 +555,10 @@ final class AnalyticsStore
     public function topUrls(Domain|array $domain, array $range): array
     {
         $this->requireSingleDomain($domain, 'Paths');
+        $weighted = RawRequestRows::anyPartial($domain);
         $events = 'cdnf.edge_events WHERE '.$this->edgeScope($domain).' AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64}'.$this->dimensionSql('raw');
 
-        return $this->query('SELECT path, count() AS requests, sum(bytes_out) AS bytes_out FROM '.$this->amongBusiest($events, 'path', ['topK(100, 10)(path)']).' GROUP BY path ORDER BY requests DESC, path LIMIT 100', [...$this->parameters($range, $domain), ...$this->dimensionParameters('raw')], $this->twoReads());
+        return $this->query('SELECT path, '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::sum($weighted, 'bytes_out').' AS bytes_out FROM '.$this->amongBusiest($events, 'path', [$weighted ? 'topKWeighted(100, 10)(path, sample_weight)' : 'topK(100, 10)(path)']).' GROUP BY path ORDER BY requests DESC, path LIMIT 100', [...$this->parameters($range, $domain), ...$this->dimensionParameters('raw')], $this->twoReads());
     }
 
     /**
@@ -593,7 +609,8 @@ final class AnalyticsStore
                     ? $statusFilter
                     : "({$filter}) AND {$statusFilter}";
             }
-            $rows = $this->query("SELECT occurred_at, event_id, domain_id, hostname, method, path, status, bytes_in, bytes_out, cache_status, origin_latency_ms, origin_error, tls_error, security_action, security_reason, edge_id, client_ip, country, continent, event_type, compression_encoding, compression_ratio, compression_profile, compression_fallback, waf_profile, waf_rule_id, waf_score, waf_action, waf_processing_us, waf_body_limit, waf_exclusion_id, waf_engine, upload_verdict, upload_reason, upload_engine, challenge_stage, challenge_solve_ms FROM cdnf.edge_events WHERE {$scope} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND {$cursorSql} AND ({$filter}) AND {$filters->sql()} ORDER BY occurred_at DESC, event_id DESC LIMIT 101", $parameters);
+            $weight = RawRequestRows::anyPartial($domain) ? ', sample_weight' : '';
+            $rows = $this->query("SELECT occurred_at, event_id, domain_id, hostname, method, path, status, bytes_in, bytes_out, cache_status, origin_latency_ms, origin_error, tls_error, security_action, security_reason, edge_id, client_ip, country, continent, event_type, compression_encoding, compression_ratio, compression_profile, compression_fallback, waf_profile, waf_rule_id, waf_score, waf_action, waf_processing_us, waf_body_limit, waf_exclusion_id, waf_engine, upload_verdict, upload_reason, upload_engine, challenge_stage, challenge_solve_ms{$weight} FROM cdnf.edge_events WHERE {$scope} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND {$cursorSql} AND ({$filter}) AND {$filters->sql()} ORDER BY occurred_at DESC, event_id DESC LIMIT 101", $parameters);
         }
         $hasMore = count($rows) > 100;
         $rows = array_slice($rows, 0, 100);
@@ -943,13 +960,15 @@ final class AnalyticsStore
     /** Counts the stored request events of a domain that satisfy a SQL condition, with the number of events examined. */
     public function countEvents(int $domainId, CarbonImmutable $from, string $condition, array $parameters): array
     {
-        $rows = $this->query("SELECT count() AS examined, countIf({$condition}) AS matched FROM cdnf.edge_events WHERE domain_id = {domain:UInt64} AND event_type = 'request' AND occurred_at >= {from:DateTime64}",
+        $weighted = RawRequestRows::anyPartial(Domain::query()->find($domainId));
+        $rows = $this->query('SELECT '.RawRequestRows::count($weighted).' AS examined, '.RawRequestRows::count($weighted, $condition)." AS matched FROM cdnf.edge_events WHERE domain_id = {domain:UInt64} AND event_type = 'request' AND occurred_at >= {from:DateTime64}",
             [...$parameters, 'domain' => $domainId, 'from' => $from->utc()->format('Y-m-d H:i:s.u')]);
 
         return ['examined' => (int) ($rows[0]['examined'] ?? 0), 'matched' => (int) ($rows[0]['matched'] ?? 0)];
     }
 
-    public function metadata(array $range): array
+    /** @param  Domain|array<int, Domain>|null|false  $domain  the domains the answer covers; false for an answer without request rows */
+    public function metadata(array $range, Domain|array|null|false $domain = false): array
     {
         $delay = app(PlatformSettings::class)->integer('telemetry', 'finalization_delay_minutes');
         $finalizedUntil = CarbonImmutable::now('UTC')->subMinutes($delay);
@@ -961,7 +980,9 @@ final class AnalyticsStore
             'resolution' => ($range['raw'] ?? false) ? 'exact' : 'hour',
             'units' => ['bandwidth' => 'bytes', 'latency' => 'milliseconds'],
             'finalized_until' => $finalizedUntil->toIso8601String(), 'finalization_delay_minutes' => $delay,
-            'partial' => $range['to']->isAfter($finalizedUntil), 'sampling' => 'none',
+            'partial' => $range['to']->isAfter($finalizedUntil),
+            // Totals are exact either way. raw_rows: lists read from stored request rows cover a sample of them.
+            'sampling' => $domain !== false && RawRequestRows::anyPartial($domain) ? 'raw_rows' : 'none',
         ];
     }
 

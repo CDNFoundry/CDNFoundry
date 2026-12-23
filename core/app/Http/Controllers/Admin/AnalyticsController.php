@@ -14,21 +14,21 @@ class AnalyticsController extends Controller
     {
         $range = $store->range($request);
 
-        return response()->json(['data' => $store->summary(null, $range), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->summary(null, $range), 'meta' => $store->metadata($range, null)]);
     }
 
     public function view(Request $request, string $view, AnalyticsStore $store): JsonResponse
     {
         $range = $store->range($request);
 
-        return response()->json(['data' => $store->aggregate(null, $range, $view), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->aggregate(null, $range, $view), 'meta' => $store->metadata($range, null)]);
     }
 
     public function compression(Request $request, AnalyticsStore $store): JsonResponse
     {
         $range = $store->range($request);
 
-        return response()->json(['data' => $store->aggregate(null, $range, 'compression'), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->aggregate(null, $range, 'compression'), 'meta' => $store->metadata($range, null)]);
     }
 
     public function responseTime(Request $request, AnalyticsStore $store): JsonResponse
@@ -37,6 +37,6 @@ class AnalyticsController extends Controller
         $by = $input['by'] ?? null;
         $range = $store->range($request, $by === 'path');
 
-        return response()->json(['data' => $store->responseTimes(null, $range, $by, $input['order'] ?? 'total', cache: $input['cache'] ?? null), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->responseTimes(null, $range, $by, $input['order'] ?? 'total', cache: $input['cache'] ?? null), 'meta' => $store->metadata($range, null)]);
     }
 }

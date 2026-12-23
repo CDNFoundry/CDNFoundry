@@ -44,7 +44,7 @@ trait QueriesLogs
         $decoded = $this->decodeCursor($cursor);
         $parameters = [...$this->parameters($range, $domain), ...$filters->parameters(), 'limit' => $limit + 1,
             'cursor_time' => $decoded['occurred_at'] ?? '9999-12-31 23:59:59.999', 'cursor_id' => $decoded['event_id'] ?? 'ffffffff-ffff-ffff-ffff-ffffffffffff'];
-        $columns = implode(', ', $internal ? [...self::LOG_COLUMNS, ...self::INTERNAL_LOG_COLUMNS] : self::LOG_COLUMNS);
+        $columns = implode(', ', $this->logColumns($domain, $internal));
         // The plain time bound lets the (domain_id, occurred_at) key skip everything after the cursor; the tuple alone does not.
         $rows = $this->query("SELECT {$columns} FROM cdnf.edge_events WHERE {$this->logWhere($domain, $filters)} AND occurred_at <= {cursor_time:DateTime64} AND (occurred_at, event_id) < ({cursor_time:DateTime64}, {cursor_id:UUID}) ORDER BY occurred_at DESC, event_id DESC LIMIT {limit:UInt32}", $parameters);
         $hasMore = count($rows) > $limit;
@@ -70,7 +70,7 @@ trait QueriesLogs
      */
     public function exportLogEvents(Domain|array|null $domain, array $range, LogFilters $filters, ?array $after, bool $internal, int $limit): \Generator
     {
-        $columns = implode(', ', $internal ? [...self::LOG_COLUMNS, ...self::INTERNAL_LOG_COLUMNS] : self::LOG_COLUMNS);
+        $columns = implode(', ', $this->logColumns($domain, $internal));
         $parameters = [...$this->parameters($range, $domain), ...$filters->parameters(), 'limit' => $limit];
         $resume = '1';
         if ($after !== null) {
@@ -102,13 +102,26 @@ trait QueriesLogs
      */
     public function logOutcomes(Domain|array|null $domain, array $range, LogFilters $filters, int $step): array
     {
-        $counts = implode(', ', array_map(fn (string $outcome): string => 'countIf('.LogFilters::outcomeSql($outcome).") AS {$outcome}_requests", array_keys(LogFilters::OUTCOMES)));
+        // Where rows are sampled each one is weighed, so the chart estimates every request.
+        $weighted = RawRequestRows::anyPartial($domain);
+        $counts = implode(', ', array_map(fn (string $outcome): string => RawRequestRows::count($weighted, LogFilters::outcomeSql($outcome))." AS {$outcome}_requests", array_keys(LogFilters::OUTCOMES)));
         $rows = $this->query("SELECT intDiv(toUnixTimestamp(occurred_at), {step:UInt32}) * {step:UInt32} AS bucket, {$counts} FROM cdnf.edge_events WHERE {$this->logWhere($domain, $filters)} GROUP BY bucket ORDER BY bucket LIMIT 1000", [...$this->parameters($range, $domain), ...$filters->parameters(), 'step' => max(1, $step)]);
 
         return array_map(fn (array $row): array => [
             'bucket' => (int) $row['bucket'], 'cache' => (int) $row['cache_requests'], 'origin' => (int) $row['origin_requests'],
             'blocked' => (int) $row['blocked_requests'], 'edge' => (int) $row['edge_requests'],
         ], $rows);
+    }
+
+    /**
+     * The stored fields one read selects. Where rows are sampled, each says how many requests it stands for.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return list<string>
+     */
+    private function logColumns(Domain|array|null $domain, bool $internal): array
+    {
+        return [...self::LOG_COLUMNS, ...($internal ? self::INTERNAL_LOG_COLUMNS : []), ...(RawRequestRows::anyPartial($domain) ? ['sample_weight'] : [])];
     }
 
     /** @param  Domain|array<int, Domain>|null  $domain */
