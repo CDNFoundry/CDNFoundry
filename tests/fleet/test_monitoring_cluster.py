@@ -9,8 +9,9 @@ import yaml
 
 from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  (fixtures)
 
-from cdnfoundry_fleet import monitoring_cluster as cluster
-from cdnfoundry_fleet.common import ValidationError
+from cdnfoundry_fleet import monitoring_cluster as cluster, node_lifecycle as node_plans
+from cdnfoundry_fleet.common import FleetError, ValidationError
+from cdnfoundry_fleet.monitoring_cluster_ops import MonitoringOps
 from cdnfoundry_fleet.render import Renderer
 from cdnfoundry_fleet.state import FleetState
 
@@ -193,6 +194,104 @@ def test_a_member_needs_a_private_address_and_cannot_be_removed_from_the_plan(st
         store.remove_node(store.load(), "obs-1")
     with pytest.raises(ValidationError):
         store.update_node(store.load(), "obs-1", {"private_address": "10.20.0.10"})
+
+
+# -- the lifecycle -----------------------------------------------------------------------------------------
+
+class Fleet:
+    """Records what the lifecycle does on hosts; `down` names nodes that do not answer."""
+
+    def __init__(self, store: FleetState, work: Path) -> None:  # noqa: F811
+        self.store, self.events, self.down, self.fail_apply = store, [], set(), 0
+        self.ops = MonitoringOps(store, work, run=self.run, push=lambda n: self.events.append(("push", n)), apply_config=self.apply,
+                                 installed=lambda: set(store.load()["nodes"]), say=lambda _: None, sleep=lambda _: None, now=self.tick)
+        self.clock = 0.0
+
+    def tick(self) -> float:
+        self.clock += 400
+        return self.clock
+
+    def run(self, node: str, command: str) -> str:
+        if node in self.down:
+            raise FleetError("unreachable")
+        self.events.append(("run", node, command))
+        return ""
+
+    def apply(self) -> None:
+        self.events.append(("apply", cluster.alertmanagers(self.store.load())))
+        if self.fail_apply:
+            self.fail_apply -= 1
+            raise FleetError("a host failed")
+
+    def stopped(self, node: str) -> str:
+        return " ".join(e[2] for e in self.events if e[0] == "run" and e[1] == node and "docker rm" in e[2])
+
+
+def test_a_member_serves_before_anything_points_at_it(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    hosts = Fleet(store, tmp_path)
+    assert hosts.ops.add("alertmanager", "obs-1") == {"added": "obs-1", "service": "alertmanager"}
+    order = [e[0] if e[0] != "run" else ("start" if "start.sh" in e[2] else "ready" if "/-/ready" in e[2] else "run") for e in hosts.events]
+    assert order == ["push", "start", "ready", "apply"]
+    hosts.ops.add("alertmanager", "obs-2")
+    assert cluster.alertmanagers(store.load()) == ["control-1", "obs-1", "obs-2"]
+
+
+def test_removing_a_member_keeps_a_working_pair_and_quorum(store, tmp_path) -> None:  # noqa: F811
+    full(store)
+    hosts = Fleet(store, tmp_path)
+    hosts.down = {"obs-eu"}
+    with pytest.raises(ValidationError, match="Only 0 other prometheus"):
+        hosts.ops.remove("prometheus", "hub-eu")
+    hosts.down = {"obs-1", "control-1"}
+    with pytest.raises(ValidationError, match="Only 0 other alertmanager|Only 1 other alertmanager"):
+        hosts.ops.remove("alertmanager", "obs-2")
+    hosts.down = set()
+    hosts.ops.remove("alertmanager", "obs-2")
+    assert "label=com.docker.compose.service=alertmanager" in hosts.stopped("obs-2")
+    with pytest.raises(ValidationError, match="leaves one Alertmanager"):
+        hosts.ops.remove("alertmanager", "obs-1")
+    hosts.ops.remove("prometheus", "hub-eu")
+    with pytest.raises(ValidationError, match="last Prometheus of the region eu"):
+        hosts.ops.remove("prometheus", "obs-eu")
+    hosts.ops.disable("prometheus", region="eu")
+    assert cluster.regions(store.load()) == {}
+    hosts.ops.disable("alertmanager")
+    assert cluster.alertmanagers(store.load()) == ["control-1"]
+
+
+def test_a_replacement_starts_the_new_member_first_and_a_failure_restores_the_inventory(store, tmp_path) -> None:  # noqa: F811
+    full(store)
+    add(store, member("obs-3", "observability", 22))
+    hosts = Fleet(store, tmp_path)
+    hosts.fail_apply = 1
+    with pytest.raises(FleetError, match="previous state is active again"):
+        hosts.ops.replace("alertmanager", "obs-2", "obs-3")
+    assert cluster.members(store.load(), "alertmanager") == ["obs-1", "obs-2"]
+    assert "service=alertmanager" in hosts.stopped("obs-3") and not hosts.stopped("obs-2")
+    hosts.events.clear()
+    hosts.ops.replace("alertmanager", "obs-2", "obs-3")
+    assert cluster.members(store.load(), "alertmanager") == ["obs-1", "obs-3"]
+    assert [e[0] for e in hosts.events].index("push") < [e[0] for e in hosts.events].index("apply")
+    # obs-2 still holds a Loki copy, so only its Alertmanager stops.
+    assert "service=alertmanager" in hosts.stopped("obs-2") and "service=loki" not in hosts.stopped("obs-2")
+
+
+def test_an_unfinished_change_holds_the_next_one(store, tmp_path) -> None:  # noqa: F811
+    full(store)
+    hosts = Fleet(store, tmp_path)
+    hosts.fail_apply = 2
+    with pytest.raises(FleetError, match="rollback did not finish"):
+        hosts.ops.remove("alertmanager", "obs-2")
+    assert "monitoring rollback" in hosts.ops.plan("remove", "loki", "obs-2").refusal
+    assert hosts.ops.rollback()["rolled_back"] == "remove"
+    assert cluster.members(store.load(), "alertmanager") == ["obs-1", "obs-2"]
+
+
+def test_a_member_cannot_leave_the_fleet_through_node_commands(store) -> None:  # noqa: F811
+    full(store)
+    for name in ("obs-1", "hub-eu"):
+        assert "monitoring member" in node_plans.plan_remove(store.load(), name).refusal
 
 
 # -- the rules of both layouts -----------------------------------------------------------------------------
