@@ -611,8 +611,7 @@ Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs 
 Status: **implemented on `dev`, off by default** (`cdnfoundry-fleet network apply`). Fleet proves a private path or sets up
 WireGuard for every pair of nodes that talk, including the monitoring members. Every Fleet test and
 `tests/e2e/private_network.py` with real WireGuard between containers pass. **Not tested yet:** a real host (package
-installation, the boot unit, a deployment and database failover over the tunnel), a real NAT, and the Fleet web section in a
-browser. **Open:** the hosts of one PoP that share a cache still need an entered address, and Fleet web shows the links but
+installation, the boot unit, a deployment and database failover over the tunnel), and a real NAT. **Open:** the hosts of one PoP that share a cache still need an entered address, and Fleet web shows the links but
 cannot change them (FEAT-18). Admitted by the owner on 2026-12-23. The administrator adds servers and their node
 types; nothing on a host is set up by hand.
 

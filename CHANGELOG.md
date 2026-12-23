@@ -61,6 +61,8 @@ single source of truth; `make version-check` enforces it.
 - **An origin that fails from two regions is shown as unhealthy.** It stayed degraded for the whole outage when no other
   edge was left to repeat the check.
 - **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
+- **Fleet web on a phone** no longer leaves an empty area under the menu on short pages, and tables no longer break a word
+  in the middle.
 - **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
 - **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more
   headers than that was not seen. Request rules, API schema checks, and upload scanning had the same limit. A request with
