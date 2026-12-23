@@ -16,6 +16,7 @@ To add or remove one, see [Add, remove, or re-role a node](node-changes.md#add-a
 | `caddy` gateway, `edge-control` | Running | Not run |
 | PostgreSQL, both Valkey instances, the PowerDNS primary | Running | Not run |
 | `core`, `web`, `horizon`, `scheduler` | Running | Running |
+| `octane` | Only in [Octane mode](octane.md) | Only in [Octane mode](octane.md) |
 | `notifier`, `log-pusher` | Running | Not run |
 | `application-listeners` | Running while an application node exists | Not run |
 | `mmdb-updater`, `node-exporter` | Running | Running |

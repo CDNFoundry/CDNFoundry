@@ -223,6 +223,7 @@ const operate = [
       { text: 'Set up HA step by step', link: '/operations/set-up-control-plane-ha' },
       { text: 'How nodes connect', link: '/operations/node-connections' },
       { text: 'Application nodes', link: '/operations/application-nodes' },
+      { text: 'Octane mode', link: '/operations/octane' },
       { text: 'Database failover and pooling', link: '/operations/database-failover' },
       { text: 'Scaling', link: '/operations/scaling' },
       { text: 'One cache per PoP', link: '/operations/peer-cache' },

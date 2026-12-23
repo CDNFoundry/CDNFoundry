@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import application, database_cluster, monitoring_cluster
+from . import application, database_cluster, monitoring_cluster, octane
 from . import databases, ha, host_network, network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
@@ -322,6 +322,7 @@ class FleetState:
         databases.validate(state)
         validate_object_store(state)
         application.validate(state)
+        octane.validate(state)
         database_cluster.validate(state)
         monitoring_cluster.validate(state)
         validate_dns_distribution(state)
@@ -472,6 +473,8 @@ class FleetState:
             # The private address the databases and an application node use to reach each other. Kept only when set.
             **({"private_address": application.validate_private_address(node["private_address"])} if node.get("private_address") else {}),
             **({"database_member": str(node["database_member"])} if node.get("database_member") else {}),
+            # The optional Octane mode of a control or application node. Kept only when it was ever chosen.
+            **({"application_server": str(node["application_server"])} if node.get("application_server") else {}),
             "release": validate_release(node.get("release") or state["global"]["release"]),
             "extra_env": extra_env,
             "enabled": validate_bool(node.get("enabled", True), "node.enabled"),

@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import database_cluster, ha, host_network, monitoring_cluster, packet_filter, peer_cache
+from . import database_cluster, ha, host_network, monitoring_cluster, octane, packet_filter, peer_cache
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -32,6 +32,8 @@ HARDWARE_MINIMUMS = {
     "control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8),
     "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4), "database": (2, 4), "observability": (4, 8),
 }
+# The optional Octane mode adds one container of at most 1 GiB (hardware requirements).
+OCTANE_EXTRA_MEMORY_GB = 1
 MINIMUM_HUBS_PER_REGION = 2
 MINIMUM_POPS = 2
 MINIMUM_SHARED_LOCATIONS = 2
@@ -452,6 +454,8 @@ def _hardware(state: dict[str, Any], hardware: dict[str, dict[str, Any]]) -> lis
     out: list[dict[str, Any]] = []
     for name, node in sorted(state["nodes"].items()):
         minimum = HARDWARE_MINIMUMS.get(node["role"])
+        if minimum and octane.enabled(node):
+            minimum = (minimum[0], minimum[1] + OCTANE_EXTRA_MEMORY_GB)
         inventory = hardware.get(name) or {}
         if not minimum or not inventory or not node.get("enabled", True):
             continue

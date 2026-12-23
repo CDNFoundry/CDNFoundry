@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application, database_cluster, monitoring_cluster, monitoring_render, network
+from . import application, database_cluster, monitoring_cluster, monitoring_render, network, octane
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -166,6 +166,7 @@ class Renderer:
             object_store_balancer=node["role"] == "control" and store_module.kind(state) == "distributed",
             dns_lightning=dns_module.lightning_enabled(state),
             application_listeners=application.enabled(state),
+            octane=octane.enabled(node),
             database_profiles=database_cluster.profiles(state, node),
         )
         if database_cluster.active(state) and node["role"] == "control":
@@ -175,6 +176,7 @@ class Renderer:
             filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
         if node["role"] == "control":
             application.apply_control(state, node, filtered["services"])
+        octane.apply_compose(node, filtered["services"])
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
         self._apply_generated_overrides(state, node, filtered)
@@ -1638,6 +1640,8 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
                 profiles.append("application-listeners")
         if node["role"] == application.ROLE:
             profiles.append("application")
+        if octane.enabled(node):
+            profiles.append(octane.PROFILE)
         profiles += sorted(database_cluster.profiles(state, node))
         if node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns")
@@ -1820,7 +1824,7 @@ done
 {dns_preparation}
 ./firewall.sh
 {enrollment_validation}{migration}
-{activation}
+{octane.start_script(node, profiles)}{activation}{octane.stop_script(node)}
 {origin_probe_activation}
 # The log collector follows containers by ID. A container Compose recreated, or a one-shot that ran and was removed, leaves an ID it keeps
 # asking Docker about, so it reports delivery errors until it restarts. Restart it after activation when it runs on this node.

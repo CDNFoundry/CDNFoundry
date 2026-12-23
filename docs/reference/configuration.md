@@ -35,6 +35,7 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | `ASSISTANT_DOCUMENTATION_VERSION` | image-managed | Version returned with each documentation result. The production build supplies the release version. Development reads the checkout's `VERSION` file. |
 | `CDNF_RELEASE_VERSION` | image-managed | Release tag the core image was built from, such as `v2.8.6`. The panels, **Release** on the Overview, and the update API report it, so a security patch shows its own number while `VERSION` stays at the base release. A build without a release tag, such as development, reports the checkout's `VERSION`. |
 | `CDNF_SEASON` | control | Decoration of the panels on a few days of the year: `auto` (default) or `off`. `preview` is for the disposable browser stack |
+| `CDNF_BROWSER_OCTANE` | disposable browser qualification | `true` serves the panels of the disposable browser stack with [Octane mode](../operations/octane.md). Production ignores this setting. |
 | `CDNF_BROWSER_ASSISTANT` | disposable browser qualification | Enable the seeded assistant conversation fixture with `true`. Production ignores this setting. |
 | `SESSION_SECURE_COOKIE` | HTTPS control | Secure-cookie flag; production default `true` |
 | `CONTROL_BIND` | control | Host publication for web; default `127.0.0.1:8080` |
@@ -344,6 +345,8 @@ the supported host collector.
 | `CONTROL_NODE_NAME` | control, two-node only | This node's name as recorded in `control_plane_state.active_node`; empty on a single node |
 | `CONTROL_PEER_ADDRESSES` | control, two-node only | The other control node's public addresses, asked for `/control-state` under the control hostname before this node starts; empty on a single node |
 | `APPLICATION_NODE_NAME` | control, application | This node's name in the scheduler election. Empty, the default, means a single node: no election, and minute commands run in the scheduler. Fleet sets it when [application nodes](../operations/application-nodes.md) exist |
+| `CDNF_APPLICATION_SERVER` | control, application | `fpm` (default) or `octane`. Only the `octane` service sets `octane`; do not set it in `.env.prod`. See [Octane mode](../operations/octane.md) |
+| `OCTANE_LISTEN_ALIAS` | `octane` service | The private network name the server listens on. The Compose release sets it |
 | `APPLICATION_NODE_KIND` | control, application | `control` (default) or `application`. An application node does not run the lanes that need the control node's files |
 | `CONTROL_REPLICATION_BIND` | control, two-node only | This node's private address that publishes PostgreSQL (5432, 5433) and Valkey (6379) replication |
 | `EDGE_CONTROL_BIND` | control | Listener publication, default `0.0.0.0:8443` |

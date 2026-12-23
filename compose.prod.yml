@@ -280,6 +280,35 @@ services:
       timeout: 3s
       retries: 10
 
+  # The optional Octane mode: Laravel Octane on Swoole serves the panels and the API instead of PHP-FPM, behind the same web
+  # server (compose.octane.yml). `core` keeps running PHP-FPM for edge-control. Off by default: the profile is not selected.
+  octane:
+    logging: *bounded-logging
+    <<: *core
+    profiles: [octane]
+    command: [cdnf-octane]
+    environment:
+      <<: *core-env
+      CDNF_APPLICATION_SERVER: octane
+      OCTANE_LISTEN_ALIAS: octane-app
+    # php-fpm images stop with SIGQUIT; cdnf-octane drains on SIGTERM.
+    stop_signal: SIGTERM
+    stop_grace_period: 75s
+    # Five workers of at most 128 MiB each (PHP's memory_limit) plus the server: see the Octane guide.
+    mem_limit: 1g
+    pids_limit: 128
+    networks:
+      control: {}
+      telemetry: {}
+      egress: {}
+      fpm: { aliases: [octane-app] }
+    healthcheck:
+      test: [CMD, php, -r, "exit(@file_get_contents('http://octane-app:8000/up', false, stream_context_create(['http' => ['timeout' => 3]])) === false ? 1 : 0);"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+
   web:
     logging: *bounded-logging
     <<: *hardened

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import manifest as mf
+from . import octane
 from .actions import Outcome, order_nodes
 from .checks import Check
 from .common import FleetError, ValidationError
@@ -864,6 +865,16 @@ class FleetWeb:
             f'<label>Private address<input name="private_address" value="{esc(node.get("private_address", ""))}" required autocomplete="off" placeholder="10.20.0.10">'
             '<span class="tip"><span>Needed for application, database, and observability nodes: traffic between them and the other hosts stays on this network.</span></span></label>')))
 
+    def _application_server_section(self, name: str, node: dict[str, Any]) -> str:
+        """The optional Octane mode of a control or application node."""
+        if node["role"] not in octane.ROLES:
+            return ""
+        current = node.get(octane.FIELD) or octane.FPM
+        options = "".join(f'<option value="{mode}"{" selected" if mode == current else ""}>{label}</option>' for mode, label in ((octane.FPM, "PHP-FPM (default)"), (octane.OCTANE, "Octane (Swoole)")))
+        return ('<h2 id="application-server">Application server</h2>' + self.action_form(f"/nodes/{esc(name)}/application-server", "Save application server", fields=(
+            f'<label>Serves the panels and the API<select name="application_server">{options}</select>'
+            '<span class="tip"><span>Octane answers faster and needs about 0.5 to 1 GB more memory. The edge agents keep using PHP-FPM. Deploy changed configs to apply.</span></span></label>')))
+
     def _lifecycle_section(self, name: str, node: dict[str, Any]) -> str:
         """Add, remove and re-role this node without interrupting traffic: each change shows its plan, and runs only from here or the CLI."""
         from . import node_lifecycle as nl
@@ -1003,7 +1014,7 @@ class FleetWeb:
             enroll = any(s.kind == "enroll" for s in plan.steps)
             geo = ('<label>Country code<input name="country" value="US" maxlength="2" required placeholder="US"><span class="tip"><span>Places this PoP in Geo-DNS.</span></span></label>'
                    '<label>Continent code<input name="continent" value="NA" maxlength="2" required placeholder="NA"></label>') if enroll else ""
-            body = (facts + self._lifecycle_section(name, node) + self._private_address_section(name, node) + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
+            body = (facts + self._lifecycle_section(name, node) + self._private_address_section(name, node) + self._application_server_section(name, node) + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
                     + "<h2>Install only this host</h2><p>Most people use the <a href=\"/deploy\">Deploy page</a> to install everything in order.</p><ol>" + "".join(f"<li>{esc(s.label())}</li>" for s in plan.steps) + "</ol>"
                     + self.action_form(f"/nodes/{esc(name)}/bootstrap", "Install and start this node", primary=node["role"] == "control", fields=geo)
                     + '<h2>Recover after a reboot</h2><p>Restore this host\'s saved runtime keys and start stopped containers from its installed release.</p>'
@@ -1254,6 +1265,16 @@ class FleetWeb:
                 engine.store.update_node(engine.state(), name, {"private_address": form["private_address"].strip()})
             self.vault.record("update-node", json.dumps({"operator": self.operator, "title": f"Set the private address of {name}"}))
             return f"/nodes/{name}", "Saved. Deploy the changes to apply it."
+        if path.startswith("/nodes/") and path.endswith("/application-server"):
+            name = path.split("/")[2]
+            mode = form.get("application_server", "")
+            if mode not in octane.MODES:
+                raise ValidationError("Choose PHP-FPM or Octane")
+            with self.exclusive(), self.vault.session() as work:
+                engine = self._engine(work)
+                engine.store.update_node(engine.state(), name, {octane.FIELD: mode})
+            self.vault.record("update-node", json.dumps({"operator": self.operator, "title": f"Set the application server of {name} to {mode}"}))
+            return f"/nodes/{name}", "Saved. Run Deploy changed configs to apply it."
         if path == "/nodes/add":
             with self.exclusive(), self.vault.session() as work:
                 engine = self._engine(work)
