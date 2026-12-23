@@ -104,7 +104,45 @@ if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ -f /usr/lib/libjemallo
     export LD_PRELOAD=/usr/lib/libjemalloc.so.2
 fi
 
+# One cache per PoP (docs/operations/peer-cache.md). Off unless asked for; anything wrong with it leaves the cell
+# serving without it.
+rm -f /var/lib/nginx/tmp/peer-http.conf /var/lib/nginx/tmp/peer-hop.conf
+peer_cache=false
+case "${EDGE_PEER_CACHE:-false}" in
+    false) ;;
+    true)
+        peer_dir=${EDGE_PEER_DIR:-/run/peer-cache}
+        if [ "$peer_dir" = /run/peer-cache ] && [ -r "$peer_dir/ca.crt" ] && [ -r "$peer_dir/node.crt" ] && [ -r "$peer_dir/node.key" ]; then
+            listen=
+            for address in $(printf '%s' "${EDGE_PEER_LISTEN:-8445,[::]:8445}" | tr ',' ' '); do
+                case "$address" in
+                    *[!0-9a-fA-F:.\[\]]*) echo "EDGE_PEER_LISTEN contains an invalid address: $address" >&2; exit 1 ;;
+                    \[::\]:*) listen="$listen    listen $address ssl reuseport ipv6only=on backlog=4096;\n" ;;
+                    *) listen="$listen    listen $address ssl reuseport backlog=4096;\n" ;;
+                esac
+            done
+            awk -v listen="$listen" '$0 == "    #LISTEN" { printf "%s", listen; next } { print }' \
+                /etc/nginx/peer/peer-http.conf > /var/lib/nginx/tmp/peer-http.conf
+            cp /etc/nginx/peer/peer-hop.conf /var/lib/nginx/tmp/peer-hop.conf
+            peer_cache=true
+        else
+            echo 'peer cache files are missing from /run/peer-cache; serving without the peer cache' >&2
+        fi
+        ;;
+    *) echo 'EDGE_PEER_CACHE must be true or false' >&2; exit 1 ;;
+esac
+export EDGE_PEER_CACHE="$peer_cache"
+
 config=/usr/local/openresty/nginx/conf/nginx.conf
+# A certificate or setting nginx refuses turns the peer cache off instead of stopping the cell.
+check_peer_cache() {
+    [ "$EDGE_PEER_CACHE" = true ] || return 0
+    if ! "$1" -t -c "$2" >/dev/null 2>&1; then
+        echo 'the peer cache configuration was refused; serving without the peer cache' >&2
+        rm -f /var/lib/nginx/tmp/peer-http.conf /var/lib/nginx/tmp/peer-hop.conf
+        export EDGE_PEER_CACHE=false
+    fi
+}
 syslog_access_log='^[[:space:]]*access_log syslog:server=vector:9000,'
 stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s;'
 case "${EDGE_ACCESS_LOG_STDOUT:-false}" in
@@ -120,6 +158,7 @@ if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && ! getent hosts vector >/
     awk -v pattern="$syslog_access_log" -v line="$stdout_access_log" '$0 ~ pattern { print line; next } { print }' \
         "$config" > "$fallback_config"
     echo 'Vector DNS unavailable; serving with bounded stdout telemetry only' >&2
+    check_peer_cache "$1" "$fallback_config"
     exec "$@" -c "$fallback_config"
 fi
 
@@ -129,7 +168,9 @@ if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ "${EDGE_ACCESS_LOG_STD
     stdout_config=/var/lib/nginx/tmp/nginx-with-stdout-log.conf
     awk -v pattern="$syslog_access_log" -v line="$stdout_access_log" '{ print } $0 ~ pattern { print line }' \
         "$config" > "$stdout_config"
+    check_peer_cache "$1" "$stdout_config"
     exec "$@" -c "$stdout_config"
 fi
 
+if [ "${1:-}" = /usr/local/openresty/bin/openresty ]; then check_peer_cache "$1" "$config"; fi
 exec "$@"
