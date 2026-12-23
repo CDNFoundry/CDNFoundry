@@ -945,3 +945,16 @@ def test_confirm_and_progress_pages_show_where_the_action_stands(served) -> None
     _, _, r = post(port, "/check", {"csrf": web.csrf})
     page = wait_job(port, r.getheader("Location"))
     assert '<ol class="phases"' in page and '<li aria-current=step data-state="now">Progress</li>' in page
+
+
+def test_a_control_node_is_switched_to_octane_and_back_on_its_page(served) -> None:
+    web, port = served
+    add_node(web, port)
+    page = get(port, "/nodes/control-1")[1]
+    assert 'action="/nodes/control-1/application-server"' in page and "PHP-FPM (default)" in page
+    for mode in ("octane", "fpm"):
+        status, _, _ = post(port, "/nodes/control-1/application-server", {"csrf": web.csrf, "application_server": mode})
+        assert status == 303 and web.read(lambda e: e.state())["nodes"]["control-1"]["application_server"] == mode
+        assert f'<option value="{mode}" selected>' in get(port, "/nodes/control-1")[1]
+    status, _, _ = post(port, "/nodes/control-1/application-server", {"csrf": web.csrf, "application_server": "swoole"})
+    assert status == 400
