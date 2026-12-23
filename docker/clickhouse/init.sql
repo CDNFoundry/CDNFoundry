@@ -783,6 +783,10 @@ CREATE TABLE IF NOT EXISTS cdnf.edge_count_events
 )
 ENGINE = Null;
 
+-- Count records carry an id from the collector while telemetry goes through hubs or a cluster. Stored batches of a
+-- replicated table are recognised by their content, and without an id two identical counts would pass for one retry.
+ALTER TABLE cdnf.edge_count_events ADD COLUMN IF NOT EXISTS event_id UUID;
+
 CREATE MATERIALIZED VIEW IF NOT EXISTS cdnf.edge_count_hourly_mv TO cdnf.edge_hourly DEFINER = cdnf SQL SECURITY DEFINER AS
 SELECT toStartOfHour(occurred_at) AS interval_start, domain_id, hostname, status, cache_status, country, continent, edge_id,
        sum(n) AS requests, sum(received) AS bytes_in, sum(sent) AS bytes_out, sum(latency_sum) AS origin_latency_sum,
