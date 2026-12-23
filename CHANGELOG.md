@@ -39,6 +39,9 @@ single source of truth; `make version-check` enforces it.
 - **Optional private links between nodes**, off by default: `cdnfoundry-fleet network`. Fleet finds a private path between the
   nodes that talk to each other, and sets up a WireGuard tunnel where there is none. Nobody copies a key or edits a network
   file. See [How nodes connect](docs/operations/node-connections.md).
+- **Optional HTTP/3 on edge hosts in host network mode**, off by default: `cdnfoundry-fleet host-network enable-http3 NODE`.
+  The same certificates, WAF, rules and limits apply as over HTTP/2. Open UDP 443 in your provider's firewall first. See
+  [Edge host network mode](docs/operations/edge-host-network.md).
 - **Origin down time.** Origin health shows how long a failing origin has been down, when that started, and its last 10
   finished down times, in the panel and the API. The domain's Needs attention box shows the length too. See
   [Proxy and origins](docs/guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
@@ -51,6 +54,7 @@ single source of truth; `make version-check` enforces it.
   records, certificate, protection, and cache, each as a word with a note, and requests per hour for the last 24 hours
   with the day's requests, bandwidth, and share from cache. See
   [A domain page](docs/handbook/domain-user/domain-page.md#summary).
+- **The edge runtime is built on OpenResty 1.31.9.1**, with NGINX security fixes for HTTP/2 and HTTP/3.
 - **Less CPU per TLS handshake.** Edge workers keep parsed certificates and keys in a bounded cache, and never use one
   after its certificate changed, expired or was removed.
 - **Panel search has indexes** for domains, users, and operations, busy control tables are vacuumed sooner, and the stored
@@ -58,9 +62,13 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **A request body sent over HTTP/2 without a Content-Length** is now held to the body size limit, the emergency switch for
+  request bodies, and the longest request time. It used to pass all three.
 - **An origin that fails from two regions is shown as unhealthy.** It stayed degraded for the whole outage when no other
   edge was left to repeat the check.
 - **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
+- **Fleet web on a phone** no longer leaves an empty area under the menu on short pages, and tables no longer break a word
+  in the middle.
 - **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
 - **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more
   headers than that was not seen. Request rules, API schema checks, and upload scanning had the same limit. A request with

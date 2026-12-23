@@ -2984,10 +2984,16 @@ local function emergency_actions(dictionary)
     return control.actions
 end
 
+-- Whether a request can carry a body that no Content-Length announces. HTTP/1.1 says so with Transfer-Encoding; HTTP/2
+-- and HTTP/3 need no header for it, so only reading the stream tells.
+function M.unannounced_body_possible()
+    return ngx.var.http_transfer_encoding ~= nil or ngx.req.http_version() >= 2
+end
+
 local function body_size()
     local length = tonumber(ngx.var.http_content_length)
     if length then return length end
-    if not ngx.var.http_transfer_encoding then return 0 end
+    if not M.unannounced_body_possible() then return 0 end
     ngx.req.read_body()
     local data = ngx.req.get_body_data()
     if data then return #data end
@@ -3261,11 +3267,13 @@ function M.receive_body_within_limit(limits)
     local duration = tonumber(limits.maximum_request_duration)
     if not duration or duration <= 0 then return true end
     local length = tonumber(ngx.var.http_content_length)
-    if (length == nil or length <= 0) and not ngx.var.http_transfer_encoding then return true end
+    if (length or 0) <= 0 and not M.unannounced_body_possible() then return true end
     if length and length > (tonumber(limits.maximum_request_body_size) or 8388608) then return true end
     local remaining = duration - (ngx.now() - ngx.req.start_time())
     if remaining <= 0 then return false end
     local reader = ngx.thread.spawn(function() ngx.req.read_body(); return true end)
+    -- A request whose body has already arrived, or that has none, needs no timer.
+    if coroutine.status(reader) == "zombie" then return ngx.thread.wait(reader) end
     local clock = ngx.thread.spawn(function() ngx.sleep(remaining); return false end)
     local _, finished = ngx.thread.wait(reader, clock)
     ngx.thread.kill(reader)
@@ -3732,12 +3740,7 @@ function M.access()
         return ngx.redirect("https://" .. host .. ngx.var.request_uri, 308)
     end
     if config.settings and type(config.settings.http_versions) == "table" then
-        local current = tostring(ngx.req.http_version())
-        local accepted = false
-        for _, version in ipairs(config.settings.http_versions) do
-            if tostring(version) == current or tostring(version) .. ".0" == current then accepted = true; break end
-        end
-        if not accepted then return reject(505) end
+        if not M.http_version_allowed(config, ngx.req.http_version()) then return reject(505) end
     end
     if config.settings and type(config.settings.maintenance) == "table" then
         ngx.status = 503; ngx.header["Content-Type"] = "text/plain"; ngx.say(config.settings.maintenance.body or "Service unavailable"); return ngx.exit(503)
@@ -4011,6 +4014,24 @@ function M.cache_outcome()
     return ngx.var.upstream_cache_status
 end
 
+-- HTTP/3 follows HTTP/2: a domain that allows HTTP/2 allows it, and one limited to HTTP/1.1 refuses both.
+function M.http_version_allowed(config, current)
+    local versions = config.settings and config.settings.http_versions
+    if type(versions) ~= "table" then return true end
+    current = tostring(current == 3 and 2 or current)
+    for _, version in ipairs(versions) do
+        if tostring(version) == current or tostring(version) .. ".0" == current then return true end
+    end
+    return false
+end
+
+-- Only a listener that offers HTTP/3 declares the value (host-network.sh). A drained cell asks visitors to forget it.
+function M.alternative_service(config)
+    local value = ngx.var.cdn_alt_svc
+    if not value or value == "" or ngx.var.server_port ~= "443" or not config or not M.http_version_allowed(config, 2) then return end
+    if M.CONTROL.drained then ngx.header["Alt-Svc"] = "clear" elseif not ngx.header["Alt-Svc"] then ngx.header["Alt-Svc"] = value end
+end
+
 -- The public response headers: the request reference, the cache decision, the PoP and the mitigation marker, under the prefix
 -- the snapshot carries. It runs last, so nothing a client, an origin or a response rule set under the prefix survives, and it
 -- is built from this request only, never from a cached response. A snapshot without the field sends none.
@@ -4021,6 +4042,7 @@ function M.public_headers()
     ngx.var.cdn_edge_ttfb_ms = math.floor((ngx.now() - ngx.req.start_time()) * 1000)
     local host = M.request_host()
     local config = state.hosts[host]
+    M.alternative_service(config)
     local public = config and config.settings and config.settings.public_headers
     if type(public) ~= "table" then return end
     local prefix = public.prefix

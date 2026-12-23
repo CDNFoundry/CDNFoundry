@@ -228,15 +228,15 @@ def member_checks(transport: Any, target: Target, state: dict[str, Any]) -> list
     return out
 
 
-def host_network_check(transport: Any, target: Target, node: dict[str, Any], stage: str) -> Check:
+def host_network_check(transport: Any, target: Target, node: dict[str, Any], stage: str, http3: bool = False) -> Check:
     def run(command: str) -> str:
         r = transport.run(target, command)
         if not r.ok:
             raise FleetError(f"`{command[:60]}` failed")
         return r.stdout
 
-    detail = host_network.check(run, {**node, "name": target.name}, stage)
-    return Check(target.name, f"Host network mode ({stage})", not detail, detail)
+    detail = host_network.check(run, {**node, "name": target.name}, stage, http3)
+    return Check(target.name, f"Host network mode ({stage}{', HTTP/3' if http3 else ''})", not detail, detail)
 
 
 def octane_check(transport: Any, target: Target) -> Check:
@@ -270,7 +270,7 @@ def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: 
                 out.append(octane_check(transport, target))
             stage = host_network.stage_of(state, {**node, "name": target.name}) if node else None
             if stage:
-                out.append(host_network_check(transport, target, node, stage))
+                out.append(host_network_check(transport, target, node, stage, host_network.serves_http3(state, {**node, "name": target.name})))
         if progress:
             bad = [c for c in out[before:] if not c.ok]
             made = len(out) - before

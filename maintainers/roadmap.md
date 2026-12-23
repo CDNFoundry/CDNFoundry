@@ -611,8 +611,7 @@ Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs 
 Status: **implemented on `dev`, off by default** (`cdnfoundry-fleet network apply`). Fleet proves a private path or sets up
 WireGuard for every pair of nodes that talk, including the monitoring members. Every Fleet test and
 `tests/e2e/private_network.py` with real WireGuard between containers pass. **Not tested yet:** a real host (package
-installation, the boot unit, a deployment and database failover over the tunnel), a real NAT, and the Fleet web section in a
-browser. **Open:** the hosts of one PoP that share a cache still need an entered address, and Fleet web shows the links but
+installation, the boot unit, a deployment and database failover over the tunnel), and a real NAT. **Open:** the hosts of one PoP that share a cache still need an entered address, and Fleet web shows the links but
 cannot change them (FEAT-18). Admitted by the owner on 2026-12-23. The administrator adds servers and their node
 types; nothing on a host is set up by hand.
 
@@ -1746,6 +1745,11 @@ domain rows, removed afterwards.
   connection IDs that survive the PoP's ECMP spread (QUIC load-balancer aware routing, or one host per address).
 - **Acceptance:** HTTP/3 to cached objects at the same CPU per request as HTTP/2 within 20 %, and no connection
   breaks when a host is added to a PoP.
+- **Status (23 December 2026): implemented on `dev`, off by default, acceptance partly met.** `host-network enable-http3 NODE`
+  adds HTTP/3 to an edge host in host network mode. CPU per cached request was 1.09 to 1.15 times HTTP/2 on a shared virtual
+  machine, inside the 20 %. **Not tested yet:** real hardware, packet loss and real browsers. **Open:** adding a host to a
+  PoP behind one shared address can break connections (there is no balancing by connection ID); while a cell reloads,
+  HTTP/3 transfers and new connections can fail until the old workers finish; Fleet web has no control (FEAT-18).
 
 ##### PERF-16 and PERF-20
 
