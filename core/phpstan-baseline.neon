@@ -211,12 +211,6 @@ parameters:
 			path: app/Filament/Admin/Pages/SystemDnsIdentity.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>revision" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Admin/Pages/SystemDnsIdentity.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
 			identifier: property.notFound
 			count: 1
@@ -412,12 +406,6 @@ parameters:
 			message: '#^Parameter \#1 \$ruleset of static method App\\Support\\PlatformRulesets\:\:deleteRule\(\) expects App\\Models\\PlatformRuleset, Illuminate\\Database\\Eloquent\\Model given\.$#'
 			identifier: argument.type
 			count: 1
-			path: app/Filament/Admin/Resources/PlatformRulesets/RelationManagers/RulesRelationManager.php
-
-		-
-			message: '#^Parameter \#1 \$ruleset of static method App\\Support\\PlatformRulesets\:\:saveRule\(\) expects App\\Models\\PlatformRuleset, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 2
 			path: app/Filament/Admin/Resources/PlatformRulesets/RelationManagers/RulesRelationManager.php
 
 		-
@@ -1111,12 +1099,6 @@ parameters:
 			path: app/Http/Controllers/Admin/FleetRolloutController.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>revision" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Http/Controllers/Admin/PlatformDnsSettingsController.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$bytes_in\.$#'
 			identifier: property.notFound
 			count: 1
@@ -1361,18 +1343,6 @@ parameters:
 			identifier: property.notFound
 			count: 2
 			path: app/Http/Controllers/WafController.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>customer_nameserver_pairs" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Http/Requests/Admin/PlatformDnsSettingsRequest.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>nameservers" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Http/Requests/Admin/PlatformDnsSettingsRequest.php
 
 		-
 			message: '#^Access to an undefined property App\\Http\\Resources\\DnsClusterResource\:\:\$api_url\.$#'
@@ -2540,12 +2510,6 @@ parameters:
 
 		-
 			message: '#^Access to an undefined property App\\Models\\PlatformRulesetRule\:\:\$rate_limit\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/PlatformRulesets.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
 			identifier: property.notFound
 			count: 1
 			path: app/Support/PlatformRulesets.php

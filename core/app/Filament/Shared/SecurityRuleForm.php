@@ -4,9 +4,12 @@ namespace App\Filament\Shared;
 
 use App\Exceptions\AnalyticsUnavailableException;
 use App\Models\Domain;
+use App\Models\PlatformRuleset;
+use App\Models\PlatformRulesetRule;
 use App\Support\AnalyticsStore;
 use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
+use App\Support\PlatformRulesets;
 use App\Support\SecurityRuleData;
 use App\Support\SecurityRuleImpact;
 use Filament\Actions\Action;
@@ -23,6 +26,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Validation\ValidationException;
 
 /** The fields of one typed security rule, shared by a domain's firewall rules and the rules of a platform ruleset. */
 final class SecurityRuleForm
@@ -68,8 +72,9 @@ final class SecurityRuleForm
     /**
      * One column in reading order: when (conditions), then (action and an optional rate limit), the rule read back in words,
      * and the optional details. With a domain, fields whose detection the domain has not set up stay visible but cannot be picked.
+     * With a platform ruleset, a new rule starts in shadow and enforcing an unrecorded one asks for the ruleset's name.
      */
-    public static function fields(?Domain $domain = null): array
+    public static function fields(?Domain $domain = null, ?PlatformRuleset $ruleset = null): array
     {
         $unavailable = $domain === null ? [] : SecurityRuleData::unavailableFields($domain);
 
@@ -86,10 +91,10 @@ final class SecurityRuleForm
                     ->afterStateHydrated(fn (Toggle $component, mixed $record) => $component->state(filled(is_array($record) ? ($record['rate_limit'] ?? null) : $record?->rate_limit)))->dehydrated(false)->default(false),
                 Group::make(self::rateLimitFields())->statePath('rate_limit')->columns(['default' => 1, 'sm' => 2])->visible(fn (Get $get): bool => (bool) $get('rate_limited')),
                 Select::make('mode')->label(FilamentHelp::label('Mode', 'Enforce applies the action. Shadow evaluates the rule and records what it would have done, and never changes a response. Only block and challenge rules can run in shadow.'))
-                    ->options(SecurityRuleData::MODES)->default('enforce')->native(false)
+                    ->options(SecurityRuleData::MODES)->default($ruleset === null || $ruleset->rollout_stage === 'shadow' ? 'enforce' : 'shadow')->native(false)->live()
                     ->visible(fn (Get $get): bool => in_array($get('action'), SecurityRuleData::SHADOW_ACTIONS, true)),
             ]),
-            ...self::estimate($domain),
+            ...self::estimate($domain, $ruleset),
             Text::make(function (Get $get): string {
                 $conditions = collect(self::toStored($get('conditions')))->filter(fn ($row): bool => is_array($row) && filled($row['field'] ?? null) && filled($row['operator'] ?? null)
                     && (is_bool($row['value'] ?? null) || filled($row['value'] ?? null)))->values()->all();
@@ -110,6 +115,11 @@ final class SecurityRuleForm
                     ->seconds(false)->native(false)->minDate(now())->maxDate(now()->addYear())->placeholder('Never'),
                 Toggle::make('enabled')->label('Enabled')->default(true),
             ]),
+            ...($ruleset === null ? [] : [
+                Safeguard::nameField((string) $ruleset->name)->label("Type {$ruleset->name} to enforce it now")
+                    ->helperText('This rule has not recorded anything yet. Choose Shadow to see what it would stop first.')
+                    ->visible(fn (Get $get, mixed $record): bool => self::enforcesUnrecorded($ruleset, $get, $record)),
+            ]),
         ];
     }
 
@@ -117,9 +127,9 @@ final class SecurityRuleForm
      * A button that counts what the rule as written would have matched in the last 24 hours over the stored request fields.
      * It is partial by construction and says so; conditions on fields the log does not store are named as unknown.
      */
-    private static function estimate(?Domain $domain): array
+    private static function estimate(?Domain $domain, ?PlatformRuleset $ruleset): array
     {
-        if ($domain === null) {
+        if ($domain === null && $ruleset === null) {
             return [];
         }
 
@@ -127,7 +137,7 @@ final class SecurityRuleForm
             Hidden::make('impact_estimate')->dehydrated(false),
             Actions::make([
                 Action::make('estimateImpact')->label('Estimate the last 24 hours')->icon('phosphor-chart-bar')->color('gray')->size('sm')
-                    ->action(function (Get $get, Set $set) use ($domain): void {
+                    ->action(function (Get $get, Set $set) use ($domain, $ruleset): void {
                         $conditions = collect(self::toStored($get('conditions')))->filter(fn ($row): bool => is_array($row) && filled($row['field'] ?? null) && filled($row['operator'] ?? null)
                             && (is_bool($row['value'] ?? null) || filled($row['value'] ?? null)))->values()->all();
                         if ($conditions === []) {
@@ -135,21 +145,43 @@ final class SecurityRuleForm
 
                             return;
                         }
-                        try {
-                            $result = SecurityRuleImpact::estimate($domain, $conditions, app(AnalyticsStore::class));
-                        } catch (AnalyticsUnavailableException) {
-                            $set('impact_estimate', 'Analytics is not answering, so there is no estimate. This does not mean the rule matches nothing.');
-
-                            return;
-                        }
-                        $set('impact_estimate', $result['matched'] === null
-                            ? 'At most '.number_format($result['matched_at_most']).' of '.number_format($result['events_examined']).' requests. Not counted: '.implode(', ', $result['unknown_fields']).' (the log does not store them).'
-                            : number_format($result['matched']).' of '.number_format($result['events_examined']).' requests in the last 24 hours. Partial: only what the log stores.');
+                        $set('impact_estimate', self::estimateSentence($domain, $ruleset, $conditions));
                     }),
             ]),
             Text::make(fn (Get $get): string => (string) $get('impact_estimate'))->visible(fn (Get $get): bool => filled($get('impact_estimate')))
                 ->extraAttributes(['data-testid' => 'rule-impact-estimate', 'class' => 'cdn-rule-reads-as']),
         ];
+    }
+
+    /** @param  list<array<string, mixed>>  $conditions */
+    public static function estimateSentence(?Domain $domain, ?PlatformRuleset $ruleset, array $conditions): string
+    {
+        try {
+            $result = $ruleset === null
+                ? SecurityRuleImpact::estimate($domain, $conditions, app(AnalyticsStore::class))
+                : SecurityRuleImpact::estimateForRuleset($ruleset, $conditions, app(AnalyticsStore::class));
+        } catch (AnalyticsUnavailableException) {
+            return 'Analytics is not answering, so there is no estimate. This does not mean the rule matches nothing.';
+        }
+
+        return $result['matched'] === null
+            ? 'At most '.number_format($result['matched_at_most']).' of '.number_format($result['events_examined']).' requests. Not counted: '.implode(', ', $result['unknown_fields']).' (the log does not store them).'
+            : number_format($result['matched']).' of '.number_format($result['events_examined']).' requests in the last 24 hours. Partial: only what the log stores.';
+    }
+
+    /** Whether the form as filled in would enforce conditions that never recorded. An unfinished form asks for nothing. */
+    private static function enforcesUnrecorded(PlatformRuleset $ruleset, Get $get, mixed $record): bool
+    {
+        try {
+            $data = SecurityRuleData::validate([
+                'conditions' => self::toStored($get('conditions')), 'action' => $get('action'), 'mode' => $get('mode'),
+                'rate_limit' => $get('rate_limited') ? $get('rate_limit') : null, 'priority' => $get('priority'),
+            ]);
+        } catch (ValidationException) {
+            return false;
+        }
+
+        return PlatformRulesets::enforcesUnrecorded($ruleset, $record instanceof PlatformRulesetRule ? $record : null, $data);
     }
 
     /**

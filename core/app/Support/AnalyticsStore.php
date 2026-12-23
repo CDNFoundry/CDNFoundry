@@ -967,6 +967,26 @@ final class AnalyticsStore
         return ['examined' => (int) ($rows[0]['examined'] ?? 0), 'matched' => (int) ($rows[0]['matched'] ?? 0)];
     }
 
+    /**
+     * The same count over the domains a platform ruleset reaches; null means every domain.
+     *
+     * @param  list<int>|null  $domainIds
+     * @param  array<string, mixed>  $parameters
+     * @return array{examined: int, matched: int}
+     */
+    public function countPlatformEvents(?array $domainIds, CarbonImmutable $from, string $condition, array $parameters): array
+    {
+        if ($domainIds === []) {
+            return ['examined' => 0, 'matched' => 0];
+        }
+        $weighted = RawRequestRows::anyPartial($domainIds === null ? null : Domain::query()->findMany($domainIds));
+        $scope = $domainIds === null ? '1' : 'domain_id IN {domains:Array(UInt64)}';
+        $rows = $this->query('SELECT '.RawRequestRows::count($weighted).' AS examined, '.RawRequestRows::count($weighted, $condition)." AS matched FROM cdnf.edge_events WHERE {$scope} AND event_type = 'request' AND occurred_at >= {from:DateTime64}",
+            [...$parameters, ...($domainIds === null ? [] : ['domains' => '['.implode(',', array_map('intval', $domainIds)).']']), 'from' => $from->utc()->format('Y-m-d H:i:s.u')]);
+
+        return ['examined' => (int) ($rows[0]['examined'] ?? 0), 'matched' => (int) ($rows[0]['matched'] ?? 0)];
+    }
+
     /** @param  Domain|array<int, Domain>|null|false  $domain  the domains the answer covers; false for an answer without request rows */
     public function metadata(array $range, Domain|array|null|false $domain = false): array
     {

@@ -64,8 +64,8 @@ func TestProbeDNSFailsWhenNothingAnswers(t *testing.T) {
 	}
 }
 
-func TestDNSProbeRefusesNonPublicOrNonIPv6Addresses(t *testing.T) {
-	for _, address := range []string{"127.0.0.1", "::1", "fe80::1", "2002:808:808::1", "8.8.8.8", "not-an-address"} {
+func TestDNSProbeRefusesNonPublicAddresses(t *testing.T) {
+	for _, address := range []string{"127.0.0.1", "::1", "fe80::1", "2002:808:808::1", "10.0.0.1", "192.168.1.1", "169.254.169.254", "not-an-address"} {
 		var task edgeTask
 		task.Payload.ProbeAddress = address
 		task.Payload.ProbeZone = "example.test"

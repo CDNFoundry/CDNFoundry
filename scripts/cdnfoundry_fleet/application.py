@@ -30,7 +30,7 @@ LISTENERS: dict[str, tuple[int, int]] = {
     "vector": (9698, 9598),
 }
 # The services of the release an application node runs. Their dependencies on the databases are on the control node.
-APPLICATION_SERVICES = ("core", "web", "horizon", "scheduler")
+APPLICATION_SERVICES = ("core", "web", "horizon", "scheduler", "octane")
 REMOTE_DEPENDENCIES = ("control-db", "redis", "cache")
 TRUSTED_PROXIES = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
 

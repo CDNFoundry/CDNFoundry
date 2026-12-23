@@ -9,14 +9,17 @@ use App\Filament\Admin\Resources\Edges\Pages\ViewEdge;
 use App\Filament\Admin\Resources\Edges\RelationManagers\CellsRelationManager;
 use App\Filament\Admin\Resources\Edges\RelationManagers\HubReadersRelationManager;
 use App\Filament\Admin\Resources\Edges\RelationManagers\PoolEndpointsRelationManager;
+use App\Filament\Shared\Safeguard;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\Edge;
 use App\Models\Scopes\ServingEdgesScope;
+use App\Support\ChangeImpact;
 use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
 use App\Support\RegionalHubStatus;
 use App\Support\RuntimeVersions;
+use App\Support\ServingGuard;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -206,8 +209,12 @@ class EdgeResource extends Resource
                 ActionGroup::make([
                     self::removeAction(),
                     Action::make('enable')->icon('phosphor-check-circle')->visible(fn (Edge $record): bool => ! $record->enabled)->action(fn (Edge $record) => self::changeState($record, ['enabled' => true], 'edge.enable')),
-                    Action::make('disable')->icon('phosphor-prohibit')->color('danger')->requiresConfirmation()->visible(fn (Edge $record): bool => $record->enabled)->action(fn (Edge $record) => self::changeState($record, ['enabled' => false], 'edge.disable')),
-                    Action::make('drain')->icon('phosphor-pause-circle')->color('warning')->requiresConfirmation()->visible(fn (Edge $record): bool => ! $record->isHub() && ! $record->drained)->action(fn (Edge $record) => self::changeState($record, ['drained' => true], 'edge.drain')),
+                    Safeguard::confirm(Action::make('disable')->icon('phosphor-prohibit')->color('danger'), fn (Edge $record): ChangeImpact => self::impactOf($record, ['enabled' => false]))
+                        ->visible(fn (Edge $record): bool => $record->enabled)
+                        ->action(fn (Edge $record, array $data, Action $action) => Safeguard::apply($action, fn () => self::impactOf($record, ['enabled' => false]), $record, $record->name, $data, fn () => self::changeState($record, ['enabled' => false], 'edge.disable'))),
+                    Safeguard::confirm(Action::make('drain')->icon('phosphor-pause-circle')->color('warning'), fn (Edge $record): ChangeImpact => self::impactOf($record, ['drained' => true]))
+                        ->visible(fn (Edge $record): bool => ! $record->isHub() && ! $record->drained)
+                        ->action(fn (Edge $record, array $data, Action $action) => Safeguard::apply($action, fn () => self::impactOf($record, ['drained' => true]), $record, $record->name, $data, fn () => self::changeState($record, ['drained' => true], 'edge.drain'))),
                     Action::make('undrain')->icon('phosphor-play-circle')->visible(fn (Edge $record): bool => ! $record->isHub() && $record->drained)->action(fn (Edge $record) => self::changeState($record, ['drained' => false], 'edge.undrain')),
                     Action::make('rotateIdentity')
                         ->label('Rotate identity')
@@ -288,6 +295,12 @@ class EdgeResource extends Resource
             'view' => ViewEdge::route('/{record}'),
             'edit' => EditEdge::route('/{record}/edit'),
         ];
+    }
+
+    /** @param array<string, bool> $changes */
+    private static function impactOf(Edge $edge, array $changes): ChangeImpact
+    {
+        return ServingGuard::impact(['edges' => [$edge->id => $changes]]);
     }
 
     private static function changeState(Edge $edge, array $changes, string $action): void

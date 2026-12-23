@@ -123,6 +123,7 @@ def select_services(
     object_store_balancer: bool = False,
     dns_lightning: bool = False,
     application_listeners: bool = False,
+    octane: bool = False,
     database_profiles: set[str] | None = None,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
@@ -151,6 +152,8 @@ def select_services(
 
     if application_listeners and role == "control":
         active_profiles.add("application-listeners")
+    if octane and role in {"control", "application"}:
+        active_profiles.add("octane")
     active_profiles |= database_profiles or set()
 
     selected: set[str] = set()

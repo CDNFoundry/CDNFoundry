@@ -666,8 +666,13 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 
 ### FEAT-21: the panel and API refuse a change that would stop the platform
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. Today Fleet refuses to drain the last PoP that DNS
-publishes for a pool, but the panel and the API do not: each edge can be drained or disabled in turn until none is left.
+Status: **implemented on `dev`, always on; browser checks not run yet**. The last-serving check with a typed name, the
+nameserver check, platform rules that record first and earlier values work in the panel and the API, with documentation in
+`docs/operations/safeguards.md`. Two edge drains at the same moment were tried on PostgreSQL: one was refused each time.
+**Open:** the browser specs in both themes and widths, the handbook screenshots, and a real edge that asks an IPv4
+nameserver address (an edge that is not upgraded yet refuses to). Admitted by the owner on 2026-12-23. Before this, Fleet
+refused to drain the last PoP that DNS publishes for a pool, but the panel and the API did not: each edge could be drained or
+disabled in turn until none was left.
 
 | Field | Content |
 | --- | --- |
@@ -1108,7 +1113,10 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Status (in progress, 23 December 2026):** the optional `application` role is built, off by default, with its Fleet lifecycle
   in the CLI and Fleet web, one elected scheduler and balancing at the gateway. In a local test with two nodes over IPv4 the
   scheduler moved in 44 s and no request failed when the scheduler holder or a node was killed. Octane lowered p95 by
-  12 to 82 % on the measured paths at about five times the PHP memory; its optional mode is still to be built. **Not
+  12 to 82 % on the measured paths at about five times the PHP memory; it is built as an optional mode, off by default,
+  switched per control or application node in the Fleet CLI and Fleet web, and not supported with a two-node control plane.
+  `tests/e2e/octane_mode.py` passes on real containers, including a stop while a request runs. **Not tested yet:** the
+  browser suite with Octane. **Not
   tested yet:** a run on real hosts, the load at scale and Horizon sizing. **Not built:** automatic Valkey failover;
   application nodes together with a two-node control plane.
 

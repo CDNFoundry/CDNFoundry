@@ -49,6 +49,7 @@ Add a host to the plan.
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
 | `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN that joins the control node with the application and database nodes |
 | `--database-member` `DATABASE_MEMBER` | What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica (one of `standby`, `witness`, `replica`) |
+| `--application-server` `APPLICATION_SERVER` | What serves the panels and the API of a control or application node: PHP-FPM (default) or the optional Octane mode (one of `fpm`, `octane`) |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |
@@ -758,6 +759,7 @@ Change a host in the plan.
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
 | `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN that joins the control node with the application and database nodes |
 | `--database-member` `DATABASE_MEMBER` | What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica (one of `standby`, `witness`, `replica`) |
+| `--application-server` `APPLICATION_SERVER` | What serves the panels and the API of a control or application node: PHP-FPM (default) or the optional Octane mode (one of `fpm`, `octane`) |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |

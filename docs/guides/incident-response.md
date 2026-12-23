@@ -147,6 +147,11 @@ curl -X POST "$CDNF_URL/api/admin/edge-pools/$POOL_ID/maintenance" \
 maintenance can be active on a pool at a time. A second attempt is refused
 with a conflict until you end the first one.
 
+::: tip The last one serving
+An action that would leave domains with nothing to serve them asks for the name of what you change. Draining a sick PoP
+while others serve needs nothing extra. See [Protection from mistakes](../operations/safeguards.md).
+:::
+
 ## Check it worked
 
 1. Open the operation in **Operations**. It should reach *succeeded*.

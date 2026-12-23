@@ -245,6 +245,8 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/admin/domains/{domain}/users/{user}` | Delete domain user | Required | Supported | `delete.admin.domains.domain.users.user` |
 | `GET` | `/admin/domains/{domain}/users` | List domain users | Required | No | `get.admin.domains.domain.users` |
 | `POST` | `/admin/domains/{domain}/users` | Create domain user | Required | Supported | `post.admin.domains.domain.users` |
+| `POST` | `/admin/earlier-values/{earlierValue}/restore` | Return to earlier values | Required | Supported | `post.admin.earlier-values.earlierValue.restore` |
+| `GET` | `/admin/earlier-values/{subject}/{id}` | List earlier values | Required | No | `get.admin.earlier-values.subject.id` |
 | `POST` | `/admin/edge-cells/{cell}/drain` | Drain edge cell | Required | Supported | `post.admin.edge-cells.cell.drain` |
 | `POST` | `/admin/edge-cells/{cell}/restart` | Restart edge cell | Required | Supported | `post.admin.edge-cells.cell.restart` |
 | `POST` | `/admin/edge-cells/{cell}/undrain` | Undrain edge cell | Required | Supported | `post.admin.edge-cells.cell.undrain` |
@@ -303,6 +305,7 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/admin/operations/{operation}/retry` | Retry operation | Required | Supported | `post.admin.operations.operation.retry` |
 | `GET` | `/admin/operations/{operation}` | Get operation | Required | No | `get.admin.operations.operation` |
 | `GET` | `/admin/operations` | List operations | Required | No | `get.admin.operations` |
+| `POST` | `/admin/platform-rulesets/{ruleset}/rules/estimate` | Estimate a platform rule | Required | No | `post.admin.platform-rulesets.ruleset.rules.estimate` |
 | `DELETE` | `/admin/platform-rulesets/{ruleset}/rules/{rule}` | Delete platform ruleset rule | Required | Supported | `delete.admin.platform-rulesets.ruleset.rules.rule` |
 | `PATCH` | `/admin/platform-rulesets/{ruleset}/rules/{rule}` | Update platform ruleset rule | Required | Supported | `patch.admin.platform-rulesets.ruleset.rules.rule` |
 | `GET` | `/admin/platform-rulesets/{ruleset}/rules` | Get platform ruleset rules | Required | No | `get.admin.platform-rulesets.ruleset.rules` |
