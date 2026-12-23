@@ -164,6 +164,7 @@ def test_loki_copies_receive_every_line_from_every_collector(store, tmp_path) ->
     assert remote["endpoint"] == "https://obs-2.ops.example.com:8444" and remote["tls"]["ca_file"] and remote["inputs"] == ["redact"]
     local = read(bundles, "obs-2", "generated/monitoring/loki-copies.yaml")["sinks"]["loki_obs_2"]
     assert local["endpoint"] == "http://loki:3100"
+    assert "max_size: ${LOG_BUFFER_BYTES}\n" in (bundles / "edge-ap/generated/monitoring/loki-copies.yaml").read_text()
     assert "/etc/vector/loki-copies.yaml" in compose(bundles, "edge-ap")["log-collector"]["command"]
     assert "8444/tcp" in (bundles / "obs-2/firewall.sh").read_text()
     datasources = read(bundles, "control-1", "generated/monitoring/grafana-datasources.yml")["datasources"]
