@@ -66,10 +66,10 @@ PRINCIPAL_KINDS = {"release-owner": {"release", "security-patch"}, "security-pat
 COMPONENT_VARIABLES = {
     "core": "CDNF_CORE_IMAGE", "web": "CDNF_WEB_IMAGE", "edge-control": "CDNF_EDGE_CONTROL_IMAGE", "edge-runtime": "CDNF_EDGE_RUNTIME_IMAGE",
     "edge-agent": "CDNF_EDGE_AGENT_IMAGE", "edge-gateway": "CDNF_EDGE_GATEWAY_IMAGE", "mmdb-updater": "CDNF_MMDB_UPDATER_IMAGE",
-    "lightning-stream": "CDNF_LIGHTNING_STREAM_IMAGE",
+    "lightning-stream": "CDNF_LIGHTNING_STREAM_IMAGE", "control-db": "CDNF_CONTROL_DB_IMAGE",
 }
-# A release published before the optional DNS distribution existed has no image for it.
-OPTIONAL_COMPONENTS = {"lightning-stream"}
+# A release published before an optional capability existed has no image for it.
+OPTIONAL_COMPONENTS = {"lightning-stream", "control-db"}
 IMAGE_PREFIX = "ghcr.io/cdnfoundry/cdnfoundry-"
 
 Get = Callable[[str, str], bytes]

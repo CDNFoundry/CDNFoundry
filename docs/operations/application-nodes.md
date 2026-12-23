@@ -57,7 +57,7 @@ Each node runs Horizon with its own lanes, so bulk work on one lane does not tak
 ## Limits
 
 - The control node is still a single point of failure for the databases, Valkey, the gateway, and the local files. Application nodes add PHP capacity and survive the loss of a PHP host, not the loss of the control node.
-- Valkey has no automatic failover.
+- Valkey has no automatic failover. The database can have it: see [Database failover](database-failover.md).
 - Edge agents reach `edge-control` on the control node only.
 - Application nodes and [a two-node control plane](control-plane-high-availability.md) cannot be used together. Fleet refuses it.
 - Fleet does not size Horizon for you. The lane limits are the same on every node.

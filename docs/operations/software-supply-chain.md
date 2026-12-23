@@ -22,7 +22,7 @@ Mutable channel tags are convenience aliases only. Deploy the `image` digest
 from `release-manifest.json`.
 
 The release contains only the eight CDNFoundry-built images: `core`, `web`,
-`edge-control`, `edge-runtime`, `edge-agent`, `edge-gateway`, `mmdb-updater`, and `lightning-stream`.
+`edge-control`, `edge-runtime`, `edge-agent`, `edge-gateway`, `mmdb-updater`, `lightning-stream`, and `control-db`.
 Supply-chain verification, scanning, signing, and provenance cover these images
 only.
 
@@ -120,7 +120,7 @@ fleet = json.loads(Path('fleet.json').read_text())
 commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
 require(manifest['source_commit'] == commit, 'Manifest source differs from checkout')
 components = {'core', 'web', 'edge-control', 'edge-runtime', 'edge-agent',
-              'edge-gateway', 'mmdb-updater', 'lightning-stream'}
+              'edge-gateway', 'mmdb-updater', 'lightning-stream', 'control-db'}
 rows = manifest['images']
 require(len(rows) == len(components) and {r['component'] for r in rows} == components,
         'Manifest components are missing or duplicated')
@@ -277,7 +277,9 @@ release evidence controls.
 
 ## Lightning Stream image
 
-The optional [Lightning Stream DNS distribution](dns-nodes.md#distribute-zones-with-lightning-stream) needs PowerDNS Lightning Stream, which its authors publish as source only. `docker/lightning-stream/Dockerfile` builds it from the upstream tag `v1.0.5` at commit `143e640f9953969f2381ab8c2219db0f895457ad` (MIT licence) with a Go toolchain and a Debian base that are both pinned by digest. The runtime image is assembled from scratch and holds only the binary, the Debian glibc it links against (LMDB file locks must match the PowerDNS image's libc), bash for the health check, and the CA bundle, so no package manager or unused Debian package ships in it. Dependencies of the pinned release that have published advisories are moved to their first fixed versions during the build; the Dockerfile lists each one. The build is a CDNFoundry image: CI scans, signs, and attests it like the other seven, and the release manifest carries it as `lightning-stream`. A release made before this image existed has no such entry. Fleet still verifies it, and the image is needed only when the Lightning Stream mode is on. To move to a newer upstream release, change the commit and the digests in the Dockerfile and qualify the result.
+The optional [Lightning Stream DNS distribution](dns-nodes.md#distribute-zones-with-lightning-stream) needs PowerDNS Lightning Stream, which its authors publish as source only. `docker/lightning-stream/Dockerfile` builds it from the upstream tag `v1.0.5` at commit `143e640f9953969f2381ab8c2219db0f895457ad` (MIT licence) with a Go toolchain and a Debian base that are both pinned by digest. The runtime image is assembled from scratch and holds only the binary, the Debian glibc it links against (LMDB file locks must match the PowerDNS image's libc), bash for the health check, and the CA bundle, so no package manager or unused Debian package ships in it. Dependencies of the pinned release that have published advisories are moved to their first fixed versions during the build; the Dockerfile lists each one. The build is a CDNFoundry image: CI scans, signs, and attests it like the other images, and the release manifest carries it as `lightning-stream`. A release made before this image existed has no such entry. Fleet still verifies it, and the image is needed only when the Lightning Stream mode is on. To move to a newer upstream release, change the commit and the digests in the Dockerfile and qualify the result.
+
+The optional [database failover and pooling](database-failover.md) use `docker/control-db/Dockerfile`: the pinned PostgreSQL image of the single database with Patroni (MIT licence, Python packages at exact versions), HAProxy (GPL 2.0 or later), and PgBouncer (ISC licence) from the Alpine release of that image. CI builds, scans, signs, and attests it, and the release manifest carries it as `control-db`. A release made before this image existed has no such entry. Fleet still verifies it, and the image is needed only when failover or pooling is on. etcd is the upstream image, pinned by digest.
 
 ## Image registry
 

@@ -54,6 +54,13 @@ lines are counted on the
 [Telemetry integrity dashboard](../reference/grafana/telemetry-integrity.md).
 When the collector is available, the page shows zeros instead of an empty panel.
 
+A [sampled domain](../guides/logs.md#which-requests-are-kept) is counted by the
+cells. While the collector is away, a cell keeps those counts and sends them
+when it answers again. A cell that cannot deliver logs `request counts` warnings;
+`docker compose logs` of the cell shows them, with the number of requests dropped
+when its queue is full. The Prometheus request duration histogram is built from
+rows, so for a sampled domain it covers only the kept rows.
+
 ## A Grafana panel says it has nothing to show
 
 The word the panel shows names the source that came back empty: **No traffic**,

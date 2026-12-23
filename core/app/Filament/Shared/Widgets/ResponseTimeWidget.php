@@ -5,6 +5,7 @@ namespace App\Filament\Shared\Widgets;
 use App\Models\Domain;
 use App\Support\AnalyticsStore;
 use App\Support\GeoVocabulary;
+use App\Support\RawRequestRows;
 use Filament\Widgets\Widget;
 use Throwable;
 
@@ -160,6 +161,10 @@ abstract class ResponseTimeWidget extends Widget
             $data['note'] = $range === null
                 ? 'Request details are kept for 7 days, so this range has no paths.'
                 : 'Paths cover the last '.max(1, (int) ceil($range['from']->diffInHours($range['to']))).' hours of the range.';
+        }
+        // Percentiles of a sampled domain come from its stored rows; its request and origin totals stay exact.
+        if (RawRequestRows::anyPartial($scope['domain'])) {
+            $data['note'] = trim($data['note'].' '.RawRequestRows::ESTIMATE_TIMES);
         }
         if ($range === null) {
             return $data;

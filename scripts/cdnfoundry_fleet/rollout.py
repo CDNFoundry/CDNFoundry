@@ -26,7 +26,7 @@ from . import ha
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 
 SERVING_ROLES = ("dns", "dns-edge", "edge", "hub")
-CORE_ROLES = ("usage", "object-store", "control", "application", "monitoring")
+CORE_ROLES = ("usage", "object-store", "database", "control", "application", "monitoring")
 ROLLOUT_MODES = ("serial", "waves")
 WAVE_FRACTIONS = (5, 25)  # cumulative share of the serving hosts after the third and the fourth wave
 

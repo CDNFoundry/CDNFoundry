@@ -10,13 +10,17 @@ import copy
 import hashlib
 import json
 import shlex
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
 from . import actions, databases, impact, manifest as mf, provision as tmpfs_material, release_trust as trust, rollout as ro
 from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
+from .actions import sync_script
 from .control_cli import Runner, bundle_digest
+from .database_ops import DatabaseOps
 from .object_store_ops import ObjectStoreOps
 from .node_lifecycle_ops import NodeLifecycleOps
 from .inventory import collect as collect_inventory, redact
@@ -685,6 +689,40 @@ class FleetEngine:
             return result.stdout
 
         return ObjectStoreOps(self.store, self.work, run, self.apply_config, say=self.say)
+
+    def push_bundle(self, name: str) -> None:
+        """Replace one installed node's deployment directory with its current bundle, in place, without starting anything."""
+        state = self.state()
+        target = self.targets(state)[name]
+        self._render(state)
+        release = (self.release_manifest() or {}).get("release") or state["global"]["release"]
+        with tempfile.TemporaryDirectory(prefix="cdnf-push-") as staged:
+            bundle = Path(staged) / "bundle"
+            shutil.copytree(self.output_dir / name, bundle)
+            (bundle / "RELEASE").write_text(f"{release}\n", encoding="utf-8")
+            self.transport.upload_tree(target, bundle, f"{actions.REMOTE_ROOT}.next", keep_previous=False)
+        r = self.transport.run(target, sync_script(f"{actions.REMOTE_ROOT}.next", actions.REMOTE_ROOT, keep_good_copy=True)
+                               + f"; rm -rf {actions.REMOTE_ROOT}.next")
+        if not r.ok:
+            raise FleetError(f"{name}: updating the bundle failed: {(r.stderr or r.stdout).strip()[-300:]}")
+
+    def database_ops(self) -> "DatabaseOps":
+        """Automatic database failover, wired to this engine's deploys and SSH logins."""
+        def run(node: dict[str, Any], command: str, stdin: str | None) -> str:
+            target = self.targets().get(node["name"])
+            if target is None:
+                raise FleetError(f"No SSH login saved for {node['name']}")
+            result = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && {command}", stdin=stdin.encode() if stdin is not None else None, timeout=3600)
+            if not result.ok:
+                raise FleetError(f"{node['name']}: a database step failed ({result.code}): {(result.stderr or result.stdout).strip()[-300:]}")
+            return result.stdout
+
+        def install(name: str) -> None:
+            outcome = self.bootstrap(name, log=self.say)
+            if not outcome.ok:
+                raise FleetError(f"Installing {name} stopped at {outcome.failed}: {outcome.detail}")
+
+        return DatabaseOps(self.store, self.work, run=run, push=self.push_bundle, install=install, apply_config=self.apply_config, say=self.say)
 
     def reconcile_origin_probe(self) -> actions.Outcome:
         """Apply changes to the optional worker using the installed release and recorded service hashes."""

@@ -17,6 +17,15 @@ single source of truth; `make version-check` enforces it.
 - **Optional application nodes**, off by default. Run the panels, the API and the workers on more hosts behind the control
   node's gateway, with one elected scheduler. Add and remove them from the Fleet CLI or Fleet web. See
   [Application nodes](docs/operations/application-nodes.md).
+- **An optional host network mode for edge hosts**, off by default: `cdnfoundry-fleet host-network enable NODE`. Cells
+  serve their pool's addresses directly, without the gateway relay, which lowers the CPU cost of each request. See
+  [Edge host network mode](docs/operations/edge-host-network.md).
+- **Optional automatic database failover and connection pooling**, off by default: `cdnfoundry-fleet database`. A
+  synchronous standby takes over when the primary PostgreSQL fails, with three voting members so two hosts never both
+  accept writes. See [Database failover](docs/operations/database-failover.md).
+- **Optional request row sampling per domain**, off by default. An administrator can keep every error and security event
+  and only a share of the other request rows. Totals, analytics and usage still count every request; log push and exports
+  hold only the kept rows. See [Logs](docs/guides/logs.md).
 
 ### Changed
 
@@ -28,6 +37,8 @@ single source of truth; `make version-check` enforces it.
   [A domain page](docs/handbook/domain-user/domain-page.md#summary).
 - **Less CPU per TLS handshake.** Edge workers keep parsed certificates and keys in a bounded cache, and never use one
   after its certificate changed, expired or was removed.
+- **Panel search has indexes** for domains, users, and operations, busy control tables are vacuumed sooner, and the stored
+  exception of a failed job is cut to 8 KiB.
 
 ### Fixed
 

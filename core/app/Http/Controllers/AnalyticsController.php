@@ -17,7 +17,7 @@ class AnalyticsController extends Controller
         Gate::authorize('view', $domain);
         $range = $store->range($request);
 
-        return response()->json(['data' => $store->summary($domain, $range), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->summary($domain, $range), 'meta' => $store->metadata($range, $domain)]);
     }
 
     public function view(Request $request, Domain $domain, string $view, AnalyticsStore $store): JsonResponse
@@ -27,7 +27,7 @@ class AnalyticsController extends Controller
         $range = $store->range($request, $rawAggregate);
         $data = $view === 'top-urls' ? $store->topUrls($domain, $range) : $store->aggregate($domain, $range, $view);
 
-        return response()->json(['data' => $data, 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $data, 'meta' => $store->metadata($range, $domain)]);
     }
 
     public function compression(Request $request, Domain $domain, AnalyticsStore $store): JsonResponse
@@ -35,7 +35,7 @@ class AnalyticsController extends Controller
         Gate::authorize('view', $domain);
         $range = $store->range($request, true);
 
-        return response()->json(['data' => $store->aggregate($domain, $range, 'compression'), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->aggregate($domain, $range, 'compression'), 'meta' => $store->metadata($range, $domain)]);
     }
 
     /** The cache and origin tables of the Analytics page. Path and error tables read raw events of the range's last 24 hours. */
@@ -47,7 +47,7 @@ class AnalyticsController extends Controller
         $events = ['from' => $range['from']->max($range['to']->subDay()), 'to' => $range['to'], 'raw' => true];
         $tables = array_map(fn (array $table): array => Arr::only($table, ['key', 'title', 'rows']), $store->investigation($domain, $range, $events, $focus));
 
-        return response()->json(['data' => $tables, 'meta' => [...$store->metadata($range), 'events_from' => $events['from']->toIso8601String()]]);
+        return response()->json(['data' => $tables, 'meta' => [...$store->metadata($range, $domain), 'events_from' => $events['from']->toIso8601String()]]);
     }
 
     public function responseTime(Request $request, Domain $domain, AnalyticsStore $store): JsonResponse
@@ -58,6 +58,6 @@ class AnalyticsController extends Controller
         $by = $input['by'] ?? null;
         $range = $store->range($request, $by === 'path');
 
-        return response()->json(['data' => $store->responseTimes($domain, $range, $by, $input['order'] ?? 'total', cache: $input['cache'] ?? null), 'meta' => $store->metadata($range)]);
+        return response()->json(['data' => $store->responseTimes($domain, $range, $by, $input['order'] ?? 'total', cache: $input['cache'] ?? null), 'meta' => $store->metadata($range, $domain)]);
     }
 }

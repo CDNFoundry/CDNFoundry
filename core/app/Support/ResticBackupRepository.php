@@ -138,7 +138,7 @@ class ResticBackupRepository
             'AWS_ACCESS_KEY_ID' => config('services.backups.access_key'),
             'AWS_SECRET_ACCESS_KEY' => config('services.backups.secret_key'),
             'AWS_DEFAULT_REGION' => config('services.backups.region'),
-            'PGHOST' => config('database.connections.pgsql.host'),
+            'PGHOST' => config('database.connections.pgsql.direct_host') ?: config('database.connections.pgsql.host'),
             'PGPORT' => (string) config('database.connections.pgsql.port'),
             'PGDATABASE' => config('database.connections.pgsql.database'),
             'PGUSER' => config('database.connections.pgsql.username'),
