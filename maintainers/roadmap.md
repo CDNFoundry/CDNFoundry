@@ -660,6 +660,62 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 | First questions | Asked by the owner, each needs a simple answer with an example: How do I run several edge hosts in one location, and how are visitors split between them? How do they share one file, and is an object store used? Do all edge hosts connect to each other, by tunnel or public address, and on which port? What is a hub for, and do I need one? Why more than one control database? What must I do by hand, and what does Fleet do? My origin is down: since when? The list grows with every question a reader asks, and the FAQ links each to its page. |
 | Order | After the last feature lane is merged, together with FEAT-19, so that nothing is described before it exists. |
 
+### FEAT-21: the panel and API refuse a change that would stop the platform
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. Today Fleet refuses to drain the last PoP that DNS
+publishes for a pool, but the panel and the API do not: each edge can be drained or disabled in turn until none is left.
+
+| Field | Content |
+| --- | --- |
+| Requirement | One mistake by an administrator does not take every site offline. The panel and the API apply the same check, and Fleet uses it too, so there is one rule and not three. |
+| Last one serving | Draining, disabling or withdrawing an edge, a cell, a pool endpoint or a pool is refused when nothing else would serve the domains that use it. The refusal names what is affected and how many domains. The last enabled DNS primary is covered in the same way. |
+| Override | An administrator can still do it on purpose, for example to shut a platform down: they type the name of the object, and the API needs the same value in the request. The audit log records the override and the number of domains. |
+| Impact first | The confirmation of each of these actions shows how many domains it reaches and what is left serving afterwards. |
+| Nameserver identity | Before new nameserver addresses are saved, each one is asked for the platform zone. An address that does not answer correctly is shown and needs the same typed override. |
+| Rules for all domains | A new platform rule that blocks or challenges starts in the recording mode, shows how many recent requests it would have stopped, and is enforced by a second step. An administrator can skip this in an attack, with the typed override. |
+| Undo | Platform settings, platform rules, pools and the nameserver identity keep their earlier values, and an administrator can return to one. A return is a normal change: checked again, recorded and delivered like any other. |
+| Bounds | Checks read PostgreSQL only and run in the same transaction and lock as the change, so two administrators cannot remove the last two edges at the same moment. Kept values have a limit in number and age. |
+| Default | On. It changes nothing for a change that leaves something serving. |
+| Tests | Every action in the panel, the API and the command, alone and with two at the same moment; the override; permissions; undo with a value that is no longer valid; browser specs in both themes and widths. |
+| Docs | The edges, pools, DNS identity, platform rules and platform settings pages of the Admin handbook, the API reference, and a page on what protects the platform from mistakes. |
+
+### FEAT-22: return the control database to any minute
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. Today one full backup is made each day, so up to a
+day of changes can be lost. A standby database does not help after a mistake, because it copies the mistake at once.
+
+| Field | Content |
+| --- | --- |
+| Requirement | With a backup repository configured, the control database is backed up every hour, only with what changed, and its write-ahead log is stored continuously, so it can be returned to a chosen minute. |
+| Tool | A maintained, free open source tool, chosen by comparison (licence, maintenance, encryption, S3, the PostgreSQL version in use, Patroni). No own backup format. The daily encrypted dump stays as an independent second copy. |
+| Restore | Always into a new database beside the live one, checked there, and only then switched to, with the old one kept. Fleet shows the plan, the chosen minute and what will be lost, and asks for one confirmation. A failed restore leaves the live database as it was. |
+| One domain | A deleted or damaged domain can be read from a restored copy and put back without returning the rest of the platform. |
+| After a restore | Edges and DNS never go backwards by accident: revisions and zone serials move past the values already delivered before anything is published. |
+| Before risky work | Fleet takes a restore point before an upgrade, a migration and a database move. |
+| Proof | A restore is tried automatically into a disposable database at a set interval, and its result, duration and age are shown. An alert fires when log storage stops, when the newest copy is too old, or when the trial restore fails. |
+| Bounds | Limits on disk used by waiting log files, bandwidth, and retention. A repository that does not answer never stops the control database. |
+| Works with | One control node, a standby control node, database failover with three members, and an external database, for which the page says what the provider has to do. |
+| Tests | Real containers: hourly copies, return to a minute before a deletion, a lost primary, a repository outage, a damaged copy, a failover in between, one domain put back, and revisions after a restore. |
+| Docs | Backup and recovery, database failover, the runbooks, Fleet web, alerts and troubleshooting, with one worked example: "someone deleted a domain at 14:05". |
+
+### FEAT-23: a stolen account cannot destroy the platform
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. Today two-factor sign-in exists but is a choice of
+each administrator, and an administrator session or token can also delete backups.
+
+| Field | Content |
+| --- | --- |
+| Requirement | One stolen password, session or API token is not enough to destroy the platform and its way back. |
+| Two-factor sign-in | A platform setting makes it required for administrators. Off by default, with a health warning while an administrator has none. It cannot be turned on by an administrator who would lock everyone out. |
+| Confirm it is you | Dangerous actions ask for the password or the code again when the last confirmation is older than a few minutes: overrides of FEAT-21, deletion of a user, an edge or a backup, a new full-access token, and changes to sign-in settings. |
+| API tokens | A full-access administrator token needs an end date and can be limited to networks. Dangerous actions can be closed to tokens altogether. |
+| Backups | A backup cannot be deleted from the panel or the API while it is inside a protected period, and the documentation shows storage that refuses deletion (object lock) with a key that can only add. |
+| Audit log | Each entry is chained to the one before it, so a removed or changed entry is found, and entries can be sent outside the control host through the existing log paths. |
+| Freeze | One switch stops every change to desired state while an incident is examined. Traffic, DNS, renewal of certificates and running protection continue. It can also be set and lifted from the control host, when the panel is not trusted. |
+| Alerts | Many deletions or overrides in a short time, a sign-in setting that was weakened, and a broken audit chain. |
+| Tests | Each action by session and by token, lockout and recovery, the freeze against every kind of change and against renewal, and a changed audit entry. Browser specs in both themes and widths. |
+| Docs | The Admin handbook, a runbook "an administrator account was stolen", the API reference, alerts, and production best practices. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
