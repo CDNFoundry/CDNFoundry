@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Actions\EvaluateEndpointPublication;
+use App\Exceptions\SafeguardException;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\ChangeLogSegment;
@@ -15,6 +16,7 @@ use App\Models\Operation;
 use App\Models\PlatformDnsDeployment;
 use App\Models\PlatformDnsSetting;
 use App\Support\PlatformSettings;
+use App\Support\ServingGuard;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -131,15 +133,16 @@ class EdgeLifecycle extends Command
 
     private function drain(Edge $edge): int
     {
-        if (! $edge->isHub()) {
-            $sole = EdgePoolEndpoint::query()->with('pool')->where('edge_id', $edge->id)->where('withdrawn', false)->where('dns_published', true)->get()
-                ->filter(fn (EdgePoolEndpoint $endpoint): bool => ! self::poolOf($endpoint)->isSimpleAnycast() && ! EdgePoolEndpoint::query()
-                    ->where('edge_pool_id', $endpoint->edge_pool_id)->where('edge_id', '!=', $edge->id)->where('withdrawn', false)->where('dns_published', true)->exists());
-            if (! $edge->drained && $sole->isNotEmpty()) {
-                return $this->refuse('last_published_endpoint', 'DNS publishes no other PoP for the pool '.$sole->map(fn (EdgePoolEndpoint $endpoint): string => self::poolOf($endpoint)->name)->implode(', ').'. Add and release another PoP first.');
-            }
+        // The same rule as the panel and the API. Fleet has no override: an administrator who means it uses those.
+        try {
+            ServingGuard::apply(fn () => ServingGuard::impact($edge->drained ? [] : ['edges' => [$edge->id => ['drained' => true]]]), $edge, $edge->name, null, null, null,
+                fn () => $this->recordDrained($edge, true));
+        } catch (SafeguardException $refusal) {
+            $pools = implode(', ', array_column($refusal->details['pools'], 'pool'));
+
+            return $this->refuse('last_published_endpoint', 'DNS publishes no other PoP for the pool '.$pools.'. Add and release another PoP first.');
         }
-        $this->setDrained($edge, true);
+        $this->publish();
 
         return $this->answer(['name' => $edge->name, 'drained' => true] + ['status' => $this->status($edge)]);
     }
@@ -167,13 +170,16 @@ class EdgeLifecycle extends Command
 
     private function setDrained(Edge $edge, bool $drained): void
     {
-        if ($edge->drained !== $drained) {
-            DB::transaction(function () use ($edge, $drained): void {
-                $edge->update(['drained' => $drained]);
-                AuditLog::record(null, $drained ? 'edge.drain' : 'edge.undrain', $edge, ['source' => 'fleet']);
-            });
-        }
+        DB::transaction(fn () => $this->recordDrained($edge, $drained));
         $this->publish();
+    }
+
+    private function recordDrained(Edge $edge, bool $drained): void
+    {
+        if ($edge->drained !== $drained) {
+            $edge->update(['drained' => $drained]);
+            AuditLog::record(null, $drained ? 'edge.drain' : 'edge.undrain', $edge, ['source' => 'fleet']);
+        }
     }
 
     /** Decide publication now instead of at the next heartbeat, and queue one coalesced render of the platform zone. */

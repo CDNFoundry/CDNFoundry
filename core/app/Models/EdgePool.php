@@ -148,7 +148,7 @@ class EdgePool extends Model
     }
 
     /** @return Builder<Domain> */
-    private static function proxiedDomains(): Builder
+    public static function proxiedDomains(): Builder
     {
         return Domain::query()->where('lifecycle_state', '!=', DomainLifecycleState::Deprovisioning->value)
             ->whereHas('dnsRecords', fn (Builder $query) => $query->where('mode', 'proxied'));
