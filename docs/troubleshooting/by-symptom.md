@@ -331,12 +331,14 @@ different menus. Check the condition before you suspect a fault:
 | **Topology** under **Infrastructure** in the admin panel | You are an administrator. A domain user never sees it, and opening `/admin/topology` returns 403 |
 | **Theme** button in Fleet web | The menu is fully shown. On a phone it is at the end of the menu strip that runs along the top |
 | **First-run setup** in the admin panel | The install is untouched (one user, no domains, no edges, no recorded change) and setup was never finished or skipped |
+| **Earlier values** on **Platform settings**, **System DNS identity**, a service pool, or a platform ruleset | Something there has been changed since the upgrade that added it, within the last 90 days |
+| **Enforce** on a platform rule | The rule is enabled, has not ended, and its **Mode** is **Shadow** |
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
-| **Request rows** button or row on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
+| **Request rows** row, or its **Edit** button, on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
 | **Edges reading from this hub** tab and **Hub report** on an edge page | The row is a hub. A PoP shows **Live edge status**, **Cells**, and **Pool endpoints** instead |
 | **Hub is behind the change log** or **No edge reads from this hub** under **Needs attention** | The edge is a hub, and the condition holds: more than two minutes behind a published segment, or no PoP of its region (its Fleet region, or its continent when it has none) names it as its source |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |

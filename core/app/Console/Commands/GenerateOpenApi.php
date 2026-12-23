@@ -49,7 +49,7 @@ class GenerateOpenApi extends Command
         'GET /log-exports/{operation}/download' => 'Download a log export', 'GET /domains/{domain}/security/ddos' => 'Get DDoS settings',
         'PATCH /domains/{domain}/security/ddos' => 'Update DDoS settings', 'GET /domains/{domain}/security/ddos/events' => 'List DDoS events',
         'GET /domains/{domain}/security/ddos/status' => 'Get DDoS status', 'GET /domains/{domain}/security/false-positive-candidates' => 'List possible false positives',
-        'POST /domains/{domain}/security/rules/estimate' => 'Estimate a security rule', 'POST /domains/{domain}/security/rules/preview' => 'Preview a security rule',
+        'POST /domains/{domain}/security/rules/estimate' => 'Estimate a security rule', 'POST /admin/platform-rulesets/{ruleset}/rules/estimate' => 'Estimate a platform rule', 'GET /admin/earlier-values/{subject}/{id}' => 'List earlier values', 'POST /admin/earlier-values/{earlierValue}/restore' => 'Return to earlier values', 'POST /domains/{domain}/security/rules/preview' => 'Preview a security rule',
         'POST /domains/{domain}/security/rules/import' => 'Import security rules', 'GET /domains/{domain}/security/client-keys' => 'List client key fields',
         'POST /domains/{domain}/dns/records/{record}/origin/test' => 'Test the record origin', 'GET /domains/{domain}/dns/records/{record}/origin/health' => 'Get origin health',
         'GET /domains/{domain}/dns/records/{record}/origin' => 'Get record origin', 'POST /domains/{domain}/dns/records/{record}/geo/preview' => 'Preview Geo-DNS answers',
@@ -185,7 +185,7 @@ class GenerateOpenApi extends Command
                         'tags' => [$this->tag($path)],
                         'security' => $authenticated ? [['bearerAuth' => []]] : null,
                         'parameters' => $parameters === [] ? null : $parameters,
-                        'requestBody' => $mutation && $method !== 'delete' ? [
+                        'requestBody' => $mutation && ($method !== 'delete' || isset($body['properties']['confirm_name'])) ? [
                             'required' => isset($body['required']),
                             'content' => ['application/json' => ['schema' => isset($body['properties'])
                                 ? $body + ['additionalProperties' => true]

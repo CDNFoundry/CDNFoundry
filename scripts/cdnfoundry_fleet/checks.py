@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from . import host_network, monitoring_cluster
+from . import host_network, monitoring_cluster, octane
 from .common import FleetError
 from .ssh import SshError, Target
 
@@ -239,6 +239,12 @@ def host_network_check(transport: Any, target: Target, node: dict[str, Any], sta
     return Check(target.name, f"Host network mode ({stage}{', HTTP/3' if http3 else ''})", not detail, detail)
 
 
+def octane_check(transport: Any, target: Target) -> Check:
+    """The web server of a node in Octane mode reaches Octane, which answers the application's health route."""
+    r = transport.run(target, f"cd {REMOTE} && docker compose --env-file .env.prod --profile '*' exec -T web wget -qO- -T 5 http://octane-app:8000/up")
+    return Check(target.name, "Octane serves the panels", r.ok, "" if r.ok else "the web container cannot reach Octane; see the octane service logs")
+
+
 def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: dict[str, str] | None = None, monitoring_hosts: set[str] | None = None, progress: Any = None,
                state: dict[str, Any] | None = None) -> list[Check]:
     out: list[Check] = []
@@ -260,6 +266,8 @@ def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: 
             if state and monitoring_cluster.enabled(state):
                 out += member_checks(transport, target, state)
             node = (state or {}).get("nodes", {}).get(target.name)
+            if node and octane.enabled(node):
+                out.append(octane_check(transport, target))
             stage = host_network.stage_of(state, {**node, "name": target.name}) if node else None
             if stage:
                 out.append(host_network_check(transport, target, node, stage, host_network.serves_http3(state, {**node, "name": target.name})))

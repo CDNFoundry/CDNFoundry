@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\PlatformRuleset;
 use App\Models\PlatformRulesetRule;
+use App\Support\AnalyticsStore;
 use App\Support\PlatformRulesets;
+use App\Support\SecurityRuleData;
+use App\Support\SecurityRuleImpact;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -50,7 +53,7 @@ class PlatformRulesetController extends Controller
 
     public function storeRule(Request $request, PlatformRuleset $ruleset): JsonResponse
     {
-        [$rule, $operation] = PlatformRulesets::saveRule($ruleset, null, $request->all(), $request->user(), $request->ip());
+        [$rule, $operation] = PlatformRulesets::saveRule($ruleset, null, $request->all(), $request->user(), $request->ip(), $this->confirmation($request));
 
         return response()->json(['data' => $rule, 'operation_id' => $operation->id], 201);
     }
@@ -58,7 +61,7 @@ class PlatformRulesetController extends Controller
     public function updateRule(Request $request, PlatformRuleset $ruleset, PlatformRulesetRule $rule): JsonResponse
     {
         abort_unless($rule->platform_ruleset_id === $ruleset->id, 404);
-        [, $operation] = PlatformRulesets::saveRule($ruleset, $rule, $request->all(), $request->user(), $request->ip());
+        [, $operation] = PlatformRulesets::saveRule($ruleset, $rule, $request->all(), $request->user(), $request->ip(), $this->confirmation($request));
 
         return response()->json(['data' => ['operation_id' => $operation->id, 'status' => $operation->status]], 202);
     }
@@ -69,6 +72,19 @@ class PlatformRulesetController extends Controller
         $operation = PlatformRulesets::deleteRule($ruleset, $rule, $request->user(), $request->ip());
 
         return response()->json(['data' => ['operation_id' => $operation->id, 'status' => $operation->status]], 202);
+    }
+
+    /** What a rule would have matched in the last 24 hours on the domains the ruleset reaches; always labeled partial. */
+    public function estimateRule(Request $request, PlatformRuleset $ruleset, AnalyticsStore $store): JsonResponse
+    {
+        $data = SecurityRuleData::validate($request->all());
+
+        return response()->json(['data' => SecurityRuleImpact::estimateForRuleset($ruleset, $data['conditions'], $store)]);
+    }
+
+    private function confirmation(Request $request): ?string
+    {
+        return $request->validate(['confirm_name' => ['nullable', 'string', 'max:100']])['confirm_name'] ?? null;
     }
 
     private function validated(Request $request, ?PlatformRuleset $ruleset = null): array

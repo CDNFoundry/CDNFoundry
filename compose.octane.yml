@@ -1,0 +1,8 @@
+# The optional Octane mode for a manual installation: add this file and the `octane` profile to compose.prod.yml, as
+# `docker compose -f compose.prod.yml -f compose.octane.yml --profile control --profile octane up -d`. Fleet renders the
+# same change from its node setting and does not read this file.
+services:
+  web:
+    command: [nginx, -c, /etc/nginx/cdnf/octane.conf, -g, "daemon off;"]
+    depends_on:
+      octane: { condition: service_healthy }

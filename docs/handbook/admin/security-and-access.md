@@ -54,7 +54,21 @@ to every domain or to chosen domains, and runs before the domains' own rules.
 2. Pick the **Rollout**: *Shadow* (blocking and challenge rules only record what
    they would do), *Chosen domains* (they act on the domains you list and record
    on the rest), or *All*.
-3. Save, then add rules on the ruleset's page with **Add rule**.
+3. Save, then add rules on the ruleset's page with **Add rule**. A rule that
+   blocks or challenges starts with **Mode** set to **Shadow**, so it only
+   records. The form's estimate button counts what it would have matched in the
+   last 24 hours.
+4. Watch the domains' **Security events**, then choose **Enforce** on the rule's
+   row. The window shows how many domains it acts on.
+
+To enforce at once during an attack, set **Mode** to **Enforce** in the form and
+type the ruleset's name in the field under it that asks for it. A ruleset whose
+**Rollout** is *Shadow* records every rule, so a new rule there starts with
+**Mode** *Enforce* and acts once you change the rollout.
+
+**Earlier values** at the top of the ruleset's page returns the ruleset and its
+rules to how they were before a change. If that would block requests that are
+not blocked now, type the ruleset's name in **Name**.
 
 Each change starts an operation that rebuilds the edge configuration of every
 domain it reaches, in batches on the bulk lane. Watch it under **Operations**,

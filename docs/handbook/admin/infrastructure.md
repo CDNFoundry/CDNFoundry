@@ -118,7 +118,9 @@ raise it, set `EDGE_CACHE_MAX_SIZE` on the edge's node with Fleet; see
 [Raise the cache size](../../reference/limits.md#raise-the-cache-size).
 
 **Enrollment instructions** at the top shows how to enroll the agent of a new
-edge. The **More** menu holds the actions. Each asks for confirmation:
+edge. The **More** menu holds the actions. Each asks for confirmation, and the
+confirmation of **Drain** and **Disable** shows how many domains it reaches and
+what keeps serving:
 
 | Action | Does | Undo |
 | --- | --- | --- |
@@ -126,6 +128,12 @@ edge. The **More** menu holds the actions. Each asks for confirmation:
 | **Disable** | Stops using the edge | **Enable** |
 | **Rotate identity** | Issues a new bootstrap token, shown once, for a host that must enroll again | Enroll the agent with the new token |
 | **Remove** | Deletes the edge row and its cells, once the edge is drained and disabled. Retire the host itself with Fleet | None |
+
+If nothing else would serve those domains, the confirmation adds **Type the
+name exactly as shown.** Enter the edge's name to go ahead, or cancel. The same
+applies to **Drain** and **Unassign service pool** on a cell and to a pool
+endpoint you switch off. See
+[Protection from mistakes](../../operations/safeguards.md).
 
 **Edit** sets the name, **Country**, **Continent**, **Region**, and **Probe
 group**. **Region** is the Fleet region of the host. Fleet sets it when it
@@ -195,6 +203,15 @@ the pool has none), *disabled*, or *withdrawn*.
 The **More** menu has **Maintenance** and **End maintenance**, **Disable** and
 **Enable**, **Withdraw** and **Restore** (take the pool's routing out of the
 platform DNS, or put it back), and **Delete**. Enabling a pool provisions its cells in the background.
+**Disable**, **Maintenance**, and **Withdraw** show how many domains they reach.
+On a *Simple Anycast* pool, clearing **Anycast IPv4** or **Anycast IPv6** takes
+that family away on every edge: the form then shows what is lost and asks for the
+pool's name.
+When the pool would be left with nothing serving it, they ask for the pool's
+name. **Earlier values** at the top of a pool's page lists what the settings held
+before each change and returns to one; see
+[Going back](../../operations/safeguards.md#going-back).
+
 Procedures: [Multi-cell pools](../../operations/multi-cell-pools.md) and
 [Pool service endpoints](../../operations/pool-service-endpoints.md).
 
@@ -227,6 +244,9 @@ On the edit page, **Test connection** checks the API URL and key; enable the
 primary only after the test succeeds. **Reconcile all zones**, above the list,
 sends every zone to the DNS nodes again.
 
+Turning **Enabled** off for the only enabled primary shows what it stops and
+asks for the primary's name.
+
 A domain can verify only while at least one enabled DNS primary is healthy.
 Procedures: [DNS nodes](../../operations/dns-nodes.md) and
 [First domain](../../getting-started/first-domain.md#register-the-dns-primary-first).
@@ -250,6 +270,10 @@ expire**, **SOA minimum TTL**, **Default TTL**).
 2. Choose **Validate and preview**. A review window shows the result, with a
    **Before you save** warning; nothing is saved yet. **Return to editing**
    goes back.
+   Every new nameserver address is checked by an edge. One that has not
+   answered is listed under **Some nameserver addresses have not answered**:
+   choose **Return to editing** and preview again in a moment, or type the
+   platform domain to save anyway.
 3. Choose **Save DNS identity and queue update**. The platform zone is then
    rebuilt and sent to every DNS node in the background.
 4. Check the update under **Operations**, then query a DNS node for the platform
@@ -265,6 +289,9 @@ withdraws a route. After you turn it on, record the serving nodes with
 [`node nameservers --address`](../../operations/node-changes.md#shared-nameserver-addresses).
 The identity API accepts the same `shared` flag on every nameserver and pair
 entry; an omitted flag means `false`.
+
+**Earlier values** at the top of the page returns to an earlier identity. The
+earlier addresses are new again, so they are checked like any others.
 
 Offer at least two customer pairs: every competing claim on a name needs a pair
 different from the current delegation. Changing the platform domain or the

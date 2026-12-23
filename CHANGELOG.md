@@ -9,6 +9,16 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Safeguards against a mistake that stops the platform.** The panel and the API refuse a change that would leave domains
+  with nothing serving them, or disable the only DNS primary, unless you type the name of what you are changing. This
+  includes removing an Anycast address and taking the last working cell out of a pool. Confirmations show how many
+  domains a change reaches. New nameserver addresses are asked for the platform zone before they are saved. New platform
+  rules that block or challenge record first and are enforced in a second step. Platform settings, the DNS identity,
+  pools and platform rulesets keep earlier values that you can return to. These checks are always on. Run the database
+  migrations. See [Safeguards](docs/operations/safeguards.md).
+- **An optional Octane mode**, off by default: `cdnfoundry-fleet update-node --node NAME --application-server octane`
+  serves the panels and the API of a control or application node from a loaded application, using more memory. See
+  [Octane mode](docs/operations/octane.md).
 - **An optional packet filter for edge and DNS hosts**, off by default: `cdnfoundry-fleet packet-filter`. It drops
   malformed packets and limits new connections and UDP packets per source. It does not absorb a flood larger than the
   uplink. See [Fleet engine](docs/operations/fleet-engine.md).

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import control_cli, rollout
+from . import control_cli, octane, rollout
 from .rollout import ROLLOUT_MODES
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
@@ -61,7 +61,7 @@ SETUP_FEATURE_FIELDS = {
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
 SETUP_NODE_FIELDS = {
     "name", "role", "region", "location", "pop", "provider", "hostname", "public_ipv4", "public_ipv6",
-    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "private_address", "database_member", "release", "extra_env",
+    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "private_address", "database_member", "application_server", "release", "extra_env",
     "enabled", "draining", "health",
 }
 
@@ -493,6 +493,7 @@ def _node_arguments(
     target.add_argument("--log-ipv6", help="IPv6 address the log collector reaches this node on")
     target.add_argument("--private-address", help="Address on the private network or VPN that joins the control node with the application and database nodes")
     target.add_argument("--database-member", choices=DATABASE_MEMBERS, help="What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica")
+    target.add_argument("--application-server", choices=octane.MODES, help="What serves the panels and the API of a control or application node: PHP-FPM (default) or the optional Octane mode")
     target.add_argument("--release", help="Release manifest version to deploy to this node")
     target.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE environment setting for this node; repeat for more")
     target.add_argument("--disabled", action="store_true", default=None if optional else False, help="Keep the node in the plan but deploy nothing to it")
@@ -577,6 +578,7 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "log_ipv6": "log_ipv6",
         "private_address": "private_address",
         "database_member": "database_member",
+        "application_server": "application_server",
         "release": "release",
     }
     for target, arg_name in mapping.items():
