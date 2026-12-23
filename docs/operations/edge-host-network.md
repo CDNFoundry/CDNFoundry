@@ -53,7 +53,15 @@ Turn the mode off before you roll the host back to a release that does not have 
 
 ## HTTP/3 {#http3}
 
-A host in this mode can also serve HTTP/3 (QUIC) on UDP 443 of the same pool addresses. It is off by default, and only a host in the `active` stage can offer it, because the gateway carries no UDP.
+HTTP/3 is a newer way for a browser to talk to a website. It sends the same requests and gets the same pages as HTTP/2, over UDP (a protocol called QUIC) instead of TCP.
+
+The problem it solves: a visitor opens `www.example.com` on a phone and the mobile network loses some packets. The page loads many files over one connection. With HTTP/2, one lost packet makes every file behind it wait until the packet is sent again. With HTTP/3, only the file that lost the packet waits, and the others keep arriving. Opening the first connection takes about as long as with HTTP/2, because this setup first checks the visitor's address.
+
+If UDP 443 is blocked, at the visitor's office or in a firewall you forgot, the browser uses HTTP/2. Nothing breaks and the visitor sees the same page.
+
+Turn it on when your visitors are often on mobile or unreliable networks. Leave it off if you cannot open UDP 443, or if your visitors are mostly servers and scripts, which rarely use HTTP/3. The port that must be open is UDP 443, for IPv4 and IPv6, in addition to TCP 80 and 443.
+
+A host in this mode serves HTTP/3 on UDP 443 of the same pool addresses as HTTP/2. It is off by default, and only a host in the `active` stage can offer it, because the gateway carries no UDP.
 
 ### Turn HTTP/3 on
 
