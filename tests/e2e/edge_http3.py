@@ -345,8 +345,8 @@ def drained() -> None:
 def reload_during_transfer() -> dict:
     """NGINX keeps HTTP/3 over a reload only with quic_bpf, which the cell does not use: record what that costs, do not hide it.
 
-    Transfers in progress are cut, and while an old worker still runs, part of the new QUIC handshakes reach its socket and
-    fail. Both end with the old workers, and HTTP/2 has neither.
+    Old and new workers read the same UDP socket until the old ones exit, so transfers in progress can be cut and new QUIC
+    handshakes can fail. Whether they do varies from run to run, so only HTTP/2 is asserted during the reload.
     """
     report = {}
     for version in ("--http2", "--http3-only"):
