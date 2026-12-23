@@ -228,6 +228,7 @@ const operate = [
       { text: 'One cache per PoP', link: '/operations/peer-cache' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
+      { text: 'Protection from mistakes', link: '/operations/safeguards' },
       { text: 'Incident runbooks', link: '/operations/runbooks' },
       { text: 'Monitoring', link: '/operations/monitoring' },
       { text: 'Monitoring across regions', link: '/operations/monitoring-cluster' },

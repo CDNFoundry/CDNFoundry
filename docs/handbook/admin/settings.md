@@ -35,6 +35,10 @@ settings** finds a field by name.
    - Every other group applies to the next request or the next scheduled run.
      Nothing is rewritten.
 
+**Earlier values** at the top of the page lists what each group held before a
+change, shows what returning would change, and returns to it. See
+[Going back](../../operations/safeguards.md#going-back).
+
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per
 domain, and API writes to one domain each minute. A lowered cap keeps what a

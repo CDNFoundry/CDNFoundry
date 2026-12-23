@@ -60,6 +60,10 @@ Some errors have a more specific code:
 | 401 | `otp_required` | The account uses two-factor login and the login request had no authenticator code |
 | 403 | `account_disabled` | The account is disabled |
 | 403 | `token_scope_exceeded` | The API token is not allowed to do this |
+| 409 | `last_serving_path` | The change would leave a pool that serves domains with nothing serving it; `details.lost` names the pool and the families, `details.domains` counts them. Send `confirm_name` to do it anyway. See [safeguards](../../operations/safeguards.md) |
+| 409 | `last_dns_primary` | The change would disable the last enabled DNS primary. Send `confirm_name` to do it anyway |
+| 409 | `nameserver_not_answering` | A new nameserver address has not answered for the platform zone; `details.addresses` lists it. Send the platform domain as `confirm_name` to save anyway |
+| 409 | `rule_starts_in_recording` | A platform rule would block or challenge without having recorded first. Save it with mode `shadow`, or send the ruleset name as `confirm_name` |
 | 409 | `account_limit_reached` | The change would go past an [account limit](../platform-settings.md#account-limits); `details.limit` names it and `details.maximum` gives its value |
 | 409 | `idempotency_conflict` | The `Idempotency-Key` was used earlier with different input |
 | 409 | `idempotency_busy` | A request with the same key is still running |

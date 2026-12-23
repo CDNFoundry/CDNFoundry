@@ -683,6 +683,13 @@ it reached.
   They never see a platform rule's conditions.
 - Up to 10 rulesets, 100 rules per ruleset, and 500 listed domains per ruleset.
 
+**Record first.** A new platform rule that blocks or challenges is saved in `shadow` mode unless you say otherwise: it
+records and changes no response. Enforce it in a second step: **Enforce** on the rule's row, or save the rule again with
+`"mode": "enforce"`. `POST /api/admin/platform-rulesets/{id}/rules/estimate` counts what the conditions would have matched
+in the last 24 hours. To enforce a new or changed rule at once, send the ruleset's name as `confirm_name`; without it the
+answer is `409 rule_starts_in_recording`. In a ruleset whose rollout stage is `shadow`, the stage does the recording, so a
+new rule there defaults to `enforce`.
+
 **Staged rollout.** A ruleset has a `rollout_stage`: `shadow`, `subset` or `all` (the default). In `shadow`, its `block` and
 `challenge` rules only record `platform_rule_would_block` and `platform_rule_would_challenge` on every domain it reaches. In `subset`,
 they act on the domains in `enforced_domain_ids` (each must be a domain the ruleset reaches) and keep recording on the rest. In `all`,
