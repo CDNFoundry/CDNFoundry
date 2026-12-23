@@ -41,6 +41,8 @@ Fleet gives each edge host the enrolled hubs of its region first, then the other
 
 Adding the first hub turns on the optional single-node [object store](object-store.md) in `auto` mode. Run `configure-object-store --mode disabled` to keep the log in PostgreSQL only.
 
+With the [private network](node-connections.md) on, edge hosts reach their hubs over the path Fleet chose.
+
 ## Check that it works
 
 In the admin panel, open **Infrastructure → Edges**. A hub has a **Hub** badge under **Kind**, and the **Kind** filter set to *Hub* lists only hubs. For each PoP, **Reads from** names the hub it last read the change log from, or *Control* after a fallback. It reads *Not reported* until the agent sends its first heartbeat that names a source, and *Unknown* when the agent names a host that is not an enrolled hub.

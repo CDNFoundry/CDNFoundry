@@ -70,6 +70,28 @@ class OriginHealthPanelTest extends TestCase
         $this->assertStringContainsString('Last result: Unhealthy', $html);
     }
 
+    public function test_the_sheet_shows_how_long_the_origin_has_been_down_and_its_recent_down_times(): void
+    {
+        $this->travelTo('2026-12-23 08:00:00');
+        $this->enableOriginMonitoring();
+        $domain = Domain::query()->create(['name' => 'down.example', 'display_name' => 'Down', 'revision' => 1, 'nameservers_verified_at' => now()]);
+        $record = $domain->dnsRecords()->create(['name' => 'www.down.example', 'type' => 'A', 'content' => '8.8.8.8', 'content_hash' => hash('sha256', 'down'), 'ttl' => 60, 'mode' => 'proxied',
+            'origin' => ['host' => '8.8.8.8', 'port' => 443, 'scheme' => 'https', 'health_check' => ['enabled' => true, 'interval_seconds' => 300]]]);
+        // Down 08:00 to 08:20, up at 08:20, down again from 08:30.
+        foreach (['08:00' => 'unhealthy', '08:10' => 'unhealthy', '08:20' => 'healthy', '08:30' => 'unhealthy', '08:42' => 'unhealthy'] as $time => $status) {
+            $this->travelTo("2026-12-23 $time:00");
+            OriginHealth::record($record, 'primary', 'active', ['status' => $status, 'scope' => $status === 'healthy' ? 'reachable' : 'origin']);
+        }
+
+        $html = view('filament.domain.origin-health', ['health' => OriginHealth::summarize($record->refresh())])->render();
+
+        $this->assertStringContainsString('Down for', $html);
+        $this->assertStringContainsString('12 minutes', $html);
+        $this->assertStringContainsString('2026-12-23 08:30 UTC', $html);
+        $this->assertStringContainsString('Recent down times', $html);
+        $this->assertStringContainsString('20 minutes', $html);
+    }
+
     public function test_a_disabled_origin_shows_one_line_instead_of_empty_signal_rows(): void
     {
         $html = view('filament.domain.origin-health', ['health' => ['status' => 'disabled', 'state' => 'disabled', 'roles' => ['primary' => ['state' => 'disabled', 'monitoring' => 'enabled', 'signals' => [

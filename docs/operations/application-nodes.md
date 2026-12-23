@@ -23,8 +23,10 @@ To add or remove one, see [Add, remove, or re-role a node](node-changes.md#add-a
 
 Every node runs the same release. An application node reaches PostgreSQL, Valkey, and the other private services on the control node's private address. On the control node, `application-listeners` publishes those services on that address alone, and the firewall admits the application nodes only. The control node's firewall also lets no other host reach them.
 
-::: warning The private network is not encrypted by CDNFoundry
-Traffic between the gateway and an application node, and between an application node and the databases, is plain TCP and HTTP. Use a private network or a VPN that you trust. Fleet refuses a private address that is not private.
+Fleet chooses those addresses when the [private network](node-connections.md) is on: add the node with its role and public address, and leave the private address out. With it off, you enter a private address for the control node and for each application node.
+
+::: warning A private network is not encrypted by CDNFoundry
+Traffic between the gateway and an application node, and between an application node and the databases, is plain TCP and HTTP. On a private path, use a network that you trust. A tunnel is encrypted. Fleet refuses an entered address that is not private.
 :::
 
 ## How requests are spread

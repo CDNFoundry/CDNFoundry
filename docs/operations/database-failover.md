@@ -70,13 +70,13 @@ These are figures from containers on one host with a small database. They are no
 - The control database is the bundled one. An external PostgreSQL (`DB_URL`, or a `DB_HOST` other than `control-db`) has its own failover.
 - No [two-node control plane](control-plane-high-availability.md). The two ways of keeping the database exclude each other.
 - Two more hosts with Docker: a **standby**, which holds a copy, and a **witness**, which holds no data and only votes. A third, optional **replica** host keeps an asynchronous copy, for example in another region. A replica is never promoted by itself.
-- A private network or VPN that joins the control node and the database nodes. Replication, etcd, and the health checks are not encrypted by CDNFoundry. Fleet admits only the cluster's own private addresses on ports 2379, 2380, 5440, and 8008.
+- A private path between the control node and the database nodes. With the [private network](node-connections.md) on, Fleet chooses or builds it; with it off, you provide a private network or VPN. Replication, etcd, and the health checks are not encrypted by CDNFoundry on a private network. Fleet admits only the cluster's own addresses on ports 2379, 2380, 5440, and 8008.
 - Put the standby in a second failure domain: another host, power feed, and switch. Keep the round trip to it short, because every commit waits for it.
 - A current backup. See [Backup and recovery](backup-and-recovery.md).
 
 ## Turn automatic failover on
 
-1. Set the control node's private address.
+1. Turn the private network on with `cdnfoundry-fleet network apply` ([How nodes connect](node-connections.md)), and leave out every `--private-address` below. Without it, set the control node's private address.
 
    ```bash
    cdnfoundry-fleet update-node --node control-1 --private-address 10.20.0.1

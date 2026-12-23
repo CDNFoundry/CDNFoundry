@@ -737,6 +737,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "database",
         "management-networks",
         "host-network",
+        "peer-cache",
         "watch",
         "public-key",
         "set-release",
@@ -792,6 +793,8 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "patches",
         "topology",
         "packet-filter",
+        "network",
+        "monitoring",
     }
     subparsers = next(action for action in cli._actions if isinstance(action, argparse._SubParsersAction))
     assert set(subparsers.choices) == commands

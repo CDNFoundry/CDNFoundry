@@ -16,6 +16,7 @@ from .common import FleetError, StateError, ValidationError, load_json, utc_now
 from .database_cluster import MEMBERS as DATABASE_MEMBERS
 from .databases import TARGETS as DATABASE_TARGETS
 from .render import Renderer
+from .monitoring_cluster import SERVICES as MONITORING_SERVICES
 from .state import (
     BACKUP_MODES,
     ORIGIN_PROBE_MODES,
@@ -36,7 +37,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -273,6 +274,18 @@ def parser() -> argparse.ArgumentParser:
     object_store.add_argument("--failed", action="store_true", help="replace: the old node is dead; do not contact it and rebuild its copies from the others")
     object_store.add_argument("--change", choices=["add", "remove", "replace"], help="plan: which change to show")
 
+    watching = sub.add_parser("monitoring", parents=[command_common], help="Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`)")
+    watching.add_argument("monitoring_action", choices=["status", "plan", "add", "remove", "replace", "disable", "configure", "rollback"], help="status shows the members; plan shows what a change would do; add, remove, replace and disable run it; configure sets retention and memory; rollback undoes the last unfinished change")
+    watching.add_argument("--change", choices=["add", "remove", "replace", "disable"], help="plan: which change to show")
+    watching.add_argument("--service", choices=sorted(MONITORING_SERVICES), help="prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host")
+    watching.add_argument("--member", help="the node to add, remove or replace")
+    watching.add_argument("--with-node", help="replace: the node that takes its place; it must be installed")
+    watching.add_argument("--region", help="prometheus: the region of the pair (default the node's region)")
+    watching.add_argument("--retention-days", type=int, help="configure: days of detail a regional Prometheus keeps (default 15)")
+    watching.add_argument("--retention-gb", type=int, help="configure: the most disk a regional Prometheus uses (default 50)")
+    watching.add_argument("--regional-memory-mb", type=int, help="configure: memory limit of a regional Prometheus (default 4096)")
+    watching.add_argument("--central-memory-mb", type=int, help="configure: memory limit of a central Prometheus (default 2048)")
+
     database = sub.add_parser("database", parents=[command_common], help="Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`)")
     database.add_argument("database_action", choices=["status", "plan", "enable", "disable", "switchover", "add-replica", "remove-replica", "replace", "rollback", "pooler"],
                           help="status shows the members; plan shows what a change would do; rollback undoes an `enable` that did not finish")
@@ -280,6 +293,14 @@ def parser() -> argparse.ArgumentParser:
     database.add_argument("--with-node", help="replace: the node that takes its place, added with add-node --disabled")
     database.add_argument("--change", choices=["enable", "disable", "switchover", "add-replica", "remove-replica", "replace"], help="plan: which change to show")
     database.add_argument("--mode", choices=["enabled", "disabled"], help="pooler: turn connection pooling in transaction mode on or off")
+
+    links = sub.add_parser("network", parents=[command_common], help="The private network between nodes: show the path of every pair (`plan`), accept and apply it (`apply`), check every link (`status`), renew keys (`rotate`), undo the last change (`rollback`), or turn it off (`disable`)")
+    links.add_argument("network_action", choices=("plan", "apply", "status", "rotate", "rollback", "disable"), help="What to do")
+    links.add_argument("--range4", help="IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses")
+    links.add_argument("--range6", help="IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64)")
+    links.add_argument("--port", type=int, help="First UDP port of the tunnel (default 51830)")
+    links.add_argument("--node", action="append", help="rotate: only these nodes (default every node with a tunnel)")
+    links.add_argument("--json", action="store_true", help="Print the result as JSON")
 
     render = sub.add_parser("render", parents=[command_common], help="Generate the host bundles")
     render.add_argument("--node", help="Node name")
@@ -421,6 +442,11 @@ def parser() -> argparse.ArgumentParser:
     pf.add_argument("--syn-per-second", type=int, help="New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000)")
     pf.add_argument("--udp-per-second", type=int, help="UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000)")
     pf.add_argument("--interface", action="append", default=[], help="Public interface to attach to; repeat for several (default: the interfaces of the default routes)")
+    pc = sub.add_parser("peer-cache", parents=[command_common], help="one cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change")
+    pc.add_argument("peer_cache_action", choices=["address", "enable", "disable", "status"])
+    pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
+    pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
+    pc.add_argument("--ipv6", help="The host's private IPv6 address")
     hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `status` shows where a host is")
     hn.add_argument("host_network_action", choices=["enable", "disable", "status"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
@@ -921,6 +947,26 @@ def _doctor(args: argparse.Namespace, store: FleetState) -> int:
     return EXIT_OK if ok else EXIT_VALIDATION
 
 
+def _peer_cache(args: argparse.Namespace, store: FleetState) -> int:
+    from . import peer_cache
+
+    state = store.load()
+    if args.peer_cache_action == "status":
+        print(json.dumps(peer_cache.status(state), indent=2))
+        return EXIT_OK
+    if not args.target:
+        raise ValidationError(f"{args.peer_cache_action} needs a {'node' if args.peer_cache_action == 'address' else 'PoP'} name")
+    if args.peer_cache_action == "address":
+        candidate = peer_cache.set_address(state, args.target, args.ipv4, args.ipv6)
+    else:
+        candidate = peer_cache.set_enabled(state, args.target, args.peer_cache_action == "enable")
+    store.validate(candidate, require_secrets=False)
+    store._write(candidate)
+    print(json.dumps(peer_cache.status(candidate), indent=2))
+    print("Run `apply-config` to deploy the change.", file=sys.stderr)
+    return EXIT_OK
+
+
 def execute(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir)
     output_dir = Path(args.output_dir)
@@ -955,6 +1001,8 @@ def execute(args: argparse.Namespace) -> int:
             return _engine_command(args, store, output_dir)
         if args.command == "setup":
             return _setup(args, store, output_dir, config)
+        if args.command == "peer-cache":
+            return _peer_cache(args, store)
         if args.command == "init":
             values = config.get("global", config)
             operator = args.operator_domain or values.get("operator_domain")
@@ -1388,6 +1436,48 @@ def _node_lifecycle(args: argparse.Namespace, engine: Any) -> int:
     return EXIT_OK
 
 
+def _monitoring(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.monitoring_ops()
+    action = args.monitoring_action
+    if action == "status":
+        print(json.dumps(ops.status(), sort_keys=True))
+        return EXIT_OK
+    if action == "configure":
+        chosen = {name: value for name, value in (("regional_retention_days", args.retention_days), ("regional_retention_gb", args.retention_gb),
+                                                  ("regional_memory_mb", args.regional_memory_mb), ("central_memory_mb", args.central_memory_mb)) if value is not None}
+        if not chosen:
+            raise ValidationError("monitoring configure needs --retention-days, --retention-gb, --regional-memory-mb or --central-memory-mb")
+        print(json.dumps({"status": "configured", "settings": ops.configure(chosen), "next": "run apply-config"}, sort_keys=True))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Roll back the last monitoring change")
+        print(json.dumps(ops.rollback(), sort_keys=True))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change or not args.service:
+        raise ValidationError(f"monitoring {action} needs --service" + (" and --change" if action == "plan" else ""))
+    if change != "disable" and not args.member:
+        raise ValidationError(f"monitoring {action} needs --member")
+    plan = ops.plan(change, args.service, args.member, other=args.with_node, region=args.region)
+    for line in plan.describe():
+        print(line, file=sys.stderr if action != "plan" else sys.stdout)
+    if action == "plan":
+        return EXIT_OK if not plan.refusal else EXIT_VALIDATION
+    if plan.refusal:
+        raise ValidationError(plan.refusal)
+    _confirm(args, f"{change.capitalize()} the {args.service} monitoring member {args.member or args.region or ''}".rstrip())
+    if change == "add":
+        result = ops.add(args.service, args.member, region=args.region)
+    elif change == "remove":
+        result = ops.remove(args.service, args.member)
+    elif change == "replace":
+        result = ops.replace(args.service, args.member, args.with_node)
+    else:
+        result = ops.disable(args.service, region=args.region)
+    print(json.dumps(result, sort_keys=True))
+    return EXIT_OK
+
+
 def _object_store(args: argparse.Namespace, engine: Any) -> int:
     ops = engine.object_store_ops()
     action = args.object_store_action
@@ -1417,6 +1507,43 @@ def _object_store(args: argparse.Namespace, engine: Any) -> int:
     else:
         result = ops.replace(args.node, args.with_node, failed=args.failed)
     print(json.dumps(result))
+    return EXIT_OK
+
+
+def _network(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.network_ops()
+    action = args.network_action
+    options = {"range4": args.range4, "range6": args.range6, "port": args.port}
+    if action == "status":
+        result = ops.status()
+        if args.json:
+            print(json.dumps(result, indent=2))
+        elif not result["enabled"]:
+            print("The private network is off. `network plan` shows what it would do.")
+        else:
+            for link in result["links"]:
+                seen = f", last handshake {link['handshake']} s ago" if link["handshake"] is not None else ""
+                print(f"{'FAIL' if link['problem'] else 'OK'}  {' <-> '.join(link['nodes'])}: {link['path'] or 'no path'}{seen}" + (f". {link['problem']}" if link["problem"] else ""))
+        return EXIT_EXTERNAL if any(link["problem"] for link in result["links"]) else EXIT_OK
+    if action in {"plan", "apply"}:
+        plan, _ = ops.plan(**options)
+        print("\n".join(plan.describe()))
+        if plan.refusals:
+            return EXIT_VALIDATION
+        if action == "plan":
+            return EXIT_OK
+        _confirm(args, "Set up these paths and move the services onto them")
+        print(json.dumps(ops.apply(**options)))
+        return EXIT_OK
+    if action == "rotate":
+        _confirm(args, "Give the tunnels new keys, one node at a time")
+        print(json.dumps(ops.rotate(args.node)))
+    elif action == "rollback":
+        _confirm(args, "Return to the network configuration from before the last change")
+        print(json.dumps(ops.rollback()))
+    else:
+        _confirm(args, "Turn the private network off and move the services back")
+        print(json.dumps(ops.disable()))
     return EXIT_OK
 
 
@@ -1450,6 +1577,7 @@ def _database(args: argparse.Namespace, engine: Any) -> int:
     if action == "plan":
         return EXIT_OK
     _confirm(args, f"Run the database change {change}")
+    engine.sync_network()
     if change == "replace":
         result = ops.replace(args.node, args.with_node)
     elif change in {"add-replica", "remove-replica"}:
@@ -1614,6 +1742,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             changes["interfaces"] = args.interface
         print(json.dumps(packet_filter.enable(engine, args.node, changes)))
         return EXIT_OK
+    if args.command == "network":
+        return _network(args, engine)
     if args.command == "topology":
         from . import topology
 
@@ -1740,6 +1870,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return _object_store(args, engine)
     elif args.command == "database":
         return _database(args, engine)
+    elif args.command == "monitoring":
+        return _monitoring(args, engine)
     elif args.command == "node":
         return _node_lifecycle(args, engine)
     elif args.command == "rollout":

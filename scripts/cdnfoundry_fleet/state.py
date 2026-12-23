@@ -8,8 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import application, database_cluster, octane
-from . import databases, ha, host_network, packet_filter, rollout
+from . import application, database_cluster, monitoring_cluster, octane
+from . import databases, ha, host_network, network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
@@ -35,7 +35,7 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application", "database"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application", "database", "observability"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
@@ -67,8 +67,9 @@ GLOBAL_SECRET_NAMES = {
 # Created only when a standby control node is added; a single-node fleet does not hold them.
 # `usage-db-password` is the password of a remote usage database the operator supplies.
 # `object-store-*` are created only while the optional object store is on.
+# `alert-fallback-url` is the operator's own address for alerts while the control plane is lost.
 # `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
-OPTIONAL_GLOBAL_SECRET_NAMES = {*database_cluster.PASSWORD_SECRETS, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
+OPTIONAL_GLOBAL_SECRET_NAMES = {monitoring_cluster.FALLBACK_SECRET, *database_cluster.PASSWORD_SECRETS, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -272,7 +273,9 @@ class FleetState:
             raise ValidationError("Invalid upload scanner mode")
         rollout.normalize_settings(features.get("rollout"))
         host_network.validate(features)
+        network.validate(state)
         packet_filter.validate(features)
+        peer_cache.validate(features)
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -321,6 +324,7 @@ class FleetState:
         application.validate(state)
         octane.validate(state)
         database_cluster.validate(state)
+        monitoring_cluster.validate(state)
         validate_dns_distribution(state)
         validate_nameservers(state)
         validate_shared_addresses(state)
@@ -417,7 +421,10 @@ class FleetState:
         candidate = copy.deepcopy(state)
         candidate["nodes"].pop(name)
         drop_from_shared_addresses(candidate, name)
+        if duties := monitoring_cluster.duties(state, name):
+            raise ValidationError(f"{name} is a monitoring member ({', '.join(duties)}). Remove it first with `monitoring remove --service {duties[0]} --member {name}`")
         candidate["features"].get("packet_filter", {}).get("hosts", {}).pop(name, None)
+        candidate["features"].get("peer_cache", {}).get("addresses", {}).pop(name, None)
         candidate["features"].get("host_network", {}).get("hosts", {}).pop(name, None)
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:
@@ -506,6 +513,8 @@ class FleetState:
                 "repository": config.get("repository"),
                 "region": config.get("region") or "us-east-1",
             }
+        elif feature == "network":
+            candidate["features"][feature] = config
         elif feature == "rollout":
             candidate["features"][feature] = rollout.normalize_settings(config)
         elif feature == "databases":
@@ -539,7 +548,16 @@ class FleetState:
                 section.update(normalize_external(config, previous))
             if mode == "distributed":
                 section["masters"] = list(config.get("masters") or previous.get("masters") or choose_masters(candidate))
+                # A cluster's members know each other by address, so the choice is made once, when the cluster is formed.
+                if previous.get("network") or (previous.get("mode") != "distributed" and network.enabled(candidate)):
+                    section["network"] = True
             candidate["features"][feature] = section
+        elif feature == monitoring_cluster.FEATURE:
+            clean = monitoring_cluster.normalize(config)
+            if clean:
+                candidate["features"][feature] = clean
+            else:
+                candidate["features"].pop(feature, None)
         elif feature == "dns_distribution":
             candidate["features"][feature] = normalize_dns_distribution(config, candidate["features"].get("dns_distribution", {}))
         else:

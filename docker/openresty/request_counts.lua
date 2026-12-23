@@ -72,7 +72,7 @@ function M.count(telemetry_proof)
     local upstream = var.upstream_status or ""
     local ip = var.cdn_client_ip or ""
     local dimensions = {
-        var.cdn_domain_id, var.host or "", var.request_method or "GET", tostring(ngx.status), var.upstream_cache_status or "",
+        var.cdn_domain_id, var.host or "", var.request_method or "GET", tostring(ngx.status), var.cdn_cache_outcome or var.upstream_cache_status or "",
         var.cdn_country or "ZZ", var.cdn_continent or "ZZ", var.cdn_asn or "0", var.cdn_edge_id or "unknown", var.server_protocol or "",
         var.ssl_protocol or "", var.ssl_cipher or "", ip:find(":", 1, true) and "6" or (ip ~= "" and "4" or ""),
         var.upstream_http_x_cdnf_origin == "backup" and "backup" or "primary", upstream:find("5%d%d") and "502" or "",
@@ -106,7 +106,7 @@ function M.count(telemetry_proof)
     record.bytes_out = record.bytes_out + body
     record.bytes_sent = record.bytes_sent + (tonumber(var.bytes_sent) or 0)
     record.uncompressed_bytes = record.uncompressed_bytes + body * (tonumber(var.cdn_compression_ratio) or 1)
-    local latency = origin_milliseconds(var.upstream_response_time)
+    local latency = origin_milliseconds(var.cdn_origin_time or var.upstream_response_time)
     if latency then
         record.origin_latency_sum = record.origin_latency_sum + latency
         record.origin_latency_samples = record.origin_latency_samples + 1

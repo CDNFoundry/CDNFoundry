@@ -45,6 +45,10 @@ manifest for each node. That manifest keeps only the services the node needs.
 It can also point Laravel, Valkey clients, Vector, or Grafana at external data
 endpoints.
 
+## Private network
+
+The optional [private network](../operations/node-connections.md) adds, on each node with a tunnel, the WireGuard interface `cdnf0` (or the next free name) and UDP `51830` (or the next free port), admitted from the public addresses of the node's peers only. Tunnel addresses come from `10.213.0.0/16` and `fd4e:c3f1:9a20::/64` unless you chose other ranges. A peer reaches only the ports its link needs.
+
 ## Production listeners
 
 | Listener | Default host bind | Exposure |
@@ -54,6 +58,7 @@ endpoints.
 | DNSdist | `${DNS_BIND_V4}:53` TCP and UDP | Dual-homed on `ingress` and `dns-private`; public authoritative DNS with a private PowerDNS backend |
 | Cell host diagnostics | loopback `18081` to `18088` (HTTP), `18444` to `18451` (HTTPS), `19081` to `19088` (status) | Never public |
 | Edge gateway | The service IPv4 and IPv6 addresses, TCP `80` and `443` | The gateway runs on the host network. Public or NAT addresses map one-to-one to local listeners. TLS passes through. A plain-HTTP request for a host that is not routed here gets a `421` from the gateway, so synthetic probes can tell a serving PoP from a dead one. An unrouted TLS name is dropped |
+| Peer cache listeners | the host's private peer address, TCP `18601` to `18608`, one per cell | Only for a PoP with [one cache per PoP](../operations/peer-cache.md). Mutual TLS; the Fleet firewall admits the other hosts of the PoP only |
 | Gateway metrics | `${EDGE_GATEWAY_METRICS_ADDRESS}`, default `0.0.0.0:9105` | Fleet firewall admits fleet node addresses and local containers only |
 | Cell listeners inside the cell | TCP `8081` (HTTP), `8444` (HTTPS) | Private gateway-to-cell network. PROXY protocol version 2 is required |
 | Cells in [host network mode](../operations/edge-host-network.md) | The pool service addresses, TCP `80` and `443`; `127.0.0.1` ports `18081`-`18088`, `18444`-`18451`, `19081`-`19088` | Only on a host where the mode is on. The gateway then holds no listener. The firewall limits connections per source on `80` and `443` |
@@ -81,6 +86,21 @@ PowerDNS `8081`, DNSdist statistics `8083`, Vector ingestion `8686` and `8687`,
 Loki `3100`, ClickHouse `8123` and its exporter `9363`, Prometheus `9090`,
 Alertmanager `9093`, PostgreSQL `5432`, Valkey `6379`, and OpenResty control
 `9080`.
+
+## Monitoring members
+
+These listeners exist only with [monitoring members](../operations/monitoring-cluster.md). Each binds the private address of its host, and the Fleet firewall admits only the hosts in the last column.
+
+| Listener | On | Admitted |
+| --- | --- | --- |
+| Prometheus `9090` | A regional member | The central Prometheus and the other member of the pair |
+| Prometheus `9090` | A central Prometheus | The other central Prometheus and a Grafana copy |
+| Alertmanager `9093` | Every Alertmanager | Every Prometheus, Grafana copies, the other members |
+| Alertmanager cluster `9094`, TCP and UDP | Every Alertmanager, with two or more | The other members |
+| Loki push gateway `8444` | A Loki copy | Fleet node addresses, with TLS and the log token |
+| Loki `3100` | The log host and each copy | The central Prometheus and Grafana copies |
+| ClickHouse `9000` and `9363` | The monitoring host | `9000` Grafana copies, `9363` a second central Prometheus |
+| Grafana `3000` | The monitoring host | A second central Prometheus. A Grafana copy itself listens on `127.0.0.1:3000` only |
 
 ## Networks
 

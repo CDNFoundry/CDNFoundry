@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import database_cluster, ha, host_network, octane
+from . import database_cluster, ha, host_network, monitoring_cluster, octane, peer_cache
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -30,7 +30,7 @@ from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as o
 # The hub, object-store, and usage rows are estimates from their container limits; every role has a row.
 HARDWARE_MINIMUMS = {
     "control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8),
-    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4), "database": (2, 4),
+    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4), "database": (2, 4), "observability": (4, 8),
 }
 # The optional Octane mode adds one container of at most 1 GiB (hardware requirements).
 OCTANE_EXTRA_MEMORY_GB = 1
@@ -44,8 +44,8 @@ CLI = "scripts/cdnfoundry-fleet"
 # Rule ids in the order the review lists them when severity is equal.
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
-    "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
-    "host-network-store",
+    "hub-not-on-pop", "monitoring-off-edge", "monitoring-pair", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
+    "host-network-store", "peer-cache", "private-link-down",
 )
 
 # What each rule is called on screen. The id stays the stable name in scripts and documentation.
@@ -58,11 +58,14 @@ RULE_TITLES = {
     "hub-per-region": "Too few hubs in a region",
     "hub-not-on-pop": "A hub sits on a PoP host",
     "monitoring-off-edge": "Monitoring runs on an edge host",
+    "monitoring-pair": "A monitoring pair or cluster has no spare",
     "control-standby-location": "The control standby shares a location",
     "database-member-location": "Database cluster members share a location",
     "object-store-nodes": "The object store is too small or in one place",
     "hardware-minimum": "A host is below the minimum hardware",
+    "peer-cache": "A PoP cannot share its cache",
     "host-network-store": "A host network host has no runtime store",
+    "private-link-down": "A link between two nodes is down",
 }
 
 # The subject of a rule that did not run, shown under "Not checked".
@@ -84,9 +87,11 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
     {"role": "object-store", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
      "why": "`node add` hands an object-store node to `object-store add`, which keeps the cluster's copies and masters."},
     {"role": "application", "via_node_add": True, "steps": ["update-node --node <control> --private-address <address>", "add-node --private-address <address>", "node add"], "then": "",
-     "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once."},
+     "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once. With the private network on, no private address is entered."},
     {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
      "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
+    {"role": "observability", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "monitoring add --service prometheus|alertmanager|loki|grafana|central --member <node>",
+     "why": "The host runs nothing until `monitoring add` gives it a member of the monitoring cluster."},
     {"role": "database", "via_node_add": False, "steps": ["add-node --database-member standby|witness|replica --private-address <address>"], "then": "database enable",
      "why": "Database nodes hold nothing until `database enable` installs them; `node add` refuses them. A later replica joins with `database add-replica`."},
     {"role": "usage", "via_node_add": False, "steps": ["add-node", "bootstrap --node <node>"], "then": "configure-database --target usage ...",
@@ -359,6 +364,27 @@ def _monitoring_off_edge(state: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _monitoring_pairs(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """An optional monitoring cluster that cannot lose a host: a single regional Prometheus, two Alertmanagers, or a shared location."""
+    if not monitoring_cluster.enabled(state):
+        return []
+    out: list[dict[str, Any]] = []
+
+    def check(label: str, names: list[str], needed: int, fix: str, command: str) -> None:
+        present = [n for n in names if n in state["nodes"]]
+        if len(present) < needed:
+            out.append(_finding("monitoring-pair", WARNING, present, f"{label} has {len(present)} member(s). It needs {needed} to lose one host and keep working.", fix, command=command, gap=needed - len(present)))
+        elif len({state["nodes"][n]["location"] for n in present}) == 1:
+            out.append(_finding("monitoring-pair", WARNING, present, f"The members of {label} are all in {state['nodes'][present[0]]['location']}. One failure there stops all of them.", "Move one member to another location.",
+                                command=f"{CLI} monitoring replace --service <service> --member {present[-1]} --with-node <node>"))
+
+    for region, names in sorted(monitoring_cluster.regions(state).items()):
+        check(f"the Prometheus pair of the region {region}", names, 2, "Add a second Prometheus in the region.", f"{CLI} monitoring add --service prometheus --region {_quote(region)} --member <node>")
+    if monitoring_cluster.section(state).get("alertmanager"):
+        check("the Alertmanager cluster", monitoring_cluster.alertmanagers(state), 3, "Add a third Alertmanager.", f"{CLI} monitoring add --service alertmanager --member <node>")
+    return out
+
+
 def _control_standby(state: dict[str, Any]) -> list[dict[str, Any]]:
     if not ha.enabled(state):
         return []
@@ -450,8 +476,29 @@ def _host_network_store(state: dict[str, Any]) -> list[dict[str, Any]]:
             for name in sorted(host_network.hosts(state)) if name in state["nodes"] and not host_network.has_runtime_store(state["nodes"][name])]
 
 
+def _links_down(links: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """From the last `network status`, which read the hosts. The review itself reads none."""
+    out = []
+    for link in (links or {}).get("links", []):
+        if link["problem"]:
+            out.append(_finding("private-link-down", ERROR, link["nodes"], f"{_join(link['nodes'])}: {link['problem']} (checked {links['checked_at']}).",
+                                "Fix the cause, then check the links again.", command=f"{CLI} network status"))
+    return out
+
+
 # -- the review --------------------------------------------------------------------------------------------
-def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "") -> dict[str, Any]:
+def _peer_cache(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """A PoP with the shared cache on whose hosts no longer qualify: its bundles render without it."""
+    findings = []
+    for pop in peer_cache.section(state)["pops"]:
+        for problem in peer_cache.problems(state, pop):
+            findings.append(_finding("peer-cache", WARNING, [n["name"] for n in peer_cache.members(state, pop)], problem + ".",
+                                     "Fix the hosts, or turn the shared cache off for the PoP.", command=f"{CLI} peer-cache disable {shlex.quote(pop)}"))
+    return findings
+
+
+def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "",
+           links: dict[str, Any] | None = None) -> dict[str, Any]:
     """The findings, the skipped rules, the next node, and the shared addresses of a design.
 
     `nameservers` is the answer of the control plane (`cdnf:dns:nameserver-addresses`), or None when it could not be read.
@@ -473,11 +520,14 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _hub_per_region(state)
     findings += _hub_not_on_pop(state)
     findings += _monitoring_off_edge(state)
+    findings += _monitoring_pairs(state)
     findings += _control_standby(state)
     findings += _database_members(state)
     findings += _object_store(state)
     findings += _hardware(state, hardware)
+    findings += _peer_cache(state)
     findings += _host_network_store(state)
+    findings += _links_down(links)
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:
         skipped.append({"rule": "hardware-minimum", "topic": RULE_TOPICS["hardware-minimum"], "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})

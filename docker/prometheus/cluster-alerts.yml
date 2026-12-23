@@ -1,0 +1,38 @@
+# Loaded only by a fleet with monitoring members (Fleet renders it into the bundles of the Prometheus that needs it).
+groups:
+  - name: cdnfoundry-monitoring-cluster
+    rules:
+      - alert: MonitoringMemberDown
+        expr: up{job=~"federate|prometheus|alertmanager|loki-member"} == 0
+        for: 5m
+        labels: { team: platform, severity: warning, dashboard: cdnf-telemetry-pipeline }
+        annotations:
+          summary: A monitoring member does not answer, so its pair or cluster has no spare
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#monitoring-member-down
+          dashboard_url: /d/cdnf-telemetry-pipeline
+      - alert: RegionalMetricsMissing
+        # Both Prometheus of a region are unreachable: its hosts are no longer watched from the centre.
+        expr: max by (federated) (up{job="federate"}) == 0
+        for: 5m
+        labels: { team: noc, severity: critical, dashboard: cdnf-telemetry-pipeline }
+        annotations:
+          summary: The central Prometheus reads nothing from a region
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#regional-metrics-missing
+          dashboard_url: /d/cdnf-telemetry-pipeline
+      - alert: AlertmanagerClusterSplit
+        # A member that sees fewer members than are up notifies on its own, so one alert can arrive twice.
+        expr: min(alertmanager_cluster_members) < scalar(count(up{job="alertmanager"} == 1))
+        for: 10m
+        labels: { team: platform, severity: warning, dashboard: cdnf-telemetry-pipeline }
+        annotations:
+          summary: The Alertmanager members do not see each other, so notifications can be doubled
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#alertmanager-cluster-split
+          dashboard_url: /d/cdnf-telemetry-pipeline
+      - alert: LokiCopyDeliveryFailing
+        expr: increase(vector_component_errors_total{job=~"operational-log-collector.*",component_id=~"loki_.+"}[5m]) > 0
+        for: 2m
+        labels: { team: platform, severity: warning, dashboard: cdnf-telemetry-pipeline }
+        annotations:
+          summary: A log collector cannot deliver to a Loki copy
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#loki-or-operational-log-collector-outage
+          dashboard_url: /d/cdnf-telemetry-pipeline

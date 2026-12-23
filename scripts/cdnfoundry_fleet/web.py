@@ -39,7 +39,9 @@ from . import web_patches as wp
 from . import web_topology as wt
 from . import web_map as wm
 from . import topology as tp
+from . import network
 from .monitor import LiveHealth
+from .network_ops import last_status
 from .progress import Tracker
 from .state import FleetState
 from .vault import Vault
@@ -340,7 +342,8 @@ class FleetWeb:
     def _topology_page(self, state: dict[str, Any]) -> str:
         if not state["nodes"]:
             return '<p class="empty">No nodes yet. Add the control node on the Nodes page, then the roles you plan to run, and this page reviews the design.</p>'
-        result = tp.review(state, self.hardware(), self.topology_pairs, nameservers_error=self.topology_pairs_error)
+        links = self.read(lambda e: last_status(e.work)) if network.enabled(state) else None
+        result = tp.review(state, self.hardware(), self.topology_pairs, nameservers_error=self.topology_pairs_error, links=links)
         parts = [self._topology(state), wt.summary(result)]
         if result["findings"]:
             parts.append("<h2>Findings</h2>" + wt.findings_list(result["findings"]))
@@ -353,6 +356,9 @@ class FleetWeb:
         read = f'Nameserver pairs read from the control plane at {esc(self.topology_pairs_read)}.' if self.topology_pairs is not None else "The nameserver pairs live in the control plane and have not been read in this session."
         parts.append('<div class="actions">' + self.action_form("/topology/refresh", "Read the nameserver pairs", inline=True) + '<a class="btn" href="/inventory">Open Inventory to read hardware</a></div>'
                      f'<p class="hint">{read} Reading is read-only.</p>')
+        if network.enabled(state):
+            parts.append("<h2>Private network links</h2>" + wt.links_section(network.section(state).get("links", {}), network.wanted(state), links, table)
+                         + '<div class="actions">' + self.action_form("/topology/links", "Check the links", inline=True) + "</div>")
         if result["addresses"]:
             parts.append("<h2>Shared nameserver addresses</h2>" + wt.addresses_table(result["addresses"], table))
         parts.append("<h2>How each role is installed</h2>" + wt.install_table(result["install_paths"], table))
@@ -852,12 +858,12 @@ class FleetWeb:
         return "".join(parts)
 
     def _private_address_section(self, name: str, node: dict[str, Any]) -> str:
-        """The address the control node and the application nodes reach each other at."""
-        if node["role"] not in {"control", "application", "database"}:
+        """The address other hosts of the fleet reach this one at on the private network."""
+        if node["role"] not in {"control", "application", "database", "observability"}:
             return ""
         return ('<h2 id="private-address">Private network</h2>' + self.action_form(f"/nodes/{esc(name)}/private-address", "Save private address", fields=(
             f'<label>Private address<input name="private_address" value="{esc(node.get("private_address", ""))}" required autocomplete="off" placeholder="10.20.0.10">'
-            '<span class="tip"><span>Needed for application and database nodes: traffic between them and the control node stays on this network.</span></span></label>')))
+            '<span class="tip"><span>Needed for application, database, and observability nodes: traffic between them and the other hosts stays on this network.</span></span></label>')))
 
     def _application_server_section(self, name: str, node: dict[str, Any]) -> str:
         """The optional Octane mode of a control or application node."""
@@ -970,7 +976,7 @@ class FleetWeb:
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
                 '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
-                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option><option>database</option></select></label>'
+                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option><option>database</option><option>observability</option></select></label>'
                 '<label class="check"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it. An application node is always held.</span></span></label>'
                 '<label>Region<input name="region" value="global" required autocomplete="off" placeholder="eu"><span class="tip"><span>The area the host serves. Hubs are chosen per region.</span></span></label>'
                 '<label>Location<input name="location" autocomplete="off" placeholder="frankfurt"><span class="tip"><span>The site or city that holds the host. Leave empty to use the region. The topology review treats hosts in one location as one failure.</span></span></label>'
@@ -1126,6 +1132,11 @@ class FleetWeb:
                 self.topology_pairs, self.topology_pairs_error, self.topology_pairs_read = answer, "", time.strftime("%Y-%m-%d %H:%M")
                 return f"{len(answer.get('nameservers', []))} nameserver address entries read"
             return job("Read the nameserver pairs", read_pairs, "topology")
+        if path == "/topology/links":
+            def check_links(e: FleetEngine) -> str:
+                found = e.network_ops().status()["links"]
+                return f"{len(found)} links, {sum(1 for row in found if row['problem'])} with a problem"
+            return job("Check the private network links", check_links, "topology")
         if path == "/inventory/refresh":
             return job("Read the hardware of every host", lambda e: f"{len(e.collect_inventory())} host(s) read", "inventory")
         if path.startswith("/nodes/") and path.endswith("/inventory"):

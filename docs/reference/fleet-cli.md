@@ -33,7 +33,7 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
@@ -62,7 +62,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -427,6 +427,22 @@ Certificates for the control, grafana, and telemetry names.
 | `--cert-file` `CERT_FILE` | PEM certificate chain, your certificate first (set) |
 | `--key-file` `KEY_FILE` | PEM private key without a password (set) |
 
+## monitoring
+
+Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`).
+
+| Option | Meaning |
+| --- | --- |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`, `disable`) |
+| `--service` `SERVICE` | prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host (one of `alertmanager`, `central`, `grafana`, `loki`, `prometheus`) |
+| `--member` `MEMBER` | the node to add, remove or replace |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place; it must be installed |
+| `--region` `REGION` | prometheus: the region of the pair (default the node's region) |
+| `--retention-days` `RETENTION_DAYS` | configure: days of detail a regional Prometheus keeps (default 15) |
+| `--retention-gb` `RETENTION_GB` | configure: the most disk a regional Prometheus uses (default 50) |
+| `--regional-memory-mb` `REGIONAL_MEMORY_MB` | configure: memory limit of a regional Prometheus (default 4096) |
+| `--central-memory-mb` `CENTRAL_MEMORY_MB` | configure: memory limit of a central Prometheus (default 2048) |
+
 ## move-control-database
 
 Move the control database from the embedded PostgreSQL to a server you operate, through a verified backup and restore.
@@ -440,6 +456,18 @@ Move the control database from the embedded PostgreSQL to a server you operate, 
 | `--sslmode` `SSLMODE` | verify-full (default) or verify-ca |
 | `--ca-file` `CA_FILE` | PEM file with the CA certificates that sign the server certificate |
 | `--confirm` `CONFIRM` | type MOVE CONTROL DATABASE to proceed |
+
+## network
+
+The private network between nodes: show the path of every pair (`plan`), accept and apply it (`apply`), check every link (`status`), renew keys (`rotate`), undo the last change (`rollback`), or turn it off (`disable`).
+
+| Option | Meaning |
+| --- | --- |
+| `--range4` `RANGE4` | IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses |
+| `--range6` `RANGE6` | IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64) |
+| `--port` `PORT` | First UDP port of the tunnel (default 51830) |
+| `--node` `NODE` | rotate: only these nodes (default every node with a tunnel) |
+| `--json` | Print the result as JSON |
 
 ## node
 
@@ -500,6 +528,15 @@ Security patches of the running release: check, install, and automatic installs.
 | `--window` `WINDOW` | maintenance window for auto on, HH:MM-HH:MM in this machine's local time |
 | `--passphrase-file` `PASSPHRASE_FILE` | for auto on: file with the vault passphrase that the timer uses (mode 600) |
 | `--no-fetch` | check without fetching tags from origin |
+
+## peer-cache
+
+One cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change.
+
+| Option | Meaning |
+| --- | --- |
+| `--ipv4` `IPV4` | The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both |
+| `--ipv6` `IPV6` | The host's private IPv6 address |
 
 ## public-key
 
@@ -680,7 +717,7 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |

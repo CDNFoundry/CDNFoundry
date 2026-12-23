@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, host_network, management as mg, packet_filter
+from . import databases, ha, host_network, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application, database_cluster, octane
+from . import application, database_cluster, monitoring_cluster, monitoring_render, network, octane
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -173,7 +173,7 @@ class Renderer:
             filtered["services"].pop("control-db", None)
         database_cluster.apply_compose(state, node, filtered["services"])
         if node["role"] == application.ROLE and "db-pooler" in filtered["services"]:
-            filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.address(application.control_node(state))}"]
+            filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
         if node["role"] == "control":
             application.apply_control(state, node, filtered["services"])
         octane.apply_compose(node, filtered["services"])
@@ -182,8 +182,14 @@ class Renderer:
         self._apply_generated_overrides(state, node, filtered)
         host_network.apply_compose(state, node, base, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
+        monitoring_render.apply_compose(state, node, base, filtered, fallback=self.store.secret_path(monitoring_cluster.FALLBACK_SECRET).exists())
+        peer_cells = peer_cache.apply_compose(state, node, filtered)
         prune_top_level(filtered)
-        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
+        member = bool(monitoring_cluster.duties(state, node["name"]))
+        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
+        if member and "grafana" in monitoring_cluster.duties(state, node["name"]):
+            host = state["nodes"][monitoring_cluster.monitoring_host(state)]
+            env = monitoring_render.environment(state, node, env, self._environment(state, host, set(env), monitoring_host=True))
         if node["role"] == application.ROLE:
             env = {**env, **self._shared_application_environment(state), **application.environment(state, node)}
 
@@ -195,13 +201,15 @@ class Renderer:
         with tempfile.TemporaryDirectory(prefix=f".{node['name']}.", dir=self.output_dir) as tmp_dir:
             tmp = Path(tmp_dir)
             self._copy_runtime_files(filtered, tmp)
-            certificate_node = dict(node)
+            certificate_node = {**node, "additional_ips": network.addresses_of(state, node["name"])}
             if node["role"] == "control":
                 certificate_node["additional_dns_names"] = [f"edge-control.{state['global']['operator_domain']}"]
             self.pki.copy_node_material(certificate_node, tmp / "pki", include_private_key=node["role"] not in {"edge", "dns-edge"})
             atomic_write(tmp / "compose.yml", dump_yaml(filtered), 0o600)
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
-            self._write_generated_configs(state, node, tmp, monitoring_host or watcher)
+            self._write_generated_configs(state, node, tmp, monitoring_host or watcher or member)
+            monitoring_render.write_files(self, state, node, filtered["services"], tmp)
+            peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
@@ -218,6 +226,18 @@ class Renderer:
                 os.replace(destination, previous)
             os.replace(tmp, destination)
         return destination
+
+    def _apply_telemetry_path(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any]) -> None:
+        """Send this node's telemetry over the private network: its certificate name resolves to the address of that path."""
+        host = self._feature_host(state, "monitoring")
+        if host is None or host["name"] == node["name"]:
+            return
+        value = network.reach(state, node["name"], host["name"])
+        if not value:
+            return
+        for service in services.values():
+            if any(key in str(service.get("environment", "")) for key in ("CLICKHOUSE_URL", "LOKI_ENDPOINT")):
+                service["extra_hosts"] = [*service.get("extra_hosts", []), f"telemetry.{state['global']['operator_domain']}={value}"]
 
     def _shared_application_environment(self, state: dict[str, Any]) -> dict[str, str]:
         """The application settings and secrets of the control node, which every application node uses unchanged."""
@@ -277,6 +297,7 @@ class Renderer:
         if "pdns-lightning-node" in services and state["features"]["monitoring"]["mode"] != "disabled":
             bind = node.get("monitor_ipv4") or node["bind_ipv4"]
             services["pdns-lightning-node"].setdefault("ports", []).append(f"{bind}:8500:8500/tcp")
+        self._apply_telemetry_path(state, node, services)
         if node.get("bind_ipv6"):
             self._add_ipv6_publications(services, node["bind_ipv6"])
         if "log-collector" in services:
@@ -392,7 +413,7 @@ class Renderer:
         if mode == "node":
             usage = self.usage_node(state)
             assert usage is not None
-            host, port, database, user, sslmode, ca = usage["public_ipv4"], "5432", "cdnfoundry_usage", "cdnfoundry_usage", "verify-full", True
+            host, port, database, user, sslmode, ca = network.reach(state, node["name"], usage["name"]) or usage["public_ipv4"], "5432", "cdnfoundry_usage", "cdnfoundry_usage", "verify-full", True
         else:
             entry = databases.settings(state, "usage")
             host, port, database, user, sslmode, ca = str(entry["host"]), str(entry["port"]), entry["database"], entry["username"], entry["sslmode"], bool(entry.get("ca"))
@@ -431,6 +452,14 @@ class Renderer:
                     line = f"hostssl cdnfoundry_usage cdnf_grafana {address}/{32 if address.version == 4 else 128} scram-sha-256"
                     if line not in lines:
                         lines.append(line)
+        usage = self.usage_node(state)
+        for client in sorted((n for n in state["nodes"].values() if n["role"] in {"control", "monitoring"} and n.get("enabled", True)), key=lambda n: n["name"]):
+            value = network.reach(state, usage["name"], client["name"]) if usage else None
+            if value:
+                address = ipaddress.ip_address(value)
+                user = "cdnfoundry_usage" if client["role"] == "control" else "cdnf_grafana"
+                for role in [user, *(["cdnf_grafana"] if client["role"] == "control" else [])]:
+                    lines.append(f"hostssl cdnfoundry_usage {role} {address}/{32 if address.version == 4 else 128} scram-sha-256")
         return "\n".join(lines) + "\n"
 
     def _apply_usage_database(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any]) -> None:
@@ -657,7 +686,7 @@ class Renderer:
         usage = self.usage_node(state)
         if node["role"] == "control" and usage is not None and databases.effective_usage_mode(state) == "node":
             # The control plane connects to the fleet's usage node over TLS, verified against the fleet CA, at the address in its certificate.
-            for key, value in {"USAGE_DB_HOST": usage["public_ipv4"], "USAGE_DB_PORT": "5432", "USAGE_DB_SSLMODE": "verify-full"}.items():
+            for key, value in {"USAGE_DB_HOST": network.reach(state, node["name"], usage["name"]) or usage["public_ipv4"], "USAGE_DB_PORT": "5432", "USAGE_DB_SSLMODE": "verify-full"}.items():
                 if key not in explicit_env:
                     values[key] = value
                     derived_env.add(key)
@@ -802,9 +831,9 @@ class Renderer:
                 chosen = store_module.choose_masters(state)
             by_name = {n["name"]: n for n in state["nodes"].values()}
             values.update({
-                "OBJECT_STORE_NODE_ADDRESS": node["public_ipv4"],
+                "OBJECT_STORE_NODE_ADDRESS": network.store_address(state, node),
                 "OBJECT_STORE_NODE_NAME": node["name"],
-                "OBJECT_STORE_MASTERS": ",".join(f"{by_name[name]['public_ipv4']}:{store_module.MASTER_PORT}" for name in chosen if name in by_name),
+                "OBJECT_STORE_MASTERS": ",".join(f"{network.store_address(state, by_name[name])}:{store_module.MASTER_PORT}" for name in chosen if name in by_name),
                 "OBJECT_STORE_RUN_MASTER": "true" if node["name"] in chosen else "false",
                 "OBJECT_STORE_VOLUME_MAX": "100",
             })
@@ -884,28 +913,30 @@ class Renderer:
         if not configured:
             return ""
         v4, v6 = fleet_addresses(state)
+        for name in state["nodes"]:
+            v4 = [*v4, *(a for a in network.addresses_of(state, name) if ":" not in a and a not in v4)]
         return " ".join([*configured, *(f"{a}/32" for a in v4), *(f"{a}/128" for a in v6)])
 
+    @staticmethod
+    def _addresses(state: dict[str, Any], roles: tuple[str, ...], family: int) -> str:
+        """The public addresses of these nodes, then the addresses they use on the private network."""
+        chosen = [node for node in state["nodes"].values() if node["enabled"] and (not roles or node["role"] in roles)]
+        found = [node[f"public_ipv{family}"] for node in chosen if node.get(f"public_ipv{family}")]
+        found += [value for node in chosen for value in network.addresses_of(state, node["name"])
+                  if ipaddress.ip_address(value).version == family and value not in found]
+        return " ".join(found)
+
     def _control_allowlist(self, state: dict[str, Any], *, family: int = 4) -> str:
-        field = f"public_ipv{family}"
-        return " ".join(
-            node[field] for node in state["nodes"].values()
-            if node["role"] == "control" and node["enabled"] and node.get(field)
-        )
+        return self._addresses(state, ("control",), family)
 
     def _edge_allowlist(self, state: dict[str, Any], *, family: int = 4) -> str:
-        field = f"public_ipv{family}"
-        return " ".join(
-            node[field]
-            for node in state["nodes"].values()
-            if node["role"] in {"edge", "dns-edge"} and node["enabled"] and node.get(field)
-        )
+        return self._addresses(state, ("edge", "dns-edge"), family)
 
     def _all_public_ipv4(self, state: dict[str, Any]) -> str:
-        return " ".join(node["public_ipv4"] for node in state["nodes"].values() if node["enabled"])
+        return self._addresses(state, (), 4)
 
     def _all_public_ipv6(self, state: dict[str, Any]) -> str:
-        return " ".join(node["public_ipv6"] for node in state["nodes"].values() if node["enabled"] and node.get("public_ipv6"))
+        return self._addresses(state, (), 6)
 
     def _feature_host(self, state: dict[str, Any], feature: str) -> dict[str, Any] | None:
         cfg = state["features"][feature]
@@ -975,7 +1006,7 @@ class Renderer:
 
     def _object_store_balancer(self, state: dict[str, Any]) -> str:
         """The one stable address of a distributed store: the first healthy node takes every request, the next one takes over on a failure."""
-        upstreams = " ".join(f"https://{n['public_ipv4']}:{store_module.S3_PORT}" for n in store_module.serving_nodes(state))
+        upstreams = " ".join(f"https://{network.store_address(state, n)}:{store_module.S3_PORT}" for n in store_module.serving_nodes(state))
         return f"""# Rendered by cdnfoundry-fleet. Do not edit.
 {{
 	auto_https off
@@ -1159,12 +1190,21 @@ cd "$(dirname "$0")"
 exec python3 ./reconcile-pdns-password.py
 '''
 
+    @staticmethod
+    def _scrape_address(state: dict[str, Any], monitoring_node: dict[str, Any], node: dict[str, Any]) -> str:
+        """Where a scraper reaches a node: the entered monitor address, the private network, else the public address."""
+        if node.get("monitor_ipv4"):
+            return str(node["monitor_ipv4"])
+        # An exporter bound to one address does not listen on the network's address.
+        private = network.reach(state, monitoring_node["name"], node["name"]) if node.get("bind_ipv4") in (None, "", "0.0.0.0") else None
+        return private or str(node["public_ipv4"])
+
     def _prometheus_targets(self, state: dict[str, Any], monitoring_node: dict[str, Any]) -> str:
         groups = []
         for node in sorted(state["nodes"].values(), key=lambda item: item["name"]):
             if not node["enabled"]:
                 continue
-            address = "node-exporter" if node["name"] == monitoring_node["name"] else node.get("monitor_ipv4") or node["public_ipv4"]
+            address = "node-exporter" if node["name"] == monitoring_node["name"] else self._scrape_address(state, monitoring_node, node)
             groups.append(
                 {
                     "targets": [f"{address}:9100"],
@@ -1212,7 +1252,7 @@ exec python3 ./reconcile-pdns-password.py
                     continue
                 target, role = "pdns-lightning-primary:8500", "dns-primary"
             else:
-                address = "pdns-lightning-node" if same_host else node.get("monitor_ipv4") or node["public_ipv4"]
+                address = "pdns-lightning-node" if same_host else self._scrape_address(state, monitoring_node, node)
                 target, role = f"{address}:8500", node["role"]
             groups.append({"targets": [target], "labels": {"node": node["name"], "role": role}})
         return yaml.safe_dump(groups, sort_keys=False) if groups else "[]\n"
@@ -1222,9 +1262,9 @@ exec python3 ./reconcile-pdns-password.py
     ) -> str:
         groups = []
         for node in sorted(state["nodes"].values(), key=lambda item: item["name"]):
-            address = node.get("monitor_ipv4") or node["public_ipv4"]
             if not node["enabled"]:
                 continue
+            address = self._scrape_address(state, monitoring_node, node)
             if service == "edge" and node["role"] not in {"edge", "dns-edge"}:
                 continue
             if service == "dns" and node["role"] not in {"dns", "dns-edge"}:
@@ -1460,15 +1500,10 @@ After successful validation and the retention period, securely remove obsolete t
         return "\n".join(rows)
 
     def _hub_list(self, state: dict[str, Any], node: dict[str, Any]) -> str:
-        """The hubs an edge host tries before the control region: the enrolled, serving hubs of its region first, then the others, at most two."""
-        if node["role"] not in {"edge", "dns-edge"}:
-            return ""
-        # A draining hub is being added or removed: edges do not use it until the node lifecycle activates it.
-        hubs = [n for n in state["nodes"].values() if n["role"] == "hub" and n.get("enabled", True) and not n.get("draining") and n.get("extra_env", {}).get("EDGE_ID")]
-        hubs.sort(key=lambda hub: (hub["region"] != node["region"], hub["name"]))
+        """The hubs an edge host tries before the control region, by the address this host reaches each at."""
         entries = []
-        for hub in hubs[:2]:
-            host = hub["public_ipv4"]
+        for hub in network.hubs_for(state, node):
+            host = network.reach(state, node["name"], hub["name"]) or hub["public_ipv4"]
             entries.append(f"{hub['extra_env']['EDGE_ID']}=https://{host}:{HUB_PORT}")
         return ",".join(entries)
 
@@ -1628,6 +1663,8 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("telemetry")
         if state["features"]["logs"]["mode"] == "centralized":
             profiles.append("logs")
+        if monitoring_cluster.duties(state, node["name"]):
+            profiles.append(monitoring_cluster.PROFILE)
         if self._upload_scanner_enabled(state, node):
             profiles.append("upload-scanner")
         if packet_filter.settings_for(state, node):
@@ -1731,13 +1768,20 @@ chmod 0640 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-sec
                 key_permissions += """chown 0:82 secrets/restic-password
 chmod 0640 secrets/restic-password
 """
-        if self._is_monitoring_host(state, node) or node["role"] == "control":
+        if self._is_monitoring_host(state, node) or node["role"] == "control" or monitoring_cluster.duties(state, node["name"]):
             key_permissions += """if [ "$(id -u)" != "0" ]; then
     echo "Monitoring activation must run as root so the metrics token remains restricted and readable by its consumers." >&2
     exit 1
 fi
 chown 0:82 secrets/metrics-token
 chmod 0640 secrets/metrics-token
+"""
+        if monitoring_cluster.enabled(state):
+            # The second address Alertmanager notifies, readable by the group Alertmanager joins.
+            key_permissions += """if [ -f secrets/alert-fallback-url ]; then
+    chown 0:82 secrets/alert-fallback-url
+    chmod 0640 secrets/alert-fallback-url
+fi
 """
         if node["role"] == "control":
             key_permissions += ha.permissions_snippet(state, node)

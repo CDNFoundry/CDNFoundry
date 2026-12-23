@@ -265,12 +265,15 @@ def main() -> None:
             holds(2, STORE_LAG + 25, "a control outage while behind")
             assert statement()["state"] == "serve"
             (work / "runtime" / "generations").chmod(0o755)
+            restored = str(int(time.time()))
             sh("docker", "start", NGINX)
             holds(2, 10, "control returning")
             assert changes() == switched, "the speaker switched during the control outages"
             print(f"5. two control outages of {STORE_LAG + 25} s, one while behind, never withdrew the host")
 
-            # 6. Store too old while the control plane answers.
+            # 6. Store too old while the control plane answers. After an outage the agent waits up to a minute before it asks
+            # again, so wait until it has: the limit below is for a host that is in contact.
+            wait(lambda: "runtime candidate received" in sh("docker", "logs", "--since", restored, AGENT).stderr, "the agent to be back in contact", 90)
             time.sleep(10)
             (work / "runtime" / "generations").chmod(0o555)
             publish("third.e2e.test")

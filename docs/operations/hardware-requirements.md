@@ -32,7 +32,7 @@ What was measured and what was not:
 
 - **Measured:** the edge and DNS request and query rates, the monitoring and telemetry CPU and memory (under 0.5 GB and about 14 % of one core for Prometheus, Grafana and Loki together at 3,000 requests per second), memory per domain, and the control host being CPU bound.
 - **Estimate:** the control and monitor node sizes, the DNS node minimum, the application, database, hub, object-store and usage node sizes (set from their container limits, not from a load test), and anything above the 4 vCPU hosts the staging fleet used. The staging hosts had 3.9 GB of RAM, which worked for edge and DNS with no swap but left only about 1.4 GB free.
-- **Network:** 1 Gbit/s is enough to start. The staging path moved about 300 Mbit/s between hosts. Edge and DNS nodes need public IPv4, and IPv6 if you serve it. The control and monitor nodes can stay private.
+- **Network:** 1 Gbit/s is enough to start. The staging path moved about 300 Mbit/s between hosts. Edge and DNS nodes need public IPv4, and IPv6 if you serve it. The control and monitor nodes can stay private. You do not need to build a private network between hosts: Fleet can [connect them itself](node-connections.md).
 - **Combining nodes:** DNS and edge shared hosts in staging and that works. For a lab the control and monitor nodes can share one host of 8 vCPU and 16 GB. The single-node object store runs on the control host in a 1 GB container, so add 1 GB and its data to that host instead of a separate node.
 - **Smallest useful setup:** one control host, one monitor host (or shared with control), and two hosts that each run DNS and edge. DNS needs two hosts to have a second name server.
 
@@ -125,6 +125,21 @@ Domain count does set two limits today, measured on 2026-12-10:
 ## Monitoring host
 
 Under 3,000 requests per second at the edge, Prometheus, Grafana, Loki and the exporters together used about 14 % of one core and 0.5 GB. ClickHouse used 57 % of a core on average and is the real consumer. 4 vCPU and 8 GB is a safe estimate for 50,000 domains.
+
+## Observability nodes
+
+These hosts run [monitoring members](monitoring-cluster.md). The figures below are estimates from series counts and container limits, not load tests.
+
+| Member | Minimum to start | Disk |
+| --- | --- | --- |
+| Regional Prometheus | 4 vCPU and 8 GB | `--retention-gb`, 50 GB by default, plus the free space of one compaction |
+| Alertmanager, Grafana | 2 vCPU and 2 GB | under 1 GB |
+| Loki copy | 2 vCPU and 4 GB | the same as the log host, for 14 days |
+| Central Prometheus copy | 2 vCPU and 4 GB | the same as the monitoring host |
+
+An edge host exports about 10,600 series (node exporter 3,900, traffic Vector 5,200, log collector 1,500), measured on a development host with many CPUs and containers. A regional pair holds all of them for its hosts, so size `--regional-memory-mb` by the number of hosts in the region. The 4 GB default is not measured at load; raise it for a region of more than a few dozen hosts and watch the member's memory.
+
+The central Prometheus holds only the bounded series that leave each region. With synthetic targets that use every label value a host can produce, each host adds at most 483 series per region, and 330 hosts in three regions come to 478,000 active series in the central Prometheus, counting both members of each pair and the deduplicated copy (`tests/e2e/monitoring_cardinality.py`).
 
 ## Calculator
 
