@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, management as mg, packet_filter, peer_cache
+from . import databases, ha, host_network, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application
+from . import application, database_cluster
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -56,6 +56,20 @@ while pending:
     if pending:
         time.sleep(min(2, max(0, deadline - time.monotonic())))
 '''
+
+
+# Before a start that recreates this member while it is the primary, hand the role to the synchronous standby: writes
+# stop for a moment instead of for a failover. Without a healthy standby nothing is handed over and the start goes on.
+DATABASE_HANDOVER = """member="$(docker compose --env-file .env.prod ps -q database-member 2>/dev/null || true)"
+if [ -n "$member" ]; then
+    wanted="$(docker compose --env-file .env.prod --profile database-member config --hash database-member | awk '{print $2}')"
+    running="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.config-hash" }}' "$member")"
+    if [ "$wanted" != "$running" ] && docker exec "$member" wget -q -O /dev/null http://127.0.0.1:8008/primary; then
+        echo "Handing the database primary over before this member restarts."
+        docker exec "$member" /opt/patroni/bin/patronictl -c /etc/patroni.yml switchover --force || echo "No standby could take over; the restart continues."
+    fi
+fi
+"""
 
 
 class Renderer:
@@ -152,12 +166,19 @@ class Renderer:
             object_store_balancer=node["role"] == "control" and store_module.kind(state) == "distributed",
             dns_lightning=dns_module.lightning_enabled(state),
             application_listeners=application.enabled(state),
+            database_profiles=database_cluster.profiles(state, node),
         )
+        if database_cluster.active(state) and node["role"] == "control":
+            filtered["services"].pop("control-db", None)
+        database_cluster.apply_compose(state, node, filtered["services"])
+        if node["role"] == application.ROLE and "db-pooler" in filtered["services"]:
+            filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.address(application.control_node(state))}"]
         if node["role"] == "control":
             application.apply_control(state, node, filtered["services"])
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
         self._apply_generated_overrides(state, node, filtered)
+        host_network.apply_compose(state, node, base, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
         peer_cells = peer_cache.apply_compose(state, node, filtered)
         prune_top_level(filtered)
@@ -181,6 +202,7 @@ class Renderer:
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
             self._write_generated_configs(state, node, tmp, monitoring_host or watcher)
             peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
+            self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
             atomic_write(tmp / "README.md", self._node_readme(state, node, filtered), 0o600)
@@ -323,6 +345,22 @@ class Renderer:
                 elif isinstance(depends, list):
                     service["depends_on"] = [name for name in depends if name != "control-db"]
 
+    def _cluster_secret(self, state: dict[str, Any], name: str) -> str:
+        """Empty unless the control database runs as a cluster."""
+        return self._secret(name) if database_cluster.active(state) else ""
+
+    def _write_database_cluster(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any], destination: Path) -> None:
+        generated = destination / "generated" / "database"
+        if "database-member" in services:
+            atomic_write(generated / "patroni.yml", database_cluster.patroni_config(state, node), 0o644)
+        if database_cluster.active(state) and node["role"] == "control":
+            atomic_write(generated / "haproxy.cfg", database_cluster.haproxy_config(state, node), 0o644)
+        if "db-pooler" in services:
+            atomic_write(generated / "pgbouncer.ini", database_cluster.pgbouncer_config(), 0o644)
+            # start.sh gives the file to the container's user.
+            atomic_write(destination / "secrets" / "pgbouncer-users.txt",
+                         database_cluster.users_file("cdnf", self._secret("control-db-password")), 0o600)
+
     def _usage_password(self, state: dict[str, Any], node: dict[str, Any]) -> str:
         """The usage node holds the one password; the control nodes read the same value. Without a usage node a control node may carry its own."""
         if node["role"] == "usage":
@@ -432,6 +470,7 @@ class Renderer:
             "CDNF_EDGE_GATEWAY_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:{node['release']}",
             "CDNF_MMDB_UPDATER_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-mmdb-updater:{node['release']}",
             "CDNF_LIGHTNING_STREAM_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-lightning-stream:{node['release']}",
+            "CDNF_CONTROL_DB_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-control-db:{node['release']}",
             "HOST_BIND_IPV4": node["bind_ipv4"],
             "HOST_BIND_IPV6": node.get("bind_ipv6") or "::",
             "DNS_BIND_V4": node["bind_ipv4"],
@@ -475,7 +514,7 @@ class Renderer:
             "LOKI_ENDPOINT": self._loki_url(state, node),
             "LOG_AUTH_TOKEN": self._secret("log-auth-token"),
             "EDGE_STATUS_TOKEN": self._optional_node_secret("edge-status-token", node),
-            "EDGE_NETWORK_SUBNET": "172.29.250.0/24",
+            "EDGE_NETWORK_SUBNET": host_network.DEFAULT_EDGE_SUBNET,
             "FPM_NETWORK_SUBNET": "172.31.254.0/29",
             "EDGE_ID": node.get("edge_id") or "",
             "CDNF_TELEMETRY_POP": node["name"],
@@ -493,6 +532,8 @@ class Renderer:
             "SESSION_SECURE_COOKIE": "true",
             "CONTROL_BIND": "127.0.0.1:8080",
             "DB_URL": "",
+            "CONTROL_REPLICATION_PASSWORD": self._cluster_secret(state, "control-replication-password"),
+            "PATRONI_RESTAPI_PASSWORD": self._cluster_secret(state, "database-restapi-password"),
             "DB_HOST": "control-db",
             "DB_PORT": "5432",
             "DB_SSLMODE": "prefer",
@@ -1252,7 +1293,7 @@ exec python3 ./reconcile-pdns-password.py
     def _node_readme(self, state: dict[str, Any], node: dict[str, Any], compose: dict[str, Any]) -> str:
         services = ", ".join(compose.get("services", {}))
         listeners = self._listeners(state, node)
-        start_order = self._node_start_order(node)
+        start_order = self._node_start_order(node, state)
         database_mode = "external PostgreSQL" if self._uses_remote_control_db(node) else "embedded PostgreSQL"
         operator_domain = state["global"]["operator_domain"]
         control_bootstrap = ""
@@ -1430,9 +1471,14 @@ docker compose --env-file .env.prod --profile '*' stop
 docker compose --env-file .env.prod --profile '*' ps
 """
 
-    def _node_start_order(self, node: dict[str, Any]) -> str:
+    def _node_start_order(self, node: dict[str, Any], state: dict[str, Any]) -> str:
         if node["role"] == "control":
             dependencies = "redis" if self._uses_remote_control_db(node) else "control-db redis"
+            if database_cluster.active(state):
+                # The router is ready once a primary answers, which may be on the standby.
+                dependencies = "etcd database-member control-db redis"
+            if database_cluster.pooled(state):
+                dependencies += " db-pooler"
             # On a new volume the image first runs a temporary server that listens on its socket only, so the
             # container can report healthy before the real server accepts the connections the migration makes.
             ready = (
@@ -1550,6 +1596,7 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
                 profiles.append("application-listeners")
         if node["role"] == application.ROLE:
             profiles.append("application")
+        profiles += sorted(database_cluster.profiles(state, node))
         if node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns")
         if node["role"] == "usage":
@@ -1587,7 +1634,10 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
         standby_script = ha.start_script(state, node)
         if standby_script is not None:
             return standby_script
-        migration = self._node_start_order(node)
+        migration = self._node_start_order(node, state)
+        if database_cluster.active(state) and database_cluster.holds_data(node):
+            # A restart of the primary is a planned switchover to the synchronous standby, not a failover.
+            migration = f"{DATABASE_HANDOVER}{migration}"
         if self._is_monitoring_host(state, node):
             # The telemetry schema is migrated the same way as the databases: explicitly, once per version.
             clickhouse_migration = (
@@ -1692,6 +1742,10 @@ chmod 0640 secrets/object-store-s3.json
             if state['features']['backups']['mode'] != 'disabled':
                 key_permissions += """chown 0:82 secrets/restic-password
 chmod 0640 secrets/restic-password
+"""
+        if database_cluster.pooled(state) and node["role"] in {"control", application.ROLE}:
+            key_permissions += f"""chown {database_cluster.POSTGRES_UID}:{database_cluster.POSTGRES_UID} secrets/pgbouncer-users.txt
+chmod 0400 secrets/pgbouncer-users.txt
 """
         if node["role"] == store_module.STORE_ROLE:
             key_permissions += """chown 0:1000 secrets/object-store-s3.json secrets/object-store-tls.key secrets/object-store-tls.crt

@@ -50,6 +50,8 @@ from the collector's own settings and never reads them from the event.
 | `user_agent` | 256 characters |
 | `referrer` | query removed, 512 characters |
 | `event_type` | low-cardinality string, 32 characters |
+| `sample_weight` | unsigned 16-bit integer: the requests this row stands for. 1 unless the domain keeps a sample and the row was drawn by it |
+| `counted` | 1 when the cell counts this domain's requests itself (a sampled domain), so the rollups take no totals from the row. 0 otherwise |
 | `compression_encoding` | `identity`, `gzip`, or `br` (16 characters) |
 | `compression_ratio` | float. A value outside 1 to 100,000 is stored as 1 |
 | `compression_profile` | low-cardinality string, 24 characters |
@@ -119,6 +121,17 @@ the new signed identity fields are omitted from history until expiry. Rollback
 restores the earlier producer/agent and Vector release; the additive table can
 remain while retained observations expire. No PostgreSQL migration is needed.
 
+## Request counts
+
+A cell serving a sampled domain sends counts instead of relying on rows. It
+posts them as JSON to the collector's telemetry port with the node secret. Each
+record is one combination of domain, minute, hostname, method, status, cache
+status, country, network number, cell, protocol, IP version, origin role,
+compression, security and WAF fields, with these totals: requests, `bytes_in`,
+`bytes_out`, bytes sent, uncompressed bytes, origin latency sum and samples. It
+holds no client address, path or user agent. Vector writes them to
+`cdnf.edge_count_events`, a table that stores nothing and only feeds the rollups.
+
 ## DNS events
 
 | Field | Type or bound |
@@ -152,7 +165,7 @@ so a container on the same host cannot forge events.
 
 ## Aggregates
 
-ClickHouse materialized views roll raw events into smaller tables as they arrive.
+ClickHouse materialized views roll raw events into smaller tables as they arrive. Requests of a sampled domain reach the same tables from their counts; their rows add only latency percentiles, each weighed by `sample_weight`, so those percentiles are estimates.
 
 | Rollup | Groups by | Kept |
 | --- | --- | --- |

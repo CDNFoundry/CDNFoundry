@@ -24,6 +24,10 @@
             </div>
         @endif
 
+        @if ($sampled)
+            <p class="cdn-row-meta" data-testid="logs-sampled">{{ \App\Support\RawRequestRows::NOTICE }}</p>
+        @endif
+
         @if ($note)
             <p class="cdn-row-meta" data-testid="logs-note">{{ $note }}</p>
         @endif

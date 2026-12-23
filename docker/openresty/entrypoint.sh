@@ -44,7 +44,8 @@ cpu_limit() {
 workers=$(cpu_limit)
 [ -n "${workers:-}" ] || workers=$(nproc)
 [ "$workers" -ge 1 ] || workers=1
-[ "$workers" -le 8 ] || workers=8
+max_workers=${EDGE_MAX_WORKERS:-8}
+[ "$workers" -le "$max_workers" ] || workers=$max_workers
 printf 'worker_processes %s;\n' "$workers" > /var/lib/nginx/tmp/worker-processes.conf
 
 # The cache areas share EDGE_CACHE_MAX_SIZE (for example 200g) in the default
@@ -104,6 +105,9 @@ if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ -f /usr/lib/libjemallo
     export LD_PRELOAD=/usr/lib/libjemalloc.so.2
 fi
 
+# Host network mode (host-network.sh) points this at its rewritten copy.
+config=${EDGE_NGINX_CONFIG:-/usr/local/openresty/nginx/conf/nginx.conf}
+
 # One cache per PoP (docs/operations/peer-cache.md). Off unless asked for; anything wrong with it leaves the cell
 # serving without it.
 rm -f /var/lib/nginx/tmp/peer-http.conf /var/lib/nginx/tmp/peer-hop.conf
@@ -112,7 +116,10 @@ case "${EDGE_PEER_CACHE:-false}" in
     false) ;;
     true)
         peer_dir=${EDGE_PEER_DIR:-/run/peer-cache}
-        if [ "$peer_dir" = /run/peer-cache ] && [ -r "$peer_dir/ca.crt" ] && [ -r "$peer_dir/node.crt" ] && [ -r "$peer_dir/node.key" ]; then
+        if [ -n "${EDGE_NGINX_CONFIG:-}" ] && [ -z "${EDGE_PEER_LISTEN:-}" ]; then
+            # On the host network the default port would be shared by every cell, and so by every pool.
+            echo 'host network mode needs EDGE_PEER_LISTEN; serving without the peer cache' >&2
+        elif [ "$peer_dir" = /run/peer-cache ] && [ -r "$peer_dir/ca.crt" ] && [ -r "$peer_dir/node.crt" ] && [ -r "$peer_dir/node.key" ]; then
             listen=
             for address in $(printf '%s' "${EDGE_PEER_LISTEN:-8445,[::]:8445}" | tr ',' ' '); do
                 case "$address" in
@@ -133,7 +140,6 @@ case "${EDGE_PEER_CACHE:-false}" in
 esac
 export EDGE_PEER_CACHE="$peer_cache"
 
-config=/usr/local/openresty/nginx/conf/nginx.conf
 # A certificate or setting nginx refuses turns the peer cache off instead of stopping the cell.
 check_peer_cache() {
     [ "$EDGE_PEER_CACHE" = true ] || return 0
@@ -144,13 +150,13 @@ check_peer_cache() {
     fi
 }
 syslog_access_log='^[[:space:]]*access_log syslog:server=vector:9000,'
-stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s;'
+stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s if=$cdn_log_weight;'
 case "${EDGE_ACCESS_LOG_STDOUT:-false}" in
     true|false) ;;
     *) echo 'EDGE_ACCESS_LOG_STDOUT must be true or false' >&2; exit 1 ;;
 esac
 
-if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && ! getent hosts vector >/dev/null 2>&1; then
+if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && grep -Eq "$syslog_access_log" "$config" && ! getent hosts vector >/dev/null 2>&1; then
     # OpenResty resolves syslog destinations while loading its configuration.
     # Keep serving from the bounded Docker stdout log if Vector is unavailable
     # during startup; a telemetry outage must not make every cell unavailable.
@@ -173,4 +179,8 @@ if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ "${EDGE_ACCESS_LOG_STD
 fi
 
 if [ "${1:-}" = /usr/local/openresty/bin/openresty ]; then check_peer_cache "$1" "$config"; fi
+if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ -n "${EDGE_NGINX_CONFIG:-}" ]; then
+    exec "$@" -c "$config"
+fi
+
 exec "$@"

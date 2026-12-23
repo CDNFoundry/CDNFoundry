@@ -12,6 +12,7 @@ use App\Support\DomainDeliveryStatus;
 use App\Support\EdgeRoutingCompiler;
 use App\Support\IncidentProfile;
 use App\Support\PlatformSettings;
+use App\Support\RawRequestRows;
 use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
@@ -153,6 +154,8 @@ class DomainDetailSections
             self::row('DNS target', $admin && $pool !== null && $settings !== null ? EdgeRoutingCompiler::poolHostname($settings, $pool) : null, 'mono', copy: true, empty: $admin ? 'Waiting for placement' : null),
             self::row('Revisions', $revisions ?: null, 'list', collapse: 2),
             self::row('Proxy', self::proxySettings($domain->proxy_settings), 'chips'),
+            // Everyone sees when rows are sampled; only administrators change it.
+            self::row('Request rows', $admin || RawRequestRows::sampled($domain) ? RawRequestRows::label($domain) : null, 'text', action: $admin ? self::action('rawRequestRows', 'Edit') : null),
             self::row('Last failure', filled($placementError) ? ($admin ? $placementError : self::PLACEMENT_FAILURE_FOR_USERS) : null, 'text'),
         ]];
     }

@@ -24,6 +24,8 @@ management outage from becoming a serving outage.
 | `horizon` | Laravel Horizon | Ten separate queues: `interactive`, `dns`, `edge`, `verification`, `tls`, `purge`, `bulk_maintenance`, `change_log_recompile` (the batched recompile of the change log), `log_exports` (request log exports, one at a time), and `assistant` |
 | `scheduler` | Laravel scheduler | Periodic bounded dispatch, retention, heartbeat |
 | `control-db` | PostgreSQL 18 | Authoritative desired and operational state |
+| `etcd`, `database-member`, router | etcd 3.6, Patroni, HAProxy | Optional [automatic database failover](../operations/database-failover.md): three etcd votes, PostgreSQL members, and a router under the `control-db` name. Off by default |
+| `db-pooler` | PgBouncer | Optional [connection pooling](../operations/database-failover.md#connection-pooling) in transaction mode on control and application nodes. Off by default |
 | `redis` | Valkey 9 | Queues, sessions, locks (append-only file, no eviction) |
 | `cache` | Valkey 9 | Application cache (no persistence, least-recently-used eviction) |
 | `object-store` | SeaweedFS | Private S3-compatible store for the signed [change log](change-log.md), as one service on the control node, as a cluster of `object-store-node` services behind an `object-store-balancer`, or replaced by your own S3-compatible service. Derived from PostgreSQL and rebuildable. See [the object store](../operations/object-store.md) |
@@ -53,7 +55,7 @@ CDNFoundry treats any edit made there as drift.
 | --- | --- |
 | `edge-agent` | Enrollment, signed artifacts, atomic activation, heartbeat, tasks |
 | `cell-01` through `cell-08` | Fixed-name, resource-limited OpenResty slots. The control plane assigns each slot to a pool |
-| `edge-gateway` | Listens on the service addresses on the host network. Routes by destination, Host, and SNI to the assigned cells |
+| `edge-gateway` | Listens on the service addresses on the host network. Routes by destination, Host, and SNI to the assigned cells. In the optional [host network mode](../operations/edge-host-network.md) the cells listen on the service addresses and the gateway holds no listener |
 | `mmdb-updater` | Downloads, validates, and activates the GeoIP database in one step |
 | `packet-filter` | Optional, on edge and DNS hosts: attaches an XDP program that drops malformed packets and limits each source's new connections and UDP packets. See [Packet filter](../operations/fleet-engine.md#packet-filter) |
 | `upload-scanner` | Optional ClamAV daemon, one per edge host, reached by cells through a Unix socket and never published. While it is down, Block mode refuses uploads and Observe forwards them; other traffic is not affected |

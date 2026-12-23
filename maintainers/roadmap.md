@@ -606,6 +606,45 @@ Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs 
 | Tests | OTLP output checked by a real OpenTelemetry Collector in an e2e; validation, permission, secret and default-off tests; outage, retry and gap behavior; `traceparent` to the origin over IPv4 and IPv6; the benchmark gate (PERF-44) off and on; browser specs. |
 | Docs | The Log push guide, a page about connecting common tools, platform settings, both handbooks, limits, the API reference, telemetry, and troubleshooting. |
 
+### FEAT-17: Fleet connects the hosts privately by itself
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. The administrator adds servers and their node
+types; nothing on a host is set up by hand.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Traffic between nodes uses a private network when there is one, and otherwise an encrypted WireGuard tunnel that Fleet installs, configures and maintains. The administrator never edits a network file and never copies a key. |
+| Choosing the path | Fleet reads each host's addresses over SSH and proves that a private path works: the right host answers, not another host with the same private address in another data centre. Pairs without a proven path use the tunnel. The plan shows the path of every pair before anything changes, and an address the administrator entered is kept. |
+| Tunnel | WireGuard from the Linux kernel. Each private key is made on its host and never leaves it; Fleet keeps public keys only. Fleet assigns tunnel addresses from a range that does not overlap the hosts' networks. Only nodes that must talk to each other are peers, so 330 hosts do not form a full mesh. Tunnels run over public IPv4 or IPv6. |
+| Used by | Every private link Fleet has: the standby control node, application, database, object store, usage, hub, monitoring and log nodes, the edge hosts of one PoP, and the later ClickHouse nodes. |
+| Safety | A new path is checked before a service moves to it, and the old one stays until then. A failed change returns to the previous path. Adding, removing or replacing a node updates only its peers. SSH and management access never depend on the tunnel. Keys can be rotated without an outage. |
+| Bounds and permissions | Fleet only. One UDP port, open only to the addresses of the peers. No default change: an installation whose nodes already reach each other keeps its addresses. |
+| Tests | Unit tests for path choice, address assignment, peers and refusals; real containers or network namespaces for a private pair, a public-only pair over IPv4 and IPv6, two sites with the same private range, a lost peer, key rotation, and a failed change. |
+| Docs | A page on how nodes connect; the high availability, database, application and Fleet web pages lose their manual tunnel steps. |
+
+### FEAT-18: every Fleet action in Fleet web
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The administrator adds servers, picks each node type and confirms a plan. Fleet web can do everything the command line can: database failover (turn on and off, switch over, add or replace a member, roll back, pooling), edge host network mode, the packet filter, and any other command that has no screen today. The first step is the list of those commands. |
+| Behaviour | After the nodes for a feature are added, Fleet web offers the next step itself, for example "Turn on database failover" once a standby and a witness exist. A step that pauses writes or connections says so and asks for one confirmation; it never starts by itself. |
+| Safety | The same engine actions, plans, refusals and journal as the command line. An unfinished change is shown with the way to finish or undo it. The page still listens on `127.0.0.1` only. |
+| Tests | Unit tests for each form and refusal; the Fleet browser specs, snapshots and accessibility checks in both themes and widths. |
+| Docs | Fleet web, and each feature's page with the screen first and the command second, with new screenshots. |
+
+### FEAT-19: complete documentation for a manual Compose installation
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Someone who does not use Fleet can install and run every node type with Docker Compose alone, from the documentation only. |
+| Content | Choosing a layout; preparing a host; private network or WireGuard; secrets and certificates; the environment file; each node type (control, application, database members, DNS, edge, hub, object store, usage, monitoring and logs) with its files, ports, firewall rules, start order and check; every optional feature; upgrade, rollback, backup, restore, and removing a node; what Fleet does that a manual operator must do by hand. |
+| Rule | Written from the Compose files and the bundles Fleet renders, and never a second description of a setting that has a reference page. |
+| Tests | Every command block of a small installation (control, DNS and edge) is run on disposable containers as written; the rest is checked against `docker compose config`. What was not run is stated. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
@@ -1016,6 +1055,16 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Owner decision (19 December 2026):** automatic failover is optional and off by default. Build the failover test
   for both Patroni with a 3-member etcd and `pg_auto_failover`, and keep the one that loses no commit and is back
   for writes fastest.
+- **Status (23 December 2026): implemented on `dev` in part, acceptance open.** Automatic failover and PgBouncer transaction
+  pooling are optional, off by default, and managed with `cdnfoundry-fleet database`. Patroni with three etcd members was
+  chosen: neither candidate lost an acknowledged commit, and in three runs with containers on one host Patroni accepted
+  writes again 21 to 23 s after the primary was killed, frozen or cut off, against 30 to 41 s for `pg_auto_failover`. When
+  the standby was lost before the primary, writes waited until the old primary was back, because a standby that may lack
+  commits is not promoted. For every installation: trigram indexes for panel search, autovacuum settings for the hot
+  tables, and stored job exceptions cut to 8 KiB. **Not tested yet:** failover across real hosts and two sites, the 10 ms
+  target for log and heartbeat queries, and replication lag during a platform-wide recompile. **Not built:** monthly
+  partitions. The operations table has a unique partial index and incoming foreign keys that a partitioned table cannot
+  keep, so this needs a planned table rewrite and an owner decision.
 
 ##### PERF-37: compile work in batches
 
@@ -1103,6 +1152,14 @@ minutes on 64 workers, with the interactive compile lane's queue age unchanged.
   isolation and cell drain move to address-based checks.
 - **Acceptance:** on a 2 × 25 GbE host: 40 Gbit/s of cached 1 MB objects below 30 % host CPU; 500,000 open keep-alive
   connections held below 16 GiB; quarantine traffic never reaches shared workers.
+- **Status (23 December 2026): implemented on `dev`, hardware acceptance not tested yet.** `cdnfoundry-fleet host-network
+  enable|disable|status` moves one edge host at a time, off by default; it needs the runtime store. Cells listen on their
+  pool's addresses, pools are isolated by address, and the gateway holds no listener but stays ready to take the addresses
+  back. The local test covers IPv4 and IPv6, the handover both ways, quarantine isolation and a failed takeover. One short
+  run on a shared host used 39 to 40 % less CPU per cached 1 KiB request and 52 to 57 % less for 1 MiB than with the relay.
+  **Not tested yet:** 40 Gbit/s and 500,000 connections on a 2 × 25 GbE host. Known limits: new connections are refused for
+  about 3 seconds while a host is switched on and under 1 second when it is switched off, and one cell serves a pool on a
+  host, so restarting it interrupts that pool there until another cell takes the addresses.
 
 ##### PERF-5: cut Lua work per request
 
@@ -1132,6 +1189,13 @@ counters flush per worker into the per-minute aggregates of PERF-27 instead.
   one tenth of today's events.
 - **Acceptance:** per-minute counts equal a full log of the same traffic within 0.01 % for 24 hours; stopped Vector
   never changes serving latency.
+- **Status (23 December 2026): implemented on `dev`, 24-hour run not done yet.** For a domain whose rows are sampled, the
+  cell counts every request and sends the counts to Vector every 2 seconds over acknowledged HTTP, from a bounded queue
+  that outlives a reload and a stopped Vector. The rollups are built from those counts. Real cells matched a full log per
+  minute over IPv4 and IPv6 across a reload, a ClickHouse outage and a Vector outage. Delivery is at least once, so a
+  ClickHouse and a Vector outage that overlap can count a batch twice. A domain that keeps every row works as before. Raw
+  rows still travel as datagrams, because the log module cannot buffer them. CPU per cached request showed no difference
+  above the noise of a shared host, so the calculated 70 µs is not confirmed.
 
 ##### PERF-7: cache origin name resolution
 
@@ -1154,11 +1218,23 @@ Unchanged, now reading DER from the store: keep parsed `cdata` certificate and k
 so 1,200,000 certificates cost only the ones in use. Acceptance: handshake CPU below 250 µs with 1,200,000
 certificates in the store and a 20 % working set.
 
+- **Status (23 December 2026): implemented on `dev`, acceptance not met.** Each edge worker keeps parsed certificates and
+  keys within 8 MiB, used only while the record's text is the one they were parsed from. On a shared host, CPU per full
+  handshake fell from 1,584 to 1,254 µs (EC) and from 3,042 to 2,013 µs (RSA 2048) with 100 cached certificates, and from
+  1,821 to 1,584 µs with 100,000 EC certificates and a 20 % working set. The 250 µs target is not met on this host: most
+  of the cost is outside certificate loading. **Not tested yet:** 1,200,000 certificates, which need more memory than
+  this host has.
+
 ##### PERF-10 and PERF-11: GeoIP and WAF
 
 Unchanged: profile GeoIP and cache per client address if it shows; reduce WAF CPU only within the
 [security acceptance thresholds](security/security-acceptance-thresholds.md) (measured today: 3,556 µs per
 request with the balanced profile).
+
+- **Status (23 December 2026): measured, no change needed.** An uncached GeoIP lookup costs about 7 µs, a cached one
+  0.1 µs, and the bounded cache per address already exists. The WAF profile is spread over the rule engine, the kernel and
+  memory copies. The savings left are small (about 5 % for keep-alive to the scoring listener, 3 to 4 % for compiled
+  patterns) and either risk mixing the answers of two requests or need a patched rule engine, so none was taken.
 
 ##### PERF-13: cache sized from the disk
 
@@ -1266,6 +1342,10 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   findable in the log.
 - **Owner decision (19 December 2026):** keep every raw row by default, as today. Keeping only errors, security
   actions and a configurable sample of the rest is an option an operator turns on per domain.
+- **Status (23 December 2026): implemented on `dev`.** An administrator chooses 1 to 50 % (5 % by default) per domain; off
+  by default. Every error and security event keeps its row, analytics and usage totals stay complete, and lists built from
+  rows are weighted and say that they are estimates. While a domain is sampled, its Log push, exports and request log hold
+  only the kept rows, and the screens say so.
 
 ##### PERF-18: panel queries on rollups only
 

@@ -8,8 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import application
-from . import databases, ha, packet_filter, peer_cache, rollout
+from . import application, database_cluster
+from . import databases, ha, host_network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
@@ -35,7 +35,7 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application", "database"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
@@ -68,7 +68,7 @@ GLOBAL_SECRET_NAMES = {
 # `usage-db-password` is the password of a remote usage database the operator supplies.
 # `object-store-*` are created only while the optional object store is on.
 # `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
-OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
+OPTIONAL_GLOBAL_SECRET_NAMES = {*database_cluster.PASSWORD_SECRETS, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -271,6 +271,7 @@ class FleetState:
         if features.get("upload_scanner", {"mode": "disabled"}).get("mode") not in UPLOAD_SCANNER_MODES:
             raise ValidationError("Invalid upload scanner mode")
         rollout.normalize_settings(features.get("rollout"))
+        host_network.validate(features)
         packet_filter.validate(features)
         peer_cache.validate(features)
 
@@ -319,6 +320,7 @@ class FleetState:
         databases.validate(state)
         validate_object_store(state)
         application.validate(state)
+        database_cluster.validate(state)
         validate_dns_distribution(state)
         validate_nameservers(state)
         validate_shared_addresses(state)
@@ -373,6 +375,9 @@ class FleetState:
         if node.get("role") == application.ROLE:
             # The gateway sends nothing to a new application node: `node add` puts it in once it answers its health check.
             node = {**node, "draining": node.get("draining", True)}
+        if node.get("role") == database_cluster.ROLE:
+            # A database node holds no copy and casts no vote until `database enable` or `database add-replica` puts it in.
+            node = {**node, "draining": node.get("draining", True)}
         clean = self._normalize_node(state, node)
         candidate = copy.deepcopy(state)
         candidate.update(copy.deepcopy(top_level or {}))
@@ -414,6 +419,7 @@ class FleetState:
         drop_from_shared_addresses(candidate, name)
         candidate["features"].get("packet_filter", {}).get("hosts", {}).pop(name, None)
         candidate["features"].get("peer_cache", {}).get("addresses", {}).pop(name, None)
+        candidate["features"].get("host_network", {}).get("hosts", {}).pop(name, None)
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:
                 raise ValidationError(f"Node {name} is configured as the {feature} host")
@@ -460,6 +466,7 @@ class FleetState:
             "log_ipv6": validate_ip(node.get("log_ipv6")),
             # The private address the databases and an application node use to reach each other. Kept only when set.
             **({"private_address": application.validate_private_address(node["private_address"])} if node.get("private_address") else {}),
+            **({"database_member": str(node["database_member"])} if node.get("database_member") else {}),
             "release": validate_release(node.get("release") or state["global"]["release"]),
             "extra_env": extra_env,
             "enabled": validate_bool(node.get("enabled", True), "node.enabled"),

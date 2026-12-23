@@ -168,7 +168,7 @@ class Telemetry extends Page
             }
         };
 
-        $state['meta'] = $store->metadata($range);
+        $state['meta'] = $store->metadata($range, $domain);
         $state['meta']['raw_window_hours'] = $rawHours;
         $state['summary'] = $read('summary', fn (AnalyticsStore $analytics) => $analytics->summary($domain, $range));
         $traffic = $read('traffic', fn (AnalyticsStore $analytics) => $analytics->aggregate($domain, $range, 'traffic'));

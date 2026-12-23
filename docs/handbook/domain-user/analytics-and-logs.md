@@ -115,7 +115,9 @@ the menu entry is not shown.
 
 Client addresses are masked to a network, and a filter cannot uncover the
 hidden part. The window ends when you opened the page; **Refresh** moves it to
-now. There is no live mode: to receive requests as they happen, use
+now. When a domain in view keeps a sample of its rows, a line above the table
+says **Request rows are sampled**; see
+[Which requests are kept](../../guides/logs.md#which-requests-are-kept). There is no live mode: to receive requests as they happen, use
 [log push](domain-tabs.md#log-push).
 
 Filters, limits, and exports in detail: [Request logs](../../guides/logs.md).

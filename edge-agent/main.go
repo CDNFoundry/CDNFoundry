@@ -86,6 +86,8 @@ type client struct {
 	gatewayRevision                    uint64
 	gatewayStatusURL                   string
 	derivedEnsured                     bool
+	cellHTTP                           *http.Client
+	host                               *hostNetwork
 	keyUnassigned                      map[string]time.Time
 	epochKeys                          map[int]string
 	challenge                          challengeKeySet
@@ -184,6 +186,9 @@ func main() {
 	if err := c.configureRuntimeStore(); err != nil {
 		fatal(err)
 	}
+	if err := c.configureHostNetwork(); err != nil {
+		fatal(err)
+	}
 	if seed := splitNonempty(env("EDGE_CONTROL_ADDRESSES", "")); len(seed) > 0 {
 		addresses, err := parseControlAddresses(seed)
 		if err != nil {
@@ -267,6 +272,7 @@ func main() {
 		}
 		return
 	}
+	c.restoreHostBindings()
 	if err := c.configureChangeLog(); err != nil {
 		fatal(err)
 	}
@@ -527,7 +533,7 @@ func (c *client) runEmergencyMode(task edgeTask) (map[string]any, string) {
 			continue
 		}
 		cellName, _ := cell["name"].(string)
-		if cellName == "" || len(task.Payload.CellNames) > 0 && !containsString(task.Payload.CellNames, cellName) {
+		if cellName == "" || len(task.Payload.CellNames) > 0 && !containsString(c.servingCells(task.Payload.CellNames), cellName) {
 			continue
 		}
 		if err := c.control(endpoint, command); err != nil {
@@ -643,7 +649,7 @@ func (c *client) control(endpoint string, command map[string]any) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -1177,7 +1183,7 @@ func (c *client) refreshGatewayBindings() error {
 			c.derivedEnsured = false
 		}
 		c.gatewayBindings = "[]"
-		return nil
+		return c.saveHostBindings()
 	}
 	raw, err := json.Marshal(response.Data.Bindings)
 	if err != nil {
@@ -1187,7 +1193,7 @@ func (c *client) refreshGatewayBindings() error {
 		c.derivedEnsured = false
 	}
 	c.gatewayBindings = string(raw)
-	return nil
+	return c.saveHostBindings()
 }
 
 func (c *client) updateGatewayRevision(revision uint64) {
@@ -1446,8 +1452,18 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 		}); err != nil {
 			return err
 		}
+		var listeners map[string][]string
+		if c.host != nil && c.gatewayBindings != "" {
+			if listeners, err = planHostListeners(c.gatewayBindings, c.resolvedCellAssignments(pools), pools, s.Sequence); err != nil {
+				return candidateError{err}
+			}
+		}
 		if err := c.writeCellRuntimesAt(candidate, s.Sequence, pools); err != nil {
 			return err
+		}
+		if listeners != nil {
+			c.host.publish(listeners)
+			return writeHostGeneration(candidate, generationID, c.gatewayActiveRevision(s.Sequence), listeners)
 		}
 		if c.gatewayBindings != "" {
 			gateway, err := compileGateway(c.gatewayActiveRevision(s.Sequence), pools, c.gatewayBindings)
@@ -1687,6 +1703,7 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			Security      map[string]any `json:"security"`
 			WAF           map[string]any `json:"waf"`
 			SafeUpload    map[string]any `json:"safe_upload"`
+			RawLog        map[string]any `json:"raw_log"`
 			Rules         map[string]any `json:"rules"`
 			TLS           map[string]any `json:"tls"`
 			Pools         []string       `json:"pools"`
@@ -1798,6 +1815,9 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
 			if domain.SafeUpload != nil {
 				compiled["safe_upload"] = domain.SafeUpload
+			}
+			if domain.RawLog != nil {
+				compiled["raw_log"] = domain.RawLog
 			}
 			hosts[name] = compiled
 			for _, cell := range domain.Cells {
@@ -2056,6 +2076,15 @@ func (c *client) heartbeat(sequence uint64) error {
 	gateway := c.gatewayStatus()
 	if c.gatewayStatusURL != "" {
 		listenerReady = gateway["ready"] == true && gateway["active_revision"] == c.gatewayActiveRevision(sequence) && (expectedGeneration == "" || gateway["active_generation"] == expectedGeneration)
+	}
+	// With no listener of its own, the gateway only says it released them; the cells say whether they hold them.
+	if c.host != nil && !c.host.serving(cells, time.Now()) {
+		listenerReady, gateway["ready"] = false, false
+	}
+	for _, cell := range cells {
+		if capacity, ok := cell["capacity"].(map[string]any); ok {
+			delete(capacity, "listen_digest")
+		}
 	}
 	payload := map[string]any{
 		"agent_version": version, "listener_ready": listenerReady, "active_sequence": sequence,
@@ -2320,7 +2349,7 @@ func (c *client) runtimeEndpointStatus(endpoint string) (runtimeEndpointResponse
 		return decoded, false
 	}
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return decoded, false
 	}

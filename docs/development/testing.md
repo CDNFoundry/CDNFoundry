@@ -409,7 +409,7 @@ Application CI additionally runs Composer validation and advisories, npm product
 
 ## CI image reuse and build caches
 
-CI builds the production images in three independent `images` matrix jobs: `application` (core, web, edge-control), `edge` (edge-runtime), and `agents` (edge-agent, edge-gateway, mmdb-updater). `docker-bake.hcl` owns the build targets. The application group shares its core build with web and edge-control through Bake target contexts.
+CI builds the production images in three independent `images` matrix jobs: `application` (core, web, edge-control), `edge` (edge-runtime), and `agents` (edge-agent, edge-gateway, mmdb-updater, lightning-stream, control-db). `docker-bake.hcl` owns the build targets. The application group shares its core build with web and edge-control through Bake target contexts.
 
 - Each target has a separate GitHub Actions layer-cache scope, including intermediate compiler layers. A cache miss still builds from the pinned inputs. An unavailable cache export cannot bypass a build or qualification failure.
 - Go checks cache their compiler and module data using the module declarations.

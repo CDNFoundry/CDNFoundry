@@ -5,6 +5,7 @@ namespace App\Filament\Domain\Widgets;
 use App\Filament\Domain\Widgets\Concerns\UsesAnalyticsFilters;
 use App\Support\AnalyticsStore;
 use App\Support\GeoVocabulary;
+use App\Support\RawRequestRows;
 use Filament\Widgets\Widget;
 use Throwable;
 
@@ -72,6 +73,9 @@ class AnalyticsSecurityBreakdowns extends Widget
             $note = AnalyticsStore::singleDomain($scope['domains']) === null
                 ? 'Paths and user agents are read for one domain at a time. Select one domain to see them.'
                 : 'Paths and user agents cover the last 24 hours of the range, most mitigated first; request details are kept for 7 days.';
+        }
+        if (in_array($tab, ['paths', 'agents'], true) && AnalyticsStore::singleDomain($scope['domains']) !== null && RawRequestRows::anyPartial($scope['domains'])) {
+            $note .= ' '.RawRequestRows::ESTIMATE;
         }
         if ($tab === 'bands') {
             $note = 'The attack score runs from 1 (attack) to 99 (clean). Not scored means the managed WAF was off for the request.';

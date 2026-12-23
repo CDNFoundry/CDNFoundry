@@ -7,6 +7,7 @@ local waf_body = require "waf_body"
 local domain_budget = require "domain_budget"
 local client_keys = require "client_key"
 local ip_list = require "ip_list"
+local request_counts = require "request_counts"
 
 -- The commits of the rule engine and the rule set this image was built from, written at build time. A cell reports them in its
 -- status so the control plane can compare them with the pinned versions. Anything that is not a full commit id is dropped.
@@ -147,6 +148,14 @@ end
 function M.early_domain_id()
     local host = M.request_host()
     local config = state.hosts[host]
+    -- A domain that keeps only some raw rows: its requests are counted here, and this request is drawn into the sample or not.
+    -- The log map still writes the row of an error or a security event, whatever was drawn.
+    local percent = config and type(config.raw_log) == "table" and tonumber(config.raw_log.sample_percent)
+    if percent and percent >= 1 and percent <= 100 then
+        local weight = math.floor(100 / percent)
+        ngx.var.cdn_log_counted = "1"
+        ngx.var.cdn_log_sample = math.random(weight) == 1 and tostring(weight) or "0"
+    end
     return tostring(config and config.domain_id or 0)
 end
 
@@ -1296,6 +1305,7 @@ function M.start()
     refresh(false)
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
     M.usage_start()
+    request_counts.start()
     load_leaked_passwords()
     geoip.refresh()
     local geo_timer_ok, geo_timer_error = ngx.timer.every(30, geoip.refresh)
@@ -1378,6 +1388,20 @@ function M.select_certificate()
     local limits = effective_limits(config, security)
     local second = ngx.time()
     local budget = tonumber(limits.tls_handshakes_per_second) or 50
+    -- The per-client budget belongs to whoever sees the client. Behind the gateway that is the gateway; on the host
+    -- network it is this cell, which alone declares handshake_limits. A loopback peer is the gateway.
+    local clients = ngx.shared.handshake_limits
+    if clients then
+        local peer, kind = ssl.raw_client_addr()
+        if peer and kind ~= "unix" and not (kind == "inet" and peer:byte(1) == 127) then
+            -- An IPv6 client is counted by its /64.
+            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. name .. ":" .. second, 1, 0, 2)
+            if seen and seen > budget then
+                report_tls_failure("handshake_rate_exceeded", name)
+                error("tls_handshake_rate_exceeded")
+            end
+        end
+    end
     local handshakes = ngx.shared.domain_limits:incr("security:tls:domain:" .. tostring(config.domain) .. ":" .. second, 1, 0, 2)
     if not handshakes or handshakes > budget * handshake_domain_multiplier then
         report_tls_failure("handshake_rate_exceeded", name)
@@ -1555,7 +1579,10 @@ local function score_request(body_limit, off_list)
     if not waf_body.is_known(outcome) then return nil, outcome end
     local socket = ngx.socket.tcp()
     socket:settimeouts(200, 1000, 2000)
-    if not socket:connect("127.0.0.1", 9082) then return nil, "scoring_failed" end
+    local score_socket = os.getenv("EDGE_SCORE_SOCKET")
+    local connected
+    if score_socket then connected = socket:connect(score_socket) else connected = socket:connect("127.0.0.1", 9082) end
+    if not connected then return nil, "scoring_failed" end
     local lines = {ngx.req.get_method() .. " " .. (ngx.var.request_uri or "/") .. " HTTP/1.1", "Connection: close"}
     if off_list and #off_list > 0 then lines[#lines + 1] = "X-CDNF-Internal-WAF-Off: ," .. table.concat(off_list, ",") .. "," end
     for name, value in pairs(ngx.req.get_headers(100, true)) do
@@ -4167,6 +4194,11 @@ end
 function M.finish()
     M.usage_count()
     record_waf_outcome()
+    -- After the WAF outcome, so the count carries the same decision as the log line. /healthz writes none and is not counted.
+    if ngx.var.cdn_log_counted == "1" and ngx.var.uri ~= "/healthz" then
+        local proof = ngx.var.cdn_telemetry_proof
+        if proof and proof ~= "" then request_counts.count(proof) end
+    end
     RATE.count_outcomes()
     REP.request()
     local client_key = ngx.var.cdn_security_client_connection_key
@@ -4496,6 +4528,8 @@ function M.passive_failures()
 				security_domains_dropped = security_dropped,
 				active_revision = state.sequence,
 				active_generation = state.generation_id,
+				-- Set only by a cell on the host network: which service addresses its running configuration holds.
+				listen_digest = ngx.var.cdn_listen_digest,
                 openresty_version = ngx.config.nginx_version,
                 ruleset_versions = ruleset_versions,
                 dataset_versions = state.dataset_versions,

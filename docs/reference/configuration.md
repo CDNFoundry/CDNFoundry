@@ -60,6 +60,10 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | `DB_URL` | external DB | Full PostgreSQL URL; empty uses individual DB fields |
 | `DB_HOST` | control | Default `control-db` |
 | `DB_PORT` | control | Default `5432` |
+| `DB_POOLED` | control, application | Default `false`. `true` sends unnamed statements, which PgBouncer in transaction mode needs. Fleet sets it with [connection pooling](../operations/database-failover.md#connection-pooling) |
+| `DB_DIRECT_HOST` | control, application | Empty by default. The PostgreSQL host that backups and restores use when `DB_HOST` is the pooler. Fleet sets it with connection pooling |
+| `CDNF_CONTROL_DB_IMAGE` | control, application, database | The image of the optional failover and pooling services. Fleet renders it from the release |
+| `CONTROL_REPLICATION_PASSWORD`, `PATRONI_RESTAPI_PASSWORD` | control, database | Secrets of [automatic database failover](../operations/database-failover.md). Fleet generates them; empty while it is off |
 | `DB_SSLMODE` | control | Default `prefer`; use verified TLS across hosts. Fleet sets `verify-full` for a [remote control database](../operations/remote-databases.md) |
 | `DB_DATABASE`, `DB_USERNAME` | control | Default `cdnf` |
 | `DB_CA_FILE` | control | Host path of that CA file inside the bundle; Fleet sets it, default the fleet CA |
@@ -117,6 +121,9 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_RUNTIME_STORE` | edge agent | `true` makes the agent write the [runtime store](../architecture/runtime-store.md) and publish small pointer files for cells; default `false`. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true` |
 | `EDGE_STORE_FROM_CHANGE_LOG` | edge agent | `true` makes the agent apply the verified [change log](../architecture/change-log.md#how-an-agent-applies-the-log) and build the runtime store from it as well as from the artifacts; default `false`. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`, and the agent refuses to start without them. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=true` |
 | `EDGE_PURGE_MARKERS` | edge agent | `true` makes the agent read the signed [purge log](../architecture/change-log.md#the-purge-log) and keep purge markers in the runtime store; default `false`. It needs `EDGE_RUNTIME_STORE=true`, and the agent refuses to start without it. `EDGE_HUBS` is used when set. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_PURGE_MARKERS=true` |
+| `EDGE_HOST_NETWORK` | edge agent | `true` publishes the pool addresses to the cells instead of to the gateway; default off. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_CELL_SOCKET_DIR`, and the agent refuses to start without them. Fleet sets it; turn it on with `host-network enable NAME`, never by hand. See [Edge host network mode](../operations/edge-host-network.md) |
+| `EDGE_CELL_SOCKET_DIR` | edge agent, cells | Directory of the unix sockets through which the agent reads cells that run on the host network; unset by default. Fleet sets it for a host in host network mode |
+| `EDGE_WORKER_CONNECTIONS` | cells in host network mode | Connections per worker, `1024`–`65536` (default `4096`). Set it for one host with `update-node --node NAME --extra-env` |
 | `EDGE_STORE_DIR` | edge agent | Directory of the runtime store; Compose sets `/var/lib/cdnfoundry/store`, a memory-backed volume in production |
 | `EDGE_STORE_MAP_BYTES` | edge agent | Largest size the store can grow to, in bytes, at least 64 MiB; default 64 GiB of address space |
 | `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, rendered by Fleet and changed per node with `--extra-env`, not reserved up front |

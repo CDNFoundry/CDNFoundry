@@ -78,7 +78,7 @@ class EdgeWafHotPath(unittest.TestCase):
     def test_the_access_log_goes_to_vector_only_unless_asked(self):
         self.assertNotIn("access_log /dev/stdout", NGINX)
         self.assertEqual(NGINX.count("access_log syslog:server=vector:9000,"), 1)
-        self.assertIn('stdout_access_log=\'    access_log /dev/stdout edge_json buffer=64k flush=1s;\'', ENTRYPOINT)
+        self.assertIn('stdout_access_log=\'    access_log /dev/stdout edge_json buffer=64k flush=1s if=$cdn_log_weight;\'', ENTRYPOINT)
         self.assertIn('"${EDGE_ACCESS_LOG_STDOUT:-false}" = true', ENTRYPOINT)
         self.assertIn("EDGE_ACCESS_LOG_STDOUT must be true or false", ENTRYPOINT)
 

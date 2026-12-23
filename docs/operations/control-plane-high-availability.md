@@ -271,6 +271,7 @@ nodes, so an external dead-man alarm fires if both nodes go silent.
 
 - Two control nodes only. No consensus, no automatic failover, no floating address.
 - A standby cannot be combined with [application nodes](application-nodes.md), which add PHP hosts but no database or Valkey copy.
+- A standby cannot be combined with [automatic database failover](database-failover.md). It is a separate, optional way to keep the database.
 - Replication is asynchronous.
 - ClickHouse, Grafana, Loki, and Vector are single instances. Only the usage rollup
   tables are backed up (see [Backup and recovery](./backup-and-recovery.md)). Raw logs

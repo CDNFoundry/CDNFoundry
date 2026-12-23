@@ -19,8 +19,10 @@ from . import manifest as mf
 from .common import ValidationError
 
 ROLE_PROFILES = {
-    "control": {"control", "telemetry", "object-store", "object-store-balancer", "application-listeners"},
-    "application": {"application"},
+    "control": {"control", "telemetry", "object-store", "object-store-balancer", "application-listeners",
+                "database-etcd", "database-member", "database-router", "db-pooler"},
+    "application": {"application", "db-pooler"},
+    "database": {"database-etcd", "database-member"},
     "dns": {"dns", "packet-filter"},
     "edge": {"edge", "packet-filter"},
     "dns-edge": {"dns", "edge", "packet-filter"},
@@ -144,10 +146,10 @@ def from_trivy(report: dict[str, Any]) -> list[dict[str, Any]]:
 IMAGE_NAMES = {
     "CDNF_CORE_IMAGE": "core", "CDNF_WEB_IMAGE": "web", "CDNF_EDGE_CONTROL_IMAGE": "edge-control", "CDNF_EDGE_RUNTIME_IMAGE": "edge-runtime",
     "CDNF_EDGE_AGENT_IMAGE": "edge-agent", "CDNF_EDGE_GATEWAY_IMAGE": "edge-gateway", "CDNF_MMDB_UPDATER_IMAGE": "mmdb-updater",
-    "CDNF_LIGHTNING_STREAM_IMAGE": "lightning-stream",
+    "CDNF_LIGHTNING_STREAM_IMAGE": "lightning-stream", "CDNF_CONTROL_DB_IMAGE": "control-db",
 }
-# Images a release may lack: the optional DNS distribution through Lightning Stream.
-OPTIONAL_IMAGES = {"lightning-stream"}
+# Images a release may lack: the optional DNS distribution and the optional control database failover and pooling.
+OPTIONAL_IMAGES = {"lightning-stream", "control-db"}
 REGISTRY = "ghcr.io/cdnfoundry/cdnfoundry-"
 
 

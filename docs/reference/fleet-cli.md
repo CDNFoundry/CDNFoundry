@@ -33,7 +33,7 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
@@ -47,7 +47,8 @@ Add a host to the plan.
 | `--monitor-ipv6` `MONITOR_IPV6` | IPv6 address the monitoring role reaches this node on |
 | `--log-ipv4` `LOG_IPV4` | IPv4 address the log collector reaches this node on |
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
-| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN between the control node and the application nodes |
+| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN that joins the control node with the application and database nodes |
+| `--database-member` `DATABASE_MEMBER` | What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica (one of `standby`, `witness`, `replica`) |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |
@@ -60,7 +61,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -332,6 +333,17 @@ Demote the active node, then promote the standby, losing no committed write.
 | `--deploy-dir` `DEPLOY_DIR` | No description. |
 | `--ssh-command` `SSH_COMMAND` | command used to reach a node; replaceable for tests |
 
+## database
+
+Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`).
+
+| Option | Meaning |
+| --- | --- |
+| `--node` `NODE` | add-replica, remove-replica and replace: the database node |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place, added with add-node --disabled |
+| `--change` `CHANGE` | plan: which change to show (one of `enable`, `disable`, `switchover`, `add-replica`, `remove-replica`, `replace`) |
+| `--mode` `MODE` | pooler: turn connection pooling in transaction mode on or off (one of `enabled`, `disabled`) |
+
 ## deploy
 
 Review, then install every host that is not installed yet, in start order.
@@ -359,6 +371,12 @@ Check the repository and the local tools.
 | Option | Meaning |
 | --- | --- |
 | `--json` | Print the result as JSON |
+
+## host-network
+
+The optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `status` shows where a host is.
+
+No options beyond the shared ones.
 
 ## init
 
@@ -670,7 +688,7 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
+| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
@@ -684,7 +702,8 @@ Change a host in the plan.
 | `--monitor-ipv6` `MONITOR_IPV6` | IPv6 address the monitoring role reaches this node on |
 | `--log-ipv4` `LOG_IPV4` | IPv4 address the log collector reaches this node on |
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
-| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN between the control node and the application nodes |
+| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN that joins the control node with the application and database nodes |
+| `--database-member` `DATABASE_MEMBER` | What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica (one of `standby`, `witness`, `replica`) |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |
