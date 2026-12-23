@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import ha, host_network
+from . import ha, host_network, packet_filter
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -43,7 +43,7 @@ CLI = "scripts/cdnfoundry-fleet"
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
     "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "object-store-nodes", "hardware-minimum",
-    "host-network-store",
+    "host-network-store", "http3-packet-filter",
 )
 
 # What each rule is called on screen. The id stays the stable name in scripts and documentation.
@@ -60,6 +60,7 @@ RULE_TITLES = {
     "object-store-nodes": "The object store is too small or in one place",
     "hardware-minimum": "A host is below the minimum hardware",
     "host-network-store": "A host network host has no runtime store",
+    "http3-packet-filter": "The packet filter may limit HTTP/3",
 }
 
 # The subject of a rule that did not run, shown under "Not checked".
@@ -424,6 +425,21 @@ def _host_network_store(state: dict[str, Any]) -> list[dict[str, Any]]:
             for name in sorted(host_network.hosts(state)) if name in state["nodes"] and not host_network.has_runtime_store(state["nodes"][name])]
 
 
+def _http3_packet_filter(state: dict[str, Any]) -> list[dict[str, Any]]:
+    default = packet_filter.DEFAULTS["udp_per_second"]
+    out = []
+    for name in sorted(host_network.hosts(state)):
+        node = state["nodes"].get(name)
+        if not node or not host_network.serves_http3(state, {**node, "name": name}):
+            continue
+        settings = packet_filter.settings_for(state, {**node, "name": name})
+        if settings and settings["udp_per_second"] < default:
+            out.append(_finding("http3-packet-filter", WARNING, [name], f"{name} serves HTTP/3, and its packet filter allows {settings['udp_per_second']} UDP packets per second from one source. "
+                                "Every QUIC packet counts, so uploads and many visitors behind one address lose packets.",
+                                f"Raise the filter's UDP rate to at least {default}.", command=f"{CLI} packet-filter enable {name} --udp-per-second {default}"))
+    return out
+
+
 # -- the review --------------------------------------------------------------------------------------------
 def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "") -> dict[str, Any]:
     """The findings, the skipped rules, the next node, and the shared addresses of a design.
@@ -451,6 +467,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _object_store(state)
     findings += _hardware(state, hardware)
     findings += _host_network_store(state)
+    findings += _http3_packet_filter(state)
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:
         skipped.append({"rule": "hardware-minimum", "topic": RULE_TOPICS["hardware-minimum"], "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})

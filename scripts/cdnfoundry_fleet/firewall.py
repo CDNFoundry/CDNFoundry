@@ -13,7 +13,7 @@ from typing import Any
 
 from . import application
 from .dns_distribution import lightning_enabled
-from .host_network import stage_of
+from .host_network import serves_http3, stage_of
 from .object_store import NODE_PORTS
 from .common import ValidationError
 
@@ -96,6 +96,10 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
         limit = f'''    mask=32
     case "$ipt" in ip6tables) mask=64 ;; esac
     "$ipt" -w -A "$input" -p tcp -m multiport --dports 80,443 --syn -m connlimit --connlimit-above {per_source} --connlimit-mask "$mask" -j REJECT --reject-with tcp-reset
+'''
+        if serves_http3(state, node):
+            # QUIC has no SYN: the same number bounds the UDP flows one source may hold, judged when a flow starts.
+            limit += f'''    "$ipt" -w -A "$input" -p udp --dport 443 -m conntrack --ctstate NEW -m connlimit --connlimit-above {per_source} --connlimit-mask "$mask" -j DROP
 '''
     restricted = _restricted_rules(application.firewall_rules(state, node))
     return f"""#!/usr/bin/env sh

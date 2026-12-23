@@ -204,15 +204,15 @@ def monitoring_checks(transport: Any, target: Target) -> list[Check]:
     return [Check(target.name, "Watchdog alert firing", firing, "" if firing else "Prometheus does not report Watchdog")]
 
 
-def host_network_check(transport: Any, target: Target, node: dict[str, Any], stage: str) -> Check:
+def host_network_check(transport: Any, target: Target, node: dict[str, Any], stage: str, http3: bool = False) -> Check:
     def run(command: str) -> str:
         r = transport.run(target, command)
         if not r.ok:
             raise FleetError(f"`{command[:60]}` failed")
         return r.stdout
 
-    detail = host_network.check(run, {**node, "name": target.name}, stage)
-    return Check(target.name, f"Host network mode ({stage})", not detail, detail)
+    detail = host_network.check(run, {**node, "name": target.name}, stage, http3)
+    return Check(target.name, f"Host network mode ({stage}{', HTTP/3' if http3 else ''})", not detail, detail)
 
 
 def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: dict[str, str] | None = None, monitoring_hosts: set[str] | None = None, progress: Any = None,
@@ -236,7 +236,7 @@ def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: 
             node = (state or {}).get("nodes", {}).get(target.name)
             stage = host_network.stage_of(state, {**node, "name": target.name}) if node else None
             if stage:
-                out.append(host_network_check(transport, target, node, stage))
+                out.append(host_network_check(transport, target, node, stage, host_network.serves_http3(state, {**node, "name": target.name})))
         if progress:
             bad = [c for c in out[before:] if not c.ok]
             made = len(out) - before
