@@ -310,7 +310,7 @@ Fleet regenerates the Prometheus target files when you add, change, disable, or 
 
 ### Set up a dedicated monitoring host
 
-A `monitoring`-role host always runs the whole telemetry stack (Prometheus, Grafana, Loki, ClickHouse, Vector). Grafana reads the control database, so the monitoring host must reach PostgreSQL over a **private** network. A control node installed by Fleet keeps its database on a private Docker network, so you must make it reachable first. Use a private LAN or a WireGuard tunnel as in [Set up control-plane HA step by step](../operations/set-up-control-plane-ha.md) (step 2). Never publish PostgreSQL on a public address.
+A `monitoring`-role host always runs the whole telemetry stack (Prometheus, Grafana, Loki, ClickHouse, Vector). Grafana reads the control database, so the monitoring host must reach PostgreSQL over a **private** network. A control node installed by Fleet keeps its database on a private Docker network, so you must make it reachable first. With the [private network](../operations/node-connections.md) on, `network status` shows the address Fleet uses between the two hosts, and you skip step 1. Never publish PostgreSQL on a public address.
 
 1. Connect the control and monitoring hosts privately. Below, the control host has `10.77.0.1` and the monitoring host `10.77.0.2`.
 2. Make PostgreSQL on the control host reachable on its private address only. One way is a small forwarder container that publishes the port on that address only:

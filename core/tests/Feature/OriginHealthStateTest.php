@@ -164,6 +164,114 @@ class OriginHealthStateTest extends TestCase
         $this->assertSame(20, $health['roles']['primary']['signals']['manual']['latency_ms']);
     }
 
+    public function test_a_failure_keeps_its_start_until_the_origin_answers_and_then_becomes_a_finished_outage(): void
+    {
+        $record = $this->monitored();
+        $start = $this->check($record, 'origin');
+        // Repeated failures, a check no worker could make, and an origin edit do not restart the clock.
+        $this->check($record, 'origin', 600);
+        $this->check($record, 'worker', 600);
+        $record->update(['origin' => ['host' => '8.8.4.4'] + $record->origin]);
+        $this->check($record, 'unconfirmed', 600);
+
+        $down = $this->primary($record);
+        $this->assertSame($start, $down['failing_since']);
+        $this->assertSame(1800, $down['failing_seconds']);
+        $this->assertSame([], $down['outages']);
+
+        $end = $this->check($record, 'reachable', 600);
+        $up = $this->primary($record);
+        $this->assertSame('healthy', $up['state']);
+        $this->assertNull($up['failing_since']);
+        $this->assertSame([['from' => $start, 'to' => $end, 'seconds' => 2400]], $up['outages']);
+    }
+
+    public function test_a_failure_from_some_regions_is_not_a_down_time_and_a_full_outage_starts_its_own_clock(): void
+    {
+        $record = $this->monitored();
+        $partial = $this->check($record, 'regional', 0, 'continent:AS');
+        $this->check($record, 'regional', 600, 'continent:AS');
+        $this->assertSame($partial, $this->primary($record)['failing_since']);
+
+        $full = $this->check($record, 'origin', 600);
+        $this->assertSame($full, $this->primary($record)['failing_since']);
+        $again = $this->check($record, 'regional', 600, 'continent:AS');
+        $this->assertSame($again, $this->primary($record)['failing_since']);
+        $this->check($record, 'regional', 600);
+        $this->assertNull($this->primary($record)['failing_since'], 'a group nobody can probe is not a failure');
+        $this->assertSame([['from' => $full, 'to' => $again, 'seconds' => 600]], $this->primary($record)['outages']);
+    }
+
+    public function test_a_pause_in_the_checks_is_not_counted_as_down_and_the_history_is_bounded(): void
+    {
+        $record = $this->monitored();
+        $first = $this->check($record, 'origin');
+        $last = $this->check($record, 'origin', 600);
+        $resumed = $this->check($record, 'origin', 86400);
+        $state = $this->primary($record);
+        $this->assertSame($resumed, $state['failing_since']);
+        $this->assertSame([['from' => $first, 'to' => $last, 'seconds' => 600]], $state['outages']);
+
+        foreach (range(1, OriginHealth::MAXIMUM_OUTAGES + 3) as $round) {
+            $this->check($record, 'reachable', 300);
+            $newest = $this->check($record, 'origin', 300);
+        }
+        $end = $this->check($record, 'reachable', 300);
+        $outages = $this->primary($record)['outages'];
+        $this->assertCount(OriginHealth::MAXIMUM_OUTAGES, $outages);
+        $this->assertSame(['from' => $newest, 'to' => $end, 'seconds' => 300], $outages[0]);
+    }
+
+    public function test_traffic_failures_date_the_problem_only_without_a_failing_scheduled_check(): void
+    {
+        $record = $this->record();
+        $this->freezeSecond();
+        $start = now()->toIso8601String();
+        OriginHealth::record($record, 'primary', 'passive', ['status' => 'unhealthy']);
+        $this->travel(600)->seconds();
+        OriginHealth::record($record, 'primary', 'passive', ['status' => 'unhealthy']);
+        $this->assertSame($start, $this->primary($record)['failing_since']);
+        $this->assertSame(600, $this->primary($record)['failing_seconds']);
+
+        $this->travel(OriginHealth::PASSIVE_TTL_SECONDS + 60)->seconds();
+        $this->assertNull($this->primary($record)['failing_since'], 'old evidence says nothing about now');
+        OriginHealth::record($record, 'primary', 'passive', ['status' => 'unhealthy']);
+        $this->assertSame(0, $this->primary($record)['failing_seconds']);
+        $this->assertSame([], $this->primary($record)['outages']);
+    }
+
+    public function test_a_failure_recorded_before_down_time_was_kept_counts_from_its_last_reading(): void
+    {
+        $record = $this->monitored();
+        $at = now()->toIso8601String();
+        $record->update(['origin_signals' => ['primary' => ['active' => ['status' => 'unhealthy', 'scope' => 'origin', 'at' => $at, 'checksum' => OriginHealth::checksum($record->origin)]]]]);
+        $this->assertNull($this->primary($record)['failing_since']);
+        $this->check($record, 'origin', 600);
+        $this->assertSame($at, $this->primary($record)['failing_since']);
+    }
+
+    private function monitored(): DnsRecord
+    {
+        $this->freezeSecond();
+
+        return $this->record(['health_check' => ['enabled' => true, 'path' => '/', 'interval_seconds' => 300]]);
+    }
+
+    /** Record one scheduled result after the given number of seconds and return its time. */
+    private function check(DnsRecord $record, string $scope, int $after = 0, string $failedGroups = ''): string
+    {
+        $this->travel($after)->seconds();
+        OriginHealth::record($record, 'primary', 'active', ['status' => $scope === 'reachable' ? 'healthy' : 'unhealthy', 'scope' => $scope, 'failed_groups' => $failedGroups]);
+
+        return now()->toIso8601String();
+    }
+
+    /** @return array<string, mixed> */
+    private function primary(DnsRecord $record): array
+    {
+        return OriginHealth::summarize($record->refresh())['roles']['primary'];
+    }
+
     /** @param array<string, mixed> $override */
     private function record(array $override = []): DnsRecord
     {

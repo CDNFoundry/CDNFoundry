@@ -482,6 +482,18 @@ Move the control database from the embedded PostgreSQL to a server you operate, 
 | `--ca-file` `CA_FILE` | PEM file with the CA certificates that sign the server certificate |
 | `--confirm` `CONFIRM` | type MOVE CONTROL DATABASE to proceed |
 
+## network
+
+The private network between nodes: show the path of every pair (`plan`), accept and apply it (`apply`), check every link (`status`), renew keys (`rotate`), undo the last change (`rollback`), or turn it off (`disable`).
+
+| Option | Meaning |
+| --- | --- |
+| `--range4` `RANGE4` | IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses |
+| `--range6` `RANGE6` | IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64) |
+| `--port` `PORT` | First UDP port of the tunnel (default 51830) |
+| `--node` `NODE` | rotate: only these nodes (default every node with a tunnel) |
+| `--json` | Print the result as JSON |
+
 ## node
 
 Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and shared addresses (`nameservers`).
@@ -541,6 +553,15 @@ Security patches of the running release: check, install, and automatic installs.
 | `--window` `WINDOW` | maintenance window for auto on, HH:MM-HH:MM in this machine's local time |
 | `--passphrase-file` `PASSPHRASE_FILE` | for auto on: file with the vault passphrase that the timer uses (mode 600) |
 | `--no-fetch` | check without fetching tags from origin |
+
+## peer-cache
+
+One cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change.
+
+| Option | Meaning |
+| --- | --- |
+| `--ipv4` `IPV4` | The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both |
+| `--ipv6` `IPV6` | The host's private IPv6 address |
 
 ## public-key
 

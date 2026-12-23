@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from . import object_store as model
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
+from .network import store_address
 from .state import FleetState
 
 COMPOSE = "docker compose --env-file .env.prod"
@@ -68,9 +69,8 @@ class ObjectStoreOps:
     def journal(self) -> Path:
         return self.state_dir / "object-store-change.json"
 
-    @staticmethod
-    def server_address(node: dict[str, Any]) -> str:
-        return f"{node['public_ipv4']}:{model.VOLUME_PORT}"
+    def server_address(self, node: dict[str, Any]) -> str:
+        return f"{store_address(self.store.load(), node)}:{model.VOLUME_PORT}"
 
     def _exec(self, node: dict[str, Any], command: str, stdin: str | None = None) -> str:
         return self.run(node, f"{COMPOSE} exec -T object-store-node {command}", stdin)
@@ -80,7 +80,7 @@ class ObjectStoreOps:
 
     def _master_addresses(self, state: dict[str, Any]) -> list[str]:
         nodes = state["nodes"]
-        return [f"{nodes[name]['public_ipv4']}:{model.MASTER_PORT}" for name in model.masters(state) if name in nodes]
+        return [f"{store_address(state, nodes[name])}:{model.MASTER_PORT}" for name in model.masters(state) if name in nodes]
 
     def topology(self, state: dict[str, Any], *, via: set[str] | None = None, exclude: set[str] | None = None) -> dict[str, set[int]]:
         """The volumes of every server as a master reports them, asking from a live node and trying each master."""
@@ -284,7 +284,7 @@ class ObjectStoreOps:
             self._wait(f"{new} to join the cluster", WAIT_SECONDS, lambda: self.server_address(current["nodes"][new]) in self._try_topology_without(current, gone))
             if was_master:
                 self.say(f"4/6 removing {old} from the Raft group")
-                self._remove_raft_member(current, current["nodes"][old]["public_ipv4"], exclude=gone | {old} if failed else set())
+                self._remove_raft_member(current, store_address(current, current["nodes"][old]), exclude=gone | {old} if failed else set())
             self.say("5/6 copying missing replicas")
             self._fix_replication(current, exclude=gone)
             self.store.update_node(self.store.load(), new, {"draining": False})

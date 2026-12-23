@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import network
 from .common import ValidationError
 from .ha import enabled as ha_enabled
 
@@ -64,8 +65,9 @@ def control_node(state: dict[str, Any]) -> dict[str, Any]:
     raise ValidationError("The database cluster needs an enabled control node")
 
 
-def address(node: dict[str, Any]) -> str:
-    return str(node.get("private_address") or "")
+def address(state: dict[str, Any], node: dict[str, Any]) -> str:
+    """The one address a member advertises: the private network's choice for the cluster, else the entered private address."""
+    return network.group_address(state, node["name"], "database") or str(node.get("private_address") or "")
 
 
 def bracketed(value: str) -> str:
@@ -102,9 +104,9 @@ def refusal(state: dict[str, Any]) -> str | None:
         if member(state, kind) is None:
             return (f"Automatic failover needs a {kind} database node: add-node --role database --database-member {kind}")
     for node in (control, *nodes(state)):
-        if not address(node):
+        if not address(state, node) and not network.enabled(state):
             return f"{node['name']} has no private address. Set it with --private-address"
-    used = [address(node) for node in (control, *nodes(state))]
+    used = [address(state, node) for node in (control, *nodes(state)) if address(state, node)]
     if len(used) != len(set(used)):
         return "Two database members have the same private address"
     return None
@@ -151,11 +153,11 @@ def profiles(state: dict[str, Any], node: dict[str, Any]) -> set[str]:
 
 
 def _etcd_environment(state: dict[str, Any], node: dict[str, Any]) -> dict[str, str]:
-    host = bracketed(address(node))
+    host = bracketed(address(state, node))
     return {
         "ETCD_NAME": node["name"],
         "ETCD_DATA_DIR": "/var/lib/etcd-data",
-        "ETCD_INITIAL_CLUSTER": ",".join(f"{voter['name']}=http://{bracketed(address(voter))}:{ETCD_PEER_PORT}" for voter in voters(state)),
+        "ETCD_INITIAL_CLUSTER": ",".join(f"{voter['name']}=http://{bracketed(address(state, voter))}:{ETCD_PEER_PORT}" for voter in voters(state)),
         # A node that replaced a dead one joins the running cluster; every other member formed it.
         "ETCD_INITIAL_CLUSTER_STATE": "existing" if node["name"] in section(state).get("joined", []) else "new",
         "ETCD_INITIAL_CLUSTER_TOKEN": SCOPE,
@@ -171,7 +173,7 @@ def _etcd_environment(state: dict[str, Any], node: dict[str, Any]) -> dict[str, 
 
 def apply_compose(state: dict[str, Any], node: dict[str, Any], services: dict[str, Any]) -> None:
     """Fill the cluster and pooler services of one node bundle, and point its application at the pooler."""
-    bind = bracketed(address(node)) if address(node) else ""
+    bind = bracketed(address(state, node)) if address(state, node) else ""
     if etcd := services.get("etcd"):
         etcd["environment"] = _etcd_environment(state, node)
         etcd["ports"] = [f"{bind}:{port}:{port}/tcp" for port in (ETCD_PORT, ETCD_PEER_PORT)]
@@ -202,8 +204,8 @@ def apply_compose(state: dict[str, Any], node: dict[str, Any], services: dict[st
 
 def patroni_config(state: dict[str, Any], node: dict[str, Any]) -> str:
     """Patroni's configuration of one data member. Passwords come from its environment, never from this file."""
-    host = bracketed(address(node))
-    etcd = ", ".join("'etcd:2379'" if voter["name"] == node["name"] else f"'{bracketed(address(voter))}:{ETCD_PORT}'"
+    host = bracketed(address(state, node))
+    etcd = ", ".join("'etcd:2379'" if voter["name"] == node["name"] else f"'{bracketed(address(state, voter))}:{ETCD_PORT}'"
                      for voter in voters(state))
     tags = "tags:\n  nofailover: true\n  nosync: true\n" if node.get("database_member") == "replica" else ""
     return f"""# Rendered by cdnfoundry-fleet. Do not edit.
@@ -254,7 +256,7 @@ def haproxy_config(state: dict[str, Any], node: dict[str, Any]) -> str:
     servers = [("local", "database-member", 5432, REST_PORT)]
     # Listed before it holds a copy: its health check fails until then, and no reload is needed when it joins.
     if standby := member(state, "standby"):
-        servers.append(("standby", bracketed(address(standby)), MEMBER_PORT, REST_PORT))
+        servers.append(("standby", bracketed(address(state, standby)), MEMBER_PORT, REST_PORT))
     lines = "".join(f"  server {name} {host}:{port} check port {check}\n" for name, host, port, check in servers)
     return f"""# Rendered by cdnfoundry-fleet. Do not edit.
 global
@@ -314,5 +316,5 @@ def firewall_rules(state: dict[str, Any], node: dict[str, Any]) -> list[tuple[in
     """(published port, admitted source address) of the cluster listeners of this node. Every other source is dropped."""
     if not active(state) or node["role"] not in {"control", ROLE}:
         return []
-    others = [peer for peer in (control_node(state), *nodes(state)) if peer["name"] != node["name"] and address(peer)]
-    return [(port, address(peer)) for port in CLUSTER_PORTS for peer in others]
+    others = [peer for peer in (control_node(state), *nodes(state)) if peer["name"] != node["name"] and address(state, peer)]
+    return [(port, address(state, peer)) for port in CLUSTER_PORTS for peer in others]

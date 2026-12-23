@@ -146,7 +146,7 @@ Fleet checks that public DNS already returns the new node's addresses for the mo
 
 ## Add an application node
 
-Read [Application nodes](application-nodes.md) first. You need a private network or VPN between the control node and the new host.
+Read [Application nodes](application-nodes.md) first. With the [private network](node-connections.md) on, skip step 1 and leave out `--private-address`: Fleet connects the new host itself. With it off, you need a private network or VPN between the control node and the new host.
 
 <div class="steps">
 

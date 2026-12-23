@@ -27,7 +27,7 @@ network fault would leave two nodes accepting writes, and desired state would fo
 Because DNS and HTTP keep serving while control is down, a few minutes without control
 costs no traffic. One safe command is simpler than automatic failover on two nodes.
 
-For a hands-on walkthrough with a local network or a WireGuard tunnel, see [Set up control-plane HA step by step](set-up-control-plane-ha.md).
+For a hands-on walkthrough, see [Set up control-plane HA step by step](set-up-control-plane-ha.md).
 
 ## What you get
 
@@ -55,8 +55,10 @@ PostgreSQL by the reconcilers that already recover after a Valkey restart.
 
 ## Requirements
 
-- **A private network or VPN between the two control nodes.** PostgreSQL and Valkey
-  replication use it. The fleet generator refuses a replication address that is not
+- **A private path between the two control nodes.** PostgreSQL and Valkey replication
+  use it. With the [private network](node-connections.md) on, Fleet uses a private
+  network when one works and otherwise installs a WireGuard tunnel. With it off, you
+  provide the private network or VPN. Fleet refuses a replication address that is not
   private. Never replicate across the public internet.
 - **Two fixed public addresses**, one per node. CDNFoundry does not use a floating or
   virtual address.
@@ -126,18 +128,18 @@ the fingerprints to match. A node with a different signing key cannot become rea
 them with `cdnfoundry-fleet dns-names --standby-address 203.0.113.11 --check`, which asks 1.1.1.1, or on the HA
 page of Fleet web. Then add the standby.
 
-Authorize the Fleet public key (`cdnfoundry-fleet public-key`) on the new host, put both control nodes on a private
-network or VPN, then give Fleet the new host's address and nothing else:
+Authorize the Fleet public key (`cdnfoundry-fleet public-key`) on the new host, turn the
+[private network](node-connections.md) on (or put both control nodes on a private network or VPN yourself), then give Fleet the new host's address and nothing else:
 
 ```sh
 cdnfoundry-fleet control add-standby 203.0.113.11
 ```
 
 Fleet already holds everything else. It names the node (`control-2`, or the next free `control-N`), records SSH access
-and pins the host key, installs the prerequisites on the host, reads the one private address of each node over SSH for
-replication, and reads the certificate the active node's Caddy already holds for `control.<operator zone>` so the standby
-can serve it. It copies the shared secrets from its own vault. If a node has no private address or several, Fleet stops
-and says so instead of guessing; pass `--replication-address` and `--active-replication-address` then. You can still
+and pins the host key, installs the prerequisites on the host, connects the two nodes for replication (with the private
+network off, it reads the one private address of each node over SSH), and reads the certificate the active node's Caddy already holds for `control.<operator zone>` so the standby
+can serve it. It copies the shared secrets from its own vault. With the network off, a node with no private address or several makes Fleet stop
+and say so instead of guessing; pass `--replication-address` and `--active-replication-address` then. You can still
 supply `--ingress-certificate` and `--ingress-key` to use your own certificate.
 
 The control certificate renews on the active node. Run `cdnfoundry-fleet control refresh-ingress` to copy the renewed

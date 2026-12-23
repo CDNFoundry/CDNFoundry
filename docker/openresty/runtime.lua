@@ -1205,12 +1205,16 @@ do
         usage_add(dictionary, keys, 2, tonumber(ngx.var.request_length) or 0)
         local sent = tonumber(ngx.var.bytes_sent) or 0
         usage_add(dictionary, keys, 3, sent)
-        if ngx.var.upstream_cache_status == "HIT" then
+        if M.cache_outcome() == "HIT" then
             usage_add(dictionary, keys, 4, 1)
             usage_add(dictionary, keys, 5, sent)
         end
         local upstream = ngx.var.upstream_addr
-        if upstream and upstream ~= "" then usage_add(dictionary, keys, 6, 1) end
+        local peer = ngx.var.upstream_http_x_cdnf_peer_cache
+        -- An answer the owning host of the PoP had in its cache did not reach the origin.
+        if upstream and upstream ~= "" and not (peer and (peer == "HIT" or peer == "STALE" or peer == "UPDATING")) then
+            usage_add(dictionary, keys, 6, 1)
+        end
     end
 
     -- Takes and clears the counts of one bucket. Subtracting what was read keeps every request that arrives meanwhile for the next bucket.
@@ -1303,6 +1307,7 @@ end
 
 function M.start()
     refresh(false)
+    if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
     M.usage_start()
     request_counts.start()
     load_leaked_passwords()
@@ -3012,14 +3017,9 @@ end
 
 local PURGE_TTL_SECONDS = 31536000
 
--- Returns the cache key, its edge TTL, and the resource base. A request whose
--- target has no canonical form returns an unusable key with a zero TTL and a
--- reason, so it is never cached.
-local function request_cache_key(domain, host, cache, cache_rule)
-    local query_policy = cache.query_policy or (cache.include_query_string == false and "ignore_all" or "include_all")
-    local target, reason = cache_target.target(ngx.var.request_uri or "", query_policy, cache.query_parameters)
-    if not target then return "uncacheable|" .. tostring(reason), 0, "uncacheable", reason end
-    local base = (ngx.var.scheme or "http") .. "|" .. host .. "|" .. target
+-- The purge state of one resource of a domain: the epoch and the URL purge generation its cache key carries. Nil
+-- while the store cannot say what was purged.
+function M.purge_position(domain, base, cache)
     local dictionary = ngx.shared.runtime_limits
     local configured_epoch = tonumber(cache.epoch) or 1
     local runtime_epoch = tonumber(dictionary:get("cache:epoch:" .. domain)) or 0
@@ -3030,12 +3030,25 @@ local function request_cache_key(domain, host, cache, cache_rule)
     local marked, marker_error = M.store_purge(base, domain)
     if marker_error or (marked and not marked.ready) then
         -- What was purged cannot be known yet, so nothing is looked up in or admitted to the cache.
-        return "uncacheable|purge_state", 0, "uncacheable", "purge_state_unavailable"
+        return nil
     end
     if marked then
         epoch = math.max(epoch, marked.epoch)
         generation = math.max(generation, marked.generation)
     end
+    return epoch, generation
+end
+
+-- Returns the cache key, its edge TTL, and the resource base. A request whose
+-- target has no canonical form returns an unusable key with a zero TTL and a
+-- reason, so it is never cached.
+local function request_cache_key(domain, host, cache, cache_rule)
+    local query_policy = cache.query_policy or (cache.include_query_string == false and "ignore_all" or "include_all")
+    local target, reason = cache_target.target(ngx.var.request_uri or "", query_policy, cache.query_parameters)
+    if not target then return "uncacheable|" .. tostring(reason), 0, "uncacheable", reason end
+    local base = (ngx.var.scheme or "http") .. "|" .. host .. "|" .. target
+    local epoch, generation = M.purge_position(domain, base, cache)
+    if not epoch then return "uncacheable|purge_state", 0, "uncacheable", "purge_state_unavailable" end
     local rule_action = cache_rule and cache_rule.action
     -- The TTL and the policy digest depend only on the domain's cache settings and the matching rule, which a loaded snapshot
     -- never changes, so they are computed once per settings table and rule and kept while that snapshot is in use.
@@ -3425,6 +3438,25 @@ function M.reads_headers(rules, request_rules)
     return answer
 end
 
+-- Whether a miss on this key may be stored: the domain's admission request count and variant limit. Also returns the
+-- per-second admission budget admit_cache_store spends.
+function M.admission(cache, limits, cache_key, cache_resource)
+    local cache_dictionary = ngx.shared.cache_limits
+    local key_hash = ngx.md5(cache_key)
+    local admission_hits = cache_dictionary:incr("cache:admit:" .. key_hash, 1, 0, 60)
+    local allowed = admission_hits ~= nil and admission_hits >= (tonumber(cache.admission_requests) or 1)
+    local variant_resource = "cache:variants:" .. ngx.md5(cache_resource)
+    if cache_dictionary:add(variant_resource .. ":" .. key_hash, true, 60) then
+        cache_dictionary:incr(variant_resource, 1, 0, 60)
+    end
+    local variants = tonumber(cache_dictionary:get(variant_resource)) or 0
+    if variants > (tonumber(cache.maximum_variants_per_resource) or 32) then allowed = false end
+    -- The tighter of the pool's cache profile and the domain's security limit.
+    local profile = cache.profile or {}
+    local per_second = math.min(tonumber(profile.admissions_per_second) or math.huge, tonumber(limits.cache_admissions_per_second) or math.huge)
+    return allowed, per_second < math.huge and per_second or 50
+end
+
 function M.access()
     ngx.req.clear_header("X-CDN-Client-Address")
     ngx.req.clear_header("X-CDN-Cache-Bypass")
@@ -3738,7 +3770,6 @@ function M.access()
         and not cookie_bypassed(cache.ignore_cookie_names)
         and development_until <= ngx.time()
         and #cache_key <= (tonumber(limits.maximum_cache_key_length) or 4096)
-    local profile = cache.profile or {}
     local profile_name = cache.profile_name or "standard"
     if profile_name ~= "small" and profile_name ~= "standard" and profile_name ~= "large" and profile_name ~= "streaming" then
         profile_name = "standard"
@@ -3747,19 +3778,10 @@ function M.access()
     -- A bypassed request can store nothing, so it counts toward neither the key's admission requests nor the resource's variants.
     local admission_allowed = false
     if cacheable then
-        local cache_dictionary = ngx.shared.cache_limits
-        local key_hash = ngx.md5(cache_key)
-        local admission_hits = cache_dictionary:incr("cache:admit:" .. key_hash, 1, 0, 60)
-        admission_allowed = admission_hits ~= nil and admission_hits >= (tonumber(cache.admission_requests) or 1)
-        local variant_resource = "cache:variants:" .. ngx.md5(cache_resource)
-        if cache_dictionary:add(variant_resource .. ":" .. key_hash, true, 60) then
-            cache_dictionary:incr(variant_resource, 1, 0, 60)
-        end
-        local variants = tonumber(cache_dictionary:get(variant_resource)) or 0
-        if variants > (tonumber(cache.maximum_variants_per_resource) or 32) then admission_allowed = false end
-        -- The tighter of the pool's cache profile and the domain's security limit; the budget is spent in admit_cache_store.
-        local per_second = math.min(tonumber(profile.admissions_per_second) or math.huge, tonumber(limits.cache_admissions_per_second) or math.huge)
-        ngx.var.cdn_cache_admission_limit = tostring(per_second < math.huge and per_second or 50)
+        local per_second
+        admission_allowed, per_second = M.admission(cache, limits, cache_key, cache_resource)
+        ngx.var.cdn_cache_admission_limit = tostring(per_second)
+        if M.PEER then M.PEER.prepare(cache, cache_key, cache_resource) end
     end
     if #cache_key > (tonumber(limits.maximum_cache_key_length) or 4096) then ngx.var.cdn_security_reason = "cache_abuse_detected" end
     ngx.var.cdn_cache_key = cache_key
@@ -3795,6 +3817,15 @@ function M.invalid_method()
     return security_reject(405, ngx.var.cdn_security_reason ~= "" and ngx.var.cdn_security_reason or "invalid_method")
 end
 
+M.effective_limits = effective_limits
+
+function M.host_config(host) return state.hosts[host] end
+
+-- Whether this cell may answer for its peers: a runtime is loaded and the cell is not drained.
+function M.ready()
+    return state.generation_id ~= "bootstrap" and not ngx.shared.runtime_limits:get("control:drained")
+end
+
 function M.origin_access()
     local dictionary = ngx.shared.runtime_limits
     local host = (ngx.var.cdn_original_host ~= "" and ngx.var.cdn_original_host or ngx.var.host or ""):lower():gsub("%.$", "")
@@ -3812,6 +3843,8 @@ function M.origin_access()
     if emergency.serve_cache_only or emergency.serve_stale_only or cache_mode == "cache_only" or cache_mode == "stale_only" then
         return security_reject(503, cache_mode == "normal" and "edge_emergency_mode" or "cache_mode_origin_disabled")
     end
+    -- With one cache per PoP, a miss of a key another host owns goes to that host; the checks below then run there.
+    if M.PEER and M.PEER.forward() then return ngx.exec("@peer_hop") end
     local primary = config.origin
     local failover = M.present(primary.backup) and M.present(primary.failover) or nil
     local state_key = "origin:failover:" .. host
@@ -3898,6 +3931,8 @@ function M.prepare_cache_response()
     local cache = config.cache or {}
     local status = tonumber(ngx.status) or 0
     local headers = ngx.header
+    -- Only an edge host sets these; an origin's copy is discarded.
+    for _, name in ipairs({"X-CDNF-Peer-Cache", "X-CDNF-Peer-Skip", "X-CDNF-Stored-At", "X-CDNF-Edge-TTL"}) do headers[name] = nil end
     -- A request the cache bypassed (a cookie, Authorization, a range) is never
     -- stored, so its response keeps exactly the origin's cache headers. Adding
     -- "public" here would let a downstream cache keep a personal response.
@@ -3953,14 +3988,27 @@ function M.prepare_cache_response()
     headers["Cache-Control"] = "public, s-maxage=" .. edge_ttl .. ", max-age=" .. browser
         .. (stale > 0 and ", stale-if-error=" .. stale or "") .. (swr > 0 and ", stale-while-revalidate=" .. swr or "")
     headers["X-Accel-Expires"] = tostring(edge_ttl)
+    if M.PEER then
+        headers["X-CDNF-Stored-At"] = tostring(ngx.time())
+        headers["X-CDNF-Edge-TTL"] = tostring(edge_ttl)
+    end
 end
 
 -- What the cache did with this request: HIT, MISS, EXPIRED, STALE, REVALIDATED, UPDATING or BYPASS.
 function M.cache_decision()
+    local status = M.cache_outcome()
     local no_store = ngx.var.upstream_http_x_cdnf_no_store == "1"
-    local admission_bypass = ngx.var.cdn_cache_no_store == "1" and ngx.var.upstream_cache_status ~= "HIT"
+    local admission_bypass = ngx.var.cdn_cache_no_store == "1" and status ~= "HIT"
     return (ngx.var.cdn_cache_bypass == "1" or no_store or admission_bypass)
-        and "BYPASS" or (ngx.var.upstream_cache_status or "MISS")
+        and "BYPASS" or (status or "MISS")
+end
+
+-- The cache status of the request. A miss here that the owning host of the PoP answered from its cache is that
+-- cache's status ($cdn_cache_outcome in openresty.conf); without a peer it is this cell's own.
+function M.cache_outcome()
+    local outcome = ngx.var.cdn_cache_outcome
+    if outcome ~= nil then return outcome ~= "" and outcome or nil end
+    return ngx.var.upstream_cache_status
 end
 
 -- The public response headers: the request reference, the cache decision, the PoP and the mitigation marker, under the prefix

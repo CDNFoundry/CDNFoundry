@@ -157,7 +157,7 @@ The balancer retries a request on the next node for up to 20 seconds, and the S3
 ### What it does not do yet
 
 - The S3 gateway of each node speaks TLS, but the traffic between the SeaweedFS processes (the gRPC ports 19333, 18080 and 18888) is not encrypted. The firewall admits fleet addresses only. Treat the network between your object-store nodes as private until mutual TLS for those ports is added.
-- Store nodes use their IPv4 address. IPv6 is not used between them.
+- Store nodes use their IPv4 address. IPv6 is not used between them. A cluster formed while the [private network](node-connections.md) is on uses the addresses that network chose; an earlier cluster stays on the public addresses.
 - The master set does not grow by itself: adding a fourth, fifth or later node adds volume capacity, not masters.
 
 ## External

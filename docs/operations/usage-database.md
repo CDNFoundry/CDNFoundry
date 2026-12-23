@@ -32,6 +32,8 @@ run instead of by a cascade, on every install.
 
 ## Configure it
 
+For a usage node of the fleet with the [private network](node-connections.md) on, Fleet connects the control and monitoring hosts to it and sets the address. The steps below are for a server you run.
+
 Create an empty PostgreSQL database and a role that owns it, reachable from the control node over a private network with TLS.
 Then set these values on the control node.
 
