@@ -33,6 +33,12 @@ single source of truth; `make version-check` enforces it.
 - **Optional monitoring across regions**, off by default: `cdnfoundry-fleet monitoring`. A Prometheus pair for each region,
   an Alertmanager cluster, and copies of Loki and Grafana, so alerts still arrive while the control region is down. See
   [Monitoring across regions](docs/operations/monitoring-cluster.md).
+- **An optional shared cache for the edge hosts of one PoP**, off by default: `cdnfoundry-fleet peer-cache`. Each object has
+  one owner host in the PoP, so the PoP stores and fetches it once instead of once per host. See
+  [One cache per PoP](docs/operations/peer-cache.md).
+- **Origin down time.** Origin health shows how long a failing origin has been down, when that started, and its last 10
+  finished down times, in the panel and the API. The domain's Needs attention box shows the length too. See
+  [Proxy and origins](docs/guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
 
 ### Changed
 
@@ -49,6 +55,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **An origin that fails from two regions is shown as unhealthy.** It stayed degraded for the whole outage when no other
+  edge was left to repeat the check.
 - **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
 - **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
 - **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more

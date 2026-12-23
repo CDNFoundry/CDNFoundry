@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, host_network, management as mg, packet_filter
+from . import databases, ha, host_network, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -181,6 +181,7 @@ class Renderer:
         host_network.apply_compose(state, node, base, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
         monitoring_render.apply_compose(state, node, base, filtered, fallback=self.store.secret_path(monitoring_cluster.FALLBACK_SECRET).exists())
+        peer_cells = peer_cache.apply_compose(state, node, filtered)
         prune_top_level(filtered)
         member = bool(monitoring_cluster.duties(state, node["name"]))
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
@@ -206,6 +207,7 @@ class Renderer:
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
             self._write_generated_configs(state, node, tmp, monitoring_host or watcher or member)
             monitoring_render.write_files(self, state, node, filtered["services"], tmp)
+            peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)

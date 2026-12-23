@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import application, database_cluster, monitoring_cluster
-from . import databases, ha, host_network, network, packet_filter, rollout
+from . import databases, ha, host_network, network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
@@ -275,6 +275,7 @@ class FleetState:
         host_network.validate(features)
         network.validate(state)
         packet_filter.validate(features)
+        peer_cache.validate(features)
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -422,6 +423,7 @@ class FleetState:
         if duties := monitoring_cluster.duties(state, name):
             raise ValidationError(f"{name} is a monitoring member ({', '.join(duties)}). Remove it first with `monitoring remove --service {duties[0]} --member {name}`")
         candidate["features"].get("packet_filter", {}).get("hosts", {}).pop(name, None)
+        candidate["features"].get("peer_cache", {}).get("addresses", {}).pop(name, None)
         candidate["features"].get("host_network", {}).get("hosts", {}).pop(name, None)
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:

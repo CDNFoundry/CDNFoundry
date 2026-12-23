@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  * One failed probe never marks an origin down. A failure is first confirmed by one other worker, from the same group when there is
  * one and from another group otherwise, inside the same probe budget. Then:
  *  - the confirming worker succeeds: the first worker failed, not the origin. The result is healthy and the failing worker is named;
- *  - every probed group fails: a confirmed origin failure (unhealthy);
+ *  - every probed group fails, and a second worker or a second group saw it: a confirmed origin failure (unhealthy);
  *  - some groups succeed and some fail: a regional connectivity failure, shown as degraded with the groups that failed;
  *  - nothing could confirm it: an unconfirmed failure, which is shown as degraded, not unhealthy.
  * A group nobody could probe is listed as not monitored and never counted healthy.
@@ -132,6 +132,8 @@ final class OriginProbeOutcome
                 $workerFaults[] = collect($answers)->first(fn (array $answer): bool => ! $answer['ok'])['edge'];
             }
         }
+        // Two groups that fail independently confirm each other, also when no worker is left for an extra probe.
+        $confirmed = $confirmed || count($failedGroups) > 1;
         $notMonitored = collect($operation->input['groups'] ?? [])->filter(fn (array $row): bool => $row['edge_id'] === null)->pluck('group')->values()->all();
         $notMonitored = array_values(array_unique([...$notMonitored, ...$unobserved]));
         foreach ($notMonitored as $group) {

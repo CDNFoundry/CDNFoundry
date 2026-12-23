@@ -225,6 +225,7 @@ const operate = [
       { text: 'Application nodes', link: '/operations/application-nodes' },
       { text: 'Database failover and pooling', link: '/operations/database-failover' },
       { text: 'Scaling', link: '/operations/scaling' },
+      { text: 'One cache per PoP', link: '/operations/peer-cache' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
       { text: 'Incident runbooks', link: '/operations/runbooks' },
