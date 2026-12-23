@@ -9,6 +9,17 @@ description: Manage DNS records, import and export zones, and understand how cha
 
 This page shows how to manage the DNS records of a domain, import and export a zone, and see how a change reaches the DNS servers. **You need:** an active domain. A zone is the set of records for one domain. "Authoritative" means CDNFoundry answers for the zone itself. See the [glossary](../reference/glossary.md) for other terms.
 
+**The problem it solves:** visitors only know the name `www.example.com`. Your
+records say which address it has, and CDNFoundry's DNS servers answer that
+question. Change the record from `192.0.2.10` to `192.0.2.20` and new answers
+follow once the change is delivered and old answers expire (their TTL).
+
+**When it fails:** a change that does not pass the checks is refused and the
+previous records keep answering. If one DNS server stops, the others answer.
+
+**Who needs it:** every domain on CDNFoundry. A domain does not have to use the
+CDN: a record can stay DNS only.
+
 | Concern | Where it lives, and the limits |
 | --- | --- |
 | Desired records | Control PostgreSQL |

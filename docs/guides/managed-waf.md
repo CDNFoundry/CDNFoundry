@@ -10,6 +10,18 @@ attacks, such as SQL injection. CDNFoundry runs the OWASP Core Rule Set (CRS)
 inside every edge cell that offers it. This page shows how to offer the WAF on
 a pool, choose a level for a domain, and handle false positives.
 
+**The problem it solves:** someone sends
+`https://www.example.com/search?q=' OR 1=1 --` to read your database. With the
+firewall in a blocking level, the edge refuses the request before your server
+sees it.
+
+**When it fails:** a genuine request can be refused (a false positive). You see
+it in the security events and add an exclusion, or go back to **Observe**. A cell
+that cannot load the firewall is not given these domains.
+
+**Who needs it:** sites with forms, search, logins, or an API. It is **Off** for
+a new domain. A site of static files gains little.
+
 **You need:** an administrator account to offer the WAF on a pool, and update
 rights on the domain to choose its level.
 

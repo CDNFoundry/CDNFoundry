@@ -8,6 +8,17 @@ description: Send the logs of your own domains to an HTTPS endpoint or S3-compat
 Log push delivers the logs of one domain to an endpoint you control. It is separate from
 the platform's central logs, which do not change.
 
+**The problem it solves:** your security team wants the requests for
+`www.example.com` in their own system. Instead of exporting them by hand, the
+platform sends new rows to `https://logs.example.com/ingest` as they arrive.
+
+**When it fails:** delivery is retried and keeps its place; your website is not
+affected. A destination down longer than the platform keeps logs loses the
+oldest rows.
+
+**Who needs it:** those who keep or analyse logs elsewhere. If the panel's
+[request logs](logs.md) are enough, leave it off.
+
 **You need:** access to a verified domain, and an administrator who has turned on
 **Platform settings, Log push, Domain users can push logs to their own endpoint**. It is off by default.
 
