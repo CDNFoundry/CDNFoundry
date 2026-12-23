@@ -606,6 +606,45 @@ Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs 
 | Tests | OTLP output checked by a real OpenTelemetry Collector in an e2e; validation, permission, secret and default-off tests; outage, retry and gap behavior; `traceparent` to the origin over IPv4 and IPv6; the benchmark gate (PERF-44) off and on; browser specs. |
 | Docs | The Log push guide, a page about connecting common tools, platform settings, both handbooks, limits, the API reference, telemetry, and troubleshooting. |
 
+### FEAT-17: Fleet connects the hosts privately by itself
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. The administrator adds servers and their node
+types; nothing on a host is set up by hand.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Traffic between nodes uses a private network when there is one, and otherwise an encrypted WireGuard tunnel that Fleet installs, configures and maintains. The administrator never edits a network file and never copies a key. |
+| Choosing the path | Fleet reads each host's addresses over SSH and proves that a private path works: the right host answers, not another host with the same private address in another data centre. Pairs without a proven path use the tunnel. The plan shows the path of every pair before anything changes, and an address the administrator entered is kept. |
+| Tunnel | WireGuard from the Linux kernel. Each private key is made on its host and never leaves it; Fleet keeps public keys only. Fleet assigns tunnel addresses from a range that does not overlap the hosts' networks. Only nodes that must talk to each other are peers, so 330 hosts do not form a full mesh. Tunnels run over public IPv4 or IPv6. |
+| Used by | Every private link Fleet has: the standby control node, application, database, object store, usage, hub, monitoring and log nodes, the edge hosts of one PoP, and the later ClickHouse nodes. |
+| Safety | A new path is checked before a service moves to it, and the old one stays until then. A failed change returns to the previous path. Adding, removing or replacing a node updates only its peers. SSH and management access never depend on the tunnel. Keys can be rotated without an outage. |
+| Bounds and permissions | Fleet only. One UDP port, open only to the addresses of the peers. No default change: an installation whose nodes already reach each other keeps its addresses. |
+| Tests | Unit tests for path choice, address assignment, peers and refusals; real containers or network namespaces for a private pair, a public-only pair over IPv4 and IPv6, two sites with the same private range, a lost peer, key rotation, and a failed change. |
+| Docs | A page on how nodes connect; the high availability, database, application and Fleet web pages lose their manual tunnel steps. |
+
+### FEAT-18: every Fleet action in Fleet web
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The administrator adds servers, picks each node type and confirms a plan. Fleet web can do everything the command line can: database failover (turn on and off, switch over, add or replace a member, roll back, pooling), edge host network mode, the packet filter, and any other command that has no screen today. The first step is the list of those commands. |
+| Behaviour | After the nodes for a feature are added, Fleet web offers the next step itself, for example "Turn on database failover" once a standby and a witness exist. A step that pauses writes or connections says so and asks for one confirmation; it never starts by itself. |
+| Safety | The same engine actions, plans, refusals and journal as the command line. An unfinished change is shown with the way to finish or undo it. The page still listens on `127.0.0.1` only. |
+| Tests | Unit tests for each form and refusal; the Fleet browser specs, snapshots and accessibility checks in both themes and widths. |
+| Docs | Fleet web, and each feature's page with the screen first and the command second, with new screenshots. |
+
+### FEAT-19: complete documentation for a manual Compose installation
+
+Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+
+| Field | Content |
+| --- | --- |
+| Requirement | Someone who does not use Fleet can install and run every node type with Docker Compose alone, from the documentation only. |
+| Content | Choosing a layout; preparing a host; private network or WireGuard; secrets and certificates; the environment file; each node type (control, application, database members, DNS, edge, hub, object store, usage, monitoring and logs) with its files, ports, firewall rules, start order and check; every optional feature; upgrade, rollback, backup, restore, and removing a node; what Fleet does that a manual operator must do by hand. |
+| Rule | Written from the Compose files and the bundles Fleet renders, and never a second description of a setting that has a reference page. |
+| Tests | Every command block of a small installation (control, DNS and edge) is run on disposable containers as written; the rest is checked against `docker compose config`. What was not run is stated. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
