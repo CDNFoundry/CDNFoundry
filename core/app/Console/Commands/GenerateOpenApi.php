@@ -185,7 +185,7 @@ class GenerateOpenApi extends Command
                         'tags' => [$this->tag($path)],
                         'security' => $authenticated ? [['bearerAuth' => []]] : null,
                         'parameters' => $parameters === [] ? null : $parameters,
-                        'requestBody' => $mutation && $method !== 'delete' ? [
+                        'requestBody' => $mutation && ($method !== 'delete' || isset($body['properties']['confirm_name'])) ? [
                             'required' => isset($body['required']),
                             'content' => ['application/json' => ['schema' => isset($body['properties'])
                                 ? $body + ['additionalProperties' => true]
