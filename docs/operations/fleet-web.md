@@ -475,7 +475,7 @@ is fixed by upgrading to a newer release on [Upgrade](#upgrade).
 
 ## Private network links
 
-While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it with the command line.
+While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it with the command line. This section has no screenshot yet.
 
 ## Config
 
