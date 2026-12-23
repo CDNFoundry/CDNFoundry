@@ -657,6 +657,7 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 | Every page | The opening of every concept, guide and operations page follows [Explain it simply first](../docs/contributing/documentation.md#explain-it-simply-first). Existing pages are changed too, not only the ones of this release. |
 | Examples | Copyable, with documentation addresses and names only, and with the expected result. |
 | Check | A list of all pages with the result of the review. A reader test: questions a new operator asks (how do hosts share a file, which port, what is a hub for, what happens when one stops) are answered from the site alone. |
+| First questions | Asked by the owner, each needs a simple answer with an example: How do I run several edge hosts in one location, and how are visitors split between them? How do they share one file, and is an object store used? Do all edge hosts connect to each other, by tunnel or public address, and on which port? What is a hub for, and do I need one? Why more than one control database? What must I do by hand, and what does Fleet do? My origin is down: since when? The list grows with every question a reader asks, and the FAQ links each to its page. |
 | Order | After the last feature lane is merged, together with FEAT-19, so that nothing is described before it exists. |
 
 ## Performance and scalability programme
