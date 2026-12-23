@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, management as mg, packet_filter
+from . import databases, ha, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -159,6 +159,7 @@ class Renderer:
             ha.restrict_to_watcher(filtered["services"])
         self._apply_generated_overrides(state, node, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
+        peer_cells = peer_cache.apply_compose(state, node, filtered)
         prune_top_level(filtered)
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
         if node["role"] == application.ROLE:
@@ -179,6 +180,7 @@ class Renderer:
             atomic_write(tmp / "compose.yml", dump_yaml(filtered), 0o600)
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
             self._write_generated_configs(state, node, tmp, monitoring_host or watcher)
+            peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
             atomic_write(tmp / "README.md", self._node_readme(state, node, filtered), 0o600)

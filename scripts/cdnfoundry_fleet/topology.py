@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import ha
+from . import ha, peer_cache
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -42,7 +42,7 @@ CLI = "scripts/cdnfoundry-fleet"
 # Rule ids in the order the review lists them when severity is equal.
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
-    "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "object-store-nodes", "hardware-minimum",
+    "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "object-store-nodes", "hardware-minimum", "peer-cache",
 )
 
 # What each rule is called on screen. The id stays the stable name in scripts and documentation.
@@ -58,6 +58,7 @@ RULE_TITLES = {
     "control-standby-location": "The control standby shares a location",
     "object-store-nodes": "The object store is too small or in one place",
     "hardware-minimum": "A host is below the minimum hardware",
+    "peer-cache": "A PoP cannot share its cache",
 }
 
 # The subject of a rule that did not run, shown under "Not checked".
@@ -417,6 +418,16 @@ def _hardware(state: dict[str, Any], hardware: dict[str, dict[str, Any]]) -> lis
 
 
 # -- the review --------------------------------------------------------------------------------------------
+def _peer_cache(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """A PoP with the shared cache on whose hosts no longer qualify: its bundles render without it."""
+    findings = []
+    for pop in peer_cache.section(state)["pops"]:
+        for problem in peer_cache.problems(state, pop):
+            findings.append(_finding("peer-cache", WARNING, [n["name"] for n in peer_cache.members(state, pop)], problem + ".",
+                                     "Fix the hosts, or turn the shared cache off for the PoP.", command=f"{CLI} peer-cache disable {shlex.quote(pop)}"))
+    return findings
+
+
 def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "") -> dict[str, Any]:
     """The findings, the skipped rules, the next node, and the shared addresses of a design.
 
@@ -442,6 +453,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _control_standby(state)
     findings += _object_store(state)
     findings += _hardware(state, hardware)
+    findings += _peer_cache(state)
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:
         skipped.append({"rule": "hardware-minimum", "topic": RULE_TOPICS["hardware-minimum"], "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})
