@@ -1103,6 +1103,14 @@ minutes on 64 workers, with the interactive compile lane's queue age unchanged.
   isolation and cell drain move to address-based checks.
 - **Acceptance:** on a 2 × 25 GbE host: 40 Gbit/s of cached 1 MB objects below 30 % host CPU; 500,000 open keep-alive
   connections held below 16 GiB; quarantine traffic never reaches shared workers.
+- **Status (23 December 2026): implemented on `dev`, hardware acceptance not tested yet.** `cdnfoundry-fleet host-network
+  enable|disable|status` moves one edge host at a time, off by default; it needs the runtime store. Cells listen on their
+  pool's addresses, pools are isolated by address, and the gateway holds no listener but stays ready to take the addresses
+  back. The local test covers IPv4 and IPv6, the handover both ways, quarantine isolation and a failed takeover. One short
+  run on a shared host used 39 to 40 % less CPU per cached 1 KiB request and 52 to 57 % less for 1 MiB than with the relay.
+  **Not tested yet:** 40 Gbit/s and 500,000 connections on a 2 × 25 GbE host. Known limits: new connections are refused for
+  about 3 seconds while a host is switched on and under 1 second when it is switched off, and one cell serves a pool on a
+  host, so restarting it interrupts that pool there until another cell takes the addresses.
 
 ##### PERF-5: cut Lua work per request
 

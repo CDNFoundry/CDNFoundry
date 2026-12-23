@@ -17,6 +17,9 @@ single source of truth; `make version-check` enforces it.
 - **Optional application nodes**, off by default. Run the panels, the API and the workers on more hosts behind the control
   node's gateway, with one elected scheduler. Add and remove them from the Fleet CLI or Fleet web. See
   [Application nodes](docs/operations/application-nodes.md).
+- **An optional host network mode for edge hosts**, off by default: `cdnfoundry-fleet host-network enable NODE`. Cells
+  serve their pool's addresses directly, without the gateway relay, which lowers the CPU cost of each request. See
+  [Edge host network mode](docs/operations/edge-host-network.md).
 
 ### Changed
 
