@@ -22,6 +22,11 @@ use Laravel\Octane\Octane;
  * The optional Octane mode. Nothing here is used while PHP-FPM serves: the package's service provider is registered
  * only when CDNF_APPLICATION_SERVER is `octane`, which only the `octane` service of the Compose release sets.
  */
+// A checkout whose dependencies were installed before the package was added keeps serving with PHP-FPM.
+if (! class_exists(Octane::class)) {
+    return ['application_server' => 'fpm'];
+}
+
 return [
     'application_server' => env('CDNF_APPLICATION_SERVER', 'fpm'),
     'server' => 'swoole',
