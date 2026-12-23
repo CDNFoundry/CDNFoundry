@@ -180,6 +180,33 @@ leaves passive detection and runtime failover unchanged: health state is
 reporting only and never decides where a request goes. Absent evidence is never
 shown as unhealthy. Passive failures are attributed to the primary origin.
 
+#### How long an origin has been down
+
+For an origin that is `unhealthy` or `degraded`, **Origin health** in the
+record's row menu shows the length of the current failure and when it started:
+
+- **Down for** means every fresh signal fails.
+- **Failing for** means only some do, for example one region.
+
+**Recent down times** lists the last 10 finished down times with their start,
+end, and duration. The domain's **Needs attention** box shows the length of the
+current failure too.
+
+- The times come from the scheduled check, so they are as exact as its interval.
+  A failing origin is checked less often, up to five times its interval, so the
+  end of a down time can be recorded that much later than the real recovery.
+- Without a scheduled check that fails, the start is the first of the failures
+  seen in traffic, with no gap longer than 15 minutes. Those failures are not
+  added to the list.
+- A failure from some regions only is not a down time and is not listed.
+- A pause in the checks is not counted. The down time ends at the last check
+  before the pause.
+- Editing the origin does not restart the clock. Changing the record's proxy
+  mode removes the history.
+
+`GET .../origin/health` returns `failing_since` and `failing_seconds` (`null`
+when nothing fails) and `outages` (`from`, `to`, `seconds`) for each role.
+
 How a test works:
 
 - Recipients are edges in the domain's placement. Naming any other edge returns
@@ -206,6 +233,8 @@ How a test works:
   missing worker never polls again. Unavailable workers do not establish an
   origin failure: without an origin observation the active state is unknown;
   a failed origin observation with unavailable confirmation stays degraded.
+  Two probe groups that both fail confirm each other, so that origin is
+  unhealthy even when no other worker is left to ask.
 - The agent pauses probe delivery when a cell reaches 80% of its CPU quota
   or connection limit. Every configured cell must report available capacity
   within 15 seconds. The worker has a lower CPU scheduling weight than the

@@ -119,6 +119,11 @@ COPY docker/openresty/ip_list.lua /etc/cdnfoundry/ip_list.lua
 COPY docker/openresty/request_counts.lua /etc/cdnfoundry/request_counts.lua
 COPY docker/openresty/tls_cache.lua /etc/cdnfoundry/tls_cache.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
+COPY docker/openresty/peer_cache.lua /etc/cdnfoundry/peer_cache.lua
+COPY docker/openresty/peer_ring.lua /etc/cdnfoundry/peer_ring.lua
+COPY docker/nginx/peer-http.conf /etc/nginx/peer/peer-http.conf
+COPY docker/nginx/peer-hop.conf /etc/nginx/peer/peer-hop.conf
+COPY docker/nginx/peer-cache.conf /etc/nginx/peer/peer-cache.conf
 COPY docker/openresty/challenge_solver.js /etc/cdnfoundry/challenge_solver.js
 COPY --chmod=755 docker/openresty/entrypoint.sh /usr/local/bin/cdnfoundry-edge-entrypoint
 COPY --chmod=755 docker/openresty/host-network.sh /usr/local/bin/cdnfoundry-edge-host-network

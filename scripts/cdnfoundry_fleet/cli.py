@@ -434,6 +434,11 @@ def parser() -> argparse.ArgumentParser:
     pf.add_argument("--syn-per-second", type=int, help="New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000)")
     pf.add_argument("--udp-per-second", type=int, help="UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000)")
     pf.add_argument("--interface", action="append", default=[], help="Public interface to attach to; repeat for several (default: the interfaces of the default routes)")
+    pc = sub.add_parser("peer-cache", parents=[command_common], help="one cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change")
+    pc.add_argument("peer_cache_action", choices=["address", "enable", "disable", "status"])
+    pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
+    pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
+    pc.add_argument("--ipv6", help="The host's private IPv6 address")
     hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
     hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
@@ -932,6 +937,26 @@ def _doctor(args: argparse.Namespace, store: FleetState) -> int:
     return EXIT_OK if ok else EXIT_VALIDATION
 
 
+def _peer_cache(args: argparse.Namespace, store: FleetState) -> int:
+    from . import peer_cache
+
+    state = store.load()
+    if args.peer_cache_action == "status":
+        print(json.dumps(peer_cache.status(state), indent=2))
+        return EXIT_OK
+    if not args.target:
+        raise ValidationError(f"{args.peer_cache_action} needs a {'node' if args.peer_cache_action == 'address' else 'PoP'} name")
+    if args.peer_cache_action == "address":
+        candidate = peer_cache.set_address(state, args.target, args.ipv4, args.ipv6)
+    else:
+        candidate = peer_cache.set_enabled(state, args.target, args.peer_cache_action == "enable")
+    store.validate(candidate, require_secrets=False)
+    store._write(candidate)
+    print(json.dumps(peer_cache.status(candidate), indent=2))
+    print("Run `apply-config` to deploy the change.", file=sys.stderr)
+    return EXIT_OK
+
+
 def execute(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir)
     output_dir = Path(args.output_dir)
@@ -966,6 +991,8 @@ def execute(args: argparse.Namespace) -> int:
             return _engine_command(args, store, output_dir)
         if args.command == "setup":
             return _setup(args, store, output_dir, config)
+        if args.command == "peer-cache":
+            return _peer_cache(args, store)
         if args.command == "init":
             values = config.get("global", config)
             operator = args.operator_domain or values.get("operator_domain")
