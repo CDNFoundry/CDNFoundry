@@ -1210,7 +1210,11 @@ do
             usage_add(dictionary, keys, 5, sent)
         end
         local upstream = ngx.var.upstream_addr
-        if upstream and upstream ~= "" then usage_add(dictionary, keys, 6, 1) end
+        local peer = ngx.var.upstream_http_x_cdnf_peer_cache
+        -- An answer the owning host of the PoP had in its cache did not reach the origin.
+        if upstream and upstream ~= "" and not (peer and (peer == "HIT" or peer == "STALE" or peer == "UPDATING")) then
+            usage_add(dictionary, keys, 6, 1)
+        end
     end
 
     -- Takes and clears the counts of one bucket. Subtracting what was read keeps every request that arrives meanwhile for the next bucket.
