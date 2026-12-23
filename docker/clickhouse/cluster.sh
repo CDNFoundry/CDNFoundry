@@ -13,7 +13,7 @@
 #   migrate            apply new migrations on one server of each shard, then sync the others
 #   revert             turn the seed back into the single-server layout (one shard only)
 #   drop-replica NAME  forget a removed server in Keeper (run on a server of the same shard)
-#   status             replica health of this server
+#   status             replica health of this server, as one line of JSON
 #   reset              drop the telemetry database of a server that is joining and is no member
 #   wait               wait until this server holds every row its replicas announced
 #   tier DAYS          move parts older than DAYS to the cold volume of tables that keep rows longer
@@ -340,7 +340,8 @@ case "${1:-}" in
         run_sql "$seed" "SYSTEM DROP REPLICA '$name'"
         ;;
     status)
-        sql "$seed" "SELECT count() AS tables, countIf(is_readonly) AS readonly, sum(queue_size) AS queue, max(total_replicas) AS replicas, min(active_replicas) AS active FROM system.replicas WHERE database = 'cdnf' FORMAT JSONEachRow"
+        # Tables of one shard and tables every server holds have different replica counts, so each is compared on its own.
+        on "$seed" --query "SELECT count() AS tables, countIf(is_readonly) AS readonly, sum(queue_size) AS queue, countIf(active_replicas < total_replicas) AS incomplete FROM system.replicas WHERE database = 'cdnf'" --format JSONEachRow
         ;;
     *) echo "usage: cluster.sh convert|sync NODE...|migrate|revert|drop-replica NAME|status|reset|wait|tier DAYS|untier|recall" >&2; exit 2 ;;
 esac

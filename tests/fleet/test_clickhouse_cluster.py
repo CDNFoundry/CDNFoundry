@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -10,6 +11,7 @@ from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  
 from test_monitoring_cluster import compose, fleet, member, read, render
 
 from cdnfoundry_fleet import clickhouse_cluster as cluster, hub_telemetry as hubs, network
+from cdnfoundry_fleet.checks import clickhouse_checks
 from cdnfoundry_fleet.clickhouse_cluster_ops import ClickHouseOps
 from cdnfoundry_fleet.common import FleetError, ValidationError
 from cdnfoundry_fleet.state import FleetState
@@ -358,3 +360,19 @@ def test_a_server_keeper_still_sees_as_active_is_forgotten_a_moment_later(store,
     life.ops.remove("ch-1")
     assert cluster.replicas(store.load()) == {"control-1": 1}
     assert sum("drop-replica ch-1" in line for line in life.log) == 2
+
+
+@pytest.mark.parametrize("answer, ok", [
+    ('{"tables":27,"readonly":"0","queue":"0","incomplete":"0"}', True),
+    ('{"tables":27,"readonly":"0","queue":"3","incomplete":"2"}', False),
+    ("", False),
+])
+def test_doctor_reads_the_replication_state_of_a_server(store, answer, ok) -> None:  # noqa: F811
+    clustered(store)
+
+    class Transport:
+        def run(self, target, command):
+            return SimpleNamespace(ok=True, stdout=answer)
+
+    found = clickhouse_checks(Transport(), SimpleNamespace(name="ch-1"), store.load())
+    assert [check.ok for check in found] == [ok]

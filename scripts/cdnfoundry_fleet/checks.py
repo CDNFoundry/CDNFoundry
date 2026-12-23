@@ -236,8 +236,8 @@ def clickhouse_checks(transport: Any, target: Target, state: dict[str, Any]) -> 
         r = transport.run(target, f"{compose} clickhouse sh /cluster.sh status")
         try:
             status = json.loads(r.stdout.strip().splitlines()[-1]) if r.ok else {}
-            ok = bool(status) and int(status["readonly"]) == 0 and int(status["active"]) == int(status["replicas"])
-            detail = "" if ok else f"{status.get('readonly')} read-only table(s), {status.get('active')} of {status.get('replicas')} replicas active"
+            ok = bool(status) and int(status["readonly"]) == 0 and int(status["incomplete"]) == 0
+            detail = "" if ok else f"{status.get('readonly')} read-only table(s), {status.get('incomplete')} table(s) with a replica missing"
         except (ValueError, KeyError, IndexError):
             ok, detail = False, "ClickHouse does not answer"
         out.append(Check(target.name, "ClickHouse replication", ok, detail))

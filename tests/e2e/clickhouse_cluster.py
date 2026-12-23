@@ -375,7 +375,11 @@ def scenario(fleet: Fleet) -> None:
     fleet.ops().remove("ch-1")
     fleet.send(expected, 3)
     fleet.exact(expected, "after a replica was removed")
-    print(json.dumps(fleet.ops().status(), indent=1), flush=True)
+    status = fleet.ops().status()
+    print(json.dumps(status, indent=1), flush=True)
+    for name, server in status["servers"].items():
+        state = json.loads(server["replication"])
+        assert int(state["readonly"]) == 0 and int(state["incomplete"]) == 0, f"{name} after a removal: {state}"
 
     queries(fleet, expected)
 
