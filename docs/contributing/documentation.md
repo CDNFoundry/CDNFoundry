@@ -35,6 +35,20 @@ before it merges, and records the result in the pull request.
    **Admin panel**, **API**, **Fleet CLI** (or **Fleet web**). Do not write
    separate pages per method.
 
+### Explain it simply first
+
+A page about a feature or a concept opens so that a reader who has never seen it
+understands it before the first setting or command:
+
+1. **What it does, in one or two sentences,** without a term that is not explained.
+2. **The problem it solves,** with one concrete example that follows a request, a
+   change, or a failure from start to end: three edge hosts in Frankfurt and one
+   photo, not "a set of nodes and an object".
+3. **What happens when it fails,** and what the visitor sees.
+4. **Who needs it and who does not.** Say when to leave an optional feature off.
+
+The details, limits, and settings come after that.
+
 ### Language
 
 1. Short sentences. One idea in each.
