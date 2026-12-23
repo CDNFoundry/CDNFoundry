@@ -44,6 +44,9 @@ single source of truth; `make version-check` enforces it.
 
 - **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
 - **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
+- **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more
+  headers than that was not seen. Request rules, API schema checks, and upload scanning had the same limit. A request with
+  more than 1,000 headers is answered with `400`. See [Managed WAF](docs/guides/managed-waf.md).
 
 ## [2.10.0] - 2026-12-20
 
