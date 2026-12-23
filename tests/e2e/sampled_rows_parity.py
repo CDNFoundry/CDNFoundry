@@ -64,7 +64,7 @@ echo 'ESTIMATE ' . json_encode([
     'compression' => count($store->aggregate($domain, $hours, 'compression')),
     'times' => count($store->responseTimes($domain, $raw, 'path')),
     'overall' => $store->responseTimes($domain, $hours)[0]['total_requests'],
-    'investigation' => count($store->investigation($domain, $hours, $raw, 'traffic')) + count($store->investigation($domain, $hours, $raw, 'cache')) + count($store->investigation($domain, $hours, $raw, 'errors')),
+    'investigation' => count($store->investigation($domain, $hours, $raw, 'traffic')) + count($store->investigation($domain, $hours, $raw, 'cache')) + count($store->investigation($domain, $hours, $raw, 'origin')),
     'examined' => $store->countEvents($domain->id, $from, '1', [])['examined'],
 ]) . "\n";
 """
@@ -87,11 +87,11 @@ def main() -> None:
 
     # The collector needs a fixed address, so the network needs a chosen subnet: take one nothing else holds.
     for third in random.sample(range(20, 220), 20):
-        if run("docker", "network", "create", "--ipv6", "--subnet", f"172.30.{third}.0/24", "--subnet", f"fd00:cda:{suffix[:4]}::/64", network, check=False).returncode == 0:
+        if run("docker", "network", "create", "--ipv6", "--subnet", f"10.231.{third}.0/24", "--subnet", f"fd00:cda:{suffix[:4]}::/64", network, check=False).returncode == 0:
             break
     else:
-        raise RuntimeError("no free test subnet in 172.30.0.0/16")
-    vector_ip = f"172.30.{third}.10"
+        raise RuntimeError("no free test subnet in 10.231.0.0/16")
+    vector_ip = f"10.231.{third}.10"
     try:
         with tempfile.TemporaryDirectory(prefix="cdnf-e2e-sampled-") as directory:
             tmp = pathlib.Path(directory)
@@ -123,6 +123,7 @@ def main() -> None:
             for name, domain_id in (("full", FULL), ("sampled", SAMPLED)):
                 record = managed_waf.host("off", False, 0, origin_ip)
                 record.update({"domain": f"{name}.test", "domain_id": domain_id})
+                record["origin"]["private_allowlist"] = ["10.231.0.0/16"]
                 record["cache"] = {"enabled": True, "edge_ttl_seconds": 600, "browser_ttl_seconds": 0, "maximum_object_bytes": 1048576,
                                    "respect_origin_headers": False, "include_query_string": True, "ignore_cookie_names": [], "stale_if_error_seconds": 0,
                                    "stale_while_revalidate_seconds": 0, "status_ttl_seconds": {"200": 600}, "epoch": 1}
