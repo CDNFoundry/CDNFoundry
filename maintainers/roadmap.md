@@ -629,9 +629,10 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 | Field | Content |
 | --- | --- |
 | Requirement | The administrator adds servers, picks each node type and confirms a plan. Fleet web can do everything the command line can: database failover (turn on and off, switch over, add or replace a member, roll back, pooling), edge host network mode, the packet filter, and any other command that has no screen today. The first step is the list of those commands. |
+| Completeness (owner, 23 December 2026) | Fleet web covers 100 percent of the commands **and of their options**, including the location (PoP) of a node, its IPv6, monitoring and log addresses, and the settings behind every `configure-*` command. An option that cannot have a screen (for example a path on the workstation, or the command that starts the page) is on a short written list with its reason. |
 | Behaviour | After the nodes for a feature are added, Fleet web offers the next step itself, for example "Turn on database failover" once a standby and a witness exist. A step that pauses writes or connections says so and asks for one confirmation; it never starts by itself. |
 | Safety | The same engine actions, plans, refusals and journal as the command line. An unfinished change is shown with the way to finish or undo it. The page still listens on `127.0.0.1` only. |
-| Tests | Unit tests for each form and refusal; the Fleet browser specs, snapshots and accessibility checks in both themes and widths. |
+| Tests | A test reads the command parser and fails when a command or an option has neither a control in Fleet web nor an entry with a reason on that list, so a later option cannot be forgotten. Unit tests for each form and refusal; the Fleet browser specs, snapshots and accessibility checks in both themes and widths. |
 | Docs | Fleet web, and each feature's page with the screen first and the command second, with new screenshots. |
 
 ### FEAT-19: complete documentation for a manual Compose installation
