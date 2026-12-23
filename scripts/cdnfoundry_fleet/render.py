@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application, database_cluster, monitoring_cluster, monitoring_render
+from . import application, clickhouse_cluster, clickhouse_render, database_cluster, hub_telemetry, monitoring_cluster, monitoring_render
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -181,6 +181,8 @@ class Renderer:
         host_network.apply_compose(state, node, base, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
         monitoring_render.apply_compose(state, node, base, filtered, fallback=self.store.secret_path(monitoring_cluster.FALLBACK_SECRET).exists())
+        telemetry_host = monitoring_cluster.monitoring_host(state)
+        clickhouse_render.apply_compose(state, node, base, filtered, monitoring_host=telemetry_host)
         prune_top_level(filtered)
         member = bool(monitoring_cluster.duties(state, node["name"]))
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
@@ -206,6 +208,8 @@ class Renderer:
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
             self._write_generated_configs(state, node, tmp, monitoring_host or watcher or member)
             monitoring_render.write_files(self, state, node, filtered["services"], tmp)
+            clickhouse_render.write_files(self, state, node, filtered["services"], tmp, monitoring_host=telemetry_host)
+            clickhouse_render.prometheus_config(state, tmp, telemetry_host, node["name"])
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
@@ -639,7 +643,7 @@ class Renderer:
             "GRAFANA_BIND": "127.0.0.1:3000",
             "GRAFANA_COOKIE_SECURE": "true",
             "GRAFANA_LOKI_URL": "http://loki:3100",
-            "GRAFANA_CLICKHOUSE_HOST": "clickhouse",
+            "GRAFANA_CLICKHOUSE_HOST": clickhouse_render.ROUTER if clickhouse_cluster.enabled(state) else "clickhouse",
             "GRAFANA_CLICKHOUSE_PORT": "9000",
             "GRAFANA_CLICKHOUSE_PROTOCOL": "native",
             "GRAFANA_CLICKHOUSE_SECURE": "false",
@@ -665,6 +669,12 @@ class Renderer:
                 if key not in explicit_env:
                     values[key] = value
                     derived_env.add(key)
+        if clickhouse_cluster.enabled(state):
+            values["CLICKHOUSE_CLUSTER_SECRET"] = self._secret("clickhouse-cluster-secret")
+            values["CLICKHOUSE_INTERSERVER_PASSWORD"] = self._secret("clickhouse-interserver-password")
+            if clickhouse_cluster.cold(state):
+                values["CLICKHOUSE_COLD_ACCESS_KEY"] = self._secret("clickhouse-cold-access-key")
+                values["CLICKHOUSE_COLD_SECRET_KEY"] = self._secret("clickhouse-cold-secret-key")
         values.update(explicit_env)
         if node["role"] in {"edge", "dns-edge", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
             raise RenderError(
@@ -924,6 +934,8 @@ class Renderer:
         return state["nodes"].get(name) if name else None
 
     def _clickhouse_url(self, state: dict[str, Any], node: dict[str, Any]) -> str:
+        if clickhouse_cluster.enabled(state) and node["name"] in clickhouse_cluster.client_nodes(state, monitoring_cluster.monitoring_host(state)):
+            return f"http://{clickhouse_render.ROUTER}:8123"
         host = self._feature_host(state, "monitoring")
         if host is None:
             return "http://127.0.0.1:8123"
@@ -1128,6 +1140,8 @@ class Renderer:
         atomic_write(directory / "log-sources.caddy", matcher(log4, log6), 0o644)
         atomic_write(directory / "telemetry-log-sources.caddy", matcher(edge4, edge6, log4, log6), 0o644)
         applications = [node[field] for node in application.nodes(state) for field in ("public_ipv4", "public_ipv6") if node.get(field)]
+        if hub_telemetry.present(state):  # a hub inserts what its edges send
+            applications += [node[field] for node in hub_telemetry.hubs(state) for field in ("public_ipv4", "public_ipv6", "private_address") if node.get(field)]
         atomic_write(directory / "clickhouse-sources.caddy", matcher(edge4, edge6, control4, control6, *applications), 0o644)
         directory.chmod(0o755)  # atomic_write keeps a new directory private; the gateway and the web workers run as other users
 
@@ -1233,7 +1247,7 @@ exec python3 ./reconcile-pdns-password.py
                 continue
             if service == "dns" and node["role"] not in {"dns", "dns-edge"}:
                 continue
-            if service == "vector" and node["role"] not in {"edge", "dns", "dns-edge"}:
+            if service == "vector" and node["role"] not in {"edge", "dns", "dns-edge"} and not (node["role"] == "hub" and hub_telemetry.present(state)):
                 continue
             if service == "logs" and state["features"]["logs"]["mode"] != "centralized":
                 continue
@@ -1460,6 +1474,10 @@ After successful validation and the retention period, securely remove obsolete t
             rows.append("| TCP 8333, 8888, 9333, 8080 and the gRPC ports 18888, 19333, 18080 | Other object-store nodes and the control nodes only: the firewall admits fleet addresses; the S3 port speaks TLS |")
         if role == "hub":
             rows.append(f"| TCP {HUB_PORT} | Edge hosts only: mutual TLS with an edge identity certificate; the firewall admits fleet addresses |")
+        if role == "clickhouse":
+            rows.append("| TCP 8123, 9000, 9009, 9363 | Cluster members, the hosts that read or write telemetry, and monitoring only, on the private address |")
+        if role == "clickhouse-keeper":
+            rows.append("| TCP 9181, 9234, 9363 | Cluster members and monitoring only, on the private address |")
         rows.append("| TCP 9100 | Monitoring host/private monitoring network only |")
         return "\n".join(rows)
 
@@ -1616,6 +1634,13 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("usage")
         if node["role"] == "hub":
             profiles.append("hub")
+        if clickhouse_cluster.enabled(state):
+            if node["role"] == clickhouse_cluster.ROLE and node["name"] in clickhouse_cluster.servers(state):
+                profiles.append(clickhouse_cluster.NODE_PROFILE)
+            if node["name"] in clickhouse_cluster.keeper_nodes(state):
+                profiles.append(clickhouse_cluster.KEEPER_PROFILE)
+            if node["role"] != "hub" and node["name"] in clickhouse_cluster.client_nodes(state, monitoring_cluster.monitoring_host(state)):
+                profiles.append(clickhouse_render.ROUTER_PROFILE)
         if dns_module.lightning_enabled(state) and node["role"] == "control":
             profiles.append("dns-lightning-primary")
         if dns_module.lightning_enabled(state) and node["role"] in {"dns", "dns-edge"}:
@@ -1659,6 +1684,9 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
                 "docker compose --env-file .env.prod --profile telemetry up -d --wait --wait-timeout 300 clickhouse\n"
                 "docker compose --env-file .env.prod --profile telemetry --profile tools run --rm clickhouse-migrate"
             )
+            if clickhouse_cluster.enabled(state) and node["name"] not in clickhouse_cluster.servers(state):
+                # Its server moved to other hosts; the schema is still migrated from here, once they answer.
+                clickhouse_migration = "docker compose --env-file .env.prod --profile telemetry --profile tools run --rm --no-deps clickhouse-migrate"
             migration = clickhouse_migration if migration.startswith("#") else f"{migration}\n{clickhouse_migration}"
         profiles = self._start_profiles(state, node)
         activation = (

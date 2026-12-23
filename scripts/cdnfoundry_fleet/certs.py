@@ -188,6 +188,38 @@ class PKI:
             atomic_json(meta, expected, 0o600)
         return ca, cert, key
 
+    def ensure_telemetry_certificate(self, name: str, *, server_name: str | None = None) -> tuple[Path, Path, Path]:
+        """A certificate of the telemetry CA: the hub listener (with its shared name), or a collector that sends to it.
+
+        The CA signs nothing else, so no other certificate of the fleet opens the hub listeners.
+        """
+        directory = self.root / "telemetry" / (f"{name}.server" if server_name else name)
+        ca, key, certificate = self.root / "telemetry-ca.crt", directory / "node.key", directory / "node.crt"
+        if self.dry_run:
+            return ca, certificate, key
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._ensure_ca("telemetry-ca", "CDNFoundry Telemetry CA")
+        if key.exists() and certificate.exists():
+            self._validate_pair(key, certificate, ca=ca)
+            return ca, certificate, key
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryDirectory(dir=directory) as tmp_dir:
+            tmp = Path(tmp_dir)
+            extensions = tmp / "ext.cnf"
+            extensions.write_text(
+                "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                + (f"extendedKeyUsage=serverAuth\nsubjectAltName=DNS:{server_name}\n" if server_name else "extendedKeyUsage=clientAuth\n"),
+                encoding="utf-8")
+            run_checked(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(tmp / "node.key")])
+            run_checked(["openssl", "req", "-new", "-sha256", "-key", str(tmp / "node.key"), "-out", str(tmp / "node.csr"), "-subj", f"/CN={name}"])
+            run_checked(["openssl", "x509", "-req", "-sha256", "-in", str(tmp / "node.csr"), "-CA", str(ca), "-CAkey", str(self.root / "telemetry-ca.key"),
+                         "-CAcreateserial", "-out", str(tmp / "node.crt"), "-days", "825", "-extfile", str(extensions)])
+            os.chmod(tmp / "node.key", 0o600)
+            os.chmod(tmp / "node.crt", 0o644)
+            os.replace(tmp / "node.key", key)
+            os.replace(tmp / "node.crt", certificate)
+        return ca, certificate, key
+
     def copy_node_material(self, node: dict[str, object], destination: Path, *, include_private_key: bool = True) -> None:
         server_ca, cert, key = self.ensure_node_certificate(node)
         destination.mkdir(parents=True, exist_ok=True, mode=0o700)

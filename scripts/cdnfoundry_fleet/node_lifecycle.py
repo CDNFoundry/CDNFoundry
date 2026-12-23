@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import application, database_cluster, monitoring_cluster, object_store
+from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, object_store
 from .management import nameserver_holders, shared_addresses, shared_addresses_of
 from .object_store import LifecyclePlan, PlanStep
 
@@ -207,6 +207,10 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
         steps.append(PlanStep(f"remove {name} from the inventory and apply the configuration to the other nodes", "firewall allowlists and monitoring targets"))
         plan.steps = steps
         return plan
+    if clickhouse_cluster.enabled(state) and name in clickhouse_cluster.member_names(state):
+        return _refuse(plan, f"{name} is a member of the ClickHouse cluster. Take it out first with `clickhouse remove` or `clickhouse replace`")
+    if role == "hub" and hub_telemetry.present(state) and not [n for n in hub_telemetry.hubs(state) if n["name"] != name]:
+        return _refuse(plan, f"{name} is the last hub that receives telemetry. Add another hub, or turn hub telemetry off first")
     if role in EDGE_ROLES:
         if (reason := _edge_removal_refusal(state, name)):
             return _refuse(plan, reason)

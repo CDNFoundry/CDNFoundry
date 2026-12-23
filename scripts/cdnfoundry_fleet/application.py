@@ -113,6 +113,8 @@ def validate(state: dict[str, Any]) -> None:
 def listened(services: dict[str, Any]) -> list[str]:
     """The listener names whose service this control node runs. The object store answers under one name in every mode."""
     present = set(services)
+    if "clickhouse-router" in present:  # with a ClickHouse cluster every application node reaches the servers itself
+        present.discard("clickhouse")
     if "object-store-balancer" in present:
         present.add("object-store")
     return [name for name in LISTENERS if name in present]
