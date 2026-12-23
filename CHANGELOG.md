@@ -58,6 +58,10 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **Security checks no longer need a hand-written ignore list.** CI fails on a known vulnerability only when a fixed
+  release can be installed. A finding without a fix is reported as a warning, whatever its severity, and does not stop a
+  release. A check that could not run still fails. The daily security run makes a patch when it can and stays green when
+  it cannot. See [Security patches](docs/operations/security-patches.md).
 - **Fleet web shows the theme as an icon.** The button next to the name shows a monitor, a sun, or a moon for System,
   Light, and Dark.
 - **A domain page summary.** The three values above a domain's cards became a summary: serving, nameservers, DNS

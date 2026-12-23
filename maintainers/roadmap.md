@@ -62,7 +62,10 @@ settings browser spec.
 
 ### FEAT-1: automated daily security patches for the latest release
 
-Status: **done**. Released in 2.8.0 and refined through 2.8.5. The one-time GitHub setup is complete: machine user, GitHub App,
+Status: **done**. On 2026-12-24 the owner replaced the ignore lists by a rule: a finding with an
+installable fix fails CI or is patched by the daily run, and one without a fix is reported and passes, whatever its severity.
+Implemented with automated tests and documentation; **not tested yet** in a real GitHub Actions run, which needs it on `main`.
+Released in 2.8.0 and refined through 2.8.5. The one-time GitHub setup is complete: machine user, GitHub App,
 `security-release` environment, variables with `SECURITY_PATCHES_LIVE=true`, rulesets for `autopatch/`, `security/`,
 both status branches, the forward branches and `v*` tags, and public images. Live drill: the workflows built, qualified
 and tagged `v2.8.6` on 2026-12-17 (signed by the machine user, **Verified**, manifest signed by CI), forwarded its fix
