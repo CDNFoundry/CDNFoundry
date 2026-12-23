@@ -1,12 +1,14 @@
-"""The origin of the peer cache qualification: versioned objects and a log of every request it received."""
+"""The origin of the peer cache qualification: versioned objects and a log of every request it received.
+
+It also stands in for the log collector's request count input, so counts of sampled domains can be added up.
+"""
 import json
 import socket
-import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-LOG, VERSION, LOCK = [], [1], threading.Lock()
+LOG, VERSION, COUNTS, LOCK = [], [1], [], threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -24,6 +26,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def do_POST(self):
+        records = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+        with LOCK:
+            COUNTS.extend(records)
+        self.send(b"ok")
+
     def do_HEAD(self):
         self.do_GET()
 
@@ -33,6 +41,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/_log":
             with LOCK:
                 return self.send(json.dumps(LOG).encode())
+        if parts.path == "/_counts":
+            with LOCK:
+                return self.send(json.dumps(COUNTS).encode())
         if parts.path == "/_reset":
             with LOCK:
                 LOG.clear()
@@ -59,4 +70,5 @@ class Server(ThreadingHTTPServer):
         super().server_bind()
 
 
-Server(("::", int(sys.argv[1]) if len(sys.argv) > 1 else 80), Handler).serve_forever()
+threading.Thread(target=Server(("::", 8686), Handler).serve_forever, daemon=True).start()
+Server(("::", 80), Handler).serve_forever()

@@ -38,6 +38,9 @@ V4, V6 = f"10.231.{OCTET}", f"fd77:1:{OCTET:x}::"
 NAMES = ("edge-a", "edge-b", "edge-c")
 HOSTS = {"peer.example.test": "origin.test", "six.example.test": f"{V6}10"}
 TOKEN = "peer-test-token"
+SAMPLED = "sampled.example.test"
+HOST_STATUS_PORT = 19081
+HOST_PEER_PORT = peer_cache.port(1)
 containers: list[str] = []
 
 
@@ -78,7 +81,7 @@ def paths_owned_by(name, count, prefix):
 
 def runtime_state(epoch=1):
     return {"schema_version": 1, "sequence": 1, "generation_id": "peer-e2e-1", "certificates": {}, "hosts": {host: {
-        "domain": host, "revision": 1, "settings": {"enabled": True},
+        "domain": host, "domain_id": number, "revision": 1, "settings": {"enabled": True},
         "cache": {"enabled": True, "edge_ttl_seconds": 3600, "browser_ttl_seconds": 0, "maximum_object_bytes": 10485760,
                   "respect_origin_headers": True, "include_query_string": True, "epoch": epoch,
                   "profile": {"admissions_per_second": 100000, "maximum_object_bytes": 104857600}},
@@ -88,7 +91,8 @@ def runtime_state(epoch=1):
         "origin": {"host": origin, "port": 80, "scheme": "http", "host_header": "origin.test", "sni": None, "verify_tls": False,
                    "connect_timeout_ms": 1000, "response_timeout_ms": 3000, "retry_count": 0, "websocket": False,
                    "private_allowlist": [f"{V4}.0/24", f"{V6}/64"], "blocked_networks": [], "blocked_addresses": []},
-    } for host, origin in HOSTS.items()}}
+        **({"raw_log": {"sample_percent": 1}} if host == SAMPLED else {}),
+    } for number, (host, origin) in enumerate([*HOSTS.items(), (SAMPLED, "origin.test")], 1)}}
 
 
 def fleet_state():
@@ -97,14 +101,14 @@ def fleet_state():
     return state
 
 
-def write_list(directory, name, family=None, mutate=None):
+def write_list(directory, name, family=None, mutate=None, port=None):
     state = fleet_state()
     if family:
         for entry in state["features"]["peer_cache"]["addresses"].values():
             entry.pop("ipv6" if family == 4 else "ipv4")
     document = peer_cache.peer_list(state, state["nodes"][name], 1)
     for member in document["members"]:
-        member["port"] = peer_cache.CONTAINER_PORT
+        member["port"] = port or peer_cache.CONTAINER_PORT
     if mutate:
         document = mutate(document)
     (directory / "peers.json").write_text(document if isinstance(document, str) else json.dumps(document))
@@ -124,7 +128,7 @@ class Cluster:
         run("docker", "run", "-d", "--name", name, "--network", self.network, "--ip", f"{V4}.10", "--ip6", f"{V6}10",
             "--network-alias", "origin.test", "-v", f"{ROOT / 'tests/e2e/peer_cache_origin.py'}:/origin.py:ro", ORIGIN_IMAGE, "python", "-u", "/origin.py")
 
-    def cell(self, name, *, peers=True, size=None, address=None, family=None):
+    def cell(self, name, *, peers=True, size=None, address=None, family=None, host_network=False):
         directory = self.work / name
         (directory / "peer").mkdir(parents=True, exist_ok=True)
         (directory / "runtime").mkdir(exist_ok=True)
@@ -133,7 +137,7 @@ class Cluster:
         for source, target in ((ca, "ca.crt"), (certificate, "node.crt"), (key, "node.key")):
             (directory / "peer" / target).write_bytes(source.read_bytes())
         if name in NAMES:
-            write_list(directory / "peer", name, family)
+            write_list(directory / "peer", name, family, port=HOST_PEER_PORT if host_network else peer_cache.CONTAINER_PORT)
         container = f"{RUN}-{name}"
         containers.append(container)
         options = []
@@ -143,12 +147,22 @@ class Cluster:
             options += ["-e", f"EDGE_CACHE_MAX_SIZE={size}"]
         ip4 = address or v4(name)
         options += ["--ip", ip4, "--ip6", f"{V6}{ip4.rsplit('.', 1)[1]}"]
+        command = []
+        if host_network:
+            # The container's own network stands for the host's: the real start script rewrites the listeners.
+            (directory / "runtime/listen.txt").write_text(f"cell-01 {ip4}\n")
+            options += ["--entrypoint", "/usr/local/bin/cdnfoundry-edge-host-network", "-e", "EDGE_CELL_NAME=cell-01",
+                        "-e", "EDGE_LOOPBACK_HTTP_PORT=18081", "-e", "EDGE_LOOPBACK_HTTPS_PORT=18444",
+                        "-e", f"EDGE_LOOPBACK_STATUS_PORT={HOST_STATUS_PORT}", "-e", "EDGE_CELL_SOCKET_DIR=/tmp",
+                        "-e", f"EDGE_PEER_LISTEN={ip4}:{HOST_PEER_PORT}"]
+            command = ["/usr/local/openresty/bin/openresty", "-g", "daemon off;"]
         run("docker", "run", "-d", "--name", container, "--network", self.network, *options, "--add-host", "vector:127.0.0.1",
+            "-e", f"EDGE_TELEMETRY_HOST={V4}.10",
             "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/cell.json", "-e", f"EDGE_STATUS_TOKEN={TOKEN}",
             "-e", "EDGE_ACCESS_LOG_STDOUT=true", "-e", "EDGE_USAGE_BUCKET_SECONDS=10",
             "-e", f"EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS={V4}.0/24,{V6}/64",
             "-v", f"{self.work / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{self.work / 'tls.key'}:/run/edge/tls.key:ro",
-            "-v", f"{directory / 'runtime'}:/var/lib/cdnfoundry/runtime:ro", IMAGE)
+            "-v", f"{directory / 'runtime'}:/var/lib/cdnfoundry/runtime:ro", IMAGE, *command)
 
     def remove(self):
         for container in containers:
@@ -206,8 +220,8 @@ def access_log(name):
     return [json.loads(line) for line in run("docker", "logs", f"{RUN}-{name}", check=False).stdout.splitlines() if line.startswith("{")]
 
 
-def usage(name):
-    out = run("docker", "exec", f"{RUN}-{name}", "wget", "-q", "-O-", f"--header=X-Edge-Status-Token: {TOKEN}", "http://127.0.0.1:9080/usage").stdout
+def usage(name, port=9080):
+    out = run("docker", "exec", f"{RUN}-{name}", "wget", "-q", "-O-", f"--header=X-Edge-Status-Token: {TOKEN}", f"http://127.0.0.1:{port}/usage").stdout
     return json.loads(out)["data"]["buckets"]
 
 
@@ -282,9 +296,33 @@ def behaviour(cluster: Cluster):
     assert sum(1 for e in sequential if e["cache_status"] == "HIT") == 90 and all(e["origin_response_time"] in ("", "-") for e in sequential if e["cache_status"] == "HIT")
     time.sleep(12)
     totals = [b for n in NAMES for b in usage(n)]
+    fetched = sum(int(v) for bucket in totals for k, v in walk(bucket) if k == "or")
     counted = sum(int(v) for bucket in totals for k, v in walk(bucket) if k == "r")
     assert counted == client_requests + readiness, (counted, client_requests, readiness, totals[:2])
+    assert fetched == len(counts), (fetched, len(counts))
+    passed(f"usage counts {fetched} origin requests, one for each object: an answer from the owner's cache is not one")
     passed(f"usage counts {counted} requests for {client_requests + readiness} requests made, and the access logs hold one line each")
+
+    # A domain that keeps a sample of its raw rows: every request is still counted once, on the host it reached.
+    total, sampled = 0, [f"/sampled/{i}" for i in range(12)]
+    for path in sampled:
+        for name in NAMES:
+            assert get(v4(name), path, host=SAMPLED)[0] == 200
+            total += 1
+
+    def records():
+        return [r for r in json.loads(origin_call("/_counts")) if r["hostname"] == SAMPLED]
+
+    wait(lambda: sum(r["requests"] for r in records()) >= total, "request counts delivered")
+    time.sleep(4)
+    assert sum(r["requests"] for r in records()) == total, (sum(r["requests"] for r in records()), total)
+    by_status = {status: sum(r["requests"] for r in records() if r["cache_status"] == status) for status in ("HIT", "MISS")}
+    assert by_status == {"HIT": total - len(sampled), "MISS": len(sampled)}, by_status
+    assert sum(r["origin_latency_samples"] for r in records()) == len(sampled), records()
+    time.sleep(2)
+    rows = [e for n in NAMES for e in access_log(n) if e["hostname"] == SAMPLED]
+    assert len(rows) < total and all(e["counted"] == 1 for e in rows), rows
+    passed(f"with row sampling on, {total} requests are counted {total} times, {by_status['HIT']} of them as hits, and {len(rows)} raw rows are written")
 
     # A repeatedly requested object is also kept on the receiving host; a single request is not.
     mine = paths_owned_by("edge-b", 2, "hot")
@@ -458,6 +496,28 @@ def behaviour(cluster: Cluster):
     get(v4("edge-a"), back)
     assert cached_on("edge-b", back) and not cached_on("edge-a", back)
     passed("a returned host takes its keys back")
+
+    # Host network mode: each cell binds its own peer port on the host's private address.
+    for name in NAMES:
+        cluster.remove_one(name)
+    for name in NAMES:
+        cluster.cell(name, family=4, host_network=True)
+
+    def visit_host(name, path):
+        with urllib.request.urlopen(urllib.request.Request(f"http://{v4(name)}{path}", headers={"Host": "peer.example.test"}), timeout=10) as response:
+            return response.status, response.read()
+
+    for name in NAMES:
+        wait(lambda name=name: visit_host(name, "/ready/0")[0] == 200, f"{name} serving on the host network")
+    time.sleep(3.5)
+    origin_call("/_reset")
+    hosted = [f"/hostnet/{i}" for i in range(12)]
+    for path in hosted:
+        for name in NAMES:
+            assert visit_host(name, path)[0] == 200
+    assert len(origin_log()) == len(hosted), len(origin_log())
+    assert run("docker", "exec", f"{RUN}-edge-a", "nc", "-z", "127.0.0.1", "8445", check=False).returncode != 0, "the shared default port is open"
+    passed("in host network mode the cells share their caches on their own private ports, and the default port stays closed")
     return results
 
 
