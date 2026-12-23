@@ -268,10 +268,13 @@ def main() -> None:
             time.sleep(10)
             (work / "runtime" / "generations").chmod(0o555)
             publish("third.e2e.test")
-            published = time.time()
+            # The moment the change was committed, not the moment the command that made it returned.
+            published = float(scalar("SELECT extract(epoch FROM max(created_at)) FROM edge_artifacts"))
             holds(2, STORE_LAG - 5, "lag under the limit")
             until(0, 20, "a stale store to be withdrawn")
             late = time.time() - published - STORE_LAG
+            polls = [line.split('"time":"')[1][11:23] for line in sh("docker", "logs", "--since", str(int(published)), AGENT).stderr.splitlines() if "runtime candidate received" in line]
+            print(f"   the agent saw the new state at {polls[:12]}")
             assert late <= LIMIT, f"withdrawn {late:.1f}s after the lag limit"
             assert "store_stale" in statement()["reasons"], statement()
             (work / "runtime" / "generations").chmod(0o755)

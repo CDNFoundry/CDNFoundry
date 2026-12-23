@@ -157,6 +157,10 @@ func TestRouteDecisionWithdrawsQuicklyAndReturnsSlowly(t *testing.T) {
 	if h.pause(time.Minute) != routeBehindPoll {
 		t.Fatal("a host that is behind asks again soon")
 	}
+	h.cfg.storeLag, h.artifacts.since = time.Minute, time.Now().Add(-59*time.Second)
+	if wait := h.pause(time.Minute); wait > 2*time.Second {
+		t.Fatalf("the confirmation must follow the limit closely, waits %s", wait)
+	}
 	h.artifacts.lost()
 	if h.pause(time.Minute) != time.Minute {
 		t.Fatal("an unreachable control plane keeps the backoff")

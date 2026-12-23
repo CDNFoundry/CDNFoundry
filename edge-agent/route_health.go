@@ -52,7 +52,9 @@ const (
 	// routeContactGap is the longest silence between two answers of the source over which lag keeps counting.
 	routeContactGap = 2 * time.Minute
 	// routeBehindPoll is how soon the agent asks again while it is behind, so lag is confirmed soon after it passes the limit.
-	routeBehindPoll     = 3 * time.Second
+	routeBehindPoll = 3 * time.Second
+	// routeConfirmAfter is how long past the limit the confirming request is made.
+	routeConfirmAfter   = 250 * time.Millisecond
 	routeUplinkSustain  = 10
 	routeUplinkRecovery = 15
 )
@@ -343,15 +345,22 @@ func (h *routeHealth) noteLog(head, applied uint64, contact time.Time, rejected 
 	h.log.observe(contact, head, applied)
 }
 
-// pause returns how long the agent waits before its next synchronization.
+// pause returns how long the agent waits before its next synchronization. A host that is behind asks again soon, and once
+// more as the lag limit passes, so the confirmation does not wait for a whole poll interval.
 func (h *routeHealth) pause(wait time.Duration) time.Duration {
 	if h == nil {
 		return wait
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.artifacts.behind() || h.log.behind() {
-		return min(wait, routeBehindPoll)
+	for _, clock := range []*lagClock{&h.artifacts, &h.log} {
+		if !clock.behind() {
+			continue
+		}
+		wait = min(wait, routeBehindPoll)
+		if h.cfg.storeLag > 0 && !clock.stale && !clock.since.IsZero() {
+			wait = min(wait, max(time.Until(clock.since.Add(h.cfg.storeLag))+routeConfirmAfter, routeConfirmAfter))
+		}
 	}
 	return wait
 }
