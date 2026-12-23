@@ -189,7 +189,8 @@ class DatabaseOps:
         elif action == "disable":
             if self._stage():
                 plan.steps = [PlanStep("finish the return to the single database where it stopped", "writes stop while PostgreSQL restarts")]
-            elif not model.active(state):
+                return plan
+            if not model.active(state):
                 return refuse("Automatic database failover is off")
             plan.steps = [PlanStep("make the control node's member the primary if it is not", "a planned switchover, no committed write is lost"),
                           PlanStep("restart PostgreSQL once as the single database on the same volume", "writes stop while it restarts"),

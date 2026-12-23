@@ -307,6 +307,7 @@ def test_an_interrupted_return_to_the_single_database_is_resumed(store, tmp_path
     with pytest.raises(FleetError, match="injected"):
         ops.disable()
     assert ops.last_change()["status"] == "failed"
+    assert len(ops.plan("disable").steps) == 1  # only the rest of the return, not a new switchover
     # A repeat that fails again still does not call the change finished.
     with pytest.raises(FleetError):
         getattr(ops, repeat)()
