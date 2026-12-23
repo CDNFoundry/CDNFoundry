@@ -5,7 +5,19 @@ description: One ordered, signed log of immutable objects that the control plane
 
 # The change log
 
-The change log is one ordered list of changes to the objects that edges serve. The control plane writes each changed object once. It does not write a copy for each edge. A signed segment of the log, and the objects it names, are stored in a private object store: one service, a cluster of nodes, or an external S3-compatible service.
+The change log is one ordered list of changes to the objects that edges serve. The control plane writes each changed object once. It does not write a copy for each edge. Signed segments of the log, and the objects they name, are kept in PostgreSQL. When you turn on the optional [object store](../operations/object-store.md) (one service, a cluster of nodes, or an external S3-compatible service), they are stored there too.
+
+**The problem it solves:** you change one setting that 10,000 domains share.
+Writing one file for every domain and edge host is a very large amount of work
+and traffic. In the log the change is one entry.
+
+**When it fails:** a segment that was not written is written again, and nothing
+already published changes. Visitors see no difference, because by default edge
+hosts serve from their per-host files.
+
+**Who needs it:** nothing has to be turned on for the log to be written. It
+matters when you run [regional hubs](regional-hubs.md) or let hosts apply the
+log. Small fleets can ignore it.
 
 This page describes what the control plane writes. Edge agents verify the log through [regional hubs](regional-hubs.md). An agent whose store is [filled from the log](#how-an-agent-applies-the-log) also applies it. Delivery still uses the per-edge artifacts, and by default so does acknowledgement. The log is written in parallel so it can be proven first.
 

@@ -1,200 +1,193 @@
 ---
 title: How CDNFoundry works
-description: Follow a domain from operator intent through DNS, edge activation, serving, telemetry, failure, and recovery.
+description: The whole system in plain words, with one visitor request and one change followed from start to end, and where each part is explained.
 keywords: how CDNFoundry works, private CDN workflow, desired state reconciliation, CDN request flow
 ---
 
 # How CDNFoundry works
 
-CDNFoundry is a private CDN. A control plane (a Laravel application) stores
-what you want. Separate DNS and HTTP **data planes** answer visitors. Administrators
-and domain users save the configuration they want, called **desired state**.
-Background workers turn the latest revision into validated DNS or edge runtime
-state. Visitor traffic uses that runtime and never calls Laravel.
+CDNFoundry is a CDN that you run on your own servers. It answers DNS for your
+domains, receives your visitors' web requests close to them, keeps copies of
+files so your web server does less work, and handles HTTPS certificates.
 
-::: info The central mental model
-**Save your change, watch its operation, check the acknowledgement, then test
-the public path.** A saved form or a `202 Accepted` response does not mean DNS
-or the edge has activated the change.
-:::
+The problem it solves, with an example: your web server is in Frankfurt and a
+visitor in Singapore asks for `photo.jpg`. Without a CDN every visitor makes the
+long trip to Frankfurt. With edge servers in Singapore, the first visitor's copy
+is kept there, and the next visitor gets it from nearby.
 
-## Object relationships
+You need it if you want this on your own servers and network. A small site with
+all its visitors near its web server may not need a CDN at all. See
+[CDN fundamentals](cdn-fundamentals.md) if the words are new.
 
-```mermaid
-flowchart TB
-    accTitle: Object relationships
-    accDescr: A user owns domains. A domain has DNS records, a hostname with an origin, and TLS, cache, and security policy. A proxied hostname uses an active pool, whose service addresses and assigned cells carry traffic. Each domain revision produces a DNS deployment and signed artifacts for the cells.
-    subgraph Intent["Operator intent"]
-      User["User"] --> Domain["Domain"]
-      Domain --> Records["DNS records"]
-      Domain --> Proxy["Hostname + origin"]
-      Domain --> Policy["TLS + cache + security"]
-    end
-    subgraph Placement["Placement"]
-      Proxy --> Pool["Active pool"]
-      Pool --> Endpoints["Service addresses"]
-      Pool --> Cells["Assigned cells"]
-    end
-    subgraph Delivery["Revisioned delivery"]
-      Domain --> Revision["Revision"]
-      Revision --> DNSDeploy["DNS deployment"]
-      Revision --> Artifacts["Signed artifacts"] --> Cells
-    end
+## The parts
+
+| Part | What it does, in plain words | More |
+| --- | --- | --- |
+| **Control** | The web panels and the API. It stores what you asked for in PostgreSQL and sends it out. Visitors never talk to it | [Architecture](../architecture/index.md) |
+| **DNS** | Servers that answer "what is the address of `www.example.com`?" | [Domains and DNS](domains-and-dns.md) |
+| **Edge host** | A server that receives visitors' requests. It runs a few small web servers called **cells** | [Edges, pools, and cells](edges-and-cells.md) |
+| **Origin** | Your own web server, where the files come from | [Proxy and origins](../guides/proxy-and-origins.md) |
+| **Telemetry** | Records of what happened: logs, counts, and dashboards | [Analytics](../guides/analytics.md) |
+
+One host can have more than one of these jobs. The **Fleet** tool installs them
+on your servers, deploys releases, and takes backups. See
+[What is in CDNFoundry](../getting-started/whats-in-the-box.md).
+
+The rule that holds everywhere: **DNS and visitor traffic never wait for
+control.** If control is down, you cannot change anything, but the DNS and edge
+servers keep serving what they already have.
+
+## One request, from start to end
+
+A visitor in Singapore asks for `https://www.example.com/photo.jpg`. You have two
+edge hosts in Singapore, `sin-1` and `sin-2`.
+
+```mermaid steps
+sequenceDiagram
+    accTitle: One visitor request
+    accDescr: A resolver asks a DNS server for the hostname and gets one edge address. The browser connects to that edge host, which runs security checks and looks in its cache. On a miss it fetches the file from the origin, returns it, and sends a record to telemetry.
+    participant V as Visitor
+    participant D as DNS server
+    participant E as Edge host sin-1
+    participant O as Your origin
+    participant T as Telemetry
+    V->>D: Where is www.example.com? (through the visitor's resolver)
+    D-->>V: The address of sin-1
+    V->>E: HTTPS request for /photo.jpg
+    E->>E: Security checks, limits, request rules, cache lookup
+    E->>O: Miss: fetch /photo.jpg
+    O-->>E: The photo
+    E-->>V: The photo
+    E-->>T: A record of the request, after serving it
 ```
 
-- A **domain** is the unit of access control and lifecycle.
-- A **record** is DNS-only, proxied, or Geo-DNS.
-- A **pool** is a service class. It decides which cells may serve a domain.
-- An **edge** is an enrolled host. A **cell** is one resource-limited runtime slot on it.
-- A **service endpoint** links a public address to a ready gateway listener on
-  one edge and pool.
-- A **revision** is the version of the configuration that each target must
-  acknowledge.
+Code path: `core/app/Support/EdgeRoutingCompiler.php` (the DNS answer), `edge-gateway/` (routing to a cell), and `docker/openresty/runtime.lua` (the cell).
 
-## A domain's journey
+1. **DNS picks an edge host.** Each host has its own public address. The DNS
+   server answers with one of them: a host in the visitor's country, else on the
+   visitor's continent, else any. With two hosts in Singapore, each visitor's
+   network gets one of the two, and keeps getting the same one. See
+   [pool routing](../architecture/data-flows.md#pool-routing). A pool can instead
+   share one address between hosts with [Simple Anycast](../operations/simple-anycast.md).
+2. **The host picks a cell.** The [edge gateway](../operations/gateway-ingress.md)
+   reads the hostname and passes the connection on. In
+   [host network mode](../operations/edge-host-network.md) the cell receives it
+   directly, and can also offer [HTTP/3](../operations/edge-host-network.md#http3).
+3. **The cell checks the request.** Security rules and limits come first, then
+   your [request rules](../guides/request-rules.md).
+4. **The cell looks in its cache.** A stored copy that is still fresh is returned
+   at once. Otherwise the cell asks your origin.
+5. **The hosts of one location can share their copies.** With
+   [one cache per PoP](../operations/peer-cache.md) on, `sin-1` asks `sin-2`
+   when `sin-2` is the host that keeps this file, so your origin sends it once.
+6. **The host records the request** after it has answered.
 
-### 1. The administrator prepares platform DNS
+What the visitor sees when a part fails:
 
-The administrator sets the platform zone, the authoritative nameservers, their
-glue addresses, the proxy hostname, and the SOA policy. The administrator
-registers each PowerDNS target as a DNS cluster with a source-restricted API.
-CDNFoundry tests the cluster in the background. The administrator enables it
-only after the test passes.
+- **The origin is down:** a stored copy may still be served, under your
+  [stale settings](../guides/cache.md#cache-settings). Other requests get an
+  error page. [Origin health](../guides/proxy-and-origins.md#how-long-an-origin-has-been-down)
+  shows since when.
+- **`sin-1` stops:** visitors sent to it get errors until DNS stops giving out
+  its address and their cached answer expires. See
+  [when DNS removes a host](../operations/pool-service-endpoints.md#publication-and-fallback).
+  Two other hosts must see it fail before that happens by itself, so in a small
+  fleet you drain it.
+- **Control is down:** nothing changes for the visitor.
 
-You must still add glue records and delegation at your registrar or parent zone.
-CDNFoundry cannot do that.
+## One change, from start to end
 
-### 2. The administrator prepares edge capacity
+You move your site's web server, so you change the origin of `www.example.com`
+from `192.0.2.10` to `192.0.2.20`.
 
-The administrator creates pools, enrolls each edge, assigns cells to pools,
-and creates public service endpoints. An edge uses its one-time token to get a
-mutual TLS (mTLS) identity. It then pulls signed artifacts and tasks over an
-outbound connection to the control plane.
+1. You save the change in the panel or send it to the API.
+2. Control checks your permission and the new address, then writes it to
+   PostgreSQL with a new number, the **revision**. This stored wish is the
+   **desired state**.
+3. You get an **operation** back at once. It means "recorded", not "live".
+4. A background worker builds a signed file for the edge hosts. A DNS change is
+   written to a hidden DNS primary, and the DNS servers copy it from there.
+5. Each edge host fetches its file over a connection it opens itself, checks the
+   signature, and switches to it in one step.
+6. Each host reports back, and the operation shows **Succeeded**.
 
-Cells keep fixed names such as `cell-01`. A normal domain is data inside a
-shared runtime. Creating a domain does not create a container or an Nginx
-server block. See [Edges, pools, and cells](edges-and-cells.md).
+```mermaid
+flowchart LR
+    accTitle: One change
+    accDescr: A saved change is written to PostgreSQL. A worker builds signed edge files and writes DNS zones to a hidden primary. Edge hosts pull their files and DNS nodes pull zones, and both report back.
+    U(["Panel or API"]):::outside --> C["Control"]
+    C --> DB[("PostgreSQL: desired state")]:::store
+    C --> W["Worker"]
+    W -->|"signed files"| E["Edge hosts pull, check, switch"]
+    W -->|"zones"| P["Hidden DNS primary"]
+    N["DNS servers"] -->|"pull"| P
+    E -->|"report back"| C
+```
 
-### 3. A domain is created and delegated
+Code path: `core/app/Jobs/ReconcileEdgeDomain.php`, `core/app/Jobs/ReconcileDnsZone.php`, and `edge-agent/`.
 
-CDNFoundry validates and normalizes the name, creates the desired DNS state, and
-sets the domain to pending verification. The owner then delegates the domain to
-the platform nameservers. CDNFoundry checks the delegation in the background.
-After it passes, an administrator activates the domain.
-
-A DNS-only domain needs no origin. Creating a domain does not start certificate
-issuance.
-
-### 4. Records are added
-
-A DNS-only record is validated and written into the derived PowerDNS data.
-A Geo-DNS record is written as a limited set of country, continent, and default
-answers. A proxied record needs a safe, explicit origin. DNS then publishes the
-platform pool addresses, not the origin address.
-
-The [DNS publication sequence](../guides/dns.md#reconciliation) shows each step. In short:
-
-The worker writes the zone to one hidden PowerDNS primary beside the control
-plane, over a private API. That primary answers no public query. Each DNS node
-runs a PowerDNS secondary that notices the raised serial and pulls the zone
-itself over a TSIG-signed transfer, and DNSdist answers the public query in
-front of it. The control plane never connects to a DNS node to publish a zone.
-
-CDNFoundry must see the primary acknowledge the revision. If rendering or
-activation fails, the previous valid zone stays active, on the primary and on
-every node that already holds it.
-
-### 5. Proxying activates TLS and edge state
-
-When an active, verified domain first gets a proxied hostname, managed TLS can
-start DNS-01 issuance. Certificates, origin policy, cache policy, security
-policy, and placement become part of the signed edge state.
-
-The edge agent checks the signature, checksum, schema, and version
-compatibility. It builds a candidate, validates it, and switches the active
-directory in one step. It keeps the previous runtime state so it can go back.
-
-### 6. A client request is served
-
-1. DNS returns the address of a pool endpoint whose listener is ready.
-2. The client connects to the edge gateway at that address.
-3. The gateway checks the destination plus Host and SNI, and picks an assigned cell.
-4. OpenResty picks the domain's certificate and policy from its active runtime data.
-5. Security checks and request limits run first. Request rules then apply
-   redirects, origin URL rewrites, headers, and cache overrides, in that order.
-6. A cache hit is answered locally. An eligible miss goes to the validated origin.
-7. The edge sends redacted telemetry to Vector after it has served the request.
-
-Laravel, PostgreSQL, ClickHouse, and Grafana are not part of this path.
-
-## How changes become active
-
-The [life of one change](desired-state.md) shows the states a revision passes through, from committed to acknowledged, and how a rejected or failed candidate leaves the previous valid state in place.
-
-Operations show this progress to users and API clients. Poll the operation and
-check each target's deployment state. For changes that visitors see, also test
-the real DNS, TLS, and HTTP path from outside your management network.
+If anything in steps 4 to 6 fails, the previous origin stays in use and the
+operation shows the failure. To follow each state, read
+[Desired state](desired-state.md) and [Revisions and operations](revisions-and-operations.md).
 
 ::: warning Acknowledgement has a scope
-A DNS acknowledgement shows that a target accepted the zone revision. An edge
-acknowledgement shows that the agent activated an artifact. Neither proves that
-parent delegation is correct, that Internet routing works, that recursive caches
-have updated, or that the origin is correct.
+A report from a host shows that it switched to the change. It does not prove that
+your registrar settings are right, that resolvers have dropped old answers, or
+that the new origin works. Test the public path after a change.
 :::
+
+## Larger fleets
+
+Each of these is optional. A small fleet uses none of them.
+
+| You want | What it is | Read |
+| --- | --- | --- |
+| Several edge hosts in a location | Each is enrolled on its own and has its own address. DNS splits the visitors | [Add a node](../operations/node-changes.md) |
+| Your origin to send a file once per location | The hosts of a location share their cache over their private network | [One cache per PoP](../operations/peer-cache.md) |
+| Servers in places with no private network between them | Fleet connects those that must talk, with an encrypted tunnel (WireGuard, UDP 51830) | [How nodes connect](../operations/node-connections.md) |
+| Less load on control from many edge hosts | A **hub** relays the list of changes to the hosts near it | [Regional hubs](../architecture/regional-hubs.md) |
+| A place to keep that list outside PostgreSQL | A private **object store**. It does not hold your visitors' files | [The object store](../operations/object-store.md) |
+| The control database to survive the loss of a server | A second copy, promoted by hand or automatically | [HA](../operations/control-plane-high-availability.md), [automatic failover](../operations/database-failover.md) |
+| Faster panels and API | Octane mode | [Octane mode](../operations/octane.md) |
+
+## Watching the system
+
+| You ask | Where it is kept | You look in |
+| --- | --- | --- |
+| What did visitors request? | ClickHouse, sent there by Vector | The panels' analytics and [request logs](../guides/logs.md) |
+| What did the services report? | Loki | [Operational logging](../operations/operational-logging.md) |
+| Are the servers healthy? | Prometheus, with alerts through Alertmanager | [Monitoring](../operations/monitoring.md) and [Grafana](../handbook/grafana.md) |
+
+If telemetry fails, DNS and the websites keep serving. Some records are lost,
+and analytics pages say the data is unavailable.
 
 ## Failure behavior
 
 | Failure | What continues | What pauses or degrades |
 | --- | --- | --- |
-| Control application unavailable | Active DNS and HTTP runtime | UI, API changes, and new reconciliation |
-| PostgreSQL or Valkey unavailable | Active DNS and HTTP runtime | Desired-state access, queues, and management |
-| One DNS target unavailable | Other authoritative targets | Failed target deployment and redundancy |
-| Invalid DNS candidate | Previous active zone | The new revision stays failed or pending |
-| Invalid edge artifact | Previous active runtime | New edge revision is rejected |
-| Origin unavailable | Eligible cached or stale responses | Cache misses and uncacheable requests |
-| Certificate renewal failure | The current valid certificate, until it expires | Future certificate readiness |
-| Vector or ClickHouse unavailable | DNS and HTTP serving | Complete telemetry and analytics |
-| One edge or POP unavailable | Other qualified capacity | Traffic that still uses old DNS answers or routes can fail until caches or routes update |
+| Control unavailable | Active DNS and websites | Panels, API changes, and new rollouts |
+| PostgreSQL or Valkey unavailable | Active DNS and websites | Management, unless [failover](../operations/database-failover.md) takes over |
+| One DNS server unavailable | The other DNS servers | Redundancy |
+| A change that fails its checks | The previous version | The new revision stays failed or pending |
+| Origin unavailable | Stored copies that may still be served | Cache misses and uncacheable requests |
+| Certificate renewal fails | The current certificate, until it expires | The next certificate |
+| ClickHouse or Vector unavailable | DNS and websites | Analytics |
+| One edge host unavailable | The other hosts | Visitors with the old DNS answer, until it expires |
 
-## Who does what?
+Control also refuses a change that would leave your sites with nothing to serve
+them, such as draining the last edge host. See
+[protection from mistakes](../operations/safeguards.md).
 
-### Administrators
+## Who does what
 
-Administrators manage the platform identity, DNS clusters, users, domains, edge
-enrollment, pools, endpoints, and global settings. They also own operations,
-capacity, backups, and incident response.
+- **Administrators** run the platform: DNS identity, edge hosts, pools, users,
+  settings, backups. See the [Admin handbook](../handbook/admin/index.md).
+- **Domain users** manage only the domains assigned to them. See the
+  [Domain User handbook](../handbook/domain-user/index.md).
+- **API clients** follow the same permissions as the panels. See the
+  [API conventions](../reference/api/index.md).
+- **Edge hosts** fetch their own configuration and receive only the domains and
+  certificates their cells serve.
 
-### Domain users
-
-Domain users see only the domains assigned to them. They manage records,
-origins, TLS, cache, security, analytics, and usage for those domains. They
-cannot change the platform identity or another user's domains.
-
-### API clients
-
-API tokens (Laravel Sanctum) follow the same access policies as the panels.
-Send an `Idempotency-Key` with each change, keep the operation IDs, page lists
-with cursors, and handle the stable error codes.
-
-### Edge agents
-
-Agents pull their configuration. They authenticate with a short-lived mTLS
-identity, verify the signed desired state, activate it locally, and report
-health and acknowledgements. An agent receives only the runtime data and
-certificates that its own cells need to serve their domains.
-
-## Safe operating loop
-
-For every production change:
-
-1. Check the current desired state, active state, and health.
-2. Make one small change that someone can review.
-3. Save the operation ID and the expected revision.
-4. Wait until every required target acknowledges.
-5. Test DNS and HTTP from outside, over IPv4 and IPv6.
-6. Watch errors, cache, origin, security, and capacity signals.
-7. Keep or restore the previous valid state if the test fails.
-
-Next, read [Using CDNFoundry](../getting-started/using-cdnfoundry.md),
-[Data flows](../architecture/data-flows.md), and
-[Desired state and reconciliation](desired-state.md).
+Next, read [Using CDNFoundry](../getting-started/using-cdnfoundry.md) or follow
+the [data flows](../architecture/data-flows.md) step by step.

@@ -9,6 +9,17 @@ A proxied hostname sends visitors to a CDNFoundry edge. The edge fetches content
 from your origin server, the machine that holds the real site. This page shows
 how to set an origin, add a backup, test both, and roll back.
 
+**The problem it solves:** your server at `192.0.2.10` answers every visitor
+itself and its address is public. Proxy `www.example.com` and visitors reach an
+edge host instead, which adds HTTPS, caching, and security checks.
+
+**When it fails:** if the primary origin fails repeatedly and you set a backup,
+the cell uses the backup. Without one, visitors get stored copies where allowed,
+else an error page.
+
+**Who needs it:** websites and HTTP APIs. Keep a record DNS only for anything
+that is not web traffic, such as mail.
+
 **Role:** domain owner or administrator.
 
 **You need:** an active domain with verified nameservers, and an `A`, `AAAA`, or

@@ -12,6 +12,17 @@ and recover when issuance fails.
 **You need:** a domain with verified nameservers. Managed certificates also need
 at least one proxied hostname.
 
+**The problem it solves:** browsers warn visitors without a valid certificate.
+When `www.example.com` becomes proxied, managed mode gets one and renews it, so
+you do not.
+
+**When it fails:** a failed renewal keeps the current certificate until it
+expires and records the reason. Fix the cause well before that date.
+
+**Who needs it:** every proxied site that serves HTTPS. Use **custom** if you
+must use your own certificate authority. A DNS-only hostname gets no
+certificate.
+
 | Mode | Private-key owner | How it is validated |
 | --- | --- | --- |
 | `managed` | The control plane, encrypted | ACME DNS-01 (see below) after a hostname becomes proxied |
