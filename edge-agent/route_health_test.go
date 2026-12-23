@@ -230,6 +230,42 @@ func TestRouteNeedsOneReadyCellForEveryServiceAddress(t *testing.T) {
 	}
 }
 
+func TestRouteOnTheHostNetworkNeedsTheHoldingCellToHoldItsAddresses(t *testing.T) {
+	directory := t.TempDir()
+	runtimeDir := filepath.Join(directory, "runtime")
+	if err := os.MkdirAll(filepath.Join(runtimeDir, "current"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtimeDir, "current", hostListenFile), []byte("cell-01 192.0.2.10\ncell-01 2001:db8::10\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", filepath.Join(directory, "cell-01.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := listenDigest([]string{"192.0.2.10", "2001:db8::10"})
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write([]byte(`{"name":"cell-01","status":"ready","active_generation":"abc","listen_digest":"` + digest + `"}`))
+	}))
+	server.Listener.Close()
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	h := &routeHealth{cfg: routeConfig{statusURLs: []string{"http://cell-01:9080/passive-failures"}, runtimeDir: runtimeDir, hostNetwork: true},
+		cells: &http.Client{Timeout: time.Second, Transport: cellSocketClient(directory).Transport}}
+	if !h.cellsServe(context.Background()) {
+		t.Fatal("the holding cell holds its addresses")
+	}
+	digest = listenDigest(nil)
+	if !h.cellsServe(context.Background()) {
+		t.Fatal("a handover is tolerated for the grace time")
+	}
+	h.unheldSince = time.Now().Add(-hostListenerGrace)
+	if h.cellsServe(context.Background()) {
+		t.Fatal("addresses that stay unheld withdraw the host")
+	}
+}
+
 func verifyStatement(t *testing.T, dir string) string {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(dir, routeHealthFile))

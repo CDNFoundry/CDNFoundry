@@ -80,6 +80,10 @@ type routeConfig struct {
 	diskMinimum, uplinkMbps           int
 	uplinkPercent                     int
 	uplinkStatistics                  string
+	// cellTransport reaches cells that have only a unix socket, and hostNetwork says they hold the service addresses
+	// themselves, with no gateway in the path.
+	cellTransport http.RoundTripper
+	hostNetwork   bool
 }
 
 // lagClock measures how long the host has been behind one known target. The time is taken only between answers of the source,
@@ -144,6 +148,9 @@ type routeHealth struct {
 
 	routesFrom  string
 	routes      map[string][]string
+	digests     map[string]string
+	unheldSince time.Time
+	cells       *http.Client
 	uplinkBytes [2]uint64
 	uplinkAt    time.Time
 	uplinkOver  int
@@ -167,6 +174,10 @@ func routeConfigFromEnv(c *client) (*routeConfig, error) {
 		statusURLs: c.statusURLs, statusToken: c.statusToken, gatewayStatusURL: c.gatewayStatusURL, addresses: map[string]bool{},
 		diskPaths: []string{c.dir, c.runtimeDir}, uplinkStatistics: env("EDGE_ANYCAST_UPLINK_STATISTICS", "/run/uplink"),
 	}
+	if c.cellHTTP != nil {
+		cfg.cellTransport = c.cellHTTP.Transport
+	}
+	cfg.hostNetwork = c.host != nil
 	if c.storeDir != "" {
 		cfg.diskPaths = append(cfg.diskPaths, c.storeDir)
 	}
@@ -224,6 +235,10 @@ func newRouteHealth(cfg routeConfig, now time.Time) (*routeHealth, error) {
 	h := &routeHealth{cfg: cfg, signer: signer, since: now, reasons: []string{reasonRecovering}, http: &http.Client{
 		Timeout: routeProbeTimeout, Transport: &http.Transport{DisableKeepAlives: true},
 	}}
+	h.cells = h.http
+	if cfg.cellTransport != nil {
+		h.cells = &http.Client{Timeout: routeProbeTimeout, Transport: cfg.cellTransport}
+	}
 	h.resume(now)
 	return h, nil
 }
@@ -497,7 +512,7 @@ func (h *routeHealth) check(ctx context.Context) []string {
 	if !h.cellsServe(ctx) {
 		found = append(found, reasonCells)
 	}
-	if h.cfg.gatewayStatusURL != "" && !h.gatewayReady(ctx) {
+	if h.cfg.gatewayStatusURL != "" && !h.cfg.hostNetwork && !h.gatewayReady(ctx) {
 		found = append(found, reasonGateway)
 	}
 	if h.checkDisk() {
@@ -513,6 +528,14 @@ type cellHealth struct {
 	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Generation string `json:"active_generation"`
+	Listen     string `json:"listen_digest"`
+}
+
+func (h *routeHealth) cellClient() *http.Client {
+	if h.cells != nil {
+		return h.cells
+	}
+	return h.http
 }
 
 func (h *routeHealth) probeCells(ctx context.Context) map[string]cellHealth {
@@ -532,7 +555,7 @@ func (h *routeHealth) probeCells(ctx context.Context) map[string]cellHealth {
 				return
 			}
 			request.Header.Set("X-Edge-Status-Token", h.cfg.statusToken)
-			response, err := h.http.Do(request)
+			response, err := h.cellClient().Do(request)
 			if err != nil {
 				return
 			}
@@ -577,13 +600,34 @@ func (h *routeHealth) cellsServe(ctx context.Context) bool {
 			return false
 		}
 	}
-	return true
+	return h.addressesHeld(cells, time.Now())
+}
+
+// addressesHeld asks, on the host network, that each holding cell listens on its addresses. The handover after an address
+// change is tolerated as long as the heartbeat tolerates it, because it happens on every host at once.
+func (h *routeHealth) addressesHeld(cells map[string]cellHealth, now time.Time) bool {
+	held := true
+	for cell, digest := range h.digests {
+		held = held && cells[cell].Listen == digest
+	}
+	if held {
+		h.unheldSince = time.Time{}
+		return true
+	}
+	if h.unheldSince.IsZero() {
+		h.unheldSince = now
+	}
+	return now.Sub(h.unheldSince) < hostListenerGrace
 }
 
 // loadRoutes reads which cells each service address uses from the active generation, once per generation.
 func (h *routeHealth) loadRoutes() {
 	target, err := filepath.EvalSymlinks(filepath.Join(h.cfg.runtimeDir, "current"))
 	if err != nil || target == h.routesFrom {
+		return
+	}
+	if h.cfg.hostNetwork {
+		h.loadHostRoutes(target)
 		return
 	}
 	body, err := os.ReadFile(filepath.Join(target, "gateway.json"))
@@ -612,6 +656,37 @@ func (h *routeHealth) loadRoutes() {
 		}
 	}
 	h.routesFrom, h.routes = target, routes
+}
+
+// loadHostRoutes reads which cell holds each service address of a host network generation.
+func (h *routeHealth) loadHostRoutes(target string) {
+	body, err := os.ReadFile(filepath.Join(target, hostListenFile))
+	if errors.Is(err, os.ErrNotExist) {
+		h.routesFrom, h.routes, h.digests = target, nil, nil
+		return
+	}
+	if err != nil {
+		return
+	}
+	routes, held := map[string][]string{}, map[string][]string{}
+	for _, line := range strings.Split(string(body), "\n") {
+		cell, address, found := strings.Cut(line, " ")
+		if !found {
+			continue
+		}
+		held[cell] = append(held[cell], address)
+		if len(h.cfg.addresses) == 0 || h.cfg.addresses[address] {
+			routes[address] = append(routes[address], cell)
+		}
+	}
+	digests := map[string]string{}
+	for _, targets := range routes {
+		for _, cell := range targets {
+			// A cell reports all its addresses in one digest, in the order the agent wrote them.
+			digests[cell] = listenDigest(held[cell])
+		}
+	}
+	h.routesFrom, h.routes, h.digests = target, routes, digests
 }
 
 func (h *routeHealth) gatewayReady(ctx context.Context) bool {

@@ -107,13 +107,15 @@ The agent writes it every second and it expires after five seconds. A missing, e
 | `requested` | The edge is drained or disabled in the control plane, or someone ran `--route-withdraw` on the host | The request is removed |
 | `not_synced` | The host has no activated runtime yet | It activates one |
 | `cells_not_ready` | For one service address, no cell that serves it answers as ready. With no domains yet, no cell at all is ready | A cell answers |
-| `gateway_not_ready` | The edge gateway does not report ready (only when `EDGE_GATEWAY_STATUS_URL` is set) | It reports ready |
+| `gateway_not_ready` | The edge gateway does not report ready (only when `EDGE_GATEWAY_STATUS_URL` is set and the host does not use [host network mode](edge-host-network.md)) | It reports ready |
 | `store_stale` | The host stayed behind newer state for longer than `EDGE_ANYCAST_STORE_LAG_SECONDS` while the control plane or hub was answering | It catches up |
 | `disk_full` | Free space on the agent state, runtime, or store filesystem is under `EDGE_ANYCAST_DISK_MIN_FREE_PERCENT` | Free space is twice that share |
 | `uplink_saturated` | Received or sent traffic stayed above `EDGE_ANYCAST_UPLINK_SATURATED_PERCENT` of `EDGE_ANYCAST_UPLINK_MBPS` for 10 seconds | Traffic is 15 points under that share |
 | `recovering` | Every check passes but the hold time has not ended | The hold ends |
 
 Three failed checks in a row, one second apart, withdraw the host. A request withdraws at once. The host says `serve` again only after every check has passed for the whole hold time (`EDGE_ANYCAST_HOLD_SECONDS`), so a flapping service does not move the route back and forth. A restarted agent keeps a `serve` that is under one minute old.
+
+In [host network mode](edge-host-network.md) one cell holds each service address. That cell must be ready and hold the address, or the host says `cells_not_ready`. A change of addresses has 10 seconds to finish.
 
 One broken cell does not withdraw a host while another cell serves the same address. Moving a whole site because of one cell could move the same fault to every site in turn.
 
@@ -128,7 +130,7 @@ A large change that no host can apply within the lag limit, or saturation that r
 ### Turn it on for one host
 
 1. On the control node, run `cdnfoundry-fleet update-node --node NAME --extra-env EDGE_ANYCAST_HEALTH=true`, then deploy the node. A manual Compose install sets the same variable in the host's `.env.prod` and recreates `edge-agent`.
-2. Set `EDGE_ANYCAST_ADDRESSES` to the local gateway addresses of the anycast pools (the right-hand side of `EDGE_GATEWAY_ADDRESS_MAP`), separated by commas. A problem in another pool, such as a quarantine pool, then does not withdraw the site. Empty means every address counts.
+2. Set `EDGE_ANYCAST_ADDRESSES` to the local gateway addresses of the anycast pools (the right-hand side of `EDGE_GATEWAY_ADDRESS_MAP`; in host network mode, the service addresses the cells hold), separated by commas. A problem in another pool, such as a quarantine pool, then does not withdraw the site. Empty means every address counts.
 3. To watch the uplink, set `EDGE_ANYCAST_UPLINK_MBPS` to the link speed and `EDGE_ANYCAST_UPLINK_SOURCE` to `/sys/class/net/<interface>/statistics` of the host's public interface.
 4. Find the statement on the host: `docker volume inspect <project>_edge-route-health` and read `Mountpoint`. That directory holds `route-health` and `route-health.pub`.
 5. Copy `route-health.pub` once to a place only your route speaker's administrator can write, such as `/etc/cdnfoundry/route-health.pub`. The key stays the same across agent restarts and identity renewals.

@@ -4354,6 +4354,8 @@ function M.health_state()
         name = os.getenv("EDGE_CELL_NAME") or "unknown",
         status = ngx.shared.runtime_limits:get("control:drained") == true and "drained" or "ready",
         active_generation = state.generation_id,
+        -- Set only by a cell on the host network: which service addresses its running configuration holds.
+        listen_digest = ngx.var.cdn_listen_digest,
     }))
 end
 
