@@ -7,6 +7,7 @@ local waf_body = require "waf_body"
 local domain_budget = require "domain_budget"
 local client_keys = require "client_key"
 local ip_list = require "ip_list"
+local request_counts = require "request_counts"
 
 -- The commits of the rule engine and the rule set this image was built from, written at build time. A cell reports them in its
 -- status so the control plane can compare them with the pinned versions. Anything that is not a full commit id is dropped.
@@ -147,6 +148,14 @@ end
 function M.early_domain_id()
     local host = M.request_host()
     local config = state.hosts[host]
+    -- A domain that keeps only some raw rows: its requests are counted here, and this request is drawn into the sample or not.
+    -- The log map still writes the row of an error or a security event, whatever was drawn.
+    local percent = config and type(config.raw_log) == "table" and tonumber(config.raw_log.sample_percent)
+    if percent and percent >= 1 and percent <= 100 then
+        local weight = math.floor(100 / percent)
+        ngx.var.cdn_log_counted = "1"
+        ngx.var.cdn_log_sample = math.random(weight) == 1 and tostring(weight) or "0"
+    end
     return tostring(config and config.domain_id or 0)
 end
 
@@ -1295,6 +1304,7 @@ end
 function M.start()
     refresh(false)
     M.usage_start()
+    request_counts.start()
     load_leaked_passwords()
     geoip.refresh()
     local geo_timer_ok, geo_timer_error = ngx.timer.every(30, geoip.refresh)
@@ -1563,6 +1573,10 @@ local function add_scoped_exclusions(off, waf_settings, method, uri)
     end
 end
 
+-- Every header a visitor sent. A smaller limit would hide the later ones from the WAF and the rules, so there is none here:
+-- Nginx refuses a request with more than max_headers of them (edge-runtime.conf) before any of this runs.
+local function request_headers() return (ngx.req.get_headers(0)) end
+
 local function score_request(body_limit, off_list)
     local outcome, body = waf_body.get(body_limit)
     if not waf_body.is_known(outcome) then return nil, outcome end
@@ -1574,7 +1588,8 @@ local function score_request(body_limit, off_list)
     if not connected then return nil, "scoring_failed" end
     local lines = {ngx.req.get_method() .. " " .. (ngx.var.request_uri or "/") .. " HTTP/1.1", "Connection: close"}
     if off_list and #off_list > 0 then lines[#lines + 1] = "X-CDNF-Internal-WAF-Off: ," .. table.concat(off_list, ",") .. "," end
-    for name, value in pairs(ngx.req.get_headers(100, true)) do
+    -- Raw names, so a header sent with an underscore or in another case is scored as it was sent.
+    for name, value in pairs((ngx.req.get_headers(0, true))) do
         local lowered = name:lower()
         if not SCORE_HOP_HEADERS[lowered] and lowered ~= "x-cdnf-internal-waf-off" then
             if type(value) ~= "table" then value = {value} end
@@ -2096,7 +2111,7 @@ local function schema_violation(schema, method, uri, size, content_type)
         return "wrong_method"
     end
     local arguments = ngx.req.get_uri_args(100)
-    local headers = ngx.req.get_headers(100)
+    local headers = request_headers()
     local cookies = headers["cookie"]
     local invalid = false
     for index, parameter in ipairs(fitting_method.operation.parameters or {}) do
@@ -2989,8 +3004,7 @@ end
 local function request_header_size()
     local ok, raw = pcall(ngx.req.raw_header)
     if ok and raw then return #raw end
-    local headers, err = ngx.req.get_headers(100, true)
-    if err == "truncated" then return math.huge end
+    local headers = ngx.req.get_headers(0, true)
     local size = #(ngx.req.get_method() or "") + #(ngx.var.request_uri or "") + 16
     for name, value in pairs(headers or {}) do
         if type(value) == "table" then
@@ -3333,7 +3347,7 @@ function M.upload_verdict(settings, endpoint, domain_id)
         if body then
             local policy = setmetatable({raw = endpoint.raw == true}, {__index = settings})
             local ok, first, second = pcall(require("safe_upload").inspect,
-                {headers = ngx.req.get_headers(100), args = ngx.req.get_uri_args(100), body = body}, policy, M.upload_scanner)
+                {headers = request_headers(), args = ngx.req.get_uri_args(100), body = body}, policy, M.upload_scanner)
             if ok then verdict, detail = first, second else verdict, detail = "failed", "scanner_error" end
         else
             verdict, detail = "failed", "body_unreadable"
@@ -3374,7 +3388,7 @@ M.REQUEST_FIELDS = {
     referer_host = function(request) return referer_host(request.referer) end,
     file_extension = function(request) return rawget(request, "path"):match("%.([%w]+)$") end,
     tls_version = function() return ngx.var.https == "on" and (ngx.var.ssl_protocol or "none") or "none" end,
-    headers = function() return ngx.req.get_headers(100) end,
+    headers = request_headers,
 }
 M.LAZY_REQUEST = {__index = function(request, field)
     local load = M.REQUEST_FIELDS[field]
@@ -4162,6 +4176,11 @@ end
 function M.finish()
     M.usage_count()
     record_waf_outcome()
+    -- After the WAF outcome, so the count carries the same decision as the log line. /healthz writes none and is not counted.
+    if ngx.var.cdn_log_counted == "1" and ngx.var.uri ~= "/healthz" then
+        local proof = ngx.var.cdn_telemetry_proof
+        if proof and proof ~= "" then request_counts.count(proof) end
+    end
     RATE.count_outcomes()
     REP.request()
     local client_key = ngx.var.cdn_security_client_connection_key

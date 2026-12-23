@@ -29,6 +29,9 @@ and stops deliveries within a minute.
    | Security events | The requests the platform blocked or flagged, with the action, reason, rule, rule set, and upload verdict |
    | DNS queries | Questions answered for your zone: name, type, response code, client address, country, ASN |
 
+   For a domain that keeps [a sample of its request rows](logs.md#which-requests-are-kept),
+   **HTTP requests** delivers only the kept rows.
+
 4. For HTTPS, give an `https://` URL and choose how the platform authenticates. **Bearer token** sends your token in the
    `Authorization` header. **Signature** adds an `X-CDNFoundry-Signature` header (`sha256=` and the HMAC-SHA256 of the body)
    and shows you the signing secret once.

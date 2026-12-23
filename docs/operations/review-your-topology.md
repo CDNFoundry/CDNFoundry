@@ -67,8 +67,9 @@ Each threshold comes from a page of this documentation or from the check Fleet a
 | `control-standby-location` | A control standby is in the location of the active node (error) or has its provider (warning). Only checked when high availability is on | Error or warning | [Control plane high availability](set-up-control-plane-ha.md) |
 | `host-network-store` | A host has [host network mode](edge-host-network.md) without the runtime store | Error | The mode needs the store |
 | `http3-packet-filter` | A host serves [HTTP/3](edge-host-network.md#http3) and its packet filter allows fewer UDP packets per source than the default | Warning | Every QUIC packet counts |
+| `database-member-location` | With database nodes: the standby is in the location of the control node (error), the witness shares a location with one of them, or the standby has the provider of the control node (warning) | Error or warning | [Database failover](database-failover.md) |
 | `object-store-nodes` | A distributed object store has fewer than 3 enabled nodes (error), or all its nodes are in one location (warning) | Error or warning | [The object store](object-store.md): three nodes for two copies |
-| `hardware-minimum` | A host has fewer CPU cores or less memory than the minimum to start for its role | Warning | The **Minimum to start** column of [Hardware requirements](hardware-requirements.md): 4 vCPU and 8 GB for control, monitoring, edge, and `dns-edge`; 2 vCPU and 2 GB for DNS and hub; 2 vCPU and 4 GB for `object-store`, usage, and `application` |
+| `hardware-minimum` | A host has fewer CPU cores or less memory than the minimum to start for its role | Warning | The **Minimum to start** column of [Hardware requirements](hardware-requirements.md): 4 vCPU and 8 GB for control, monitoring, edge, and `dns-edge`; 2 vCPU and 2 GB for DNS and hub; 2 vCPU and 4 GB for `object-store`, usage, `application`, and `database` |
 
 Notes on the rules:
 

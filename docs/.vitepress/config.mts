@@ -222,6 +222,7 @@ const operate = [
       { text: 'Control-plane high availability', link: '/operations/control-plane-high-availability' },
       { text: 'Set up HA step by step', link: '/operations/set-up-control-plane-ha' },
       { text: 'Application nodes', link: '/operations/application-nodes' },
+      { text: 'Database failover and pooling', link: '/operations/database-failover' },
       { text: 'Scaling', link: '/operations/scaling' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },

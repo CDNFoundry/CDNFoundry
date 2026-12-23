@@ -51,6 +51,7 @@ use App\Http\Controllers\NameserverController;
 use App\Http\Controllers\NotificationChannelController;
 use App\Http\Controllers\OperationController;
 use App\Http\Controllers\ProxyController;
+use App\Http\Controllers\RawRequestRowsController;
 use App\Http\Controllers\RequestRuleController;
 use App\Http\Controllers\SafeUploadController;
 use App\Http\Controllers\SecurityAlertController;
@@ -205,6 +206,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
     Route::get('/domains/{domain}/security/events', [SecurityController::class, 'events']);
     Route::get('/domains/{domain}/safe-upload', [SafeUploadController::class, 'show']);
     Route::patch('/domains/{domain}/safe-upload', [SafeUploadController::class, 'update'])->middleware('idempotent');
+    Route::get('/domains/{domain}/raw-request-rows', [RawRequestRowsController::class, 'show']);
     Route::get('/domains/{domain}/waf', [WafController::class, 'show']);
     Route::patch('/domains/{domain}/waf', [WafController::class, 'update'])->middleware('idempotent');
     Route::get('/domains/{domain}/waf/rules', [WafController::class, 'rules']);
@@ -241,6 +243,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
 
     Route::prefix('admin')->middleware('admin')->group(function (): void {
         Route::get('/client-reputation', [ClientReputationController::class, 'index'])->name('admin.client-reputation.index');
+        Route::patch('/domains/{domain}/raw-request-rows', [RawRequestRowsController::class, 'update'])->middleware('idempotent')->name('admin.domains.raw-request-rows.update');
         Route::get('/challenge-keys', [ChallengeKeyController::class, 'index'])->name('admin.challenge-keys.index');
         Route::post('/challenge-keys/rotate', [ChallengeKeyController::class, 'rotate'])->middleware('idempotent')->name('admin.challenge-keys.rotate');
         Route::post('/challenge-keys/{keyId}/revoke', [ChallengeKeyController::class, 'revoke'])->middleware('idempotent')->where('keyId', '[0-9a-f]{16}')->name('admin.challenge-keys.revoke');

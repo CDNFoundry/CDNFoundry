@@ -91,7 +91,7 @@ def test_the_counters_go_through_the_node_exporter_of_the_host() -> None:
 
 def test_the_release_manifest_pins_the_filter_image_for_edge_and_dns_hosts() -> None:
     images = {f"CDNF_{name}_IMAGE": f"ghcr.io/example/{name.lower()}@sha256:{'a' * 64}"
-              for name in ("CORE", "WEB", "EDGE_CONTROL", "EDGE_RUNTIME", "EDGE_AGENT", "EDGE_GATEWAY", "MMDB_UPDATER", "LIGHTNING_STREAM")}
+              for name in ("CORE", "WEB", "EDGE_CONTROL", "EDGE_RUNTIME", "EDGE_AGENT", "EDGE_GATEWAY", "MMDB_UPDATER", "LIGHTNING_STREAM", "CONTROL_DB")}
     manifest = build(ROOT, release="v9.0.0", env_images=images)
     assert REAL["services"][pf.SERVICE]["image"].startswith("${CDNF_EDGE_GATEWAY_IMAGE:?")
     for role in ("edge", "dns", "dns-edge"):

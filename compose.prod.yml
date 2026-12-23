@@ -428,6 +428,86 @@ services:
       timeout: 3s
       retries: 20
 
+  # Optional automatic failover of the control database (Fleet `database` commands), off unless Fleet turns it on: Patroni
+  # members that replicate synchronously, a three-member etcd that decides which one is primary, and a router that sends
+  # every connection for `control-db` to it. Fleet renders the configuration and the per-node environment.
+  database-member:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 2g
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [database-member]
+    command: [/opt/patroni/bin/patroni, /etc/patroni.yml]
+    environment:
+      PATRONI_SUPERUSER_USERNAME: cdnf
+      PATRONI_SUPERUSER_PASSWORD: ${CONTROL_DB_PASSWORD}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${CONTROL_REPLICATION_PASSWORD}
+      PATRONI_RESTAPI_USERNAME: patroni
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD}
+    volumes: [control-db:/var/lib/postgresql, ./generated/database/patroni.yml:/etc/patroni.yml:ro]
+    networks: [control, egress]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      # The primary, or a standby that streams from it.
+      test: [CMD, wget, -qO-, http://127.0.0.1:8008/readiness]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+  etcd:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 512m
+    image: quay.io/coreos/etcd:v3.6.11@sha256:6ae247c7666ceec554c51ba1f9bc8dd2212f975370dbd65710c9ca0e36ae1fff
+    profiles: [database-etcd]
+    command: [/usr/local/bin/etcd]
+    volumes: [etcd-data:/var/lib/etcd-data]
+    networks: [control, egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/etcdctl, endpoint, health]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+  database-router:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 256m
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [database-router]
+    command: [haproxy, -W, -db, -f, /etc/haproxy.cfg]
+    volumes: [./generated/database/haproxy.cfg:/etc/haproxy.cfg:ro]
+    networks: [control, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -p, "5432", -U, cdnf]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+  # Optional connection pooling in transaction mode on a control or application node, off unless Fleet turns it on.
+  db-pooler:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 256m
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [db-pooler]
+    command: [pgbouncer, /etc/pgbouncer/pgbouncer.ini]
+    volumes:
+      - ./generated/database/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./secrets/pgbouncer-users.txt:/etc/pgbouncer/users.txt:ro
+    networks: [control, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -p, "5432"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
   # The dedicated usage database of the `usage` role. TLS, the access rules and the published listener are added by the
   # Fleet renderer, which knows the node's certificate and the addresses of the control nodes.
   usage-db:
@@ -1657,6 +1737,7 @@ volumes:
   telemetry-caddy-config: {}
   core-storage: {}
   control-db: {}
+  etcd-data: {}
   usage-db: {}
   object-store: {}
   object-store-node: {}

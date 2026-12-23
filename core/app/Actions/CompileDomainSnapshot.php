@@ -13,6 +13,7 @@ use App\Support\ManagedCertificateNames;
 use App\Support\ManagedWaf;
 use App\Support\OriginPolicy;
 use App\Support\PlatformSettings;
+use App\Support\RawRequestRows;
 use App\Support\RequestRuleData;
 use App\Support\SafeUploadData;
 use App\Support\SecurityConfig;
@@ -76,6 +77,7 @@ final class CompileDomainSnapshot
             'waf' => ManagedWaf::compile($domain),
             // Present only when on, so turning the feature on is the only thing that changes a domain's snapshot.
             ...(SafeUploadData::enabled($domain) ? ['safe_upload' => SafeUploadData::forDomain($domain)] : []),
+            ...(RawRequestRows::sampled($domain) ? ['raw_log' => ['sample_percent' => (int) $domain->raw_log_sample_percent]] : []),
             'rules' => RequestRuleData::forEdge($domain),
             'tls' => [
                 'mode' => $domain->tls_mode,

@@ -60,6 +60,10 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | `DB_URL` | external DB | Full PostgreSQL URL; empty uses individual DB fields |
 | `DB_HOST` | control | Default `control-db` |
 | `DB_PORT` | control | Default `5432` |
+| `DB_POOLED` | control, application | Default `false`. `true` sends unnamed statements, which PgBouncer in transaction mode needs. Fleet sets it with [connection pooling](../operations/database-failover.md#connection-pooling) |
+| `DB_DIRECT_HOST` | control, application | Empty by default. The PostgreSQL host that backups and restores use when `DB_HOST` is the pooler. Fleet sets it with connection pooling |
+| `CDNF_CONTROL_DB_IMAGE` | control, application, database | The image of the optional failover and pooling services. Fleet renders it from the release |
+| `CONTROL_REPLICATION_PASSWORD`, `PATRONI_RESTAPI_PASSWORD` | control, database | Secrets of [automatic database failover](../operations/database-failover.md). Fleet generates them; empty while it is off |
 | `DB_SSLMODE` | control | Default `prefer`; use verified TLS across hosts. Fleet sets `verify-full` for a [remote control database](../operations/remote-databases.md) |
 | `DB_DATABASE`, `DB_USERNAME` | control | Default `cdnf` |
 | `DB_CA_FILE` | control | Host path of that CA file inside the bundle; Fleet sets it, default the fleet CA |

@@ -5,6 +5,7 @@ namespace App\Filament\Domain\Widgets;
 use App\Filament\Domain\Widgets\Concerns\UsesAnalyticsFilters;
 use App\Support\AnalyticsStore;
 use App\Support\GeoVocabulary;
+use App\Support\RawRequestRows;
 use Filament\Widgets\Widget;
 use Throwable;
 
@@ -91,6 +92,10 @@ class AnalyticsBreakdowns extends Widget
             };
         } catch (Throwable) {
             return [...$base, 'state' => 'unavailable'];
+        }
+
+        if ($tab === 'paths' && AnalyticsStore::singleDomain($scope['domains']) !== null && RawRequestRows::anyPartial($scope['domains'])) {
+            $note .= ' '.RawRequestRows::ESTIMATE;
         }
 
         return [

@@ -271,7 +271,9 @@ encrypted credential requirement for edge hosts.
    dashes), the role, the region, the location, the optional provider, the
    public IPv4 address, the SSH port, and the SSH user. An `application` node
    also needs its **Private address**, and it is always held out of service
-   until added. The
+   until added. A `database` node also needs its **Private address** and its
+   **Database member**; its page does not install it, because
+   [`database enable`](database-failover.md) does. The
    [Topology](#topology) page compares the region, location, and provider, so
    fill them in. Without a region the node is in `global`, and without a
    location it takes the region.
@@ -322,8 +324,8 @@ last change**, type `ROLLBACK` and choose it. The procedures and the order of ea
 To add a hub, tick **Hold out of service until added** in the **Add a node** form. Fleet keeps it out of the edges' hub
 lists until **Add this node** finishes.
 
-On the page of a control or application node, **Private network** has the **Private address** field. **Save private
-address** records it in the plan. Deploy the changes to apply it. See [Application nodes](application-nodes.md).
+On the page of a control, application, or database node, **Private network** has the **Private address** field. **Save private
+address** records it in the plan. Deploy the changes to apply it. See [Application nodes](application-nodes.md) and [Database failover](database-failover.md).
 
 ## Upgrade
 

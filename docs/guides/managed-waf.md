@@ -183,6 +183,10 @@ for the same entity:
 | HTTP/1.1 with `Transfer-Encoding: chunked` | The decoded entity is scored, never the chunk framing. |
 | HTTP/2 (TLS or cleartext) | The body of the stream is scored. HTTP/2 has no chunked encoding and usually no `Content-Length`. |
 
+The scoring step receives every request header, and the same holds for request
+rules and API schema checks. The edge answers `400` to a request with more than
+1,000 headers before any of them runs.
+
 The scoring step receives the whole body with its own correct length. Nginx
 keeps a small body in memory and spools a larger one to a temporary file. The cell
 reads both, up to the domain's body limit (1 MiB for Observe and Balanced, 256 KiB for

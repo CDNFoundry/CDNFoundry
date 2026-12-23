@@ -249,6 +249,16 @@ If a step failed after the change started, the message says that Fleet restored 
 
 **Fix:** follow [Add, remove, or re-role a node](../operations/node-changes.md).
 
+## The control database does not accept writes with failover on
+
+For [automatic database failover](../operations/database-failover.md).
+
+1. Run `cdnfoundry-fleet database status`. It shows the primary, the standby, and whether etcd is healthy.
+2. No primary and etcd unhealthy: two of the three etcd members (control node, standby, witness) must be running and must reach each other on their private addresses.
+3. No primary and etcd healthy: the standby was not synchronous when the primary was lost, so it is not promoted. Bring the old primary back. Do not force a promotion, it loses committed changes.
+4. `protected` is `false` but writes work: the standby is down or still copying. Repair it, or replace it with `database replace`.
+5. An unfinished change blocks the next one: after a failed `database enable`, run `cdnfoundry-fleet database rollback`. After a failed `database disable` or `rollback`, run it again: it resumes where it stopped.
+
 ## A rollout in waves halted {#rollout-halted}
 
 **What you see:** `upgrade --waves` ends with `"halted": true`, or **Upgrade** in Fleet web shows **Rollout in waves** with a
@@ -313,6 +323,7 @@ different menus. Check the condition before you suspect a fault:
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
+| **Request rows** button or row on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
 | **Edges reading from this hub** tab and **Hub report** on an edge page | The row is a hub. A PoP shows **Live edge status**, **Cells**, and **Pool endpoints** instead |
 | **Hub is behind the change log** or **No edge reads from this hub** under **Needs attention** | The edge is a hub, and the condition holds: more than two minutes behind a published segment, or no PoP of its region (its Fleet region, or its continent when it has none) names it as its source |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |

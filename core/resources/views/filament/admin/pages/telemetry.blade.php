@@ -194,6 +194,9 @@
             </x-filament::section>
 
             <x-filament::section heading="Recent logs" :description="'Masked previews, latest ' . $state['meta']['raw_window_hours'] . ' hours'" icon="phosphor-file-magnifying-glass">
+                @if (($state['meta']['sampling'] ?? 'none') === 'raw_rows')
+                    <p class="cdn-row-meta mb-3" data-testid="telemetry-sampled">{{ \App\Support\RawRequestRows::NOTICE }}</p>
+                @endif
                 <div class="grid gap-5 xl:grid-cols-3">
                     @foreach ($state['logs'] as $stream => $logState)
                         <div class="min-w-0">
