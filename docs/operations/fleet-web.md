@@ -327,6 +327,9 @@ lists until **Add this node** finishes.
 On the page of a control, application, or database node, **Private network** has the **Private address** field. **Save private
 address** records it in the plan. Deploy the changes to apply it. See [Application nodes](application-nodes.md) and [Database failover](database-failover.md).
 
+On the page of a control or application node, **Application server** chooses **PHP-FPM (default)** or **Octane (Swoole)**. **Save
+application server** records it in the plan, and **Deploy changed configs** applies it. See [Octane mode](octane.md).
+
 ## Upgrade
 
 Fleet upgrades to the release your checkout is on. Check out the newer release first
