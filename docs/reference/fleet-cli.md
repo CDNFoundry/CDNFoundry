@@ -482,6 +482,15 @@ Security patches of the running release: check, install, and automatic installs.
 | `--passphrase-file` `PASSPHRASE_FILE` | for auto on: file with the vault passphrase that the timer uses (mode 600) |
 | `--no-fetch` | check without fetching tags from origin |
 
+## peer-cache
+
+One cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change.
+
+| Option | Meaning |
+| --- | --- |
+| `--ipv4` `IPV4` | The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both |
+| `--ipv6` `IPV6` | The host's private IPv6 address |
+
 ## public-key
 
 Print the Fleet SSH public key; add it to root's authorized_keys on every node.

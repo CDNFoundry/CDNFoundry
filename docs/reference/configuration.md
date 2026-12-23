@@ -468,6 +468,9 @@ this fixture at a staging or production cell. These are not deployment settings.
 | `EDGE_CELL_CPUS` | cells | CPU limit of each cell in production Compose. Default `1`. Use whole numbers: each CPU adds one nginx worker, up to eight, and a fraction only adds pauses. See [Hardware requirements](../operations/hardware-requirements.md) |
 | `EDGE_CELL_MEMORY` | cells | Memory limit of each cell in production Compose. Default `512m` |
 | `EDGE_CACHE_MAX_SIZE` | cells | Disk that the four cache areas of each cell share, for example `200g`, from `1g` to `64t`. Unset keeps the default sizes (13.25 GiB in all). A cell with an invalid value does not start. See [Limits](limits.md#standard-cell-resources) |
+| `EDGE_PEER_CACHE` | cells | `true` shares one cache among the edge hosts of a PoP. Default off. Fleet sets it for the PoPs named with `peer-cache enable`. See [One cache per PoP](../operations/peer-cache.md) |
+| `EDGE_PEER_HOT_REQUESTS` | cells | Requests, at most a second apart, after which an object another host owns is also stored on this host. Default `2`, from `1` to `10000`. Applies only with `EDGE_PEER_CACHE` |
+| `EDGE_PEER_LISTEN` | cells | Addresses and ports of the peer listener inside the cell, comma separated. Default `8445,[::]:8445` |
 | `EDGE_AGENT_CPUS` | edge agent | CPU limit of the edge agent in production Compose. Default `1` |
 | `EDGE_AGENT_MEMORY` | edge agent | Memory limit of the edge agent in production Compose. Default `1g` |
 | `EDGE_GATEWAY_CPUS` | edge gateway | CPU limit of the edge gateway in production Compose. Default `2` |

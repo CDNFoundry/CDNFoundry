@@ -223,6 +223,7 @@ const operate = [
       { text: 'Set up HA step by step', link: '/operations/set-up-control-plane-ha' },
       { text: 'Application nodes', link: '/operations/application-nodes' },
       { text: 'Scaling', link: '/operations/scaling' },
+      { text: 'One cache per PoP', link: '/operations/peer-cache' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
       { text: 'Incident runbooks', link: '/operations/runbooks' },
