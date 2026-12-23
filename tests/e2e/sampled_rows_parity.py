@@ -22,6 +22,7 @@ import collections
 import json
 import os
 import pathlib
+import random
 import sys
 import tempfile
 import threading
@@ -76,8 +77,6 @@ def main() -> None:
     suffix = uuid.uuid4().hex[:8]
     network = f"cdnf-e2e-sampled-{suffix}"
     names = {key: f"cdnf-e2e-sampled-{key}-{suffix}" for key in ("ch", "vector", "origin", "cell", "control")}
-    third = int(suffix[:2], 16) % 200 + 20
-    vector_ip = f"172.30.{third}.10"
 
     def clickhouse(sql: str) -> list[list[str]]:
         out = run("docker", "exec", names["ch"], "clickhouse-client", "-u", "cdnf", "--password", PASSWORDS["cdnf"], "-q", sql).stdout
@@ -86,7 +85,13 @@ def main() -> None:
     def address(container: str, field: str) -> str:
         return json.loads(run("docker", "inspect", container).stdout)[0]["NetworkSettings"]["Networks"][network][field]
 
-    run("docker", "network", "create", "--ipv6", "--subnet", f"172.30.{third}.0/24", "--subnet", f"fd00:cda:{suffix[:4]}::/64", network)
+    # The collector needs a fixed address, so the network needs a chosen subnet: take one nothing else holds.
+    for third in random.sample(range(20, 220), 20):
+        if run("docker", "network", "create", "--ipv6", "--subnet", f"172.30.{third}.0/24", "--subnet", f"fd00:cda:{suffix[:4]}::/64", network, check=False).returncode == 0:
+            break
+    else:
+        raise RuntimeError("no free test subnet in 172.30.0.0/16")
+    vector_ip = f"172.30.{third}.10"
     try:
         with tempfile.TemporaryDirectory(prefix="cdnf-e2e-sampled-") as directory:
             tmp = pathlib.Path(directory)
