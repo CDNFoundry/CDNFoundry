@@ -20,6 +20,7 @@ The price is memory. The PHP container used 474 MiB with Octane against 97 MiB w
 - **It does not start.** Fleet waits for Octane to answer before it sends the web server to it. The web server keeps using PHP-FPM, and users see no change.
 - **It stops while running.** The panels and the API of that node answer `502 Bad Gateway` until it is back. Docker restarts it. Edge servers, DNS, and visitors of your sites are not affected: they never use it.
 - **One worker crashes.** The request it was answering fails, and a new worker takes its place.
+- **A request runs for 60 seconds.** The web server answers `504 Gateway Timeout`, and the worker that was stuck is replaced.
 - **To go back,** set the node to PHP-FPM and apply it. See [Turn it off](#turn-it-off). Users stay signed in.
 
 ## Who needs it
@@ -44,6 +45,7 @@ Turn it on if people find the panel or your API clients find the API slow, and t
 | Memory of one worker | PHP's `memory_limit`, 128 MiB |
 | Memory of the container | 1 GiB |
 | Time for one request | 60 seconds, the same bound as the web server's |
+| Task workers | None |
 | Processes in the container | 128 |
 
 Add 1 GB to the memory of a host that runs it. See [Hardware requirements](hardware-requirements.md).
@@ -91,7 +93,7 @@ docker compose --env-file .env.prod -f compose.prod.yml --profile octane rm -sf 
 
 ## Deploys and restarts
 
-When the container stops, Octane takes no new request and finishes the ones it is running, for at most 60 seconds. While the new container starts, requests to that node can fail for some seconds, as when `core` is replaced under PHP-FPM.
+When the container stops, Octane takes no new request, finishes the ones it is running, for at most 60 seconds, and exits. An idle server stops in a few seconds. While the new container starts, requests to that node can fail for some seconds, as when `core` is replaced under PHP-FPM.
 
 ## Limits of the mode
 
