@@ -223,6 +223,8 @@ echo json_encode($tokens);""").splitlines()[-1])
         serving()
         processes = docker("top", name("octane"), "-eo", "pid,args")
         assert "swoole" in processes and "php-fpm" not in processes, processes
+        # Five request workers and no task workers, whatever the number of CPUs of the host.
+        assert "task worker" not in processes and processes.count("swoole") <= 8, processes
         assert "php-fpm" in docker("top", name("core"), "-eo", "pid,args")
         results["server"] = "Octane on Swoole answers; PHP-FPM keeps running in core"
         assert web_client().request("GET", "/edge/v1/anything")[0] == 404
@@ -317,6 +319,23 @@ echo json_encode($tokens);""").splitlines()[-1])
         all_answer("recycling")
         results["recycling"] = f"{len(statuses)} requests, every worker replaced, none failed"
         results["memory"] = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", name("octane"))
+        anon = int(re.search(r"^anon (\d+)", docker("exec", name("octane"), "cat", "/sys/fs/cgroup/memory.stat"), re.M).group(1))
+        assert anon < 768 * 1024 * 1024, f"workers hold {anon} bytes of the 1 GiB limit"
+
+        # A request that never ends is cut off after 60 seconds and its worker replaced.
+        def workers() -> set[str]:
+            return {line.split()[0] for line in docker("top", name("octane"), "-eo", "pid,args").splitlines() if "swoole" in line}
+        before = workers()
+        lock = subprocess.Popen(["docker", "exec", name("db"), "psql", "-U", "cdnf", "-d", "cdnf", "-h", "127.0.0.1", "-c",
+                                 "begin; lock table domains in access exclusive mode; select pg_sleep(75); commit;"], stdout=subprocess.DEVNULL)
+        time.sleep(1)
+        started = time.monotonic()
+        status = api("first", tokens, "/api/domains")[0]
+        assert status in (502, 504) and time.monotonic() - started < 70, (status, time.monotonic() - started)
+        wait("a new worker", lambda: workers() - before, 30)
+        lock.wait(60)
+        all_answer("runaway request")
+        results["request_limit"] = f"a blocked request answered {status} after 60 s, its worker was replaced and every later request answered"
 
         # Stopping Octane (a deploy) finishes the request that is running.
         lock = subprocess.Popen(["docker", "exec", name("db"), "psql", "-U", "cdnf", "-d", "cdnf", "-h", "127.0.0.1", "-c",
@@ -331,6 +350,7 @@ echo json_encode($tokens);""").splitlines()[-1])
             stopping.result(90)
         lock.wait(30)
         assert status == 200 and "first.example.test" in body, f"the running request answered {status}: {body[:200]}"
+        assert time.monotonic() - started < 30, "the stop waited for more than the running request"
         results["graceful_stop"] = f"the request running at stop answered 200; the container stopped {round(time.monotonic() - started, 1)} s later"
 
         # Back to PHP-FPM: the same session works.
