@@ -129,7 +129,7 @@ def make_certificate(directory: pathlib.Path, name: str) -> tuple[str, str]:
 
 
 class Edge:
-    NAMES = ["shared.test", "other.test", "waf.test", "legacy.test", "banned.test", "tight.test", "counted.test", "bench.test"]
+    NAMES = ["shared.test", "other.test", "waf.test", "legacy.test", "banned.test", "tight.test", "counted.test", "bench.test", "slow.test"]
 
     def __init__(self, directory: pathlib.Path):
         self.directory = directory
@@ -152,6 +152,8 @@ class Edge:
                 config["security"]["limits"]["tls_handshakes_per_second"] = 3
             if name == "bench.test":
                 config["security"]["limits"].update(requests_per_second=1000000, request_burst=1000000, connections_per_client=4096, connections_per_domain=8192)
+            if name == "slow.test":
+                config["security"]["limits"]["maximum_request_duration"] = 3
             hosts[name] = config
         document = {"schema_version": 1, "sequence": 1, "generation_id": "e2e-http3", "ip_lists": {}, "hosts": hosts,
                     "certificates": {name: certificate_record(name, material) for name, material in certificates.items()}}
@@ -201,8 +203,13 @@ def udp_listeners() -> set[str]:
 
 def access_log(host: str) -> list[dict]:
     lines = run("docker", "logs", CELL).stdout.splitlines()
-    entries = [json.loads(line.split("cdnfoundry_edge: ")[-1]) for line in lines if line.startswith("{") and '"hostname"' in line]
-    return [entry for entry in entries if entry["hostname"] == host]
+    entries = []
+    for line in (line for line in lines if line.startswith("{") and f'"hostname":"{host}"' in line):
+        try:
+            entries.append(json.loads(line))
+        except ValueError as error:
+            raise AssertionError(f"a log line of {host} is not JSON ({error}): {line[:600]}") from error
+    return entries
 
 
 def usage_requests(domain: int) -> int:
@@ -258,8 +265,14 @@ def bounds() -> None:
     for address, expected in ((V4, 403), (V6, 200)):
         assert curl("banned.test", address=address)["status"] == expected, address
     assert curl("shared.test", "/", "-d", "x" * 2000)["status"] == 413, "the body limit"
-    streamed = curl("shared.test", "/", "-X", "POST", "-H", "Content-Length:", "--data-binary", "x" * 2000)
-    assert streamed["status"] == 413, ("the body limit without a length", streamed)
+    for version in ("--http3-only", "--http2"):
+        streamed = curl("shared.test", "/", "-X", "POST", "-H", "Content-Length:", "--data-binary", "x" * 2000, version=version)
+        assert streamed["status"] == 413, ("the body limit without a length", version, streamed)
+        small = curl("shared.test", "/", "-X", "POST", "-H", "Content-Length:", "--data-binary", "x" * 100, version=version)
+        assert small["status"] == 200 and small["body"] == "echo " + "x" * 100, (version, small)
+        dripped = shell(f"(for i in 1 2 3 4 5 6 7 8; do printf x; sleep 1; done) | curl -sk -o /dev/null -m 30 {version} -X POST -T - "
+                        f"--resolve slow.test:443:{V4} -w '%{{http_code}}' https://slow.test/form", check=False)
+        assert dripped == "408", ("the request duration without a length", version, dripped)
     crowded = curl("shared.test", "/", *[part for number in range(150) for part in ("-H", f"X-Number-{number}: 1")])
     assert crowded["status"] == 431, ("too many headers", crowded)
     assert curl("shared.test", "/", "-H", "X-Big: " + "b" * 40000)["status"] in (0, 400, 431), "an oversized header"

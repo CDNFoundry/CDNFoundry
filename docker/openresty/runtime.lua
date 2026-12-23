@@ -2964,10 +2964,16 @@ local function emergency_actions(dictionary)
     return control.actions
 end
 
+-- Whether a request can carry a body that no Content-Length announces. HTTP/1.1 says so with Transfer-Encoding; HTTP/2
+-- and HTTP/3 need no header for it, so only reading the stream tells.
+function M.unannounced_body_possible()
+    return ngx.var.http_transfer_encoding ~= nil or ngx.req.http_version() >= 2
+end
+
 local function body_size()
     local length = tonumber(ngx.var.http_content_length)
     if length then return length end
-    if not ngx.var.http_transfer_encoding then return 0 end
+    if not M.unannounced_body_possible() then return 0 end
     ngx.req.read_body()
     local data = ngx.req.get_body_data()
     if data then return #data end
@@ -3234,11 +3240,13 @@ function M.receive_body_within_limit(limits)
     local duration = tonumber(limits.maximum_request_duration)
     if not duration or duration <= 0 then return true end
     local length = tonumber(ngx.var.http_content_length)
-    if (length == nil or length <= 0) and not ngx.var.http_transfer_encoding then return true end
+    if (length or 0) <= 0 and not M.unannounced_body_possible() then return true end
     if length and length > (tonumber(limits.maximum_request_body_size) or 8388608) then return true end
     local remaining = duration - (ngx.now() - ngx.req.start_time())
     if remaining <= 0 then return false end
     local reader = ngx.thread.spawn(function() ngx.req.read_body(); return true end)
+    -- A request whose body has already arrived, or that has none, needs no timer.
+    if coroutine.status(reader) == "zombie" then return ngx.thread.wait(reader) end
     local clock = ngx.thread.spawn(function() ngx.sleep(remaining); return false end)
     local _, finished = ngx.thread.wait(reader, clock)
     ngx.thread.kill(reader)
