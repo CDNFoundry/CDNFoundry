@@ -44,6 +44,9 @@ Code path: `docker/vector/vector.yaml` (sources, redaction, the ClickHouse sinks
 | Sensitive fields | Authorization, cookies, bodies, request query strings, and referrer query strings are removed before storage |
 | Ingest authenticity | Vector accepts edge events only with the node secret (HTTP `Authorization`, or the proof every cell adds to its access-log line). Forged events are dropped |
 
+A sampled domain's own rows are a part of its requests, so its
+[sampled lists and timings](logs.md#which-requests-are-kept) are estimates.
+
 ::: warning Analytics is not authoritative
 If ClickHouse loses data, some intervals are partial. This never changes DNS,
 edge state, security decisions, certificate selection, or serving.
@@ -52,6 +55,17 @@ edge state, security decisions, certificate selection, or serving.
 Vector sends events straight to ClickHouse. The control plane only queries
 bounded results. It does not receive raw traffic and does not store it in
 PostgreSQL.
+
+## How requests are counted
+
+For a domain that keeps every request row, the rollups are built from those
+rows. For a [sampled domain](logs.md#which-requests-are-kept), each cell counts
+every request in memory and sends the totals every few seconds to the collector,
+and the rollups are built from those totals. They stay exact whatever the sample
+is. A cell keeps the totals it could not deliver and sends them again, so they
+survive a collector restart or a configuration reload. Its queue is
+[bounded](../reference/limits.md#analytics-and-telemetry). A cell that is
+stopped or restarted loses the totals it had not delivered.
 
 ## When analytics are unavailable
 
