@@ -155,7 +155,19 @@ scripts/cdnfoundry-fleet clickhouse replace --member ck-2 --with-node ck-4
 
 A removed server first stops receiving reads and writes, then waits until another replica holds all of its rows. Fleet refuses to remove the only replica of a shard, and refuses to remove a Keeper member: replace it instead. When a host is dead, add `--failed`: Fleet disables it and does not try to reach it.
 
-If a step fails, Fleet restores the inventory from before the change and activates it. If that also fails, fix the cause and run `scripts/cdnfoundry-fleet clickhouse rollback`. A `disable` that has started to turn tables back is finished forward instead.
+If a step fails, Fleet restores the inventory from before the change and activates it. If that also fails, fix the cause and run `scripts/cdnfoundry-fleet clickhouse rollback`.
+
+Some changes pass a point after which going back would lose rows or leave a member that cannot write. From there, Fleet keeps the change and finishes it, and its message says so:
+
+| Change | Point after which it only goes forward |
+| --- | --- |
+| `add` | The hosts are told to read and write the new server |
+| `remove` | Another replica holds every row, and Keeper is told to forget the server. With `--failed`, as soon as the dead host is disabled |
+| `replace` of a server | The same two points, one for the new server and one for the old |
+| `replace` of a Keeper member | The old member has left the quorum |
+| `disable` | The tables of your first server start to turn back |
+
+For example, if the connection to a host drops while `add` is telling the hosts about `ch-2`, the server stays a member and `clickhouse rollback` completes the remaining steps.
 
 ## Cold storage for old data
 
