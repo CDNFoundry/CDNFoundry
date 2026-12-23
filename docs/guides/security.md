@@ -958,9 +958,9 @@ Under attack mode is `POST /api/domains/{domain}/incident` (and `DELETE` to end 
 Quarantine is `POST /api/admin/domains/{domain}/quarantine`, reversed by `.../return-to-normal`. Pool actions
 include `POST /api/admin/edge-pools/{pool}/maintenance` and `.../withdraw`.
 
-The WAF detects common application attacks all the time, at the domain's Off,
-Observe, Recommended, or High sensitivity choice. Under attack mode raises it to
-blocking at high sensitivity only while it is on.
+The managed WAF runs at the level the domain chose: Off (the default), Observe,
+Recommended, or High sensitivity. Under attack mode raises it to blocking at high
+sensitivity only while it is on.
 
 ### Recover
 
