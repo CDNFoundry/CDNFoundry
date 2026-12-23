@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import ha
+from . import database_cluster, ha
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -30,7 +30,7 @@ from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as o
 # The hub, object-store, and usage rows are estimates from their container limits; every role has a row.
 HARDWARE_MINIMUMS = {
     "control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8),
-    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4),
+    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4), "database": (2, 4),
 }
 MINIMUM_HUBS_PER_REGION = 2
 MINIMUM_POPS = 2
@@ -42,7 +42,7 @@ CLI = "scripts/cdnfoundry-fleet"
 # Rule ids in the order the review lists them when severity is equal.
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
-    "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "object-store-nodes", "hardware-minimum",
+    "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
 )
 
 # What each rule is called on screen. The id stays the stable name in scripts and documentation.
@@ -56,6 +56,7 @@ RULE_TITLES = {
     "hub-not-on-pop": "A hub sits on a PoP host",
     "monitoring-off-edge": "Monitoring runs on an edge host",
     "control-standby-location": "The control standby shares a location",
+    "database-member-location": "Database cluster members share a location",
     "object-store-nodes": "The object store is too small or in one place",
     "hardware-minimum": "A host is below the minimum hardware",
 }
@@ -82,6 +83,8 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
      "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once."},
     {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
      "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
+    {"role": "database", "via_node_add": False, "steps": ["add-node --database-member standby|witness|replica --private-address <address>"], "then": "database enable",
+     "why": "Database nodes hold nothing until `database enable` installs them; `node add` refuses them. A later replica joins with `database add-replica`."},
     {"role": "usage", "via_node_add": False, "steps": ["add-node", "bootstrap --node <node>"], "then": "configure-database --target usage ...",
      "why": "A usage node holds the usage database, so `node add` refuses it. Install it with `bootstrap`, then point usage at it."},
 )
@@ -372,6 +375,25 @@ def _control_standby(state: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
+def _database_members(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The standby and the witness must not fail together with the control node: they are two of the three votes."""
+    control = next((n for n in _enabled(state, {"control"})), None)
+    standby, witness = database_cluster.member(state, "standby"), database_cluster.member(state, "witness")
+    if not control or not standby:
+        return []
+    command = f"{CLI} database status"
+    if standby["location"] == control["location"]:
+        return [_finding("database-member-location", ERROR, [control["name"], standby["name"]], f"The database standby {standby['name']} is in {standby['location']}, the location of the control node {control['name']}. One failure there loses both copies of the database.",
+                         "Put the standby in another location: add a new standby node there and run `database replace`.", command=command)]
+    if witness and witness["location"] in {control["location"], standby["location"]}:
+        return [_finding("database-member-location", WARNING, [witness["name"]], f"The database witness {witness['name']} is in {witness['location']}, with another voting member. Losing that location loses two of the three votes, and writes stop.",
+                         "Put the witness in a third location: add a new witness node there and run `database replace`.", command=command)]
+    if control.get("provider") and control.get("provider") == standby.get("provider"):
+        return [_finding("database-member-location", WARNING, [control["name"], standby["name"]], f"The database standby {standby['name']} has the same provider ({standby['provider']}) as the control node. One provider failure loses both copies.",
+                         "Move the standby to a host of another provider with `database replace`.", command=command)]
+    return []
+
+
 def _object_store(state: dict[str, Any]) -> list[dict[str, Any]]:
     if object_store_kind(state) != "distributed":
         return []
@@ -440,6 +462,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _hub_not_on_pop(state)
     findings += _monitoring_off_edge(state)
     findings += _control_standby(state)
+    findings += _database_members(state)
     findings += _object_store(state)
     findings += _hardware(state, hardware)
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))

@@ -462,7 +462,7 @@ def _node_arguments(
     target.add_argument("--monitor-ipv6", help="IPv6 address the monitoring role reaches this node on")
     target.add_argument("--log-ipv4", help="IPv4 address the log collector reaches this node on")
     target.add_argument("--log-ipv6", help="IPv6 address the log collector reaches this node on")
-    target.add_argument("--private-address", help="Address on the private network or VPN between the control node and the application nodes")
+    target.add_argument("--private-address", help="Address on the private network or VPN that joins the control node with the application and database nodes")
     target.add_argument("--database-member", choices=DATABASE_MEMBERS, help="What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica")
     target.add_argument("--release", help="Release manifest version to deploy to this node")
     target.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE environment setting for this node; repeat for more")

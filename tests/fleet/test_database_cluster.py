@@ -10,6 +10,7 @@ from test_application_nodes import app, compose, control, render
 from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  (fixtures)
 
 from cdnfoundry_fleet import database_cluster as model
+from cdnfoundry_fleet import node_lifecycle
 from cdnfoundry_fleet.common import FleetError, ValidationError
 from cdnfoundry_fleet.database_ops import DatabaseOps
 from cdnfoundry_fleet.state import FleetState
@@ -193,7 +194,7 @@ def test_a_failed_enable_rolls_back_to_the_single_database(store, tmp_path) -> N
         ops.enable()
     assert ops.last_change()["status"] == "failed"
     with pytest.raises(ValidationError):
-        ops.disable() if False else ops._begin("switchover")
+        ops._begin("add-replica")
     hosts.fail = ""
     hosts.calls.clear()
     assert ops.rollback()["database_failover"] == "off"
@@ -242,3 +243,10 @@ def test_changes_are_refused_while_the_feature_is_off(store, tmp_path) -> None: 
     for action in ("disable", "switchover", "add-replica", "remove-replica", "replace"):
         assert "off" in ops.plan(action, "db-1", "db-2").refusal
     assert ops.status()["database_failover"] == "off"
+
+
+def test_node_commands_leave_database_nodes_to_the_database_commands(store) -> None:  # noqa: F811
+    fleet(store)
+    assert "database enable" in node_lifecycle.plan_add(store.load(), "db-1").refusal
+    turn_on(store)
+    assert "database disable" in node_lifecycle.plan_remove(store.load(), "db-1").refusal
