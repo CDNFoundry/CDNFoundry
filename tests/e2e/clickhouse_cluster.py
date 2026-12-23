@@ -8,7 +8,7 @@ edge collector sends through two hubs. A replica, a Keeper member, a hub and the
 while events keep arriving, and afterwards every request must be counted exactly once, in the rollups and in the raw
 rows. At the end the control plane's own analytics code reads the cluster, and finds it unavailable when it is stopped.
 
-It needs about 4 GB of memory and takes about fifteen minutes. The development stack is never touched. Run from the
+Each ClickHouse server is held to 1 GB. It needs about 4 GB of memory and takes fifteen minutes or more. The development stack is never touched. Run from the
 repository root:
 
     python3 tests/e2e/clickhouse_cluster.py
@@ -106,6 +106,8 @@ class Fleet:
                 service["image"] = RELAY_IMAGE
             if name in {"clickhouse-keeper", "vector", "telemetry-hub"}:
                 service["mem_limit"] = "512m"
+            if name == "clickhouse":
+                service["mem_limit"] = "1g"  # the product default is larger than a shared test machine can give each server
             if name == "vector":
                 service["ports"] = ["127.0.0.1::8686"]
         volumes = {source for service in services.values() for source in
