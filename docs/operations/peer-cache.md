@@ -31,7 +31,8 @@ flowchart LR
 | Origin | The host that contacts the origin applies the origin checks of [Proxy and origins](../guides/proxy-and-origins.md). The origin sees the visitor's address and scheme as before |
 | Requests that skip the cache | Requests with `Authorization`, a `Range`, a cookie that is not ignored, an upgrade, or development mode never take the hop |
 | Copies on the receiving host | An object is also stored where the visitor arrived once that host has been asked for it five times, each request at most a second after the one before (`EDGE_PEER_HOT_REQUESTS`, default 5). Such a copy expires no later than the owner's, except after the origin confirmed an unchanged object, when it lasts at most 10 seconds |
-| Cache status | A miss that the owner answered from its cache is reported as that status, for example `HIT`, in the response header, the logs, analytics and usage |
+| Cache status | A miss that the owner answered from its cache is reported as that status, for example `HIT`, in the response header, the logs, analytics and usage. It is not counted as an origin request |
+| Row sampling | A request is counted once, on the host the visitor reached |
 | Purge | Every host applies every purge, as without the option. The request to the owner carries the epoch and URL purge generation of the asking host, and the owner uses the newer of the two, so a host that has not applied a purge cannot put the old object back |
 | Two hosts with different cache settings | The owner refuses and the receiving host asks the origin itself, until both hold the same snapshot |
 
@@ -73,6 +74,10 @@ To turn it off, run `peer-cache disable sin`, then `apply-config`. Copies alread
 
 The **Topology** review reports `peer-cache` when an enabled PoP no longer has two hosts with addresses. The hosts then render without the option.
 
+## With host network mode
+
+A host in [host network mode](edge-host-network.md) can share its cache too. No port is published by Docker: the cell of number `N` itself listens on the host's private address, TCP `18600` plus `N`, and `firewall.sh` filters those ports on the input path. The private address must exist on the host when the cell starts. If it does not, the cell serves without the shared cache until it is restarted.
+
 ## Sizing and limits
 
 | Bound | Value |
@@ -85,11 +90,13 @@ The **Topology** review reports `peer-cache` when an enabled PoP no longer has t
 | Connections to peers | At most 30 idle connections kept per worker |
 | Added latency | One round trip on the private network plus the owner's lookup, for a miss of a key another host owns |
 
+Several requests that arrive together for one object the receiving host does not keep can wait up to half a second on each other, as requests for one object that is not yet cached do.
+
 The private network now carries the misses: size it for the cache miss traffic of the PoP, not only for control traffic.
 
 ## Without Fleet
 
-A cell turns the option on with `EDGE_PEER_CACHE=true` and reads `/run/peer-cache` (see [Configuration](../reference/configuration.md)). The directory holds `ca.crt`, `node.crt` and `node.key` (both server and client use, with the name `peer.cdnfoundry.internal`) and `peers.json`:
+A cell turns the option on with `EDGE_PEER_CACHE=true` (on the host network it also needs `EDGE_PEER_LISTEN` with its own private address and port) and reads `/run/peer-cache` (see [Configuration](../reference/configuration.md)). The directory holds `ca.crt`, `node.crt` and `node.key` (both server and client use, with the name `peer.cdnfoundry.internal`) and `peers.json`:
 
 ```json
 {"schema_version": 1, "self": "sin-1", "members": [
