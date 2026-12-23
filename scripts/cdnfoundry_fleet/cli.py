@@ -35,7 +35,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -412,6 +412,9 @@ def parser() -> argparse.ArgumentParser:
     pf.add_argument("--syn-per-second", type=int, help="New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000)")
     pf.add_argument("--udp-per-second", type=int, help="UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000)")
     pf.add_argument("--interface", action="append", default=[], help="Public interface to attach to; repeat for several (default: the interfaces of the default routes)")
+    hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `status` shows where a host is")
+    hn.add_argument("host_network_action", choices=["enable", "disable", "status"])
+    hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
     topo = sub.add_parser("topology", parents=[command_common], help="review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something")
     topo.add_argument("topology_action", choices=["review"], help="review lists each rule the design breaks, the change that fixes it, and the next node to add")
     topo.add_argument("--json", action="store_true", help="Print the result as JSON")
@@ -1530,6 +1533,17 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             print("\nNeeds attention:" + ("".join("\n  - " + f for f in found) if found else " nothing"))
             if len(recorded) < len(names):
                 print(f"\n{len(names) - len(recorded)} host(s) have not been read. Run with --refresh.")
+        return EXIT_OK
+    if args.command == "host-network":
+        from . import host_network
+
+        if args.host_network_action == "status":
+            print(json.dumps(host_network.status(engine, args.node), indent=2))
+            return EXIT_OK
+        if not args.node:
+            raise ValidationError(f"{args.host_network_action} needs a node name")
+        action = host_network.enable if args.host_network_action == "enable" else host_network.disable
+        print(json.dumps(action(engine, args.node)))
         return EXIT_OK
     if args.command == "packet-filter":
         from . import packet_filter

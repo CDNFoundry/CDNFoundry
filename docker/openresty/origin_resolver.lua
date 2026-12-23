@@ -7,6 +7,10 @@
 -- against the requesting origin's own allow and block lists, so a cached answer
 -- never lets through an address that the current origin would refuse.
 local resolver = require "resty.dns.resolver"
+
+-- Docker's embedded DNS, or the host's resolvers for a cell on the host network (EDGE_RESOLVERS).
+local nameservers = {}
+for address in (os.getenv("EDGE_RESOLVERS") or "127.0.0.11"):gmatch("%S+") do nameservers[#nameservers + 1] = address end
 local lrucache = require "resty.lrucache"
 
 local M = {}
@@ -31,7 +35,7 @@ function M.resolve(host, blocked, networks, blocked_networks, denied, response_t
     end
     local cached = cache:get(host)
     if cached then return first_allowed(cached, blocked, networks, blocked_networks, denied) end
-    local r = resolver:new{nameservers={"127.0.0.11"}, retrans=2, timeout=1000}
+    local r = resolver:new{nameservers=nameservers, retrans=2, timeout=1000}
     if not r then return nil, "dns_resolution_failed" end
     -- Individual resolver timeouts include retries and TCP fallback. Race the
     -- complete A/AAAA lookup against one deadline, then close all its sockets.

@@ -1173,7 +1173,7 @@ class FleetEngine:
         roles = {n: v["role"] for n, v in state["nodes"].items()}
         mon = state["features"]["monitoring"]
         hosts = {n for n, v in state["nodes"].items() if v["role"] == "monitoring"} | ({n for n, v in state["nodes"].items() if v["role"] == "control"} if mon["mode"] == "colocated" else set())
-        checks = run_checks(self.transport, targets, state["global"]["release"], roles, hosts, self.progress)
+        checks = run_checks(self.transport, targets, state["global"]["release"], roles, hosts, self.progress, state=state)
         missing = [n for n in state["nodes"] if n not in targets and (only is None or n in only)]
         extra = [Check(n, "SSH access stored", False, "run node-ssh") for n in missing]
         ingress = self.work / "ha" / "ingress.crt"

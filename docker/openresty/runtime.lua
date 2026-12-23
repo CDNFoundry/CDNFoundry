@@ -1377,6 +1377,20 @@ function M.select_certificate()
     local limits = effective_limits(config, security)
     local second = ngx.time()
     local budget = tonumber(limits.tls_handshakes_per_second) or 50
+    -- The per-client budget belongs to whoever sees the client. Behind the gateway that is the gateway; on the host
+    -- network it is this cell, which alone declares handshake_limits. A loopback peer is the gateway.
+    local clients = ngx.shared.handshake_limits
+    if clients then
+        local peer, kind = ssl.raw_client_addr()
+        if peer and kind ~= "unix" and not (kind == "inet" and peer:byte(1) == 127) then
+            -- An IPv6 client is counted by its /64.
+            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. name .. ":" .. second, 1, 0, 2)
+            if seen and seen > budget then
+                report_tls_failure("handshake_rate_exceeded", name)
+                error("tls_handshake_rate_exceeded")
+            end
+        end
+    end
     local handshakes = ngx.shared.domain_limits:incr("security:tls:domain:" .. tostring(config.domain) .. ":" .. second, 1, 0, 2)
     if not handshakes or handshakes > budget * handshake_domain_multiplier then
         report_tls_failure("handshake_rate_exceeded", name)
@@ -1554,7 +1568,10 @@ local function score_request(body_limit, off_list)
     if not waf_body.is_known(outcome) then return nil, outcome end
     local socket = ngx.socket.tcp()
     socket:settimeouts(200, 1000, 2000)
-    if not socket:connect("127.0.0.1", 9082) then return nil, "scoring_failed" end
+    local score_socket = os.getenv("EDGE_SCORE_SOCKET")
+    local connected
+    if score_socket then connected = socket:connect(score_socket) else connected = socket:connect("127.0.0.1", 9082) end
+    if not connected then return nil, "scoring_failed" end
     local lines = {ngx.req.get_method() .. " " .. (ngx.var.request_uri or "/") .. " HTTP/1.1", "Connection: close"}
     if off_list and #off_list > 0 then lines[#lines + 1] = "X-CDNF-Internal-WAF-Off: ," .. table.concat(off_list, ",") .. "," end
     for name, value in pairs(ngx.req.get_headers(100, true)) do
@@ -4452,6 +4469,8 @@ function M.passive_failures()
 				security_domains_dropped = security_dropped,
 				active_revision = state.sequence,
 				active_generation = state.generation_id,
+				-- Set only by a cell on the host network: which service addresses its running configuration holds.
+				listen_digest = ngx.var.cdn_listen_digest,
                 openresty_version = ngx.config.nginx_version,
                 ruleset_versions = ruleset_versions,
                 dataset_versions = state.dataset_versions,

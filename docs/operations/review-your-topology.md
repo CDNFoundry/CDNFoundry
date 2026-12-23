@@ -65,6 +65,7 @@ Each threshold comes from a page of this documentation or from the check Fleet a
 | `hub-not-on-pop` | A hub shares its PoP label with an edge host | Warning | Place each role: a hub is in the region, not on a PoP host |
 | `monitoring-off-edge` | The monitoring host or the central log host is an edge or `dns-edge` node | Warning | Place each role: monitoring is not on an edge |
 | `control-standby-location` | A control standby is in the location of the active node (error) or has its provider (warning). Only checked when high availability is on | Error or warning | [Control plane high availability](set-up-control-plane-ha.md) |
+| `host-network-store` | A host has [host network mode](edge-host-network.md) without the runtime store | Error | The mode needs the store |
 | `object-store-nodes` | A distributed object store has fewer than 3 enabled nodes (error), or all its nodes are in one location (warning) | Error or warning | [The object store](object-store.md): three nodes for two copies |
 | `hardware-minimum` | A host has fewer CPU cores or less memory than the minimum to start for its role | Warning | The **Minimum to start** column of [Hardware requirements](hardware-requirements.md): 4 vCPU and 8 GB for control, monitoring, edge, and `dns-edge`; 2 vCPU and 2 GB for DNS and hub; 2 vCPU and 4 GB for `object-store`, usage, and `application` |
 

@@ -5,6 +5,8 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from . import host_network
+from .common import FleetError
 from .ssh import SshError, Target
 
 
@@ -202,7 +204,19 @@ def monitoring_checks(transport: Any, target: Target) -> list[Check]:
     return [Check(target.name, "Watchdog alert firing", firing, "" if firing else "Prometheus does not report Watchdog")]
 
 
-def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: dict[str, str] | None = None, monitoring_hosts: set[str] | None = None, progress: Any = None) -> list[Check]:
+def host_network_check(transport: Any, target: Target, node: dict[str, Any], stage: str) -> Check:
+    def run(command: str) -> str:
+        r = transport.run(target, command)
+        if not r.ok:
+            raise FleetError(f"`{command[:60]}` failed")
+        return r.stdout
+
+    detail = host_network.check(run, {**node, "name": target.name}, stage)
+    return Check(target.name, f"Host network mode ({stage})", not detail, detail)
+
+
+def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: dict[str, str] | None = None, monitoring_hosts: set[str] | None = None, progress: Any = None,
+               state: dict[str, Any] | None = None) -> list[Check]:
     out: list[Check] = []
     roles = roles or {}
     if progress:
@@ -219,6 +233,10 @@ def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: 
                 out += control_components(transport, target)
             if target.name in (monitoring_hosts or set()):
                 out += monitoring_checks(transport, target)
+            node = (state or {}).get("nodes", {}).get(target.name)
+            stage = host_network.stage_of(state, {**node, "name": target.name}) if node else None
+            if stage:
+                out.append(host_network_check(transport, target, node, stage))
         if progress:
             bad = [c for c in out[before:] if not c.ok]
             made = len(out) - before
