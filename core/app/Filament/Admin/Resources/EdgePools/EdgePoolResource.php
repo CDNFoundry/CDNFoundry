@@ -164,17 +164,17 @@ class EdgePoolResource extends Resource
                 }),
                 Safeguard::confirm(Action::make('disable')->icon('phosphor-prohibit')->color('danger'), fn (EdgePool $record): ChangeImpact => ServingGuard::impact(['pools' => [$record->id => ['enabled' => false]]]))
                     ->visible(fn (EdgePool $record): bool => $record->enabled)->action(function (EdgePool $record, array $data, Action $action): void {
-                    if (DomainEdgePlacement::query()->where('active_pool_id', $record->id)->orWhere('target_pool_id', $record->id)->exists()) {
-                        Notification::make()->danger()->title('Move all active and target placements before disabling this pool')->send();
+                        if (DomainEdgePlacement::query()->where('active_pool_id', $record->id)->orWhere('target_pool_id', $record->id)->exists()) {
+                            Notification::make()->danger()->title('Move all active and target placements before disabling this pool')->send();
 
-                        return;
-                    }
-                    Safeguard::apply($action, fn () => ServingGuard::impact(['pools' => [$record->id => ['enabled' => false]]]), $record, $record->name, $data, function () use ($record): void {
-                        $record->update(['enabled' => false, 'revision' => $record->revision + 1]);
-                        AuditLog::record(auth()->user(), 'edge.pool_disabled', $record, ['revision' => $record->revision], request()->ip());
-                    });
-                    ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
-                }),
+                            return;
+                        }
+                        Safeguard::apply($action, fn () => ServingGuard::impact(['pools' => [$record->id => ['enabled' => false]]]), $record, $record->name, $data, function () use ($record): void {
+                            $record->update(['enabled' => false, 'revision' => $record->revision + 1]);
+                            AuditLog::record(auth()->user(), 'edge.pool_disabled', $record, ['revision' => $record->revision], request()->ip());
+                        });
+                        ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
+                    }),
                 Action::make('delete')->label('Delete')->icon('phosphor-trash')->color('danger')->requiresConfirmation()
                     ->visible(fn (EdgePool $record): bool => ! $record->enabled)
                     ->action(function (EdgePool $record): void {
@@ -196,12 +196,12 @@ class EdgePoolResource extends Resource
                     }),
                 Safeguard::confirm(Action::make('withdraw')->icon('phosphor-arrow-u-up-left')->color('danger'), fn (EdgePool $record): ChangeImpact => ServingGuard::impact(['pools' => [$record->id => ['withdrawn' => true]]]))
                     ->visible(fn (EdgePool $record): bool => ! $record->withdrawn)->action(function (EdgePool $record, array $data, Action $action): void {
-                    Safeguard::apply($action, fn () => ServingGuard::impact(['pools' => [$record->id => ['withdrawn' => true]]]), $record, $record->name, $data, function () use ($record): void {
-                        $record->update(['withdrawn' => true, 'revision' => $record->revision + 1]);
-                        AuditLog::record(auth()->user(), 'edge.pool_withdrawn', $record, ['revision' => $record->revision], request()->ip());
-                    });
-                    ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
-                }),
+                        Safeguard::apply($action, fn () => ServingGuard::impact(['pools' => [$record->id => ['withdrawn' => true]]]), $record, $record->name, $data, function () use ($record): void {
+                            $record->update(['withdrawn' => true, 'revision' => $record->revision + 1]);
+                            AuditLog::record(auth()->user(), 'edge.pool_withdrawn', $record, ['revision' => $record->revision], request()->ip());
+                        });
+                        ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
+                    }),
                 Action::make('restore')->icon('phosphor-arrow-counter-clockwise')->color('success')->visible(fn (EdgePool $record): bool => $record->withdrawn)->action(function (EdgePool $record): void {
                     $record->update(['withdrawn' => false, 'revision' => $record->revision + 1]);
                     AuditLog::record(auth()->user(), 'edge.pool_restored', $record, ['revision' => $record->revision], request()->ip());
