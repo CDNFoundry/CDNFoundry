@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Octane\OctaneServiceProvider;
 use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
@@ -38,6 +39,10 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(PlatformSettings::class, fn (): PlatformSettings => new PlatformSettings);
+        // The optional Octane mode: the package is not auto-discovered, so PHP-FPM, Horizon and the scheduler never load it.
+        if (config('octane.application_server') === 'octane') {
+            $this->app->register(OctaneServiceProvider::class);
+        }
         // Failed jobs in the database keep a bounded part of their exception.
         $this->app->extend('queue.failer', function (object $failer, $app): object {
             $config = $app['config']['queue.failed'];

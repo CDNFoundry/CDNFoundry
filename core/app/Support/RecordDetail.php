@@ -35,6 +35,12 @@ final class RecordDetail
     /** @var array<string, ?string> */
     private static array $names = [];
 
+    /** Forget the names read so far. A long-lived worker does this between requests, so a name is never stale or another user's. */
+    public static function forget(): void
+    {
+        self::$names = [];
+    }
+
     /**
      * One detail row in the shape the shared detail section renders.
      *
