@@ -67,6 +67,11 @@ survive a collector restart or a configuration reload. Its queue is
 [bounded](../reference/limits.md#analytics-and-telemetry). A cell that is
 stopped or restarted loses the totals it had not delivered.
 
+Delivery is at least once, for totals as for request rows. If the collector is
+stopped while it is still sending, or a reply is lost after the store saved a
+batch, the batch is sent again and counted twice. This can happen when the
+collector restarts just after a ClickHouse outage.
+
 ## When analytics are unavailable
 
 Both panels keep working without ClickHouse. Every page still opens, and each
