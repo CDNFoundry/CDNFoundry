@@ -93,7 +93,9 @@ def _keeper(state: dict[str, Any], node: str, base: dict[str, Any]) -> dict[str,
         "volumes": [f"./{GENERATED}/keeper.xml:/etc/clickhouse-keeper/keeper.xml:ro", f"clickhouse-keeper-{cluster.generation(state)}-{cluster.keeper_ids(state)[node]}:/var/lib/clickhouse"],
         "networks": {"telemetry": {"aliases": [cluster.keeper_name(node)]}, "egress": {}},
         "extra_hosts": _hosts(state, node),
-        "healthcheck": {"test": ["CMD-SHELL", f"clickhouse keeper-client -h 127.0.0.1 -p {cluster.KEEPER_PORT} -q ruok | grep -q imok"],
+        # The member listens for the others. It answers clients only once two of the three run, so waiting for that here would
+        # stop the first one from ever being started; Fleet asks for the quorum itself.
+        "healthcheck": {"test": ["CMD-SHELL", f"grep -qE ':{cluster.RAFT_PORT:04X} 0+:0000 0A' /proc/net/tcp /proc/net/tcp6"],
                         "interval": "10s", "timeout": "5s", "retries": 12, "start_period": "20s"},
     })
     _publish(state, node, service, (cluster.KEEPER_PORT, cluster.RAFT_PORT, cluster.METRICS_PORT))

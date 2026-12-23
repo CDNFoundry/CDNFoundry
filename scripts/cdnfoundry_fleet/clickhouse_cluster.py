@@ -546,7 +546,7 @@ def router_config(state: dict[str, Any]) -> str:
     }}
 """ for port, label in ((HTTP_PORT, "http"), (NATIVE_PORT, "native")))
     return ("# Rendered by cdnfoundry-fleet. Do not edit.\nworker_processes 1;\nerror_log /dev/stderr warn;\npid /var/run/nginx.pid;\n"
-            "events { worker_connections 2048; }\nstream {\n" + upstream(HTTP_PORT, "http") + upstream(NATIVE_PORT, "native") + listeners + "}\n")
+            "events { worker_connections 1000; }\nstream {\n" + upstream(HTTP_PORT, "http") + upstream(NATIVE_PORT, "native") + listeners + "}\n")
 
 
 # -- ports and firewall -------------------------------------------------------------------------------------
