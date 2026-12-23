@@ -52,7 +52,7 @@
                         <tr>
                             <th scope="col" class="text-left">Probe group</th>
                             <th scope="col" class="text-left" style="width: 7rem">Status</th>
-                            <th scope="col" class="text-end">Observation</th>
+                            <th scope="col" class="text-end" style="width: 8rem">Observation</th>
                         </tr>
                     </x-slot:header>
                             @foreach ($detail['signals']['active']['regions'] as $region)
@@ -83,8 +83,8 @@
                 <x-ui.data-table fixed caption="Finished down times found by scheduled probes" role="region" aria-label="{{ ucfirst($role) }} down times" tabindex="0" data-testid="origin-health-outages-{{ $role }}">
                     <x-slot:header>
                         <tr>
-                            <th scope="col" class="text-left">Started (UTC)</th>
-                            <th scope="col" class="text-left">Ended (UTC)</th>
+                            <th scope="col" class="text-left" style="width: 36%">Started (UTC)</th>
+                            <th scope="col" class="text-left" style="width: 36%">Ended (UTC)</th>
                             <th scope="col" class="text-end">Duration</th>
                         </tr>
                     </x-slot:header>
