@@ -49,8 +49,10 @@ const (
 	routeFailures = 3
 	// routeResume is how old a "serve" statement may be for a restarted agent to carry it over without waiting out the hold.
 	routeResume = time.Minute
-	// routeContactWindow is how recent the last answer of the source must be for lag to count against the host.
-	routeContactWindow  = 30 * time.Second
+	// routeContactGap is the longest silence between two answers of the source over which lag keeps counting.
+	routeContactGap = 2 * time.Minute
+	// routeBehindPoll is how soon the agent asks again while it is behind, so lag is confirmed soon after it passes the limit.
+	routeBehindPoll     = 3 * time.Second
 	routeUplinkSustain  = 10
 	routeUplinkRecovery = 15
 )
@@ -78,8 +80,8 @@ type routeConfig struct {
 	uplinkStatistics                  string
 }
 
-// lagClock measures how long the host has been behind one known target. It runs only while the source of that target answers,
-// and it restarts at each target the host reaches, so steady change is not mistaken for staleness.
+// lagClock measures how long the host has been behind one known target. The time is taken only between answers of the source,
+// so silence proves nothing, and it restarts at each target the host reaches, so steady change is not mistaken for staleness.
 type lagClock struct {
 	head, applied, target uint64
 	since, contact        time.Time
@@ -87,13 +89,18 @@ type lagClock struct {
 }
 
 func (l *lagClock) observe(now time.Time, head, applied uint64) {
+	if !l.contact.IsZero() && now.Sub(l.contact) > routeContactGap {
+		l.since = time.Time{}
+	}
 	l.head, l.applied, l.contact = max(head, applied), applied, now
 }
 
 // lost forgets elapsed time: an outage is not the host's lag.
 func (l *lagClock) lost() { l.contact, l.since = time.Time{}, time.Time{} }
 
-func (l *lagClock) lag(now time.Time, limit time.Duration) time.Duration {
+func (l *lagClock) behind() bool { return !l.contact.IsZero() && l.applied < l.head }
+
+func (l *lagClock) lag(limit time.Duration) time.Duration {
 	if l.target != 0 && l.applied >= l.target {
 		l.target, l.since, l.stale = 0, time.Time{}, false
 	}
@@ -101,18 +108,17 @@ func (l *lagClock) lag(now time.Time, limit time.Duration) time.Duration {
 		l.since, l.stale = time.Time{}, false
 		return 0
 	}
-	if l.contact.IsZero() || now.Sub(l.contact) > routeContactWindow {
-		// A host that was already stale stays stale until it catches up.
-		l.since = time.Time{}
+	// A host that was already stale stays stale until it catches up, also through an outage.
+	if l.contact.IsZero() {
 		return 0
 	}
 	if l.target == 0 {
 		l.target = l.head
 	}
 	if l.since.IsZero() {
-		l.since = now
+		l.since = l.contact
 	}
-	lag := now.Sub(l.since)
+	lag := l.contact.Sub(l.since)
 	if limit > 0 && lag > limit {
 		l.stale = true
 	}
@@ -333,6 +339,19 @@ func (h *routeHealth) noteLog(head, applied uint64, contact time.Time, rejected 
 	h.log.observe(contact, head, applied)
 }
 
+// pause returns how long the agent waits before its next synchronization.
+func (h *routeHealth) pause(wait time.Duration) time.Duration {
+	if h == nil {
+		return wait
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.artifacts.behind() || h.log.behind() {
+		return min(wait, routeBehindPoll)
+	}
+	return wait
+}
+
 // noteControlRequest keeps the control plane's drain instruction. An answer without the field leaves it as it was.
 func (h *routeHealth) noteControlRequest(withdraw *bool) {
 	if h == nil || withdraw == nil {
@@ -388,8 +407,8 @@ func (h *routeHealth) run(ctx context.Context) {
 func (h *routeHealth) tick(ctx context.Context, now time.Time) error {
 	found := h.check(ctx)
 	h.mu.Lock()
-	lag := h.artifacts.lag(now, h.cfg.storeLag)
-	logLag := h.log.lag(now, h.cfg.storeLag)
+	lag := h.artifacts.lag(h.cfg.storeLag)
+	logLag := h.log.lag(h.cfg.storeLag)
 	h.lagSeconds = int(max(lag, logLag).Seconds())
 	if h.artifacts.stale || h.log.stale {
 		found = append(found, reasonStale)
@@ -400,8 +419,8 @@ func (h *routeHealth) tick(ctx context.Context, now time.Time) error {
 	return h.publish(now, serving, reasons)
 }
 
-// decide applies the hysteresis: withdraw after routeFailures bad checks in a row, at once on request, and serve again only
-// after the host has been healthy for the whole hold time.
+// decide applies the hysteresis: withdraw after routeFailures bad checks in a row, at once on request or on a stale store
+// (which is already a sustained state), and serve again only after the host has been healthy for the whole hold time.
 func (h *routeHealth) decide(now time.Time, found []string) {
 	sort.Strings(found)
 	was := h.serving
@@ -419,7 +438,7 @@ func (h *routeHealth) decide(now time.Time, found []string) {
 	} else {
 		h.healthySince = time.Time{}
 		h.bad++
-		if !h.serving || h.bad >= routeFailures || slices.Contains(found, reasonRequested) {
+		if !h.serving || h.bad >= routeFailures || slices.Contains(found, reasonRequested) || slices.Contains(found, reasonStale) {
 			h.serving, h.reasons = false, found
 		}
 	}
@@ -688,11 +707,16 @@ func (c *client) configureRouteHealth() error {
 	return err
 }
 
-// noteRouteLog passes the change log position of a store filled from the log to route health.
-func (c *client) noteRouteLog(now time.Time) {
+// noteRouteLog passes the change log position of a store filled from the log to route health. asked is when this pass read the
+// log; a source that has not answered since then is an outage.
+func (c *client) noteRouteLog(asked time.Time) {
 	if c.routes == nil || !c.logApplyEnabled() {
 		return
 	}
 	applied, _ := c.logAppliedSequence()
-	c.routes.noteLog(c.changeLog.head, applied, c.changeLog.contactAt, c.logApplyBackoff(now))
+	contact := c.changeLog.contactAt
+	if contact.Before(asked) {
+		contact = time.Time{}
+	}
+	c.routes.noteLog(c.changeLog.head, applied, contact, c.logApplyBackoff(time.Now()))
 }

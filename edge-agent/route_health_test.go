@@ -28,16 +28,26 @@ func TestRouteLagCountsOnlyWhileTheSourceAnswers(t *testing.T) {
 
 	var outage lagClock
 	outage.observe(at(0), 11, 10)
-	outage.lag(at(0), limit)
+	outage.lag(limit)
 	outage.lost()
-	if outage.lag(at(3600), limit) != 0 || outage.stale {
+	if outage.lag(limit) != 0 || outage.stale {
 		t.Fatal("an outage that began while the host was behind must not make it stale")
 	}
 	var silent lagClock
 	silent.observe(at(0), 11, 10)
-	silent.lag(at(0), limit)
-	if silent.lag(at(3600), limit) != 0 || silent.stale {
+	silent.lag(limit)
+	if silent.lag(limit) != 0 || silent.stale {
 		t.Fatal("a source that stopped answering must not make the host stale")
+	}
+
+	// A long silence between two answers does not count, even without a reported failure.
+	var gap lagClock
+	gap.observe(at(0), 11, 10)
+	gap.lag(limit)
+	gap.observe(at(3600), 12, 10)
+	gap.lag(limit)
+	if gap.stale {
+		t.Fatal("silence must not count as lag")
 	}
 
 	var busy lagClock
@@ -45,7 +55,7 @@ func TestRouteLagCountsOnlyWhileTheSourceAnswers(t *testing.T) {
 		// Always one change behind, but every known target is reached.
 		head := uint64(100 + second)
 		busy.observe(at(second), head, head-5)
-		busy.lag(at(second), limit)
+		busy.lag(limit)
 		if busy.stale {
 			t.Fatalf("steady change was taken for staleness at %ds", second)
 		}
@@ -54,25 +64,25 @@ func TestRouteLagCountsOnlyWhileTheSourceAnswers(t *testing.T) {
 	var stuck lagClock
 	for second := 0; second <= 61; second++ {
 		stuck.observe(at(second), 50+uint64(second), 10)
-		stuck.lag(at(second), limit)
+		stuck.lag(limit)
 		if stuck.stale != (second > 60) {
 			t.Fatalf("stale=%v at %ds", stuck.stale, second)
 		}
 	}
 	stuck.lost()
-	stuck.lag(at(4000), limit)
+	stuck.lag(limit)
 	if !stuck.stale {
 		t.Fatal("a stale host stays stale until it catches up")
 	}
 	stuck.observe(at(4001), 200, 200)
-	if stuck.lag(at(4001), limit) != 0 || stuck.stale {
+	if stuck.lag(limit) != 0 || stuck.stale {
 		t.Fatal("catching up clears staleness")
 	}
 	var off lagClock
 	off.observe(at(0), 2, 1)
-	off.lag(at(0), 0)
+	off.lag(0)
 	off.observe(at(9000), 2, 1)
-	off.lag(at(9000), 0)
+	off.lag(0)
 	if off.stale {
 		t.Fatal("a zero limit turns the check off")
 	}
@@ -123,8 +133,19 @@ func TestRouteDecisionWithdrawsQuicklyAndReturnsSlowly(t *testing.T) {
 	if !step() || len(h.reasons) != 0 {
 		t.Fatal("a host healthy for the hold time serves again")
 	}
-	if step(reasonRequested) {
-		t.Fatal("a request withdraws at once")
+	for _, immediate := range []string{reasonRequested, reasonStale} {
+		h.serving = true
+		if step(immediate) {
+			t.Fatalf("%s withdraws at once", immediate)
+		}
+	}
+	h.artifacts.observe(now, 2, 1)
+	if h.pause(time.Minute) != routeBehindPoll {
+		t.Fatal("a host that is behind asks again soon")
+	}
+	h.artifacts.lost()
+	if h.pause(time.Minute) != time.Minute {
+		t.Fatal("an unreachable control plane keeps the backoff")
 	}
 }
 

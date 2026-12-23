@@ -334,9 +334,10 @@ func main() {
 			logger.Info("edge synchronization recovered", "event", "edge_sync_recovered", "edge_id", c.id.EdgeID)
 			lastFailure = ""
 		}
-		c.followChangeLog(time.Now())
+		asked := time.Now()
+		c.followChangeLog(asked)
 		c.refreshFromLog()
-		c.noteRouteLog(time.Now())
+		c.noteRouteLog(asked)
 		if err := c.processTasks(); err != nil {
 			failed = true
 			logger.Error("edge task polling failed", "event", "edge_task_poll_failed", "edge_id", c.id.EdgeID, "error_code", "edge_task_poll_failed", "error", err.Error())
@@ -354,7 +355,7 @@ func main() {
 		case <-ctx.Done():
 			logger.Info("edge agent stopped", "event", "service_stopped", "edge_id", c.id.EdgeID)
 			return
-		case <-time.After(nextInterval(failures, mathrand.Float64)):
+		case <-time.After(c.routes.pause(nextInterval(failures, mathrand.Float64))):
 		}
 	}
 }
