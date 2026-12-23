@@ -28,6 +28,11 @@ STALE_HANDSHAKE = 180
 STATUS_FILE = "deploy/network-status.json"  # under a sealed directory, so the vault keeps it
 
 
+def _proof_port() -> int:
+    """A port for one proof listener, away from the ports the roles and the tunnel use."""
+    return 20000 + secrets.randbelow(20000)
+
+
 class NetworkOps:
     def __init__(self, engine: Any, *, say: Callable[[str], None] | None = None, targets: dict[str, Target] | None = None) -> None:
         self.e, self.say = engine, say or engine.say
@@ -75,7 +80,6 @@ class NetworkOps:
     def prove(self, state: dict[str, Any], facts: dict[str, dict[str, Any]]) -> dict[str, tuple[str, str, bool]]:
         """For every pair, the first private addresses over which each host answered the other with a token only it was given."""
         proofs: dict[str, tuple[str, str, bool]] = {}
-        base = network.settings(state)["port"]
         for name in network.wanted(state):
             a, b = name.split("|")
             given = {a: network.entered(state, a, b), b: network.entered(state, b, a)}
@@ -84,7 +88,7 @@ class NetworkOps:
             sides = {node: [(given[node], False)] if given[node] else network.candidates(facts[node]) for node in (a, b)}
             pairs = [(x, y) for x, y in itertools.product(sides[a], sides[b]) if (":" in x[0]) == (":" in y[0])]
             for (first, manual_a), (second, manual_b) in pairs[:8]:
-                port = base + 10 + secrets.randbelow(20000)
+                port = _proof_port()
                 if (self._answers(state, a, first, b, second, port, secrets.token_hex(16))
                         and self._answers(state, b, second, a, first, port, secrets.token_hex(16))):
                     proofs[name] = (first, second, manual_a or manual_b)
@@ -325,7 +329,7 @@ class NetworkOps:
                     else:
                         row["handshake"] = max(ages)
             else:
-                port = section["port"] + 10 + secrets.randbelow(20000)
+                port = _proof_port()
                 if not self._answers(state, a, link["addresses"][a], b, link["addresses"][b], port, secrets.token_hex(16)):
                     row["problem"] = f"{b} did not answer {a} over this path"
             rows.append(row)

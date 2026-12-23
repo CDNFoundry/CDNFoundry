@@ -56,6 +56,7 @@ class Hosts:
         action, rest = words[at + 1], words[at + 2:]
         self.log.append((name, action))
         if background:
+            assert 0 < int(rest[1]) <= 65535, "a proof listener needs a real port"
             self.serving[(name, rest[0])] = rest[2]
             return Result(0, "", "")
         if action == "facts":
