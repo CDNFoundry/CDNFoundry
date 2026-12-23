@@ -122,13 +122,15 @@ class PKI:
             "additional_dns_names": additional_dns_names,
             "public_ipv4": node.get("public_ipv4"),
             "public_ipv6": node.get("public_ipv6"),
+            # Addresses of the private network that peers verify. Absent keeps certificates from before it unchanged.
+            **({"additional_ips": node["additional_ips"]} if node.get("additional_ips") else {}),
         }
         if key.exists() and cert.exists() and meta.exists():
             try:
                 current = json.loads(meta.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 current = {}
-            if all(current.get(k) == v for k, v in expected.items()):
+            if all(current.get(k) == v for k, v in expected.items()) and current.get("additional_ips") == expected.get("additional_ips"):
                 self._validate_pair(key, cert, ca=ca)
                 ensure_mode(key, 0o600)
                 ensure_mode(cert, 0o644)
@@ -148,6 +150,7 @@ class PKI:
                 sans.append(f"IP:{node['public_ipv4']}")
             if node.get("public_ipv6"):
                 sans.append(f"IP:{node['public_ipv6']}")
+            sans += [f"IP:{value}" for value in node.get("additional_ips") or []]
             ext.write_text(
                 "basicConstraints=critical,CA:FALSE\n"
                 "keyUsage=critical,digitalSignature,keyEncipherment\n"
