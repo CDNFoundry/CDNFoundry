@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from . import host_network, monitoring_cluster
+from . import clickhouse_cluster, host_network, monitoring_cluster
 from .common import FleetError
 from .ssh import SshError, Target
 
@@ -228,6 +228,26 @@ def member_checks(transport: Any, target: Target, state: dict[str, Any]) -> list
     return out
 
 
+def clickhouse_checks(transport: Any, target: Target, state: dict[str, Any]) -> list[Check]:
+    """A server's replicated tables are writable and every replica answers; a Keeper member answers."""
+    out: list[Check] = []
+    compose = f"cd {REMOTE} && docker compose --env-file .env.prod exec -T"
+    if target.name in clickhouse_cluster.replicas(state):
+        r = transport.run(target, f"{compose} clickhouse sh /cluster.sh status")
+        try:
+            status = json.loads(r.stdout.strip().splitlines()[-1]) if r.ok else {}
+            ok = bool(status) and int(status["readonly"]) == 0 and int(status["active"]) == int(status["replicas"])
+            detail = "" if ok else f"{status.get('readonly')} read-only table(s), {status.get('active')} of {status.get('replicas')} replicas active"
+        except (ValueError, KeyError, IndexError):
+            ok, detail = False, "ClickHouse does not answer"
+        out.append(Check(target.name, "ClickHouse replication", ok, detail))
+    if target.name in clickhouse_cluster.keeper_nodes(state):
+        r = transport.run(target, f"{compose} clickhouse-keeper clickhouse keeper-client -h 127.0.0.1 -p {clickhouse_cluster.KEEPER_PORT} -q ruok")
+        ok = r.ok and "imok" in r.stdout
+        out.append(Check(target.name, "Keeper member answers", ok, "" if ok else "no answer"))
+    return out
+
+
 def host_network_check(transport: Any, target: Target, node: dict[str, Any], stage: str) -> Check:
     def run(command: str) -> str:
         r = transport.run(target, command)
@@ -259,6 +279,8 @@ def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: 
                 out += monitoring_checks(transport, target)
             if state and monitoring_cluster.enabled(state):
                 out += member_checks(transport, target, state)
+            if state and clickhouse_cluster.enabled(state):
+                out += clickhouse_checks(transport, target, state)
             node = (state or {}).get("nodes", {}).get(target.name)
             stage = host_network.stage_of(state, {**node, "name": target.name}) if node else None
             if stage:

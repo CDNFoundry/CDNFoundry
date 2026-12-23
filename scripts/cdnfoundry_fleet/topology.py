@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import database_cluster, ha, host_network, monitoring_cluster
+from . import clickhouse_cluster, database_cluster, ha, host_network, monitoring_cluster
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -31,6 +31,7 @@ from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as o
 HARDWARE_MINIMUMS = {
     "control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8),
     "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4), "database": (2, 4), "observability": (4, 8),
+    "clickhouse": (4, 8), "clickhouse-keeper": (2, 2),
 }
 MINIMUM_HUBS_PER_REGION = 2
 MINIMUM_POPS = 2
@@ -42,7 +43,7 @@ CLI = "scripts/cdnfoundry-fleet"
 # Rule ids in the order the review lists them when severity is equal.
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
-    "hub-not-on-pop", "monitoring-off-edge", "monitoring-pair", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
+    "hub-not-on-pop", "monitoring-off-edge", "monitoring-pair", "clickhouse-spare", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
     "host-network-store",
 )
 
@@ -57,6 +58,7 @@ RULE_TITLES = {
     "hub-not-on-pop": "A hub sits on a PoP host",
     "monitoring-off-edge": "Monitoring runs on an edge host",
     "monitoring-pair": "A monitoring pair or cluster has no spare",
+    "clickhouse-spare": "The ClickHouse cluster has no spare",
     "control-standby-location": "The control standby shares a location",
     "database-member-location": "Database cluster members share a location",
     "object-store-nodes": "The object store is too small or in one place",
@@ -88,6 +90,10 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
      "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
     {"role": "observability", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "monitoring add --service prometheus|alertmanager|loki|grafana|central --member <node>",
      "why": "The host runs nothing until `monitoring add` gives it a member of the monitoring cluster."},
+    {"role": "clickhouse", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "clickhouse add --member <node>",
+     "why": "The host runs nothing until `clickhouse add` gives it a copy of a shard."},
+    {"role": "clickhouse-keeper", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "clickhouse enable --keeper <node> (three times)",
+     "why": "The host runs nothing until the ClickHouse cluster names it as one of its three Keeper members."},
     {"role": "database", "via_node_add": False, "steps": ["add-node --database-member standby|witness|replica --private-address <address>"], "then": "database enable",
      "why": "Database nodes hold nothing until `database enable` installs them; `node add` refuses them. A later replica joins with `database add-replica`."},
     {"role": "usage", "via_node_add": False, "steps": ["add-node", "bootstrap --node <node>"], "then": "configure-database --target usage ...",
@@ -381,6 +387,28 @@ def _monitoring_pairs(state: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _clickhouse(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """A shard with one copy, or copies and Keeper members that fail together."""
+    if not clickhouse_cluster.enabled(state):
+        return []
+    out: list[dict[str, Any]] = []
+    for shard, names in sorted(clickhouse_cluster.shards(state).items()):
+        present = [n for n in names if n in state["nodes"]]
+        if len(present) < 2:
+            out.append(_finding("clickhouse-spare", WARNING, present, f"ClickHouse shard {shard} has one replica. Losing it loses that shard's rows, and analytics stop until it returns.",
+                                "Add a second replica in another location.", command=f"{CLI} clickhouse add --member <node> --shard {shard}"))
+        elif len({state["nodes"][n]["location"] for n in present}) == 1:
+            out.append(_finding("clickhouse-spare", WARNING, present, f"Both replicas of ClickHouse shard {shard} are in {state['nodes'][present[0]]['location']}. One failure there loses both.",
+                                "Move one replica to another location.", command=f"{CLI} clickhouse replace --member {present[-1]} --with-node <node>"))
+    members = [n for n in clickhouse_cluster.keeper_nodes(state) if n in state["nodes"]]
+    places = [state["nodes"][n]["location"] for n in members]
+    if places and max(places.count(place) for place in places) > 1:
+        out.append(_finding("clickhouse-spare", WARNING, members, "Two of the three Keeper members share a location. Losing it stops new telemetry from being stored.",
+                            "Put each Keeper member in its own location, close enough to the servers for quick answers.",
+                            command=f"{CLI} clickhouse replace --member <keeper> --with-node <node>"))
+    return out
+
+
 def _control_standby(state: dict[str, Any]) -> list[dict[str, Any]]:
     if not ha.enabled(state):
         return []
@@ -494,6 +522,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _hub_not_on_pop(state)
     findings += _monitoring_off_edge(state)
     findings += _monitoring_pairs(state)
+    findings += _clickhouse(state)
     findings += _control_standby(state)
     findings += _database_members(state)
     findings += _object_store(state)
