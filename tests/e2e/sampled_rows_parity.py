@@ -194,6 +194,16 @@ def main() -> None:
             traffic("b")
             time.sleep(6)
             run("docker", "start", names["ch"])
+            # Let the collector empty its buffer first. Delivery is at least once: a collector stopped while it is still
+            # sending that backlog can send a batch a second time, which would count it twice.
+            for _ in range(180):
+                got = run("docker", "exec", names["ch"], "clickhouse-client", "-u", "cdnf", "--password", PASSWORDS["cdnf"], "-q",
+                          f"SELECT sum(requests) FROM cdnf.edge_traffic_1m WHERE domain_id = {SAMPLED}", check=False).stdout.strip()
+                if got.isdigit() and int(got) >= sent // 2:
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError("the counts of the ClickHouse outage did not arrive")
             time.sleep(8)
             run("docker", "stop", names["vector"])
             traffic("c")
@@ -223,9 +233,15 @@ def main() -> None:
                                   f"FROM cdnf.edge_traffic_1m WHERE domain_id = {domain} GROUP BY interval_start, status, cache_status, ip_version HAVING sum(requests) > 0")
                 return {tuple(row[:4]): [int(value) for value in row[4:]] for row in rows}
 
-            expected = {SAMPLED: per_minute([line for line in log if line["domain_id"] == SAMPLED]),
-                        FULL: per_minute([line for line in log if line["domain_id"] == FULL and not lost(line)])}
+            def stored() -> list[dict]:
+                """What a domain that keeps every row is counted from. Vector delivers a row at least once: an insert that
+                ClickHouse committed while it was stopping is sent again, and then counts twice, with sampling off as before."""
+                sent_lines = {line["request_id"]: line for line in log if line["domain_id"] == FULL and not lost(line)}
+                ids = collections.Counter(row[0] for row in clickhouse(f"SELECT request_id FROM cdnf.edge_events WHERE domain_id = {FULL} AND event_type = 'request'"))
+                return list(sent_lines.values()) + [sent_lines[key] for key, count in ids.items() if key in sent_lines for _ in range(count - 1)]
+
             for _ in range(240):
+                expected = {SAMPLED: per_minute([line for line in log if line["domain_id"] == SAMPLED]), FULL: per_minute(stored())}
                 actual = {domain: rollup(domain) for domain in expected}
                 if actual == expected:
                     break
@@ -239,7 +255,7 @@ def main() -> None:
             print(f"client sent {sent} requests over IPv4 and IPv6; per-minute counts, request bytes and sent bytes equal the full log "
                   f"(sampled domain: {len(expected[SAMPLED])} minute groups over all of it; full domain: {len(expected[FULL])} groups, without the Vector outage)")
 
-            for domain, lines in ((SAMPLED, [x for x in log if x["domain_id"] == SAMPLED]), (FULL, [x for x in log if x["domain_id"] == FULL and not lost(x)])):
+            for domain, lines in ((SAMPLED, [x for x in log if x["domain_id"] == SAMPLED]), (FULL, stored())):
                 allowed = [x for x in lines if x["security_action"] == "allow"]
                 blocked = len(lines) - len(allowed)
                 totals = [len(lines), sum(x["bytes_in"] for x in lines), sum(x["bytes_sent"] for x in lines)]
@@ -260,7 +276,7 @@ def main() -> None:
             # Raw rows, of what was sent while Vector ran.
             up = {domain: [x for x in log if x["domain_id"] == domain and not lost(x)] for domain in (FULL, SAMPLED)}
             rows = {domain: clickhouse(f"SELECT user_agent, status, sample_weight, counted, security_action, request_id FROM cdnf.edge_events WHERE domain_id = {domain} AND event_type = 'request'") for domain in up}
-            assert sorted(row[5] for row in rows[FULL]) == sorted(x["request_id"] for x in up[FULL]), "the full domain lost a raw row"
+            assert {row[5] for row in rows[FULL]} == {x["request_id"] for x in up[FULL]}, "the full domain lost a raw row"
             assert {(row[2], row[3]) for row in rows[FULL]} == {("1", "0")}
             sampled_ids = {row[5] for row in rows[SAMPLED]}
             kept_always = {x["request_id"] for x in up[SAMPLED] if x["status"] >= 400 or x["security_action"] != "allow"}
