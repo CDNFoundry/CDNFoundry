@@ -306,9 +306,11 @@ func (h *routeHealth) noteApplied(applied uint64) {
 	h.artifacts.applied = applied
 }
 
-// noteSyncFailure stops the lag clock when the failure is the control plane's: unreachable, refusing, or broken.
+// noteSyncFailure stops the lag clock when the failure is not this host's own: the control plane is unreachable, refusing, or
+// broken, or what it sent is invalid and so fails on every host alike.
 func (h *routeHealth) noteSyncFailure(err error) {
-	if h == nil || !controlFault(err) {
+	var content candidateError
+	if h == nil || !controlFault(err) && !errors.As(err, &content) {
 		return
 	}
 	h.mu.Lock()
@@ -319,8 +321,10 @@ func (h *routeHealth) noteSyncFailure(err error) {
 func controlFault(err error) bool {
 	var status *httpStatusError
 	var transport *url.Error
-	var network net.Error
-	return errors.As(err, &status) || errors.As(err, &transport) || errors.As(err, &network) ||
+	// Not net.Error: the operating system's error numbers satisfy it, and a full or read-only disk is the host's own.
+	var network *net.OpError
+	var lookup *net.DNSError
+	return errors.As(err, &status) || errors.As(err, &transport) || errors.As(err, &network) || errors.As(err, &lookup) ||
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 

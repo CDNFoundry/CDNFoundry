@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -97,8 +98,21 @@ func TestOnlyControlFaultsStopTheLagClock(t *testing.T) {
 			t.Errorf("%s must count as the control plane's fault", name)
 		}
 	}
-	if controlFault(errors.New("no space left on device")) {
-		t.Fatal("a local failure is the host's own")
+	_, readOnly := os.Create(filepath.Join(t.TempDir(), "missing", "file"))
+	for _, local := range []error{errors.New("activation failed"), readOnly, &os.PathError{Op: "mkdir", Path: "x", Err: syscall.EACCES}, &os.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC}} {
+		if controlFault(local) {
+			t.Fatalf("a local failure is the host's own: %v", local)
+		}
+	}
+	h := &routeHealth{}
+	h.noteSync(2, 1)
+	h.noteSyncFailure(&os.PathError{Op: "mkdir", Path: "x", Err: syscall.EACCES})
+	if !h.artifacts.behind() {
+		t.Fatal("a local failure keeps the lag clock")
+	}
+	h.noteSyncFailure(candidateError{errors.New("bad content")})
+	if h.artifacts.behind() {
+		t.Fatal("invalid content fails on every host and must not count")
 	}
 }
 
