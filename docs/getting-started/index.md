@@ -53,6 +53,6 @@ If you are reading for a role rather than a task:
 ## What is not included
 
 The product does not include Kubernetes orchestration, billing, reseller
-hierarchies, a plugin system, GraphQL, HTTP/3, private-origin tunnels, or
+hierarchies, a plugin system, GraphQL, private-origin tunnels, or
 automatic failover between regions. This site documents only behavior that
 exists and has tests. See the [feature guides](../guides/index.md).

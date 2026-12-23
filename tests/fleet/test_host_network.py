@@ -236,3 +236,88 @@ def test_enable_refuses_before_touching_anything(store: FleetState, name: str, e
     with pytest.raises(ValidationError, match=reason), host.store.locked():
         hn.enable(host, name, prober=lambda *_: {}, sleep=lambda _: None)
     assert not host.applied
+
+
+@dataclass
+class QuicHost(Host):
+    """A PoP whose cells open UDP 443 only when the deployment says so and the release can."""
+    offers: bool = True
+    http3: list[bool] = field(default_factory=list)
+
+    def apply_config(self) -> Any:
+        state = self.state()
+        self.http3.append(hn.serves_http3(state, {"name": "pop-1", "role": "edge"}))
+        return super().apply_config()
+
+    def run_on(self, name: str, command: str) -> str:
+        if command.startswith("ss "):
+            listening = self.offers and hn.serves_http3(self.state(), {"name": "pop-1", "role": "edge"})
+            return "UNCONN 0 0 192.0.2.41:443 0.0.0.0:*\n" if listening else ""
+        return super().run_on(name, command)
+
+
+def test_http3_is_refused_until_the_cells_hold_the_addresses(store: FleetState) -> None:  # noqa: F811
+    fleet(store)
+    host = QuicHost(store)
+    with pytest.raises(ValidationError, match="needs host network mode"):
+        switch(hn.enable_http3, host)
+    put(store, "prepared")
+    with pytest.raises(ValidationError, match="needs host network mode"):
+        switch(hn.enable_http3, host)
+    assert not host.applied
+    for section in ({"stage": "prepared", "http3": True}, {"stage": "active", "http3": False}, {"stage": "active", "http3": "yes"}):
+        with pytest.raises(ValidationError):
+            hn.validate({"host_network": {"hosts": {"pop-1": section}}})
+
+
+def test_http3_is_switched_on_off_and_dropped_with_the_mode(store: FleetState) -> None:  # noqa: F811
+    fleet(store)
+    host = QuicHost(store)
+    switch(hn.enable, host)
+    assert switch(hn.enable_http3, host) == {"node": "pop-1", "stage": "active", "http3": True}
+    assert hn.hosts(store.load()) == {"pop-1": {"stage": "active", "http3": True}}
+    switch(hn.enable, host)  # running it again keeps what the host serves
+    assert hn.hosts(store.load())["pop-1"]["http3"] is True
+    with host.store.locked():
+        assert hn.disable_http3(host, "pop-1")["http3"] is False
+    assert hn.hosts(store.load()) == {"pop-1": {"stage": "active"}}
+    switch(hn.enable_http3, host)
+    switch(hn.disable, host)
+    assert not hn.hosts(store.load()) and host.http3[-2:] == [False, False]
+
+
+def test_a_host_that_opens_no_udp_port_is_returned_to_tcp_only(store: FleetState) -> None:  # noqa: F811
+    fleet(store)
+    host = QuicHost(store, offers=False)
+    switch(hn.enable, host)
+    with pytest.raises(FleetError, match="nothing listens on UDP 443.*HTTP/3 is off"):
+        switch(hn.enable_http3, host)
+    assert hn.hosts(store.load()) == {"pop-1": {"stage": "active"}} and host.http3[-1] is False
+
+
+def test_only_an_http3_host_gets_the_quic_listeners_and_the_udp_limit(store: FleetState) -> None:  # noqa: F811
+    fleet(store)
+    pop = {**store.load()["nodes"]["pop-1"], "name": "pop-1"}
+    base = {"services": {**{cell: {**REAL["services"][cell]} for cell in hn.CELLS}, "edge-agent": REAL["services"]["edge-agent"]}}
+    for settings, expected in (({"stage": "active"}, False), ({"stage": "active", "http3": True}, True)):
+        state = store.load()
+        state["features"]["host_network"] = {"hosts": {"pop-1": settings}}
+        compose = yaml.safe_load(yaml.safe_dump(base))
+        hn.apply_compose(state, pop, base, compose)
+        assert ("EDGE_HTTP3" in compose["services"]["cell-01"]["environment"]) is expected
+        script = render_firewall_script(state, pop)
+        assert ("-p udp --dport 443 -m conntrack --ctstate NEW -m connlimit --connlimit-above 256" in script) is expected
+        assert script.count("connlimit-above") == (2 if expected else 1)
+
+
+def test_the_topology_review_warns_about_a_low_packet_filter_rate(store: FleetState) -> None:  # noqa: F811
+    fleet(store)
+
+    def found(settings: dict[str, Any], rate: int) -> list[str]:
+        state = store.load()
+        state["features"]["host_network"] = {"hosts": {"pop-1": settings}}
+        state["features"]["packet_filter"] = {"hosts": {"pop-1": {"udp_per_second": rate}}}
+        return [f["severity"] for f in topology.review(state)["findings"] if f["rule"] == "http3-packet-filter"]
+
+    assert found({"stage": "active", "http3": True}, 500) == ["warning"]
+    assert not found({"stage": "active", "http3": True}, 10000) and not found({"stage": "active"}, 500)
