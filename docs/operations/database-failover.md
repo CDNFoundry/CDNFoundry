@@ -111,7 +111,9 @@ Check the result. `protected` is `true` when the standby streams synchronously a
 cdnfoundry-fleet database status
 ```
 
-If `database enable` stops part way, `database status` shows the unfinished change. Repeat nothing yet: run `cdnfoundry-fleet database rollback`, which returns to the single database, then fix the cause and enable again.
+If `database enable` stops part way, `database status` shows the unfinished change. Do not repeat it yet: run `cdnfoundry-fleet database rollback`, which returns to the single database, then fix the cause and enable again.
+
+`database rollback` removes the database nodes' copies only when the control node's member is confirmed to be the primary, or when no standby had joined yet. If the standby has joined and the control node's member is down or is not the primary, it removes nothing. Start the control node's member, then run `database disable`.
 
 ## Change the cluster
 
@@ -122,6 +124,8 @@ If `database enable` stops part way, `database status` shows the unfinished chan
 | Remove a replica | `database remove-replica --node db-3` | Its copy is removed |
 | Replace a dead standby or witness | `add-node ... --disabled`, then `database replace --node db-2 --with-node db-4` | The other two votes keep the majority. A new standby copies the database, and the router restarts |
 | Turn failover off | `database disable` | Moves the primary to the control node, stops the database nodes, removes their copies, and restarts PostgreSQL once as the single database |
+
+A `database disable` or `database rollback` that stops while the control database is being restored is resumed: run either command again. The journal records how far the return got, and the change is not marked finished until it is complete. Until then `database enable` is refused.
 
 `database disable` is the only supported way to remove the standby or the witness for good. A database node holds copies and votes only, so Fleet removes its volumes. It never removes the control node's database volume.
 
