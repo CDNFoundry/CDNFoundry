@@ -47,6 +47,9 @@ type changeLogFollower struct {
 	refused     uint64
 	lastSource  string
 	lastRefusal string
+	// head is the newest sequence a source named, and contactAt when it last answered; route health reads both.
+	head      uint64
+	contactAt time.Time
 }
 
 // A store filled from the log applies each verified segment before the position moves, so the position is the
@@ -200,7 +203,9 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
+	f.contactAt = time.Now()
 	if response.Status == http.StatusNotModified {
+		f.head = f.position.Sequence
 		c.noteLogHead(f.position.Sequence)
 		return nil
 	}
@@ -214,6 +219,7 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 		}
 	}
 	if list.Head != nil {
+		f.head = list.Head.LastSequence
 		c.noteLogHead(list.Head.LastSequence)
 	}
 	for _, descriptor := range list.Data {

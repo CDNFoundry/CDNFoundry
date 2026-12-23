@@ -9,6 +9,31 @@ evaluation_interval: 1m
 tests:
 - interval: 1m
   input_series:
+  - series: cdnfoundry_edge_route_withdrawn{edge="a",pop="singapore"}
+    values: 1x10
+  - series: cdnfoundry_edge_route_withdrawn{edge="b",pop="frankfurt"}
+    values: 1x10
+  - series: cdnfoundry_edge_route_withdraw_reason{edge="b",pop="frankfurt",reason="requested"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 7m
+    alertname: EdgeRouteWithdrawn
+    exp_alerts:
+    - exp_labels: { edge: a, pop: singapore, team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+      exp_annotations:
+        summary: An edge host has asked its route speaker to withdraw the site for over five minutes
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#edge-route-withdrawn
+        dashboard_url: /d/cdnf-pop-fleet
+  - eval_time: 3m
+    alertname: EveryEdgeRouteWithdrawn
+    exp_alerts:
+    - exp_labels: { team: noc, severity: critical, dashboard: cdnf-pop-fleet }
+      exp_annotations:
+        summary: Every edge host with route health asks to be withdrawn, so anycast may have nowhere to send traffic
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#every-edge-route-withdrawn
+        dashboard_url: /d/cdnf-pop-fleet
+- interval: 1m
+  input_series:
   - series: node_timex_sync_status{instance="test-host"}
     values: 0 0 0 0
   - series: node_timex_offset_seconds{instance="test-host"}
