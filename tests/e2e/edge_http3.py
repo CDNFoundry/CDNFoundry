@@ -42,7 +42,9 @@ ATTACK = "q=%3Cscript%3Ealert(1)%3C%2Fscript%3E%20UNION%20SELECT%201%2C2--"
 USAGE_SECONDS = 10
 
 ORIGIN_SERVER = r'''
-import http.server, socket, time
+import http.client, http.server, socket, time
+# The origin takes more headers than the edge passes, so a refusal seen by the test is the edge's.
+http.client._MAXHEADERS = 2000
 served = [0]
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -275,7 +277,7 @@ def bounds() -> None:
         assert dripped == "408", ("the request duration without a length", version, dripped)
     # Every header is read by the WAF and the rules, so Nginx bounds their number (max_headers) and their size, on both protocols.
     for version in ("--http3-only", "--http2"):
-        for count, expected in ((150, {200}), (1100, {0, 400, 431})):
+        for count, expected in ((150, {200}), (1100, {0, 400})):
             crowded = curl("shared.test", "/", *[part for number in range(count) for part in ("-H", f"a{number}: 1")], version=version)
             assert crowded["status"] in expected, (version, count, crowded["status"], crowded["error"])
         assert curl("shared.test", "/", "-H", "X-Big: " + "b" * 40000, version=version)["status"] in (0, 400, 414, 431, 494), "an oversized header"
@@ -311,6 +313,8 @@ def firewall(edge: Edge) -> None:
     script.write_text(render_firewall_script(state, node))
     script.chmod(0o755)
     run("docker", "exec", "--privileged", HOST, "sh", "/work/firewall.sh", "--no-boot-unit")
+    # A flow stays counted until the kernel forgets it, so the flows of the earlier phases are forgotten first.
+    run("docker", "exec", "--privileged", HOST, "conntrack", "-F")
     for address in ADDRESSES:
         target = f"[{address}]" if ":" in address else address
         codes = shell(f"for i in $(seq 1 8); do curl -sk -o /dev/null --connect-timeout 4 -m 25 --http3-only --resolve 'shared.test:443:{target}' "
