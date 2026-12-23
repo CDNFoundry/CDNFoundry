@@ -128,6 +128,8 @@ jobs:
           path: |
             security-patches/candidate.json
             security-patches/candidate.bundle
+            security-patches/prepared-plan.json
+          if-no-files-found: ignore
           retention-days: 30
 
   push:
@@ -217,6 +219,11 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: security-patches-plan
+          path: security-patches
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: needs.prepare.result == 'success'
+        with:
+          name: security-patches-candidate
           path: security-patches
       - name: Build the status commit on top of the autopatch/status branch
         id: commit

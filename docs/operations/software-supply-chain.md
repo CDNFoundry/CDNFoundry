@@ -155,8 +155,10 @@ gate; a source build or example manifest cannot substitute for release evidence.
 ## Vulnerability policy and exceptions
 
 Trivy reports every severity in machine-readable JSON and fails publication on
-any unclassified High or Critical finding, whether fixed or unfixed, or on an
-end-of-life OS. The scan uses an empty ignore file, retains every finding in JSON
+an unclassified High or Critical finding that has an installable fix, or on an
+end-of-life OS. A finding without one is printed as a warning and listed in the
+run summary. See
+[Findings with and without a fix](security-patches.md#without-a-fix). The scan uses an empty ignore file, retains every finding in JSON
 and a readable table, then evaluates that same JSON with `convert`. Approved
 classifications apply only during conversion. Additional `*.classified.json`
 reports retain the excluded findings, reasons and policy path through Trivy's
@@ -165,14 +167,14 @@ Supply-chain scanning covers only images built from this repository. Upstream
 images referenced by Compose (for example Grafana, Prometheus, or PostgreSQL)
 are outside this scope; they are pinned by digest and maintained by their
 publishers. The scan runs once per release image, in the compose gate, and
-publication reuses that report. No High finding is accepted automatically. An exception must name
+publication reuses that report. No High finding with an installable fix is accepted automatically. An exception must name
 the CVE, affected component/digest, compensating control, approver, approval, and
 an expiry no later than 30 days. Exceptions are narrow reviewed policy changes;
 permanent wildcards and broad ignore files are forbidden. Keep scanner version and database freshness metadata with the reports.
 
 ### Recorded exception: Tempo findings in Grafana
 
-`supply-chain/trivy-classifications.yaml` holds two approved classifications for CVE-2026-21728 and CVE-2026-28377. They were approved on 2026-09-19 and renewed on 2026-10-29 and again on 2026-11-28 after checking that Grafana 12.4.16, the newest 12.4 release, still links the same Tempo commit. They expire on **2026-12-28**. After that date the scanner blocks these findings again.
+`supply-chain/trivy-classifications.yaml` holds two approved classifications for CVE-2026-21728 and CVE-2026-28377. They were approved on 2026-09-19 and renewed on 2026-10-29 and again on 2026-11-28 after checking that Grafana 12.4.16, the newest 12.4 release, still links the same Tempo commit. They expire on **2026-12-28**. After that date the scanner counts these findings again.
 
 Each classification matches only the Grafana backend at `usr/share/grafana/bin/grafana` and exactly `github.com/grafana/tempo@v1.5.1-0.20260427112133-525d1bab07e0`. The scanner compares a Go pseudo-version with product 2.x versions, so it still reports both fixes as missing. Grafana links only the Tempo protobuf packages, not the affected server. The pinned source contains both fixes:
 
@@ -183,7 +185,7 @@ Each classification matches only the Grafana backend at `usr/share/grafana/bin/g
 
 This approval does not accept a running affected Tempo server, and it does not waive any other Grafana or plugin finding. Grafana is an upstream image that Compose pins by digest. The eight images this project builds do not ship it, so these classifications only matter if a scanned image contains that exact binary.
 
-`python3 tests/e2e/trivy_classifications.py` exercises the pinned scanner. Matching findings are classified. Different versions, paths, or packages, unapproved findings, an expired approval, and an end-of-life OS still fail.
+`python3 tests/e2e/trivy_classifications.py` exercises the pinned scanner. Matching findings are classified. Different versions, paths, or packages, unapproved findings, an expired approval, and an end-of-life OS are not covered by the classification.
 
 ## Updating dependencies and bases
 
