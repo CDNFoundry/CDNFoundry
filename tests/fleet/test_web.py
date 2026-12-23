@@ -223,6 +223,18 @@ def test_an_application_node_is_added_with_its_private_address_and_stays_held(se
     assert "Add this node" in page and 'action="/nodes/app-1/private-address"' in page and "behind the control node" in page
 
 
+def test_a_database_node_is_added_with_its_member_kind_and_is_not_installed_from_its_page(served) -> None:
+    web, port = served
+    add_node(web, port)
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "db-1", "role": "database", "database_member": "standby", "public_ipv4": "203.0.113.7",
+                                          "private_address": "10.20.0.21", "ssh_port": "22", "ssh_user": "root"})
+    assert status == 303
+    node = web.read(lambda e: e.state())["nodes"]["db-1"]
+    assert node["database_member"] == "standby" and node["draining"] is True
+    page = get(port, "/nodes/db-1")[1]
+    assert "database enable" in page and "Add this node" not in page
+
+
 def test_a_public_address_is_refused_as_a_private_address(served) -> None:
     web, port = served
     add_node(web, port)

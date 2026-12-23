@@ -852,11 +852,11 @@ class FleetWeb:
 
     def _private_address_section(self, name: str, node: dict[str, Any]) -> str:
         """The address the control node and the application nodes reach each other at."""
-        if node["role"] not in {"control", "application"}:
+        if node["role"] not in {"control", "application", "database"}:
             return ""
         return ('<h2 id="private-address">Private network</h2>' + self.action_form(f"/nodes/{esc(name)}/private-address", "Save private address", fields=(
             f'<label>Private address<input name="private_address" value="{esc(node.get("private_address", ""))}" required autocomplete="off" placeholder="10.20.0.10">'
-            '<span class="tip"><span>Needed for application nodes: traffic between them and the control node stays on this network.</span></span></label>')))
+            '<span class="tip"><span>Needed for application and database nodes: traffic between them and the control node stays on this network.</span></span></label>')))
 
     def _lifecycle_section(self, name: str, node: dict[str, Any]) -> str:
         """Add, remove and re-role this node without interrupting traffic: each change shows its plan, and runs only from here or the CLI."""
@@ -959,13 +959,14 @@ class FleetWeb:
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
                 '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
-                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option></select></label>'
+                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option><option>database</option></select></label>'
                 '<label class="check"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it. An application node is always held.</span></span></label>'
                 '<label>Region<input name="region" value="global" required autocomplete="off" placeholder="eu"><span class="tip"><span>The area the host serves. Hubs are chosen per region.</span></span></label>'
                 '<label>Location<input name="location" autocomplete="off" placeholder="frankfurt"><span class="tip"><span>The site or city that holds the host. Leave empty to use the region. The topology review treats hosts in one location as one failure.</span></span></label>'
                 '<label>Provider<input name="provider" autocomplete="off" placeholder="example-cloud"><span class="tip"><span>Optional. Who owns the host or its network. The topology review compares it.</span></span></label>'
                 '<label>Public IPv4<input name="public_ipv4" required autocomplete="off" placeholder="203.0.113.21"></label>'
-                '<label>Private address<input name="private_address" autocomplete="off" placeholder="10.20.0.11"><span class="tip"><span>Application nodes only. The address on the private network they share with the control node.</span></span></label>'
+                '<label>Private address<input name="private_address" autocomplete="off" placeholder="10.20.0.11"><span class="tip"><span>Application and database nodes. The address on the private network they share with the control node.</span></span></label>'
+                '<label>Database member<select name="database_member"><option value="">Not a database node</option><option>standby</option><option>witness</option><option>replica</option></select><span class="tip"><span>Database nodes only. The command <b>database enable</b> installs them.</span></span></label>'
                 '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"></label>'
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
             )
@@ -1247,7 +1248,7 @@ class FleetWeb:
                 engine = self._engine(work)
                 name = form["name"]
                 region = form.get("region", "").strip() or "global"
-                extra = {key: form[key].strip() for key in ("location", "provider", "private_address") if form.get(key, "").strip()}
+                extra = {key: form[key].strip() for key in ("location", "provider", "private_address", "database_member") if form.get(key, "").strip()}
                 engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "region": region, "public_ipv4": form["public_ipv4"], **extra, **({"draining": True} if form.get("draining") else {})})
                 engine.set_node_ssh(name, form["public_ipv4"], int(form["ssh_port"]), form["ssh_user"])
             self.vault.record("add-node", json.dumps({"operator": self.operator, "title": f"Add node {name}"}))

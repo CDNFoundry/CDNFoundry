@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import application, object_store
+from . import application, database_cluster, object_store
 from .management import nameserver_holders, shared_addresses, shared_addresses_of
 from .object_store import LifecyclePlan, PlanStep
 
@@ -119,6 +119,8 @@ def plan_add(state: dict[str, Any], name: str, *, installed: set[str] | frozense
         return _refuse(plan, "A second control node is a standby: use `control add-standby`, which copies the database and switches over without a gap")
     if role == application.ROLE:
         return _plan_add_application(plan, state, node)
+    if role == database_cluster.ROLE:
+        return _refuse(plan, "A database node is installed by the database commands: `database enable` installs the standby and the witness, `database add-replica` a replica")
     if name in installed:
         return _refuse(plan, f"{name} is already installed. To change its role use `node change-role`; to install it again use bootstrap")
     if not node.get("enabled", True):
@@ -186,6 +188,8 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
             return _refuse(plan, f"{name} is the {feature} host. Move {feature} to another node first (configure-{feature})")
     if role == "usage":
         return _refuse(plan, f"{name} holds the usage database. Move usage to another database first (configure-database usage); Fleet does not move its data")
+    if role == database_cluster.ROLE and database_cluster.active(state):
+        return _refuse(plan, f"{name} is part of the database cluster. Use `database remove-replica`, `database replace`, or `database disable`")
     steps: list[PlanStep] = []
     if role == application.ROLE:
         if not any(v["role"] == "control" and v.get("enabled", True) for v in state["nodes"].values()):

@@ -734,6 +734,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "setup",
         "web",
         "inventory",
+        "database",
         "management-networks",
         "host-network",
         "watch",

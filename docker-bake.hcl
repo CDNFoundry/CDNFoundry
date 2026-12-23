@@ -3,10 +3,10 @@ variable "SOURCE_REVISION" { default = "development" }
 variable "RELEASE_VERSION" { default = "development" }
 variable "BUILD_DATE" { default = "1970-01-01T00:00:00Z" }
 
-group "default" { targets = ["core", "web", "edge-control", "edge-runtime", "edge-agent", "edge-gateway", "mmdb-updater", "lightning-stream"] }
+group "default" { targets = ["core", "web", "edge-control", "edge-runtime", "edge-agent", "edge-gateway", "mmdb-updater", "lightning-stream", "control-db"] }
 group "application" { targets = ["core", "web", "edge-control"] }
 group "edge" { targets = ["edge-runtime"] }
-group "agents" { targets = ["edge-agent", "edge-gateway", "mmdb-updater", "lightning-stream"] }
+group "agents" { targets = ["edge-agent", "edge-gateway", "mmdb-updater", "lightning-stream", "control-db"] }
 
 target "_common" {
   args = {
@@ -79,4 +79,11 @@ target "lightning-stream" {
   context = "docker/lightning-stream"
   dockerfile = "Dockerfile"
   tags = ["ghcr.io/cdnfoundry/cdnfoundry-lightning-stream:ci"]
+}
+
+target "control-db" {
+  inherits = ["_common"]
+  context = "docker/control-db"
+  dockerfile = "Dockerfile"
+  tags = ["ghcr.io/cdnfoundry/cdnfoundry-control-db:ci"]
 }

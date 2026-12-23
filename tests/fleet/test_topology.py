@@ -286,4 +286,17 @@ def test_every_role_has_an_install_path_and_the_table_matches_the_node_lifecycle
         state = fleet(node("control-1", "control", private_address="10.20.0.1"), node("target-1", path["role"], draining=True, private_address="10.20.0.2"), features={"object_store": {"mode": "distributed", "masters": []}})
         plan = plans.plan_add(state, "target-1")
         assert (plan.refusal is None) == path["via_node_add"], (path["role"], plan.refusal)
-    assert [p["role"] for p in topology.INSTALL_PATHS if not p["via_node_add"]] == ["control", "usage"]
+    assert [p["role"] for p in topology.INSTALL_PATHS if not p["via_node_add"]] == ["control", "database", "usage"]
+
+
+def test_database_members_that_share_a_location_are_reported() -> None:
+    state = good()
+    state["nodes"]["db-1"] = node("db-1", "database", "eu", "fra", database_member="standby")
+    state["nodes"]["db-2"] = node("db-2", "database", "as", "sin", database_member="witness")
+    found = [f for f in topology.review(state)["findings"] if f["rule"] == "database-member-location"]
+    assert [f["severity"] for f in found] == ["error"] and found[0]["nodes"] == ["control-1", "db-1"]
+    state["nodes"]["db-1"]["location"] = "ams"
+    assert "database-member-location" not in rules(topology.review(state))
+    state["nodes"]["db-2"]["location"] = "ams"
+    found = [f for f in topology.review(state)["findings"] if f["rule"] == "database-member-location"]
+    assert [f["severity"] for f in found] == ["warning"] and found[0]["nodes"] == ["db-2"]

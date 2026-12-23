@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Str;
 use Pdo\Mysql;
+use Pdo\Pgsql;
 
 return [
 
@@ -104,6 +105,8 @@ return [
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
+            // Set when DB_HOST is a transaction pooler: dumps and restores need a server connection of their own.
+            'direct_host' => env('DB_DIRECT_HOST'),
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
@@ -112,6 +115,9 @@ return [
             'sslrootcert' => env('DB_SSLROOTCERT') ?: null,
             'options' => extension_loaded('pdo_pgsql') ? [
                 PDO::ATTR_TIMEOUT => (int) env('DB_CONNECT_TIMEOUT', 3),
+                // Behind PgBouncer in transaction mode the next statement may run on another server connection, where a
+                // named prepared statement does not exist. Pooled connections send parameters without naming statements.
+                Pgsql::ATTR_DISABLE_PREPARES => (bool) env('DB_POOLED', false),
             ] : [],
         ],
 

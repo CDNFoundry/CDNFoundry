@@ -249,6 +249,16 @@ If a step failed after the change started, the message says that Fleet restored 
 
 **Fix:** follow [Add, remove, or re-role a node](../operations/node-changes.md).
 
+## The control database does not accept writes with failover on
+
+For [automatic database failover](../operations/database-failover.md).
+
+1. Run `cdnfoundry-fleet database status`. It shows the primary, the standby, and whether etcd is healthy.
+2. No primary and etcd unhealthy: two of the three etcd members (control node, standby, witness) must be running and must reach each other on their private addresses.
+3. No primary and etcd healthy: the standby was not synchronous when the primary was lost, so it is not promoted. Bring the old primary back. Do not force a promotion, it loses committed changes.
+4. `protected` is `false` but writes work: the standby is down or still copying. Repair it, or replace it with `database replace`.
+5. An unfinished change blocks the next one: after a failed `database enable`, run `cdnfoundry-fleet database rollback`. After a failed `database disable` or `rollback`, run it again: it resumes where it stopped.
+
 ## A rollout in waves halted {#rollout-halted}
 
 **What you see:** `upgrade --waves` ends with `"halted": true`, or **Upgrade** in Fleet web shows **Rollout in waves** with a
