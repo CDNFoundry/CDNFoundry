@@ -40,13 +40,16 @@ These actions are checked, in the panels, in the API, and in the Fleet command:
 | Drain or disable an edge | The edge |
 | Drain a cell | The cell, for example `cell-01` |
 | Change or switch off a pool service endpoint | The edge of the endpoint |
+| Take a cell out of its pool | The cell |
+| Remove an Anycast address from a Simple Anycast pool, also by returning to earlier values | The pool |
 | Disable a pool, start pool maintenance, withdraw a pool | The pool |
 | Disable the DNS primary when no other is enabled | The DNS primary |
 
 A pool counts as served for IPv4 or IPv6 while at least one of its endpoints is
 published in DNS, on an enabled edge that is not drained, with a cell of the pool
 that is not drained. The check counts each address family on its own, because a
-site that loses all its IPv6 addresses is down for IPv6 visitors.
+site that loses all its IPv6 addresses is down for IPv6 visitors. Replacing an
+Anycast address with another one takes nothing away and needs no name.
 
 Each confirmation shows how many domains the action reaches and what keeps
 serving, before you confirm. Two administrators who act at the same moment are

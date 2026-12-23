@@ -131,7 +131,8 @@ what keeps serving:
 
 If nothing else would serve those domains, the confirmation adds **Type the
 name exactly as shown.** Enter the edge's name to go ahead, or cancel. The same
-applies to **Drain** on a cell and to a pool endpoint you switch off. See
+applies to **Drain** and **Unassign service pool** on a cell and to a pool
+endpoint you switch off. See
 [Protection from mistakes](../../operations/safeguards.md).
 
 **Edit** sets the name, **Country**, **Continent**, **Region**, and **Probe
@@ -203,6 +204,9 @@ The **More** menu has **Maintenance** and **End maintenance**, **Disable** and
 **Enable**, **Withdraw** and **Restore** (take the pool's routing out of the
 platform DNS, or put it back), and **Delete**. Enabling a pool provisions its cells in the background.
 **Disable**, **Maintenance**, and **Withdraw** show how many domains they reach.
+On a *Simple Anycast* pool, clearing **Anycast IPv4** or **Anycast IPv6** takes
+that family away on every edge: the form then shows what is lost and asks for the
+pool's name.
 When the pool would be left with nothing serving it, they ask for the pool's
 name. **Earlier values** at the top of a pool's page lists what the settings held
 before each change and returns to one; see
