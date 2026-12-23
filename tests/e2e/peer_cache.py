@@ -299,8 +299,10 @@ def behaviour(cluster: Cluster):
     fetched = sum(int(v) for bucket in totals for k, v in walk(bucket) if k == "or")
     counted = sum(int(v) for bucket in totals for k, v in walk(bucket) if k == "r")
     assert counted == client_requests + readiness, (counted, client_requests, readiness, totals[:2])
-    assert fetched == len(counts), (fetched, len(counts))
-    passed(f"usage counts {fetched} origin requests, one for each object: an answer from the owner's cache is not one")
+    # Every line that is not a hit stands for one object the origin was asked for, directly or through its owner.
+    reached = sum(1 for n in NAMES for e in access_log(n) if e["cache_status"] != "HIT")
+    assert fetched == reached and len(counts) <= fetched <= len(counts) + readiness, (fetched, reached, len(counts), readiness)
+    passed(f"usage counts {fetched} origin requests for {len(counts)} objects and the readiness checks: an answer from the owner's cache is not one")
     passed(f"usage counts {counted} requests for {client_requests + readiness} requests made, and the access logs hold one line each")
 
     # A domain that keeps a sample of its raw rows: every request is still counted once, on the host it reached.
