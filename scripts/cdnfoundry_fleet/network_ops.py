@@ -25,7 +25,7 @@ PREPARE_SCRIPT = Path(__file__).with_name("network-prepare.sh")
 PARALLEL = 8
 # A handshake happens at least every two minutes while the persistent keepalive runs.
 STALE_HANDSHAKE = 180
-STATUS_FILE = "network-status.json"
+STATUS_FILE = "deploy/network-status.json"  # under a sealed directory, so the vault keeps it
 
 
 class NetworkOps:
