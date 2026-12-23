@@ -273,6 +273,7 @@ command or route prefix; that shows a test exists, not that it passes. Passing i
 | `rule_match_counts.py` | Qualify per-rule match counts and the impact estimate against a real ClickHouse and a counted sample. |
 | `ruleset_version_mismatch.py` | Real-cell check that a cell built from a different rule set commit reports it, and one built from the pinned commits does not. |
 | `runtime_store.py` | Real OpenResty qualification of the runtime store: parity with the JSON path, failure behaviour, scale and memory. |
+| `certificate_cache.py` | Real OpenResty qualification of the parsed certificate cache: renewal, a bad replacement, expiry and removal take effect over IPv4 and IPv6, with the store on and off. |
 | `runtime_store_support.py` | Shared by the runtime qualification scripts: run them with every cell reading its hostnames from the runtime store. |
 | `safe_upload.py` | Real SafeUpload qualification: an OpenResty cell and a ClamAV daemon that share only a Unix socket. |
 | `safe_upload_performance.py` | SafeUpload cost against the acceptance thresholds: added latency for a 1 MiB upload and scanner memory across a signature reload, with the production CPU and me |

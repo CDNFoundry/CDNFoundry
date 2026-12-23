@@ -126,6 +126,9 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_ANYCAST_UPLINK_SATURATED_PERCENT` | edge agent | Share of the uplink speed that counts as saturated; default 95, from 50 to 100 |
 | `EDGE_ANYCAST_UPLINK_SOURCE` | edge host Compose | The host's `/sys/class/net/<interface>/statistics` directory, mounted read only; default `/dev/null` |
 | `EDGE_ANYCAST_HEALTH_DIR`, `EDGE_ANYCAST_UPLINK_STATISTICS` | edge agent | Where the agent writes the statement and reads the counters; the defaults match the Compose mounts |
+| `EDGE_HOST_NETWORK` | edge agent | `true` publishes the pool addresses to the cells instead of to the gateway; default off. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_CELL_SOCKET_DIR`, and the agent refuses to start without them. Fleet sets it; turn it on with `host-network enable NAME`, never by hand. See [Edge host network mode](../operations/edge-host-network.md) |
+| `EDGE_CELL_SOCKET_DIR` | edge agent, cells | Directory of the unix sockets through which the agent reads cells that run on the host network; unset by default. Fleet sets it for a host in host network mode |
+| `EDGE_WORKER_CONNECTIONS` | cells in host network mode | Connections per worker, `1024`–`65536` (default `4096`). Set it for one host with `update-node --node NAME --extra-env` |
 | `EDGE_STORE_DIR` | edge agent | Directory of the runtime store; Compose sets `/var/lib/cdnfoundry/store`, a memory-backed volume in production |
 | `EDGE_STORE_MAP_BYTES` | edge agent | Largest size the store can grow to, in bytes, at least 64 MiB; default 64 GiB of address space |
 | `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, rendered by Fleet and changed per node with `--extra-env`, not reserved up front |

@@ -106,9 +106,8 @@ local telemetry_proof
 local state = { hosts = {}, certificates = {}, sequence = 0, generation_id = "bootstrap" }
 local path = os.getenv("EDGE_RUNTIME_FILE") or "/var/lib/cdnfoundry/runtime/active.json"
 local restart_generation = 0
-local certificate_cache = {}
-local certificate_cache_order = {}
-local certificate_cache_limit = 512
+-- Parsed certificates and keys of one worker. Workers are bounded to eight per cell, so a cell holds 64 MiB at most.
+local parsed_certificates = require("tls_cache").new(8 * 1024 * 1024)
 local cache_control_directives
 local geoip = require "geoip"
 -- The hostnames a cell serves, counted once per loaded state: the divisor of every per-domain budget.
@@ -1075,10 +1074,9 @@ local function load()
     else
         M.store_detach()
     end
-    if decoded.sequence ~= state.sequence or decoded.generation_id ~= state.generation_id then
-        certificate_cache = {}
-        certificate_cache_order = {}
-    end
+    -- A parsed certificate is checked against its record on every use. A runtime file that carries its certificates
+    -- also frees the keys of those it no longer has; a store keeps certificates one by one and is not scanned here.
+    if not from_store then parsed_certificates:retain(decoded.certificates) end
     state = decoded
     return true
 end
@@ -1379,6 +1377,20 @@ function M.select_certificate()
     local limits = effective_limits(config, security)
     local second = ngx.time()
     local budget = tonumber(limits.tls_handshakes_per_second) or 50
+    -- The per-client budget belongs to whoever sees the client. Behind the gateway that is the gateway; on the host
+    -- network it is this cell, which alone declares handshake_limits. A loopback peer is the gateway.
+    local clients = ngx.shared.handshake_limits
+    if clients then
+        local peer, kind = ssl.raw_client_addr()
+        if peer and kind ~= "unix" and not (kind == "inet" and peer:byte(1) == 127) then
+            -- An IPv6 client is counted by its /64.
+            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. name .. ":" .. second, 1, 0, 2)
+            if seen and seen > budget then
+                report_tls_failure("handshake_rate_exceeded", name)
+                error("tls_handshake_rate_exceeded")
+            end
+        end
+    end
     local handshakes = ngx.shared.domain_limits:incr("security:tls:domain:" .. tostring(config.domain) .. ":" .. second, 1, 0, 2)
     if not handshakes or handshakes > budget * handshake_domain_multiplier then
         report_tls_failure("handshake_rate_exceeded", name)
@@ -1389,32 +1401,26 @@ function M.select_certificate()
         error("TLS disabled or certificate unavailable")
     end
     local certificate = state.certificates[config.tls.certificate_id]
-    if not certificate then report_tls_failure("certificate_unavailable", name); error("TLS certificate unavailable") end
+    if not certificate then
+        parsed_certificates:forget(config.tls.certificate_id)
+        report_tls_failure("certificate_unavailable", name)
+        error("TLS certificate unavailable")
+    end
     if tonumber(certificate.expires_at) and tonumber(certificate.expires_at) <= ngx.time() then
+        parsed_certificates:forget(config.tls.certificate_id)
         report_tls_failure("certificate_expired", name)
         error("TLS certificate expired")
     end
-    local cached = certificate_cache[certificate.id]
-    if not cached then
-        local cert_der, cert_err = ssl.cert_pem_to_der((certificate.certificate_pem or "") .. (certificate.chain_pem or ""))
-        local key_der, key_err = ssl.priv_key_pem_to_der(certificate.private_key_pem or "")
-        if not cert_der or not key_der then
-            report_tls_failure("certificate_invalid", name)
-            error("invalid TLS bundle: " .. (cert_err or key_err or "unknown"))
-        end
-        cached = {certificate = cert_der, key = key_der}
-        certificate_cache[certificate.id] = cached
-        certificate_cache_order[#certificate_cache_order + 1] = certificate.id
-        if #certificate_cache_order > certificate_cache_limit then
-            local expired_id = table.remove(certificate_cache_order, 1)
-            certificate_cache[expired_id] = nil
-        end
+    local parsed, parse_error = parsed_certificates:get(config.tls.certificate_id, certificate)
+    if not parsed then
+        report_tls_failure("certificate_invalid", name)
+        error("invalid TLS bundle: " .. parse_error)
     end
     local ok, err = ssl.clear_certs()
     if not ok then error("unable to clear bootstrap certificate: " .. (err or "unknown")) end
-    ok, err = ssl.set_der_cert(cached.certificate)
+    ok, err = ssl.set_cert(parsed.certificate)
     if not ok then error("unable to select certificate: " .. (err or "unknown")) end
-    ok, err = ssl.set_der_priv_key(cached.key)
+    ok, err = ssl.set_priv_key(parsed.key)
     if not ok then error("unable to select certificate key: " .. (err or "unknown")) end
 end
 
@@ -1562,7 +1568,10 @@ local function score_request(body_limit, off_list)
     if not waf_body.is_known(outcome) then return nil, outcome end
     local socket = ngx.socket.tcp()
     socket:settimeouts(200, 1000, 2000)
-    if not socket:connect("127.0.0.1", 9082) then return nil, "scoring_failed" end
+    local score_socket = os.getenv("EDGE_SCORE_SOCKET")
+    local connected
+    if score_socket then connected = socket:connect(score_socket) else connected = socket:connect("127.0.0.1", 9082) end
+    if not connected then return nil, "scoring_failed" end
     local lines = {ngx.req.get_method() .. " " .. (ngx.var.request_uri or "/") .. " HTTP/1.1", "Connection: close"}
     if off_list and #off_list > 0 then lines[#lines + 1] = "X-CDNF-Internal-WAF-Off: ," .. table.concat(off_list, ",") .. "," end
     for name, value in pairs(ngx.req.get_headers(100, true)) do
@@ -4473,6 +4482,8 @@ function M.passive_failures()
 				security_domains_dropped = security_dropped,
 				active_revision = state.sequence,
 				active_generation = state.generation_id,
+				-- Set only by a cell on the host network: which service addresses its running configuration holds.
+				listen_digest = ngx.var.cdn_listen_digest,
                 openresty_version = ngx.config.nginx_version,
                 ruleset_versions = ruleset_versions,
                 dataset_versions = state.dataset_versions,
