@@ -8803,6 +8803,141 @@
                 }
             }
         },
+        "/admin/platform-rulesets/{ruleset}/rules/estimate": {
+            "post": {
+                "operationId": "post.admin.platform-rulesets.ruleset.rules.estimate",
+                "summary": "Estimate a platform rule",
+                "description": "What a rule would have matched in the last 24 hours on the domains the ruleset reaches; always labeled partial.",
+                "tags": [
+                    "Platform rulesets"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "ruleset",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 100
+                                    },
+                                    "rate_limit": {
+                                        "type": [
+                                            "array",
+                                            "object",
+                                            "null"
+                                        ]
+                                    },
+                                    "conditions": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": [
+                                                "array",
+                                                "object"
+                                            ]
+                                        }
+                                    },
+                                    "action": {
+                                        "enum": [
+                                            "block",
+                                            "challenge",
+                                            "log",
+                                            "allow",
+                                            "skip_managed"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "priority": {
+                                        "type": "integer",
+                                        "minimum": -1000000,
+                                        "maximum": 1000000
+                                    },
+                                    "enabled": {
+                                        "type": "boolean"
+                                    },
+                                    "mode": {
+                                        "enum": [
+                                            "enforce",
+                                            "shadow",
+                                            null
+                                        ],
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "expires_at": {
+                                        "format": "date-time",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "note": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 250
+                                    }
+                                },
+                                "required": [
+                                    "action",
+                                    "priority"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
         "/admin/platform-rulesets/{ruleset}/rules/{rule}": {
             "delete": {
                 "operationId": "delete.admin.platform-rulesets.ruleset.rules.rule",

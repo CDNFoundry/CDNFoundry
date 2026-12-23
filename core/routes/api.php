@@ -259,6 +259,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
         Route::delete('/platform-rulesets/{ruleset}', [PlatformRulesetController::class, 'destroy'])->middleware('idempotent');
         Route::get('/platform-rulesets/{ruleset}/rules', [PlatformRulesetController::class, 'rules']);
         Route::post('/platform-rulesets/{ruleset}/rules', [PlatformRulesetController::class, 'storeRule'])->middleware('idempotent');
+        Route::post('/platform-rulesets/{ruleset}/rules/estimate', [PlatformRulesetController::class, 'estimateRule']);
         Route::patch('/platform-rulesets/{ruleset}/rules/{rule}', [PlatformRulesetController::class, 'updateRule'])->middleware('idempotent');
         Route::delete('/platform-rulesets/{ruleset}/rules/{rule}', [PlatformRulesetController::class, 'destroyRule'])->middleware('idempotent');
         Route::get('/analytics/summary', [AdminAnalyticsController::class, 'summary']);

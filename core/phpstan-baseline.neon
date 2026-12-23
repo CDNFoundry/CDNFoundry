@@ -415,12 +415,6 @@ parameters:
 			path: app/Filament/Admin/Resources/PlatformRulesets/RelationManagers/RulesRelationManager.php
 
 		-
-			message: '#^Parameter \#1 \$ruleset of static method App\\Support\\PlatformRulesets\:\:saveRule\(\) expects App\\Models\\PlatformRuleset, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 2
-			path: app/Filament/Admin/Resources/PlatformRulesets/RelationManagers/RulesRelationManager.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$type\.$#'
 			identifier: property.notFound
 			count: 1
@@ -2528,12 +2522,6 @@ parameters:
 
 		-
 			message: '#^Access to an undefined property App\\Models\\PlatformRulesetRule\:\:\$rate_limit\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/PlatformRulesets.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
 			identifier: property.notFound
 			count: 1
 			path: app/Support/PlatformRulesets.php

@@ -303,6 +303,7 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/admin/operations/{operation}/retry` | Retry operation | Required | Supported | `post.admin.operations.operation.retry` |
 | `GET` | `/admin/operations/{operation}` | Get operation | Required | No | `get.admin.operations.operation` |
 | `GET` | `/admin/operations` | List operations | Required | No | `get.admin.operations` |
+| `POST` | `/admin/platform-rulesets/{ruleset}/rules/estimate` | Estimate a platform rule | Required | No | `post.admin.platform-rulesets.ruleset.rules.estimate` |
 | `DELETE` | `/admin/platform-rulesets/{ruleset}/rules/{rule}` | Delete platform ruleset rule | Required | Supported | `delete.admin.platform-rulesets.ruleset.rules.rule` |
 | `PATCH` | `/admin/platform-rulesets/{ruleset}/rules/{rule}` | Update platform ruleset rule | Required | Supported | `patch.admin.platform-rulesets.ruleset.rules.rule` |
 | `GET` | `/admin/platform-rulesets/{ruleset}/rules` | Get platform ruleset rules | Required | No | `get.admin.platform-rulesets.ruleset.rules` |

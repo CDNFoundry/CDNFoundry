@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Exceptions\SafeguardException;
 use App\Jobs\ReconcilePlatformRulesets;
 use App\Models\AuditLog;
 use App\Models\Domain;
@@ -124,6 +125,40 @@ final class PlatformRulesets
         return [$saved, self::rollOut($before, $reach, $actor, $saved->wasRecentlyCreated ? 'ruleset_created' : 'ruleset_updated')];
     }
 
+    /**
+     * Whether saving would start blocking or challenging with conditions that never recorded: a new rule, a rule that did
+     * not block before, or changed conditions, action or rate limit. Turning a recording rule on unchanged is the second step.
+     * A ruleset in the shadow stage records all of its rules, and its stage is then the second step.
+     *
+     * @param  array<string, mixed>  $data  a validated rule
+     */
+    public static function enforcesUnrecorded(PlatformRuleset $ruleset, ?PlatformRulesetRule $rule, array $data): bool
+    {
+        return $ruleset->rollout_stage !== 'shadow' && $data['mode'] === 'enforce' && self::blocks($data['action'])
+            && ($rule === null || ! self::blocks($rule->action) || $rule->fingerprint !== $data['fingerprint']);
+    }
+
+    /** Domains the ruleset reaches now, counted. */
+    public static function reachedDomains(PlatformRuleset $ruleset): int
+    {
+        return $ruleset->applies_to_all ? Domain::query()->verified()->count() : $ruleset->domains()->count();
+    }
+
+    private static function blocks(string $action): bool
+    {
+        return in_array($action, SecurityRuleData::SHADOW_ACTIONS, true);
+    }
+
+    /** A request that names no mode gets shadow for a new blocking rule, and keeps the stored mode of a blocking rule. */
+    private static function withDefaultMode(PlatformRuleset $ruleset, ?PlatformRulesetRule $rule, array $input): array
+    {
+        if (isset($input['mode']) || ! is_string($input['action'] ?? null) || ! self::blocks($input['action'])) {
+            return $input;
+        }
+
+        return [...$input, 'mode' => $rule !== null && self::blocks($rule->action) ? $rule->mode : ($ruleset->rollout_stage === 'shadow' ? 'enforce' : 'shadow')];
+    }
+
     /** The domains chosen for enforcement must be domains the ruleset reaches, and there is a bounded number of them. */
     private static function assertEnforcedDomains(?PlatformRuleset $ruleset, array $data): void
     {
@@ -157,9 +192,9 @@ final class PlatformRulesets
      *
      * @return array{0: PlatformRulesetRule, 1: Operation}
      */
-    public static function saveRule(PlatformRuleset $ruleset, ?PlatformRulesetRule $rule, array $input, ?User $actor, ?string $ipAddress): array
+    public static function saveRule(PlatformRuleset $ruleset, ?PlatformRulesetRule $rule, array $input, ?User $actor, ?string $ipAddress, ?string $confirmation = null): array
     {
-        $data = SecurityRuleData::validate($input);
+        $data = SecurityRuleData::validate(self::withDefaultMode($ruleset, $rule, $input));
         if (collect($data['conditions'])->contains(fn (array $condition): bool => $condition['field'] === 'client_ip_list')) {
             throw ValidationException::withMessages(['conditions' => 'A platform rule cannot use a domain\'s IP list.']);
         }
@@ -167,9 +202,19 @@ final class PlatformRulesets
         if ($ruleset->rules()->where('fingerprint', $data['fingerprint'])->when($rule, fn ($query) => $query->whereKeyNot($rule->id))->exists()) {
             throw ValidationException::withMessages(['conditions' => 'The ruleset already has a rule with the same conditions and action.']);
         }
-        $saved = DB::transaction(function () use ($ruleset, $rule, $data, $actor, $ipAddress): PlatformRulesetRule {
+        $unrecorded = self::enforcesUnrecorded($ruleset, $rule, $data);
+        $domains = $unrecorded ? self::reachedDomains($ruleset) : 0;
+        if ($unrecorded && $confirmation !== $ruleset->name) {
+            throw new SafeguardException('rule_starts_in_recording', 'A new blocking or challenging rule for '.number_format($domains).' '.($domains === 1 ? 'domain' : 'domains')
+                ." starts in shadow mode, which only records. Save it with mode shadow and enforce it afterwards, or type the name {$ruleset->name} to enforce it now.",
+                ['domains' => $domains, 'confirm_name' => $ruleset->name]);
+        }
+        $saved = DB::transaction(function () use ($ruleset, $rule, $data, $actor, $ipAddress, $unrecorded, $domains): PlatformRulesetRule {
             $rule = $rule === null ? $ruleset->rules()->create($data) : tap($rule)->update($data);
-            self::audit($actor, $rule->wasRecentlyCreated ? 'platform_ruleset.rule_created' : 'platform_ruleset.rule_updated', $ruleset, ['rule_id' => $rule->id], $ipAddress);
+            self::audit($actor, $rule->wasRecentlyCreated ? 'platform_ruleset.rule_created' : 'platform_ruleset.rule_updated', $ruleset, ['rule_id' => $rule->getKey()], $ipAddress);
+            if ($unrecorded) {
+                AuditLog::record($actor, 'platform.safeguard_overridden', $ruleset, ['name' => $ruleset->name, 'rule_id' => $rule->getKey(), 'domains' => $domains], $ipAddress);
+            }
 
             return $rule;
         });
