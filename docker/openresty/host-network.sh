@@ -5,7 +5,8 @@
 #   - service traffic: only the addresses of the cell's pool, ports 80 and 443, read from the runtime generation;
 #   - the gateway handover: PROXY protocol listeners on 127.0.0.1, on the ports the gateway already targets;
 #   - status and control: a unix socket only this host's edge agent mounts, and 127.0.0.1 for the health check;
-#   - the internal origin and scoring hops: unix sockets inside the container.
+#   - the internal origin and scoring hops: unix sockets inside the container;
+#   - HTTP/3 (off unless EDGE_HTTP3=true): QUIC on UDP 443 of the same pool addresses, and the Alt-Svc value that says so.
 # It then hands over to the normal entrypoint. An image without this file fails to start in this mode, never half-starts.
 set -eu
 
@@ -52,6 +53,15 @@ for address in $resolvers; do
     nginx_resolvers="$nginx_resolvers $address"
 done
 
+http3=${EDGE_HTTP3:-false}
+case "$http3" in true|false) ;; *) fail 'EDGE_HTTP3 must be true or false' ;; esac
+# Seconds a visitor may remember that UDP 443 answers. Short, so turning HTTP/3 off is soon forgotten.
+alt_svc_age=300
+# The key of QUIC address validation and stateless reset tokens. It outlives a reload, so both workers accept each other's.
+if [ "$http3" = true ] && [ ! -s "$work/quic-host.key" ]; then
+    (umask 077 && head -c 32 /dev/urandom > "$work/quic-host.key")
+fi
+
 telemetry=${EDGE_TELEMETRY_HOST:-}
 case "$telemetry" in *[!0-9a-fA-F.:]*) fail 'EDGE_TELEMETRY_HOST must be an IP address' ;; esac
 
@@ -67,7 +77,20 @@ render_listeners() {
             *:*) printf 'listen [%s]:80 ipv6only=on reuseport backlog=4096;\nlisten [%s]:443 ssl ipv6only=on reuseport backlog=4096;\n' "$address" "$address" ;;
             *) printf 'listen %s:80 reuseport backlog=4096;\nlisten %s:443 ssl reuseport backlog=4096;\n' "$address" "$address" ;;
         esac >> "$work/public-listeners.conf.new"
+        [ "$http3" = true ] || continue
+        case "$address" in
+            *:*) printf 'listen [%s]:443 quic ipv6only=on reuseport;\n' "$address" ;;
+            *) printf 'listen %s:443 quic reuseport;\n' "$address" ;;
+        esac >> "$work/public-listeners.conf.new"
     done
+    # Alt-Svc is set here and nowhere else, so only a listener that really offers QUIC advertises it. Retry validates a
+    # client's address before the handshake costs anything, and early data stays off, as on TCP.
+    if [ "$http3" = true ] && [ -n "$1" ]; then
+        {
+            printf 'quic_retry on;\nquic_host_key %s/quic-host.key;\nssl_early_data off;\nhttp3_max_concurrent_streams 64;\n' "$work"
+            printf 'set $cdn_alt_svc %s;\n' "'h3=\":443\"; ma=$alt_svc_age'"
+        } >> "$work/public-listeners.conf.new"
+    fi
     mv "$work/public-listeners.conf.new" "$work/public-listeners.conf"
     printf 'set $cdn_listen_digest "%s";\n' "$(digest_of "$1")" > "$work/listen-digest.conf"
 }

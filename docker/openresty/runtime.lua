@@ -3686,12 +3686,7 @@ function M.access()
         return ngx.redirect("https://" .. host .. ngx.var.request_uri, 308)
     end
     if config.settings and type(config.settings.http_versions) == "table" then
-        local current = tostring(ngx.req.http_version())
-        local accepted = false
-        for _, version in ipairs(config.settings.http_versions) do
-            if tostring(version) == current or tostring(version) .. ".0" == current then accepted = true; break end
-        end
-        if not accepted then return reject(505) end
+        if not M.http_version_allowed(config, ngx.req.http_version()) then return reject(505) end
     end
     if config.settings and type(config.settings.maintenance) == "table" then
         ngx.status = 503; ngx.header["Content-Type"] = "text/plain"; ngx.say(config.settings.maintenance.body or "Service unavailable"); return ngx.exit(503)
@@ -3952,6 +3947,24 @@ end
 -- The public response headers: the request reference, the cache decision, the PoP and the mitigation marker, under the prefix
 -- the snapshot carries. It runs last, so nothing a client, an origin or a response rule set under the prefix survives, and it
 -- is built from this request only, never from a cached response. A snapshot without the field sends none.
+-- HTTP/3 follows HTTP/2: a domain that allows HTTP/2 allows it, and one limited to HTTP/1.1 refuses both.
+function M.http_version_allowed(config, current)
+    local versions = config.settings and config.settings.http_versions
+    if type(versions) ~= "table" then return true end
+    current = tostring(current == 3 and 2 or current)
+    for _, version in ipairs(versions) do
+        if tostring(version) == current or tostring(version) .. ".0" == current then return true end
+    end
+    return false
+end
+
+-- Only a listener that offers HTTP/3 declares the value (host-network.sh). A drained cell asks visitors to forget it.
+function M.alternative_service(config)
+    local value = ngx.var.cdn_alt_svc
+    if not value or value == "" or ngx.var.server_port ~= "443" or not config or not M.http_version_allowed(config, 2) then return end
+    if M.CONTROL.drained then ngx.header["Alt-Svc"] = "clear" elseif not ngx.header["Alt-Svc"] then ngx.header["Alt-Svc"] = value end
+end
+
 function M.public_headers()
     -- The edge time to first byte: the request's first byte to the response headers leaving this hook, in whole milliseconds. It
     -- is one subtraction and one log variable. ngx.now() is the event loop's cached time, so on a busy worker it can lag by the
@@ -3959,6 +3972,7 @@ function M.public_headers()
     ngx.var.cdn_edge_ttfb_ms = math.floor((ngx.now() - ngx.req.start_time()) * 1000)
     local host = M.request_host()
     local config = state.hosts[host]
+    M.alternative_service(config)
     local public = config and config.settings and config.settings.public_headers
     if type(public) ~= "table" then return end
     local prefix = public.prefix
