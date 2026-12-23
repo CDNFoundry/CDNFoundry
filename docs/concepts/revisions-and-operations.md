@@ -5,6 +5,17 @@ description: How revisions, operation IDs, idempotency keys, retries, and rollba
 
 # Revisions and operations
 
+Each change gets a number, the **revision**, and a progress record, the
+**operation**, so you can tell whether it is live.
+
+For example, you purge `https://www.example.com/photo.jpg`. The answer is
+`202 Accepted` with an operation ID. A moment later the operation says
+`succeeded`, and only then has every edge host dropped the old photo.
+
+If a step fails, the operation says so and the servers keep what they had. You
+need this when you automate with the API or check that a change arrived. In the
+panels, the deployment status shows the same thing.
+
 ::: warning Accepted is not active
 `202 Accepted` means the work was recorded or queued. Do not report success until
 the operation has finished and every DNS host, edge, TLS, cache, or purge target

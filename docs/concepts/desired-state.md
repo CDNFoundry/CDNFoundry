@@ -5,6 +5,17 @@ description: How CDNFoundry saves what you asked for in PostgreSQL, then updates
 
 # Desired state and reconciliation
 
+CDNFoundry first saves what you want, then makes the servers match it. What you
+asked for is the **desired state**.
+
+For example, you add the record `www.example.com` while one DNS server is
+restarting. Your request is saved at once. The record is delivered when the
+server is back, and you do not repeat anything.
+
+If a change cannot be applied, the servers keep what they had and the change
+shows as failed. Everyone who changes settings needs this idea: "saved" is not
+"live".
+
 ```mermaid
 stateDiagram-v2
     accTitle: Life of one change
