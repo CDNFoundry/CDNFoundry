@@ -26,6 +26,9 @@ single source of truth; `make version-check` enforces it.
 - **Optional request row sampling per domain**, off by default. An administrator can keep every error and security event
   and only a share of the other request rows. Totals, analytics and usage still count every request; log push and exports
   hold only the kept rows. See [Logs](docs/guides/logs.md).
+- **Origin down time.** Origin health shows how long a failing origin has been down, when that started, and its last 10
+  finished down times, in the panel and the API. The domain's Needs attention box shows the length too. See
+  [Proxy and origins](docs/guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
 
 ### Changed
 
@@ -42,6 +45,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **An origin that fails from two regions is shown as unhealthy.** It stayed degraded for the whole outage when no other
+  edge was left to repeat the check.
 - **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
 - **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
 - **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more
