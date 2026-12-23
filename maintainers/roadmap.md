@@ -1620,6 +1620,13 @@ domain rows, removed afterwards.
   and announces or withdraws the PoP's prefixes. CDNFoundry still never runs BGP itself.
 - **Acceptance:** a host whose store falls 60 s behind or whose OpenResty fails is withdrawn by the operator's
   speaker within 10 s, and its traffic moves to the next PoP without client errors beyond in-flight requests.
+- **Status (23 December 2026):** implemented, off by default. Each edge host publishes a signed serve or withdraw
+  statement that is valid for 5 seconds, and ships a read-only check and a BIRD example for the operator's route
+  speaker. Tested with a real agent, cell and BIRD over IPv4 and IPv6 in disposable containers
+  (`tests/e2e/route_health.py`): an OpenResty failure and a stale store withdraw within 10 seconds of the fault or the
+  lag limit, control plane outages do not withdraw, and flapping withdraws once. The store test used a 20 second limit,
+  not the 60 second default. Not tested yet: traffic moving to the next PoP with real routers, the same check in host
+  network mode end to end, and a full disk or saturated uplink end to end.
 
 ##### PERF-34: Fleet for 330 hosts
 
