@@ -4014,9 +4014,6 @@ function M.cache_outcome()
     return ngx.var.upstream_cache_status
 end
 
--- The public response headers: the request reference, the cache decision, the PoP and the mitigation marker, under the prefix
--- the snapshot carries. It runs last, so nothing a client, an origin or a response rule set under the prefix survives, and it
--- is built from this request only, never from a cached response. A snapshot without the field sends none.
 -- HTTP/3 follows HTTP/2: a domain that allows HTTP/2 allows it, and one limited to HTTP/1.1 refuses both.
 function M.http_version_allowed(config, current)
     local versions = config.settings and config.settings.http_versions
@@ -4035,6 +4032,9 @@ function M.alternative_service(config)
     if M.CONTROL.drained then ngx.header["Alt-Svc"] = "clear" elseif not ngx.header["Alt-Svc"] then ngx.header["Alt-Svc"] = value end
 end
 
+-- The public response headers: the request reference, the cache decision, the PoP and the mitigation marker, under the prefix
+-- the snapshot carries. It runs last, so nothing a client, an origin or a response rule set under the prefix survives, and it
+-- is built from this request only, never from a cached response. A snapshot without the field sends none.
 function M.public_headers()
     -- The edge time to first byte: the request's first byte to the response headers leaving this hook, in whole milliseconds. It
     -- is one subtraction and one log variable. ngx.now() is the event loop's cached time, so on a busy worker it can lag by the
