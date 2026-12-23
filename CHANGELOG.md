@@ -23,6 +23,9 @@ single source of truth; `make version-check` enforces it.
 - **Optional automatic database failover and connection pooling**, off by default: `cdnfoundry-fleet database`. A
   synchronous standby takes over when the primary PostgreSQL fails, with three voting members so two hosts never both
   accept writes. See [Database failover](docs/operations/database-failover.md).
+- **Optional request row sampling per domain**, off by default. An administrator can keep every error and security event
+  and only a share of the other request rows. Totals, analytics and usage still count every request; log push and exports
+  hold only the kept rows. See [Logs](docs/guides/logs.md).
 
 ### Changed
 

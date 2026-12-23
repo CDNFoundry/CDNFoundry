@@ -1189,6 +1189,13 @@ counters flush per worker into the per-minute aggregates of PERF-27 instead.
   one tenth of today's events.
 - **Acceptance:** per-minute counts equal a full log of the same traffic within 0.01 % for 24 hours; stopped Vector
   never changes serving latency.
+- **Status (23 December 2026): implemented on `dev`, 24-hour run not done yet.** For a domain whose rows are sampled, the
+  cell counts every request and sends the counts to Vector every 2 seconds over acknowledged HTTP, from a bounded queue
+  that outlives a reload and a stopped Vector. The rollups are built from those counts. Real cells matched a full log per
+  minute over IPv4 and IPv6 across a reload, a ClickHouse outage and a Vector outage. Delivery is at least once, so a
+  ClickHouse and a Vector outage that overlap can count a batch twice. A domain that keeps every row works as before. Raw
+  rows still travel as datagrams, because the log module cannot buffer them. CPU per cached request showed no difference
+  above the noise of a shared host, so the calculated 70 µs is not confirmed.
 
 ##### PERF-7: cache origin name resolution
 
@@ -1335,6 +1342,10 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   findable in the log.
 - **Owner decision (19 December 2026):** keep every raw row by default, as today. Keeping only errors, security
   actions and a configurable sample of the rest is an option an operator turns on per domain.
+- **Status (23 December 2026): implemented on `dev`.** An administrator chooses 1 to 50 % (5 % by default) per domain; off
+  by default. Every error and security event keeps its row, analytics and usage totals stay complete, and lists built from
+  rows are weighted and say that they are estimates. While a domain is sampled, its Log push, exports and request log hold
+  only the kept rows, and the screens say so.
 
 ##### PERF-18: panel queries on rollups only
 
