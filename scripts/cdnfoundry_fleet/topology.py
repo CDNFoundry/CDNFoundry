@@ -83,7 +83,7 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
     {"role": "object-store", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
      "why": "`node add` hands an object-store node to `object-store add`, which keeps the cluster's copies and masters."},
     {"role": "application", "via_node_add": True, "steps": ["update-node --node <control> --private-address <address>", "add-node --private-address <address>", "node add"], "then": "",
-     "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once."},
+     "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once. With the private network on, no private address is entered."},
     {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
      "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
     {"role": "database", "via_node_add": False, "steps": ["add-node --database-member standby|witness|replica --private-address <address>"], "then": "database enable",
