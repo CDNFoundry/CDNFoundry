@@ -3,9 +3,13 @@
 # The container entrypoint has already prepared storage and built the production caches, and runs this as www-data.
 set -eu
 
+# The entrypoint caches the configuration before this runs, so the mode has to be in the container's environment.
+if [ "${CDNF_APPLICATION_SERVER:-}" != "octane" ]; then
+    echo "Set CDNF_APPLICATION_SERVER=octane on the service that runs cdnf-octane; the Compose release sets it." >&2
+    exit 1
+fi
 # Load the Swoole extension for this process and every process it starts, and no other.
 export PHP_INI_SCAN_DIR=":/usr/local/etc/php/octane.d"
-export CDNF_APPLICATION_SERVER=octane
 
 address="0.0.0.0"
 if [ -n "${OCTANE_LISTEN_ALIAS:-}" ]; then

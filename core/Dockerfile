@@ -2,7 +2,7 @@
 # copied into the runtime without being enabled: PHP-FPM and every other process of the image never load it.
 FROM php:8.5-fpm-alpine@sha256:98137cc24e27c590d48e555151b15083d0c98a1b162acce91f02cec6c2011d8b AS swoole
 
-RUN apk add --no-cache $PHPIZE_DEPS linux-headers \
+RUN apk add --no-cache $PHPIZE_DEPS linux-headers openssl-dev \
     && curl -fsSL -o /tmp/swoole.tgz https://pecl.php.net/get/swoole-6.3.2.tgz \
     && echo 'c30c02e4b80047fe7b9f034672499e76239936b6ae068e648e2e90ba97ddda50  /tmp/swoole.tgz' | sha256sum -c - \
     && mkdir /tmp/swoole && tar -xzf /tmp/swoole.tgz -C /tmp/swoole --strip-components=1 \
@@ -17,8 +17,8 @@ RUN apk add --no-cache --upgrade 'curl>=8.22.0-r0' 'libcurl>=8.22.0-r0' 'libcryp
     && apk del .build-deps
 
 # The extension links against libstdc++, which icu-libs already brings.
-COPY --from=swoole /tmp/swoole.so /tmp/swoole.so
-RUN mv /tmp/swoole.so "$(php-config --extension-dir)/swoole.so" && mkdir -p /usr/local/etc/php/octane.d
+RUN --mount=type=bind,from=swoole,source=/tmp/swoole.so,target=/tmp/swoole.so \
+    cp /tmp/swoole.so "$(php-config --extension-dir)/swoole.so" && mkdir -p /usr/local/etc/php/octane.d
 
 WORKDIR /app
 
