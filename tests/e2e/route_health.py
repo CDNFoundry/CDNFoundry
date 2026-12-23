@@ -27,6 +27,7 @@ import re
 import secrets
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -253,9 +254,14 @@ def main() -> None:
             time.sleep(8)
             # The same outage, starting while the host is behind: it cannot take new state, and then control goes away.
             (work / "runtime" / "generations").chmod(0o555)
-            publish("second.e2e.test")
-            time.sleep(7)
-            sh("docker", "stop", NGINX)
+            # The outage starts a few seconds after the agent learns of the change, however long publication takes.
+            started = str(int(time.time()))
+            publishing = threading.Thread(target=publish, args=("second.e2e.test",))
+            publishing.start()
+            wait(lambda: "runtime candidate received" in sh("docker", "logs", "--since", started, AGENT).stderr, "the agent to see the change", 60)
+            time.sleep(5)
+            sh("docker", "stop", "-t", "1", NGINX)
+            publishing.join()
             holds(2, STORE_LAG + 25, "a control outage while behind")
             assert statement()["state"] == "serve"
             (work / "runtime" / "generations").chmod(0o755)
@@ -270,11 +276,11 @@ def main() -> None:
             publish("third.e2e.test")
             # The moment the change was committed, not the moment the command that made it returned.
             published = float(scalar("SELECT extract(epoch FROM max(created_at)) FROM edge_artifacts"))
-            holds(2, STORE_LAG - 5, "lag under the limit")
-            until(0, 20, "a stale store to be withdrawn")
+            holds(2, max(0, published + STORE_LAG - 5 - time.time()), "lag under the limit")
+            until(0, 45, "a stale store to be withdrawn")
             late = time.time() - published - STORE_LAG
             polls = [line.split('"time":"')[1][11:23] for line in sh("docker", "logs", "--since", str(int(published)), AGENT).stderr.splitlines() if "runtime candidate received" in line]
-            print(f"   the agent saw the new state at {polls[:12]}")
+            print(f"   published at {time.strftime('%H:%M:%S', time.gmtime(published))}; the agent saw the new state at {polls[:12]}")
             assert late <= LIMIT, f"withdrawn {late:.1f}s after the lag limit"
             assert "store_stale" in statement()["reasons"], statement()
             (work / "runtime" / "generations").chmod(0o755)
