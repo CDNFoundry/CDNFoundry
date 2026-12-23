@@ -137,6 +137,8 @@ type client struct {
 	logApply *logApplyState
 	// purges is set only with EDGE_PURGE_MARKERS: the agent then follows the purge log and writes markers into the store.
 	purges *purgeFollower
+	// routes is set only with EDGE_ANYCAST_HEALTH: it publishes the signed serve or withdraw statement for the route speaker.
+	routes *routeHealth
 }
 type manifest struct {
 	Sequence                              uint64  `json:"sequence"`
@@ -167,6 +169,12 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheck(env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent")))
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "--route-withdraw" || os.Args[1] == "--route-restore") {
+		if err := runRouteRequest(env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent"), os.Args[1] == "--route-withdraw"); err != nil {
+			fatal(err)
+		}
+		return
 	}
 	hubMode := len(os.Args) == 2 && os.Args[1] == "--hub"
 	runtimeDir := env("EDGE_RUNTIME_DIR", "")
@@ -290,8 +298,14 @@ func main() {
 	defer stop()
 	c.lifetime = ctx
 	once := env("EDGE_ONCE", "false") == "true"
+	if err := c.configureRouteHealth(); err != nil {
+		fatal(err)
+	}
 	if !once {
 		go c.probeLoop(ctx)
+		if c.routes != nil {
+			go c.routes.run(ctx)
+		}
 	}
 	if c.purges != nil {
 		c.refreshPurgeSources()
@@ -317,6 +331,7 @@ func main() {
 		c.dnsReport = c.syncDNS()
 		if err := c.sync(); err != nil {
 			failed = true
+			c.routes.noteSyncFailure(err)
 			if err.Error() != lastFailure || time.Since(lastFailureAt) >= time.Minute {
 				logger.Error("edge synchronization failed", "event", "edge_sync_failed", "edge_id", c.id.EdgeID, "error_code", "edge_sync_failed", "error", err.Error())
 				lastFailure, lastFailureAt = err.Error(), time.Now()
@@ -325,8 +340,10 @@ func main() {
 			logger.Info("edge synchronization recovered", "event", "edge_sync_recovered", "edge_id", c.id.EdgeID)
 			lastFailure = ""
 		}
-		c.followChangeLog(time.Now())
+		asked := time.Now()
+		c.followChangeLog(asked)
 		c.refreshFromLog()
+		c.noteRouteLog(asked)
 		if err := c.processTasks(); err != nil {
 			failed = true
 			logger.Error("edge task polling failed", "event", "edge_task_poll_failed", "edge_id", c.id.EdgeID, "error_code", "edge_task_poll_failed", "error", err.Error())
@@ -344,7 +361,7 @@ func main() {
 		case <-ctx.Done():
 			logger.Info("edge agent stopped", "event", "service_stopped", "edge_id", c.id.EdgeID)
 			return
-		case <-time.After(nextInterval(failures, mathrand.Float64)):
+		case <-time.After(c.routes.pause(nextInterval(failures, mathrand.Float64))):
 		}
 	}
 }
@@ -1124,8 +1141,14 @@ func (c *client) sync() error {
 		}
 	}
 	if len(response.Data) == 0 {
+		c.routes.noteSync(current.Sequence, current.Sequence)
 		return c.heartbeat(current.Sequence)
 	}
+	head := current.Sequence
+	for _, item := range response.Data {
+		head = max(head, item.Sequence)
+	}
+	c.routes.noteSync(head, current.Sequence)
 	logger.Info("runtime candidate received", "event", "runtime_candidate_received", "edge_id", c.id.EdgeID, "revision_id", response.Data[len(response.Data)-1].Sequence)
 	last := current.Sequence
 	var prepared []preparedArtifact
@@ -1149,6 +1172,7 @@ func (c *client) sync() error {
 		return err
 	}
 	rejections = append(rejections, more...)
+	c.routes.noteApplied(applied.Sequence)
 	sortRejections(rejections)
 	// Rejections are queued before the applied sequence so the control plane
 	// marks those domains failed before it counts the sequence as applied.
@@ -1703,6 +1727,7 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			Security      map[string]any `json:"security"`
 			WAF           map[string]any `json:"waf"`
 			SafeUpload    map[string]any `json:"safe_upload"`
+			RawLog        map[string]any `json:"raw_log"`
 			Rules         map[string]any `json:"rules"`
 			TLS           map[string]any `json:"tls"`
 			Pools         []string       `json:"pools"`
@@ -1814,6 +1839,9 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
 			if domain.SafeUpload != nil {
 				compiled["safe_upload"] = domain.SafeUpload
+			}
+			if domain.RawLog != nil {
+				compiled["raw_log"] = domain.RawLog
 			}
 			hosts[name] = compiled
 			for _, cell := range domain.Cells {
@@ -2122,9 +2150,18 @@ func (c *client) heartbeat(sequence uint64) error {
 	if _, notAfter, err := c.identityValidity(); err == nil {
 		payload["identity_expires_at"] = notAfter.Unix()
 	}
-	if err := c.request("POST", "/edge/v1/heartbeat", payload, &map[string]any{}, true); err != nil {
+	if report := c.routes.report(); report != nil {
+		payload["route_health"] = report
+	}
+	var answer struct {
+		Data struct {
+			RouteWithdraw *bool `json:"route_withdraw"`
+		} `json:"data"`
+	}
+	if err := c.request("POST", "/edge/v1/heartbeat", payload, &answer, true); err != nil {
 		return err
 	}
+	c.routes.noteControlRequest(answer.Data.RouteWithdraw)
 	c.markSecurityReported(security)
 	return nil
 }

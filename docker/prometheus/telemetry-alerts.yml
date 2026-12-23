@@ -19,6 +19,24 @@ groups:
           summary: A registered edge has stopped sending heartbeats; DNS still publishes it
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#stale-edge-heartbeat
           dashboard_url: /d/cdnf-pop-fleet
+      # Route health is an optional per-node switch; hosts without it export no series. A requested withdrawal (drain or
+      # maintenance) is not a fault.
+      - alert: EdgeRouteWithdrawn
+        expr: cdnfoundry_edge_route_withdrawn == 1 unless on (edge) cdnfoundry_edge_route_withdraw_reason{reason="requested"}
+        for: 5m
+        labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: An edge host has asked its route speaker to withdraw the site for over five minutes
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#edge-route-withdrawn
+          dashboard_url: /d/cdnf-pop-fleet
+      - alert: EveryEdgeRouteWithdrawn
+        expr: min(cdnfoundry_edge_route_withdrawn) == 1 and count(cdnfoundry_edge_route_withdrawn) > 1
+        for: 1m
+        labels: { team: noc, severity: critical, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: Every edge host with route health asks to be withdrawn, so anycast may have nowhere to send traffic
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#every-edge-route-withdrawn
+          dashboard_url: /d/cdnf-pop-fleet
       - alert: PoolServingLastPublishedSet
         expr: cdnfoundry_pool_dns_fail_static == 1
         for: 5m

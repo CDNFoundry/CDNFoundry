@@ -26,6 +26,6 @@ class DomainLogController extends Controller
         // Edge and DNS cluster names are platform internals that domain users never see.
         $items = $internal ? $result['items'] : array_map(fn (array $row): array => Arr::except($row, ['edge_id', 'dns_cluster']), $result['items']);
 
-        return response()->json(['data' => $items, 'meta' => [...$store->metadata($range), 'filters' => $filters->toArray(), 'next_cursor' => $result['next_cursor']]]);
+        return response()->json(['data' => $items, 'meta' => [...$store->metadata($range, $stream === 'dns' ? false : $domain), 'filters' => $filters->toArray(), 'next_cursor' => $result['next_cursor']]]);
     }
 }
