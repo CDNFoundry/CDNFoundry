@@ -273,12 +273,18 @@ def bounds() -> None:
         dripped = shell(f"(for i in 1 2 3 4 5 6 7 8; do printf x; sleep 1; done) | curl -sk -o /dev/null -m 30 {version} -X POST -T - "
                         f"--resolve slow.test:443:{V4} -w '%{{http_code}}' https://slow.test/form", check=False)
         assert dripped == "408", ("the request duration without a length", version, dripped)
-    crowded = curl("shared.test", "/", *[part for number in range(150) for part in ("-H", f"X-Number-{number}: 1")])
-    assert crowded["status"] == 431, ("too many headers", crowded)
-    assert curl("shared.test", "/", "-H", "X-Big: " + "b" * 40000)["status"] in (0, 400, 431), "an oversized header"
+    # Every header is read by the WAF and the rules, so Nginx bounds their number (max_headers) and their size, on both protocols.
+    for version in ("--http3-only", "--http2"):
+        for count, expected in ((150, {200}), (1100, {0, 400, 431})):
+            crowded = curl("shared.test", "/", *[part for number in range(count) for part in ("-H", f"a{number}: 1")], version=version)
+            assert crowded["status"] in expected, (version, count, crowded["status"], crowded["error"])
+        assert curl("shared.test", "/", "-H", "X-Big: " + "b" * 40000, version=version)["status"] in (0, 400, 414, 431, 494), "an oversized header"
+        late = curl("waf.test", "/", *[part for number in range(200) for part in ("-H", f"a{number}: 1")], "-H", "X-Late: <script>alert(1)</script>",
+                    "-A", "() { :; }; /bin/cat /etc/passwd", version=version)
+        assert late["status"] == 403, ("an attack behind many headers", version, late["status"])
     for version in ("--http3-only", "--http2"):
         codes = many("shared.test", 600, version=version)
-        assert codes.count("200") >= 150 and len([code for code in codes if code != "200"]) >= 50, (version, codes.count("200"), len(codes))
+        assert codes.count("200") >= 150 and len([code for code in codes if code != "200"]) >= 50, (version, {code: codes.count(code) for code in set(codes)})
         time.sleep(3)
     # One client over its handshake budget is refused while another address is still served.
     handshakes = shell(f"for i in $(seq 1 12); do curl -sk -o /dev/null -m 8 --http3-only --resolve tight.test:443:{V4} "
