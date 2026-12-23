@@ -155,7 +155,18 @@ volume.
 
 ## Usage counters
 
-Each cell counts requests per domain and closes five-minute UTC buckets. About once a minute the agent reads them from every cell's private `/usage` listing, which needs the same status token as the rest of the cell's private endpoints, and writes them to a journal in its state directory. It sends unacknowledged reports to `POST /edge/v1/usage/reports` over the same mutual-TLS identity as the heartbeat, at most 24 reports per request, and removes a report only after the control plane answers it. A bucket the agent never read is sent as an explicit lost marker. The journal holds at most 2,000 reports and 10 MB: past that the oldest counts become lost markers, so a long control-plane outage loses counts visibly and never reports them as zero. How the control plane uses the reports is described in [Two measurements of one hour](./analytics.md#two-measurements-of-one-hour).
+Each cell counts how much traffic every domain had, so usage is still known when the log pipeline loses events. For
+example, a cell serving `example.com` adds each request to a few numbers it keeps for that domain, and every five
+minutes it writes down what they reached and starts again. Every cell does this by itself; you set nothing up.
+
+A cell has a fixed amount of memory for this and counts at most 20,000 domains. Suppose a cell is asked for its
+20,001st domain. Requests for that domain are served as usual, but their counts go to one shared line called
+*unattributed* instead of to the domain. The domains already counted keep their own exact numbers. The cell writes
+`usage memory is full` to its log, at most once per five-minute bucket and worker. The memory is freed only when the
+cell restarts, so a domain removed from a cell keeps its place until then. If you see the line, spread the domains over
+more cells or [pools](#pools). A cell that serves fewer than 20,000 domains never needs to care.
+
+Each cell counts requests per domain and closes five-minute UTC buckets. About once a minute the agent reads them from every cell's private `/usage` listing, which needs the same status token as the rest of the cell's private endpoints, and writes them to a journal in its state directory. It sends unacknowledged reports to `POST /edge/v1/usage/reports` over the same mutual-TLS identity as the heartbeat, at most 24 reports and about 1 MiB per request (a single larger report travels alone; the control plane accepts up to 4 MiB from a verified edge), and removes a report only after the control plane answers it. A bucket the agent never read is sent as an explicit lost marker. The journal holds at most 2,000 reports and 10 MB: past that the oldest counts become lost markers, so a long control-plane outage loses counts visibly and never reports them as zero. How the control plane uses the reports is described in [Two measurements of one hour](./analytics.md#two-measurements-of-one-hour).
 
 ## Identity renewal
 
