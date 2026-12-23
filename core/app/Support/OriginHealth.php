@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\DnsRecord;
 use Carbon\CarbonInterface;
+use Carbon\CarbonInterval;
 
 /**
  * The health of one proxied record, kept as separate signals per origin role: the scheduled active check, the
@@ -23,6 +24,9 @@ final class OriginHealth
     public const MANUAL_TTL_SECONDS = 86400;
 
     public const PASSIVE_TTL_SECONDS = 900;
+
+    /** Finished down times kept for each origin role, newest first. */
+    public const MAXIMUM_OUTAGES = 10;
 
     private const FIELDS = ['status', 'observer', 'at', 'checksum', 'latency_ms', 'http_status', 'failure_reason', 'resolved_address', 'tls_result', 'failure_count', 'scope', 'failed_groups', 'not_monitored', 'worker_faults', 'failure_streak', 'fingerprint', 'shared', 'address_family'];
 
@@ -58,8 +62,69 @@ final class OriginHealth
         $signal['checksum'] = self::checksum($origin);
         $signal['at'] ??= now()->toIso8601String();
         $signals = $record->origin_signals ?? [];
+        if ($kind !== 'manual') {
+            [$signal, $outage] = self::trackFailure($kind, $signal, $signals[$role][$kind] ?? null, $origin);
+            if ($kind === 'active' && $outage !== null) {
+                $signals[$role]['outages'] = array_slice([$outage, ...($signals[$role]['outages'] ?? [])], 0, self::MAXIMUM_OUTAGES);
+            }
+        }
         $signals[$role][$kind] = $signal;
         $record->update(['origin_signals' => $signals]);
+    }
+
+    /**
+     * Carry the start of an ongoing failure from one reading to the next, and close it when the origin answers again. The time
+     * between two readings counts as down only while they are close enough for the first to be fresh, so a pause in the checks is
+     * never reported as an outage. An origin edit does not end a failure: visitors still did not reach the record's origin.
+     *
+     * @param  array<string, mixed>  $signal
+     * @param  array<string, mixed>  $origin
+     * @return array{0: array<string, mixed>, 1: array{from: string, to: string}|null} the signal, and the down time that ended
+     */
+    private static function trackFailure(string $kind, array $signal, mixed $previous, array $origin): array
+    {
+        $extent = self::failureExtent($kind, $signal);
+        $before = is_array($previous) ? ($previous['failing_extent'] ?? self::failureExtent($kind, $previous)) : null;
+        $since = is_array($previous) && in_array($before, ['full', 'partial'], true) ? ($previous['failing_since'] ?? $previous['at'] ?? null) : null;
+        $gap = is_array($previous) ? (int) strtotime((string) $signal['at']) - (int) strtotime((string) ($previous['at'] ?? '')) : PHP_INT_MAX;
+        $continuous = $since !== null && $gap <= self::ttl($kind, $origin, (int) ($previous['failure_streak'] ?? 0));
+        // Workers that could not probe say nothing about the origin, so what was known before still holds.
+        $extent ??= $continuous ? $before : 'none';
+        $carried = $continuous && $extent === $before;
+        if ($extent !== 'none') {
+            $signal['failing_since'] = $carried ? $since : $signal['at'];
+            $signal['failing_extent'] = $extent;
+        }
+        $ended = $before === 'full' && $since !== null && ! $carried
+            ? ['from' => (string) $since, 'to' => (string) ($continuous ? $signal['at'] : $previous['at'])] : null;
+
+        return [$signal, $ended !== null && strtotime($ended['to']) > strtotime($ended['from']) ? $ended : null];
+    }
+
+    /** @return 'none'|'partial'|'full'|null how much of the origin a reading found failing; null when it did not observe the origin */
+    private static function failureExtent(string $kind, array $signal): ?string
+    {
+        $scope = $kind === 'active' ? ($signal['scope'] ?? '') : '';
+
+        return match (true) {
+            $scope === 'worker' => null,
+            ($signal['status'] ?? null) === 'healthy' => 'none',
+            // No group failed, but one could not be probed.
+            $scope === 'regional' => ($signal['failed_groups'] ?? '') === '' ? 'none' : 'partial',
+            default => 'full',
+        };
+    }
+
+    /** How long a reading stays evidence of the present. */
+    private static function ttl(string $kind, array $origin, int $streak): int
+    {
+        $interval = max(60, (int) ($origin['health_check']['interval_seconds'] ?? 300));
+
+        return match ($kind) {
+            'active' => max(3 * OriginMonitoring::stretched($interval, $streak), 900),
+            'manual' => self::MANUAL_TTL_SECONDS,
+            default => self::PASSIVE_TTL_SECONDS,
+        };
     }
 
     /** Keep the three selected groups and at most one confirmation group's latest readings. */
@@ -146,6 +211,12 @@ final class OriginHealth
         return ['status' => $state, 'state' => $state, 'roles' => $roles];
     }
 
+    /** A length of time in at most two units, such as "3 hours 12 minutes". */
+    public static function duration(int $seconds): string
+    {
+        return CarbonInterval::seconds($seconds)->cascade()->forHumans(['parts' => 2]);
+    }
+
     /** @return array<string, mixed> */
     private static function summarizeRole(DnsRecord $record, string $role, array $origin, CarbonInterface $now): array
     {
@@ -170,11 +241,7 @@ final class OriginHealth
                 continue;
             }
             $age = $now->getTimestamp() - (int) strtotime((string) ($signal['at'] ?? ''));
-            $ttl = match ($kind) {
-                'active' => max(3 * OriginMonitoring::stretched($interval, (int) ($signal['failure_streak'] ?? 0)), 900),
-                'manual' => self::MANUAL_TTL_SECONDS,
-                'passive' => self::PASSIVE_TTL_SECONDS,
-            };
+            $ttl = self::ttl($kind, $origin, (int) ($signal['failure_streak'] ?? 0));
             $isFresh = (! isset($signal['checksum']) || hash_equals($checksum, (string) $signal['checksum'])) && $age >= -60 && $age <= $ttl;
             // A failure seen from some probe groups only, or not confirmed by a second worker, is degraded, never an origin failure.
             $reading = match (true) {
@@ -194,9 +261,12 @@ final class OriginHealth
             }
             if ($isFresh) {
                 $fresh[] = $reading;
+                if (isset($signal['failing_since'])) {
+                    $detail[$kind]['failing_since'] = $signal['failing_since'];
+                }
             }
         }
-        $any = array_filter($monitoring ? $signals : array_diff_key($signals, ['active' => 1]), 'is_array') !== [];
+        $any = array_filter(array_intersect_key($signals, array_flip($monitoring ? self::KINDS : ['manual', 'passive'])), 'is_array') !== [];
         $createdAge = $now->getTimestamp() - (int) $record->created_at?->getTimestamp();
         $state = match (true) {
             $fresh !== [] => count(array_unique($fresh)) > 1 ? 'degraded' : $fresh[0],
@@ -205,7 +275,15 @@ final class OriginHealth
             default => 'disabled',
         };
 
-        return ['state' => $state, 'monitoring' => $monitoring ? 'enabled' : 'disabled', 'signals' => $detail];
+        // The scheduled check decides when the origin went down. Failures seen in traffic can start long before a full outage.
+        $failingSince = in_array($state, ['unhealthy', 'degraded'], true)
+            ? ($detail['active']['failing_since'] ?? $detail['passive']['failing_since'] ?? null) : null;
+        $outages = array_map(fn (array $outage): array => [...$outage, 'seconds' => max(0, (int) strtotime($outage['to']) - (int) strtotime($outage['from']))],
+            array_values($signals['outages'] ?? []));
+
+        return ['state' => $state, 'monitoring' => $monitoring ? 'enabled' : 'disabled', 'failing_since' => $failingSince,
+            'failing_seconds' => $failingSince === null ? null : max(0, $now->getTimestamp() - (int) strtotime($failingSince)),
+            'signals' => $detail, 'outages' => $outages];
     }
 
     /**
