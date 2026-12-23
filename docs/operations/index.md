@@ -53,6 +53,7 @@ metrics.
 
 ## Edge traffic and addresses
 
+- [Edge host network mode](edge-host-network.md): the optional mode in which cells listen on the pool addresses themselves, with no relay.
 - [Edge gateway ingress](gateway-ingress.md): service-address binding, Host/SNI routing, migration, last-valid
   recovery, metrics, and scale evidence.
 - [Pool service endpoints](pool-service-endpoints.md): Geo-Unicast addressing.

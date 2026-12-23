@@ -176,6 +176,7 @@ These bounds apply when the optional [runtime store](../architecture/runtime-sto
 | Cells in one store | 32 |
 | Decoded host records one worker keeps | 4,096 (`EDGE_STORE_CACHE_ENTRIES`) |
 | Decoded certificate records one worker keeps | 512 |
+| Parsed certificates and keys one worker keeps, with the store on or off | 8 MiB, about 500 certificates |
 | Largest size of the store | 64 GiB of address space (`EDGE_STORE_MAP_BYTES`); the memory-backed volume is capped by `EDGE_STORE_SIZE` (default 2g) |
 | Runtime file a cell loads when the store is off | 64 MiB, about 10,900 TLS hostnames |
 

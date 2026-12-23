@@ -86,6 +86,8 @@ type client struct {
 	gatewayRevision                    uint64
 	gatewayStatusURL                   string
 	derivedEnsured                     bool
+	cellHTTP                           *http.Client
+	host                               *hostNetwork
 	keyUnassigned                      map[string]time.Time
 	epochKeys                          map[int]string
 	challenge                          challengeKeySet
@@ -184,6 +186,9 @@ func main() {
 	if err := c.configureRuntimeStore(); err != nil {
 		fatal(err)
 	}
+	if err := c.configureHostNetwork(); err != nil {
+		fatal(err)
+	}
 	if seed := splitNonempty(env("EDGE_CONTROL_ADDRESSES", "")); len(seed) > 0 {
 		addresses, err := parseControlAddresses(seed)
 		if err != nil {
@@ -267,6 +272,7 @@ func main() {
 		}
 		return
 	}
+	c.restoreHostBindings()
 	if err := c.configureChangeLog(); err != nil {
 		fatal(err)
 	}
@@ -527,7 +533,7 @@ func (c *client) runEmergencyMode(task edgeTask) (map[string]any, string) {
 			continue
 		}
 		cellName, _ := cell["name"].(string)
-		if cellName == "" || len(task.Payload.CellNames) > 0 && !containsString(task.Payload.CellNames, cellName) {
+		if cellName == "" || len(task.Payload.CellNames) > 0 && !containsString(c.servingCells(task.Payload.CellNames), cellName) {
 			continue
 		}
 		if err := c.control(endpoint, command); err != nil {
@@ -643,7 +649,7 @@ func (c *client) control(endpoint string, command map[string]any) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -1177,7 +1183,7 @@ func (c *client) refreshGatewayBindings() error {
 			c.derivedEnsured = false
 		}
 		c.gatewayBindings = "[]"
-		return nil
+		return c.saveHostBindings()
 	}
 	raw, err := json.Marshal(response.Data.Bindings)
 	if err != nil {
@@ -1187,7 +1193,7 @@ func (c *client) refreshGatewayBindings() error {
 		c.derivedEnsured = false
 	}
 	c.gatewayBindings = string(raw)
-	return nil
+	return c.saveHostBindings()
 }
 
 func (c *client) updateGatewayRevision(revision uint64) {
@@ -1446,8 +1452,18 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 		}); err != nil {
 			return err
 		}
+		var listeners map[string][]string
+		if c.host != nil && c.gatewayBindings != "" {
+			if listeners, err = planHostListeners(c.gatewayBindings, c.resolvedCellAssignments(pools), pools, s.Sequence); err != nil {
+				return candidateError{err}
+			}
+		}
 		if err := c.writeCellRuntimesAt(candidate, s.Sequence, pools); err != nil {
 			return err
+		}
+		if listeners != nil {
+			c.host.publish(listeners)
+			return writeHostGeneration(candidate, generationID, c.gatewayActiveRevision(s.Sequence), listeners)
 		}
 		if c.gatewayBindings != "" {
 			gateway, err := compileGateway(c.gatewayActiveRevision(s.Sequence), pools, c.gatewayBindings)
@@ -2061,6 +2077,15 @@ func (c *client) heartbeat(sequence uint64) error {
 	if c.gatewayStatusURL != "" {
 		listenerReady = gateway["ready"] == true && gateway["active_revision"] == c.gatewayActiveRevision(sequence) && (expectedGeneration == "" || gateway["active_generation"] == expectedGeneration)
 	}
+	// With no listener of its own, the gateway only says it released them; the cells say whether they hold them.
+	if c.host != nil && !c.host.serving(cells, time.Now()) {
+		listenerReady, gateway["ready"] = false, false
+	}
+	for _, cell := range cells {
+		if capacity, ok := cell["capacity"].(map[string]any); ok {
+			delete(capacity, "listen_digest")
+		}
+	}
 	payload := map[string]any{
 		"agent_version": version, "listener_ready": listenerReady, "active_sequence": sequence,
 		"active_generation": expectedGeneration, "cells": cells, "passive_origins": failures, "noisy_domains": security, "gateway": gateway,
@@ -2324,7 +2349,7 @@ func (c *client) runtimeEndpointStatus(endpoint string) (runtimeEndpointResponse
 		return decoded, false
 	}
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return decoded, false
 	}

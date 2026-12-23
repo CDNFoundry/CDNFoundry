@@ -1154,11 +1154,23 @@ Unchanged, now reading DER from the store: keep parsed `cdata` certificate and k
 so 1,200,000 certificates cost only the ones in use. Acceptance: handshake CPU below 250 µs with 1,200,000
 certificates in the store and a 20 % working set.
 
+- **Status (23 December 2026): implemented on `dev`, acceptance not met.** Each edge worker keeps parsed certificates and
+  keys within 8 MiB, used only while the record's text is the one they were parsed from. On a shared host, CPU per full
+  handshake fell from 1,584 to 1,254 µs (EC) and from 3,042 to 2,013 µs (RSA 2048) with 100 cached certificates, and from
+  1,821 to 1,584 µs with 100,000 EC certificates and a 20 % working set. The 250 µs target is not met on this host: most
+  of the cost is outside certificate loading. **Not tested yet:** 1,200,000 certificates, which need more memory than
+  this host has.
+
 ##### PERF-10 and PERF-11: GeoIP and WAF
 
 Unchanged: profile GeoIP and cache per client address if it shows; reduce WAF CPU only within the
 [security acceptance thresholds](security/security-acceptance-thresholds.md) (measured today: 3,556 µs per
 request with the balanced profile).
+
+- **Status (23 December 2026): measured, no change needed.** An uncached GeoIP lookup costs about 7 µs, a cached one
+  0.1 µs, and the bounded cache per address already exists. The WAF profile is spread over the rule engine, the kernel and
+  memory copies. The savings left are small (about 5 % for keep-alive to the scoring listener, 3 to 4 % for compiled
+  patterns) and either risk mixing the answers of two requests or need a patched rule engine, so none was taken.
 
 ##### PERF-13: cache sized from the disk
 

@@ -191,7 +191,7 @@ func (c *client) pullUsage(endpoint string, journal *usageJournal) {
 		return
 	}
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return
 	}

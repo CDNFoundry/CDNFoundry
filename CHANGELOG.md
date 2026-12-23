@@ -26,6 +26,8 @@ single source of truth; `make version-check` enforces it.
   records, certificate, protection, and cache, each as a word with a note, and requests per hour for the last 24 hours
   with the day's requests, bandwidth, and share from cache. See
   [A domain page](docs/handbook/domain-user/domain-page.md#summary).
+- **Less CPU per TLS handshake.** Edge workers keep parsed certificates and keys in a bounded cache, and never use one
+  after its certificate changed, expired or was removed.
 
 ### Fixed
 

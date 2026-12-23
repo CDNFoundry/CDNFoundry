@@ -21,6 +21,8 @@ connection to an assigned OpenResty cell (one bounded proxy and cache process). 
 load certificates, cache content, run WAF rules, contact origins, or call the
 control plane.
 
+A host can instead run [host network mode](edge-host-network.md), an optional mode that is off by default. The cells then listen on the service addresses themselves and this gateway holds no listener.
+
 ## Data and activation flow
 
 PostgreSQL remains the desired-state source. Signed edge artifacts carry

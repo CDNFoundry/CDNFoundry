@@ -44,7 +44,8 @@ cpu_limit() {
 workers=$(cpu_limit)
 [ -n "${workers:-}" ] || workers=$(nproc)
 [ "$workers" -ge 1 ] || workers=1
-[ "$workers" -le 8 ] || workers=8
+max_workers=${EDGE_MAX_WORKERS:-8}
+[ "$workers" -le "$max_workers" ] || workers=$max_workers
 printf 'worker_processes %s;\n' "$workers" > /var/lib/nginx/tmp/worker-processes.conf
 
 # The cache areas share EDGE_CACHE_MAX_SIZE (for example 200g) in the default
@@ -104,7 +105,8 @@ if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ -f /usr/lib/libjemallo
     export LD_PRELOAD=/usr/lib/libjemalloc.so.2
 fi
 
-config=/usr/local/openresty/nginx/conf/nginx.conf
+# Host network mode (host-network.sh) points this at its rewritten copy.
+config=${EDGE_NGINX_CONFIG:-/usr/local/openresty/nginx/conf/nginx.conf}
 syslog_access_log='^[[:space:]]*access_log syslog:server=vector:9000,'
 stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s if=$cdn_log_weight;'
 case "${EDGE_ACCESS_LOG_STDOUT:-false}" in
@@ -112,7 +114,7 @@ case "${EDGE_ACCESS_LOG_STDOUT:-false}" in
     *) echo 'EDGE_ACCESS_LOG_STDOUT must be true or false' >&2; exit 1 ;;
 esac
 
-if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && ! getent hosts vector >/dev/null 2>&1; then
+if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && grep -Eq "$syslog_access_log" "$config" && ! getent hosts vector >/dev/null 2>&1; then
     # OpenResty resolves syslog destinations while loading its configuration.
     # Keep serving from the bounded Docker stdout log if Vector is unavailable
     # during startup; a telemetry outage must not make every cell unavailable.
@@ -130,6 +132,10 @@ if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ "${EDGE_ACCESS_LOG_STD
     awk -v pattern="$syslog_access_log" -v line="$stdout_access_log" '{ print } $0 ~ pattern { print line }' \
         "$config" > "$stdout_config"
     exec "$@" -c "$stdout_config"
+fi
+
+if [ "${1:-}" = /usr/local/openresty/bin/openresty ] && [ -n "${EDGE_NGINX_CONFIG:-}" ]; then
+    exec "$@" -c "$config"
 fi
 
 exec "$@"
