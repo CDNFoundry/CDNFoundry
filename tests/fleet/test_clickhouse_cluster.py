@@ -83,6 +83,13 @@ def test_edges_send_to_the_hubs_of_their_region_first(store, tmp_path) -> None: 
     assert "6441" in firewall and "10.20.0.40" in firewall
 
 
+def test_the_relay_never_resumes_a_session_with_a_hub(store, tmp_path) -> None:  # noqa: F811
+    hosts(store)
+    configure(store, hubs.FEATURE, {"mode": "enabled"})
+    relay = (render(store, tmp_path) / "edge-eu/generated/telemetry/relay.conf").read_text()
+    assert relay.count("proxy_ssl_session_reuse off;") == relay.count("proxy_ssl on;") == len(hubs.PORTS)
+
+
 def test_hub_telemetry_needs_a_hub(store) -> None:  # noqa: F811
     add(store, member("control-1", "control", 10))
     store.configure_feature(store.load(), "monitoring", {"mode": "colocated"})

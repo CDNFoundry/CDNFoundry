@@ -182,6 +182,8 @@ def relay_config(state: dict[str, Any], node: dict[str, Any]) -> str:
         proxy_timeout 60s;
         proxy_socket_keepalive on;
         proxy_ssl on;
+        # A hub refuses a resumed session that carries a client certificate, so every connection makes a full handshake.
+        proxy_ssl_session_reuse off;
         proxy_ssl_protocols TLSv1.2 TLSv1.3;
         proxy_ssl_certificate {CERTIFICATES}/client.crt;
         proxy_ssl_certificate_key {CERTIFICATES}/client.key;

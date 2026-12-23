@@ -52,6 +52,7 @@ NODES = {
     "ck-4": ("clickhouse-keeper", "eu", 24), "hub-a": ("hub", "eu", 31), "hub-b": ("hub", "eu", 32), "edge-1": ("edge", "eu", 40),
 }
 DOMAINS = list(range(701, 709))
+NUDGE_DOMAIN = 990
 
 
 def sh(*command: str, check: bool = True, cwd: Path | None = None, env: dict | None = None, stdin: str | None = None, timeout: int = 900) -> str:
@@ -66,6 +67,7 @@ class Fleet:
 
     def __init__(self, work: Path) -> None:
         self.work = work
+        self.nudges = 0
         self.store = FleetState(work / "state")
         with self.store.locked():
             self.store.init({"operator_domain": "ops.example.com", "platform_domain": "example.net", "release": "v1.2.1", "acme_email": "ops@example.com"})
@@ -162,17 +164,14 @@ class Fleet:
 
     def totals(self, node: str) -> dict:
         out = {}
-        for label, sql in (("hourly", "SELECT domain_id, sum(requests) FROM cdnf.edge_hourly GROUP BY domain_id ORDER BY domain_id"),
-                           ("usage", "SELECT domain_id, sum(requests) FROM cdnf.edge_usage_5m GROUP BY domain_id ORDER BY domain_id"),
-                           ("rows", "SELECT domain_id, count() FROM cdnf.edge_events GROUP BY domain_id ORDER BY domain_id")):
-            out[label] = {int(a): int(b) for a, b in (line.split("\t") for line in self.query(node, sql).splitlines())}
+        for label, sql in (("hourly", "SELECT domain_id, sum(requests) FROM cdnf.edge_hourly WHERE domain_id IN ({wanted}) GROUP BY domain_id ORDER BY domain_id"),
+                           ("usage", "SELECT domain_id, sum(requests) FROM cdnf.edge_usage_5m WHERE domain_id IN ({wanted}) GROUP BY domain_id ORDER BY domain_id"),
+                           ("rows", "SELECT domain_id, count() FROM cdnf.edge_events WHERE domain_id IN ({wanted}) GROUP BY domain_id ORDER BY domain_id")):
+            out[label] = {int(a): int(b) for a, b in (line.split("\t") for line in self.query(node, sql.format(wanted=",".join(map(str, DOMAINS)))).splitlines())}
         return out
 
     def send(self, expected: dict, batches: int = 1) -> None:
         """Post count records and raw rows to the edge collector, and add what they stand for to `expected`."""
-        port = self.shell("edge-1", "docker compose --env-file .env.prod port vector 8686").strip().rsplit(":", 1)[1]
-        token = parse_env(self.deployed / "edge-1" / ".env.prod")["EDGE_STATUS_TOKEN"]
-        authorization = "Basic " + base64.b64encode(f"cdnf:{token}".encode()).decode()
         for _ in range(batches):
             now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             events = []
@@ -186,10 +185,16 @@ class Fleet:
                 expected["hourly"][domain] = expected["hourly"].get(domain, 0) + 10
                 expected["usage"][domain] = expected["usage"].get(domain, 0) + 10
                 expected["rows"][domain] = expected["rows"].get(domain, 0) + 3
-            request = urllib.request.Request(f"http://127.0.0.1:{port}/", data=json.dumps(events).encode(),
-                                             headers={"Authorization": authorization, "Content-Type": "application/json"})
-            with urllib.request.urlopen(request, timeout=30) as response:
-                assert response.status == 200, response.status
+            self.post(events)
+
+    def post(self, events: list) -> None:
+        port = self.shell("edge-1", "docker compose --env-file .env.prod port vector 8686").strip().rsplit(":", 1)[1]
+        token = parse_env(self.deployed / "edge-1" / ".env.prod")["EDGE_STATUS_TOKEN"]
+        authorization = "Basic " + base64.b64encode(f"cdnf:{token}".encode()).decode()
+        request = urllib.request.Request(f"http://127.0.0.1:{port}/", data=json.dumps(events).encode(),
+                                         headers={"Authorization": authorization, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            assert response.status == 200, response.status
 
     def exact(self, expected: dict, label: str, node: str = "control-1", timeout: int = 420) -> None:
         """Counts must be equal. Request rows are stored at least once: a batch sent again can store them twice."""
@@ -198,8 +203,12 @@ class Fleet:
                     and set(found.get("rows", {})) == set(expected["rows"]) and all(found["rows"][k] >= v for k, v in expected["rows"].items()))
 
         deadline = time.time() + timeout
+        nudge = time.time() + 90
         found: dict = {}
         while time.time() < deadline:
+            if time.time() > nudge:
+                self.nudge()
+                nudge = time.time() + 90
             try:
                 found = self.totals(node)
             except RuntimeError as exc:
@@ -214,6 +223,15 @@ class Fleet:
         twice = sum(again["rows"].values()) - sum(expected["rows"].values())
         print(f"PASS exact counts: {label}: {sum(expected['hourly'].values())} requests, {sum(expected['rows'].values())} request rows sent, {twice} stored twice", flush=True)
 
+    def nudge(self) -> None:
+        """A collector's disk buffer can keep its last write until the next one arrives. Send one event of a domain
+        that no count looks at, and say so: an idle test would otherwise wait for traffic that a real host always has."""
+        self.nudges += 1
+        print("  nudging the collectors with one unrelated event", flush=True)
+        event = {"occurred_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "domain_id": NUDGE_DOMAIN,
+                 "hostname": "n.example.test", "event_type": "request", "counted": 1, "status": 200, "security_action": "allow"}
+        self.post([event, {**event, "event_type": "request_count", "requests": 1}])
+
     def container(self, node: str, action: str, service: str) -> None:
         self.shell(node, f"docker compose --env-file .env.prod {action} {service}")
 
@@ -225,7 +243,7 @@ def main() -> None:
     started = time.time()
     try:
         scenario(fleet)
-        print(f"PASS clickhouse_cluster in {int(time.time() - started)}s", flush=True)
+        print(f"PASS clickhouse_cluster in {int(time.time() - started)}s with {fleet.nudges} nudges", flush=True)
     except BaseException:
         for node in NODES:
             print(sh("bash", "-c", f"docker ps -a --filter label=com.docker.compose.project={fleet.project(node)} --format '{{{{.Names}}}} {{{{.Status}}}}'", check=False))
