@@ -5,7 +5,49 @@ description: Fleet connects the nodes of a fleet over a private network when one
 
 # How nodes connect
 
-Some nodes talk to each other: a standby copies the control databases, an application node uses them, database members vote and replicate, and the monitoring host reads every node. The **private network** is the optional Fleet feature that chooses the path for each of these pairs and sets it up. You add servers and their roles. You do not edit a network file and you do not copy a key.
+Some of your servers have to talk to each other. The **private network** is an optional part of the Fleet tool that connects each two that need it, over your own private network when one works, and otherwise through an encrypted tunnel that Fleet sets up. You add servers and say what each one does. You do not edit a network file and you do not copy a key.
+
+A **tunnel** here is a WireGuard connection: two servers encrypt what they send each other and carry it over the internet. Each server gets one extra address that only its tunnel peers can use.
+
+## An example: two control servers with public addresses only
+
+You run a control server, `control-1`, in Singapore at `203.0.113.10`. You want a standby copy, `control-2`, in Frankfurt at `198.51.100.20`. The standby needs a live copy of the databases, so it must reach `control-1`. The two datacenters share no private network, and a database must not be reachable from the internet.
+
+With the private network on, Fleet does this:
+
+1. It asks both hosts which private addresses they have, and tries them. None answers, so this pair needs a tunnel.
+2. It installs WireGuard on both. Each host makes its own private key, and the key stays on that host.
+3. It gives each host a tunnel address. In a fleet with only these two, `control-1` gets `10.213.0.1` and `control-2` gets `10.213.0.2`.
+4. Each host sends its tunnel traffic to the other's public address on **UDP port 51830**.
+5. It sends test data both ways. Only then does the database copy use `10.213.0.1` and `10.213.0.2`.
+
+**Your provider firewall**, if you have one, must allow this, because Fleet cannot change it:
+
+| On | Allow inbound | From |
+| --- | --- | --- |
+| `control-1` | UDP 51830 | `198.51.100.20` |
+| `control-2` | UDP 51830 | `203.0.113.10` |
+
+Do not open the database ports. They travel inside the tunnel. `network plan` prints the port of each host; it differs from 51830 only when that port is already taken.
+
+## When a tunnel stops
+
+Say the route between Singapore and Frankfurt fails for an hour.
+
+- Visitors see no change. DNS and edge servers keep serving what they already have, and `control-1` keeps running. Fleet reaches its hosts over SSH, not through the tunnel.
+- `control-2` stops receiving changes. `control-1` keeps them on its disk and sends them when the tunnel returns, which it does by itself. A very long outage can fill that disk, so do not leave it broken.
+- While it is behind, `control-2` lacks the newest changes. Promoting it then loses them.
+- `cdnfoundry-fleet network status` and `doctor` name the broken pair.
+
+What stops on another link is whatever that link carries: for example, the monitoring host cannot read a node's metrics, or an application server cannot reach the databases and fails its health check.
+
+## Who needs it
+
+| Your setup | Turn it on? |
+| --- | --- |
+| One server | No. Nothing needs to connect |
+| Several servers with no private network between some that must talk, such as a standby, database members, or application servers in different datacenters | Yes |
+| Several servers on private networks that you already manage and trust | Optional. Fleet then finds the private paths for you, so you enter no private addresses |
 
 It is off until you accept a plan. A fleet with it off renders the same bundles as before.
 
