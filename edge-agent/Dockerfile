@@ -18,7 +18,7 @@ LABEL org.opencontainers.image.source="https://github.com/CDNFoundry/CDNFoundry"
       org.opencontainers.image.licenses="Apache-2.0" org.opencontainers.image.documentation="https://cdnfoundry.github.io/CDNFoundry/"
 RUN apk add --no-cache --upgrade 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.8-r0' 'libssl3>=3.5.8-r0' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' lmdb
 RUN addgroup -S -g 10101 cdnf && adduser -S -D -H -u 10101 -G cdnf cdnf
-RUN mkdir -p /var/lib/cdnfoundry/agent /var/lib/cdnfoundry/runtime /run/probe && chown -R cdnf:cdnf /var/lib/cdnfoundry /run/probe
+RUN mkdir -p /var/lib/cdnfoundry/agent /var/lib/cdnfoundry/runtime /var/lib/cdnfoundry/route-health /run/probe && chown -R cdnf:cdnf /var/lib/cdnfoundry /run/probe
 COPY --from=build /edge-agent /usr/local/bin/edge-agent
 USER cdnf
 ENTRYPOINT ["/usr/local/bin/edge-agent"]

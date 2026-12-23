@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application, database_cluster
+from . import application, database_cluster, monitoring_cluster, monitoring_render
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -180,8 +180,13 @@ class Renderer:
         self._apply_generated_overrides(state, node, filtered)
         host_network.apply_compose(state, node, base, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
+        monitoring_render.apply_compose(state, node, base, filtered, fallback=self.store.secret_path(monitoring_cluster.FALLBACK_SECRET).exists())
         prune_top_level(filtered)
-        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
+        member = bool(monitoring_cluster.duties(state, node["name"]))
+        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
+        if member and "grafana" in monitoring_cluster.duties(state, node["name"]):
+            host = state["nodes"][monitoring_cluster.monitoring_host(state)]
+            env = monitoring_render.environment(state, node, env, self._environment(state, host, set(env), monitoring_host=True))
         if node["role"] == application.ROLE:
             env = {**env, **self._shared_application_environment(state), **application.environment(state, node)}
 
@@ -199,7 +204,8 @@ class Renderer:
             self.pki.copy_node_material(certificate_node, tmp / "pki", include_private_key=node["role"] not in {"edge", "dns-edge"})
             atomic_write(tmp / "compose.yml", dump_yaml(filtered), 0o600)
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
-            self._write_generated_configs(state, node, tmp, monitoring_host or watcher)
+            self._write_generated_configs(state, node, tmp, monitoring_host or watcher or member)
+            monitoring_render.write_files(self, state, node, filtered["services"], tmp)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
@@ -587,6 +593,15 @@ class Renderer:
             "EDGE_STORE_FROM_CHANGE_LOG": "false",
             # Purges are read from the signed purge log only on a node that turns it on.
             "EDGE_PURGE_MARKERS": "false",
+            # Route health for anycast stays off until an operator turns it on for a node with update-node --extra-env.
+            "EDGE_ANYCAST_HEALTH": "false",
+            "EDGE_ANYCAST_ADDRESSES": "",
+            "EDGE_ANYCAST_STORE_LAG_SECONDS": "60",
+            "EDGE_ANYCAST_HOLD_SECONDS": "30",
+            "EDGE_ANYCAST_DISK_MIN_FREE_PERCENT": "5",
+            "EDGE_ANYCAST_UPLINK_MBPS": "0",
+            "EDGE_ANYCAST_UPLINK_SATURATED_PERCENT": "95",
+            "EDGE_ANYCAST_UPLINK_SOURCE": "/dev/null",
             "EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS": "256",
             "EDGE_GATEWAY_IDLE_TIMEOUT_SECONDS": "120",
             "EDGE_GATEWAY_HALF_CLOSE_TIMEOUT_SECONDS": "30",
@@ -1615,6 +1630,8 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("telemetry")
         if state["features"]["logs"]["mode"] == "centralized":
             profiles.append("logs")
+        if monitoring_cluster.duties(state, node["name"]):
+            profiles.append(monitoring_cluster.PROFILE)
         if self._upload_scanner_enabled(state, node):
             profiles.append("upload-scanner")
         if packet_filter.settings_for(state, node):
@@ -1718,13 +1735,20 @@ chmod 0640 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-sec
                 key_permissions += """chown 0:82 secrets/restic-password
 chmod 0640 secrets/restic-password
 """
-        if self._is_monitoring_host(state, node) or node["role"] == "control":
+        if self._is_monitoring_host(state, node) or node["role"] == "control" or monitoring_cluster.duties(state, node["name"]):
             key_permissions += """if [ "$(id -u)" != "0" ]; then
     echo "Monitoring activation must run as root so the metrics token remains restricted and readable by its consumers." >&2
     exit 1
 fi
 chown 0:82 secrets/metrics-token
 chmod 0640 secrets/metrics-token
+"""
+        if monitoring_cluster.enabled(state):
+            # The second address Alertmanager notifies, readable by the group Alertmanager joins.
+            key_permissions += """if [ -f secrets/alert-fallback-url ]; then
+    chown 0:82 secrets/alert-fallback-url
+    chmod 0640 secrets/alert-fallback-url
+fi
 """
         if node["role"] == "control":
             key_permissions += ha.permissions_snippet(state, node)

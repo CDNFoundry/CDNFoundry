@@ -4385,6 +4385,21 @@ local function shared_memory_report()
     return report
 end
 
+-- The smallest answer the agent's route health needs, so it can ask every second without building the status report.
+function M.health_state()
+    local expected = os.getenv("EDGE_STATUS_TOKEN") or ""
+    local supplied = ngx.req.get_headers()["x-edge-status-token"] or ""
+    if expected == "" or supplied ~= expected then return ngx.exit(404) end
+    ngx.header["Content-Type"] = "application/json"
+    ngx.say(cjson.encode({
+        name = os.getenv("EDGE_CELL_NAME") or "unknown",
+        status = ngx.shared.runtime_limits:get("control:drained") == true and "drained" or "ready",
+        active_generation = state.generation_id,
+        -- Set only by a cell on the host network: which service addresses its running configuration holds.
+        listen_digest = ngx.var.cdn_listen_digest,
+    }))
+end
+
 function M.passive_failures()
     local expected = os.getenv("EDGE_STATUS_TOKEN") or ""
     local supplied = ngx.req.get_headers()["x-edge-status-token"] or ""

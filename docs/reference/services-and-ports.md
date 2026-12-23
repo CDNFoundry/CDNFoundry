@@ -81,6 +81,21 @@ Loki `3100`, ClickHouse `8123` and its exporter `9363`, Prometheus `9090`,
 Alertmanager `9093`, PostgreSQL `5432`, Valkey `6379`, and OpenResty control
 `9080`.
 
+## Monitoring members
+
+These listeners exist only with [monitoring members](../operations/monitoring-cluster.md). Each binds the private address of its host, and the Fleet firewall admits only the hosts in the last column.
+
+| Listener | On | Admitted |
+| --- | --- | --- |
+| Prometheus `9090` | A regional member | The central Prometheus and the other member of the pair |
+| Prometheus `9090` | A central Prometheus | The other central Prometheus and a Grafana copy |
+| Alertmanager `9093` | Every Alertmanager | Every Prometheus, Grafana copies, the other members |
+| Alertmanager cluster `9094`, TCP and UDP | Every Alertmanager, with two or more | The other members |
+| Loki push gateway `8444` | A Loki copy | Fleet node addresses, with TLS and the log token |
+| Loki `3100` | The log host and each copy | The central Prometheus and Grafana copies |
+| ClickHouse `9000` and `9363` | The monitoring host | `9000` Grafana copies, `9363` a second central Prometheus |
+| Grafana `3000` | The monitoring host | A second central Prometheus. A Grafana copy itself listens on `127.0.0.1:3000` only |
+
 ## Networks
 
 | Network | Property |
@@ -102,12 +117,14 @@ firewalls.
 `compose.prod.yml` defines these volumes: `core-storage`, `control-db`,
 `object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
-`grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-gateway-state`,
+`grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-route-health`, `edge-gateway-state`,
 `packet-filter-state` and `packet-filter-metrics` (only on a host with the packet filter), `pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
 `mmdb`, `origin-probe-socket` (the Unix socket shared by `edge-agent` and the
 origin probe worker), one cache volume for each cell (`cell-01-cache` to
 `cell-08-cache`), and the data and config volumes of both Caddy services
 (`caddy-data`, `caddy-config`, `telemetry-caddy-data`, `telemetry-caddy-config`).
+
+`edge-route-health` is a 1 MB tmpfs volume that holds the [route health](../operations/simple-anycast.md#route-health) statement.
 
 `edge-runtime-memory` is a tmpfs volume of 512 MB shared by the edge agent and
 the cells. It lives in memory and is empty after a restart. The persistent

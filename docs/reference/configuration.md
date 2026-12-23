@@ -121,6 +121,15 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_RUNTIME_STORE` | edge agent | `true` makes the agent write the [runtime store](../architecture/runtime-store.md) and publish small pointer files for cells; default `false`. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true` |
 | `EDGE_STORE_FROM_CHANGE_LOG` | edge agent | `true` makes the agent apply the verified [change log](../architecture/change-log.md#how-an-agent-applies-the-log) and build the runtime store from it as well as from the artifacts; default `false`. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`, and the agent refuses to start without them. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=true` |
 | `EDGE_PURGE_MARKERS` | edge agent | `true` makes the agent read the signed [purge log](../architecture/change-log.md#the-purge-log) and keep purge markers in the runtime store; default `false`. It needs `EDGE_RUNTIME_STORE=true`, and the agent refuses to start without it. `EDGE_HUBS` is used when set. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_PURGE_MARKERS=true` |
+| `EDGE_ANYCAST_HEALTH` | edge agent | `true` makes the agent write the signed [route health](../operations/simple-anycast.md#route-health) statement; default `false`. Fleet renders `false` |
+| `EDGE_ANYCAST_ADDRESSES` | edge agent | Local gateway addresses whose cells decide route health, comma separated, at most 64. Empty (default) means all |
+| `EDGE_ANYCAST_STORE_LAG_SECONDS` | edge agent | How long the host may stay behind newer state before it says withdraw; default 60, from 0 (off) to 86400 |
+| `EDGE_ANYCAST_HOLD_SECONDS` | edge agent | How long every check must pass before the host says serve again; default 30, from 5 to 3600 |
+| `EDGE_ANYCAST_DISK_MIN_FREE_PERCENT` | edge agent | Free disk share under which the host says withdraw; default 5, from 0 (off) to 40 |
+| `EDGE_ANYCAST_UPLINK_MBPS` | edge agent | Uplink speed for the saturation check; default 0 (off) |
+| `EDGE_ANYCAST_UPLINK_SATURATED_PERCENT` | edge agent | Share of the uplink speed that counts as saturated; default 95, from 50 to 100 |
+| `EDGE_ANYCAST_UPLINK_SOURCE` | edge host Compose | The host's `/sys/class/net/<interface>/statistics` directory, mounted read only; default `/dev/null` |
+| `EDGE_ANYCAST_HEALTH_DIR`, `EDGE_ANYCAST_UPLINK_STATISTICS` | edge agent | Where the agent writes the statement and reads the counters; the defaults match the Compose mounts |
 | `EDGE_HOST_NETWORK` | edge agent | `true` publishes the pool addresses to the cells instead of to the gateway; default off. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_CELL_SOCKET_DIR`, and the agent refuses to start without them. Fleet sets it; turn it on with `host-network enable NAME`, never by hand. See [Edge host network mode](../operations/edge-host-network.md) |
 | `EDGE_CELL_SOCKET_DIR` | edge agent, cells | Directory of the unix sockets through which the agent reads cells that run on the host network; unset by default. Fleet sets it for a host in host network mode |
 | `EDGE_WORKER_CONNECTIONS` | cells in host network mode | Connections per worker, `1024`–`65536` (default `4096`). Set it for one host with `update-node --node NAME --extra-env` |
@@ -460,12 +469,28 @@ child process; they are not deployment settings.
 isolated loopback cell endpoint and a temporary synthetic token file. Never point
 this fixture at a staging or production cell. These are not deployment settings.
 
+## Monitoring members
+
+Fleet keeps these in the inventory under `features.monitoring_cluster`. Change them with `cdnfoundry-fleet monitoring`, not by hand. The section is absent while no member exists and every setting is at its default.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `regions` | none | The Prometheus members of each region, at most two |
+| `central`, `grafana` | none | At most one extra member each |
+| `alertmanager`, `loki` | none | At most two extra members each |
+| `regional_retention_days` | `15` | Days a regional Prometheus keeps, 1 to 90 |
+| `regional_retention_gb` | `50` | Disk bound of a regional Prometheus, 1 to 2000 |
+| `regional_memory_mb` | `4096` | Memory limit of a regional Prometheus |
+| `central_memory_mb` | `2048` | Memory limit of a central Prometheus |
+
+The optional vault secret `alert-fallback-url` is a webhook address that receives every alert beside the control plane, so notifications arrive when the control region is lost. See [Notifications without the control region](../operations/monitoring-cluster.md#notifications-without-the-control-region).
+
 ## Other keys
 
 | Variable | Required | Meaning and default |
 | --- | --- | --- |
 | `REDIS_QUEUE_RETRY_AFTER` | control | Seconds before a queued job that is still reserved is delivered again; default `3900`. It must stay above every Horizon worker timeout and every job `$timeout`. The longest is the control backup at 3700 seconds. A lower value delivers a running job a second time. `make config-check` runs `QueueTimingContractTest` to enforce this. When a worker dies without cleanup, the job is redelivered after this interval, and the scheduled repair jobs cover the gap |
-| `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host |
+| `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host. Fleet renders it for [monitoring members](../operations/monitoring-cluster.md) |
 | `NOTIFIER_TEST_PROVIDER_URL` | development only | Replaces the Telegram, Discord, and Slack hosts with a fake receiver. It is ignored in production |
 | `LOG_PUSH_TEST_CA_FILE` | development only | A CA file that lets the log pusher trust a fake receiver's private certificate in qualification. It is ignored in production |
 | `HORIZON_MEMORY` | control | Memory limit of the Horizon container in production Compose. Default `1536m`. Every lane's workers, their supervisors, and the restic runs of backup maintenance share it |

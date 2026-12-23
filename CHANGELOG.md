@@ -26,6 +26,13 @@ single source of truth; `make version-check` enforces it.
 - **Optional request row sampling per domain**, off by default. An administrator can keep every error and security event
   and only a share of the other request rows. Totals, analytics and usage still count every request; log push and exports
   hold only the kept rows. See [Logs](docs/guides/logs.md).
+- **An optional health signal for anycast**, off by default. Each edge host can publish a signed, short-lived serve or
+  withdraw statement that your own route speaker reads. CDNFoundry never runs BGP or changes routes. Manual Compose
+  installs must add the `EDGE_ANYCAST_*` values from `.env.prod.example`. See
+  [Simple anycast](docs/operations/simple-anycast.md).
+- **Optional monitoring across regions**, off by default: `cdnfoundry-fleet monitoring`. A Prometheus pair for each region,
+  an Alertmanager cluster, and copies of Loki and Grafana, so alerts still arrive while the control region is down. See
+  [Monitoring across regions](docs/operations/monitoring-cluster.md).
 
 ### Changed
 

@@ -28,6 +28,7 @@ use App\Support\ArtifactSigner;
 use App\Support\ChallengeKeys;
 use App\Support\ClientReputation;
 use App\Support\ControlPlane;
+use App\Support\ControlPlaneGauges;
 use App\Support\EdgeCertificateAuthority;
 use App\Support\EdgeKeyEnvelope;
 use App\Support\EdgeRejectionReasons;
@@ -331,6 +332,13 @@ class EdgeAgentController extends Controller
             'gateway.connections_rejected' => ['sometimes', 'integer', 'min:0'],
             'gateway.errors' => ['sometimes', 'integer', 'min:0'],
             'gateway.candidate_rejections' => ['sometimes', 'integer', 'min:0'],
+            // The host's own serve or withdraw statement, present only when its agent has route health turned on.
+            'route_health' => ['sometimes', 'array:state,reasons,since,store_lag_seconds'],
+            'route_health.state' => ['required_with:route_health', 'in:serve,withdraw'],
+            'route_health.reasons' => ['sometimes', 'array', 'max:8'],
+            'route_health.reasons.*' => ['string', Rule::in(ControlPlaneGauges::ROUTE_REASONS)],
+            'route_health.since' => ['sometimes', 'integer', 'min:0'],
+            'route_health.store_lag_seconds' => ['sometimes', 'integer', 'min:0'],
             'cells.*.name' => ['required', 'regex:/^cell-(0[1-9]|[12][0-9]|3[0-2])$/', 'distinct'], 'cells.*.status' => ['required', 'in:ready,degraded,drained,stopped'],
             'cells.*.capacity' => ['required', 'array', 'max:24'],
             'noisy_domains' => ['sometimes', 'array'], 'passive_origins' => ['sometimes', 'array', 'max:100'],
@@ -440,6 +448,7 @@ class EdgeAgentController extends Controller
                 'advisory_entries_dropped' => $advisoryDropped,
                 'control_addresses_checksum' => $data['control_addresses_checksum'] ?? null,
                 'upload_scanner' => $scanner,
+                'route_health' => $data['route_health'] ?? null,
                 // What an agent whose store is filled from the log found when it compared the log with its artifacts.
                 ...(isset($data['change_log_shadow']) ? ['change_log_shadow' => [...$data['change_log_shadow'], 'reported_at' => now()->toIso8601String()]] : []),
             ]),
@@ -515,7 +524,8 @@ class EdgeAgentController extends Controller
         PromoteReadyEdgePlacements::execute();
         $this->completeAcknowledgedTombstones();
 
-        return response()->json(['data' => ['accepted' => true, 'server_time' => now()->toIso8601String()]]);
+        // A drained or disabled edge asks its route speaker to withdraw. The agent ignores this unless route health is on.
+        return response()->json(['data' => ['accepted' => true, 'server_time' => now()->toIso8601String(), 'route_withdraw' => $edge->drained || ! $edge->enabled]]);
     }
 
     /**
