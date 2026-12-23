@@ -338,7 +338,7 @@ different menus. Check the condition before you suspect a fault:
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
-| **Request rows** button or row on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
+| **Request rows** row, or its **Edit** button, on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
 | **Edges reading from this hub** tab and **Hub report** on an edge page | The row is a hub. A PoP shows **Live edge status**, **Cells**, and **Pool endpoints** instead |
 | **Hub is behind the change log** or **No edge reads from this hub** under **Needs attention** | The edge is a hub, and the condition holds: more than two minutes behind a published segment, or no PoP of its region (its Fleet region, or its continent when it has none) names it as its source |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |

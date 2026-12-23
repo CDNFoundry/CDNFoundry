@@ -37,7 +37,7 @@ set `meta.sampling` to `raw_rows`. Screens keep saying this for 7 days after
 sampling is turned off, while sampled rows are still stored.
 
 **Choose it (administrators):** open the domain, and on the **Delivery** card
-choose **Request rows**. Pick **Errors, security events and a sample**, set
+choose **Edit** in the row **Request rows**. Pick **Errors, security events and a sample**, set
 **Sample of the other requests**, and choose **Save**. The row **Request rows**
 on the card shows the choice. It applies to new requests once the edges have the
 new revision. In the API, send `PATCH /api/admin/domains/{domain}/raw-request-rows`

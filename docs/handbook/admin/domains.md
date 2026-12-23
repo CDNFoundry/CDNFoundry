@@ -34,7 +34,7 @@ is not assigned to anyone and has no limit of 20 pending claims.
   a move in progress (**Moving to**, **Target cells**), the **DNS target**, and
   the full placement error. Domain users see a plain message instead.
 - **Delivery** also has **Request rows**: *Every request*, or errors, security
-  events and a sample. The **Request rows** button on the card changes it; see
+  events and a sample. **Edit** in that row changes it; see
   [Which requests are kept](../../guides/logs.md#which-requests-are-kept). The
   change is live when **Latest change** reads *Live*.
 - **More actions** has more entries, below.
