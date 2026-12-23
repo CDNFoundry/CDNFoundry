@@ -5,9 +5,52 @@ description: Let the edge hosts of one PoP share their caches, so an object is f
 
 # One cache per PoP
 
-By default every edge host of a PoP caches on its own. With this option a miss goes to the host of the same PoP that owns the object, and that host fetches it from the origin and stores it. **You need:** two or more edge hosts with the same `pop` label in the Fleet inventory, and a private network between them.
+The edge servers in one location can share what they have stored. A file is then fetched from your web server and stored once for the whole location, not once on every server.
 
-It is off by default. With it off, the cells, the runtime files and the generated bundles are the same as without the feature.
+Words used on this page:
+
+- **Origin:** your own web server, where the files come from.
+- **Edge host:** one server that answers visitors.
+- **PoP** (point of presence): the edge hosts in one location.
+- **Cache:** the copy of a file that an edge host keeps, so it does not ask the origin again.
+
+## The problem, with an example
+
+You have three edge hosts in Frankfurt: `fra-1`, `fra-2`, and `fra-3`. Visitors are spread over all three. One visitor after another asks for `photo.jpg`.
+
+| | Without this option | With this option |
+| --- | --- | --- |
+| Visitor at `fra-1` | `fra-1` fetches the photo from the origin and stores it | `fra-1` asks `fra-2`, the owner of this photo. `fra-2` fetches it and stores it |
+| Visitor at `fra-2` | `fra-2` fetches it again and stores it | `fra-2` already has it |
+| Visitor at `fra-3` | `fra-3` fetches it again and stores it | `fra-3` asks `fra-2`, which has it |
+| Result | 3 fetches from the origin, 3 stored copies | 1 fetch from the origin, 1 stored copy |
+
+The origin gets fewer requests, and the three hosts have room for about three times as many different files. A file that is asked for very often is also copied to the host that is asked, so that host can answer it alone.
+
+### How a host knows the owner
+
+No host keeps a list of which host has which file, and there is no central server to ask. Each host calculates the answer:
+
+1. It combines the address of the photo with the name of each host, one at a time. Each combination gives a number.
+2. The host with the highest number is the owner.
+
+All three hosts do the same calculation with the same names, so they get the same answer. Different files get different owners, so the work is spread. The only thing each host needs is the names and private addresses of the hosts in its PoP, which Fleet gives it.
+
+### If a host stops
+
+Say `fra-2` stops. `fra-1` and `fra-3` notice within about a second. Each of the files that `fra-2` owned gets a new owner from the same calculation; the other files keep their owner. The next visitor for the photo gets it from the new owner or directly from the origin. The visitor sees no error, only a slower answer the first time. When `fra-2` comes back, it takes its own files back.
+
+### Who needs it
+
+| Use it when | Leave it off when |
+| --- | --- |
+| A PoP has two or more edge hosts | A PoP has one edge host |
+| The hosts share a fast private network | The hosts have no private network between them: the option needs private addresses |
+| The files do not fit well in one host's cache, or your origin is slow or costly | All your popular files already fit in one host's cache and the origin is not busy |
+
+It is off by default. With it off, the cells, the runtime files and the generated bundles are the same as without the feature. To turn it on, you need the same `pop` label on the hosts in the Fleet inventory and a private address for each. See [Turn it on](#turn-it-on).
+
+A **cell** is one of the web server containers on an edge host. The diagram follows one request.
 
 ```mermaid steps
 flowchart LR
