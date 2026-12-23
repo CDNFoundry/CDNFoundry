@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
-from . import monitoring_cluster
+from . import monitoring_cluster, network
 from .common import ValidationError
 from .object_store import LifecyclePlan, PlanStep
 
@@ -95,8 +95,17 @@ def member_names(state: dict[str, Any]) -> list[str]:
     return sorted({*servers(state), *keeper_nodes(state)})
 
 
-def address(state: dict[str, Any], name: str) -> str:
-    return str(state["nodes"][name].get("private_address") or "")
+def address(state: dict[str, Any], name: str, source: str = "") -> str:
+    """The address `source` uses for a member: the private network's path between the two, or the entered private address."""
+    entered = str(state["nodes"][name].get("private_address") or "")
+    path = network.reach(state, source, name) if source and source != name else None
+    return path or entered
+
+
+def listen_addresses(state: dict[str, Any], name: str, monitoring_host: str | None) -> list[str]:
+    """Every address the others use for a member, which it therefore listens on. Without the private network there is one."""
+    peers = {*member_names(state), *client_nodes(state, monitoring_host), monitoring_host} - {name, None}
+    return sorted({address(state, name, str(peer)) for peer in peers} - {""})
 
 
 def bracketed(value: str) -> str:
@@ -208,9 +217,12 @@ def validate(state: dict[str, Any]) -> None:
             raise ValidationError(f"The ClickHouse cluster member {name} is not in the plan")
         if not node.get("enabled", True):
             raise ValidationError(f"The ClickHouse cluster member {name} is disabled")
+        if network.enabled(state):
+            continue  # the network gives every member its paths before anything is rendered
         value = address(state, name)
         if not value:
-            raise ValidationError(f"{name} has no private address. Set it with update-node --node {name} --private-address <address>")
+            raise ValidationError(f"{name} has no private address. Set it with update-node --node {name} --private-address <address>, "
+                                  "or turn the private network on with `network apply`")
         if value in addresses:
             raise ValidationError(f"{name} and {addresses[value]} have the same private address")
         addresses[value] = name
@@ -531,10 +543,14 @@ def client_list(state: dict[str, Any]) -> str:
     return " ".join(f"{shard}:{server_name(name)}" for shard, name in ordered_replicas(state))
 
 
-def router_config(state: dict[str, Any]) -> str:
+def router_config(state: dict[str, Any], node: str, monitoring_host: str | None) -> str:
     """A TCP relay to the servers. A server that refuses or does not answer is skipped, for HTTP and the native protocol."""
+    targets = [listen_addresses(state, name, monitoring_host)[0] if name == node else address(state, name, node) for _, name in ordered_replicas(state)]
+    if not all(targets):
+        raise ValidationError(f"{node}: no path to every ClickHouse server yet; run `network apply`")
+
     def upstream(port: int, label: str) -> str:
-        servers = "".join(f"        server {bracketed(address(state, name))}:{port} max_fails=1 fail_timeout=5s;\n" for _, name in ordered_replicas(state))
+        servers = "".join(f"        server {bracketed(value)}:{port} max_fails=1 fail_timeout=5s;\n" for value in targets)
         return f"    upstream {label} {{\n        least_conn;\n{servers}    }}\n"
 
     listeners = "".join(f"""    server {{
@@ -551,27 +567,31 @@ def router_config(state: dict[str, Any]) -> str:
 
 # -- ports and firewall -------------------------------------------------------------------------------------
 
-def firewall_rules(state: dict[str, Any], node: str, monitoring_host: str | None) -> list[tuple[int, str, str]]:
-    """(published port, admitted source address, protocol) of the cluster listeners of this node."""
+def listeners(state: dict[str, Any], node: str, monitoring_host: str | None) -> list[tuple[int, list[str]]]:
+    """(published port, the nodes that connect to it) of one member. The firewall and the private network both read this."""
     if not enabled(state):
         return []
     databases = sorted(servers(state))
     members = keeper_nodes(state)
     clients = client_nodes(state, monitoring_host)
-    wanted: list[tuple[int, list[str]]] = []
+    scraper = [monitoring_host] if monitoring_host else []
+    found: list[tuple[int, list[str]]] = []
     if node in databases:
-        wanted += [(HTTP_PORT, [*clients, *databases]), (NATIVE_PORT, [*clients, *databases]), (INTERSERVER_PORT, databases)]
-        if monitoring_host:
-            wanted.append((METRICS_PORT, [monitoring_host]))
+        found += [(HTTP_PORT, [*clients, *databases]), (NATIVE_PORT, [*clients, *databases]), (INTERSERVER_PORT, databases), (METRICS_PORT, scraper)]
     if node in members:
-        wanted += [(KEEPER_PORT, [*databases, *members]), (RAFT_PORT, members)]
-        if monitoring_host:
-            wanted.append((METRICS_PORT, [monitoring_host]))
+        found += [(KEEPER_PORT, [*databases, *members]), (RAFT_PORT, members), (METRICS_PORT, scraper)]
+    return [(port, sorted(set(sources) - {node})) for port, sources in found]
+
+
+def firewall_rules(state: dict[str, Any], node: str, monitoring_host: str | None) -> list[tuple[int, str, str]]:
+    """(published port, admitted source address, protocol) of the cluster listeners of this node.
+
+    A path of the private network has its own rules; these admit the sources by the addresses of the inventory.
+    """
     rules: list[tuple[int, str, str]] = []
-    for port, sources in wanted:
-        for source in sorted(set(sources) - {node}):
-            values = [state["nodes"][source].get(field) for field in ("private_address", "public_ipv4", "public_ipv6")]
-            for value in values:
+    for port, sources in listeners(state, node, monitoring_host):
+        for source in sources:
+            for value in (state["nodes"][source].get(field) for field in ("private_address", "public_ipv4", "public_ipv6")):
                 if value and (port, str(ipaddress.ip_address(value)), "tcp") not in rules:
                     rules.append((port, str(ipaddress.ip_address(value)), "tcp"))
     return rules

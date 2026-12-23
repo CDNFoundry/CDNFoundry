@@ -162,6 +162,17 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
             if lightning_enabled(state):
                 for node in (n for n in nodes if n["role"] in DNS_ROLES):
                     need(node["name"], store, tcp(S3_PORT), group="object-store")
+    from . import clickhouse_cluster, hub_telemetry  # both ask this module for addresses
+
+    # Each host maps a ClickHouse or Keeper name to its own path, so these pairs need no shared address.
+    for name in clickhouse_cluster.member_names(state):
+        for port, sources in clickhouse_cluster.listeners(state, name, monitoring_host(state)):
+            for source in sources:
+                need(source, name, tcp(port))
+    if hub_telemetry.present(state):
+        for node in (n for n in nodes if n["role"] in hub_telemetry.SENDER_ROLES):
+            for hub in hub_telemetry.hubs_for(state, node):
+                need(node["name"], hub["name"], tcp(*hub_telemetry.PORTS.values()))
     for usage in (n["name"] for n in nodes if n["role"] == "usage"):
         for reader in [*controls, *([monitoring_host(state)] if monitoring_host(state) else [])]:
             need(reader, usage, tcp(5432))
@@ -284,7 +295,7 @@ def entered(state: dict[str, Any], name: str, other: str) -> str:
     value = ""
     if node.get("role") == "control" and peer.get("role") == "control":
         value = ha.replication_address(state, name)
-    elif {node.get("role"), peer.get("role")} & {"application", "database"} or {name, other} <= monitoring_peers(state):
+    elif {node.get("role"), peer.get("role")} & {"application", "database", "clickhouse", "clickhouse-keeper"} or {name, other} <= monitoring_peers(state):
         value = str(node.get("private_address") or "")
     if value and ipaddress.ip_address(value) in ipaddress.ip_network(settings(state)["range4"]):
         return ""

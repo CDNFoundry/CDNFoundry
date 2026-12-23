@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from . import network
 from .common import ValidationError
 
 FEATURE = "hub_telemetry"
@@ -59,15 +60,34 @@ def change_refusal(state: dict[str, Any], mode: str) -> str | None:
 
 
 def hubs(state: dict[str, Any]) -> list[dict[str, Any]]:
-    """The hubs that may receive telemetry: enabled, not being added or removed, with a private address."""
+    """The hubs that may receive telemetry: enabled, not being added or removed, and reachable privately."""
     return sorted((n for n in state["nodes"].values()
-                   if n["role"] == "hub" and n.get("enabled", True) and not n.get("draining") and n.get("private_address")),
+                   if n["role"] == "hub" and n.get("enabled", True) and not n.get("draining") and (n.get("private_address") or network.enabled(state))),
                   key=lambda n: n["name"])
 
 
 def hubs_for(state: dict[str, Any], node: dict[str, Any]) -> list[dict[str, Any]]:
     """The hubs of the host's region first, at most two: the first receives, the second takes over."""
     return sorted(hubs(state), key=lambda hub: (hub["region"] != node["region"], hub["name"]))[:2]
+
+
+def address(state: dict[str, Any], sender: str, hub: str) -> str:
+    """The address a sender uses for a hub: the private network's path between the two, or the entered private address."""
+    return network.reach(state, sender, hub) or str(state["nodes"][hub].get("private_address") or "")
+
+
+def senders(state: dict[str, Any], hub: str) -> list[str]:
+    """The hosts whose collector may send to this hub, as first or second choice."""
+    return sorted(name for name, node in state["nodes"].items()
+                  if node["role"] in SENDER_ROLES and node.get("enabled", True) and hub in {item["name"] for item in hubs_for(state, node)})
+
+
+def listen_addresses(state: dict[str, Any], hub: str) -> list[str]:
+    """Where a hub's collector listens. Empty for a hub that receives nothing."""
+    if hub not in {item["name"] for item in hubs(state)}:
+        return []
+    found = {address(state, sender, hub) for sender in senders(state, hub)} - {""}
+    return sorted(found or {str(state["nodes"][hub].get("private_address") or "")} - {""})
 
 
 def validate(state: dict[str, Any]) -> None:
@@ -81,7 +101,8 @@ def validate(state: dict[str, Any]) -> None:
     if state["features"].get("monitoring", {}).get("mode", "disabled") == "disabled":
         raise ValidationError("Hub telemetry needs telemetry: run configure-monitoring first")
     if not hubs(state):
-        raise ValidationError("Hub telemetry needs a hub with a private address. Set it with update-node --node <hub> --private-address <address>")
+        raise ValidationError("Hub telemetry needs a hub with a private address. Set it with update-node --node <hub> --private-address <address>, "
+                              "or turn the private network on with `network apply`")
 
 
 def with_ids(base: dict[str, Any]) -> dict[str, Any]:
@@ -147,7 +168,9 @@ def relay_config(state: dict[str, Any], node: dict[str, Any]) -> str:
     for name, port in PORTS.items():
         servers = ""
         for index, hub in enumerate(chosen):
-            value = str(hub["private_address"])
+            value = address(state, node["name"], hub["name"])
+            if not value:
+                raise ValidationError(f"{node['name']}: no path to the hub {hub['name']} yet; run `network apply`")
             host = f"[{value}]" if ":" in value else value
             servers += f"        server {host}:{port} max_fails=1 fail_timeout=10s{' backup' if index else ''};\n"
         blocks.append(f"""    upstream {name} {{

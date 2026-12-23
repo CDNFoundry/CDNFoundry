@@ -9,7 +9,7 @@ import yaml
 from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  (fixtures)
 from test_monitoring_cluster import compose, fleet, member, read, render
 
-from cdnfoundry_fleet import clickhouse_cluster as cluster, hub_telemetry as hubs
+from cdnfoundry_fleet import clickhouse_cluster as cluster, hub_telemetry as hubs, network
 from cdnfoundry_fleet.common import FleetError, ValidationError
 from cdnfoundry_fleet.state import FleetState
 
@@ -142,3 +142,64 @@ def test_turning_hub_telemetry_off_drains_the_hubs_first(store, tmp_path) -> Non
     assert "telemetry-hub" in compose(bundles, "hub-eu")
     configure(store, hubs.FEATURE, {"mode": "disabled"})
     assert hubs.FEATURE not in store.load()["features"]
+
+
+def networked(store: FleetState) -> None:  # noqa: F811
+    """What `network apply` records: a path for every pair that talks, each node with its own address on it."""
+    state = store.load()
+    numbers = {name: index + 1 for index, name in enumerate(sorted(state["nodes"]))}
+    state["features"]["network"] = {"enabled": True}
+    links = {pair: {"path": "private", "groups": sorted(want.groups), "addresses": {name: f"10.7.0.{numbers[name]}" for name in pair.split("|")}}
+             for pair, want in network.wanted(state).items()}
+    state["features"]["network"] = {"enabled": True, "links": links, "nodes": {}, "next_index": 1}
+    store._write(state)
+
+
+def cluster_with_hubs(store: FleetState) -> None:  # noqa: F811
+    configure(store, cluster.FEATURE, {"seed": "control-1", "replicas": {"control-1": 1, "ch-1": 1}, "keepers": {"ck-1": 1, "ck-2": 2, "ck-3": 3}})
+    configure(store, hubs.FEATURE, {"mode": "enabled"})
+
+
+def without_private_addresses(store: FleetState) -> None:  # noqa: F811
+    state = store.load()
+    for entry in state["nodes"].values():
+        entry.pop("private_address", None)
+    store._write(state)
+
+
+def test_the_private_network_lists_the_pairs_of_the_cluster_and_of_the_hubs(store) -> None:  # noqa: F811
+    hosts(store)
+    before = network.wanted(store.load())
+    cluster_with_hubs(store)
+    wants = network.wanted(store.load())
+    assert {(8123, "tcp"), (9000, "tcp"), (9009, "tcp")} <= wants["ch-1|control-1"].accepts["ch-1"]
+    assert (9234, "tcp") in wants["ck-1|ck-2"].accepts["ck-2"]
+    assert (9181, "tcp") in wants["ch-1|ck-1"].accepts["ck-1"]
+    assert (8123, "tcp") in wants["ch-1|hub-eu"].accepts["ch-1"]
+    assert (6441, "tcp") in wants["edge-eu|hub-eu"].accepts["hub-eu"]
+    assert not any((6441, "tcp") in ports or (9009, "tcp") in ports for want in before.values() for ports in want.accepts.values())
+
+
+def test_a_networked_cluster_and_hubs_need_no_entered_address(store, tmp_path) -> None:  # noqa: F811
+    hosts(store)
+    without_private_addresses(store)
+    state = store.load()
+    state["features"]["network"] = {"enabled": True, "links": {}, "nodes": {}, "next_index": 1}
+    store._write(state)
+    cluster_with_hubs(store)
+    networked(store)
+    bundles = render(store, tmp_path)
+    numbers = {name: f"10.7.0.{index + 1}" for index, name in enumerate(sorted(store.load()["nodes"]))}
+    replica = compose(bundles, "ch-1")["clickhouse"]
+    assert f"control-1.clickhouse.internal:{numbers['control-1']}" in replica["extra_hosts"]
+    assert f"{numbers['ch-1']}:9009:9009/tcp" in replica["ports"]
+    assert f"server {numbers['ch-1']}:8123" in read(bundles, "control-1", "generated/clickhouse/router.conf")
+    assert f"server {numbers['hub-eu']}:6441" in read(bundles, "edge-eu", "generated/telemetry/relay.conf")
+    assert f"{numbers['hub-eu']}:6441:6441/tcp" in compose(bundles, "hub-eu")["telemetry-hub"]["ports"]
+
+
+def test_without_the_network_a_missing_address_still_refuses_the_cluster(store) -> None:  # noqa: F811
+    hosts(store)
+    without_private_addresses(store)
+    with pytest.raises(ValidationError, match="network apply"):
+        cluster_with_hubs(store)

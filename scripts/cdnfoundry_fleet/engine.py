@@ -734,7 +734,8 @@ class FleetEngine:
 
     def clickhouse_ops(self) -> "ClickHouseOps":
         """The ClickHouse cluster, wired to this engine's deploys and SSH logins."""
-        return ClickHouseOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed, say=self.say)
+        return ClickHouseOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed, say=self.say,
+                             sync_network=self.sync_network)
 
     def database_ops(self) -> "DatabaseOps":
         """Automatic database failover, wired to this engine's deploys and SSH logins."""

@@ -9,7 +9,7 @@ import yaml
 
 from . import clickhouse_cluster as cluster
 from . import hub_telemetry as hubs
-from .common import atomic_write
+from .common import ValidationError, atomic_write
 
 GENERATED = "generated/clickhouse"
 TELEMETRY = "generated/telemetry"
@@ -36,14 +36,19 @@ def _network(service: dict[str, Any], name: str) -> None:
         networks.append(name)
 
 
-def _hosts(state: dict[str, Any], node: str) -> list[str]:
-    """The other members' names. A member's own name is a network alias, so it resolves to its container."""
+def _hosts(state: dict[str, Any], node: str, monitoring_host: str | None, *, own: bool = False) -> list[str]:
+    """The members' names as `node` reaches them. A member's own name is a network alias, so it resolves to its container;
+    `own` lists it too, for a container that does not share that network with it."""
     entries = []
     for name in cluster.member_names(state):
-        address = cluster.address(state, name)
-        if name in cluster.servers(state) and name != node:
+        if name == node and not own:
+            continue
+        address = next(iter(cluster.listen_addresses(state, name, monitoring_host)), "") if name == node else cluster.address(state, name, node)
+        if not address:
+            raise ValidationError(f"{node}: no path to {name} yet; run `network apply`")
+        if name in cluster.servers(state):
             entries.append(f"{cluster.server_name(name)}:{address}")
-        if name in cluster.keeper_nodes(state) and name != node:
+        if name in cluster.keeper_nodes(state):
             entries.append(f"{cluster.keeper_name(name)}:{address}")
     return entries
 
@@ -57,12 +62,12 @@ def _alias(service: dict[str, Any], alias: str) -> None:
     service["networks"] = networks
 
 
-def _publish(state: dict[str, Any], node: str, service: dict[str, Any], ports: tuple[int, ...]) -> None:
-    bind = cluster.bracketed(cluster.address(state, node))
-    service.setdefault("ports", []).extend(f"{bind}:{port}:{port}/tcp" for port in ports)
+def _publish(state: dict[str, Any], node: str, service: dict[str, Any], ports: tuple[int, ...], monitoring_host: str | None) -> None:
+    for value in cluster.listen_addresses(state, node, monitoring_host):
+        service.setdefault("ports", []).extend(f"{cluster.bracketed(value)}:{port}:{port}/tcp" for port in ports)
 
 
-def _server(state: dict[str, Any], node: str, service: dict[str, Any]) -> None:
+def _server(state: dict[str, Any], node: str, service: dict[str, Any], monitoring_host: str | None) -> None:
     volumes = []
     for volume in service.get("volumes", []):
         if volume.startswith(_USERS):
@@ -78,13 +83,13 @@ def _server(state: dict[str, Any], node: str, service: dict[str, Any]) -> None:
     if cluster.cold(state):
         environment.update(COLD_ENVIRONMENT)
     service["mem_limit"] = f"{cluster.memory_mb(state)}m"
-    service["extra_hosts"] = _hosts(state, node)
+    service["extra_hosts"] = _hosts(state, node, monitoring_host)
     _alias(service, cluster.server_name(node))
     _network(service, "egress") if isinstance(service["networks"], list) else service["networks"].setdefault("egress", {})
-    _publish(state, node, service, (cluster.HTTP_PORT, cluster.NATIVE_PORT, cluster.INTERSERVER_PORT, cluster.METRICS_PORT))
+    _publish(state, node, service, (cluster.HTTP_PORT, cluster.NATIVE_PORT, cluster.INTERSERVER_PORT, cluster.METRICS_PORT), monitoring_host)
 
 
-def _keeper(state: dict[str, Any], node: str, base: dict[str, Any]) -> dict[str, Any]:
+def _keeper(state: dict[str, Any], node: str, base: dict[str, Any], monitoring_host: str | None) -> dict[str, Any]:
     server = base["clickhouse"]
     service = {key: copy.deepcopy(server[key]) for key in ("logging", "security_opt", "cap_drop", "image", "restart") if key in server}
     service.update({
@@ -92,13 +97,13 @@ def _keeper(state: dict[str, Any], node: str, base: dict[str, Any]) -> dict[str,
         "entrypoint": ["clickhouse", "keeper"], "command": ["--config-file=/etc/clickhouse-keeper/keeper.xml"],
         "volumes": [f"./{GENERATED}/keeper.xml:/etc/clickhouse-keeper/keeper.xml:ro", f"clickhouse-keeper-{cluster.generation(state)}-{cluster.keeper_ids(state)[node]}:/var/lib/clickhouse"],
         "networks": {"telemetry": {"aliases": [cluster.keeper_name(node)]}, "egress": {}},
-        "extra_hosts": _hosts(state, node),
+        "extra_hosts": _hosts(state, node, monitoring_host),
         # The member listens for the others. It answers clients only once two of the three run, so waiting for that here would
         # stop the first one from ever being started; Fleet asks for the quorum itself.
         "healthcheck": {"test": ["CMD-SHELL", f"grep -qE ':{cluster.RAFT_PORT:04X} 0+:0000 0A' /proc/net/tcp /proc/net/tcp6"],
                         "interval": "10s", "timeout": "5s", "retries": 12, "start_period": "20s"},
     })
-    _publish(state, node, service, (cluster.KEEPER_PORT, cluster.RAFT_PORT, cluster.METRICS_PORT))
+    _publish(state, node, service, (cluster.KEEPER_PORT, cluster.RAFT_PORT, cluster.METRICS_PORT), monitoring_host)
     return service
 
 
@@ -159,7 +164,8 @@ def _apply_hubs(state: dict[str, Any], node: dict[str, Any], source: dict[str, A
         relay["volumes"].append(f"./{CERTIFICATES}:{hubs.CERTIFICATES}:ro")
         services[RELAY] = relay
         _network(vector, "telemetry")
-    if node["role"] == "hub" and node.get("private_address"):
+    binds = hubs.listen_addresses(state, node["name"]) if node["role"] == "hub" else []
+    if binds:
         collector = copy.deepcopy(source["vector"])
         collector["profiles"] = ["hub"]
         collector["mem_limit"] = "2g"
@@ -169,8 +175,8 @@ def _apply_hubs(state: dict[str, Any], node: dict[str, Any], source: dict[str, A
         collector.pop("depends_on", None)
         collector["volumes"] = [f"./{TELEMETRY}/hub.yaml:/etc/vector/vector.yaml:ro", "telemetry-hub-data:/vector-data-dir",
                                 f"./{CERTIFICATES}:{hubs.CERTIFICATES}:ro"]
-        bind = cluster.bracketed(str(node["private_address"]))
-        collector["ports"] = [f"{bind}:{port}:{port}/tcp" for port in hubs.PORTS.values()] + list(collector.get("ports", []))
+        published = [f"{cluster.bracketed(bind)}:{port}:{port}/tcp" for bind in binds for port in hubs.PORTS.values()]
+        collector["ports"] = published + list(collector.get("ports", []))
         collector["networks"] = ["telemetry", "egress"]
         services[HUB_COLLECTOR] = collector
 
@@ -186,9 +192,9 @@ def _apply_cluster(state: dict[str, Any], node: dict[str, Any], source: dict[str
             server["profiles"] = [cluster.NODE_PROFILE]
             server["volumes"] = [volume for volume in server["volumes"] if "init.sql" not in volume]
             services["clickhouse"] = server
-        _server(state, name, services["clickhouse"])
+        _server(state, name, services["clickhouse"], monitoring_host)
     if name in cluster.keeper_nodes(state):
-        services[KEEPER] = _keeper(state, name, source)
+        services[KEEPER] = _keeper(state, name, source, monitoring_host)
     if name in cluster.client_nodes(state, monitoring_host):
         consumers = {key: value for key, value in services.items() if key not in {"clickhouse", "clickhouse-migrate"} and _reads_telemetry(key, value)}
         networks = {"telemetry", "egress"}
@@ -207,7 +213,7 @@ def _apply_cluster(state: dict[str, Any], node: dict[str, Any], source: dict[str
             "entrypoint": ["sh", "/cluster.sh", "migrate"],
             "volumes": ["./docker/clickhouse/cluster.sh:/cluster.sh:ro", "./docker/clickhouse/migrations:/migrations:ro"],
             "networks": ["telemetry", "egress"],
-            "extra_hosts": _hosts(state, ""),
+            "extra_hosts": _hosts(state, name, monitoring_host, own=True),
         }
         services["clickhouse-migrate"]["environment"].update({
             "CLICKHOUSE_NODES": cluster.client_list(state),
@@ -264,7 +270,7 @@ def write_files(renderer: Any, state: dict[str, Any], node: dict[str, Any], serv
         if KEEPER in services:
             write(directory(GENERATED) / "keeper.xml", cluster.keeper_config(state, name))
         if ROUTER in services:
-            write(directory(GENERATED) / "router.conf", cluster.router_config(state))
+            write(directory(GENERATED) / "router.conf", cluster.router_config(state, name, monitoring_host))
         if name == monitoring_host:
             for key in ("telemetry-gateway", "caddy"):
                 if key in services:
@@ -290,7 +296,7 @@ def prometheus_config(state: dict[str, Any], destination: Path, monitoring_host:
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
         targets = []
         for name in cluster.member_names(state):
-            address = "clickhouse" if name == node and name in cluster.servers(state) else cluster.bracketed(cluster.address(state, name))
+            address = "clickhouse" if name == node and name in cluster.servers(state) else cluster.bracketed(cluster.address(state, name, node))
             targets.append({"targets": [f"{address}:{cluster.METRICS_PORT}"], "labels": {"instance": f"{name}:{cluster.METRICS_PORT}"}})
         for job in config["scrape_configs"]:
             if job["job_name"] == "clickhouse":

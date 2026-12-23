@@ -29,8 +29,9 @@ REMOVE = ('docker ps -aq --filter "label=com.docker.compose.project.working_dir=
 class ClickHouseOps:
     def __init__(self, store: FleetState, work: Path, *, run: Callable[[str, str], str], push: Callable[[str], None], apply_config: Callable[[], Any],
                  installed: Callable[[], set[str]], say: Callable[[str], None] = print, sleep: Callable[[float], None] = time.sleep,
-                 now: Callable[[], float] = time.monotonic) -> None:
+                 now: Callable[[], float] = time.monotonic, sync_network: Callable[[], None] = lambda: None) -> None:
         self.store, self.run, self.push, self.apply_config, self.installed = store, run, push, apply_config, installed
+        self.sync_network = sync_network
         self.say, self.sleep, self.now = say, sleep, now
         self.journal = Path(work) / "clickhouse-change.json"
 
@@ -52,6 +53,7 @@ class ClickHouseOps:
 
     def _configure(self, value: dict[str, Any]) -> None:
         self.store.configure_feature(self.store.load(), model.FEATURE, value)
+        self.sync_network()  # with the private network on, a new member has its paths before its bundle is made
 
     def _activate(self, label: str) -> None:
         self.say(f"  activating: {label}")
@@ -169,6 +171,7 @@ class ClickHouseOps:
             self._start_server(convert["node"])
             self._script(convert["node"], "revert")
         self.store.restore(record["snapshot"])
+        self.sync_network()
         if used := undo.get("generation"):
             # The next attempt gets a fresh Keeper path and fresh Keeper volumes.
             self._configure({**model.section(self.store.load()), **used})
