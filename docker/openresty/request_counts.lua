@@ -17,14 +17,17 @@ local proof
 
 local function queue() return ngx.shared.request_counts end
 
--- A queue that is full (Vector unreachable for a long time) refuses the batch; its requests are counted as dropped and logged.
-local function enqueue(records, requests)
-    local ok, err = queue():lpush("batches", cjson.encode(records))
-    if ok then return end
+-- A queue that is full (Vector unreachable for a long time) refuses a batch; its requests are counted as dropped and logged.
+local function drop(requests, reason)
     local total = queue():incr("dropped", requests, 0)
     if queue():add("dropped_logged", true, 60) then
-        ngx.log(ngx.ERR, "request count queue refused a batch (", err, "); requests not counted since start: ", total)
+        ngx.log(ngx.ERR, "request count queue refused a batch (", reason, "); requests not counted since start: ", total)
     end
+end
+
+local function enqueue(records, requests)
+    local ok, err = queue():lpush("batches", cjson.encode(records))
+    if not ok then drop(requests, err) end
 end
 
 function M.flush()
@@ -138,7 +141,13 @@ function M.send()
         if not batch then break end
         local ok, err = post(batch)
         if not ok then
-            shared:rpush("batches", batch)
+            -- Another worker may have filled the queue since this batch was taken out of it.
+            local kept, full = shared:rpush("batches", batch)
+            if not kept then
+                local requests = 0
+                for _, record in ipairs(cjson.decode(batch) or {}) do requests = requests + record.requests end
+                drop(requests, full)
+            end
             if shared:add("send_logged", true, 60) then ngx.log(ngx.WARN, "request counts wait for Vector: ", err) end
             break
         end
