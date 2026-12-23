@@ -50,7 +50,7 @@ healthy targets available while changing one host at a time.
    canary: if it fails its health gate, the roll stops.
 
 **By hand,** without Fleet, follow the order in
-[manual Compose upgrade](manual-compose.md#upgrade): images on every host first,
+[manual Compose upgrade](manual/maintain.md#upgrade): images on every host first,
 then control migrations, then one DNS host or edge at a time.
 
 Afterwards, verify health, readiness, the operations list, and the acceptance
@@ -88,7 +88,7 @@ Open **Upgrade** in the local Fleet web page (`cdnfoundry-fleet web`, bound to `
 </template>
 <template #tab-3>
 
-Without Fleet, follow the upgrade steps in [manual Docker Compose deployment](manual-compose.md#upgrade). In short: set the same `CDNF_RELEASE` on every host, run `config --quiet` and `pull`, run the `migrate` service on control, run `pdns-migrate` where `pdns-db` runs, then replace and verify one host at a time.
+Without Fleet, follow the upgrade steps in [manual Compose upgrade](manual/maintain.md#upgrade). In short: set the same `CDNF_RELEASE` on every host, run `config --quiet` and `pull`, run the `migrate` service on control, run `pdns-migrate` where `pdns-db` runs, then replace and verify one host at a time.
 
 </template>
 </DocTabs>
