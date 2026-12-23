@@ -343,18 +343,27 @@ def drained() -> None:
 
 
 def reload_during_transfer() -> dict:
-    """NGINX 1.31.9 keeps HTTP/3 transfers over a reload only with quic_bpf, which the cell does not use: record, do not hide."""
+    """NGINX keeps HTTP/3 over a reload only with quic_bpf, which the cell does not use: record what that costs, do not hide it.
+
+    Transfers in progress are cut, and while an old worker still runs, part of the new QUIC handshakes reach its socket and
+    fail. Both end with the old workers, and HTTP/2 has neither.
+    """
     report = {}
     for version in ("--http2", "--http3-only"):
+        name = version.strip("-")
         transfer = (f"for i in $(seq 1 4); do curl -sk -o /dev/null -m 40 --limit-rate 3M {version} --resolve shared.test:443:{V4} "
                     "-w '%{http_code}:%{size_download}:%{exitcode}\\n' https://shared.test/big & done; wait")
         running = subprocess.Popen(["docker", "exec", HOST, "sh", "-c", transfer], stdout=subprocess.PIPE, text=True)
         time.sleep(2)
         run("docker", "kill", "--signal", "HUP", CELL)
+        time.sleep(1)
+        report[f"{name}_new_connections_of_10_during"] = sum(curl("shared.test", "/", "--connect-timeout", "3", version=version)["status"] == 200 for _ in range(10))
         results = running.communicate(timeout=90)[0].split()
-        report[version.strip("-")] = sum(result == "200:12000000:0" for result in results)
-        wait_for("new requests after the reload", lambda: curl("shared.test", version=version)["status"] == 200, 15)
-    assert report["http2"] == 4, report
+        report[f"{name}_transfers_of_4_finished"] = sum(result == "200:12000000:0" for result in results)
+        wait_for("the old workers to exit", lambda: "shutting down" not in run("docker", "top", CELL).stdout, 90)
+        after = [curl("shared.test", version=version)["status"] for _ in range(10)]
+        assert after == [200] * 10, (name, after)
+    assert report["http2_transfers_of_4_finished"] == 4 and report["http2_new_connections_of_10_during"] == 10, report
     return report
 
 
@@ -407,7 +416,7 @@ def main() -> None:
             counted_once()
             drained()
             fallback()
-            report = {"transfers_of_4_finished_over_a_reload": reload_during_transfer()}
+            report = {"reload": reload_during_transfer()}
             firewall(edge)
             if os.environ.get("CDNF_HTTP3_MEASURE") == "1":
                 run("docker", "exec", "--privileged", HOST, "sh", "-c", "iptables -F; ip6tables -F")
