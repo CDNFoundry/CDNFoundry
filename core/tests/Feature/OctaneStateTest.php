@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Domain;
 use App\Models\User;
+use App\Octane\LimitRequestTime;
 use App\Octane\ResetWorkerState;
 use App\Support\ControlPlane;
 use App\Support\OriginData;
@@ -18,6 +19,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Laravel\Octane\ApplicationFactory;
+use Laravel\Octane\Contracts\OperationTerminated;
+use Laravel\Octane\Events\RequestReceived;
+use Laravel\Octane\Events\RequestTerminated;
 use Laravel\Octane\OctaneServiceProvider;
 use Laravel\Octane\RequestContext;
 use Laravel\Octane\Testing\Fakes\FakeClient;
@@ -68,6 +72,32 @@ class OctaneStateTest extends TestCase
     {
         $this->assertSame('fpm', config('octane.application_server'));
         $this->assertContains('laravel/octane', json_decode((string) file_get_contents(base_path('composer.json')), true)['extra']['laravel']['dont-discover']);
+    }
+
+    public function test_every_listener_is_registered_for_an_event_octane_dispatches(): void
+    {
+        // A name that does not exist is silently never dispatched.
+        foreach (array_keys(config('octane.listeners')) as $event) {
+            $this->assertTrue(class_exists($event) || interface_exists($event), $event);
+        }
+        $this->assertContains(ResetWorkerState::class, config('octane.listeners.'.OperationTerminated::class));
+        $this->assertContains(OperationTerminated::class, class_implements(RequestTerminated::class));
+    }
+
+    public function test_a_request_is_bounded_by_an_alarm_and_not_by_the_master_timer(): void
+    {
+        // Octane's own limit and its default task workers: one delays every stop, the other starts a worker per CPU.
+        $this->assertSame(0, config('octane.max_execution_time'));
+        $this->assertSame(0, config('octane.task_workers'));
+        $limit = new LimitRequestTime;
+        $request = Request::create('/');
+
+        $limit->handle(new RequestReceived($this->app, $this->app, $request));
+        $this->assertGreaterThan(50, pcntl_alarm(0));
+
+        $limit->handle(new RequestReceived($this->app, $this->app, $request));
+        $limit->handle(new RequestTerminated($this->app, $this->app, $request, new Response));
+        $this->assertSame(0, pcntl_alarm(0));
     }
 
     public function test_an_api_user_never_sees_the_previous_users_domains(): void

@@ -1,14 +1,15 @@
 <?php
 
+use App\Octane\LimitRequestTime;
 use App\Octane\ResetWorkerState;
 use App\Octane\RestoreClientAddress;
+use Laravel\Octane\Contracts\OperationTerminated;
 use Laravel\Octane\Events\RequestReceived;
 use Laravel\Octane\Events\TaskReceived;
 use Laravel\Octane\Events\TickReceived;
 use Laravel\Octane\Events\WorkerErrorOccurred;
 use Laravel\Octane\Events\WorkerStarting;
 use Laravel\Octane\Events\WorkerStopping;
-use Laravel\Octane\Events\OperationTerminated;
 use Laravel\Octane\Listeners\CloseMonologHandlers;
 use Laravel\Octane\Listeners\EnsureUploadedFilesAreValid;
 use Laravel\Octane\Listeners\EnsureUploadedFilesCanBeMoved;
@@ -40,6 +41,7 @@ return [
         RequestReceived::class => [
             ...Octane::prepareApplicationForNextOperation(),
             ...Octane::prepareApplicationForNextRequest(),
+            LimitRequestTime::class,
             RestoreClientAddress::class,
             ResetWorkerState::class,
         ],
@@ -52,6 +54,7 @@ return [
             ResetWorkerState::class,
         ],
         OperationTerminated::class => [
+            LimitRequestTime::class,
             FlushOnce::class,
             FlushTemporaryContainerInstances::class,
             // Every request ends with the application's static state and its database and Valkey connections released, so
@@ -74,8 +77,13 @@ return [
 
     // Megabytes of worker memory above which PHP collects cycles after a request.
     'garbage' => 50,
-    // Seconds; the same bound the web server gives PHP-FPM.
-    'max_execution_time' => 60,
+    // No task workers. Octane reads `--task-workers=0` as "not given" and would start one for every CPU instead,
+    // each a whole application in memory.
+    'task_workers' => 0,
+
+    // Seconds; the same bound the web server gives PHP-FPM. Octane's own limit stays off, see LimitRequestTime.
+    'request_time_limit' => 60,
+    'max_execution_time' => 0,
     'state_file' => '/tmp/octane-server-state.json',
 
     'swoole' => [
