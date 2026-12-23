@@ -9497,7 +9497,15 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
                                 "additionalProperties": true
                             }
                         }
@@ -9578,6 +9586,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "settings": {},
+                                                "unanswered": {},
                                                 "confirmation_token": {},
                                                 "confirmation_expires_in_seconds": {}
                                             }
@@ -9612,6 +9621,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "settings": {},
+                                                "unanswered": {},
                                                 "confirmation_token": {},
                                                 "confirmation_expires_in_seconds": {}
                                             }

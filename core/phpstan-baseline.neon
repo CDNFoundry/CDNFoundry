@@ -1363,18 +1363,6 @@ parameters:
 			path: app/Http/Controllers/WafController.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>customer_nameserver_pairs" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Http/Requests/Admin/PlatformDnsSettingsRequest.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>nameservers" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Http/Requests/Admin/PlatformDnsSettingsRequest.php
-
-		-
 			message: '#^Access to an undefined property App\\Http\\Resources\\DnsClusterResource\:\:\$api_url\.$#'
 			identifier: property.notFound
 			count: 1
