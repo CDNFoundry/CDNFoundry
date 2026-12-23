@@ -152,6 +152,17 @@ class OriginProbeOutcomeTest extends TestCase
         $this->assertSame('degraded', $this->state()['state']);
     }
 
+    public function test_two_groups_that_both_fail_confirm_each_other_when_no_other_worker_is_left(): void
+    {
+        $this->scene(['EU' => 1, 'AS' => 1]);
+        foreach ($this->tasks() as $task) {
+            $this->answer($task, false);
+        }
+        $this->assertCount(2, $this->tasks(), 'every worker was already asked');
+        $this->assertSame('origin', $this->record->refresh()->origin_signals['primary']['active']['scope']);
+        $this->assertSame('unhealthy', $this->state()['state']);
+    }
+
     public function test_two_unavailable_workers_are_not_a_confirmed_origin_failure(): void
     {
         $this->scene(['EU' => 2]);
