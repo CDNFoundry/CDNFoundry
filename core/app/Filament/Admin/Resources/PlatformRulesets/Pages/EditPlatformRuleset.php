@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources\PlatformRulesets\Pages;
 
 use App\Filament\Admin\Resources\PlatformRulesets\PlatformRulesetResource;
+use App\Filament\Shared\EarlierValuesAction;
 use App\Models\PlatformRuleset;
 use App\Support\PlatformRulesets;
 use Filament\Resources\Pages\EditRecord;
@@ -11,6 +12,11 @@ use Illuminate\Database\Eloquent\Model;
 class EditPlatformRuleset extends EditRecord
 {
     protected static string $resource = PlatformRulesetResource::class;
+
+    protected function getHeaderActions(): array
+    {
+        return [EarlierValuesAction::make('platform_ruleset', fn (): string => (string) $this->record->getKey())];
+    }
 
     protected function mutateFormDataBeforeFill(array $data): array
     {

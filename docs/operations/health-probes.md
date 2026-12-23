@@ -15,7 +15,7 @@ know why a PoP did or did not leave DNS.
 | Check | Question it answers | Run by | Can it remove a PoP from DNS? |
 | --- | --- | --- | --- |
 | [PoP probes](#pop-probes) | Can other PoPs reach this PoP? | Every PoP's agent | Yes, on a quorum |
-| [Nameserver address probe](#nameserver-address-probe) | Does this new nameserver address answer DNS? | A few PoPs | No, it blocks a save |
+| [Nameserver address probe](#nameserver-address-probe) | Does this new nameserver address answer DNS? | A few PoPs | No, it asks before a save |
 | [Synthetic probes](#synthetic-probes) | Does the CDN look healthy from outside? | The monitoring host | No, it only alerts |
 
 ## The rule that protects you
@@ -60,14 +60,17 @@ Then follow [Edge or cell failure](runbooks.md#edge-or-cell-failure). See also
 
 When you save a **new** nameserver address in **System DNS identity**, the
 control plane first asks up to three recent PoPs to check it. Each one sends a
-SOA query for the platform zone to that address over IPv6 and needs an
-authoritative answer. The save only goes through when the address answers. An
-answer is good for 24 hours. Addresses that are already saved are not probed
-again.
+SOA query for the platform zone to that address and needs an authoritative
+answer. IPv4 and IPv6 addresses are both checked. An answer is good for 24
+hours. Addresses that are already saved are not probed again. On a new
+installation, where no identity is saved yet, only IPv6 addresses are checked,
+because no server holds the zone over IPv4 yet.
 
-**If it is refused:** the address did not answer from outside. Check that the DNS
-host listens on that address, that your firewall allows UDP and TCP on port 53,
-and that the platform zone is loaded. Then save again. See
+**If an address has not answered:** the review window lists it with the result.
+Wait a few seconds and preview again. If it still does not answer, check that the
+DNS host listens on that address, that your firewall allows UDP and TCP on port
+53, and that the platform zone is loaded. You can save anyway by typing the
+platform domain, which is written to the audit log. See
 [DNS nodes](dns-nodes.md) and [Troubleshoot DNS](../troubleshooting/dns.md).
 
 ## Synthetic probes

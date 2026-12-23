@@ -15,7 +15,7 @@ import (
 // published: a glue record that nothing answers on would make resolvers time out.
 func runDNSProbe(task edgeTask) (map[string]any, string) {
 	address, err := netip.ParseAddr(task.Payload.ProbeAddress)
-	if err != nil || !address.Is6() || blockedIP(address.String(), nil, nil) {
+	if err != nil || blockedIP(address.String(), nil, nil) {
 		return map[string]any{"status": "failed", "failure_reason": "invalid_probe_address"}, "failed"
 	}
 	zone := strings.TrimSuffix(strings.ToLower(task.Payload.ProbeZone), ".")

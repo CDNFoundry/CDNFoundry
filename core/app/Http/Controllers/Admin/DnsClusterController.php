@@ -10,6 +10,7 @@ use App\Jobs\TestDnsCluster;
 use App\Models\AuditLog;
 use App\Models\DnsCluster;
 use App\Models\Operation;
+use App\Support\ServingGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -69,10 +70,13 @@ class DnsClusterController extends Controller
 
     public function disable(Request $request, DnsCluster $cluster): DnsClusterResource
     {
-        if ($cluster->enabled) {
-            $cluster->update(['enabled' => false]);
-            AuditLog::record($request->user(), 'dns.cluster_disabled', $cluster, [], $request->ip());
-        }
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        ServingGuard::apply(fn () => ServingGuard::primaryImpact($cluster), $cluster, $cluster->name, $confirmation, $request->user(), $request->ip(), function () use ($cluster, $request): void {
+            if ($cluster->enabled) {
+                $cluster->update(['enabled' => false]);
+                AuditLog::record($request->user(), 'dns.cluster_disabled', $cluster, [], $request->ip());
+            }
+        });
 
         return DnsClusterResource::make($cluster->refresh());
     }

@@ -390,43 +390,53 @@ class SystemIdentityApiTest extends TestCase
         });
     }
 
-    public function test_a_new_ipv6_nameserver_address_is_saved_only_after_an_edge_sees_it_answer(): void
+    public function test_a_nameserver_address_that_has_not_answered_needs_the_platform_domain_typed(): void
     {
         Queue::fake();
         $admin = User::factory()->admin()->create();
         $edge = Edge::query()->create(['name' => 'prober', 'country_code' => 'DE', 'continent_code' => 'EU', 'enabled' => true, 'registered_at' => now(), 'last_heartbeat_at' => now()]);
         $payload = $this->validPayload();
 
-        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertUnprocessable()
-            ->assertJsonValidationErrors(['nameservers.0.ipv6', 'nameservers.1.ipv6']);
+        $validation = $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertOk()
+            ->assertJsonPath('data.unanswered.0.status', 'waiting')->assertJsonCount(2, 'data.unanswered');
         $tasks = EdgeTask::query()->where('type', 'dns_probe')->get();
         $this->assertCount(2, $tasks);
         $this->assertSame(['address' => '2001:4860:4860::8888', 'zone' => 'cdnf.test', 'probe_id' => $tasks[0]->payload['probe_id']], $tasks[0]->payload);
-
+        $save = [...$payload, 'confirmation_token' => $validation->json('data.confirmation_token')];
+        $this->actingAs($admin)->patchJson('/api/admin/system/settings/dns', $save)->assertStatus(409)
+            ->assertJsonPath('code', 'nameserver_not_answering')->assertJsonPath('details.confirm_name', 'cdnf.test');
+        $this->assertDatabaseCount('platform_dns_settings', 0);
         // Asking again while the probe is open does not pile up more tasks.
-        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertUnprocessable();
         $this->assertSame(2, EdgeTask::query()->where('type', 'dns_probe')->count());
 
         foreach ($tasks as $task) {
             $task->update(['status' => 'succeeded', 'edge_id' => $edge->id]);
             NameserverAddressProbe::recordResult($task);
         }
-        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertOk()->assertJsonPath('data.valid', true);
+        $this->actingAs($admin)->patchJson('/api/admin/system/settings/dns', $save)->assertStatus(202);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'platform.safeguard_overridden']);
     }
 
-    public function test_an_ipv6_address_nothing_answers_on_stays_blocked_and_an_old_answer_expires(): void
+    public function test_a_changed_ipv4_address_is_asked_and_can_be_saved_with_the_typed_override(): void
     {
         Queue::fake();
         $admin = User::factory()->admin()->create();
+        PlatformDnsSetting::query()->create(['id' => 1, ...$this->validPayload(), 'revision' => 1]);
         $payload = $this->validPayload();
-        $response = $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertUnprocessable();
-        $this->assertStringContainsString('no registered edge', $response->json('errors')['nameservers.0.ipv6'][0]);
-        $this->assertSame('failed', NameserverAddressProbe::query()->where('address', '2001:4860:4860::8888')->value('status'));
+        $payload['nameservers'][0]['ipv4'] = '8.8.4.4';
+        $payload['customer_nameserver_pairs'] = [$payload['nameservers']];
 
-        $this->answeringIpv6('2001:4860:4860::8888', '2606:4700:4700::1111');
-        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertOk();
+        $validation = $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertOk()
+            ->assertJsonPath('data.unanswered.0.address', '8.8.4.4')->assertJsonPath('data.unanswered.0.status', 'no_edge');
+        $this->assertStringContainsString('failed', (string) NameserverAddressProbe::query()->where('address', '8.8.4.4')->value('status'));
+        $save = [...$payload, 'confirmation_token' => $validation->json('data.confirmation_token')];
+        $this->actingAs($admin)->patchJson('/api/admin/system/settings/dns', [...$save, 'confirm_name' => 'other.test'])->assertStatus(409);
+        $this->actingAs($admin)->patchJson('/api/admin/system/settings/dns', [...$save, 'confirm_name' => 'cdnf.test'])->assertStatus(202);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'platform.safeguard_overridden']);
+
+        // The answer expires, but the address is saved now and is not asked again.
         $this->travel(NameserverAddressProbe::ANSWER_VALID_HOURS + 1)->hours();
-        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertUnprocessable();
+        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertOk()->assertJsonCount(0, 'data.unanswered');
     }
 
     public function test_addresses_already_saved_are_not_probed_again_and_ipv4_only_needs_no_probe(): void

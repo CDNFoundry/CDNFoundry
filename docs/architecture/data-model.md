@@ -38,7 +38,7 @@ Code path: `core/database/schema/pgsql-schema.sql` for the foreign keys, plus th
 | Group | Tables and purpose |
 | --- | --- |
 | Identity | `users`, `personal_access_tokens`, `personal_access_token_domains`, `domain_user` assignments |
-| Audit and request safety | `audit_logs`, `idempotency_keys`, `operations` |
+| Audit and request safety | `audit_logs`, `earlier_values` (what a change to platform settings, the DNS identity, a pool or a platform ruleset replaced), `idempotency_keys`, `operations` |
 | Domains | `domains`, `domain_name_tombstones` |
 | DNS | `dns_records`, `dns_clusters`, `dns_deployments`, `dns_zone_changes`, `platform_dns_settings`, `platform_dns_deployments`, `nameserver_address_probes` |
 | Edge | `edge_pools` (kind, routing mode, optional pool-owned Anycast pair), `edge_pool_endpoints` (explicit per-edge participation/readiness and Geo-Unicast pairs), `edges`, `edge_cells`, `domain_edge_placements`, `edge_revisions`, `edge_artifacts`, `edge_tasks`, `domain_edge_cells`, `edge_probe_results` |
@@ -65,7 +65,7 @@ stored accounting totals during a ClickHouse outage.
 | Accounting summary | `usage_counter_producers`, `usage_counter_unattributed`, `usage_rollups` | The usage builder writes interval aggregates, and counter reports from cells add the counted totals and move each producer's sequence ledger. Usage APIs, exports and both panels read them. |
 | Dashboard fallback and export summaries | `generated_reports`, `usage_coverage` | Usage and report jobs record build results and interval coverage. Reports and panel usage cards read them. |
 | Temporary coordination | `cache`, `cache_locks`, `client_reputation_reports`, `edge_probe_results`, `idempotency_keys`, `nameserver_address_probes`, `rate_window_reports`, `sessions` | Authenticated edge reports, request idempotency, and Laravel's configured stores write temporary values. Placement, security aggregation and request retries read them. |
-| Historical evidence | `audit_logs`, `client_script_sightings`, `security_events` | Authorized mutations, the client-report synchronizer, and edge summaries record evidence. Operators, domain investigations and notifications read it. Script sightings also retain approval state. |
+| Historical evidence | `audit_logs`, `client_script_sightings`, `earlier_values`, `security_events` | Authorized mutations, the client-report synchronizer, and edge summaries record evidence. Operators, domain investigations and notifications read it. Script sightings also retain approval state. A change to platform settings, the DNS identity, a pool or a platform ruleset keeps what it replaced, and an administrator can return to it. |
 
 ## Growth and retention
 
@@ -85,6 +85,7 @@ amount of bounded history. Every table that grows with activity has a retention 
 | `usage_rollups` | one row per domain and hour in which it had traffic | sparse: a domain with no traffic has no row, and `usage_coverage` records each hour as final or incomplete. Hours sum into days after 35 days, days into months after a year; about 12 rows per domain and year afterwards |
 | `security_events` | edge reports | one row per domain, edge, reason, and hour; deleted after 30 days |
 | `audit_logs`, `operations` | actions and jobs | deleted after 365 and 90 days; failed operations 14 days after they finish; operations unfinished after 3 days are closed as failed |
+| `earlier_values` | changes to platform settings, the DNS identity, pools and platform rulesets | 20 versions for each object and 90 days, both pruned when a new one is written |
 | `edge_tasks`, `cache_purges` | purges, tests, rollouts | finished rows deleted after 30 and 90 days |
 | `tls_orders`, `acme_challenges` | issuance and renewal | finished orders deleted after 180 days, newest per domain kept |
 | `failed_jobs`, `personal_access_tokens`, `idempotency_keys` | failures, tokens, retries | deleted after 90 days, expiry, and one day |

@@ -4,8 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\AssignCellToPool;
 use App\Actions\CreatePoolEndpoint;
+use App\Actions\UpdateEdgePool;
 use App\Http\Controllers\Controller;
-use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\DomainEdgeCell;
@@ -15,10 +15,10 @@ use App\Models\EdgeCell;
 use App\Models\EdgePool;
 use App\Models\EdgePoolEndpoint;
 use App\Models\EmergencyMode;
-use App\Models\Operation;
 use App\Support\CompressionPolicy;
 use App\Support\EdgePoolEndpointData;
 use App\Support\EdgePoolRoutingData;
+use App\Support\ServingGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +51,9 @@ class EdgePoolController extends Controller
         abort_unless($endpoint->edge_pool_id === $pool->id, 404);
         abort_if($pool->isSimpleAnycast(), 409, 'Simple Anycast participation is managed by cell assignment.');
         $data = EdgePoolEndpointData::validate(array_merge($endpoint->only(['ipv4', 'ipv6', 'withdrawn']), $request->all()), $endpoint, $pool);
-        DB::transaction(function () use ($request, $endpoint, $data): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        $edge = Edge::query()->findOrFail($endpoint->edge_id);
+        ServingGuard::apply(fn () => ServingGuard::impact(['endpoints' => [$endpoint->id => $data]]), $endpoint, $edge->name, $confirmation, $request->user(), $request->ip(), function () use ($request, $endpoint, $data): void {
             $endpoint->update([...$data, 'revision' => $endpoint->revision + 1, 'gateway_state' => 'pending', 'readiness_reason' => 'gateway_not_acknowledged']);
             AuditLog::record($request->user(), 'edge.pool_endpoint_updated', $endpoint, ['revision' => $endpoint->revision], $request->ip());
         });
@@ -111,34 +113,9 @@ class EdgePoolController extends Controller
             'upload_scan_capable' => ['sometimes', 'boolean'],
         ]);
         $routing = EdgePoolRoutingData::validate($request->only(['routing_mode', 'anycast_ipv4', 'anycast_ipv6']), $pool, true);
-        $data = [...$data, ...$routing];
-        if (array_key_exists('routing_mode', $routing) && $routing['routing_mode'] !== $pool->routing_mode) {
-            abort_if($pool->enabled || $pool->endpoints()->exists(), 409, 'Disable the pool and remove its endpoints before changing routing mode.');
-        }
-        abort_if(isset($data['replicas_per_edge']) && $data['replicas_per_edge'] > 1 && ! in_array($pool->kind, ['reserved', 'dedicated'], true), 422, 'Replicated placement is limited to reserved and dedicated pools.');
-        abort_unless(CompressionPolicy::allowedForKind($data['compression_profile'] ?? $pool->compression_profile, $pool->kind), 422, 'Maximum-savings compression is limited to reserved and dedicated pools.');
-        abort_if(isset($data['name']) && $data['name'] !== $pool->name && $pool->cells()->exists(), 409, 'Pool runtime names are immutable after cells have been provisioned.');
-        abort_if(($data['waf_capable'] ?? $pool->waf_capable) && blank($data['waf_runtime_version'] ?? $pool->waf_runtime_version), 422, 'A pinned WAF runtime version is required for a WAF-capable pool.');
-        $placementPolicyChanged = array_intersect(array_keys($data), ['minimum_ready_cells', 'replicas_per_edge', 'maximum_domains_per_cell', 'cache_profile', 'compression_profile', 'waf_capable', 'waf_runtime_version', 'upload_scan_capable']) !== [];
-        if (($refusal = $pool->capabilityRefusal($data)) !== null) {
-            return response()->json(['message' => $refusal['message'], 'code' => $refusal['code'], 'details' => ['domains' => $refusal['domains']]], 409);
-        }
-        $operation = DB::transaction(function () use ($pool, $data, $placementPolicyChanged, $request): ?Operation {
-            $pool->update([...$data, 'revision' => $pool->revision + 1]);
-            if (array_intersect(array_keys($data), ['routing_mode', 'anycast_ipv4', 'anycast_ipv6']) !== []) {
-                $pool->endpoints()->update(['revision' => DB::raw('revision + 1'), 'gateway_state' => 'pending', 'readiness_reason' => 'gateway_not_acknowledged']);
-            }
-            AuditLog::record($request->user(), 'edge.pool_updated', $pool, ['fields' => array_keys($data)], $request->ip());
-
-            return $placementPolicyChanged ? Operation::query()->create([
-                'actor_id' => $request->user()->id, 'type' => 'edge.global_reconcile', 'status' => 'pending',
-                'input' => ['pool_id' => $pool->id, 'reason' => 'pool_policy_changed'],
-            ]) : null;
-        });
-        ReconcilePlatformDnsIdentity::dispatchForRoutingChange();
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        $operation = UpdateEdgePool::run($pool, $data, $routing, $request->user(), $request->ip(), $confirmation);
         if ($operation !== null) {
-            ReconcileAllEdgeDomains::dispatch($operation->id)->afterCommit();
-
             return response()->json(['data' => ['pool' => $pool->refresh(), 'operation_id' => $operation->id, 'status' => $operation->status]], 202);
         }
 
@@ -176,7 +153,10 @@ class EdgePoolController extends Controller
         abort_unless($cell->edge_pool_id === $pool->id, 404);
         abort_if(DomainEdgeCell::query()->where(fn ($query) => $query->where('active_cell_id', $cell->id)->orWhere('target_cell_id', $cell->id))->exists(), 409, 'Move all domain placements away from the cell before unassigning it.');
         abort_if($pool->enabled && $pool->cells()->where('edge_id', $cell->edge_id)->where('id', '!=', $cell->id)->count() < $pool->minimum_ready_cells, 409, 'Disable the pool before removing a cell required by its minimum-ready policy.');
-        DB::transaction(function () use ($request, $pool, $cell): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        // Taking a cell out of its pool ends its participation just as draining it does.
+        $impact = fn () => ServingGuard::impact(['cells' => [$cell->id => ['drained' => true]]]);
+        ServingGuard::apply($impact, $cell, $cell->name, $confirmation, $request->user(), $request->ip(), function () use ($request, $pool, $cell): void {
             $pool = EdgePool::query()->lockForUpdate()->findOrFail($pool->id);
             $cell = EdgeCell::query()->lockForUpdate()->findOrFail($cell->id);
             abort_unless($cell->edge_pool_id === $pool->id, 404);
@@ -207,7 +187,9 @@ class EdgePoolController extends Controller
         } else {
             abort_if(DomainEdgePlacement::query()->where('active_pool_id', $pool->id)->orWhere('target_pool_id', $pool->id)->exists(), 409, 'A pool with active or target placements cannot be disabled.');
         }
-        DB::transaction(function () use ($request, $pool, $state): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        $impact = fn () => ServingGuard::impact($state === 'enable' ? [] : ['pools' => [$pool->id => ['enabled' => false]]]);
+        ServingGuard::apply($impact, $pool, $pool->name, $confirmation, $request->user(), $request->ip(), function () use ($request, $pool, $state): void {
             $pool->update(['enabled' => $state === 'enable', 'revision' => $pool->revision + 1]);
             AuditLog::record($request->user(), 'edge.pool_'.$state.'d', $pool, ['revision' => $pool->revision], $request->ip());
         });

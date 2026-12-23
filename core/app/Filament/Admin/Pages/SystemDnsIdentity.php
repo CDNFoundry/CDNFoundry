@@ -2,13 +2,15 @@
 
 namespace App\Filament\Admin\Pages;
 
+use App\Actions\SavePlatformDnsIdentity;
+use App\Exceptions\SafeguardException;
+use App\Filament\Shared\EarlierValuesAction;
+use App\Filament\Shared\Safeguard;
 use App\Http\Requests\Admin\PlatformDnsSettingsRequest;
-use App\Jobs\ApplyPlatformDnsSettings;
-use App\Models\AuditLog;
 use App\Models\DnsCluster;
-use App\Models\Operation;
 use App\Models\PlatformDnsSetting;
 use App\Support\FilamentHelp;
+use App\Support\NameserverCheck;
 use App\Support\PlatformDnsConfirmation;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
@@ -23,7 +25,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Facades\DB;
 
 class SystemDnsIdentity extends Page
 {
@@ -38,6 +39,15 @@ class SystemDnsIdentity extends Page
     public ?array $preview = null;
 
     public ?string $confirmationToken = null;
+
+    /** @var list<array{field: string, address: string, status: string}> */
+    public array $unanswered = [];
+
+    /** @return list<Action> */
+    protected function getHeaderActions(): array
+    {
+        return [EarlierValuesAction::make('dns_identity', fn (): string => '1')];
+    }
 
     public function mount(): void
     {
@@ -136,6 +146,7 @@ class SystemDnsIdentity extends Page
         $this->form->fill($this->withPairRows($data));
         $this->preview = $data;
         $this->confirmationToken = PlatformDnsConfirmation::issue($data);
+        $this->unanswered = NameserverCheck::unanswered($data);
         $this->mountAction('confirmDnsIdentity');
     }
 
@@ -144,7 +155,8 @@ class SystemDnsIdentity extends Page
         return Action::make('confirmDnsIdentity')->icon('phosphor-check-circle')
             ->modalHeading('Review and save DNS identity')
             ->modalDescription('Validation succeeded. Review the normalized desired state before saving and queueing deployment.')
-            ->schema([
+            ->schema(fn (): array => [
+                ...$this->unansweredSection(),
                 Section::make('Validated. Nothing has been saved yet')
                     ->description('The red button writes revisioned desired state and queues an asynchronous DNS deployment.')
                     ->icon('phosphor-check-circle')
@@ -254,6 +266,7 @@ class SystemDnsIdentity extends Page
                     ->icon('phosphor-warning')
                     ->iconColor('danger')
                     ->compact(),
+                ...($this->unanswered === [] ? [] : [Safeguard::nameField((string) ($this->preview['platform_domain'] ?? ''))]),
             ])
             ->modalWidth('5xl')
             ->stickyModalHeader()
@@ -263,32 +276,47 @@ class SystemDnsIdentity extends Page
             ->modalSubmitAction(fn (Action $action): Action => $action
                 ->label('Save DNS identity and queue update')
                 ->color('danger'))
-            ->action(fn () => $this->saveDnsIdentity());
+            ->action(fn (array $data, Action $action) => $this->saveDnsIdentity($data['confirm_name'] ?? null, $action));
     }
 
-    private function saveDnsIdentity(): void
+    /** @return list<Section> */
+    private function unansweredSection(): array
+    {
+        if ($this->unanswered === []) {
+            return [];
+        }
+
+        return [
+            Section::make('Some nameserver addresses have not answered')
+                ->description('An edge asked each new address for the platform zone. Return to editing and preview again in a moment, or type the platform domain below to save anyway.')
+                ->icon('phosphor-warning')
+                ->iconColor('danger')
+                ->schema([
+                    RepeatableEntry::make('unanswered')
+                        ->hiddenLabel()
+                        ->state(fn (): array => collect($this->unanswered)->map(fn (array $row): array => ['address' => $row['address'], 'status' => NameserverCheck::STATUSES[$row['status']]])->all())
+                        ->table([TableColumn::make('Address'), TableColumn::make('Result')])
+                        ->schema([TextEntry::make('address'), TextEntry::make('status')]),
+                ]),
+        ];
+    }
+
+    private function saveDnsIdentity(?string $confirmation, Action $action): void
     {
         $data = PlatformDnsSettingsRequest::validateInput($this->formState());
         abort_unless(PlatformDnsConfirmation::valid($this->confirmationToken, $data), 409, 'Preview and confirm this exact DNS identity payload before applying it.');
-        $operation = DB::transaction(function () use ($data): Operation {
-            $current = PlatformDnsSetting::query()->lockForUpdate()->find(1);
-            $settings = PlatformDnsSetting::query()->updateOrCreate(['id' => 1], [
-                ...$data,
-                'revision' => ($current?->revision ?? 0) + 1,
-            ]);
-            $operation = Operation::query()->create([
-                'actor_id' => auth()->id(),
-                'type' => 'platform_dns_identity.update',
-                'status' => 'pending',
-                'input' => ['settings_id' => 1, 'revision' => $settings->revision],
-            ]);
-            AuditLog::record(auth()->user(), 'platform_dns_settings.update_requested', $settings, ['operation_id' => $operation->id, 'revision' => $settings->revision], request()->ip());
+        try {
+            $operation = SavePlatformDnsIdentity::run($data, auth()->user(), request()->ip(), $confirmation);
+        } catch (SafeguardException $refusal) {
+            $this->unanswered = NameserverCheck::unanswered($data);
+            Notification::make()->danger()->title('Change refused')->body($refusal->getMessage())->persistent()->send();
+            $action->halt();
 
-            return $operation;
-        });
-        ApplyPlatformDnsSettings::dispatch($operation->getKey())->afterCommit();
+            return;
+        }
         $this->preview = null;
         $this->confirmationToken = null;
+        $this->unanswered = [];
         Notification::make()->success()->title('DNS identity update queued')->body("Operation {$operation->getKey()}")->send();
     }
 

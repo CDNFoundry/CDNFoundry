@@ -14,6 +14,15 @@ class SystemSetting extends Model
 
     protected $guarded = [];
 
+    protected static function booted(): void
+    {
+        static::updating(function (self $setting): void {
+            if ($setting->isDirty('values')) {
+                EarlierValue::keep('platform_settings', $setting->getKey(), ['values' => $setting->getOriginal('values')]);
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return ['values' => 'array', 'revision' => 'integer'];

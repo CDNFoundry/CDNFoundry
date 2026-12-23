@@ -15,6 +15,7 @@ use App\Models\EdgePool;
 use App\Models\EdgeTask;
 use App\Models\Operation;
 use App\Support\PlatformSettings;
+use App\Support\ServingGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -65,7 +66,9 @@ class EdgeOperationsController extends Controller
     public function cellAction(Request $request, EdgeCell $cell, string $action): JsonResponse
     {
         abort_unless(in_array($action, ['drain', 'undrain', 'restart'], true), 404);
-        $task = DB::transaction(function () use ($action, $cell, $request): EdgeTask {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        $impact = fn () => ServingGuard::impact($action === 'drain' ? ['cells' => [$cell->id => ['drained' => true]]] : []);
+        $task = ServingGuard::apply($impact, $cell, $cell->name, $confirmation, $request->user(), $request->ip(), function () use ($action, $cell, $request): EdgeTask {
             if ($action !== 'restart') {
                 $cell->update(['drained' => $action === 'drain', ...($action === 'undrain' ? ['status' => $cell->edge_pool_id === null ? 'unassigned' : 'assigned'] : [])]);
             }

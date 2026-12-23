@@ -2,14 +2,18 @@
 
 namespace App\Filament\Admin\Resources\PlatformRulesets\RelationManagers;
 
+use App\Exceptions\SafeguardException;
 use App\Filament\Shared\SecurityRuleForm;
+use App\Models\PlatformRuleset;
 use App\Models\PlatformRulesetRule;
 use App\Support\FilamentHelp;
 use App\Support\PlatformRulesets;
 use App\Support\SecurityRuleData;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
@@ -30,7 +34,7 @@ class RulesRelationManager extends RelationManager
 
     public function form(Schema $schema): Schema
     {
-        return $schema->columns(1)->components(SecurityRuleForm::fields());
+        return $schema->columns(1)->components(SecurityRuleForm::fields(null, $this->ruleset()));
     }
 
     public function table(Table $table): Table
@@ -53,12 +57,44 @@ class RulesRelationManager extends RelationManager
                 ->description(fn (PlatformRulesetRule $record): ?string => $record->expires_at === null || $record->expires_at->isPast() ? null : 'Ends '.$record->expires_at->diffForHumans()),
         ])->headerActions([
             CreateAction::make()->label('Add rule')->modalHeading('Add rule')->modalSubmitActionLabel('Add rule')->slideOver()->modalWidth(Width::TwoExtraLarge)->createAnother(false)
-                ->using(fn (array $data): PlatformRulesetRule => PlatformRulesets::saveRule($this->getOwnerRecord(), null, $data, auth()->user(), request()->ip())[0]),
+                ->using(fn (array $data, Action $action): PlatformRulesetRule => $this->save($action, null, $data)),
         ])->recordActions([
-            EditAction::make()->modalHeading('Edit rule')->modalSubmitActionLabel('Save rule')->slideOver()->modalWidth(Width::TwoExtraLarge)->using(fn (PlatformRulesetRule $record, array $data): PlatformRulesetRule => PlatformRulesets::saveRule($this->getOwnerRecord(), $record, $data, auth()->user(), request()->ip())[0]),
+            Action::make('enforce')->label('Enforce')->icon('phosphor-shield-check')->color('warning')->requiresConfirmation()
+                ->visible(fn (PlatformRulesetRule $record): bool => $record->getAttribute('enabled') && $record->getAttribute('mode') === 'shadow' && ! $record->getAttribute('expires_at')?->isPast())
+                ->modalHeading('Enforce this rule?')
+                ->modalDescription(fn (PlatformRulesetRule $record): string => 'It will '.($record->getAttribute('action') === 'block' ? 'block' : 'challenge').' matching requests'
+                    .($record->getAttribute('rate_limit') === null ? '' : ' above its rate limit').' on '.number_format(PlatformRulesets::reachedDomains($this->ruleset())).' domains. Matched: '
+                    .SecurityRuleForm::estimateSentence(null, $this->ruleset(), $record->getAttribute('conditions')))
+                ->modalSubmitActionLabel('Enforce')
+                ->action(fn (PlatformRulesetRule $record, Action $action) => $this->save($action, $record, [
+                    ...$record->only(['name', 'conditions', 'rate_limit', 'action', 'priority', 'enabled', 'note']),
+                    'expires_at' => $record->getAttribute('expires_at')?->toIso8601String(), 'mode' => 'enforce',
+                ])),
+            EditAction::make()->modalHeading('Edit rule')->modalSubmitActionLabel('Save rule')->slideOver()->modalWidth(Width::TwoExtraLarge)->using(fn (PlatformRulesetRule $record, array $data, Action $action): PlatformRulesetRule => $this->save($action, $record, $data)),
             DeleteAction::make()->using(fn (PlatformRulesetRule $record): bool => (bool) PlatformRulesets::deleteRule($this->getOwnerRecord(), $record, auth()->user(), request()->ip())),
         ])->defaultSort('priority')
             ->emptyStateHeading('No rules yet')
             ->emptyStateDescription('Add a rule to block, challenge, log, or rate limit requests on every domain this ruleset reaches.');
+    }
+
+    /** @param array<string, mixed> $data */
+    private function save(Action $action, ?PlatformRulesetRule $rule, array $data): PlatformRulesetRule
+    {
+        try {
+            return PlatformRulesets::saveRule($this->ruleset(), $rule, $data, auth()->user(), request()->ip(), $data['confirm_name'] ?? null)[0];
+        } catch (SafeguardException $refusal) {
+            Notification::make()->danger()->title('Change refused')->body($refusal->getMessage())->persistent()->send();
+            $action->halt();
+
+            throw $refusal;
+        }
+    }
+
+    private function ruleset(): PlatformRuleset
+    {
+        /** @var PlatformRuleset $ruleset */
+        $ruleset = $this->getOwnerRecord();
+
+        return $ruleset;
     }
 }

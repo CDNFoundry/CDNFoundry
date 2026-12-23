@@ -3,6 +3,9 @@
 use App\Rules\PublicHeaderPrefix;
 
 return [
+    // What a change replaced is kept so an administrator can return to it: this many per object, for this long.
+    'earlier_values' => ['per_object' => 20, 'days' => 90],
+
     'groups' => [
         'display' => [
             'label' => 'Display',

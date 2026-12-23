@@ -3,15 +3,21 @@
 namespace App\Filament\Admin\Resources\DnsClusters\Pages;
 
 use App\Enums\DomainLifecycleState;
+use App\Exceptions\SafeguardException;
 use App\Filament\Admin\Resources\DnsClusters\DnsClusterResource;
 use App\Jobs\ReconcileDnsZoneBatch;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Jobs\TestDnsCluster;
 use App\Models\AuditLog;
+use App\Models\DnsCluster;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Support\ChangeImpact;
+use App\Support\ServingGuard;
 use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
 
 class EditDnsCluster extends EditRecord
 {
@@ -29,6 +35,22 @@ class EditDnsCluster extends EditRecord
                 }
             }),
         ];
+    }
+
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        /** @var DnsCluster $record */
+        $confirmation = $data['confirm_name'] ?? null;
+        unset($data['confirm_name']);
+        $impact = fn () => ($data['enabled'] ?? $record->enabled) ? new ChangeImpact(0, 0, [], []) : ServingGuard::primaryImpact($record);
+        try {
+            ServingGuard::apply($impact, $record, $record->name, $confirmation, auth()->user(), request()->ip(), fn () => $record->update($data));
+        } catch (SafeguardException $refusal) {
+            Notification::make()->danger()->title('Change refused')->body($refusal->getMessage())->persistent()->send();
+            $this->halt();
+        }
+
+        return $record;
     }
 
     protected function afterSave(): void

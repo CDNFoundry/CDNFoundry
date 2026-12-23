@@ -359,7 +359,7 @@ To plan IPv6, run `setup --dual-stack` (or `"ipv6": true` in the JSON), then giv
 
 The Docker daemon on the host must have IPv6 enabled.
 
-A new IPv6 nameserver address is not saved until it answers. In the admin panel, open **Infrastructure → System DNS identity**. Through the API, use `PATCH /api/admin/system/settings/dns` (or check first with `POST /api/admin/system/settings/dns/validate`). When you enter a new IPv6 address, the control plane asks up to three registered edges with a fresh heartbeat to send a SOA query for the platform zone to that address over IPv6. The first save fails with a message on the address. Save again after the probe answers. An answer counts for 24 hours. Addresses you saved earlier are not probed again.
+Each new nameserver address is checked before it is saved: up to three edges send a SOA query for the platform zone to it. In the admin panel, open **Infrastructure → System DNS identity**. Through the API, use `PATCH /api/admin/system/settings/dns` (or check first with `POST /api/admin/system/settings/dns/validate`, which lists `unanswered`). Until an address answers, saving it is refused with `nameserver_not_answering` unless you send the platform domain as `confirm_name`. See [Nameserver address probe](../operations/health-probes.md#nameserver-address-probe).
 
 On a new installation, save IPv4 first, because the zone must be served before an address can answer for it. Set up firewalls, glue records, health probes, monitoring, and routing for each address family separately. An edge can be healthy for A and unhealthy for AAAA without leaving both.
 

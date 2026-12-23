@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Pages;
 
 use App\Filament\Admin\Pages\Concerns\BuildsSettingFields;
+use App\Filament\Shared\EarlierValuesAction;
 use App\Support\PlatformSettings as SettingsRegistry;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -26,6 +27,11 @@ class PlatformSettings extends Page
     public function getSubheading(): ?string
     {
         return 'Defaults apply to every domain; each setting shows its default.';
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [EarlierValuesAction::make('platform_settings', fn (): ?string => null)];
     }
 
     public function mount(SettingsRegistry $settings): void

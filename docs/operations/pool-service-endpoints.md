@@ -60,7 +60,9 @@ Silence raises the `EdgeHeartbeatStale` alert instead.
 A pool also never loses its whole answer set to an automatic signal. When every
 endpoint of a pool looks unhealthy, DNS keeps the last published set, the pool
 is flagged `dns_fail_static`, and the `PoolServingLastPublishedSet` alert fires.
-Operator actions still win: draining the last PoP removes it.
+An operator action on the last serving PoP is
+refused unless its name is typed; then it removes it. See
+[Protection from mistakes](safeguards.md).
 
 ### A new revision never withdraws a PoP
 
