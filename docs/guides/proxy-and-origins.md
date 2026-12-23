@@ -366,12 +366,14 @@ headers. It bounds request and response buffering, temporary storage, and origin
 connections. See [Cache and purge](cache.md) for cache admission and stale
 behavior.
 
-The cells serve HTTP/1.1 and HTTP/2 over TCP. They have no HTTP/3 listener, so an
+The cells serve HTTP/1.1 and HTTP/2 over TCP, and HTTP/3 only on a host where an
+operator turned it on ([HTTP/3](../operations/edge-host-network.md#http3)). An
 `Alt-Svc` header from the origin is removed before the response is cached or sent
 on: it advertises the origin's own protocols, and a visitor that believed it would
-spend a failed QUIC attempt on every request for the advertised lifetime. Set
-`Alt-Svc` with a [response header rule](request-rules.md) if you front the edge
-with something that does answer on UDP.
+spend a failed QUIC attempt on every request for the advertised lifetime. A host
+that serves HTTP/3 adds its own. Set `Alt-Svc` with a
+[response header rule](request-rules.md) if you front the edge with something that
+does answer on UDP.
 
 ## Pages the edge writes itself
 

@@ -193,7 +193,7 @@ The JSON report uses only:
 
 Release notes must quote measured results from the report, state topology and
 hardware, distinguish local from public evidence, and list limitations. Do not
-claim volumetric DDoS scrubbing, general BGP management, HTTP/3, or an origin shield. The current architecture provides bounded application-layer
+claim volumetric DDoS scrubbing, general BGP management, or an origin shield. The current architecture provides bounded application-layer
 controls and continues serving only while the edge host, network, and upstream
 capacity remain available.
 

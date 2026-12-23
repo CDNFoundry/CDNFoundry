@@ -126,7 +126,8 @@ of these:
 - **A global network.** You build the PoPs. CDNFoundry gives no coverage you did not build.
 - **Protection from a saturated link.** Application controls have limits. Attacks that fill your uplink need your
   network provider or an upstream service. See [Security limitations](../operations/security-limitations.md).
-- **HTTP/3.** The cells serve HTTP/1.1 and HTTP/2 over TCP.
+- **HTTP/3 by default.** The cells serve HTTP/1.1 and HTTP/2 over TCP. HTTP/3 is
+  optional, per edge host in [host network mode](../operations/edge-host-network.md#http3).
 - **DNSSEC.** Zones are not signed.
 - **Edge compute.** There is no programmable edge, plugin runtime or custom scripting language.
 - **An origin shield, bot scoring or an interactive CAPTCHA.**
