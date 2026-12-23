@@ -7,6 +7,9 @@
             @endforeach
         </x-filament::tabs>
         <div class="mt-3" wire:loading.class="opacity-60" wire:target="selectStream,showMore,showFewer">
+            @if ($sampled)
+                <p class="cdn-row-meta mb-2" data-testid="analytics-logs-sampled">{{ \App\Support\RawRequestRows::NOTICE }}</p>
+            @endif
             @if ($state === 'unavailable')
                 <x-ui.widget-state state="unavailable" description="Recent events could not be loaded. Serving is not affected." />
             @elseif ($state === 'expired')
