@@ -1745,6 +1745,11 @@ domain rows, removed afterwards.
   connection IDs that survive the PoP's ECMP spread (QUIC load-balancer aware routing, or one host per address).
 - **Acceptance:** HTTP/3 to cached objects at the same CPU per request as HTTP/2 within 20 %, and no connection
   breaks when a host is added to a PoP.
+- **Status (23 December 2026): implemented on `dev`, off by default, acceptance partly met.** `host-network enable-http3 NODE`
+  adds HTTP/3 to an edge host in host network mode. CPU per cached request was 1.09 to 1.15 times HTTP/2 on a shared virtual
+  machine, inside the 20 %. **Not tested yet:** real hardware, packet loss and real browsers. **Open:** adding a host to a
+  PoP behind one shared address can break connections (there is no balancing by connection ID); while a cell reloads,
+  HTTP/3 transfers and new connections can fail until the old workers finish; Fleet web has no control (FEAT-18).
 
 ##### PERF-16 and PERF-20
 
