@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, management as mg, packet_filter
+from . import databases, ha, host_network, management as mg, packet_filter
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -151,6 +151,7 @@ class Renderer:
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
         self._apply_generated_overrides(state, node, filtered)
+        host_network.apply_compose(state, node, base, filtered)
         packet_filter.apply_compose(state, node, base, filtered)
         prune_top_level(filtered)
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
@@ -456,7 +457,7 @@ class Renderer:
             "LOKI_ENDPOINT": self._loki_url(state, node),
             "LOG_AUTH_TOKEN": self._secret("log-auth-token"),
             "EDGE_STATUS_TOKEN": self._optional_node_secret("edge-status-token", node),
-            "EDGE_NETWORK_SUBNET": "172.29.250.0/24",
+            "EDGE_NETWORK_SUBNET": host_network.DEFAULT_EDGE_SUBNET,
             "FPM_NETWORK_SUBNET": "172.31.254.0/29",
             "EDGE_ID": node.get("edge_id") or "",
             "CDNF_TELEMETRY_POP": node["name"],
