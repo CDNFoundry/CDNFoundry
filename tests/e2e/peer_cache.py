@@ -544,7 +544,11 @@ def measure(cluster: Cluster):
                 addresses = [v4(n) for n in NAMES]
             started = time.time()
             ratio = hit_ratio(addresses, objects, size, 8 * objects, 8 * objects, weights, 7)
-            print(f"hit ratio {label}, {setup}: {ratio * 100:.1f} % ({8 * objects} measured requests after {8 * objects} warm-up, {time.time() - started:.0f} s)", flush=True)
+            # The cache manager trims every few seconds, so say how far over its size a cache ran.
+            names = ["single"] if setup.startswith("one") else NAMES
+            held = [run("docker", "exec", f"{RUN}-{n}", "du", "-sm", "/var/cache/nginx/content/standard").stdout.split()[0] for n in names]
+            print(f"hit ratio {label}, {setup}: {ratio * 100:.1f} % ({8 * objects} measured requests after {8 * objects} warm-up, "
+                  f"{time.time() - started:.0f} s; standard area on disk afterwards {', '.join(held)} MiB)", flush=True)
 
 
 def remove_one(self, name):
