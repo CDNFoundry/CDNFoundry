@@ -33,6 +33,10 @@ def main() -> None:
         (target / 'public').mkdir(mode=0o755)
         (target / 'public/index.php').write_text('''<?php
 header('Content-Type: application/json');
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    echo json_encode(['uri' => $_SERVER['REQUEST_URI'], 'bytes' => strlen(file_get_contents('php://input'))]);
+    return;
+}
 $certificate = rawurldecode($_SERVER['HTTP_X_EDGE_CERTIFICATE_PEM'] ?? '');
 echo json_encode(['verify' => $_SERVER['HTTP_X_EDGE_CERTIFICATE_VERIFY'] ?? '',
     'serial' => $_SERVER['HTTP_X_EDGE_CERTIFICATE_SERIAL'] ?? '',
@@ -105,12 +109,24 @@ echo json_encode(['serial' => $result['serial'], 'fingerprint' => openssl_x509_f
             assert actual == {'verify': 'SUCCESS', **identity, 'secret': proxy_secret}, actual
             anonymous = json.loads(run(*common, *spoof, f'https://edge-control:{port}/edge/v1/probe').stdout)
             assert anonymous['verify'] != 'SUCCESS' and anonymous['fingerprint'] is None and anonymous['secret'] == proxy_secret, anonymous
+            # Only usage reports of a verified edge may be large.
+            (target / 'report').write_bytes(b'x' * 1_048_576)
+            (target / 'oversized').write_bytes(b'x' * 5_242_880)
+            def post(command: tuple[str, ...], path: str, body: str) -> tuple[str, str]:
+                out = run(*command, '-o', str(target / 'answer'), '-w', '%{http_code}', '-X', 'POST',
+                          '--data-binary', f'@{target / body}', f'https://edge-control:{port}{path}').stdout
+                return out, (target / 'answer').read_text()
+            status, answer = post(client, '/edge/v1/usage/reports', 'report')
+            assert status == '200' and json.loads(answer) == {'uri': '/edge/v1/usage/reports', 'bytes': 1_048_576}, (status, answer[:300])
+            assert post(common, '/edge/v1/usage/reports', 'report')[0] == '401'
+            assert post(client, '/edge/v1/usage/reports', 'oversized')[0] == '413'
+            assert post(client, '/edge/v1/probe', 'report')[0] == '413'
             ordinary = json.loads(run('curl', '--noproxy', '*', '-sS', *spoof, f'http://127.0.0.1:{ports["8080"]}/api/probe').stdout)
             assert ordinary == {'verify': '', 'serial': '', 'secret': '', 'fingerprint': None}, ordinary
             denied = run('curl', '--noproxy', '*', '-sS', '-o', '/dev/null', '-w', '%{http_code}', *spoof, f'http://127.0.0.1:{ports["8080"]}/edge/v1/probe').stdout
             assert denied == '404', denied
             print(json.dumps({'qualification': 'edge_mtls', 'environment': name, 'nginx_image': NGINX, 'php_image': PHP_IMAGE,
-                              'tls_client_identity': 'passed', 'header_overwrite_and_clear': 'passed', 'leaf_cannot_sign_identity': 'passed', 'ordinary_ingress_denied': 'passed'}))
+                              'tls_client_identity': 'passed', 'header_overwrite_and_clear': 'passed', 'leaf_cannot_sign_identity': 'passed', 'ordinary_ingress_denied': 'passed', 'usage_report_size': 'passed'}))
         finally:
             for suffix in ('-nginx', '-php'):
                 run('docker', 'rm', '-f', name+suffix, check=False)
