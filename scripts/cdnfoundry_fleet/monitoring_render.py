@@ -74,7 +74,7 @@ def _loki_gateway(base: dict[str, Any]) -> dict[str, Any]:
     return service
 
 
-def apply_compose(state: dict[str, Any], node: dict[str, Any], base: dict[str, Any], compose: dict[str, Any]) -> None:
+def apply_compose(state: dict[str, Any], node: dict[str, Any], base: dict[str, Any], compose: dict[str, Any], *, fallback: bool = False) -> None:
     if not cluster.enabled(state):
         return
     name = node["name"]
@@ -108,6 +108,8 @@ def apply_compose(state: dict[str, Any], node: dict[str, Any], base: dict[str, A
         _prometheus(state, name, services["prometheus"])
     if "alertmanager" in services and (name == host or "alertmanager" in duties):
         _alertmanager(state, name, services["alertmanager"])
+        if fallback:
+            services["alertmanager"]["volumes"].append("./secrets/alert-fallback-url:/run/secrets/alert-fallback-url:ro")
     if "grafana" in services and (name == host or "grafana" in duties):
         grafana = services["grafana"]
         grafana["volumes"] = [volume for volume in grafana.get("volumes", [])] + [
@@ -231,7 +233,6 @@ def write_files(renderer: Any, state: dict[str, Any], node: dict[str, Any], serv
         write("alertmanager-start.sh", cluster.alertmanager_start(state, name))
         if fallback:
             atomic_write(destination / "secrets" / "alert-fallback-url", renderer.store.read_secret(cluster.FALLBACK_SECRET), 0o640)
-            services["alertmanager"]["volumes"].append("./secrets/alert-fallback-url:/run/secrets/alert-fallback-url:ro")
     if "grafana" in services and (name == host or "grafana" in duties):
         write("grafana-datasources.yml", cluster.dump(cluster.grafana_datasources(state, load("docker/grafana/provisioning/datasources/datasources.yml"), name)))
         write("grafana-contact-points.yml", cluster.dump(cluster.grafana_contact_points(state, load("docker/grafana/provisioning/alerting/contact-points.yml"), name)))
