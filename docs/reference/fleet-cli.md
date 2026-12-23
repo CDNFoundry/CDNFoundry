@@ -531,7 +531,7 @@ Security patches of the running release: check, install, and automatic installs.
 
 ## peer-cache
 
-One cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change.
+One cache per PoP, off by default: turn it on or off for a PoP (`enable`, `disable`), enter a host's private address when the private network does not choose it (`address`), or show what each PoP has (`status`). `apply-config` deploys the change.
 
 | Option | Meaning |
 | --- | --- |
