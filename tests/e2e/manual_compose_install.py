@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Run every command block of the small manual Compose installation page on three disposable hosts.
+
+The page is docs/deployment/manual/small-installation.md. Each bash block in it names its hosts in a comment just before
+it (`<!-- on: control -->`, `all`, `dns edge`), with `; not-run: reason` for a block that cannot run here. This script runs
+the other blocks, in page order, in one long-lived root shell per host, and checks the results the page promises. A block
+without the comment fails the run, so a new command cannot go untested.
+
+Each host is a privileged docker:dind container on a private network of its own. A registry on that network holds locally
+built release images, so `pull` works as written. A small DNS server stands in for the operator's DNS provider. Every
+container, volume, and network this script creates carries its own name prefix and is removed at the end.
+
+What differs from a real installation:
+  - the documentation addresses become addresses of the private network, because the control plane refuses them;
+  - the repository is copied into /opt/cdnfoundry instead of cloned, and the release manifest is written from the local images;
+  - the node folders are copied with docker instead of SSH;
+  - swap is left alone, so when the machine has swap the cells are told not to require memory-only keys;
+  - certificate authorities on the internet are made unreachable, so the public gateway obtains no certificate.
+
+Images: CDNF_MANUAL_IMAGES names the local images, with `{}` for the component, for example `cdnfoundry/manual-{}:test`.
+Set CDNF_MANUAL_KEEP=1 to keep the containers after a failure.
+"""
+
+import json
+import os
+import pathlib
+import pty
+import re
+import select
+import subprocess
+import sys
+import time
+import uuid
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+PAGE = ROOT / "docs/deployment/manual/small-installation.md"
+IMAGES = os.environ.get("CDNF_MANUAL_IMAGES", "cdnfoundry/manual-{}:test")
+COMPONENTS = ("core", "web", "edge-control", "edge-runtime", "edge-agent", "edge-gateway", "mmdb-updater")
+# Images the manifest must name although no host of this layout pulls them.
+UNUSED = ("lightning-stream", "control-db")
+PREFIX = "cdnf-manual-" + uuid.uuid4().hex[:8]
+SUBNET = os.environ.get("CDNF_MANUAL_SUBNET", "11.213.77")
+ADDRESSES = {"control": f"{SUBNET}.10", "dns": f"{SUBNET}.20", "edge": f"{SUBNET}.30"}
+RESOLVER, REGISTRY = f"{SUBNET}.5", f"{SUBNET}.6"
+DOCUMENTED = {"192.0.2.10": "control", "192.0.2.20": "dns", "192.0.2.30": "edge"}
+HOSTNAMES = {"control": "control-1", "dns": "dns-1", "edge": "edge-1"}
+PASSWORD = "manual-install-test-password"
+BLOCK = re.compile(r"^(?:<!-- on: ([a-z ]+?)(?:; not-run: ([^>]+?))? -->\n)?```bash\n(.*?)^```$", re.M | re.S)
+EXPECTED = (
+    ("openssl verify", ["edge-control-server.crt: OK", "dns-1.crt: OK", "edge-1.crt: OK"]),
+    ("api/ready", ['"ready"']),
+    ("cdnf:admin:create", ["created."]),
+    ("register-primary", ["DNS primary: t|healthy"]),
+    ("cdnf:edges:lifecycle status", ["registered True heartbeat True cells ready 8 of 8 published [True]"]),
+)
+
+
+def run(*command: str, check: bool = True, **kwargs) -> subprocess.CompletedProcess:
+    result = subprocess.run(command, capture_output=True, text=True, **kwargs)
+    if check and result.returncode:
+        raise SystemExit(f"{' '.join(command[:6])} failed: {result.stderr[-2000:]}")
+    return result
+
+
+def blocks() -> list[tuple[list[str], str | None, str]]:
+    text = PAGE.read_text(encoding="utf-8")
+    found = BLOCK.findall(text)
+    if len(found) != text.count("```bash\n"):
+        raise SystemExit("a bash block of the page could not be read")
+    result = []
+    for hosts, reason, body in found:
+        if not hosts:
+            raise SystemExit(f"a bash block has no `<!-- on: ... -->` comment:\n{body}")
+        names = list(ADDRESSES) if hosts == "all" else hosts.split()
+        if set(names) - set(ADDRESSES):
+            raise SystemExit(f"unknown host in: {hosts}")
+        result.append((names, reason or None, body))
+    return result
+
+
+class Shell:
+    """One root shell on one host, kept open like the page asks. It has a terminal, so password prompts work."""
+
+    def __init__(self, host: str) -> None:
+        self.host, self.container = host, f"{PREFIX}-{host}"
+        master, slave = pty.openpty()
+        self.process = subprocess.Popen(["docker", "exec", "-it", self.container, "bash", "--noprofile", "--norc"],
+                                        stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+        os.close(slave)
+        self.master, self.number = master, 0
+        self.send("stty -echo cols 250; PS1=''; export TERM=dumb; set -E -o pipefail; trap 'echo __FAIL''ED__ $LINENO: $BASH_COMMAND' ERR")
+        self.run_script(":")
+
+    def send(self, line: str) -> None:
+        os.write(self.master, (line + "\n").encode())
+
+    def run_script(self, body: str, timeout: int = 1800) -> str:
+        self.number += 1
+        path = f"/tmp/block-{self.number}.sh"
+        run("docker", "exec", "-i", self.container, "sh", "-c", f"cat > {path}", input=body + "\n")
+        self.send(f'. {path}; echo "__DO""NE__"')
+        output, answered, deadline = "", 0, time.monotonic() + timeout
+        while "__DONE__" not in output:
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{self.host}: block timed out\n{output[-4000:]}")
+            if not select.select([self.master], [], [], 5)[0]:
+                continue
+            output += os.read(self.master, 65536).decode(errors="replace")
+            for prompt in ("Password (at least 12 characters)", "Confirm password")[answered:]:
+                if prompt not in output:
+                    break
+                time.sleep(1)
+                os.write(self.master, (PASSWORD + "\r").encode())
+                answered += 1
+        if "__FAILED__" in output:
+            raise AssertionError(f"{self.host}: a command failed\n{output[-6000:]}")
+        return output
+
+
+def start_hosts(images: dict[str, str]) -> None:
+    names = [f"{name}.ops.example.com" for name in ("control", "edge-control", "telemetry", "grafana")]
+    records = [f"--address=/{name}/{ADDRESSES['control']}" for name in names]
+    blocked = [f"--address=/{name}/0.0.0.0" for name in ("letsencrypt.org", "zerossl.com", "pki.goog")]
+    run("docker", "run", "-d", "--name", f"{PREFIX}-resolver", "--network", PREFIX, "--ip", RESOLVER, "alpine:3.22", "sh", "-c",
+        "apk add --no-cache dnsmasq >/dev/null && exec dnsmasq -k --user=root " + " ".join(records + blocked))
+    for host, address in ADDRESSES.items():
+        run("docker", "run", "-d", "--privileged", "--name", f"{PREFIX}-{host}", "--hostname", HOSTNAMES[host], "--network", PREFIX,
+            "--ip", address, "-e", "DOCKER_TLS_CERTDIR=", "docker:29-dind", "dockerd", "--host=unix:///var/run/docker.sock",
+            f"--insecure-registry={REGISTRY}:5000", f"--dns={RESOLVER}")
+    swap = len(pathlib.Path("/proc/swaps").read_text().splitlines()) > 1
+    files = run("git", "-C", str(ROOT), "ls-files", "-z").stdout
+    archive = subprocess.run(["tar", "-C", str(ROOT), "--null", "-T", "-", "-cf", "-"], input=files.encode(), capture_output=True, check=True).stdout
+    manifest = json.dumps({"images": [{"component": name, "image": ref} for name, ref in images.items()]})
+    for host in ADDRESSES:
+        container = f"{PREFIX}-{host}"
+        for attempt in range(90):
+            if run("docker", "exec", container, "docker", "info", check=False).returncode == 0:
+                break
+            time.sleep(2)
+        else:
+            raise SystemExit(f"dockerd did not start on {host}")
+        run("docker", "exec", container, "sh", "-c",
+            "mount --make-rshared / && apk add --no-cache bash python3 openssl curl bind-tools iptables >/dev/null && mkdir -p /opt/cdnfoundry")
+        subprocess.run(["docker", "exec", "-i", container, "tar", "-C", "/opt/cdnfoundry", "-xf", "-"], input=archive, check=True)
+        run("docker", "exec", "-i", container, "sh", "-c", "cat > /opt/cdnfoundry/release-manifest.json", input=manifest)
+        if swap:
+            run("docker", "exec", container, "sed", "-i", 's/EDGE_REQUIRE_MEMORY_TLS: "true"/EDGE_REQUIRE_MEMORY_TLS: "false"/',
+                "/opt/cdnfoundry/compose.prod.yml")
+    if swap:
+        print("this machine has swap: the cells do not require memory-only keys in this run")
+
+
+def publish_images() -> dict[str, str]:
+    run("docker", "run", "-d", "--name", f"{PREFIX}-registry", "--network", PREFIX, "--ip", REGISTRY, "-p", "127.0.0.1::5000", "registry:2")
+    port = run("docker", "port", f"{PREFIX}-registry", "5000/tcp").stdout.strip().rsplit(":", 1)[1]
+    time.sleep(3)
+    images = {}
+    for component in COMPONENTS:
+        local = f"127.0.0.1:{port}/{PREFIX}/{component}:test"
+        run("docker", "tag", IMAGES.format(component), local)
+        try:
+            digest = re.search(r"digest: (sha256:[0-9a-f]{64})", run("docker", "push", local).stdout).group(1)
+        finally:
+            run("docker", "rmi", local, check=False)
+        images[component] = f"{REGISTRY}:5000/{PREFIX}/{component}@{digest}"
+    for component in UNUSED:
+        images[component] = f"{REGISTRY}:5000/{PREFIX}/{component}@sha256:{'0' * 64}"
+    return images
+
+
+def transfer_node_folders(body: str, control: Shell) -> None:
+    for host, folder in (("dns", "dns-1"), ("edge", "edge-1")):
+        packed = subprocess.run(["docker", "exec", f"{PREFIX}-control", "tar", "-C", f"/root/cdnf-kit/{folder}", "-cf", "-", "."],
+                                capture_output=True, check=True).stdout
+        subprocess.run(["docker", "exec", "-i", f"{PREFIX}-{host}", "sh", "-c",
+                        "umask 077; mkdir -p /root/cdnf-kit && tar -C /root/cdnf-kit -xf -"], input=packed, check=True)
+    control.run_script("\n".join(line for line in body.splitlines() if line.startswith("rm ")))
+
+
+def main() -> int:
+    page = blocks()
+    skipped, outputs = [], []
+    failed = True
+    try:
+        run("docker", "network", "create", "--subnet", f"{SUBNET}.0/24", PREFIX)
+        start_hosts(publish_images())
+        shells = {host: Shell(host) for host in ADDRESSES}
+        for number, (hosts, reason, body) in enumerate(page, start=1):
+            first = body.strip().splitlines()[0]
+            if reason:
+                skipped.append(f"block {number} ({reason})")
+                if "ssh " in body:
+                    transfer_node_folders(body, shells["control"])
+                continue
+            for documented, host in DOCUMENTED.items():
+                if body.startswith("export CONTROL_IP"):
+                    body = body.replace(documented, ADDRESSES[host])
+            for host in hosts:
+                began = time.monotonic()
+                output = shells[host].run_script(body)
+                outputs.append(output)
+                print(f"block {number} on {host}: passed in {time.monotonic() - began:.0f} s  [{first[:60]}]", flush=True)
+                for marker, expected in EXPECTED:
+                    if marker in body:
+                        missing = [text for text in expected if text not in output]
+                        assert not missing, f"block {number} on {host} did not show {missing}\n{output[-4000:]}"
+                if "proxy.$PLATFORM_ZONE\" A\ncurl" in body:
+                    lines = [line.strip() for line in output.splitlines() if line.strip()]
+                    assert any(line.startswith("ns1.example.net.") for line in lines), output[-2000:]
+                    assert ADDRESSES["edge"] in lines, output[-2000:]
+                    assert any(re.fullmatch(r"[2-5]\d\d", line) for line in lines), output[-2000:]
+                    print("answers:", [line for line in lines if not line.startswith("__")][-3:])
+        failed = False
+        print("not run: " + "; ".join(skipped))
+        print("manual_compose_install=passed")
+        return 0
+    finally:
+        if not (failed and os.environ.get("CDNF_MANUAL_KEEP")):
+            cleanup()
+
+
+def cleanup() -> None:
+    for name in ("control", "dns", "edge", "resolver", "registry"):
+        run("docker", "rm", "-f", "-v", f"{PREFIX}-{name}", check=False)
+    run("docker", "network", "rm", PREFIX, check=False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
