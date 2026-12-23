@@ -64,3 +64,30 @@ def test_a_configuration_test_leaves_the_running_cells_socket(tmp_path: pathlib.
     assert socket.exists()
     assert render(tmp_path, "openresty", "-g", "daemon off;").returncode == 0
     assert not socket.exists()
+
+
+def test_without_http3_nothing_about_quic_is_rendered(tmp_path: pathlib.Path) -> None:
+    for extra in ({}, {"EDGE_HTTP3": "false"}):
+        assert render(tmp_path, **extra).returncode == 0
+        written = "".join(path.read_text() for path in (tmp_path / "work").rglob("*") if path.is_file())
+        assert "quic" not in written.lower() and "cdn_alt_svc" not in written
+
+
+def test_http3_adds_a_quic_listener_and_alt_svc_only_with_addresses(tmp_path: pathlib.Path) -> None:
+    script = (ROOT / "docker/openresty/host-network.sh").read_text()
+    renderer = script[script.index("render_listeners() {"):script.index("wanted_addresses() {")]
+    program = f"work={tmp_path}; http3=true; alt_svc_age=300; digest_of() {{ echo x; }}\n{renderer}\nrender_listeners \"$1\""
+
+    def listeners(addresses: str) -> str:
+        subprocess.run(["sh", "-c", program, "sh", addresses], check=True, timeout=30)
+        return (tmp_path / "public-listeners.conf").read_text()
+
+    written = listeners("192.0.2.10\n2001:db8::10")
+    assert "listen 192.0.2.10:443 quic reuseport;" in written and "listen [2001:db8::10]:443 quic ipv6only=on reuseport;" in written
+    assert "quic_retry on;" in written and "ssl_early_data off;" in written
+    assert "set $cdn_alt_svc 'h3=\":443\"; ma=300';" in written
+    assert listeners("") == ""
+
+
+def test_refuses_an_unknown_http3_value(tmp_path: pathlib.Path) -> None:
+    assert render(tmp_path, EDGE_HTTP3="yes").returncode == 1

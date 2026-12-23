@@ -89,7 +89,7 @@ input, select, textarea { min-width: 0; max-width: 100%; font: inherit; min-heig
 .flash { padding: 0.5rem 1rem; border-radius: var(--radius-sm); background: var(--tint); box-shadow: 0 0 0 1px var(--line); margin: 0 0 1rem; }
 pre.log { background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; overflow-x: auto; font-size: 0.85rem; }
 @media (max-width: 760px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .side { position: static; max-height: none; overflow: visible; padding: 0 0.5rem; border-bottom: 1px solid var(--hairline); }
   .side .brand { height: 3rem; margin: 0 -0.5rem; border-bottom: 0; }
   .side nav { display: flex; gap: 0.25rem; overflow-x: auto; padding-bottom: 0.5rem; }
@@ -190,7 +190,7 @@ ul.findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5re
 ul.findings li { display: grid; gap: 0.375rem; padding: 0.75rem 1rem; background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); }
 ul.findings .rule { color: var(--subtle); font-size: 0.8125rem; }
 ul.findings pre.log { margin: 0; }
-.tablewrap.roomy td { white-space: normal; max-width: 26rem; overflow-wrap: anywhere; }
+.tablewrap.roomy td { white-space: normal; max-width: 26rem; overflow-wrap: break-word; }
 .tablewrap.roomy table { min-width: 44rem; }
 
 /* Theme toggle and the sidebar foot. */

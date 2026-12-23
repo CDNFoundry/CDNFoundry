@@ -8,6 +8,8 @@ two stages, and each is deployed and checked before the next one:
 - `active`: the edge agent tells the cells their pool addresses, and the gateway releases them.
 
 Turning it off walks the same stages backwards, so the path that takes over is ready before the other one stops.
+
+HTTP/3 is a second, separate switch of an `active` host: the cells add QUIC listeners on UDP 443 of the same addresses.
 """
 from __future__ import annotations
 
@@ -48,13 +50,19 @@ def validate(features: dict[str, Any]) -> None:
     if not isinstance(section, dict) or set(section) - {"hosts"} or not isinstance(section.get("hosts", {}), dict):
         raise ValidationError("Invalid host network settings")
     for settings in section.get("hosts", {}).values():
-        if not isinstance(settings, dict) or set(settings) != {"stage"} or settings["stage"] not in STAGES:
+        if not isinstance(settings, dict) or set(settings) - {"stage", "http3"} or settings.get("stage") not in STAGES:
             raise ValidationError(f"A host network host has a stage, one of: {', '.join(STAGES)}")
+        if "http3" in settings and (settings["http3"] is not True or settings["stage"] != "active"):
+            raise ValidationError("HTTP/3 is true or absent, and only for a host in the active stage")
 
 
 def stage_of(state: dict[str, Any], node: dict[str, Any]) -> str | None:
     found = hosts(state).get(node["name"])
     return found["stage"] if found and node["role"] in ROLES else None
+
+
+def serves_http3(state: dict[str, Any], node: dict[str, Any]) -> bool:
+    return stage_of(state, node) == "active" and hosts(state)[node["name"]].get("http3") is True
 
 
 def has_runtime_store(node: dict[str, Any]) -> bool:
@@ -102,6 +110,8 @@ def apply_compose(state: dict[str, Any], node: dict[str, Any], base: dict[str, A
         }
         if telemetry:
             environment["EDGE_TELEMETRY_HOST"] = telemetry
+        if serves_http3(state, node):
+            environment["EDGE_HTTP3"] = "true"
         connections = node.get("extra_env", {}).get("EDGE_WORKER_CONNECTIONS")
         if connections:
             environment["EDGE_WORKER_CONNECTIONS"] = connections
@@ -144,14 +154,15 @@ def _node(state: dict[str, Any], name: str) -> dict[str, Any]:
     return {**state["nodes"][name], "name": name}
 
 
-def _deploy(engine: Any, name: str, stage: str | None) -> None:
-    """Record the stage of one host, then deploy it."""
+def _deploy(engine: Any, name: str, stage: str | None, http3: bool | None = None) -> None:
+    """Record the stage of one host, then deploy it. `http3` left out keeps what an active host already serves."""
     candidate = copy.deepcopy(engine.state())
     entries = dict(hosts(candidate))
     if stage is None:
         entries.pop(name, None)
     else:
-        entries[name] = {"stage": stage}
+        keep = entries.get(name, {}).get("http3", False) if http3 is None else http3
+        entries[name] = {"stage": stage, **({"http3": True} if keep and stage == "active" else {})}
     candidate.setdefault("features", {})["host_network"] = {"hosts": entries}
     engine.store.validate(candidate, require_secrets=False)
     engine.store._write(candidate)
@@ -284,17 +295,87 @@ def disable(engine: Any, name: str, *, prober: Callable[..., dict[str, bool]] = 
     return {"node": name, "stage": None}
 
 
-def check(run: Callable[[str], str], node: dict[str, Any], stage: str) -> str:
+def quic_listening(run: Callable[[str], str]) -> bool:
+    return bool(run("ss -Hlun 'sport = :443'").strip())
+
+
+def _require_active(engine: Any, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    state = engine.state()
+    node = _node(state, name)
+    if stage_of(state, node) != "active":
+        raise ValidationError(f"{name}: HTTP/3 needs host network mode on this host, because the gateway path carries no UDP. "
+                              f"Run `host-network enable {name}` first")
+    if engine.held_rollout():
+        raise ValidationError("A rollout in waves is held; finish it before changing HTTP/3")
+    pending, _ = engine.config_plan()
+    if pending.steps:
+        raise ValidationError("Other configuration changes are not deployed yet; run `apply-config` first, so a refused switch can be undone alone")
+    return state, node
+
+
+def enable_http3(engine: Any, name: str, *, prober: Callable[..., dict[str, bool]] = probe,
+                 sleep: Callable[[float], None] = time.sleep, say: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Add QUIC listeners to a host whose cells hold the addresses. A host that then has none is returned to TCP only."""
+    say = say or engine.say
+    state, node = _require_active(engine, name)
+    domain = state["global"]["platform_domain"]
+    before = prober(node, domain)
+    already = serves_http3(state, node)
+
+    def run(command: str) -> str:
+        return engine.run_on(name, command)
+
+    say(f"{name}: adding HTTP/3 on UDP 443; the cells restart")
+    try:
+        _deploy(engine, name, "active", True)
+
+        def serving() -> str:
+            if holding_cells(run) and not quic_listening(run):
+                return f"{name}: nothing listens on UDP 443; the release of this host may not offer HTTP/3, or another program holds the port"
+            return _lost(node, domain, before, prober)
+
+        _wait(serving, sleep)
+    except Exception as exc:
+        if already:
+            raise
+        say(f"{name}: {exc}. Turning HTTP/3 off again.")
+        try:
+            _deploy(engine, name, "active", False)
+        except FleetError as undo:
+            raise FleetError(f"{exc}. Turning it off also failed: {undo}. Run `host-network disable-http3 {name}`") from exc
+        raise FleetError(f"{exc}. HTTP/3 is off on this host again") from exc
+    engine.events.append({"kind": "http3-enabled", "node": name})
+    return {"node": name, "stage": "active", "http3": True}
+
+
+def disable_http3(engine: Any, name: str, *, say: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Stop offering HTTP/3. Visitors that still remember it find UDP 443 closed and use HTTP/2."""
+    say = say or engine.say
+    state = engine.state()
+    node = _node(state, name)
+    if not serves_http3(state, node):
+        return {"node": name, "stage": stage_of(state, node), "http3": False}
+    _require_active(engine, name)
+    say(f"{name}: removing HTTP/3; the cells restart")
+    _deploy(engine, name, "active", False)
+    engine.events.append({"kind": "http3-disabled", "node": name})
+    return {"node": name, "stage": "active", "http3": False}
+
+
+def check(run: Callable[[str], str], node: dict[str, Any], stage: str, http3: bool = False) -> str:
     """For `doctor`: what is wrong with a host's mode, or nothing."""
     try:
         listeners = gateway_listeners(run, node)
         holding = holding_cells(run)
+        quic = not http3 or not holding or quic_listening(run)
     except FleetError as exc:
         return str(exc)
     if stage == "active" and listeners:
         return f"the gateway still holds {listeners} listener(s); run `host-network status {node['name']}`"
     if stage == "prepared" and holding:
         return f"{', '.join(holding)} still hold(s) service addresses; run `host-network disable {node['name']}` again"
+    if not quic:
+        return f"HTTP/3 is on, but nothing listens on UDP 443; run `host-network status {node['name']}`"
     return ""
 
 
@@ -306,7 +387,7 @@ def status(engine: Any, name: str | None = None) -> list[dict[str, Any]]:
     for host in [name] if name else sorted(set(hosts(state)) & set(state["nodes"])):
         node = _node(state, host)
         stage = hosts(state).get(host, {}).get("stage")
-        row: dict[str, Any] = {"node": host, "stage": stage}
+        row: dict[str, Any] = {"node": host, "stage": stage, "http3": serves_http3(state, node)}
         if stage:
 
             def run(command: str, host: str = host) -> str:
