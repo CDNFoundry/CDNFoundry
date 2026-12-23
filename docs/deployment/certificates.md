@@ -15,6 +15,12 @@ This page covers the private certificates between CDNFoundry's own services:
 edge enrollment, agent control, bootstrap listeners, and the edge runtime. For
 certificates that visitors see, read [TLS certificates](../guides/tls.md).
 
+For example, an edge agent in Singapore asks the control node for new settings. Each side shows a certificate, so a stranger can neither pose as your control node nor as one of your edges.
+
+**When a certificate is wrong or has expired:** the connection is refused and that edge receives no changes. It keeps serving what it already has.
+
+**Who needs this page:** every installation uses these certificates.
+
 **You need:** a protected host to create the certificate authorities (CAs), and
 the hostname from `EDGE_CONTROL_URL`. If you use Fleet, it creates all of this
 for you and you only need the rotation and verification sections.
