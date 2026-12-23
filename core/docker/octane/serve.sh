@@ -26,9 +26,19 @@ rm -f /tmp/octane-server-state.json
 php artisan octane:start --server=swoole --host="${address}" --port=8000 --workers=5 --task-workers=0 --max-requests=500 &
 command=$!
 
-# `octane:stop` kills the workers, so a stop is handled here instead: Swoole finishes the requests it is running
-# (at most `max_wait_time`) when its master process is asked to terminate.
+# `octane:stop` kills the workers, so a stop is handled here instead. Swoole's master stops delivering answers as soon
+# as it is asked to terminate, so first wait until no connection to the server is open, which means no request is
+# running (the web server keeps none open between requests). The wait ends after 60 seconds, the longest a request lasts.
+busy() {
+    awk '$2 ~ /:1F40$/ && $4 == "01" { open = 1 } END { exit !open }' /proc/net/tcp /proc/net/tcp6
+}
+
 stop() {
+    waited=0
+    while [ "${waited}" -lt 300 ] && busy; do
+        sleep 0.2
+        waited=$((waited + 1))
+    done
     master="$(php -r 'echo json_decode((string) @file_get_contents("/tmp/octane-server-state.json"), true)["masterProcessId"] ?? "";')"
     if [ -n "${master}" ]; then
         kill -TERM "${master}" 2>/dev/null || true

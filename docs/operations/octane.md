@@ -93,7 +93,7 @@ docker compose --env-file .env.prod -f compose.prod.yml --profile octane rm -sf 
 
 ## Deploys and restarts
 
-When the container stops, Octane takes no new request, finishes the ones it is running, for at most 60 seconds, and exits. An idle server stops in a few seconds. While the new container starts, requests to that node can fail for some seconds, as when `core` is replaced under PHP-FPM.
+When the container stops, it first waits until no request is running, for at most 60 seconds, and then exits. An idle server stops in a few seconds. On a busy node, a request that arrives in the last instant of the old container can fail. While the new container starts, requests to that node can fail for some seconds, as when `core` is replaced under PHP-FPM.
 
 ## Limits of the mode
 
