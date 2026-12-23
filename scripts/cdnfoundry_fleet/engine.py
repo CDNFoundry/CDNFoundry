@@ -20,7 +20,9 @@ from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .actions import sync_script
 from .control_cli import Runner, bundle_digest
+from . import network
 from .database_ops import DatabaseOps
+from .network_ops import NetworkOps, last_status
 from .object_store_ops import ObjectStoreOps
 from .node_lifecycle_ops import NodeLifecycleOps
 from .inventory import collect as collect_inventory, redact
@@ -62,6 +64,7 @@ class FleetEngine:
         self._geo: tuple[str | None, str | None] = (None, None)
         self._enroll_withdrawn = False
         self.release_verifier: Callable[..., trust.PublishedRelease] = _verify_release_online
+        self.changing_network = False
 
     # -- state ------------------------------------------------------------------------------------------
     def state(self) -> dict[str, Any]:
@@ -253,6 +256,8 @@ class FleetEngine:
         blockers = self.deploy_blockers(pending)
         if blockers:
             raise ValidationError("Cannot deploy yet: " + "; ".join(blockers))
+        self.sync_network(say)
+        state = self.state()
         waiting = mg.unready(state, self.work, self.check_dns())
         if waiting:
             for _key, reason in waiting:
@@ -486,6 +491,7 @@ class FleetEngine:
     def bootstrap(self, name: str, *, country: str | None = None, continent: str | None = None, log: Callable[[str], None] | None = None,
                   withdrawn: bool = False) -> actions.Outcome:
         """Install one host. With `withdrawn`, a PoP is enrolled with its service endpoint withdrawn: the node lifecycle releases it."""
+        self.sync_network(log)
         plan = self.bootstrap_plan(name)
         state = self.state()
         if any(s.kind == "enroll" for s in plan.steps) and not (country and continent):
@@ -609,6 +615,7 @@ class FleetEngine:
     def apply_config(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
         if self.held_rollout():
             raise ValidationError("A rollout in waves is held; resume it with `rollout resume`, or return its hosts with `rollout rollback`, before a config change")
+        self.sync_network(log)
         plan, _ = self.config_plan()
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
@@ -661,7 +668,7 @@ class FleetEngine:
                 answer = self.nameserver_addresses()
             except (FleetError, KeyError, OSError) as exc:
                 problem = str(exc)[:200]
-        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem)
+        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem, links=last_status(self.work))
 
     def run_on(self, name: str, command: str) -> str:
         """Run a command in a node's deploy directory; raise FleetError on a non-zero exit."""
@@ -705,6 +712,19 @@ class FleetEngine:
                                + f"; rm -rf {actions.REMOTE_ROOT}.next")
         if not r.ok:
             raise FleetError(f"{name}: updating the bundle failed: {(r.stderr or r.stdout).strip()[-300:]}")
+
+    def network_ops(self) -> NetworkOps:
+        """The private network between nodes: plan, apply, status, rotate, rollback, and disable."""
+        return NetworkOps(self, say=self.say)
+
+    def sync_network(self, log: Callable[[str], None] | None = None) -> None:
+        """Once the network is on, a node or a role that was added or removed gets its paths before anything is rendered."""
+        if self.changing_network:
+            return
+        reasons = network.pending(self.state())
+        if reasons:
+            (log or self.say)("private network: " + "; ".join(reasons[:5]) + (" and more" if len(reasons) > 5 else ""))
+            NetworkOps(self, say=log or self.say).apply(redeploy=False)
 
     def database_ops(self) -> "DatabaseOps":
         """Automatic database failover, wired to this engine's deploys and SSH logins."""
@@ -1227,6 +1247,9 @@ class FleetEngine:
                 verified = -1
             if verified == 0:
                 extra.append(Check("fleet", "A verified backup exists", False, "the recovery point is nothing; run `backup-now`"))
+        if network.enabled(state):
+            for link in NetworkOps(self).status()["links"]:
+                extra.append(Check(" <-> ".join(link["nodes"]), f"Private network link ({link['path'] or 'missing'})", not link["problem"], link["problem"]))
         return checks + extra
 
     def security_status(self) -> list[dict[str, Any]]:
@@ -1609,6 +1632,16 @@ class StandbySetup:
             )
         return found[0]
 
+    def network_addresses(self, active: str, name: str, target: Target, host: str, options: dict[str, Any]) -> tuple[str, str]:
+        """Give the pair a path before the standby is added: (standby address, active address). A proven private path, else a tunnel."""
+        candidate = self.e.state()
+        candidate["nodes"][name] = {"name": name, "role": "control", "public_ipv4": host, "public_ipv6": options.get("public_ipv6"),
+                                    "enabled": True, "region": options.get("region") or "global"}
+        candidate["ha"] = {"mode": "two-node", "active": active, "standby": name, "replication_address": {}}
+        NetworkOps(self.e, targets={name: target}).apply(state=candidate, redeploy=False)
+        state = self.e.state()
+        return network.reach(state, active, name) or "", network.reach(state, name, active) or ""
+
     def ingress_certificate(self, state: dict[str, Any], active: Target) -> tuple[str, str]:
         """The certificate Caddy on the active node already holds for the control hostname, so nobody supplies one."""
         host = f"control.{state['global']['operator_domain']}"
@@ -1651,8 +1684,11 @@ class StandbySetup:
         e.say(f"{name}: installing prerequisites")
         e.transport.run(target, 'sh -s', stdin=actions.PREREQUISITES, check=True, timeout=actions.LONG_STEP_SECONDS)
         e.say("reading the private replication addresses and the control certificate from the nodes")
-        standby_address = replication_address or self.private_address(target)
-        active_address = active_replication_address or self.private_address(targets[active_name])
+        if network.enabled(e.state()) and not replication_address and not active_replication_address:
+            standby_address, active_address = self.network_addresses(active_name, name, target, host, options)
+        else:
+            standby_address = replication_address or self.private_address(target)
+            active_address = active_replication_address or self.private_address(targets[active_name])
         if certificate and key:
             cert_text, key_text = certificate.read_text(encoding="utf-8"), key.read_text(encoding="utf-8")
         else:
