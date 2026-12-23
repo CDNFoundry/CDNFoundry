@@ -1016,6 +1016,16 @@ This stage removes the walls. Nothing else reaches the target without it.
 - **Owner decision (19 December 2026):** automatic failover is optional and off by default. Build the failover test
   for both Patroni with a 3-member etcd and `pg_auto_failover`, and keep the one that loses no commit and is back
   for writes fastest.
+- **Status (23 December 2026): implemented on `dev` in part, acceptance open.** Automatic failover and PgBouncer transaction
+  pooling are optional, off by default, and managed with `cdnfoundry-fleet database`. Patroni with three etcd members was
+  chosen: neither candidate lost an acknowledged commit, and in three runs with containers on one host Patroni accepted
+  writes again 21 to 23 s after the primary was killed, frozen or cut off, against 30 to 41 s for `pg_auto_failover`. When
+  the standby was lost before the primary, writes waited until the old primary was back, because a standby that may lack
+  commits is not promoted. For every installation: trigram indexes for panel search, autovacuum settings for the hot
+  tables, and stored job exceptions cut to 8 KiB. **Not tested yet:** failover across real hosts and two sites, the 10 ms
+  target for log and heartbeat queries, and replication lag during a platform-wide recompile. **Not built:** monthly
+  partitions. The operations table has a unique partial index and incoming foreign keys that a partitioned table cannot
+  keep, so this needs a planned table rewrite and an owner decision.
 
 ##### PERF-37: compile work in batches
 
