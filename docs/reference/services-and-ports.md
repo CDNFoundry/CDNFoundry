@@ -99,12 +99,14 @@ firewalls.
 `compose.prod.yml` defines these volumes: `core-storage`, `control-db`,
 `object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
-`grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-gateway-state`,
+`grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-route-health`, `edge-gateway-state`,
 `packet-filter-state` and `packet-filter-metrics` (only on a host with the packet filter), `pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
 `mmdb`, `origin-probe-socket` (the Unix socket shared by `edge-agent` and the
 origin probe worker), one cache volume for each cell (`cell-01-cache` to
 `cell-08-cache`), and the data and config volumes of both Caddy services
 (`caddy-data`, `caddy-config`, `telemetry-caddy-data`, `telemetry-caddy-config`).
+
+`edge-route-health` is a 1 MB tmpfs volume that holds the [route health](../operations/simple-anycast.md#route-health) statement.
 
 `edge-runtime-memory` is a tmpfs volume of 512 MB shared by the edge agent and
 the cells. It lives in memory and is empty after a restart. The persistent

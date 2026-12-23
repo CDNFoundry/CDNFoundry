@@ -87,6 +87,74 @@ record timestamps and route evidence, then verify withdrawal and restoration
 from multiple external networks. Never infer BGP health solely from the
 control-plane `ready` signal.
 
+## Route health {#route-health}
+
+An edge host can tell your route speaker whether it should be announced. This is optional and off by default. The edge agent writes a small signed statement that says `serve` or `withdraw`. Your speaker (for example BIRD or ExaBGP) reads it and announces or withdraws the site's prefixes. CDNFoundry still never runs BGP and never changes a route.
+
+The statement is one line and its signature:
+
+```text
+v1 state=serve issued=1760000000 expires=1760000005 edge=<edge id> reasons=-
+<base64 ECDSA P-256 signature of the line above>
+```
+
+The agent writes it every second and it expires after five seconds. A missing, expired, altered, or unsigned statement means withdraw, so a stopped or hung agent withdraws the host.
+
+### When a host says withdraw
+
+| Reason | Meaning | Returns when |
+| --- | --- | --- |
+| `requested` | The edge is drained or disabled in the control plane, or someone ran `--route-withdraw` on the host | The request is removed |
+| `not_synced` | The host has no activated runtime yet | It activates one |
+| `cells_not_ready` | For one service address, no cell that serves it answers as ready. With no domains yet, no cell at all is ready | A cell answers |
+| `gateway_not_ready` | The edge gateway does not report ready (only when `EDGE_GATEWAY_STATUS_URL` is set) | It reports ready |
+| `store_stale` | The host stayed behind newer state for longer than `EDGE_ANYCAST_STORE_LAG_SECONDS` while the control plane or hub was answering | It catches up |
+| `disk_full` | Free space on the agent state, runtime, or store filesystem is under `EDGE_ANYCAST_DISK_MIN_FREE_PERCENT` | Free space is twice that share |
+| `uplink_saturated` | Received or sent traffic stayed above `EDGE_ANYCAST_UPLINK_SATURATED_PERCENT` of `EDGE_ANYCAST_UPLINK_MBPS` for 10 seconds | Traffic is 15 points under that share |
+| `recovering` | Every check passes but the hold time has not ended | The hold ends |
+
+Three failed checks in a row, one second apart, withdraw the host. A request withdraws at once. The host says `serve` again only after every check has passed for the whole hold time (`EDGE_ANYCAST_HOLD_SECONDS`), so a flapping service does not move the route back and forth. A restarted agent keeps a `serve` that is under one minute old.
+
+One broken cell does not withdraw a host while another cell serves the same address. Moving a whole site because of one cell could move the same fault to every site in turn.
+
+### A control-plane outage never withdraws a host
+
+A host that serves its last valid state stays announced when the control plane or a hub is unreachable. `store_stale` counts time only while the source answers and names state newer than the host holds. Time spent in an outage is not counted, also when the outage starts while the host is behind. A host that was already stale stays withdrawn until it catches up. A change that the host rejects as invalid is not counted either, because every host would reject it at the same moment.
+
+::: warning A shared fault can withdraw every host
+A large change that no host can apply within the lag limit, or saturation that reaches every site, can make every host say `withdraw` at once. Decide what your routers do then, for example keep the last announcement when no site is left. Raise `EDGE_ANYCAST_STORE_LAG_SECONDS`, or set it to `0`, before a very large bulk change. The alert **EveryEdgeRouteWithdrawn** reports this case.
+:::
+
+### Turn it on for one host
+
+1. On the control node, run `cdnfoundry-fleet update-node --node NAME --extra-env EDGE_ANYCAST_HEALTH=true`, then deploy the node. A manual Compose install sets the same variable in the host's `.env.prod` and recreates `edge-agent`.
+2. Set `EDGE_ANYCAST_ADDRESSES` to the local gateway addresses of the anycast pools (the right-hand side of `EDGE_GATEWAY_ADDRESS_MAP`), separated by commas. A problem in another pool, such as a quarantine pool, then does not withdraw the site. Empty means every address counts.
+3. To watch the uplink, set `EDGE_ANYCAST_UPLINK_MBPS` to the link speed and `EDGE_ANYCAST_UPLINK_SOURCE` to `/sys/class/net/<interface>/statistics` of the host's public interface.
+4. Find the statement on the host: `docker volume inspect <project>_edge-route-health` and read `Mountpoint`. That directory holds `route-health` and `route-health.pub`.
+5. Copy `route-health.pub` once to a place only your route speaker's administrator can write, such as `/etc/cdnfoundry/route-health.pub`. The key stays the same across agent restarts and identity renewals.
+6. Check it: `route-health-check.sh <directory>/route-health /etc/cdnfoundry/route-health.pub` exits `0` for serve and another status for withdraw. The script is in `deploy/production/anycast/` and needs only `openssl`.
+
+The change took effect when the check exits `0` on a healthy host and the metric `cdnfoundry_edge_route_withdrawn` shows the host.
+
+### Connect your route speaker
+
+`deploy/production/anycast/route-speaker-bird.sh` is an example for BIRD 2. It enables two static protocols while the check passes and disables them otherwise. Define them disabled in your BIRD configuration:
+
+```text
+protocol static anycast4 { disabled; ipv4; route 192.0.2.10/32 blackhole; }
+protocol static anycast6 { disabled; ipv6; route 2001:db8::10/128 blackhole; }
+```
+
+```sh
+route-speaker-bird.sh <directory>/route-health /etc/cdnfoundry/route-health.pub anycast4 anycast6
+```
+
+Export those protocols to your router. BIRD keeps its last state if the script dies, so also run `birdc disable` for both protocols when your service manager stops the script (for systemd, `ExecStopPost=`). ExaBGP users call the same check from their health process. The statement is short-lived, so keep the host clock synchronized.
+
+### Maintenance
+
+A Fleet or panel drain of the edge withdraws it: the agent learns it from its next heartbeat and keeps the instruction through a control outage. To withdraw one host without the control plane, run `docker compose exec edge-agent /usr/local/bin/edge-agent --route-withdraw`, and `--route-restore` to give it back. Draining every anycast edge withdraws every site, because the control plane does not refuse that for anycast pools.
+
 ## Capacity and DDoS boundary
 
 Anycast can distribute reachable traffic only while routes, transit, uplinks,

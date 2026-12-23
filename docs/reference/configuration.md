@@ -117,6 +117,15 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_RUNTIME_STORE` | edge agent | `true` makes the agent write the [runtime store](../architecture/runtime-store.md) and publish small pointer files for cells; default `false`. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true` |
 | `EDGE_STORE_FROM_CHANGE_LOG` | edge agent | `true` makes the agent apply the verified [change log](../architecture/change-log.md#how-an-agent-applies-the-log) and build the runtime store from it as well as from the artifacts; default `false`. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`, and the agent refuses to start without them. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=true` |
 | `EDGE_PURGE_MARKERS` | edge agent | `true` makes the agent read the signed [purge log](../architecture/change-log.md#the-purge-log) and keep purge markers in the runtime store; default `false`. It needs `EDGE_RUNTIME_STORE=true`, and the agent refuses to start without it. `EDGE_HUBS` is used when set. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_PURGE_MARKERS=true` |
+| `EDGE_ANYCAST_HEALTH` | edge agent | `true` makes the agent write the signed [route health](../operations/simple-anycast.md#route-health) statement; default `false`. Fleet renders `false` |
+| `EDGE_ANYCAST_ADDRESSES` | edge agent | Local gateway addresses whose cells decide route health, comma separated, at most 64. Empty (default) means all |
+| `EDGE_ANYCAST_STORE_LAG_SECONDS` | edge agent | How long the host may stay behind newer state before it says withdraw; default 60, from 0 (off) to 86400 |
+| `EDGE_ANYCAST_HOLD_SECONDS` | edge agent | How long every check must pass before the host says serve again; default 30, from 5 to 3600 |
+| `EDGE_ANYCAST_DISK_MIN_FREE_PERCENT` | edge agent | Free disk share under which the host says withdraw; default 5, from 0 (off) to 40 |
+| `EDGE_ANYCAST_UPLINK_MBPS` | edge agent | Uplink speed for the saturation check; default 0 (off) |
+| `EDGE_ANYCAST_UPLINK_SATURATED_PERCENT` | edge agent | Share of the uplink speed that counts as saturated; default 95, from 50 to 100 |
+| `EDGE_ANYCAST_UPLINK_SOURCE` | edge host Compose | The host's `/sys/class/net/<interface>/statistics` directory, mounted read only; default `/dev/null` |
+| `EDGE_ANYCAST_HEALTH_DIR`, `EDGE_ANYCAST_UPLINK_STATISTICS` | edge agent | Where the agent writes the statement and reads the counters; the defaults match the Compose mounts |
 | `EDGE_STORE_DIR` | edge agent | Directory of the runtime store; Compose sets `/var/lib/cdnfoundry/store`, a memory-backed volume in production |
 | `EDGE_STORE_MAP_BYTES` | edge agent | Largest size the store can grow to, in bytes, at least 64 MiB; default 64 GiB of address space |
 | `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, rendered by Fleet and changed per node with `--extra-env`, not reserved up front |
