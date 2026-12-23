@@ -21,6 +21,8 @@ if (config('database.default') !== 'sqlite' || config('database.connections.sqli
 Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
 $domain = Domain::query()->forceCreate(['id' => 701, 'name' => 'd701.example.test', 'display_name' => 'd701', 'revision' => 1, 'lifecycle_state' => 'active',
     'nameservers_verified_at' => now()->subDays(30), 'created_at' => now()->subDays(60)]);
+// A refused query is only logged by its error code; print it, so a failed run says why.
+Illuminate\Support\Facades\Log::listen(fn ($entry) => print "LOG {$entry->message} ".($entry->context['error_code'] ?? '')."\n");
 $store = app(AnalyticsStore::class);
 $to = CarbonImmutable::now('UTC');
 $from = $to->subDay();
@@ -38,7 +40,12 @@ if (getenv('CHC_MODE') === 'down') {
     throw new RuntimeException('A stopped cluster must read as unavailable.');
 }
 
-$summary = $store->summary($domain, $range, true);
+try {
+    $summary = $store->summary($domain, $range, true);
+} catch (AnalyticsUnavailableException $exception) {
+    echo 'SUMMARY_FAILED '.get_class($exception->getPrevious() ?? $exception).' '.$exception->getPrevious()?->getMessage()."\n";
+    exit(1);
+}
 echo "REQUESTS={$summary['requests']}\n";
 $calls = [];
 foreach (['timeseries', 'status-codes', 'cache', 'countries', 'hostnames', 'origin', 'edges', 'domains', 'compression', 'volume-edges', 'volume-cells', 'volume-domains',
