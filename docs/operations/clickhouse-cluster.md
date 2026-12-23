@@ -59,12 +59,12 @@ A cluster costs more: at least two ClickHouse servers, three Keeper hosts, a pri
 ## Before you start
 
 - Monitoring is configured (`configure-monitoring`). The host it names is the ClickHouse server you have today.
-- Telemetry through hubs needs at least one [regional hub](regional-hubs.md), and two per region for failover. Every such hub has a private address.
-- The cluster needs, on a private network that its members share, a private address for the monitoring host, each ClickHouse node, and each Keeper node. Set it with `add-node --private-address` or `update-node --node NAME --private-address ADDRESS`.
+- Telemetry through hubs needs at least one [regional hub](regional-hubs.md), and two per region for failover. Every such hub has a private address, or the [private network](node-connections.md) is on.
+- The cluster needs a private path between the monitoring host, each ClickHouse node, and each Keeper node. With the [private network](node-connections.md) on, Fleet chooses the path and you enter no address. Without it, give each of these hosts an address on a private network they share, with `add-node --private-address` or `update-node --node NAME --private-address ADDRESS`.
 - With a [standby control node](set-up-control-plane-ha.md), monitoring must be `dedicated`.
 - Take a [backup](backup-and-recovery.md) first. The conversion keeps every row in place, and a backup is still the only answer to a lost disk on a single server.
 
-The Keeper protocol and the copying between replicas are not encrypted. The firewall admits only the named fleet hosts, so run them on a private network that you control.
+The Keeper protocol and the copying between replicas are not encrypted. The firewall admits only the named fleet hosts. Run them on a private network that you control, or turn the private network on: a pair without a trusted private path then uses an encrypted tunnel.
 
 ## Turn on telemetry through hubs
 
@@ -91,7 +91,7 @@ With `draining`, edges send straight to ClickHouse again while the hubs deliver 
 
 ## Turn on the cluster
 
-Add three Keeper hosts, install them, and look at the plan before you run it:
+Add three Keeper hosts, install them, and look at the plan before you run it. With the [private network](node-connections.md) on, leave out `--private-address`:
 
 ```sh
 scripts/cdnfoundry-fleet add-node --node ck-1 --role clickhouse-keeper --region eu \

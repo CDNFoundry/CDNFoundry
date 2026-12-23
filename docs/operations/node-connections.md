@@ -63,6 +63,8 @@ Only pairs that talk are connected. There is no full mesh.
 
 A database cluster, an object-store cluster, and the monitoring members advertise one address for each member. If their members cannot all use the same private network, every pair of that cluster uses the tunnel.
 
+The [ClickHouse cluster and hub telemetry](clickhouse-cluster.md) get their paths the same way. Each ClickHouse server and Keeper member, each host that reads telemetry, and each host that sends it to a hub has its own path to the other side, so one cluster may use a private network for some pairs and the tunnel for others.
+
 The private path is not encrypted by CDNFoundry. Use this feature only on private networks you trust, the same rule as for an address you enter.
 
 ## Before you start

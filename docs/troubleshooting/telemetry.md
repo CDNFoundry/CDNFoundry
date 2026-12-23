@@ -26,7 +26,7 @@ A Fleet change that did not finish leaves the message `Run clickhouse rollback f
 
 ## Telemetry through hubs delivers nothing
 
-Check that the edge reaches the hub's private address on ports 6441 to 6445, that the hub has a private address, and that the edge and hub bundles come from the same `apply-config`. See [the runbook](../operations/runbooks.md#hub-telemetry).
+Check that the edge reaches the hub's private address on ports 6441 to 6445 (with the private network on, `network status` shows the path), and that the edge and hub bundles come from the same `apply-config`. See [the runbook](../operations/runbooks.md#hub-telemetry).
 
 ## Events are missing
 
