@@ -19,6 +19,16 @@
                 @continue
             @endif
             <dl class="cdn-dl">
+                @if (isset($detail['failing_since']))
+                    @php($since = \Carbon\CarbonImmutable::parse($detail['failing_since'])->utc())
+                    <div class="cdn-dl-row" data-testid="origin-health-down-time-{{ $role }}">
+                        <dt>{{ $detail['state'] === 'unhealthy' ? 'Down for' : 'Failing for' }}</dt>
+                        <dd>
+                            <span>{{ \App\Support\OriginHealth::duration($detail['failing_seconds']) }}</span>
+                            <span class="cdn-dl-empty">Since <time datetime="{{ $detail['failing_since'] }}">{{ $since->format('Y-m-d H:i').' UTC' }}</time></span>
+                        </dd>
+                    </div>
+                @endif
                 @foreach ($signals as $kind => [$label, $explanation])
                     @php($signal = $detail['signals'][$kind])
                     <div class="cdn-dl-row">
@@ -66,6 +76,26 @@
                                     </td>
                                 </tr>
                             @endforeach
+                </x-ui.data-table>
+            @endif
+            @if (! empty($detail['outages']))
+                <div class="cdn-panel-head"><p class="cdn-panel-title">Recent down times</p></div>
+                <x-ui.data-table fixed caption="Finished down times found by scheduled probes" role="region" aria-label="{{ ucfirst($role) }} down times" tabindex="0" data-testid="origin-health-outages-{{ $role }}">
+                    <x-slot:header>
+                        <tr>
+                            <th scope="col" class="text-left">Started (UTC)</th>
+                            <th scope="col" class="text-left">Ended (UTC)</th>
+                            <th scope="col" class="text-end">Duration</th>
+                        </tr>
+                    </x-slot:header>
+                    @foreach ($detail['outages'] as $outage)
+                        <tr class="align-top">
+                            @foreach (['from', 'to'] as $edge)
+                                <td style="white-space: normal"><time datetime="{{ $outage[$edge] }}">{{ \Carbon\CarbonImmutable::parse($outage[$edge])->utc()->format('Y-m-d H:i') }}</time></td>
+                            @endforeach
+                            <td class="text-end" style="white-space: normal">{{ \App\Support\OriginHealth::duration($outage['seconds']) }}</td>
+                        </tr>
+                    @endforeach
                 </x-ui.data-table>
             @endif
         </section>
