@@ -25,7 +25,9 @@ CELL = "cdnf-e2e-body-waf"
 BROKEN_CELLS = {"refused": "cdnf-e2e-body-waf-refused", "invalid": "cdnf-e2e-body-waf-invalid"}
 ORIGIN = "cdnf-e2e-body-origin"
 ORIGIN_SOURCE = '''
-import http.server, json, sys
+import http.client, http.server, json, sys
+
+http.client._MAXHEADERS = 2000  # the origin takes every header the edge does, so a refusal is the edge's
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -249,6 +251,22 @@ def main() -> None:
                 expect_blocked_by_waf(CELL, marker, send(ip, "balanced.waf.test", marker, method="POST", body=attack, protocol=protocol), label)
                 if protocol in ("h2", "h2c"):
                     assert cell_row(CELL, marker)["server_protocol"] == "HTTP/2.0", f"{label} did not use HTTP/2"
+
+            # The WAF reads every header, so padding in front of an attack hides nothing. Nginx refuses more than 1,000.
+            referer = "Referer: http://example.com/?q=<script>alert(1)</script>"
+            for protocol in ("http1", "h2"):
+                for count in (0, 110, 900):
+                    padding = tuple(f"P{number}: v" for number in range(count))
+                    marker = f"headers-{protocol}-{count}-{uuid.uuid4().hex[:8]}"
+                    expect_blocked_by_waf(CELL, marker, send(ip, "balanced.waf.test", marker, protocol=protocol, headers=(*padding, referer)),
+                                          f"XSS in Referer after {count} headers over {protocol}")
+                    print(f"{protocol}, attack after {count} headers: blocked, {cell_row(CELL, marker)['request_time']} s")
+                    marker = f"padded-{protocol}-{count}-{uuid.uuid4().hex[:8]}"
+                    expect_forwarded(CELL, marker, send(ip, "balanced.waf.test", marker, protocol=protocol, headers=padding), b"", "no_body",
+                                     f"benign request with {count} extra headers over {protocol}")
+            marker = "too-many-" + uuid.uuid4().hex[:8]
+            assert send(ip, "balanced.waf.test", marker, headers=tuple(f"P{number}: v" for number in range(1100))).status == 400
+            assert not origin_rows(marker), "a request with too many headers reached the origin"
 
             # Benign requests of every framing are inspected, forwarded whole, and recorded as inspected.
             for protocol in ("http1", "chunked", "h2", "h2c"):
