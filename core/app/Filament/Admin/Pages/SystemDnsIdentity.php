@@ -2,13 +2,11 @@
 
 namespace App\Filament\Admin\Pages;
 
+use App\Actions\SavePlatformDnsIdentity;
+use App\Exceptions\SafeguardException;
 use App\Filament\Shared\Safeguard;
 use App\Http\Requests\Admin\PlatformDnsSettingsRequest;
-use App\Jobs\ApplyPlatformDnsSettings;
-use App\Models\AuditLog;
 use App\Models\DnsCluster;
-use App\Models\Domain;
-use App\Models\Operation;
 use App\Models\PlatformDnsSetting;
 use App\Support\FilamentHelp;
 use App\Support\NameserverCheck;
@@ -26,7 +24,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Facades\DB;
 
 class SystemDnsIdentity extends Page
 {
@@ -301,32 +298,15 @@ class SystemDnsIdentity extends Page
     {
         $data = PlatformDnsSettingsRequest::validateInput($this->formState());
         abort_unless(PlatformDnsConfirmation::valid($this->confirmationToken, $data), 409, 'Preview and confirm this exact DNS identity payload before applying it.');
-        $unanswered = NameserverCheck::unanswered($data);
-        if ($unanswered !== [] && $confirmation !== $data['platform_domain']) {
-            $this->unanswered = $unanswered;
-            Notification::make()->danger()->title('Change refused')->body(NameserverCheck::describe($unanswered))->persistent()->send();
+        try {
+            $operation = SavePlatformDnsIdentity::run($data, auth()->user(), request()->ip(), $confirmation);
+        } catch (SafeguardException $refusal) {
+            $this->unanswered = NameserverCheck::unanswered($data);
+            Notification::make()->danger()->title('Change refused')->body($refusal->getMessage())->persistent()->send();
             $action->halt();
-        }
-        $operation = DB::transaction(function () use ($data, $unanswered): Operation {
-            $current = PlatformDnsSetting::query()->lockForUpdate()->find(1);
-            $settings = PlatformDnsSetting::query()->updateOrCreate(['id' => 1], [
-                ...$data,
-                'revision' => ($current?->revision ?? 0) + 1,
-            ]);
-            $operation = Operation::query()->create([
-                'actor_id' => auth()->id(),
-                'type' => 'platform_dns_identity.update',
-                'status' => 'pending',
-                'input' => ['settings_id' => 1, 'revision' => $settings->revision],
-            ]);
-            AuditLog::record(auth()->user(), 'platform_dns_settings.update_requested', $settings, ['operation_id' => $operation->id, 'revision' => $settings->revision], request()->ip());
-            if ($unanswered !== []) {
-                AuditLog::record(auth()->user(), 'platform.safeguard_overridden', $settings, ['name' => $settings->platform_domain, 'addresses' => array_column($unanswered, 'address'), 'domains' => Domain::query()->verified()->count()], request()->ip());
-            }
 
-            return $operation;
-        });
-        ApplyPlatformDnsSettings::dispatch($operation->getKey())->afterCommit();
+            return;
+        }
         $this->preview = null;
         $this->confirmationToken = null;
         $this->unanswered = [];

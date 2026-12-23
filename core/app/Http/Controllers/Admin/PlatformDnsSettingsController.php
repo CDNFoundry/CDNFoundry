@@ -2,18 +2,13 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Exceptions\SafeguardException;
+use App\Actions\SavePlatformDnsIdentity;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\PlatformDnsSettingsRequest;
-use App\Jobs\ApplyPlatformDnsSettings;
-use App\Models\AuditLog;
-use App\Models\Domain;
-use App\Models\Operation;
 use App\Models\PlatformDnsSetting;
 use App\Support\NameserverCheck;
 use App\Support\PlatformDnsConfirmation;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 
 class PlatformDnsSettingsController extends Controller
 {
@@ -37,31 +32,7 @@ class PlatformDnsSettingsController extends Controller
     {
         abort_unless(PlatformDnsConfirmation::valid($request->input('confirmation_token'), $request->validated()), 409, 'Validate and explicitly confirm this exact DNS identity payload before applying it.');
         $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
-        $name = (string) $request->validated('platform_domain');
-        $unanswered = NameserverCheck::unanswered($request->validated());
-        if ($unanswered !== [] && $confirmation !== $name) {
-            throw new SafeguardException('nameserver_not_answering', NameserverCheck::describe($unanswered)." Type the name {$name} to save anyway.", [
-                'addresses' => $unanswered, 'confirm_name' => $name,
-            ]);
-        }
-        $operation = DB::transaction(function () use ($request, $unanswered): Operation {
-            $current = PlatformDnsSetting::query()->lockForUpdate()->find(1);
-            $settings = PlatformDnsSetting::query()->updateOrCreate(['id' => 1], [
-                ...$request->validated(),
-                'revision' => ($current?->revision ?? 0) + 1,
-            ]);
-            $operation = Operation::query()->create([
-                'actor_id' => $request->user()->getKey(), 'type' => 'platform_dns_identity.update',
-                'status' => 'pending', 'input' => ['settings_id' => 1, 'revision' => $settings->revision],
-            ]);
-            AuditLog::record($request->user(), 'platform_dns_settings.update_requested', $settings, ['operation_id' => $operation->id, 'revision' => $settings->revision], $request->ip());
-            if ($unanswered !== []) {
-                AuditLog::record($request->user(), 'platform.safeguard_overridden', $settings, ['name' => $settings->platform_domain, 'addresses' => array_column($unanswered, 'address'), 'domains' => Domain::query()->verified()->count()], $request->ip());
-            }
-
-            return $operation;
-        });
-        ApplyPlatformDnsSettings::dispatch($operation->getKey())->afterCommit();
+        $operation = SavePlatformDnsIdentity::run($request->validated(), $request->user(), $request->ip(), $confirmation);
 
         return response()->json(['data' => $operation->refresh()], 202);
     }
