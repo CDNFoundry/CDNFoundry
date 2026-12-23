@@ -583,6 +583,16 @@
   {
    "ecosystem": "image",
    "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-144715",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-144715"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
    "id": "CVE-2025-69720",
    "package": "golang",
    "reason": "there is no upstream fix",
@@ -979,6 +989,96 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-146214"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146253",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146253"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146267",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146267"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146271",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146271"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146272",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146272"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146275",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146275"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146288",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146288"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146289",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146289"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146294",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146294"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146295",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146295"
   },
   {
    "ecosystem": "image",
@@ -2959,6 +3059,16 @@
    "severity": "HIGH",
    "source": "Trivy",
    "url": "https://avd.aquasec.com/nvd/cve-2026-144713"
+  },
+  {
+   "ecosystem": "image",
+   "from": "powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758",
+   "id": "CVE-2026-144715",
+   "package": "powerdns/pdns-auth-51",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-144715"
   },
   {
    "ecosystem": "image",
@@ -5063,7 +5173,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "fix-available",
- "run_at": "2026-12-22T10:30:27Z",
+ "run_at": "2026-12-23T10:28:16Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.10",
  "sources": {
