@@ -153,8 +153,10 @@ class Hosts:
 
     def run(self, target: dict, command: str, stdin: str | None) -> str:
         self.calls.append((target["name"], command))
-        if self.fail and self.fail in command:
+        if self.fail and (self.fail in command or self.fail in (stdin or "")):
             raise FleetError("injected")
+        if "/var/lib/etcd-data" in command:
+            return "etcd-volume\n"
         if "switchover --candidate" in command:
             self.leader = command.split("--candidate ")[1].split()[0]
         if "patronictl -c /etc/patroni.yml list" in command:
@@ -164,8 +166,13 @@ class Hosts:
 
     def ops(self, tmp_path: Path) -> DatabaseOps:
         return DatabaseOps(self.store, tmp_path, run=self.run, push=lambda n: self.calls.append((n, "push")),
-                           install=lambda n: self.calls.append((n, "install")), apply_config=lambda: self.calls.append(("*", "apply")),
+                           install=lambda n: self.calls.append((n, "install")), apply_config=self.apply,
                            say=lambda _m: None, sleep=lambda _s: None)
+
+    def apply(self) -> None:
+        self.calls.append(("*", "apply"))
+        if self.fail == "apply":
+            raise FleetError("injected")
 
     def index(self, name: str, part: str) -> int:
         return next(i for i, (n, c) in enumerate(self.calls) if n == name and part in c)
@@ -250,3 +257,85 @@ def test_node_commands_leave_database_nodes_to_the_database_commands(store) -> N
     assert "database enable" in node_lifecycle.plan_add(store.load(), "db-1").refusal
     turn_on(store)
     assert "database disable" in node_lifecycle.plan_remove(store.load(), "db-1").refusal
+
+
+LIST = "patronictl -c /etc/patroni.yml list"
+# Every command of the way back to the single database, by a part of it or of what it is given.
+RESTORE_STEPS = ("/var/lib/etcd-data", "service=database-member", "rm -sf control-db", "--entrypoint sh control-db",
+                 "--wait-timeout 180 control-db", "pg_drop_replication_slot", "service=etcd", "docker volume rm", "apply")
+
+
+def wiped(hosts: Hosts) -> list[str]:
+    return [name for name, command in hosts.calls if "down -v" in command]
+
+
+@pytest.mark.parametrize("answer", ["unreachable", "no leader"])
+def test_rollback_wipes_nothing_when_a_joined_standby_may_be_the_primary(store, tmp_path, answer) -> None:  # noqa: F811
+    fleet(store)
+    hosts = Hosts(store)
+    ops = hosts.ops(tmp_path)
+    hosts.fail = "apply"  # the standby is synchronous by now
+    with pytest.raises(FleetError):
+        ops.enable()
+    hosts.calls.clear()
+    hosts.fail, hosts.leader = (LIST, "control-1") if answer == "unreachable" else ("", "")
+    with pytest.raises(ValidationError, match="Nothing was removed"):
+        ops.rollback()
+    assert not wiped(hosts) and model.active(store.load()) and ops.last_change()["status"] == "failed"
+
+
+def test_rollback_works_without_a_leader_before_any_standby_joined(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    hosts = Hosts(store)
+    ops = hosts.ops(tmp_path)
+    hosts.fail = "up -d --no-deps database-member"
+    with pytest.raises(FleetError):
+        ops.enable()
+    hosts.fail = LIST
+    assert ops.rollback()["database_failover"] == "off"
+    assert ops.last_change()["status"] == "rolled-back" and not model.active(store.load())
+
+
+@pytest.mark.parametrize("step", RESTORE_STEPS)
+@pytest.mark.parametrize("repeat", ["disable", "rollback"])
+def test_an_interrupted_return_to_the_single_database_is_resumed(store, tmp_path, step, repeat) -> None:  # noqa: F811
+    fleet(store)
+    turn_on(store)
+    hosts = Hosts(store)
+    ops = hosts.ops(tmp_path)
+    hosts.fail = step
+    with pytest.raises(FleetError, match="injected"):
+        ops.disable()
+    assert ops.last_change()["status"] == "failed"
+    # A repeat that fails again still does not call the change finished.
+    with pytest.raises(FleetError):
+        getattr(ops, repeat)()
+    assert ops.last_change()["status"] == "failed"
+    hosts.fail = ""
+    hosts.calls.clear()
+    getattr(ops, repeat)()
+    assert ops.last_change()["status"] == {"disable": "done", "rollback": "rolled-back"}[repeat]
+    assert not model.active(store.load())
+    # The database nodes are gone by now: no leader is asked for and nothing is switched over.
+    assert not any(LIST in c or "switchover" in c for _n, c in hosts.calls)
+    assert hosts.index("*", "apply") >= 0
+    if step != "apply":
+        assert hosts.index("control-1", "--wait-timeout 180 control-db") < hosts.index("control-1", "docker volume rm -f etcd-volume")
+
+
+@pytest.mark.parametrize("repeat", ["disable", "rollback"])
+def test_an_interrupted_rollback_is_resumed(store, tmp_path, repeat) -> None:  # noqa: F811
+    fleet(store)
+    hosts = Hosts(store)
+    ops = hosts.ops(tmp_path)
+    hosts.fail = "up -d --no-deps database-member"
+    with pytest.raises(FleetError):
+        ops.enable()
+    hosts.fail = "--entrypoint sh control-db"
+    with pytest.raises(FleetError):
+        ops.rollback()
+    assert ops.last_change()["status"] == "failed"
+    hosts.fail = ""
+    getattr(ops, repeat)()
+    assert ops.last_change()["status"] in {"done", "rolled-back"} and not model.active(store.load())
+    assert any("--wait-timeout 180 control-db" in c for _n, c in hosts.calls)

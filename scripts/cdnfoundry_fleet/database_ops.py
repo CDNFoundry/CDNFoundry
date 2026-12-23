@@ -107,12 +107,23 @@ class DatabaseOps:
     def _hold(self, name: str, held: bool) -> None:
         self.store.update_node(self.store.load(), name, {"draining": held})
 
+    def _stage(self) -> str | None:
+        """How far an unfinished return to the single database got: `removing` the copies, `restoring` PostgreSQL on the
+        control node, or `applying` the configuration. None when no return is unfinished."""
+        last = self.last_change()
+        return last.get("stage") if last and last.get("status") not in {"done", "rolled-back"} else None
+
+    def _mark(self, **values: Any) -> None:
+        atomic_json(self.journal, {**load_json(self.journal), **values}, 0o600)
+
     def _begin(self, action: str, node: str | None = None) -> None:
         last = self.last_change()
         # `disable` is the way out of an unfinished change once another member is the primary, so it is never blocked.
         if action != "disable" and last and last.get("status") != "done" and last.get("status") != "rolled-back":
             raise ValidationError(f"The last database change ({last['action']}) did not finish. Run `database rollback` or repeat it")
-        atomic_json(self.journal, {"action": action, "node": node, "status": "running", "started_at": utc_now()}, 0o600)
+        # A new `disable` takes over an unfinished return where it stopped.
+        resumed = {key: last[key] for key in ("stage", "etcd_volume") if key in last} if last and self._stage() else {}
+        atomic_json(self.journal, {"action": action, "node": node, "status": "running", "started_at": utc_now(), **resumed}, 0o600)
 
     def _finish(self, status: str) -> None:
         if self.journal.exists():
@@ -159,6 +170,8 @@ class DatabaseOps:
             return plan
 
         if action == "enable":
+            if self._stage():
+                return refuse("The return to the single database did not finish. Run `database disable` or `database rollback` first")
             if model.active(state):
                 return refuse("Automatic database failover is already on")
             if reason := model.refusal(state):
@@ -174,7 +187,9 @@ class DatabaseOps:
                           *([PlanStep(f"copy the database to {replica['name']} as an asynchronous replica")] if replica else []),
                           PlanStep("apply the configuration to every node", "firewall rules and monitoring targets")]
         elif action == "disable":
-            if not model.active(state):
+            if self._stage():
+                plan.steps = [PlanStep("finish the return to the single database where it stopped", "writes stop while PostgreSQL restarts")]
+            elif not model.active(state):
                 return refuse("Automatic database failover is off")
             plan.steps = [PlanStep("make the control node's member the primary if it is not", "a planned switchover, no committed write is lost"),
                           PlanStep("restart PostgreSQL once as the single database on the same volume", "writes stop while it restarts"),
@@ -268,24 +283,67 @@ class DatabaseOps:
         return self._guard("enable", None, body)
 
     def _restore_single(self) -> None:
-        """Return the control node to one PostgreSQL on its volume. The control member must hold every committed write."""
+        """Return the control node to one PostgreSQL on its volume. The control member must hold every committed write.
+
+        Every step can be repeated: a run that stops part way is run again from the start."""
         control = self._control()
-        etcd_volume = ('for id in $(' + ETCD + ' ps -aq etcd); do docker inspect -f '
-                       '\'{{range .Mounts}}{{if eq .Destination "/var/lib/etcd-data"}}{{.Name}}{{end}}{{end}}\' "$id"; done')
+
+        def containers(service: str) -> str:
+            # By label: the rendered Compose file no longer defines these services, and a repeat may find none.
+            return ('for id in $(docker ps -aq --filter "label=com.docker.compose.project.working_dir=$PWD" '
+                    f'--filter label=com.docker.compose.service={service}); do')
+
         self._set(active=False, joined=[])
         self.push(control)
-        volume = self._on(control, etcd_volume).strip()
-        self._on(control, f"{MEMBER} stop database-member && {MEMBER} rm -f database-member")
+        if not load_json(self.journal).get("etcd_volume"):
+            # Recorded before the container goes: afterwards nothing names the volume.
+            volume = self._on(control, containers("etcd") + ' docker inspect -f '
+                              '\'{{range .Mounts}}{{if eq .Destination "/var/lib/etcd-data"}}{{.Name}}{{end}}{{end}}\' "$id"; done').strip()
+            self._mark(etcd_volume=volume)
+        self._on(control, containers("database-member") + ' docker stop -t 120 "$id" && docker rm "$id"; done')
         self._on(control, f"{COMPOSE} rm -sf control-db")
         self._on(control, f"{COMPOSE} run --rm --no-deps -T --user postgres --entrypoint sh control-db -s", RESTORE_SINGLE)
         self._on(control, f"{COMPOSE} up -d --no-deps --wait --wait-timeout 180 control-db")
         # A slot of a member that is gone would keep WAL for ever.
         self._on(control, f"{COMPOSE} exec -T control-db psql -q -v ON_ERROR_STOP=1 -U cdnf -d cdnf",
                  "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE NOT active;\n")
-        self._on(control, f"{ETCD} rm -sf etcd" + (f" && docker volume rm {volume}" if volume else ""))
+        self._on(control, containers("etcd") + ' docker rm -f "$id"; done')
+        if volume := load_json(self.journal).get("etcd_volume"):
+            self._on(control, f"docker volume rm -f {volume}")
+
+    def _standby_joined(self) -> bool:
+        """Whether a standby may hold a synchronous copy, and so may have been promoted."""
+        standby = model.member(self.store.load(), "standby")
+        return bool(standby and not standby.get("draining"))
+
+    def _refuse_unless_control_is_current(self, control: str) -> None:
+        try:
+            leader = self.leader()
+        except FleetError:
+            leader = None
+        if leader == control or (leader is None and not self._standby_joined()):
+            return
+        who = f"{leader} is the primary and" if leader else "No primary can be confirmed, and the standby"
+        raise ValidationError(f"{who} may hold writes {control} does not. Nothing was removed. Start {control}'s member, "
+                              "then run `database disable`")
+
+    def _return_to_single(self) -> None:
+        """Remove the copies, restore the single database, and apply. The journal keeps the stage, so a repeat resumes."""
+        stage = self._stage()
+        if stage in (None, "removing"):
+            self._mark(stage="removing")
+            self._stop_database_nodes()
+            self._mark(stage="restoring")
+            stage = "restoring"
+        if stage == "restoring":
+            self.say(f"restarting PostgreSQL on {self._control()} as the single database; writes pause now")
+            self._restore_single()
+            self._mark(stage="applying")
+        self._apply()
 
     def _stop_database_nodes(self) -> None:
-        for node in model.nodes(self.store.load()):
+        # The standby first: while it still holds a copy, the witness is needed to say which member is the primary.
+        for node in sorted(model.nodes(self.store.load()), key=lambda n: n.get("database_member") != "standby"):
             self.say(f"stopping {node['name']} and removing its copy")
             try:
                 self._wipe(node["name"])
@@ -298,37 +356,36 @@ class DatabaseOps:
         control = self._control()
 
         def body() -> dict[str, Any]:
-            self._make_primary(control)
-            self._stop_database_nodes()
-            self.say(f"restarting PostgreSQL on {control} as the single database; writes pause now")
-            self._restore_single()
-            self._apply()
+            stage = self._stage()
+            # Once the copies are gone there is no quorum to ask, and nothing to move the primary from.
+            if stage is None or (stage == "removing" and self._standby_joined()):
+                self._make_primary(control)
+            self._return_to_single()
             return {"database_failover": "off"}
 
         return self._guard("disable", None, body)
 
     def rollback(self) -> dict[str, Any]:
-        """Undo an `enable` that did not finish. Any other unfinished change is repeated, not undone."""
+        """Undo an `enable` that did not finish, or finish an interrupted return to the single database. Any other
+        unfinished change is repeated, not undone."""
         last = self.last_change()
         if not last or last.get("status") in {"done", "rolled-back"}:
             raise ValidationError("There is no unfinished database change")
-        if last["action"] != "enable":
+        stage = self._stage()
+        if stage is None and last["action"] != "enable":
             # Nothing else changes where the data is, so the journal only has to stop blocking the next change.
             self._finish("rolled-back")
             return {"rolled_back": last["action"], "note": "repeat the change, or run `database status` to check the cluster"}
-        control = self._control()
-        if model.active(self.store.load()):
+        if stage is not None or model.active(self.store.load()):
+            if stage is None or (stage == "removing" and self._standby_joined()):
+                self._refuse_unless_control_is_current(self._control())
             try:
-                leader = self.leader()
-            except FleetError:
-                leader = None
-            if leader not in (None, control):
-                raise ValidationError(f"{leader} is the primary now and may hold writes {control} does not. Use `database disable`")
-            self._stop_database_nodes()
-            self._restore_single()
-            self._apply()
+                self._return_to_single()
+            except BaseException:
+                self._finish("failed")
+                raise
         self._finish("rolled-back")
-        return {"rolled_back": "enable", "database_failover": "off"}
+        return {"rolled_back": last["action"], "database_failover": "off"}
 
     def _make_primary(self, name: str) -> None:
         if self.leader() == name:
