@@ -172,18 +172,16 @@ The control node also gets `APPLICATION_NODE_NAME=control-1` and `APPLICATION_NO
 x-peer: &peer
   extra_hosts: ["control-db=10.213.0.1", "redis=10.213.0.1", "cache=10.213.0.1", "pdns-primary=10.213.0.1", "clickhouse=10.213.0.1", "vector=10.213.0.1", "object-store=10.213.0.1", "prometheus=10.213.0.1", "loki=10.213.0.1", "alertmanager=10.213.0.1"]
 services:
-  core: { <<: *peer }
+  core: { <<: *peer, depends_on: !override { mmdb-updater: { condition: service_healthy } } }
+  horizon: { <<: *peer, depends_on: !override { mmdb-updater: { condition: service_healthy } } }
+  scheduler: { <<: *peer, depends_on: !override { mmdb-updater: { condition: service_healthy } } }
   web: { <<: *peer }
-  horizon: { <<: *peer }
-  scheduler: { <<: *peer }
 ```
 
-The application services wait for `control-db`, `redis`, and `cache`, which are not on this host. Start them without that dependency:
+The application services of `compose.prod.yml` wait for `control-db`, `redis`, and `cache`, which are not on this host. The override removes that wait; without it Compose refuses the file.
 
 ```bash
-dc --profile application up -d --wait --no-deps mmdb-updater
-dc --profile application up -d --wait --no-deps core horizon scheduler
-dc --profile application up -d --wait --no-deps web
+dc --profile application up -d --wait
 dc kill -s USR1 caddy   # on the control node, after its upstream file is in place
 ```
 

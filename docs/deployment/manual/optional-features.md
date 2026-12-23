@@ -82,7 +82,7 @@ echo 'services:'
 n=0
 while [ $n -lt 8 ]; do
   cat <<CELL
-  edge-cell-0$((n + 1)):
+  cell-0$((n + 1)):
     networks: !reset []
     ports: !reset []
     sysctls: !reset {}
@@ -210,7 +210,7 @@ Edges in the same place ask each other before they ask your origin. Read [shared
      echo 'services:'
      for n in 1 2 3 4 5 6 7 8; do
        cat <<CELL
-     edge-cell-0$n:
+     cell-0$n:
        environment: { EDGE_PEER_CACHE: "true" }
        ports: ["10.213.0.11:$((18600 + n)):8445/tcp"]
        volumes: ["./secrets/peer-cache/cell-0$n:/run/peer-cache:ro"]
@@ -341,7 +341,7 @@ services:
   scheduler: *pooled
 ```
 
-Then `dc --profile db-pooler --profile control up -d --wait`. On an application node use `--profile application` instead of `control`, add `db-pooler: { extra_hosts: ["control-db=10.213.0.1"] }` to the override, and start it with `--no-deps`. The five services are the ones that connect to the database; check after an upgrade that no new one was added. **Check:** `dc --profile db-pooler exec -T db-pooler pg_isready -h 127.0.0.1` reports accepting, and the panel loads. **Off:** remove the override and recreate.
+Then `dc --profile db-pooler --profile control up -d --wait`. On an application node use `--profile application` instead of `control`, add `db-pooler: { extra_hosts: ["control-db=10.213.0.1"] }` to the override. The five services are the ones that connect to the database; check after an upgrade that no new one was added. **Check:** `dc --profile db-pooler exec -T db-pooler pg_isready -h 127.0.0.1` reports accepting, and the panel loads. **Off:** remove the override and recreate.
 
 ## Private links between hosts {#private-links}
 
