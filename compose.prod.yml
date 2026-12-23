@@ -1698,7 +1698,12 @@ volumes:
       device: tmpfs
       o: size=${EDGE_STORE_SIZE:?EDGE_STORE_SIZE is required},uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
   edge-agent-state: {}
-  edge-route-health: {}
+  # Rewritten every second, so it is memory: no disk stall can delay the statement past its expiry.
+  edge-route-health:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=10101,gid=10101,mode=0755,nosuid,nodev,noexec
   hub-state: {}
   hub-cache: {}
   origin-probe-socket: {}

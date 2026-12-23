@@ -11,10 +11,12 @@ set -eu
 statement=${1:?usage: route-health-check.sh STATEMENT PUBLIC_KEY}
 key=${2:?usage: route-health-check.sh STATEMENT PUBLIC_KEY}
 
-payload=$(sed -n 1p "$statement")
+# Read the statement once: the agent replaces the file every second, and two reads could take lines from two statements.
+content=$(cat "$statement")
+payload=$(printf '%s\n' "$content" | sed -n 1p)
 signature=$(mktemp)
 trap 'rm -f "$signature"' EXIT
-sed -n 2p "$statement" | openssl base64 -d -A >"$signature"
+printf '%s\n' "$content" | sed -n 2p | openssl base64 -d -A >"$signature"
 printf '%s' "$payload" | openssl dgst -sha256 -verify "$key" -signature "$signature" >/dev/null 2>&1 || exit 1
 
 case "$payload" in "v1 state=serve "*) ;; *) exit 1 ;; esac
