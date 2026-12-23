@@ -106,9 +106,8 @@ local telemetry_proof
 local state = { hosts = {}, certificates = {}, sequence = 0, generation_id = "bootstrap" }
 local path = os.getenv("EDGE_RUNTIME_FILE") or "/var/lib/cdnfoundry/runtime/active.json"
 local restart_generation = 0
-local certificate_cache = {}
-local certificate_cache_order = {}
-local certificate_cache_limit = 512
+-- Parsed certificates and keys of one worker. Workers are bounded to eight per cell, so a cell holds 64 MiB at most.
+local parsed_certificates = require("tls_cache").new(8 * 1024 * 1024)
 local cache_control_directives
 local geoip = require "geoip"
 -- The hostnames a cell serves, counted once per loaded state: the divisor of every per-domain budget.
@@ -1075,10 +1074,9 @@ local function load()
     else
         M.store_detach()
     end
-    if decoded.sequence ~= state.sequence or decoded.generation_id ~= state.generation_id then
-        certificate_cache = {}
-        certificate_cache_order = {}
-    end
+    -- A parsed certificate is checked against its record on every use. A runtime file that carries its certificates
+    -- also frees the keys of those it no longer has; a store keeps certificates one by one and is not scanned here.
+    if not from_store then parsed_certificates:retain(decoded.certificates) end
     state = decoded
     return true
 end
@@ -1389,32 +1387,26 @@ function M.select_certificate()
         error("TLS disabled or certificate unavailable")
     end
     local certificate = state.certificates[config.tls.certificate_id]
-    if not certificate then report_tls_failure("certificate_unavailable", name); error("TLS certificate unavailable") end
+    if not certificate then
+        parsed_certificates:forget(config.tls.certificate_id)
+        report_tls_failure("certificate_unavailable", name)
+        error("TLS certificate unavailable")
+    end
     if tonumber(certificate.expires_at) and tonumber(certificate.expires_at) <= ngx.time() then
+        parsed_certificates:forget(config.tls.certificate_id)
         report_tls_failure("certificate_expired", name)
         error("TLS certificate expired")
     end
-    local cached = certificate_cache[certificate.id]
-    if not cached then
-        local cert_der, cert_err = ssl.cert_pem_to_der((certificate.certificate_pem or "") .. (certificate.chain_pem or ""))
-        local key_der, key_err = ssl.priv_key_pem_to_der(certificate.private_key_pem or "")
-        if not cert_der or not key_der then
-            report_tls_failure("certificate_invalid", name)
-            error("invalid TLS bundle: " .. (cert_err or key_err or "unknown"))
-        end
-        cached = {certificate = cert_der, key = key_der}
-        certificate_cache[certificate.id] = cached
-        certificate_cache_order[#certificate_cache_order + 1] = certificate.id
-        if #certificate_cache_order > certificate_cache_limit then
-            local expired_id = table.remove(certificate_cache_order, 1)
-            certificate_cache[expired_id] = nil
-        end
+    local parsed, parse_error = parsed_certificates:get(config.tls.certificate_id, certificate)
+    if not parsed then
+        report_tls_failure("certificate_invalid", name)
+        error("invalid TLS bundle: " .. parse_error)
     end
     local ok, err = ssl.clear_certs()
     if not ok then error("unable to clear bootstrap certificate: " .. (err or "unknown")) end
-    ok, err = ssl.set_der_cert(cached.certificate)
+    ok, err = ssl.set_cert(parsed.certificate)
     if not ok then error("unable to select certificate: " .. (err or "unknown")) end
-    ok, err = ssl.set_der_priv_key(cached.key)
+    ok, err = ssl.set_priv_key(parsed.key)
     if not ok then error("unable to select certificate key: " .. (err or "unknown")) end
 end
 
