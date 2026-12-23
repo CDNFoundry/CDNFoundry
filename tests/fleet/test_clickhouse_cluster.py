@@ -340,3 +340,21 @@ def test_private_addresses_of_the_second_family_are_published_and_dialled(store,
     assert f"server [{addresses['ch-1']}]:8123" in (bundles / "control-1/generated/clickhouse/router.conf").read_text()
     assert f"server [{addresses['hub-eu']}]:6441" in (bundles / "edge-eu/generated/telemetry/relay.conf").read_text()
     assert f"[{addresses['hub-eu']}]:6441:6441/tcp" in compose(bundles, "hub-eu")["telemetry-hub"]["ports"]
+
+
+def test_a_server_keeper_still_sees_as_active_is_forgotten_a_moment_later(store, tmp_path) -> None:  # noqa: F811
+    clustered(store)
+    life = Lifecycle(store, tmp_path)
+    answers = ["Code: 305. Can't drop replica: ch-1, because it's active."]
+    run = life.ops.run
+
+    def refused_once(node: str, command: str) -> str:
+        output = run(node, command)
+        if "drop-replica" in command and answers:
+            raise FleetError(answers.pop())
+        return output
+
+    life.ops.run = refused_once
+    life.ops.remove("ch-1")
+    assert cluster.replicas(store.load()) == {"control-1": 1}
+    assert sum("drop-replica ch-1" in line for line in life.log) == 2

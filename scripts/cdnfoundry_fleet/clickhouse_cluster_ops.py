@@ -22,9 +22,10 @@ from .state import FleetState
 COMPOSE = "docker compose --env-file .env.prod"
 WAIT_SECONDS = 900
 UNFINISHED = frozenset({"running", "failed"})
-# Removes a service the new bundle no longer names, found by the labels Compose gave its container.
-REMOVE = ('docker ps -aq --filter "label=com.docker.compose.project.working_dir=$PWD" '
-          '--filter "label=com.docker.compose.service={service}" | xargs -r docker rm -f')
+# Removes a service the new bundle no longer names, found by the labels Compose gave its container. It is stopped first: a
+# server that shuts down takes its "active" mark out of Keeper, a killed one leaves it until its session expires.
+REMOVE = ('ids=$(docker ps -aq --filter "label=com.docker.compose.project.working_dir=$PWD" '
+          '--filter "label=com.docker.compose.service={service}"); [ -z "$ids" ] || {{ docker stop -t 60 $ids && docker rm -f $ids; }}')
 
 
 class ClickHouseOps:
@@ -164,8 +165,20 @@ class ClickHouseOps:
     def _drop_replica(self, member: str, shard: int) -> None:
         """Forget a server in Keeper, from another server of its shard. Without one, joining again cleans it up."""
         state = self.store.load()
-        if any(number == shard and name != member for name, number in model.replicas(state).items()):
-            self._script(self._source(state, shard, without=member), "drop-replica", member)
+        if not any(number == shard and name != member for name, number in model.replicas(state).items()):
+            return
+        source = self._source(state, shard, without=member)
+
+        def dropped() -> bool:
+            try:
+                self._script(source, "drop-replica", member)
+            except Exception as exc:
+                if "because it's active" not in str(exc):
+                    raise
+                return False  # Keeper still holds the session of a server that was killed or cut off
+            return True
+
+        self._wait(f"Keeper to see that {member} is gone", dropped)
 
     def _finish(self, status: str) -> None:
         record = load_json(self.journal)
