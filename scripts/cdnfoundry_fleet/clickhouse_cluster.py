@@ -219,7 +219,8 @@ def validate(state: dict[str, Any]) -> None:
         node = state["nodes"].get(name)
         if node is None:
             raise ValidationError(f"The ClickHouse cluster member {name} is not in the plan")
-        if not node.get("enabled", True):
+        replaced = name in keepers(state) and any(not shard for shard in joining(state).values())
+        if not node.get("enabled", True) and not replaced:  # a dead Keeper member stays listed until its successor votes
             raise ValidationError(f"The ClickHouse cluster member {name} is disabled")
         if network.enabled(state):
             continue  # the network gives every member its paths before anything is rendered

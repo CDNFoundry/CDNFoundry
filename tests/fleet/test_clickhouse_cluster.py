@@ -10,6 +10,7 @@ from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  
 from test_monitoring_cluster import compose, fleet, member, read, render
 
 from cdnfoundry_fleet import clickhouse_cluster as cluster, hub_telemetry as hubs, network
+from cdnfoundry_fleet.clickhouse_cluster_ops import ClickHouseOps
 from cdnfoundry_fleet.common import FleetError, ValidationError
 from cdnfoundry_fleet.state import FleetState
 
@@ -210,3 +211,117 @@ def test_without_the_network_a_missing_address_still_refuses_the_cluster(store) 
     without_private_addresses(store)
     with pytest.raises(ValidationError, match="network apply"):
         cluster_with_hubs(store)
+
+
+class Lifecycle:
+    """The lifecycle against recorded commands. `break_at` fails the first command or activation that holds the text."""
+
+    def __init__(self, store: FleetState, work: Path, break_at: str = "") -> None:  # noqa: F811
+        self.store, self.break_at, self.log = store, break_at, []
+        self.ops = ClickHouseOps(store, work, run=self.run, push=lambda name: None, apply_config=self.activate,
+                                 installed=lambda: set(store.load()["nodes"]), say=self.note, sleep=lambda seconds: None)
+
+    def note(self, message: str) -> None:
+        self.log.append(message.strip())
+        if message.strip().startswith("activating: "):
+            self.check(message.strip())
+
+    def check(self, text: str) -> None:
+        if self.break_at and self.break_at in text:
+            self.break_at = ""
+            raise FleetError("broken on purpose")
+
+    def run(self, node: str, command: str) -> str:
+        self.log.append(f"{node}: {command}")
+        self.check(command)
+        return "imok" if "ruok" in command else ""
+
+    def activate(self) -> None:
+        return None
+
+    def ran(self, *parts: str) -> bool:
+        return any(all(part in line for part in parts) for line in self.log)
+
+
+def test_a_new_server_that_fails_before_it_is_listed_is_taken_away_again(store, tmp_path) -> None:  # noqa: F811
+    clustered(store)
+    life = Lifecycle(store, tmp_path, break_at="sync")
+    with pytest.raises(FleetError, match="previous state is active again"):
+        life.ops.add("ch-2")
+    assert cluster.replicas(store.load()) == {"ch-1": 1, "control-1": 1}
+    assert not cluster.joining(store.load())
+    assert life.ran("ch-2:", "com.docker.compose.service=clickhouse")
+    assert life.ran("cluster.sh drop-replica ch-2")
+
+
+def test_a_new_shard_that_may_hold_rows_is_kept_when_a_later_step_fails(store, tmp_path) -> None:  # noqa: F811
+    clustered(store)
+    life = Lifecycle(store, tmp_path, break_at="the hosts read and write ch-2")
+    with pytest.raises(FleetError, match="past its point of no return"):
+        life.ops.add("ch-2", shard=2)
+    assert cluster.replicas(store.load())["ch-2"] == 2
+    assert not life.ran("drop-replica")
+    assert life.ops.last_change()["status"] == "done"
+
+
+def test_a_removal_is_finished_once_keeper_is_about_to_forget_the_server(store, tmp_path) -> None:  # noqa: F811
+    clustered(store)
+    life = Lifecycle(store, tmp_path, break_at="drop-replica")
+    with pytest.raises(FleetError, match="past its point of no return"):
+        life.ops.remove("ch-1")
+    assert cluster.replicas(store.load()) == {"control-1": 1}
+    assert not cluster.joining(store.load())
+
+
+def test_a_removal_that_cannot_copy_the_rows_keeps_the_server(store, tmp_path) -> None:  # noqa: F811
+    clustered(store)
+    life = Lifecycle(store, tmp_path, break_at="cluster.sh wait")
+    with pytest.raises(FleetError, match="previous state is active again"):
+        life.ops.remove("ch-1")
+    assert cluster.replicas(store.load()) == {"ch-1": 1, "control-1": 1}
+    assert not life.ran("drop-replica")
+
+
+def keeper_host(store: FleetState) -> None:  # noqa: F811
+    clustered(store)
+    add(store, member("ck-4", "clickhouse-keeper", 64))
+
+
+def test_a_keeper_replacement_that_fails_leaves_the_quorum_it_started_with(store, tmp_path) -> None:  # noqa: F811
+    keeper_host(store)
+    life = Lifecycle(store, tmp_path, break_at="reconfig add")
+    with pytest.raises(FleetError, match="previous state is active again"):
+        life.ops.replace("ck-1", "ck-4")
+    assert cluster.keepers(store.load()) == {"ck-1": 1, "ck-2": 2, "ck-3": 3}
+    assert life.ran("reconfig remove", "4")
+    # The id is spent, so a second attempt starts on a new volume.
+    assert cluster.section(store.load())["next_keeper_id"] == 5
+
+
+def test_a_dead_keeper_is_disabled_before_anything_is_activated(store, tmp_path) -> None:  # noqa: F811
+    keeper_host(store)
+    life = Lifecycle(store, tmp_path)
+    life.ops.replace("ck-1", "ck-4", failed=True)
+    assert cluster.keepers(store.load()) == {"ck-2": 2, "ck-3": 3, "ck-4": 4}
+    assert store.load()["nodes"]["ck-1"]["enabled"] is False
+    assert not life.ran("ck-1:")
+    disabled = life.log.index("ck-1 is marked failed: it is disabled and not contacted")
+    assert disabled < next(index for index, line in enumerate(life.log) if line.startswith("activating: "))
+
+
+def test_a_dead_server_leaves_without_being_contacted(store, tmp_path) -> None:  # noqa: F811
+    clustered(store)
+    life = Lifecycle(store, tmp_path)
+    life.ops.remove("ch-1", failed=True)
+    assert cluster.replicas(store.load()) == {"control-1": 1}
+    assert store.load()["nodes"]["ch-1"]["enabled"] is False
+    assert not life.ran("ch-1:")
+    assert life.ran("control-1:", "drop-replica ch-1")
+
+
+def test_a_second_shard_refuses_the_way_back_to_one_server(store, tmp_path) -> None:  # noqa: F811
+    clustered(store, replicas={"control-1": 1, "ch-1": 2})
+    life = Lifecycle(store, tmp_path)
+    with pytest.raises(ValidationError, match="point of no return"):
+        life.ops.disable()
+    assert not life.log

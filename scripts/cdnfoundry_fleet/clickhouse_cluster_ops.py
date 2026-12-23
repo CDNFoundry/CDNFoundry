@@ -2,7 +2,8 @@
 
 A new member holds its rows before anything reads it, and a leaving one stops only after another member holds every row
 it took. A change that would leave a shard without a replica or the quorum without a member is refused. A failed step
-restores the inventory from before the change and activates it.
+restores the inventory from before the change and activates it. Some changes pass a point of no return, after which
+going back would lose rows or members: from there a rollback keeps the change and finishes it.
 """
 from __future__ import annotations
 
@@ -138,13 +139,33 @@ class ClickHouseOps:
         except Exception as exc:
             self.say(f"clickhouse {action} {node} failed: {exc}")
             try:
-                self.rollback()
+                outcome = self.rollback()
             except Exception as again:
                 self._finish("failed")
                 raise FleetError(f"clickhouse {action} {node} failed ({exc}) and the rollback did not finish ({again}). Fix the cause, then run `clickhouse rollback`") from exc
-            raise FleetError(f"clickhouse {action} {node} failed ({exc}); the previous state is active again") from exc
+            kept = "the change was past its point of no return and is finished" if "finished" in outcome else "the previous state is active again"
+            raise FleetError(f"clickhouse {action} {node} failed ({exc}); {kept}") from exc
         self._finish("done")
         return result
+
+    def _remember(self, **undo: Any) -> None:
+        """What a rollback of the running change has to take away again."""
+        record = load_json(self.journal)
+        for key, value in undo.items():
+            record["undo"][key] = value
+        atomic_json(self.journal, record, 0o600)
+
+    def _checkpoint(self, **undo: Any) -> None:
+        """The point of no return: a rollback from here activates the inventory as it is now and finishes the change."""
+        record = load_json(self.journal)
+        record.update({"snapshot": copy.deepcopy(self.store.load()), "undo": undo, "forward": True})
+        atomic_json(self.journal, record, 0o600)
+
+    def _drop_replica(self, member: str, shard: int) -> None:
+        """Forget a server in Keeper, from another server of its shard. Without one, joining again cleans it up."""
+        state = self.store.load()
+        if any(number == shard and name != member for name, number in model.replicas(state).items()):
+            self._script(self._source(state, shard, without=member), "drop-replica", member)
 
     def _finish(self, status: str) -> None:
         record = load_json(self.journal)
@@ -164,12 +185,19 @@ class ClickHouseOps:
             self._finish_disable(finish)
             self._finish("done")
             return {"finished": record["action"], "node": record["node"]}
-        self.say(f"rolling back clickhouse {record['action']} {record['node']}")
+        forward = bool(record.get("forward"))
+        self.say(f"{'finishing' if forward else 'rolling back'} clickhouse {record['action']} {record['node']}")
         if convert := undo.get("revert"):
             # The conversion may be partly done. Turning it back needs the cluster settings it was made with.
             self._configure({**convert["cluster"], "quiesced": True})
             self._start_server(convert["node"])
             self._script(convert["node"], "revert")
+        if added := undo.get("quorum"):
+            # A member that joined the quorum for this change leaves it before its container stops.
+            try:
+                self._keeper(added["from"], f"reconfig remove '{added['id']}'")
+            except FleetError as exc:
+                self.say(f"  the quorum did not take member {added['id']} out: {exc}")
         self.store.restore(record["snapshot"])
         self.sync_network()
         if used := undo.get("generation"):
@@ -178,13 +206,20 @@ class ClickHouseOps:
         state = self.store.load()
         for name in sorted(model.replicas(state)) if model.enabled(state) else [monitoring_cluster.monitoring_host(state)]:
             self._start_server(name)
-        self._activate("the inventory from before the change")
+        self._activate("the inventory of the finished change" if forward else "the inventory from before the change")
         if model.enabled(state):
             self._reload()
         for node, service in undo.get("started", []):
             self._stop(node, service)
-        self._finish("rolled-back")
-        return {"rolled_back": record["action"], "node": record["node"]}
+        for shard, member in undo.get("drop", []):
+            try:
+                self._drop_replica(member, shard)
+            except FleetError as exc:
+                if forward:
+                    raise
+                self.say(f"  Keeper still lists {member}; adding it again cleans that up: {exc}")
+        self._finish("done" if forward else "rolled-back")
+        return {"finished" if forward else "rolled_back": record["action"], "node": record["node"]}
 
     def _require(self, plan: LifecyclePlan) -> None:
         if plan.refusal:
@@ -262,11 +297,12 @@ class ClickHouseOps:
             self._add(member, target)
             return {"added": member, "shard": target}
 
-        return self._guard("add", member, body, undo={"started": [[member, "clickhouse"]]})
+        return self._guard("add", member, body)
 
     def _add(self, member: str, shard: int) -> None:
         state = self.store.load()
         value = model.configuration(state)
+        self._remember(started=[[member, "clickhouse"]], drop=[[shard, member]])
         # Admitted by the firewalls and known by name first, but not yet read or written by anyone.
         self._configure({**value, "joining": {**value.get("joining", {}), member: shard}})
         self.say(f"  starting ClickHouse on {member}")
@@ -281,6 +317,7 @@ class ClickHouseOps:
         value = model.with_replica(self.store.load(), member, shard)
         value["joining"] = {name: number for name, number in value.get("joining", {}).items() if name != member}
         self._configure(value)
+        self._checkpoint()  # it takes rows from now on, which only a finished change keeps
         self._activate(f"the hosts read and write {member}")
         self._reload()
 
@@ -301,22 +338,25 @@ class ClickHouseOps:
             self.say(f"  {member} is marked failed: it is disabled and not contacted")
             self._configure(value)
             self.store.update_node(self.store.load(), member, {"enabled": False})
+            self._checkpoint(drop=[[shard, member]])  # a dead server is not brought back by a rollback
         else:
             # Out of the server list and the routers, but still admitted and known, so the others can finish copying from it.
             self._configure({**value, "joining": {**value.get("joining", {}), member: shard}})
         self._activate(f"the hosts no longer read or write {member}")
         self._reload()
-        keeper = self._source(self.store.load(), shard)
-        if not failed:
-            self.say(f"  waiting until {keeper} holds every row of shard {shard}")
-            self._script(keeper, "wait")
-            self._stop(member, "clickhouse")
-        self._script(keeper, "drop-replica", member)
         if failed:
+            self._drop_replica(member, shard)
             return
+        keeper = self._source(self.store.load(), shard)
+        self.say(f"  waiting until {keeper} holds every row of shard {shard}")
+        self._script(keeper, "wait")
         value = model.configuration(self.store.load())
         value["joining"] = {name: number for name, number in value.get("joining", {}).items() if name != member}
         self._configure(value)
+        # Keeper forgets the server next, so putting it back would leave it read only.
+        self._checkpoint(started=[[member, "clickhouse"]], drop=[[shard, member]])
+        self._stop(member, "clickhouse")
+        self._drop_replica(member, shard)
         self._activate(f"the hosts forget {member}")
         self._reload(routers=False)
 
@@ -336,17 +376,23 @@ class ClickHouseOps:
                 self._remove(member)
             return {"replaced": member, "with": other}
 
-        return self._guard("replace", member, body, undo={"started": [[other, "clickhouse-keeper" if keeper else "clickhouse"]]})
+        return self._guard("replace", member, body)
 
     def _replace_keeper(self, member: str, other: str, *, failed: bool = False) -> None:
         state = self.store.load()
         value = model.configuration(state)
         self._configure({**value, "joining": {**value.get("joining", {}), other: 0}})
         number = model.keeper_ids(self.store.load())[other]
+        # A later attempt takes a new id, and with it a new volume.
+        self._remember(started=[[other, "clickhouse-keeper"]], generation={"next_keeper_id": number + 1})
+        if failed:
+            self.say(f"  {member} is marked failed: it is disabled and not contacted")
+            self.store.update_node(self.store.load(), member, {"enabled": False})
         self._start_keeper(other)
         self._activate(f"the members know {other}")
         remaining = sorted(set(value["keepers"]) - {member})
         self.say(f"  adding {other} to the quorum")
+        self._remember(quorum={"from": remaining[0], "id": number})
         self._keeper(remaining[0], f"reconfig add 'server.{number}={model.keeper_name(other)}:{model.RAFT_PORT}'")
         self._wait(f"Keeper on {other}", lambda: self._keeper_ready(other))
         self.say(f"  taking {member} out of the quorum")
@@ -355,9 +401,9 @@ class ClickHouseOps:
         value["keepers"].pop(member)
         value["joining"] = {name: number for name, number in value.get("joining", {}).items() if name != other}
         self._configure(value)
-        if failed:
-            self.store.update_node(self.store.load(), member, {"enabled": False})
-        else:
+        # The quorum no longer has the old member, so the change only goes forward.
+        self._checkpoint(started=[] if failed else [[member, "clickhouse-keeper"]])
+        if not failed:
             self._stop(member, "clickhouse-keeper")
         self._activate(f"the hosts use {other} instead of {member}")
         self._reload(routers=False)
