@@ -43,20 +43,35 @@ and on demand. It always runs the code of the default branch, with a read-only t
    (a rebuilt project image counts when a newer base image digest removes the finding). When the sources disagree on the
    first fixed version, the later one is used. All of a day's fixes go into one candidate.
 
-   CI refuses more than the minimum severity: `composer audit` fails on any advisory Packagist lists, also for a
-   development package, and `npm audit` fails from moderate up. Such an advisory never starts a patch on its own, but it
-   joins a patch that has a qualifying fix, because the patch could not pass CI without it. If it has no fix in the same
-   major version, or Packagist or the GitHub Advisory Database does not answer, no candidate is pushed and the run
-   reports why.
+   CI insists on more than the minimum severity: `scripts/ci/dependency_audit.py` fails on any Composer advisory with a
+   fix, also for a development package, and on npm advisories from moderate up
+   ([rule](../docs/operations/security-patches.md#without-a-fix)). Such a fix never starts a patch on its own, but it
+   joins a patch that has a qualifying fix. CI and the run ask the same function
+   (`Packagist.releases_without` in `security_patch_sources.py`) whether a Composer range has a fixed release, also for a
+   range that ends in `<=`. A `rebuild` fix is claimed only when it is the whole patch, because a rebuild cannot be
+   proved before CI has built the images. If any source does not answer, no candidate is pushed.
 5. **Prepare the candidate.** A second job, also without a token, applies the smallest change on the base tag:
    `composer update <package> --with-dependencies --no-install --no-scripts --no-plugins` (only the packages that moved are
    kept from the new lockfile, because a newer Composer also rewrites the metadata of the others),
    `npm install <package>@<version> --package-lock-only --ignore-scripts --no-save`, `go get <module>@<version>` then
    `go mod tidy`, or an image reference change. It writes the release notes, regenerates the release index with the base
-   release's own generator, and runs the patch content check. Each fix is recorded with its advisory id, package or
+   release's own generator, and runs the patch content check. A fix the package manager cannot install is undone and
+   reported as blocked; without any installable fix there is no candidate. Composer runs with
+   `COMPOSER_NO_SECURITY_BLOCKING=1`, because Composer 2.9 and later otherwise refuse to resolve a set that holds an
+   open advisory, even one without a fix. `composer install` from the lock is not affected. A developer who meets that
+   refusal adds `--no-blocking` to `composer update`; the CI audit still judges the result. Each fix is recorded with its advisory id, package or
    image, the shipped and fixed version or digest, the sources and a link.
 
 A day without a qualifying fix changes no branch, tag, or release.
+
+### What turns a run red {#red-runs}
+
+Only a real error: a candidate that breaks the patch content rule, a package manager failure that is neither a silent
+registry nor an impossible version, a branch or tag push that is refused, a missing app token or signing key, a
+publication that cannot be confirmed, or a failed test in the qualification run. A silent source or registry ends the
+daily run green as `not-fully-checked`. A rebuild that does not clear its finding is not tagged and does not fail.
+Candidates qualify with `CDNF_SECURITY_REPORT_ONLY` set by `ci.yml`, so audits and image scans report there without
+failing. Branches made from releases older than this rule run their own older `ci.yml`.
 
 ### Results {#results}
 
@@ -87,15 +102,15 @@ A dry run writes no feed.
 These are reported in the run summary, never skipped silently:
 
 - the fix exists only in a new major version;
-- an advisory without a fix in the same major version makes the dependency audit of CI refuse every patch;
+- the package manager cannot install the fix beside the other requirements;
+- a rebuild finding beside other fixes, which the patch does not claim;
 - there is no upstream fix, or no newer image in the same tag line fixes it;
 - the candidate needs a change the patch content rule forbids (the prepare job fails and names the rule).
 
-A High or Critical finding without a fix would also fail the image scan gate of CI. For that case only, the owner can add
-a time-limited exception to `security/patch-exceptions.yaml` on the default branch: the advisory id, an expiry at most
-90 days ahead, the evidence that it cannot be exploited, and who approved it. The finding is then listed as accepted in
-the release notes of every patch published until the expiry. Expired or incomplete entries are ignored and reported.
-There is no permanent ignore.
+A finding without a fix fails no check and needs no entry anywhere. The owner may still record an accepted High or
+Critical finding in `security/patch-exceptions.yaml` on the default branch: the advisory id, an expiry at most 90 days
+ahead, the evidence that it cannot be exploited, and who approved it. It is then listed as accepted, not blocked, and
+named in the release notes of every patch until the expiry. Expired or incomplete entries are ignored and reported.
 
 ### Run it by hand {#dry-run}
 
