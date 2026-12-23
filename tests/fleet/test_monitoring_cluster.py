@@ -145,6 +145,7 @@ def test_an_alertmanager_cluster_of_three_and_its_fallback(store, tmp_path) -> N
         config = read(bundles, name, "generated/monitoring/alertmanager.yml")
         assert config["route"]["routes"][0] == {"receiver": "independent", "continue": True, "matchers": ["alertname != Watchdog"]}
         assert (bundles / name / "secrets/alert-fallback-url").read_text() == "https://alerts.example.com/hook"
+        assert "chown 0:82 secrets/alert-fallback-url" in (bundles / name / "validate.sh").read_text() + (bundles / name / "start.sh").read_text()
     assert compose(bundles, "control-1")["alertmanager"]["environment"]["ALERT_RECEIVER_URL"] == "http://web:8080/internal/alertmanager"
     assert compose(bundles, "obs-1")["alertmanager"]["environment"]["ALERT_RECEIVER_URL"] == "https://control.ops.example.com/internal/alertmanager"
     firewall = (bundles / "obs-1/firewall.sh").read_text()

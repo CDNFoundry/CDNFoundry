@@ -1734,6 +1734,13 @@ fi
 chown 0:82 secrets/metrics-token
 chmod 0640 secrets/metrics-token
 """
+        if monitoring_cluster.enabled(state):
+            # The second address Alertmanager notifies, readable by the group Alertmanager joins.
+            key_permissions += """if [ -f secrets/alert-fallback-url ]; then
+    chown 0:82 secrets/alert-fallback-url
+    chmod 0640 secrets/alert-fallback-url
+fi
+"""
         if node["role"] == "control":
             key_permissions += ha.permissions_snippet(state, node)
             key_permissions += """chown 0:1000 secrets/valkey.conf
