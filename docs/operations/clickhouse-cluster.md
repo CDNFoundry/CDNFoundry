@@ -182,10 +182,12 @@ Only tables that keep rows longer than `--after-days` use it. Turn it off with `
 
 ## Exact counts
 
-Request counts stay exact through retries and failures with one exception:
+Request counts, traffic totals, and usage stay exact through retries and failures with one exception:
 
 - A replica recognises a group of records that it already stored and ignores it, so a repeated write does not count twice. For that, the collector gives every record its own id, so two records that only look the same are both counted.
 - When a hub is lost after it saved a group on its disk but before the edge got the answer, the edge sends the group to the other hub. When the first hub returns, that group is stored a second time. This needs a failure within the fraction of a second between saving and answering.
+
+Request rows, security events, and DNS events are delivered at least once, as on a single server. The server records when each row arrived, so a batch that is sent again looks new and is stored again. That happens when a server or a shard fails in the middle of a write. You may then see a request twice in **Logs** or a Log Push file, with the same event id, and DNS query totals can be a little high for that batch. Request counts and usage come from the count records and are not affected.
 
 ## Limits
 

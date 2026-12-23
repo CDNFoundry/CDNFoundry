@@ -180,11 +180,11 @@ class Fleet:
                 base = {"occurred_at": now, "domain_id": domain, "hostname": f"d{domain}.example.test", "method": "GET", "path": "/",
                         "status": 200, "cache_status": "HIT", "client_ip": "203.0.113.9", "country": "SG", "continent": "AS",
                         "security_action": "allow"}
-                # Two equal count records: both must be stored.
+                # Two equal count records: both must be stored. The request rows are samples the records already count.
                 events += [{**base, "event_type": "request_count", "requests": 5}] * 2
-                events += [{**base, "event_type": "request"}] * 3
-                expected["hourly"][domain] = expected["hourly"].get(domain, 0) + 13
-                expected["usage"][domain] = expected["usage"].get(domain, 0) + 13
+                events += [{**base, "event_type": "request", "counted": 1}] * 3
+                expected["hourly"][domain] = expected["hourly"].get(domain, 0) + 10
+                expected["usage"][domain] = expected["usage"].get(domain, 0) + 10
                 expected["rows"][domain] = expected["rows"].get(domain, 0) + 3
             request = urllib.request.Request(f"http://127.0.0.1:{port}/", data=json.dumps(events).encode(),
                                              headers={"Authorization": authorization, "Content-Type": "application/json"})
@@ -192,6 +192,11 @@ class Fleet:
                 assert response.status == 200, response.status
 
     def exact(self, expected: dict, label: str, node: str = "control-1", timeout: int = 420) -> None:
+        """Counts must be equal. Request rows are stored at least once: a batch sent again can store them twice."""
+        def settled(found: dict) -> bool:
+            return (found.get("hourly") == expected["hourly"] and found.get("usage") == expected["usage"]
+                    and set(found.get("rows", {})) == set(expected["rows"]) and all(found["rows"][k] >= v for k, v in expected["rows"].items()))
+
         deadline = time.time() + timeout
         found: dict = {}
         while time.time() < deadline:
@@ -199,14 +204,15 @@ class Fleet:
                 found = self.totals(node)
             except RuntimeError as exc:
                 found = {"error": str(exc)[-300:]}
-            if found == expected:
+            if settled(found):
                 break
             time.sleep(5)
-        assert found == expected, f"{label}: expected {expected}\nfound {found}"
+        assert settled(found), f"{label}: expected {expected}\nfound {found}"
         time.sleep(12)  # a late second delivery would show now
         again = self.totals(node)
-        assert again == expected, f"{label}: counts grew after settling: {again}"
-        print(f"PASS exact counts: {label}: {sum(expected['hourly'].values())} requests, {sum(expected['rows'].values())} raw rows", flush=True)
+        assert settled(again), f"{label}: counts changed after settling: {again}"
+        twice = sum(again["rows"].values()) - sum(expected["rows"].values())
+        print(f"PASS exact counts: {label}: {sum(expected['hourly'].values())} requests, {sum(expected['rows'].values())} request rows sent, {twice} stored twice", flush=True)
 
     def container(self, node: str, action: str, service: str) -> None:
         self.shell(node, f"docker compose --env-file .env.prod {action} {service}")
@@ -259,19 +265,26 @@ def scenario(fleet: Fleet) -> None:
     fleet.send(expected, 5)
     fleet.exact(expected, "through a hub into the cluster")
 
-    # The same batch inserted again is recognised, in the raw table and in the rollups; the ingest time does not defeat it.
-    batch = "\n".join(json.dumps({"occurred_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.000"), "domain_id": 701,
-                                  "event_id": str(uuid.uuid4()), "event_type": "request", "security_action": "allow", "hostname": "d701.example.test"})
-                      for _ in range(100))
+    # The same batch of count records inserted again is recognised. A second batch that differs only by its ids is counted.
+    def records() -> str:
+        return "\n".join(json.dumps({"occurred_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.000"), "domain_id": 701,
+                                     "event_id": str(uuid.uuid4()), "requests": 1, "hostname": "d701.example.test"}) for _ in range(100))
+
     password = parse_env(fleet.deployed / "control-1" / ".env.prod")["CLICKHOUSE_INGEST_PASSWORD"]
-    for _ in range(3):
+
+    def insert(batch: str) -> None:
         sh("docker", "compose", "--env-file", ".env.prod", "exec", "-T", "clickhouse", "clickhouse-client", "--user", "cdnf_ingest", "--password", password,
-           "-q", "INSERT INTO cdnf.edge_events FORMAT JSONEachRow", stdin=batch, cwd=fleet.deployed / "control-1",
+           "-q", "INSERT INTO cdnf.edge_count_events FORMAT JSONEachRow", stdin=batch, cwd=fleet.deployed / "control-1",
            env={**os.environ, "COMPOSE_PROJECT_NAME": fleet.project("control-1")})
         time.sleep(2)
-    for key in ("hourly", "usage", "rows"):
-        expected[key][701] += 100
-    fleet.exact(expected, "one batch inserted three times")
+
+    first = records()
+    for _ in range(3):
+        insert(first)
+    insert(records())
+    for key in ("hourly", "usage"):
+        expected[key][701] += 200
+    fleet.exact(expected, "one batch inserted three times counts once, another like it counts too")
 
     # A hub dies: the other receives. Then it returns.
     fleet.container("hub-a", "kill", "telemetry-hub")

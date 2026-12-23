@@ -32,7 +32,7 @@ HUB_BUFFERS = {"clickhouse_edge": 4 * GIGABYTE, "clickhouse_edge_counts": GIGABY
 # About 100,000 rows or 5 seconds a table; the byte bound caps the memory one batch can take.
 HUB_BATCH = {"max_events": 100000, "max_bytes": 33554432, "timeout_secs": 5}
 CERTIFICATES = "/etc/cdnf/telemetry"
-# The tables whose rows carry an id the collector sets, so a stored batch is recognised when it is sent again.
+# The transforms whose output carries an id the collector sets: two equal count records stay two, and a row keeps its id when sent again.
 IDENTIFIED = ("safe_edge_events", "safe_dns_events")
 
 
