@@ -168,3 +168,28 @@ def test_the_command_records_the_change(store: FleetState, tmp_path: Path, capsy
     assert rows["sin"]["enabled"] and not rows["fra"]["enabled"] and rows["sin"]["hosts"][0]["addresses"] == ["10.1.0.1"]
     assert main([*command, "enable", "fra"]) != 0
     assert main([*command, "disable", "sin"]) == 0
+
+
+def test_a_host_network_host_binds_its_own_ports_and_filters_them_on_input(store: FleetState, source_repo: Path, tmp_path: Path) -> None:  # noqa: F811
+    with_cells(source_repo)
+    fleet(store)
+    turn_on(store)
+
+    def on_the_host_network(state: dict[str, Any]) -> dict[str, Any]:
+        state["nodes"]["sin-2"].setdefault("extra_env", {})["EDGE_RUNTIME_STORE"] = "true"
+        state["features"]["host_network"] = {"hosts": {"sin-2": {"stage": "active"}}}
+        return state
+
+    change(store, on_the_host_network)
+    peer_compose = {"services": {name: {"network_mode": "host", "environment": {}, "volumes": []} for name in ("cell-01", "cell-02")}}
+    peer_cache.apply_compose(store.load(), store.load()["nodes"]["sin-2"], peer_compose)
+    cell = peer_compose["services"]["cell-02"]
+    assert cell["environment"]["EDGE_PEER_LISTEN"] == "10.1.0.2:18602,[fd00:1::2]:18602" and "ports" not in cell
+    from cdnfoundry_fleet.firewall import render_firewall_script
+
+    firewall = render_firewall_script(store.load(), store.load()["nodes"]["sin-2"])
+    assert '"$ipt" -w -A "$input" -p tcp --dport "18601" -s "10.1.0.1" -j RETURN' in firewall
+    assert '"$ipt" -w -A "$input" -p tcp --dport "18601" -j DROP' in firewall
+    assert '--ctorigdstport "18601"' not in firewall
+    # The other hosts of the PoP still publish through Docker and dial the same ports.
+    assert '--ctorigdstport "18601"' in render_firewall_script(store.load(), store.load()["nodes"]["sin-1"])

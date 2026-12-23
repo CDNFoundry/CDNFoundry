@@ -121,9 +121,12 @@ def apply_compose(state: dict[str, Any], node: dict[str, Any], compose: dict[str
         cells.append(cell)
         service["environment"] = {**service.get("environment", {}), "EDGE_PEER_CACHE": "true"}
         service["volumes"] = [*service.get("volumes", []), f"./{SECRETS}/{name}:{MOUNT}:ro"]
-        service["ports"] = [*service.get("ports", []), *(
-            f"[{a}]:{port(cell)}:{CONTAINER_PORT}/tcp" if ":" in a else f"{a}:{port(cell)}:{CONTAINER_PORT}/tcp"
-            for a in addresses(state, node["name"]))]
+        own = [f"[{a}]" if ":" in a else a for a in addresses(state, node["name"])]
+        if service.get("network_mode") == "host":
+            # Every cell shares the host's ports here, so each binds its own port on the private addresses only.
+            service["environment"]["EDGE_PEER_LISTEN"] = ",".join(f"{a}:{port(cell)}" for a in own)
+        else:
+            service["ports"] = [*service.get("ports", []), *(f"{a}:{port(cell)}:{CONTAINER_PORT}/tcp" for a in own)]
     return sorted(cells)
 
 
