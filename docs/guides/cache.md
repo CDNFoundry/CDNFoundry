@@ -35,6 +35,8 @@ flowchart LR
     e3@{ animate: true }
 ```
 
+By default each edge host caches on its own. An operator can let the hosts of one PoP share their caches: see [One cache per PoP](../operations/peer-cache.md). The key and the purge below are the same either way.
+
 Code path: `docker/openresty/runtime.lua` (`request_cache_key`) for the key in the cell, and `core/app/Support/CacheKey.php` for the same key in the control plane.
 
 ## How a purge reaches every cell
