@@ -29,6 +29,19 @@ class RequestLogExportTest extends TestCase
     use BuildsRequestLogs;
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // The test storage is small and other tests write to it, so the real free space would decide the answer.
+        ExportRequestLogs::$freeBytes = fn (): int => ExportRequestLogs::MAX_BYTES;
+    }
+
+    protected function tearDown(): void
+    {
+        ExportRequestLogs::$freeBytes = null;
+        parent::tearDown();
+    }
+
     private function run_export(Operation $operation): Operation
     {
         (new ExportRequestLogs($operation->id))->handle(app(AnalyticsStore::class));
@@ -304,6 +317,17 @@ class RequestLogExportTest extends TestCase
 
         $this->assertStringStartsWith('export_stalled', Operation::query()->findOrFail($id)->error);
         Livewire::actingAs($user)->test(RequestLogExports::class)->assertSee('The export stopped making progress. Try again.');
+    }
+
+    public function test_new_exports_are_refused_while_the_disk_has_less_room_than_one_export(): void
+    {
+        Queue::fake();
+        [$user, $domain] = $this->ownedDomain();
+        ExportRequestLogs::$freeBytes = fn (): int => ExportRequestLogs::MAX_BYTES - 1;
+
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/logs/requests/exports")
+            ->assertStatus(503)->assertJsonPath('code', 'export_storage_full');
+        $this->assertSame(0, Operation::query()->where('type', ExportRequestLogs::TYPE)->count());
     }
 
     public function test_new_exports_are_refused_while_stored_exports_are_at_their_total_limit(): void

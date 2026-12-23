@@ -14,6 +14,7 @@ use App\Support\Cluster;
 use App\Support\LogFilters;
 use App\Support\PlatformSettings;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -118,6 +119,9 @@ class ExportRequestLogs implements ShouldQueue
             });
     }
 
+    /** Set by tests only, so their result does not depend on how full the machine they run on is. */
+    public static ?Closure $freeBytes = null;
+
     /** Room for one more export of the largest size, both under the total for stored exports and on the disk itself. */
     public static function hasRoom(): bool
     {
@@ -126,7 +130,7 @@ class ExportRequestLogs implements ShouldQueue
         foreach ($disk->files('log-exports') as $file) {
             $stored += (int) $disk->size($file);
         }
-        $free = @disk_free_space($disk->path(''));
+        $free = self::$freeBytes === null ? @disk_free_space($disk->path('')) : (self::$freeBytes)();
 
         return $stored + self::MAX_BYTES <= self::MAX_STORED_BYTES && ($free === false || $free >= self::MAX_BYTES);
     }
