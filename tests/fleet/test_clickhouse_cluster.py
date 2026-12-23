@@ -200,8 +200,8 @@ def test_a_networked_cluster_and_hubs_need_no_entered_address(store, tmp_path) -
     replica = compose(bundles, "ch-1")["clickhouse"]
     assert f"control-1.clickhouse.internal:{numbers['control-1']}" in replica["extra_hosts"]
     assert f"{numbers['ch-1']}:9009:9009/tcp" in replica["ports"]
-    assert f"server {numbers['ch-1']}:8123" in read(bundles, "control-1", "generated/clickhouse/router.conf")
-    assert f"server {numbers['hub-eu']}:6441" in read(bundles, "edge-eu", "generated/telemetry/relay.conf")
+    assert f"server {numbers['ch-1']}:8123" in (bundles / "control-1/generated/clickhouse/router.conf").read_text()
+    assert f"server {numbers['hub-eu']}:6441" in (bundles / "edge-eu/generated/telemetry/relay.conf").read_text()
     assert f"{numbers['hub-eu']}:6441:6441/tcp" in compose(bundles, "hub-eu")["telemetry-hub"]["ports"]
 
 
