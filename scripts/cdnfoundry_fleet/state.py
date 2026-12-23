@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import application, database_cluster, monitoring_cluster
-from . import databases, ha, host_network, packet_filter, peer_cache, rollout
+from . import databases, ha, host_network, network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
@@ -273,6 +273,7 @@ class FleetState:
             raise ValidationError("Invalid upload scanner mode")
         rollout.normalize_settings(features.get("rollout"))
         host_network.validate(features)
+        network.validate(state)
         packet_filter.validate(features)
         peer_cache.validate(features)
 
@@ -509,6 +510,8 @@ class FleetState:
                 "repository": config.get("repository"),
                 "region": config.get("region") or "us-east-1",
             }
+        elif feature == "network":
+            candidate["features"][feature] = config
         elif feature == "rollout":
             candidate["features"][feature] = rollout.normalize_settings(config)
         elif feature == "databases":
@@ -542,6 +545,9 @@ class FleetState:
                 section.update(normalize_external(config, previous))
             if mode == "distributed":
                 section["masters"] = list(config.get("masters") or previous.get("masters") or choose_masters(candidate))
+                # A cluster's members know each other by address, so the choice is made once, when the cluster is formed.
+                if previous.get("network") or (previous.get("mode") != "distributed" and network.enabled(candidate)):
+                    section["network"] = True
             candidate["features"][feature] = section
         elif feature == monitoring_cluster.FEATURE:
             clean = monitoring_cluster.normalize(config)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
-from . import application, database_cluster, monitoring_cluster, peer_cache
+from . import application, database_cluster, monitoring_cluster, network, peer_cache
 from .dns_distribution import lightning_enabled
 from .host_network import stage_of
 from .object_store import NODE_PORTS
@@ -72,6 +72,23 @@ def _restricted_rules(rules: list[tuple[int, str] | tuple[int, str, str]]) -> st
     return "\n".join(lines) + "\n"
 
 
+def _admitted_rules(rules: list[tuple[int, str, str]]) -> str:
+    """Sources admitted to a port over a private path of the network, ahead of the default-deny of that port."""
+    if not rules:
+        return ""
+    lines = ["    # Peers on a private path."]
+    for version, command in ((4, "iptables"), (6, "ip6tables")):
+        chosen = [rule for rule in rules if ipaddress.ip_address(rule[2]).version == version]
+        if not chosen:
+            continue
+        lines.append(f'    if [ "$ipt" = "{command}" ]; then')
+        for port, proto, source in chosen:
+            lines.append(f'        "$ipt" -w -A "$forward" -p {proto} -m conntrack --ctorigdstport "{port}" --ctdir ORIGINAL -s "{source}" -j RETURN')
+            lines.append(f'        "$ipt" -w -A "$input" -p {proto} --dport "{port}" -s "{source}" -j RETURN')
+        lines.append("    fi")
+    return "\n".join(lines) + "\n"
+
+
 def _restricted_input_rules(rules: list[tuple[int, str]]) -> str:
     """The same admission for a listener a host network container binds itself, so it is judged on the input path."""
     if not rules:
@@ -127,6 +144,9 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
     case "$ipt" in ip6tables) mask=64 ;; esac
     "$ipt" -w -A "$input" -p tcp -m multiport --dports 80,443 --syn -m connlimit --connlimit-above {per_source} --connlimit-mask "$mask" -j REJECT --reject-with tcp-reset
 '''
+    admitted = _admitted_rules(network.private_firewall(state, node))
+    # The tunnel's own filter must stay ahead of these chains, so it is applied again after them.
+    tunnel = "\n# The private network tunnel.\nif [ -f /etc/cdnfoundry/network/rules.sh ]; then sh /etc/cdnfoundry/network/rules.sh; fi" if network.enabled(state) else ""
     restricted = _restricted_rules(application.firewall_rules(state, node) + database_cluster.firewall_rules(state, node)
                                    + monitoring_cluster.firewall_rules(state, node["name"]) + peer_published)
     return f"""#!/usr/bin/env sh
@@ -171,7 +191,7 @@ apply_family() {{
     # Traffic between containers on this host arrives on a Docker bridge and is not judged here.
     "$ipt" -w -A "$forward" -i docker0 -j RETURN
     "$ipt" -w -A "$forward" -i 'br-+' -j RETURN
-    # Forwarded (Docker-published) ports: judge the connection's original destination port.
+{admitted}    # Forwarded (Docker-published) ports: judge the connection's original destination port.
     for entry in $FORWARDED_PORTS; do
         port="${{entry%/*}}"; proto="${{entry#*/}}"
         for source in $fleet; do
@@ -197,7 +217,7 @@ apply_family() {{
 }}
 
 apply_family iptables "$FLEET_V4"
-apply_family ip6tables "$FLEET_V6"
+apply_family ip6tables "$FLEET_V6"{tunnel}
 
 # Docker's own chains are rebuilt on boot, so the rules are applied again before containers return.
 if [ -d /run/systemd/system ] && [ "${{1:-}}" != "--no-boot-unit" ]; then

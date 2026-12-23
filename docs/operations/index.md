@@ -53,6 +53,7 @@ metrics.
 
 ## Edge traffic and addresses
 
+- [How nodes connect](node-connections.md): private networks and WireGuard tunnels between the nodes, set up by Fleet.
 - [Edge host network mode](edge-host-network.md): the optional mode in which cells listen on the pool addresses themselves, with no relay.
 - [Edge gateway ingress](gateway-ingress.md): service-address binding, Host/SNI routing, migration, last-valid
   recovery, metrics, and scale evidence.
@@ -65,7 +66,7 @@ metrics.
 ## Prepare for and recover from failure
 
 - [Control-plane high availability](control-plane-high-availability.md): add an optional warm standby control node.
-- [Set up control-plane HA step by step](set-up-control-plane-ha.md): add the standby over a local network or WireGuard, check it, and practise a switchover.
+- [Set up control-plane HA step by step](set-up-control-plane-ha.md): add the standby, check it, and practise a switchover.
 - [Backup and recovery](backup-and-recovery.md): read it before an incident.
 - [Incident runbooks](runbooks.md): bounded recovery steps.
 - [Troubleshooting](../troubleshooting/index.md): diagnosis that starts from a symptom.

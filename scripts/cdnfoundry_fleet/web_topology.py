@@ -51,6 +51,34 @@ def skipped_list(skipped: list[dict[str, str]]) -> str:
     return '<ul class="attention">' + "".join(f'<li><b>{esc(s["topic"])}.</b> {rich(s["reason"])}</li>' for s in skipped) + "</ul>"
 
 
+PATH_WORDS = {"private": "Private", "tunnel": "Tunnel", "entered": "Entered", "": "No path"}
+
+
+def links_section(links: dict[str, dict[str, Any]], wanted: list[str], status: dict[str, Any] | None, table: Any) -> str:
+    """Every pair of nodes that talk, with what the last check found. A link the check never saw says so."""
+    checked = {"|".join(row["nodes"]): row for row in (status or {}).get("links", [])}
+    rows = []
+    for name in sorted({*links, *wanted}):
+        link, found = links.get(name, {}), checked.get(name)
+        pair = name.split("|")
+        addresses = "<br>".join(f"{esc(node)} <code>{esc(link['addresses'][node])}</code>" for node in pair) if link else "-"
+        if not link:
+            state = wv.state_word("bad", "Problem") + " Run <code>network apply</code>."
+        elif found is None or found.get("path") != link["path"] or found.get("addresses") != link["addresses"]:
+            state = wv.state_word("", "Not checked")
+        elif found["problem"]:
+            state = wv.state_word("bad", "Problem") + " " + rich(found["problem"])
+        else:
+            state = wv.state_word("ok", "Up")
+        age = found.get("handshake") if found else None
+        rows.append([node_links(pair), PATH_WORDS[link.get("path", "")], addresses, "-" if age is None else f"{esc(age)} s ago", state])
+    body = (table(["Nodes", "Path", "Addresses", "Last handshake", "State"], rows, label="Private network links") if rows
+            else '<p class="empty">No two nodes need a path yet.</p>')
+    checked_at = (status or {}).get("checked_at")
+    note = f"Last checked {esc(checked_at)}." if checked_at else "The links have not been checked yet."
+    return f'<div data-testid="network-links">{body}</div><p class="hint">{note} Checking is read-only.</p>'
+
+
 def addresses_table(addresses: list[dict[str, Any]], table: Any) -> str:
     rows = [[esc(a["address"]), node_links(a["nodes"]), esc(", ".join(a["locations"]) or "-"), esc(len(a["nodes"]))] for a in addresses]
     return table(["Shared address", "Served by", "Locations", "Nodes"], rows, numeric={3}, label="Shared nameserver addresses")

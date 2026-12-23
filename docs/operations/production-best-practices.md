@@ -40,6 +40,7 @@ Use [Fleet rollouts](fleet-rollouts.md) for the supported canary workflow.
 - Allow edge agents to initiate outbound mTLS; do not require inbound control
   access to every edge.
 - Separate management inventory addresses from customer service addresses.
+- Where nodes must talk and share no private network, turn on the [private network](node-connections.md) instead of configuring tunnels by hand.
 - Bind shared listeners to the exact public address when it is assigned
   directly to the host, or to a distinct private address behind one-to-one NAT.
   Never use a wildcard as a service-address mapping.

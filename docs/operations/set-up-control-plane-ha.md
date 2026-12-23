@@ -1,11 +1,11 @@
 ---
 title: Set up control-plane HA step by step
-description: Add a standby control node on a local network or over a WireGuard tunnel, check it, practise a switchover, and remove it again.
+description: Add a standby control node, let Fleet connect the two hosts, check it, practise a switchover, and remove it again.
 ---
 
 # Set up control-plane HA step by step
 
-This page walks you through adding a standby control node to a running installation. It covers both ways to connect the two control nodes: a **local (private) network** and a **WireGuard tunnel** over the public internet. Pick one in step 2.
+This page walks you through adding a standby control node to a running installation. Fleet connects the two hosts itself; you do not set up a network by hand.
 
 For what high availability is, what it does not do, and the failure runbook, read [Control-plane high availability](control-plane-high-availability.md). This page is the hands-on setup.
 
@@ -52,94 +52,30 @@ Throughout this page the active node is `control-1` at `203.0.113.10`, and the n
    cdnfoundry-fleet dns-names --standby-address 203.0.113.11 --check
    ```
 
-## 2. Connect the two nodes privately
+## 2. Turn the private network on
 
-PostgreSQL and Valkey replicate between the nodes. That traffic must never cross the public internet unencrypted, so Fleet refuses a replication address that is not private. Choose the option that matches your hosts.
+PostgreSQL and Valkey replicate between the two nodes, and that traffic never crosses the public internet unencrypted. Fleet connects the two hosts for you: over their private network when they have one, and otherwise through a WireGuard tunnel that it installs.
 
-### Option A: both hosts are on the same private network
+Once per installation, see the plan and accept it:
 
-Use this when both servers share a private LAN or VLAN (for example `10.0.0.0/24`) with a private address on each host.
+```sh
+cdnfoundry-fleet network plan
+cdnfoundry-fleet network apply
+```
 
-1. Check that each host has exactly one private address:
+**Expected result:** `network apply` ends with `"status": "applied"`. With one control node there may be nothing to connect yet; accepting turns the feature on, and `add-standby` then connects the pair. See [How nodes connect](node-connections.md).
 
-   ```sh
-   ip -o -4 addr show scope global
-   ```
-
-   **Expected result:** one address in a private range (`10.x`, `172.16-31.x`, or `192.168.x`) per host, besides the public one.
-
-2. Check that the hosts reach each other on it (`ping 10.0.0.2` from `control-1`).
-
-3. Open TCP ports `5432` (control database), `5433` (PowerDNS database), and `6379` (Valkey) between those two addresses only. Do not open them to anything else.
-
-Fleet reads each host's one private address over SSH by itself. You do not pass an address. If a host has several private addresses, Fleet stops and tells you to pass them (step 4).
-
-### Option B: the hosts only have public addresses (WireGuard)
-
-Use this when the two servers are in different data centers or networks. WireGuard builds an encrypted private network between them. The replication addresses are the tunnel addresses.
-
-1. Install WireGuard on both hosts and create a key pair on each:
-
-   ```sh
-   sudo apt-get update && sudo apt-get install -y wireguard
-   cd /etc/wireguard && sudo sh -c 'umask 077; wg genkey | tee wg0.key | wg pubkey > wg0.pub'
-   sudo cat /etc/wireguard/wg0.pub        # the public key to give the other host
-   ```
-
-2. On `control-1`, create `/etc/wireguard/wg0.conf`. Replace `<control-1 private key>` with the contents of its `wg0.key` and `<control-2 public key>` with the other host's `wg0.pub`:
-
-   ```ini
-   [Interface]
-   Address = 10.77.0.1/24
-   ListenPort = 51820
-   PrivateKey = <control-1 private key>
-
-   [Peer]
-   PublicKey = <control-2 public key>
-   AllowedIPs = 10.77.0.2/32
-   Endpoint = 203.0.113.11:51820
-   PersistentKeepalive = 25
-   ```
-
-   On `control-2`, create the mirror image: `Address = 10.77.0.2/24`, its own private key, `AllowedIPs = 10.77.0.1/32`, `Endpoint = 203.0.113.10:51820`, and the public key of `control-1`.
-
-   Keep the file private (`chmod 600`). The private key never leaves its host.
-
-3. Allow UDP `51820` between the two public addresses, then start the tunnel on both hosts:
-
-   ```sh
-   sudo systemctl enable --now wg-quick@wg0
-   ```
-
-4. Check it:
-
-   ```sh
-   ping -c 2 10.77.0.2          # from control-1
-   sudo wg show                 # "latest handshake" is a few seconds ago
-   ```
-
-   **Expected result:** the ping answers and `wg show` reports a recent handshake.
-
-`10.77.0.0/24` is only an example. Any private range that does not clash with your other networks works. Fleet accepts it because it is a private address.
+If you already have a private network or VPN between the hosts and want Fleet to leave it as it is, skip this step. `add-standby` reads each host's one private address over SSH, or takes `--replication-address` and `--active-replication-address`.
 
 ## 3. Add the standby
 
 Run this on your workstation. It needs the vault passphrase as usual.
 
-- Local network (option A):
+```sh
+cdnfoundry-fleet control add-standby 203.0.113.11 --ssh-user ubuntu
+```
 
-  ```sh
-  cdnfoundry-fleet control add-standby 203.0.113.11 --ssh-user ubuntu
-  ```
-
-- WireGuard (option B): pass the tunnel addresses, because the public address is not private and Fleet must not guess:
-
-  ```sh
-  cdnfoundry-fleet control add-standby 203.0.113.11 --ssh-user ubuntu \
-    --replication-address 10.77.0.2 --active-replication-address 10.77.0.1
-  ```
-
-Leave out `--ssh-user` when you log in as root. Fleet names the node `control-2`, stores how to reach it, pins its host key, installs Docker and the other prerequisites, copies the shared secrets and both databases, and starts the replicas. The command takes several minutes: the standby pulls its images and copies the databases.
+Leave out `--ssh-user` when you log in as root. Fleet names the node `control-2`, stores how to reach it, pins its host key, installs Docker and the other prerequisites, connects the two nodes, copies the shared secrets and both databases, and starts the replicas. The command takes several minutes: the standby pulls its images and copies the databases.
 
 It runs five steps and prints each one:
 
@@ -191,13 +127,14 @@ cdnfoundry-fleet control remove-standby
 
 This drops the replication slots, removes the standby from the edges' address list and from every allowlist, and stops its services. The installation returns to `ha: none` with no edge or DNS error. The data of the old standby stays on disk.
 
-To reuse the host, delete its CDNFoundry data (`/opt/cdnfoundry`, the Docker volumes) or reinstall it. For WireGuard, also run `sudo systemctl disable --now wg-quick@wg0` and delete `/etc/wireguard/wg0.conf` on both hosts.
+To reuse the host, delete its CDNFoundry data (`/opt/cdnfoundry`, the Docker volumes) or reinstall it. When the private network is on, run `cdnfoundry-fleet network apply` to remove the old peer and tunnel.
 
 ## If something goes wrong
 
 | Message or symptom | Cause and fix |
 | --- | --- |
-| `has no private address` or `several private addresses` | Fleet found none or more than one private address. Pass `--replication-address` and `--active-replication-address`. |
+| `has no private address` or `several private addresses` | The private network is off, and Fleet found none or more than one private address. Run `network apply` ([How nodes connect](node-connections.md)), or pass `--replication-address` and `--active-replication-address`. |
+| `The private network cannot be set up` | Read the reason after it. See [How nodes connect](node-connections.md). |
 | `could not pull ...: ... lookup ... connection refused` | The standby cannot resolve names. Run `sudo systemctl enable --now systemd-resolved` on it. |
 | `Mutable bundle image rejected` when promoting | The standby was added without the release image pins. Update Fleet to a release that adds them, remove the standby, and add it again. |
 | Step 5 waits a long time | A PoP has not reported the address list yet. Check `cdnfoundry-fleet watch`; the PoP must reach `edge-control.<operator-zone>`. |

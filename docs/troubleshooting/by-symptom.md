@@ -240,7 +240,7 @@ extra node first, then remove or replace the old one.
 9. `is the monitoring host`, `is the logs host`, or `holds the usage database`: move that work to another node first.
 10. `would be used by edges before it holds the change log`: add the hub with `add-node --draining`.
 11. `No enabled control node`: the control plane must publish DNS for a PoP. Enable the control node first.
-12. `has no private address`, `is not a private address`, or `have the same private address`: set each node's own address on the private network with `update-node --private-address`.
+12. `has no private address`, `is not a private address`, or `have the same private address`: turn the [private network](../operations/node-connections.md) on with `network apply`, or set each node's own address with `update-node --private-address`.
 13. `Application nodes and a two-node control plane do not work together yet`: remove the standby, or the application nodes.
 14. `does not answer its health check, so ... stays`: repair the control node's `web` and `core` first, then remove the application node.
 15. `is already behind the gateway`: the node is added already.
@@ -248,6 +248,19 @@ extra node first, then remove or replace the old one.
 If a step failed after the change started, the message says that Fleet restored the previous inventory. Read the cause after the colon, fix it, and run the change again. `node rollback` finishes a rollback that did not complete.
 
 **Fix:** follow [Add, remove, or re-role a node](../operations/node-changes.md).
+
+## A link between two nodes is down {#private-link-down}
+
+For the [private network](../operations/node-connections.md). `network status`, `doctor`, and `topology review` name the pair.
+
+1. Run `cdnfoundry-fleet network status`. The message says which side failed and why.
+2. `no recent handshake`: allow the tunnel's UDP port between the two public addresses in the provider's firewall.
+3. `the tunnel interface is down`: on that host, run `systemctl restart cdnfoundry-network`.
+4. A private path that stopped answering: run `network apply`. A pair without a private path moves to the tunnel.
+5. `The private network cannot be set up`: the reason follows. A tunnel range in use needs `--range4` or `--range6`; two hosts behind one NAT need a private network between them.
+6. `does not carry traffic`: nothing changed. Open the UDP port named in the message and run `network apply` again.
+
+**Fix:** see [How nodes connect](../operations/node-connections.md#when-a-link-is-down).
 
 ## The control database does not accept writes with failover on
 

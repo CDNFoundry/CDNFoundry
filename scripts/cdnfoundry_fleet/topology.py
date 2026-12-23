@@ -43,7 +43,7 @@ CLI = "scripts/cdnfoundry-fleet"
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
     "hub-not-on-pop", "monitoring-off-edge", "monitoring-pair", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
-    "host-network-store", "peer-cache",
+    "host-network-store", "peer-cache", "private-link-down",
 )
 
 # What each rule is called on screen. The id stays the stable name in scripts and documentation.
@@ -63,6 +63,7 @@ RULE_TITLES = {
     "hardware-minimum": "A host is below the minimum hardware",
     "peer-cache": "A PoP cannot share its cache",
     "host-network-store": "A host network host has no runtime store",
+    "private-link-down": "A link between two nodes is down",
 }
 
 # The subject of a rule that did not run, shown under "Not checked".
@@ -84,7 +85,7 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
     {"role": "object-store", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
      "why": "`node add` hands an object-store node to `object-store add`, which keeps the cluster's copies and masters."},
     {"role": "application", "via_node_add": True, "steps": ["update-node --node <control> --private-address <address>", "add-node --private-address <address>", "node add"], "then": "",
-     "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once."},
+     "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once. With the private network on, no private address is entered."},
     {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
      "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
     {"role": "observability", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "monitoring add --service prometheus|alertmanager|loki|grafana|central --member <node>",
@@ -471,6 +472,16 @@ def _host_network_store(state: dict[str, Any]) -> list[dict[str, Any]]:
             for name in sorted(host_network.hosts(state)) if name in state["nodes"] and not host_network.has_runtime_store(state["nodes"][name])]
 
 
+def _links_down(links: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """From the last `network status`, which read the hosts. The review itself reads none."""
+    out = []
+    for link in (links or {}).get("links", []):
+        if link["problem"]:
+            out.append(_finding("private-link-down", ERROR, link["nodes"], f"{_join(link['nodes'])}: {link['problem']} (checked {links['checked_at']}).",
+                                "Fix the cause, then check the links again.", command=f"{CLI} network status"))
+    return out
+
+
 # -- the review --------------------------------------------------------------------------------------------
 def _peer_cache(state: dict[str, Any]) -> list[dict[str, Any]]:
     """A PoP with the shared cache on whose hosts no longer qualify: its bundles render without it."""
@@ -482,7 +493,8 @@ def _peer_cache(state: dict[str, Any]) -> list[dict[str, Any]]:
     return findings
 
 
-def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "") -> dict[str, Any]:
+def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "",
+           links: dict[str, Any] | None = None) -> dict[str, Any]:
     """The findings, the skipped rules, the next node, and the shared addresses of a design.
 
     `nameservers` is the answer of the control plane (`cdnf:dns:nameserver-addresses`), or None when it could not be read.
@@ -511,6 +523,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _hardware(state, hardware)
     findings += _peer_cache(state)
     findings += _host_network_store(state)
+    findings += _links_down(links)
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:
         skipped.append({"rule": "hardware-minimum", "topic": RULE_TOPICS["hardware-minimum"], "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})
