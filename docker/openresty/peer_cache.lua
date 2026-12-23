@@ -24,7 +24,7 @@ local runtime, list, loaded_raw, certificate, private_key, probing
 local function directory() return os.getenv("EDGE_PEER_DIR") or "/run/peer-cache" end
 
 local function hot_requests()
-    return math.max(1, math.min(10000, tonumber(os.getenv("EDGE_PEER_HOT_REQUESTS")) or 2))
+    return math.max(1, math.min(10000, tonumber(os.getenv("EDGE_PEER_HOT_REQUESTS")) or 5))
 end
 
 local function read(path)
