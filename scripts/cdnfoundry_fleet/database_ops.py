@@ -109,7 +109,8 @@ class DatabaseOps:
 
     def _begin(self, action: str, node: str | None = None) -> None:
         last = self.last_change()
-        if last and last.get("status") != "done" and last.get("status") != "rolled-back":
+        # `disable` is the way out of an unfinished change once another member is the primary, so it is never blocked.
+        if action != "disable" and last and last.get("status") != "done" and last.get("status") != "rolled-back":
             raise ValidationError(f"The last database change ({last['action']}) did not finish. Run `database rollback` or repeat it")
         atomic_json(self.journal, {"action": action, "node": node, "status": "running", "started_at": utc_now()}, 0o600)
 
