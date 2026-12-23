@@ -16,6 +16,7 @@ from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
 from .firewall import HUB_PORT, fleet_addresses, render_firewall_script
 from .compose import (
+    VAR_RE,
     bind_mount_sources,
     dump_yaml,
     load_yaml,
@@ -25,6 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
+from . import application
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -134,6 +136,8 @@ class Renderer:
                 f"{node['name']} has the monitoring role, but monitoring is colocated on the control node. "
                 f"Run configure-monitoring --mode dedicated --host {node['name']}, or remove the node"
             )
+        if node["role"] == application.ROLE:
+            application.apply_node(state, node, base["services"])
         watcher = ha.is_watcher(state, node)
         logs_enabled = state["features"]["logs"]["mode"] == "centralized"
         filtered = select_services(
@@ -147,7 +151,10 @@ class Renderer:
             object_store=node["role"] == "control" and object_store_enabled(state),
             object_store_balancer=node["role"] == "control" and store_module.kind(state) == "distributed",
             dns_lightning=dns_module.lightning_enabled(state),
+            application_listeners=application.enabled(state),
         )
+        if node["role"] == "control":
+            application.apply_control(state, node, filtered["services"])
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
         self._apply_generated_overrides(state, node, filtered)
@@ -155,6 +162,8 @@ class Renderer:
         packet_filter.apply_compose(state, node, base, filtered)
         prune_top_level(filtered)
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
+        if node["role"] == application.ROLE:
+            env = {**env, **self._shared_application_environment(state), **application.environment(state, node)}
 
         destination = self.output_dir / node["name"]
         if self.dry_run:
@@ -186,6 +195,14 @@ class Renderer:
                 os.replace(destination, previous)
             os.replace(tmp, destination)
         return destination
+
+    def _shared_application_environment(self, state: dict[str, Any]) -> dict[str, str]:
+        """The application settings and secrets of the control node, which every application node uses unchanged."""
+        control = application.control_node(state)
+        core = {"services": {"core": load_yaml(self.repo_root / "compose.prod.yml")["services"]["core"]}}
+        names = {match[0] for match in VAR_RE.findall(dump_yaml(core))}
+        values = self._environment(state, control, required_env(core), monitoring_host=self._is_monitoring_host(state, control))
+        return {key: value for key, value in values.items() if key in names and not key.startswith("CDNF_")}
 
     def _is_monitoring_host(self, state: dict[str, Any], node: dict[str, Any]) -> bool:
         feature = state["features"]["monitoring"]
@@ -493,6 +510,12 @@ class Renderer:
             "EDGE_HUB_CACHE_MAX_BYTES": str(8 << 30),
             "EDGE_HUB_MEMORY": "512m",
             "EDGE_HUB_CPUS": "1",
+            # Empty on a single node. The control node takes part in the scheduler election once an application node serves.
+            "APPLICATION_NODE_NAME": node["name"] if node["role"] == "control" and application.clustered(state) else "",
+            "APPLICATION_NODE_KIND": "control",
+            # Only a two-node control plane fills these; see ha.environment.
+            "CONTROL_NODE_NAME": "",
+            "CONTROL_PEER_ADDRESSES": "",
             "REDIS_PORT": "6379",
             "ACME_DIRECTORY_URL": "https://acme-v02.api.letsencrypt.org/directory",
             "ACME_VERIFY_TLS": "true",
@@ -966,15 +989,17 @@ class Renderer:
             access_key, secret_key = self._dns_lightning_keys(state, node)
             atomic_write(secrets_dir / "dns-lightning-access-key", access_key, 0o640)
             atomic_write(secrets_dir / "dns-lightning-secret-key", secret_key, 0o640)
-        if (node["role"] == "control" or monitoring_host) and not self.dry_run:
+        if (node["role"] in {"control", application.ROLE} or monitoring_host) and not self.dry_run:
             databases.copy_ca_files(state, self.store.state_dir, destination)
-        if node["role"] == "control" or monitoring_host:
+        if node["role"] in {"control", application.ROLE} or monitoring_host:
             # The bundle directory is mode 0700. Group-read permission is required by
             # the non-root PHP and Prometheus processes after start.sh restricts the
             # file to the PHP worker group and grants Prometheus that same group.
             atomic_write(secrets_dir / "metrics-token", self.store.read_secret("metrics-token") + "\n", 0o640)
-        if node["role"] == "control" or monitoring_host:
+        if node["role"] in {"control", application.ROLE} or monitoring_host:
             self._write_allowlists(state, destination / "generated" / "allowlists")
+        if node["role"] == application.ROLE:
+            self._write_edge_proxy_secret(secrets_dir)
         if node["role"] == "control":
             atomic_write(secrets_dir / "valkey.conf", ha.valkey_config(state, node, self.store.read_secret("valkey-password")), 0o640)
             ha.write_files(self.store, self.repo_root, state, node, destination)
@@ -982,9 +1007,12 @@ class Renderer:
                 atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(state), 0o640)
             if store_module.kind(state) == "distributed":
                 atomic_write(destination / "generated" / "object-store" / "Caddyfile", self._object_store_balancer(state), 0o644)
-            # nginx includes this file as-is; PHP reads the secret from the same file.
-            secret = self.store.read_secret("edge-proxy-secret")
-            atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
+            self._write_edge_proxy_secret(secrets_dir)
+            # Always present, so the last application node leaves no stale upstream list behind.
+            atomic_write(destination / "generated" / "allowlists" / "application-upstreams.caddy", application.upstreams_config(state), 0o644)
+            if application.enabled(state):
+                atomic_write(destination / "generated" / "application" / "listeners.conf",
+                             application.listeners_config(application.listened(load_yaml(destination / "compose.yml")["services"])), 0o644)
         if state["features"]["backups"]["mode"] != "disabled":
             atomic_write(secrets_dir / "restic-password", self.store.read_secret("backup-password") + "\n", 0o600)
         if node["role"] in {"control", "dns", "dns-edge"}:
@@ -1019,6 +1047,11 @@ class Renderer:
             atomic_write(generated / "prometheus-log-targets.yml", self._prometheus_service_targets(state, "logs", node), 0o644)
             atomic_write(generated / "geo-routing-policy.json", json.dumps(self._geo_policy(state), indent=2) + "\n", 0o600)
 
+    def _write_edge_proxy_secret(self, secrets_dir: Path) -> None:
+        # nginx includes this file as-is; PHP reads the secret from the same file.
+        secret = self.store.read_secret("edge-proxy-secret")
+        atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
+
     def _write_allowlists(self, state: dict[str, Any], directory: Path) -> None:
         """The address lists the gateways and the control plane read, one small file each in one directory that the services mount.
 
@@ -1039,7 +1072,8 @@ class Renderer:
         atomic_write(directory / "management-networks.txt", management + "\n", 0o644)
         atomic_write(directory / "log-sources.caddy", matcher(log4, log6), 0o644)
         atomic_write(directory / "telemetry-log-sources.caddy", matcher(edge4, edge6, log4, log6), 0o644)
-        atomic_write(directory / "clickhouse-sources.caddy", matcher(edge4, edge6, control4, control6), 0o644)
+        applications = [node[field] for node in application.nodes(state) for field in ("public_ipv4", "public_ipv6") if node.get(field)]
+        atomic_write(directory / "clickhouse-sources.caddy", matcher(edge4, edge6, control4, control6, *applications), 0o644)
         directory.chmod(0o755)  # atomic_write keeps a new directory private; the gateway and the web workers run as other users
 
     def _write_pdns_config(self, state: dict[str, Any], node: dict[str, Any], destination: Path) -> None:
@@ -1455,7 +1489,7 @@ case "$pdns_mode" in
     *) echo "PowerDNS credentials must be transfer-safe mode 600 or activated as root:82 mode 640; rerun start.sh as root." >&2; exit 1 ;;
 esac
 """
-        if node["role"] == "control":
+        if node["role"] in {"control", application.ROLE}:
             identity_key_validation = """identity_key_mode="$(stat -c '%a' pki/edge-identity-ca.key)"
 case "$identity_key_mode" in
     600) ;;
@@ -1511,6 +1545,10 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
         profiles: list[str] = []
         if node["role"] == "control":
             profiles.append("control")
+            if application.enabled(state):
+                profiles.append("application-listeners")
+        if node["role"] == application.ROLE:
+            profiles.append("application")
         if node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns")
         if node["role"] == "usage":
@@ -1618,6 +1656,18 @@ chmod 0640 docker/pdns/pdns.conf
 fi
 chown 0:82 pki/edge-identity-ca.key docker/pdns/primary.conf
 chmod 0640 pki/edge-identity-ca.key docker/pdns/primary.conf
+"""
+        if node["role"] == application.ROLE:
+            key_permissions = """if [ "$(id -u)" != "0" ]; then
+    echo "Application activation must run as root so the edge identity CA key can be restricted to its container reader group." >&2
+    exit 1
+fi
+chown 0:82 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-secret.conf
+chmod 0640 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-secret.conf
+"""
+            if state['features']['backups']['mode'] != 'disabled':
+                key_permissions += """chown 0:82 secrets/restic-password
+chmod 0640 secrets/restic-password
 """
         if self._is_monitoring_host(state, node) or node["role"] == "control":
             key_permissions += """if [ "$(id -u)" != "0" ]; then

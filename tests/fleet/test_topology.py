@@ -282,7 +282,8 @@ def test_the_suggested_name_is_free_and_valid() -> None:
 def test_every_role_has_an_install_path_and_the_table_matches_the_node_lifecycle() -> None:
     assert {p["role"] for p in topology.INSTALL_PATHS} == ROLES
     for path in topology.INSTALL_PATHS:
-        state = fleet(node("control-1", "control"), node("target-1", path["role"], draining=True), features={"object_store": {"mode": "distributed", "masters": []}})
+        # An application node needs the private network it shares with the control node.
+        state = fleet(node("control-1", "control", private_address="10.20.0.1"), node("target-1", path["role"], draining=True, private_address="10.20.0.2"), features={"object_store": {"mode": "distributed", "masters": []}})
         plan = plans.plan_add(state, "target-1")
         assert (plan.refusal is None) == path["via_node_add"], (path["role"], plan.refusal)
     assert [p["role"] for p in topology.INSTALL_PATHS if not p["via_node_add"]] == ["control", "usage"]

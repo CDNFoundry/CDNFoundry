@@ -330,6 +330,8 @@ the supported host collector.
 | `EDGE_CONTROL_ADDRESSES` | edge agent | Optional comma-separated seed of at most two control IP addresses, dialed in order under the `EDGE_CONTROL_URL` hostname. Control's signed address list replaces it. Empty uses the hostname's DNS answer |
 | `CONTROL_NODE_NAME` | control, two-node only | This node's name as recorded in `control_plane_state.active_node`; empty on a single node |
 | `CONTROL_PEER_ADDRESSES` | control, two-node only | The other control node's public addresses, asked for `/control-state` under the control hostname before this node starts; empty on a single node |
+| `APPLICATION_NODE_NAME` | control, application | This node's name in the scheduler election. Empty, the default, means a single node: no election, and minute commands run in the scheduler. Fleet sets it when [application nodes](../operations/application-nodes.md) exist |
+| `APPLICATION_NODE_KIND` | control, application | `control` (default) or `application`. An application node does not run the lanes that need the control node's files |
 | `CONTROL_REPLICATION_BIND` | control, two-node only | This node's private address that publishes PostgreSQL (5432, 5433) and Valkey (6379) replication |
 | `EDGE_CONTROL_BIND` | control | Listener publication, default `0.0.0.0:8443` |
 | `EDGE_CONTROL_SERVER_CERTIFICATE` | control | Edge-control server certificate path |

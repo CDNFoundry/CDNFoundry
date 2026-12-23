@@ -30,7 +30,7 @@ from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as o
 # The hub, object-store, and usage rows are estimates from their container limits; every role has a row.
 HARDWARE_MINIMUMS = {
     "control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8),
-    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4),
+    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4),
 }
 MINIMUM_HUBS_PER_REGION = 2
 MINIMUM_POPS = 2
@@ -80,6 +80,8 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
      "why": "Draining keeps the hub out of the edges' lists until it holds the change log."},
     {"role": "object-store", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
      "why": "`node add` hands an object-store node to `object-store add`, which keeps the cluster's copies and masters."},
+    {"role": "application", "via_node_add": True, "steps": ["update-node --node <control> --private-address <address>", "add-node --private-address <address>", "node add"], "then": "",
+     "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once."},
     {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
      "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
     {"role": "usage", "via_node_add": False, "steps": ["add-node", "bootstrap --node <node>"], "then": "configure-database --target usage ...",

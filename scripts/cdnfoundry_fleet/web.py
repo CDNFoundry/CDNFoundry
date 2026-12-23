@@ -850,6 +850,14 @@ class FleetWeb:
             parts.append('<p class="hint" data-testid="no-shared-addresses">This node serves no shared address. If several DNS nodes announce one address, record them with <code>node nameservers --address ADDRESS --nodes a,b,c</code>.</p>')
         return "".join(parts)
 
+    def _private_address_section(self, name: str, node: dict[str, Any]) -> str:
+        """The address the control node and the application nodes reach each other at."""
+        if node["role"] not in {"control", "application"}:
+            return ""
+        return ('<h2 id="private-address">Private network</h2>' + self.action_form(f"/nodes/{esc(name)}/private-address", "Save private address", fields=(
+            f'<label>Private address<input name="private_address" value="{esc(node.get("private_address", ""))}" required autocomplete="off" placeholder="10.20.0.10">'
+            '<span class="tip"><span>Needed for application nodes: traffic between them and the control node stays on this network.</span></span></label>')))
+
     def _lifecycle_section(self, name: str, node: dict[str, Any]) -> str:
         """Add, remove and re-role this node without interrupting traffic: each change shows its plan, and runs only from here or the CLI."""
         from . import node_lifecycle as nl
@@ -867,14 +875,15 @@ class FleetWeb:
         if last and last.get("status") in nl.UNFINISHED:
             parts.append(f'<p class="hint" data-testid="lifecycle-unfinished">The last change ({esc(last["action"])} {esc(last["node"])}) is {esc(last["status"])}. Roll it back before another change.</p>'
                          + self.action_form("/nodes/lifecycle/rollback", "Roll back the last change", confirm="ROLLBACK"))
-        if not installed:
+        # An application node stays held until "Add this node" has seen it answer, also after a first deploy installed it.
+        if not installed or (role == "application" and node.get("draining")):
             plan = ops_plans["add"]
             parts.append("<h3>Add to the fleet</h3>" + self._lifecycle_plan(plan))
             if not plan.refusal:
                 parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/add", "Add this node", primary=True, fields=geo if role in nl.EDGE_ROLES else ""))
             return "".join(parts)
         for change, plan in ops_plans.items():
-            if change == "add":
+            if change == "add":  # an installed node has nothing to add
                 continue
             if change == "remove":
                 parts.append("<h3>Remove from the fleet</h3>" + self._lifecycle_plan(plan))
@@ -950,12 +959,13 @@ class FleetWeb:
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
                 '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
-                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option></select></label>'
-                '<label class="inline-field"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it.</span></span></label>'
+                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option></select></label>'
+                '<label class="check"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it. An application node is always held.</span></span></label>'
                 '<label>Region<input name="region" value="global" required autocomplete="off" placeholder="eu"><span class="tip"><span>The area the host serves. Hubs are chosen per region.</span></span></label>'
                 '<label>Location<input name="location" autocomplete="off" placeholder="frankfurt"><span class="tip"><span>The site or city that holds the host. Leave empty to use the region. The topology review treats hosts in one location as one failure.</span></span></label>'
                 '<label>Provider<input name="provider" autocomplete="off" placeholder="example-cloud"><span class="tip"><span>Optional. Who owns the host or its network. The topology review compares it.</span></span></label>'
                 '<label>Public IPv4<input name="public_ipv4" required autocomplete="off" placeholder="203.0.113.21"></label>'
+                '<label>Private address<input name="private_address" autocomplete="off" placeholder="10.20.0.11"><span class="tip"><span>Application nodes only. The address on the private network they share with the control node.</span></span></label>'
                 '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"></label>'
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
             )
@@ -986,7 +996,7 @@ class FleetWeb:
             enroll = any(s.kind == "enroll" for s in plan.steps)
             geo = ('<label>Country code<input name="country" value="US" maxlength="2" required placeholder="US"><span class="tip"><span>Places this PoP in Geo-DNS.</span></span></label>'
                    '<label>Continent code<input name="continent" value="NA" maxlength="2" required placeholder="NA"></label>') if enroll else ""
-            body = (facts + self._lifecycle_section(name, node) + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
+            body = (facts + self._lifecycle_section(name, node) + self._private_address_section(name, node) + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
                     + "<h2>Install only this host</h2><p>Most people use the <a href=\"/deploy\">Deploy page</a> to install everything in order.</p><ol>" + "".join(f"<li>{esc(s.label())}</li>" for s in plan.steps) + "</ol>"
                     + self.action_form(f"/nodes/{esc(name)}/bootstrap", "Install and start this node", primary=node["role"] == "control", fields=geo)
                     + '<h2>Recover after a reboot</h2><p>Restore this host\'s saved runtime keys and start stopped containers from its installed release.</p>'
@@ -1225,12 +1235,19 @@ class FleetWeb:
                     e.forget_deploy()
                 return outcome if outcome is not None else "Installation finished"
             return job("Continue the installation", resume, "deploy")
+        if path.startswith("/nodes/") and path.endswith("/private-address"):
+            name = path.split("/")[2]
+            with self.exclusive(), self.vault.session() as work:
+                engine = self._engine(work)
+                engine.store.update_node(engine.state(), name, {"private_address": form["private_address"].strip()})
+            self.vault.record("update-node", json.dumps({"operator": self.operator, "title": f"Set the private address of {name}"}))
+            return f"/nodes/{name}", "Saved. Deploy the changes to apply it."
         if path == "/nodes/add":
             with self.exclusive(), self.vault.session() as work:
                 engine = self._engine(work)
                 name = form["name"]
                 region = form.get("region", "").strip() or "global"
-                extra = {key: form[key].strip() for key in ("location", "provider") if form.get(key, "").strip()}
+                extra = {key: form[key].strip() for key in ("location", "provider", "private_address") if form.get(key, "").strip()}
                 engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "region": region, "public_ipv4": form["public_ipv4"], **extra, **({"draining": True} if form.get("draining") else {})})
                 engine.set_node_ssh(name, form["public_ipv4"], int(form["ssh_port"]), form["ssh_user"])
             self.vault.record("add-node", json.dumps({"operator": self.operator, "title": f"Add node {name}"}))

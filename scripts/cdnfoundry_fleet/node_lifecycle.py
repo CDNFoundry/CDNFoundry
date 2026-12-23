@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import object_store
+from . import application, object_store
 from .management import nameserver_holders, shared_addresses, shared_addresses_of
 from .object_store import LifecyclePlan, PlanStep
 
@@ -117,6 +117,8 @@ def plan_add(state: dict[str, Any], name: str, *, installed: set[str] | frozense
         return object_store.plan_add(state, name)
     if role == "control":
         return _refuse(plan, "A second control node is a standby: use `control add-standby`, which copies the database and switches over without a gap")
+    if role == application.ROLE:
+        return _plan_add_application(plan, state, node)
     if name in installed:
         return _refuse(plan, f"{name} is already installed. To change its role use `node change-role`; to install it again use bootstrap")
     if not node.get("enabled", True):
@@ -145,6 +147,25 @@ def plan_add(state: dict[str, Any], name: str, *, installed: set[str] | frozense
     return plan
 
 
+def _plan_add_application(plan: LifecyclePlan, state: dict[str, Any], node: dict[str, Any]) -> LifecyclePlan:
+    name = node["name"]
+    if not node.get("enabled", True):
+        return _refuse(plan, f"{name} is disabled")
+    if (reason := application.refusal(state, node)):
+        return _refuse(plan, reason)
+    if not node.get("draining"):
+        return _refuse(plan, f"{name} is already behind the gateway")
+    steps = [PlanStep("open the application listeners on the control node", "a new service on its private address, admitted for application nodes only; nothing restarts"),
+             PlanStep(f"install {name} from the current release"),
+             PlanStep(f"wait until {name} answers its health check from the control node", "no request reaches it yet"),
+             PlanStep(f"put {name} behind the control node's gateway", "the gateway reloads its list of nodes without dropping a connection")]
+    if not application.clustered(state):
+        steps.append(PlanStep("elect one scheduler across the nodes: the control node restarts its application services",
+                              f"{name} serves the panels and the API meanwhile; edge agents retry their calls"))
+    plan.steps = steps
+    return plan
+
+
 def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | None = None, now: dt.datetime | None = None) -> LifecyclePlan:
     plan = LifecyclePlan("remove", name)
     node = state["nodes"].get(name)
@@ -166,6 +187,20 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
     if role == "usage":
         return _refuse(plan, f"{name} holds the usage database. Move usage to another database first (configure-database usage); Fleet does not move its data")
     steps: list[PlanStep] = []
+    if role == application.ROLE:
+        if not any(v["role"] == "control" and v.get("enabled", True) for v in state["nodes"].values()):
+            return _refuse(plan, "No enabled control node: it must keep serving the panels and the API")
+        last = not [n for n in application.nodes(state) if n["name"] != name]
+        steps.append(PlanStep("check that the control node answers its health check", "Fleet refuses the removal otherwise: something must keep serving"))
+        if last and application.clustered(state):
+            steps.append(PlanStep("return the control node to a single scheduler: it restarts its application services", f"{name} serves meanwhile"))
+        steps.append(PlanStep(f"take {name} out of the control node's gateway", "then wait for its requests to finish"))
+        steps.append(PlanStep(f"stop the services on {name}", "./stop.sh: running jobs finish first; the named volumes stay"))
+        if last:
+            steps.append(PlanStep("close the application listeners on the control node"))
+        steps.append(PlanStep(f"remove {name} from the inventory and apply the configuration to the other nodes", "firewall allowlists and monitoring targets"))
+        plan.steps = steps
+        return plan
     if role in EDGE_ROLES:
         if (reason := _edge_removal_refusal(state, name)):
             return _refuse(plan, reason)
