@@ -148,6 +148,10 @@ def client_nodes(state: dict[str, Any], monitoring_host: str | None) -> list[str
     return sorted(names)
 
 
+def next_keeper_id(state: dict[str, Any]) -> int:
+    return int(section(state).get("next_keeper_id", max(keepers(state).values(), default=0) + 1))
+
+
 def normalize(value: Any) -> dict[str, Any]:
     value = dict(value or {})
     unknown = sorted(set(value) - {"replicas", "keepers", "joining", "seed", "generation", "cold_storage", "memory_mb", "next_keeper_id", "quiesced"})
@@ -278,7 +282,7 @@ def without_replica(state: dict[str, Any], name: str) -> dict[str, Any]:
 
 def with_keeper(state: dict[str, Any], name: str) -> dict[str, Any]:
     value = configuration(state)
-    number = int(value.get("next_keeper_id", max(keepers(state).values(), default=0) + 1))
+    number = next_keeper_id(state)
     value["keepers"] = {**value.get("keepers", {}), name: number}
     value["next_keeper_id"] = number + 1
     return value
@@ -469,7 +473,7 @@ def server_config(state: dict[str, Any], node: str) -> str:
 
 def keeper_ids(state: dict[str, Any]) -> dict[str, int]:
     """The members and, while one joins, the member it will replace one of, each with its Raft id."""
-    number = int(section(state).get("next_keeper_id", 1))
+    number = next_keeper_id(state)
     joined = {}
     for name, shard in joining(state).items():
         if not shard:
