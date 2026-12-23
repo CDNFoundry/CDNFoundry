@@ -66,6 +66,10 @@ curl -X POST "$CDNF_URL/api/admin/edges/$EDGE_ID/drain" \
   -H "Content-Type: application/json" -d '{"confirm_name": "edge-frankfurt-1"}'
 ```
 
+Where the action is a `DELETE`, such as taking a cell out of a pool
+(`DELETE /api/admin/edge-pools/{pool}/cells/{cell}`), send `confirm_name` in the
+JSON body the same way.
+
 Without it the answer is `409` with the code `last_serving_path` or
 `last_dns_primary`, and `details` names what would be lost.
 
