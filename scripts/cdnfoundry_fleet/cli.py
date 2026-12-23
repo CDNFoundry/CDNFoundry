@@ -442,7 +442,7 @@ def parser() -> argparse.ArgumentParser:
     pf.add_argument("--syn-per-second", type=int, help="New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000)")
     pf.add_argument("--udp-per-second", type=int, help="UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000)")
     pf.add_argument("--interface", action="append", default=[], help="Public interface to attach to; repeat for several (default: the interfaces of the default routes)")
-    pc = sub.add_parser("peer-cache", parents=[command_common], help="one cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change")
+    pc = sub.add_parser("peer-cache", parents=[command_common], help="one cache per PoP, off by default: turn it on or off for a PoP (`enable`, `disable`), enter a host's private address when the private network does not choose it (`address`), or show what each PoP has (`status`). `apply-config` deploys the change")
     pc.add_argument("peer_cache_action", choices=["address", "enable", "disable", "status"])
     pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
     pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
