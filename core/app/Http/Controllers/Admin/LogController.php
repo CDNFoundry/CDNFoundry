@@ -20,6 +20,6 @@ class LogController extends Controller
         $range = $store->range($request, true);
         $result = $store->logs(null, $range, $stream, $request->query('cursor'), filters: $filters);
 
-        return response()->json(['data' => $result['items'], 'meta' => [...$store->metadata($range), 'filters' => $filters->toArray(), 'next_cursor' => $result['next_cursor']]]);
+        return response()->json(['data' => $result['items'], 'meta' => [...$store->metadata($range, $stream === 'dns' ? false : null), 'filters' => $filters->toArray(), 'next_cursor' => $result['next_cursor']]]);
     }
 }

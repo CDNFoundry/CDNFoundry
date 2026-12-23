@@ -98,6 +98,7 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/domains/{domain}/logs/security` | List security logs | Required | No | `get.domains.domain.logs.security` |
 | `GET` | `/domains/{domain}/proxy` | Get domain proxy | Required | No | `get.domains.domain.proxy` |
 | `PATCH` | `/domains/{domain}/proxy` | Update domain proxy | Required | Supported | `patch.domains.domain.proxy` |
+| `GET` | `/domains/{domain}/raw-request-rows` | Get domain raw request rows | Required | No | `get.domains.domain.raw-request-rows` |
 | `GET` | `/domains/{domain}/reputation-sharing` | Get domain reputation sharing | Required | No | `get.domains.domain.reputation-sharing` |
 | `PUT` | `/domains/{domain}/reputation-sharing` | Update domain reputation sharing | Required | Supported | `put.domains.domain.reputation-sharing` |
 | `PUT` | `/domains/{domain}/request-rules/order` | Update request rules order | Required | Supported | `put.domains.domain.request-rules.order` |
@@ -239,6 +240,7 @@ for authentication, pagination, response, and retry behaviour.
 | `PATCH` | `/admin/domains/{domain}/isolation` | Update domain isolation | Required | Supported | `patch.admin.domains.domain.isolation` |
 | `POST` | `/admin/domains/{domain}/move` | Move domain | Required | Supported | `post.admin.domains.domain.move` |
 | `POST` | `/admin/domains/{domain}/quarantine` | Quarantine domain | Required | Supported | `post.admin.domains.domain.quarantine` |
+| `PATCH` | `/admin/domains/{domain}/raw-request-rows` | Update domain raw request rows | Required | Supported | `patch.admin.domains.domain.raw-request-rows` |
 | `POST` | `/admin/domains/{domain}/return-to-normal` | Return domain to its normal pool | Required | Supported | `post.admin.domains.domain.return-to-normal` |
 | `DELETE` | `/admin/domains/{domain}/users/{user}` | Delete domain user | Required | Supported | `delete.admin.domains.domain.users.user` |
 | `GET` | `/admin/domains/{domain}/users` | List domain users | Required | No | `get.admin.domains.domain.users` |

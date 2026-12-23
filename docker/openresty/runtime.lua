@@ -7,6 +7,7 @@ local waf_body = require "waf_body"
 local domain_budget = require "domain_budget"
 local client_keys = require "client_key"
 local ip_list = require "ip_list"
+local request_counts = require "request_counts"
 
 -- The commits of the rule engine and the rule set this image was built from, written at build time. A cell reports them in its
 -- status so the control plane can compare them with the pinned versions. Anything that is not a full commit id is dropped.
@@ -147,6 +148,14 @@ end
 function M.early_domain_id()
     local host = M.request_host()
     local config = state.hosts[host]
+    -- A domain that keeps only some raw rows: its requests are counted here, and this request is drawn into the sample or not.
+    -- The log map still writes the row of an error or a security event, whatever was drawn.
+    local percent = config and type(config.raw_log) == "table" and tonumber(config.raw_log.sample_percent)
+    if percent and percent >= 1 and percent <= 100 then
+        local weight = math.floor(100 / percent)
+        ngx.var.cdn_log_counted = "1"
+        ngx.var.cdn_log_sample = math.random(weight) == 1 and tostring(weight) or "0"
+    end
     return tostring(config and config.domain_id or 0)
 end
 
@@ -1295,6 +1304,7 @@ end
 function M.start()
     refresh(false)
     M.usage_start()
+    request_counts.start()
     load_leaked_passwords()
     geoip.refresh()
     local geo_timer_ok, geo_timer_error = ngx.timer.every(30, geoip.refresh)
@@ -4140,6 +4150,11 @@ end
 function M.finish()
     M.usage_count()
     record_waf_outcome()
+    -- After the WAF outcome, so the count carries the same decision as the log line. /healthz writes none and is not counted.
+    if ngx.var.cdn_log_counted == "1" and ngx.var.uri ~= "/healthz" then
+        local proof = ngx.var.cdn_telemetry_proof
+        if proof and proof ~= "" then request_counts.count(proof) end
+    end
     RATE.count_outcomes()
     REP.request()
     local client_key = ngx.var.cdn_security_client_connection_key

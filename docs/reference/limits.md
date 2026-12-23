@@ -243,6 +243,10 @@ objects until it fits.
 | Vector disk buffer, request sink | 1 GiB |
 | Vector disk buffer, security and DNS sinks | 256 MiB each |
 | Vector buffer when full | Drops the newest events; serving never stops |
+| Request row sample, per domain | 1, 2, 4, 5 (default), 10, 20, 25 or 50 percent of requests that are neither errors nor security events |
+| Count keys held by one cell worker | 1,000 between two flushes (every 2 seconds) |
+| Counts waiting for the collector, per cell | 8 MiB of shared memory; a full queue drops new counts and logs how many |
+| Count records per request to the collector | 100, at most 20 requests each second |
 | Vector dnstap frame | 102,400 bytes |
 | Vector dnstap connections | 32 |
 | Raw event TTL | 7 days |
