@@ -30,7 +30,7 @@ final class EarlierValues
         $operation = match ($earlier->subject) {
             'platform_settings' => app(PlatformSettings::class)->update($earlier->subject_id, $values['values'], $actor, $ip)['operation'],
             'dns_identity' => SavePlatformDnsIdentity::run(PlatformDnsSettingsRequest::validateInput($values), $actor, $ip, $confirmation),
-            'pool' => self::restorePool(EdgePool::query()->findOrFail((int) $earlier->subject_id), $values, $actor, $ip),
+            'pool' => self::restorePool(EdgePool::query()->findOrFail((int) $earlier->subject_id), $values, $actor, $ip, $confirmation),
             default => PlatformRulesets::restore(PlatformRuleset::query()->findOrFail((int) $earlier->subject_id), $values, $actor, $ip, $confirmation)[1],
         };
         AuditLog::record($actor, 'platform.earlier_values_restored', $earlier, ['subject' => $earlier->subject, 'subject_id' => $earlier->subject_id], $ip);
@@ -67,7 +67,7 @@ final class EarlierValues
             ->values()->all();
     }
 
-    private static function restorePool(EdgePool $pool, array $values, ?User $actor, ?string $ip): ?Operation
+    private static function restorePool(EdgePool $pool, array $values, ?User $actor, ?string $ip, ?string $confirmation): ?Operation
     {
         $routing = Arr::only($values, ['routing_mode', 'anycast_ipv4', 'anycast_ipv6']);
         // Only what differs is applied, so a return asks for no more work than the change it undoes.
@@ -75,7 +75,7 @@ final class EarlierValues
         $data = array_filter(array_diff_key($values, $routing), fn (mixed $value, string $key): bool => ($now[$key] ?? null) != $value, ARRAY_FILTER_USE_BOTH);
         Validator::make($data, ['name' => ['sometimes', 'string', 'max:100', Rule::unique('edge_pools')->ignore($pool)]])->validate();
 
-        return UpdateEdgePool::run($pool, $data, EdgePoolRoutingData::validate($routing, $pool, true), $actor, $ip);
+        return UpdateEdgePool::run($pool, $data, EdgePoolRoutingData::validate($routing, $pool, true), $actor, $ip, $confirmation);
     }
 
     private static function show(mixed $value): string

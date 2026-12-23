@@ -113,7 +113,8 @@ class EdgePoolController extends Controller
             'upload_scan_capable' => ['sometimes', 'boolean'],
         ]);
         $routing = EdgePoolRoutingData::validate($request->only(['routing_mode', 'anycast_ipv4', 'anycast_ipv6']), $pool, true);
-        $operation = UpdateEdgePool::run($pool, $data, $routing, $request->user(), $request->ip());
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        $operation = UpdateEdgePool::run($pool, $data, $routing, $request->user(), $request->ip(), $confirmation);
         if ($operation !== null) {
             return response()->json(['data' => ['pool' => $pool->refresh(), 'operation_id' => $operation->id, 'status' => $operation->status]], 202);
         }
@@ -152,7 +153,10 @@ class EdgePoolController extends Controller
         abort_unless($cell->edge_pool_id === $pool->id, 404);
         abort_if(DomainEdgeCell::query()->where(fn ($query) => $query->where('active_cell_id', $cell->id)->orWhere('target_cell_id', $cell->id))->exists(), 409, 'Move all domain placements away from the cell before unassigning it.');
         abort_if($pool->enabled && $pool->cells()->where('edge_id', $cell->edge_id)->where('id', '!=', $cell->id)->count() < $pool->minimum_ready_cells, 409, 'Disable the pool before removing a cell required by its minimum-ready policy.');
-        DB::transaction(function () use ($request, $pool, $cell): void {
+        $confirmation = $request->validate(['confirm_name' => ['nullable', 'string', 'max:253']])['confirm_name'] ?? null;
+        // Taking a cell out of its pool ends its participation just as draining it does.
+        $impact = fn () => ServingGuard::impact(['cells' => [$cell->id => ['drained' => true]]]);
+        ServingGuard::apply($impact, $cell, $cell->name, $confirmation, $request->user(), $request->ip(), function () use ($request, $pool, $cell): void {
             $pool = EdgePool::query()->lockForUpdate()->findOrFail($pool->id);
             $cell = EdgeCell::query()->lockForUpdate()->findOrFail($cell->id);
             abort_unless($cell->edge_pool_id === $pool->id, 404);

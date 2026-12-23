@@ -168,7 +168,7 @@ final class ServingGuard
                 }
                 $counted = false;
                 foreach (array_keys(self::FAMILIES) as $family) {
-                    if (filled($pool->isSimpleAnycast() ? $pool->getAttribute('anycast_'.$family) : $field('endpoints', $endpoint, $family))) {
+                    if (filled($pool->isSimpleAnycast() ? $field('pools', $pool, 'anycast_'.$family) : $field('endpoints', $endpoint, $family))) {
                         $serving[$pool->id][$family] = ($serving[$pool->id][$family] ?? 0) + 1;
                         $counted = true;
                     }

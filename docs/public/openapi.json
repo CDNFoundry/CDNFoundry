@@ -4388,6 +4388,13 @@
                                             "string",
                                             "null"
                                         ]
+                                    },
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
                                     }
                                 },
                                 "additionalProperties": true

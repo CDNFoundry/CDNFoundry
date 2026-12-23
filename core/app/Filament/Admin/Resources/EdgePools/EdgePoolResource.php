@@ -24,6 +24,7 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
@@ -67,8 +68,15 @@ class EdgePoolResource extends Resource
                 ->label(FilamentHelp::label('Offer upload scanning', 'Enable this only when every edge of the pool runs the local scanner. This does not turn scanning on for any domain.'))
                 ->default(false),
             Select::make('routing_mode')->label(FilamentHelp::label('Routing mode', 'Simple Anycast only binds and publishes the shared pair. CDNFoundry never announces or withdraws BGP routes; the network operator/provider owns routing.'))->options(['geo_unicast' => 'Geo-Unicast', 'simple_anycast' => 'Simple Anycast'])->required()->default('geo_unicast')->live(),
-            TextInput::make('anycast_ipv4')->label(FilamentHelp::label('Anycast IPv4', 'One distinct Anycast address pair belongs to one pool. Create a second pool only for a second distinct pair.'))->ipv4()->nullable()->visible(fn (Get $get): bool => $get('routing_mode') === 'simple_anycast'),
-            TextInput::make('anycast_ipv6')->label(FilamentHelp::label('Anycast IPv6', 'At least one address is required. Every explicitly attached edge binds this same pair after local readiness is acknowledged.'))->ipv6()->nullable()->visible(fn (Get $get): bool => $get('routing_mode') === 'simple_anycast'),
+            TextInput::make('anycast_ipv4')->label(FilamentHelp::label('Anycast IPv4', 'One distinct Anycast address pair belongs to one pool. Create a second pool only for a second distinct pair.'))->ipv4()->nullable()->live(onBlur: true)->visible(fn (Get $get): bool => $get('routing_mode') === 'simple_anycast'),
+            TextInput::make('anycast_ipv6')->label(FilamentHelp::label('Anycast IPv6', 'At least one address is required. Every explicitly attached edge binds this same pair after local readiness is acknowledged.'))->ipv6()->nullable()->live(onBlur: true)->visible(fn (Get $get): bool => $get('routing_mode') === 'simple_anycast'),
+            TextEntry::make('impact')->label('Impact')->columnSpanFull()
+                ->visible(fn (Get $get, ?EdgePool $record): bool => self::addressImpact($get, $record)?->refused() ?? false)
+                ->state(fn (Get $get, ?EdgePool $record): ?string => self::addressImpact($get, $record)?->describe()),
+            TextInput::make('confirm_name')->label(fn (?EdgePool $record): string => "Type {$record?->name} to do it anyway")
+                ->visible(fn (Get $get, ?EdgePool $record): bool => self::addressImpact($get, $record)?->refused() ?? false)
+                ->required()->rule(fn (?EdgePool $record) => 'in:'.$record?->name)->validationMessages(['in' => 'Type the name exactly as shown.'])
+                ->autocomplete(false)->extraInputAttributes(['data-testid' => 'safeguard-confirm-name']),
             TextInput::make('minimum_ready_cells')->label(FilamentHelp::label('Minimum ready cells', 'Ready cells each edge needs before DNS publishes the pool on that edge. A cell it needs cannot be removed while the pool is enabled.'))->placeholder('1')->numeric()->minValue(1)->maxValue(32)->required()->default(1),
             TextInput::make('replicas_per_edge')->label(FilamentHelp::label('Replicas per edge', 'Normal placement is one stable cell per edge. Replication is bounded and only valid for reserved or dedicated pools.'))->placeholder('1')->numeric()->minValue(1)->maxValue(3)->required()->default(1)
                 ->rule(fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
@@ -78,6 +86,18 @@ class EdgePoolResource extends Resource
                 }),
             TextInput::make('maximum_domains_per_cell')->label(FilamentHelp::label('Maximum domains per cell', 'Placement stops adding domains to a cell that holds this many and uses another cell of the pool.'))->placeholder('20000')->numeric()->minValue(1)->maxValue(100000)->required()->default(20000),
         ]);
+    }
+
+    /** What saving the Anycast addresses as typed would take away; null when the pool has none to lose. */
+    private static function addressImpact(Get $get, ?EdgePool $record): ?ChangeImpact
+    {
+        if ($record === null || ! $record->isSimpleAnycast()) {
+            return null;
+        }
+
+        return ServingGuard::impact(['pools' => [$record->id => [
+            'anycast_ipv4' => $get('anycast_ipv4') ?: null, 'anycast_ipv6' => $get('anycast_ipv6') ?: null,
+        ]]]);
     }
 
     public static function table(Table $table): Table

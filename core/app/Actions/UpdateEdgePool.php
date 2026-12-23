@@ -10,6 +10,8 @@ use App\Models\EdgePool;
 use App\Models\Operation;
 use App\Models\User;
 use App\Support\CompressionPolicy;
+use App\Support\ServingGuard;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 /** Checks and saves a pool's configuration, the same way for an edit through the API and for a return to earlier values. */
@@ -20,7 +22,7 @@ final class UpdateEdgePool
      * @param  array<string, mixed>  $routing  fields that passed EdgePoolRoutingData
      * @return ?Operation the reconciliation of placed domains, when the change needs one
      */
-    public static function run(EdgePool $pool, array $data, array $routing, ?User $actor, ?string $ip): ?Operation
+    public static function run(EdgePool $pool, array $data, array $routing, ?User $actor, ?string $ip, ?string $confirmation = null): ?Operation
     {
         $data = [...$data, ...$routing];
         if (array_key_exists('routing_mode', $routing) && $routing['routing_mode'] !== $pool->routing_mode) {
@@ -34,7 +36,9 @@ final class UpdateEdgePool
         if (($refusal = $pool->capabilityRefusal($data)) !== null) {
             throw new SafeguardException($refusal['code'], $refusal['message'], ['domains' => $refusal['domains']]);
         }
-        $operation = DB::transaction(function () use ($pool, $data, $placementPolicyChanged, $actor, $ip): ?Operation {
+        // A Simple Anycast pool that loses an address loses that family on every edge; replacing the address does not.
+        $impact = fn () => ServingGuard::impact(['pools' => [$pool->id => Arr::only($routing, ['anycast_ipv4', 'anycast_ipv6'])]]);
+        $operation = ServingGuard::apply($impact, $pool, $pool->name, $confirmation, $actor, $ip, function () use ($pool, $data, $placementPolicyChanged, $actor, $ip): ?Operation {
             $pool->update([...$data, 'revision' => $pool->revision + 1]);
             if (array_intersect(array_keys($data), ['routing_mode', 'anycast_ipv4', 'anycast_ipv6']) !== []) {
                 $pool->endpoints()->update(['revision' => DB::raw('revision + 1'), 'gateway_state' => 'pending', 'readiness_reason' => 'gateway_not_acknowledged']);

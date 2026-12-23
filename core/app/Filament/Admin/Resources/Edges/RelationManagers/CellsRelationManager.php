@@ -147,10 +147,11 @@ class CellsRelationManager extends RelationManager
                                     ? "{$cell->name} and its edge participation now inherit {$pool->name}'s Anycast pair. Operation {$operation->id} is reconciling runtime state."
                                     : "Operation {$operation->id} is reconciling {$pool->name}; configure its Geo-Unicast endpoint on this edge.")->send();
                         }),
-                    Action::make('unassignPool')->label('Unassign service pool')->icon('phosphor-link-break')->color('warning')->requiresConfirmation()
+                    Safeguard::confirm(Action::make('unassignPool')->label('Unassign service pool')->icon('phosphor-link-break')->color('warning'), fn (EdgeCell $record): ChangeImpact => ServingGuard::impact(['cells' => [$record->id => ['drained' => true]]]))
                         ->visible(fn (EdgeCell $record): bool => $record->edge_pool_id !== null)
-                        ->action(function (EdgeCell $record): void {
-                            [$cell, $pool] = DB::transaction(function () use ($record): array {
+                        ->action(function (EdgeCell $record, array $data, Action $action): void {
+                            $impact = fn () => ServingGuard::impact(['cells' => [$record->id => ['drained' => true]]]);
+                            [$cell, $pool] = Safeguard::apply($action, $impact, $record, $record->name, $data, function () use ($record): array {
                                 $cell = EdgeCell::query()->lockForUpdate()->findOrFail($record->id);
                                 $pool = EdgePool::query()->lockForUpdate()->findOrFail($cell->edge_pool_id);
                                 abort_if(DomainEdgeCell::query()->where(fn ($query) => $query->where('active_cell_id', $cell->id)->orWhere('target_cell_id', $cell->id))->exists(), 409, 'Move all domain placements away from this cell before unassigning it.');

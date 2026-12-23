@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\DnsCluster;
+use App\Models\EarlierValue;
 use App\Models\EdgePool;
 use App\Models\User;
 use App\Support\ServingGuard;
@@ -118,6 +119,69 @@ class ServingGuardTest extends TestCase
         $this->assertTrue(ServingGuard::impact(['edges' => [$first->edge_id => ['drained' => true]]])->refused());
         $this->assertSame(1, Artisan::call('cdnf:edges:lifecycle', ['action' => 'drain', 'name' => 'pop-1']));
         $this->assertStringContainsString('last_published_endpoint', Artisan::output());
+    }
+
+    public function test_removing_an_anycast_address_takes_its_family_away_and_needs_the_pool_name(): void
+    {
+        $this->pool->update(['routing_mode' => 'simple_anycast', 'anycast_ipv4' => '8.8.4.80', 'anycast_ipv6' => '2001:4860:4860::80']);
+        $this->pop('pop-1', 1);
+        $this->domain('example.com');
+        $this->actingAs($this->admin);
+        $url = "/api/admin/edge-pools/{$this->pool->id}";
+
+        // Another address is not a loss.
+        $this->patchJson($url, ['anycast_ipv6' => '2001:4860:4860::81'])->assertOk();
+        $this->patchJson($url, ['anycast_ipv6' => null])->assertStatus(409)->assertJsonPath('code', 'last_serving_path')
+            ->assertJsonPath('details.confirm_name', $this->pool->name)->assertJsonPath('details.pools.0.families', ['IPv6']);
+        $this->patchJson($url, ['anycast_ipv4' => null])->assertStatus(409)->assertJsonPath('details.pools.0.families', ['IPv4']);
+        $this->assertSame('2001:4860:4860::81', $this->pool->fresh()->anycast_ipv6);
+
+        $this->patchJson($url, ['anycast_ipv6' => null, 'confirm_name' => $this->pool->name])->assertOk();
+        $this->assertNull($this->pool->fresh()->anycast_ipv6);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'platform.safeguard_overridden']);
+    }
+
+    public function test_returning_a_pool_to_values_without_an_address_needs_the_pool_name(): void
+    {
+        $this->pool->update(['routing_mode' => 'simple_anycast', 'anycast_ipv4' => '8.8.4.80']);
+        $this->pool->update(['anycast_ipv6' => '2001:4860:4860::80']);
+        $this->pop('pop-1', 1);
+        $this->domain('example.com');
+        $this->actingAs($this->admin);
+        $restore = '/api/admin/earlier-values/'.EarlierValue::query()->where('subject', 'pool')->latest('id')->value('id').'/restore';
+
+        $this->postJson($restore)->assertStatus(409)->assertJsonPath('code', 'last_serving_path')->assertJsonPath('details.pools.0.families', ['IPv6']);
+        $this->assertSame('2001:4860:4860::80', $this->pool->fresh()->anycast_ipv6);
+        $this->postJson($restore, ['confirm_name' => $this->pool->name])->assertSuccessful();
+        $this->assertNull($this->pool->fresh()->anycast_ipv6);
+    }
+
+    public function test_taking_the_last_participating_cell_out_of_a_pool_needs_the_cell_name(): void
+    {
+        $only = $this->pop('pop-1', 1);
+        // A drained neighbour satisfies the minimum-ready count and serves nothing.
+        $only->edge->cells()->create(['slot' => 2, 'name' => 'cell-02', 'edge_pool_id' => $this->pool->id, 'status' => 'ready', 'drained' => true]);
+        $this->domain('example.com');
+        $this->actingAs($this->admin);
+        $cell = $only->edge->cells()->where('slot', 1)->firstOrFail();
+        $url = "/api/admin/edge-pools/{$this->pool->id}/cells/{$cell->id}";
+
+        $this->deleteJson($url)->assertStatus(409)->assertJsonPath('code', 'last_serving_path')->assertJsonPath('details.confirm_name', 'cell-01');
+        $this->assertSame($this->pool->id, $cell->fresh()->edge_pool_id);
+        $this->deleteJson($url, ['confirm_name' => 'cell-01'])->assertNoContent();
+        $this->assertNull($cell->fresh()->edge_pool_id);
+    }
+
+    public function test_taking_a_cell_out_counts_the_ipv6_path_on_its_own(): void
+    {
+        $dual = $this->pop('pop-1', 1);
+        $this->pop('pop-2', 2, ipv6: false);
+        $dual->edge->cells()->create(['slot' => 2, 'name' => 'cell-02', 'edge_pool_id' => $this->pool->id, 'status' => 'ready', 'drained' => true]);
+        $this->domain('example.com');
+        $this->actingAs($this->admin);
+        $cell = $dual->edge->cells()->where('slot', 1)->firstOrFail();
+
+        $this->deleteJson("/api/admin/edge-pools/{$this->pool->id}/cells/{$cell->id}")->assertStatus(409)->assertJsonPath('details.pools.0.families', ['IPv6']);
     }
 
     public function test_a_pool_nothing_uses_can_be_withdrawn(): void
