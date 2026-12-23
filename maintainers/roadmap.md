@@ -1268,6 +1268,11 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   the number of hosts.
 - **Acceptance:** with 3 hosts and a working set of twice one host's cache, the PoP hit ratio is within 2 points of
   one host with 3 times the disk.
+- **Status (23 December 2026): implemented on `dev`, off by default** (`cdnfoundry-fleet peer-cache`). The hosts of a PoP
+  share one cache over mutual TLS on TCP 18601 to 18608, and a host that cannot reach the owner of an object fetches it
+  itself. In the container test with 3 hosts the hit ratio equals one host with 3 times the disk (0.0 points apart), and
+  the hop adds about 1 ms at the median. **Not tested yet:** real hosts and a real PoP network. **Open:** the Fleet web
+  control (FEAT-18), and private links that cover the hosts of one PoP (FEAT-17).
 
 ##### PERF-25: a regional cache tier (origin shield)
 
