@@ -7,6 +7,8 @@ description: Reference every PostgreSQL-backed CDNFoundry platform policy field,
 
 <Screenshot name="admin-platform-settings" alt="The Platform settings page in the admin panel." />
 
+A platform setting is a rule for the whole platform that an administrator can change without a restart. For example, **New orders per hour** limits how many certificates the platform orders.
+
 ::: warning Settings are durable product policy
 These values live in PostgreSQL, are audited, and may queue global runtime
 reconciliation. An environment variable does not replace a setting, and a

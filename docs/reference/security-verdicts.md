@@ -5,6 +5,8 @@ description: The seven verdicts every inspection engine reports, and how the man
 
 # Security inspection verdicts
 
+A verdict is the one-word answer an inspection gives about a request. For example, an upload that the scanner cannot open is `unsupported`, not `allowed`, so you do not mistake it for a clean file.
+
 Every inspection engine reports one of seven verdicts. The machine-readable contract is
 `core/resources/contracts/security-verdicts.json`, version 1. A new engine maps its own results onto it and never adds a
 second meaning to a verdict.
