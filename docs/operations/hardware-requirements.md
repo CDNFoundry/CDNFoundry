@@ -125,6 +125,19 @@ Domain count does set two limits today, measured on 2026-12-10:
 
 Under 3,000 requests per second at the edge, Prometheus, Grafana, Loki and the exporters together used about 14 % of one core and 0.5 GB. ClickHouse used 57 % of a core on average and is the real consumer. 4 vCPU and 8 GB is a safe estimate for 50,000 domains.
 
+## Observability nodes
+
+These hosts run [monitoring members](monitoring-cluster.md). The figures below are estimates from series counts and container limits, not load tests.
+
+| Member | Minimum to start | Disk |
+| --- | --- | --- |
+| Regional Prometheus | 4 vCPU and 8 GB | `--retention-gb`, 50 GB by default, plus the free space of one compaction |
+| Alertmanager, Grafana | 2 vCPU and 2 GB | under 1 GB |
+| Loki copy | 2 vCPU and 4 GB | the same as the log host, for 14 days |
+| Central Prometheus copy | 2 vCPU and 4 GB | the same as the monitoring host |
+
+An edge host exports about 10,600 series (node exporter 3,900, traffic Vector 5,200, log collector 1,500). A regional pair holds all of them for its hosts. The central Prometheus holds only the bounded series that leave each region.
+
 ## Calculator
 
 Run the calculator with your peak numbers. It uses the figures on this page and keeps them at the top of the file so you can change them.

@@ -460,12 +460,28 @@ child process; they are not deployment settings.
 isolated loopback cell endpoint and a temporary synthetic token file. Never point
 this fixture at a staging or production cell. These are not deployment settings.
 
+## Monitoring members
+
+Fleet keeps these in the inventory under `features.monitoring_cluster`. Change them with `cdnfoundry-fleet monitoring`, not by hand. The section is absent while no member exists and every setting is at its default.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `regions` | none | The Prometheus members of each region, at most two |
+| `central`, `grafana` | none | At most one extra member each |
+| `alertmanager`, `loki` | none | At most two extra members each |
+| `regional_retention_days` | `15` | Days a regional Prometheus keeps, 1 to 90 |
+| `regional_retention_gb` | `50` | Disk bound of a regional Prometheus, 1 to 2000 |
+| `regional_memory_mb` | `4096` | Memory limit of a regional Prometheus |
+| `central_memory_mb` | `2048` | Memory limit of a central Prometheus |
+
+The optional vault secret `alert-fallback-url` is a webhook address that receives every alert beside the control plane, so notifications arrive when the control region is lost. See [Notifications without the control region](../operations/monitoring-cluster.md#notifications-without-the-control-region).
+
 ## Other keys
 
 | Variable | Required | Meaning and default |
 | --- | --- | --- |
 | `REDIS_QUEUE_RETRY_AFTER` | control | Seconds before a queued job that is still reserved is delivered again; default `3900`. It must stay above every Horizon worker timeout and every job `$timeout`. The longest is the control backup at 3700 seconds. A lower value delivers a running job a second time. `make config-check` runs `QueueTimingContractTest` to enforce this. When a worker dies without cleanup, the job is redelivered after this interval, and the scheduled repair jobs cover the gap |
-| `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host |
+| `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host. Fleet renders it for [monitoring members](../operations/monitoring-cluster.md) |
 | `NOTIFIER_TEST_PROVIDER_URL` | development only | Replaces the Telegram, Discord, and Slack hosts with a fake receiver. It is ignored in production |
 | `LOG_PUSH_TEST_CA_FILE` | development only | A CA file that lets the log pusher trust a fake receiver's private certificate in qualification. It is ignored in production |
 | `HORIZON_MEMORY` | control | Memory limit of the Horizon container in production Compose. Default `1536m`. Every lane's workers, their supervisors, and the restic runs of backup maintenance share it |

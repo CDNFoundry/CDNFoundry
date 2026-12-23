@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 97 alerts.
+There are 101 alerts.
 
 ## Team: noc
 
@@ -33,6 +33,7 @@ There are 97 alerts.
 | `EdgeProbeFailing` | critical | 3m | A synthetic HTTP, TLS, or DNS probe has failed for three minutes | [Runbook](../operations/runbooks.md#synthetic-probe-failing) | Synthetic probes |
 | `PoolServingLastPublishedSet` | critical | 5m | Every endpoint of a pool looks unhealthy; DNS keeps the last published set | [Runbook](../operations/runbooks.md#pool-serving-last-published-set) | PoP fleet |
 | `PopTrafficDropped` | critical | 5m | A PoP that served traffic half an hour ago serves none while other PoPs do | [Runbook](../operations/runbooks.md#pop-traffic-dropped) | PoP fleet |
+| `RegionalMetricsMissing` | critical | 5m | The central Prometheus reads nothing from a region | [Runbook](../operations/runbooks.md#regional-metrics-missing) | Telemetry pipeline |
 | `SLOBurnDnsAnswerFast` | critical | 2m | DNS answer success is burning its error budget 14.4 times too fast over 1h and 5m | [Runbook](../operations/runbooks.md#dns-answer-burn) | SLOs |
 | `SLOBurnEdge5xxFast` | critical | 2m | Edge 5xx ratio is burning its error budget 14.4 times too fast over 1h and 5m | [Runbook](../operations/runbooks.md#edge-5xx-burn) | SLOs |
 | `SLOBurnEdgeAvailabilityFast` | critical | 2m | Edge availability is burning its error budget 14.4 times too fast over 1h and 5m | [Runbook](../operations/runbooks.md#edge-availability-burn) | SLOs |
@@ -77,6 +78,7 @@ There are 97 alerts.
 | `SLOBurnTelemetryDeliveryFast` | critical | 2m | Telemetry delivery is burning its error budget 14.4 times too fast over 1h and 5m | [Runbook](../operations/runbooks.md#telemetry-delivery-burn) | SLOs |
 | `TelemetryBufferFull` | critical | 30s | A Vector telemetry buffer is full and is discarding new events without counting them | [Runbook](../operations/runbooks.md#clickhouse-or-vector-outage) | Telemetry pipeline |
 | `TelemetryDiskBudgetExhausted` | critical | 10m | The ClickHouse disk is low on free space and no telemetry older than the kept floor is left to drop | [Runbook](../operations/runbooks.md#telemetry-disk-budget) | Telemetry pipeline |
+| `AlertmanagerClusterSplit` | warning | 10m | The Alertmanager members do not see each other, so notifications can be doubled | [Runbook](../operations/runbooks.md#alertmanager-cluster-split) | Telemetry pipeline |
 | `CDNFoundryComponentUnhealthy` | warning | 5m | A CDNFoundry dependency or reconciliation component is degraded | [Runbook](../operations/runbooks.md#component-unhealthy) | Control plane |
 | `CDNFoundryDnsDeploymentsDrifted` | warning | 10m | DNS deployments are failing for platform reasons, not because of a customer's records | [Runbook](../operations/runbooks.md#component-unhealthy) | Control plane |
 | `CDNFoundryFailedOperations` | warning | 1m | CDNFoundry has failed operations requiring inspection | [Runbook](../operations/runbooks.md#failed-operations) | Control plane |
@@ -90,9 +92,11 @@ There are 97 alerts.
 | `EdgeMissingControlAddresses` | warning | 15m | At least one PoP has not reported the current control address list | [Runbook](../operations/runbooks.md#control-node-lost) | PoP fleet |
 | `FleetRolloutPaused` | warning | 1m | A fleet rollout paused on a safety threshold | [Runbook](../operations/runbooks.md#paused-fleet-rollout) | Fleet and rollouts |
 | `LokiCompactorRetentionStalled` | warning | 10m | Loki compactor retention has not completed successfully for one hour | [Runbook](../operations/runbooks.md#loki-or-operational-log-collector-outage) | Data stores |
+| `LokiCopyDeliveryFailing` | warning | 2m | A log collector cannot deliver to a Loki copy | [Runbook](../operations/runbooks.md#loki-or-operational-log-collector-outage) | Telemetry pipeline |
 | `LokiHostFilesystemPressure` | warning | 10m | A host filesystem, including the bounded Loki volume host, is over 80 percent full | [Runbook](../operations/runbooks.md#host-filesystem-pressure) | Hosts and containers |
 | `LokiIngestionRejected` | warning | 2m | Loki rejected operational-log lines because an ingestion limit was reached | [Runbook](../operations/runbooks.md#loki-or-operational-log-collector-outage) | Data stores |
 | `LokiUnavailable` | warning | 2m | Loki operational-log storage is unavailable; traffic serving remains independent | [Runbook](../operations/runbooks.md#loki-or-operational-log-collector-outage) | Telemetry pipeline |
+| `MonitoringMemberDown` | warning | 5m | A monitoring member does not answer, so its pair or cluster has no spare | [Runbook](../operations/runbooks.md#monitoring-member-down) | Telemetry pipeline |
 | `OperationalCriticalServiceSilent` | warning | 10m | A previously active critical service has stopped emitting operational logs | [Runbook](../operations/runbooks.md#operational-error-logs) | Logs explorer |
 | `OperationalErrorLogSpike` | warning | 2m | A service emitted more than 20 error logs in five minutes | [Runbook](../operations/runbooks.md#operational-error-logs) | Logs explorer |
 | `OperationalLogBufferNearLimit` | warning | 1m | An operational-log disk buffer is above 80 percent of the capacity it can use | [Runbook](../operations/runbooks.md#loki-or-operational-log-collector-outage) | Telemetry pipeline |
