@@ -10,6 +10,7 @@ CDNF_PEER_RUNTIME_IMAGE.
 """
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import pathlib
@@ -541,15 +542,21 @@ def hit_ratio(addresses, objects, size, warm, measured, weights, seed):
     wanted = choose.choices(range(objects), weights=weights, k=warm + measured)
     jobs = [(f"/w{seed}/{i}?size={size}", addresses[choose.randrange(len(addresses))]) for i in wanted]
 
-    def ask(job):
-        status, _, body = get(job[1], job[0])
+    def ask(numbered):
+        number, job = numbered
+        status, _, body = get(job[1], job[0], client=visitor(number))
         assert status == 200 and len(body) == size, (status, len(body))
 
     with ThreadPoolExecutor(16) as pool:
-        list(pool.map(ask, jobs[:warm]))
+        list(pool.map(ask, enumerate(jobs[:warm], 1)))
         origin_call("/_reset")
-        list(pool.map(ask, jobs[warm:]))
+        list(pool.map(ask, enumerate(jobs[warm:], warm + 1)))
     return 1 - len(origin_log()) / measured
+
+
+def visitor(number):
+    """Many visitors, so the measurement does not run into the edge's limit for one address."""
+    return f"203.{number >> 16 & 255}.{number >> 8 & 255}.{number & 255}"
 
 
 def measure(cluster: Cluster):
@@ -562,11 +569,14 @@ def measure(cluster: Cluster):
         serving(name)
     peers_up(*NAMES)
 
+    numbers = itertools.count(1)
+
     def timed(address, paths):
         out = []
         for path in paths:
             started = time.perf_counter()
-            assert get(address, path)[0] == 200
+            answer = get(address, path, client=visitor(next(numbers)))
+            assert answer[0] == 200, (path, len(out), answer)
             out.append((time.perf_counter() - started) * 1000)
         return out
 
