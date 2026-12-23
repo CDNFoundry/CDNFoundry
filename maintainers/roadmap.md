@@ -653,7 +653,7 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 | Field | Content |
 | --- | --- |
 | Requirement | A reader who is new to a CDN understands each feature from its page: what it does, the problem it solves, one worked example, what happens when it fails, and who needs it. |
-| Overview | One "How it works" page in plain words for the whole system: control, DNS, edge, hub, several hosts in one location, the shared cache and the cache tier, private connections and their ports, database failover, monitoring and log storage. Each part links to its own page. |
+| Overview | The existing page [How CDNFoundry works](../docs/concepts/how-cdnfoundry-works.md) is rewritten in plain words for the whole system: control, DNS, edge, hub, several hosts in one location, the shared cache and the cache tier, private connections and their ports, database failover, monitoring and log storage. Each part links to its own page. |
 | Every page | The opening of every concept, guide and operations page follows [Explain it simply first](../docs/contributing/documentation.md#explain-it-simply-first). Existing pages are changed too, not only the ones of this release. |
 | Examples | Copyable, with documentation addresses and names only, and with the expected result. |
 | Check | A list of all pages with the result of the review. A reader test: questions a new operator asks (how do hosts share a file, which port, what is a hub for, what happens when one stops) are answered from the site alone. |
