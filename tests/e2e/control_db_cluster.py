@@ -54,6 +54,7 @@ class Lab:
         self.work = work
         self.store = FleetState(work / "state")
         self.addresses: dict[str, str] = {}
+        self.fail = ""  # part of a command that fails once, to interrupt a change
         with self.store.locked():
             self.store.init({"operator_domain": "ops.example.com", "platform_domain": "example.net", "release": "v1.2.1",
                              "acme_email": "ops@example.com"})
@@ -108,6 +109,9 @@ class Lab:
     def on(self, name: str, command: str, stdin: str | None = None) -> str:
         if not (self.directory(name) / "compose.yml").exists():
             return ""
+        if self.fail and self.fail in command:
+            self.fail = ""
+            raise FleetError("interrupted by the test")
         return run("sh", "-ec", command, stdin=stdin, cwd=self.directory(name),
                    env={**os.environ, "COMPOSE_PROJECT_NAME": self.project(name)})
 
@@ -288,8 +292,15 @@ def main() -> int:
             writer.check("witness replaced", started)
             assert lab.ops().status()["etcd"] == "healthy"
 
-            step("database disable")
+            step("database disable, interrupted while the control database is down, then repeated")
             started = time.time()
+            lab.fail = "--entrypoint sh control-db"
+            try:
+                lab.ops().disable()
+                raise AssertionError("the change was not interrupted")
+            except FleetError as error:
+                assert "interrupted" in str(error), error
+            assert lab.ops().status()["last_change"]["stage"] == "restoring"
             lab.ops().disable()
             writer.check("disable", started)
             assert lab.sql("SELECT count(*) FROM kept") == "50000"
@@ -297,6 +308,8 @@ def main() -> int:
             assert lab.sql("SELECT count(*) FROM pg_replication_slots") == "0"
             services = lab.compose("control-1", "ps --services").split()
             assert "database-member" not in services and "etcd" not in services, services
+            volumes = run("docker", "volume", "ls", "-q").split()
+            assert f"{lab.project('control-1')}_etcd-data" not in volumes, "the etcd volume was left behind"
             step("PASS")
             return 0
         except BaseException:
