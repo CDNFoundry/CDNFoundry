@@ -229,6 +229,7 @@ const operate = [
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
       { text: 'Incident runbooks', link: '/operations/runbooks' },
       { text: 'Monitoring', link: '/operations/monitoring' },
+      { text: 'Monitoring across regions', link: '/operations/monitoring-cluster' },
       { text: 'How health is checked', link: '/operations/health-probes' },
       { text: 'Usage and operations reports', link: '/operations/reports' },
       { text: 'Grafana dashboards', link: '/operations/grafana' },

@@ -24,6 +24,7 @@ from . import network
 from .database_ops import DatabaseOps
 from .network_ops import NetworkOps, last_status
 from .object_store_ops import ObjectStoreOps
+from .monitoring_cluster_ops import MonitoringOps
 from .node_lifecycle_ops import NodeLifecycleOps
 from .inventory import collect as collect_inventory, redact
 from .progress import Tracker, plan_steps
@@ -725,6 +726,10 @@ class FleetEngine:
         if reasons:
             (log or self.say)("private network: " + "; ".join(reasons[:5]) + (" and more" if len(reasons) > 5 else ""))
             NetworkOps(self, say=log or self.say).apply(redeploy=False)
+
+    def monitoring_ops(self) -> "MonitoringOps":
+        """The members of the monitoring cluster, wired to this engine's deploys and SSH logins."""
+        return MonitoringOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed, say=self.say)
 
     def database_ops(self) -> "DatabaseOps":
         """Automatic database failover, wired to this engine's deploys and SSH logins."""

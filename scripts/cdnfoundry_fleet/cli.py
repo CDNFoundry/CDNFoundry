@@ -16,6 +16,7 @@ from .common import FleetError, StateError, ValidationError, load_json, utc_now
 from .database_cluster import MEMBERS as DATABASE_MEMBERS
 from .databases import TARGETS as DATABASE_TARGETS
 from .render import Renderer
+from .monitoring_cluster import SERVICES as MONITORING_SERVICES
 from .state import (
     BACKUP_MODES,
     ORIGIN_PROBE_MODES,
@@ -36,7 +37,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "network"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -272,6 +273,18 @@ def parser() -> argparse.ArgumentParser:
     object_store.add_argument("--with-node", help="replace: the node that takes its place; it must already be in the plan (add-node --role object-store)")
     object_store.add_argument("--failed", action="store_true", help="replace: the old node is dead; do not contact it and rebuild its copies from the others")
     object_store.add_argument("--change", choices=["add", "remove", "replace"], help="plan: which change to show")
+
+    watching = sub.add_parser("monitoring", parents=[command_common], help="Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`)")
+    watching.add_argument("monitoring_action", choices=["status", "plan", "add", "remove", "replace", "disable", "configure", "rollback"], help="status shows the members; plan shows what a change would do; add, remove, replace and disable run it; configure sets retention and memory; rollback undoes the last unfinished change")
+    watching.add_argument("--change", choices=["add", "remove", "replace", "disable"], help="plan: which change to show")
+    watching.add_argument("--service", choices=sorted(MONITORING_SERVICES), help="prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host")
+    watching.add_argument("--member", help="the node to add, remove or replace")
+    watching.add_argument("--with-node", help="replace: the node that takes its place; it must be installed")
+    watching.add_argument("--region", help="prometheus: the region of the pair (default the node's region)")
+    watching.add_argument("--retention-days", type=int, help="configure: days of detail a regional Prometheus keeps (default 15)")
+    watching.add_argument("--retention-gb", type=int, help="configure: the most disk a regional Prometheus uses (default 50)")
+    watching.add_argument("--regional-memory-mb", type=int, help="configure: memory limit of a regional Prometheus (default 4096)")
+    watching.add_argument("--central-memory-mb", type=int, help="configure: memory limit of a central Prometheus (default 2048)")
 
     database = sub.add_parser("database", parents=[command_common], help="Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`)")
     database.add_argument("database_action", choices=["status", "plan", "enable", "disable", "switchover", "add-replica", "remove-replica", "replace", "rollback", "pooler"],
@@ -1394,6 +1407,48 @@ def _node_lifecycle(args: argparse.Namespace, engine: Any) -> int:
     return EXIT_OK
 
 
+def _monitoring(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.monitoring_ops()
+    action = args.monitoring_action
+    if action == "status":
+        print(json.dumps(ops.status(), sort_keys=True))
+        return EXIT_OK
+    if action == "configure":
+        chosen = {name: value for name, value in (("regional_retention_days", args.retention_days), ("regional_retention_gb", args.retention_gb),
+                                                  ("regional_memory_mb", args.regional_memory_mb), ("central_memory_mb", args.central_memory_mb)) if value is not None}
+        if not chosen:
+            raise ValidationError("monitoring configure needs --retention-days, --retention-gb, --regional-memory-mb or --central-memory-mb")
+        print(json.dumps({"status": "configured", "settings": ops.configure(chosen), "next": "run apply-config"}, sort_keys=True))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Roll back the last monitoring change")
+        print(json.dumps(ops.rollback(), sort_keys=True))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change or not args.service:
+        raise ValidationError(f"monitoring {action} needs --service" + (" and --change" if action == "plan" else ""))
+    if change != "disable" and not args.member:
+        raise ValidationError(f"monitoring {action} needs --member")
+    plan = ops.plan(change, args.service, args.member, other=args.with_node, region=args.region)
+    for line in plan.describe():
+        print(line, file=sys.stderr if action != "plan" else sys.stdout)
+    if action == "plan":
+        return EXIT_OK if not plan.refusal else EXIT_VALIDATION
+    if plan.refusal:
+        raise ValidationError(plan.refusal)
+    _confirm(args, f"{change.capitalize()} the {args.service} monitoring member {args.member or args.region or ''}".rstrip())
+    if change == "add":
+        result = ops.add(args.service, args.member, region=args.region)
+    elif change == "remove":
+        result = ops.remove(args.service, args.member)
+    elif change == "replace":
+        result = ops.replace(args.service, args.member, args.with_node)
+    else:
+        result = ops.disable(args.service, region=args.region)
+    print(json.dumps(result, sort_keys=True))
+    return EXIT_OK
+
+
 def _object_store(args: argparse.Namespace, engine: Any) -> int:
     ops = engine.object_store_ops()
     action = args.object_store_action
@@ -1786,6 +1841,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return _object_store(args, engine)
     elif args.command == "database":
         return _database(args, engine)
+    elif args.command == "monitoring":
+        return _monitoring(args, engine)
     elif args.command == "node":
         return _node_lifecycle(args, engine)
     elif args.command == "rollout":

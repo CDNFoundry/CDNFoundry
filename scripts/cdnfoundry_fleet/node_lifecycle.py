@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import application, database_cluster, object_store
+from . import application, database_cluster, monitoring_cluster, object_store
 from .management import nameserver_holders, shared_addresses, shared_addresses_of
 from .object_store import LifecyclePlan, PlanStep
 
@@ -176,6 +176,8 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
     if (reason := _busy(state, journal)):
         return _refuse(plan, reason)
     role = node["role"]
+    if duties := monitoring_cluster.duties(state, name):
+        return _refuse(plan, f"{name} is a monitoring member ({', '.join(duties)}). Remove it first with `monitoring remove --service {duties[0]} --member {name}`")
     if role == object_store.STORE_ROLE:
         return object_store.plan_remove(state, name)
     if role == "control":

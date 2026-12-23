@@ -629,9 +629,10 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 | Field | Content |
 | --- | --- |
 | Requirement | The administrator adds servers, picks each node type and confirms a plan. Fleet web can do everything the command line can: database failover (turn on and off, switch over, add or replace a member, roll back, pooling), edge host network mode, the packet filter, and any other command that has no screen today. The first step is the list of those commands. |
+| Completeness (owner, 23 December 2026) | Fleet web covers 100 percent of the commands **and of their options**, including the location (PoP) of a node, its IPv6, monitoring and log addresses, and the settings behind every `configure-*` command. An option that cannot have a screen (for example a path on the workstation, or the command that starts the page) is on a short written list with its reason. |
 | Behaviour | After the nodes for a feature are added, Fleet web offers the next step itself, for example "Turn on database failover" once a standby and a witness exist. A step that pauses writes or connections says so and asks for one confirmation; it never starts by itself. |
 | Safety | The same engine actions, plans, refusals and journal as the command line. An unfinished change is shown with the way to finish or undo it. The page still listens on `127.0.0.1` only. |
-| Tests | Unit tests for each form and refusal; the Fleet browser specs, snapshots and accessibility checks in both themes and widths. |
+| Tests | A test reads the command parser and fails when a command or an option has neither a control in Fleet web nor an entry with a reason on that list, so a later option cannot be forgotten. Unit tests for each form and refusal; the Fleet browser specs, snapshots and accessibility checks in both themes and widths. |
 | Docs | Fleet web, and each feature's page with the screen first and the command second, with new screenshots. |
 
 ### FEAT-19: complete documentation for a manual Compose installation
@@ -1189,6 +1190,13 @@ counters flush per worker into the per-minute aggregates of PERF-27 instead.
   one tenth of today's events.
 - **Acceptance:** per-minute counts equal a full log of the same traffic within 0.01 % for 24 hours; stopped Vector
   never changes serving latency.
+- **Status (23 December 2026): implemented on `dev`, 24-hour run not done yet.** For a domain whose rows are sampled, the
+  cell counts every request and sends the counts to Vector every 2 seconds over acknowledged HTTP, from a bounded queue
+  that outlives a reload and a stopped Vector. The rollups are built from those counts. Real cells matched a full log per
+  minute over IPv4 and IPv6 across a reload, a ClickHouse outage and a Vector outage. Delivery is at least once, so a
+  ClickHouse and a Vector outage that overlap can count a batch twice. A domain that keeps every row works as before. Raw
+  rows still travel as datagrams, because the log module cannot buffer them. CPU per cached request showed no difference
+  above the noise of a shared host, so the calculated 70 µs is not confirmed.
 
 ##### PERF-7: cache origin name resolution
 
@@ -1335,6 +1343,10 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   findable in the log.
 - **Owner decision (19 December 2026):** keep every raw row by default, as today. Keeping only errors, security
   actions and a configurable sample of the rest is an option an operator turns on per domain.
+- **Status (23 December 2026): implemented on `dev`.** An administrator chooses 1 to 50 % (5 % by default) per domain; off
+  by default. Every error and security event keeps its row, analytics and usage totals stay complete, and lists built from
+  rows are weighted and say that they are estimates. While a domain is sampled, its Log push, exports and request log hold
+  only the kept rows, and the screens say so.
 
 ##### PERF-18: panel queries on rollups only
 
@@ -1353,6 +1365,14 @@ handbook page under 1 s p95 at 1,000,000 domains.
   active series.
 - **Fleet:** each of these roles is added and removed with the FEAT-4 lifecycle; removing the last member of a pair or
   quorum is refused.
+- **Status (23 December 2026):** implemented, off by default: `cdnfoundry-fleet monitoring` adds, replaces and removes a
+  Prometheus pair per region with bounded federation, a second central Prometheus, up to three Alertmanager members, and
+  copies of Loki and Grafana, on the new `observability` role or, for a regional Prometheus, on a hub. Tested with real
+  containers (`tests/e2e/monitoring_cluster.py`): each alert notified once with a member of every pair killed, the
+  independent address received a regional alert while the control region was stopped, and no request log reached Loki.
+  330 synthetic hosts gave 478,200 central series against the limit of 2,000,000. `tests/e2e/monitoring_cluster_rules.py`
+  takes about 11 minutes and is a release gate, not a CI step. Not tested yet: the lifecycle on real hosts, and the memory
+  of a regional Prometheus under load. Panels still query only the monitoring host's Prometheus.
 
 #### Stage: analytics, exports and Log Push you can trust
 
@@ -1609,6 +1629,13 @@ domain rows, removed afterwards.
   and announces or withdraws the PoP's prefixes. CDNFoundry still never runs BGP itself.
 - **Acceptance:** a host whose store falls 60 s behind or whose OpenResty fails is withdrawn by the operator's
   speaker within 10 s, and its traffic moves to the next PoP without client errors beyond in-flight requests.
+- **Status (23 December 2026):** implemented, off by default. Each edge host publishes a signed serve or withdraw
+  statement that is valid for 5 seconds, and ships a read-only check and a BIRD example for the operator's route
+  speaker. Tested with a real agent, cell and BIRD over IPv4 and IPv6 in disposable containers
+  (`tests/e2e/route_health.py`): an OpenResty failure and a stale store withdraw within 10 seconds of the fault or the
+  lag limit, control plane outages do not withdraw, and flapping withdraws once. The store test used a 20 second limit,
+  not the 60 second default. Not tested yet: traffic moving to the next PoP with real routers, the same check in host
+  network mode end to end, and a full disk or saturated uplink end to end.
 
 ##### PERF-34: Fleet for 330 hosts
 

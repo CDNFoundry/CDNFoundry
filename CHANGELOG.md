@@ -23,6 +23,16 @@ single source of truth; `make version-check` enforces it.
 - **Optional automatic database failover and connection pooling**, off by default: `cdnfoundry-fleet database`. A
   synchronous standby takes over when the primary PostgreSQL fails, with three voting members so two hosts never both
   accept writes. See [Database failover](docs/operations/database-failover.md).
+- **Optional request row sampling per domain**, off by default. An administrator can keep every error and security event
+  and only a share of the other request rows. Totals, analytics and usage still count every request; log push and exports
+  hold only the kept rows. See [Logs](docs/guides/logs.md).
+- **An optional health signal for anycast**, off by default. Each edge host can publish a signed, short-lived serve or
+  withdraw statement that your own route speaker reads. CDNFoundry never runs BGP or changes routes. Manual Compose
+  installs must add the `EDGE_ANYCAST_*` values from `.env.prod.example`. See
+  [Simple anycast](docs/operations/simple-anycast.md).
+- **Optional monitoring across regions**, off by default: `cdnfoundry-fleet monitoring`. A Prometheus pair for each region,
+  an Alertmanager cluster, and copies of Loki and Grafana, so alerts still arrive while the control region is down. See
+  [Monitoring across regions](docs/operations/monitoring-cluster.md).
 
 ### Changed
 
@@ -41,6 +51,9 @@ single source of truth; `make version-check` enforces it.
 
 - **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
 - **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
+- **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more
+  headers than that was not seen. Request rules, API schema checks, and upload scanning had the same limit. A request with
+  more than 1,000 headers is answered with `400`. See [Managed WAF](docs/guides/managed-waf.md).
 
 ## [2.10.0] - 2026-12-20
 

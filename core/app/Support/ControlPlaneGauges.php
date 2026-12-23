@@ -35,6 +35,9 @@ class ControlPlaneGauges
 {
     public const CACHE_KEY = 'metrics:control-plane-gauges';
 
+    /** The reasons an edge may give in its route health report (edge-agent/route_health.go). */
+    public const ROUTE_REASONS = ['requested', 'not_synced', 'cells_not_ready', 'gateway_not_ready', 'store_stale', 'disk_full', 'uplink_saturated', 'recovering'];
+
     public const FAILURES_KEY = 'metrics:control-plane-gauges:failures';
 
     /** Kept far longer than the schedule, so a stopped job shows as a growing age and never as a vanished metric. */
@@ -281,6 +284,7 @@ class ControlPlaneGauges
                 $lines[] = sprintf('cdnfoundry_edge_identity_expires_seconds{edge="%s"} %d', $edge->id, $expires->timestamp - now()->timestamp);
             }
         });
+        array_push($lines, ...$this->routeHealthLines());
         array_push($lines, ...$this->uploadScannerLines());
         $lines[] = '# HELP cdnfoundry_emergency_modes_active Emergency modes switched on and not yet expired.';
         $lines[] = '# TYPE cdnfoundry_emergency_modes_active gauge';
@@ -301,6 +305,26 @@ class ControlPlaneGauges
         $lines[] = 'cdnfoundry_tls_certificates_expiring '.TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))->count();
 
         return $lines;
+    }
+
+    /** Hosts that report route health, while their heartbeat is fresh. Hosts with it turned off have no series. */
+    private function routeHealthLines(): array
+    {
+        $lines = [];
+        $fresh = now()->subSeconds(app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'));
+        Edge::query()->where('enabled', true)->where('last_heartbeat_at', '>=', $fresh)->orderBy('id')->limit(1000)->get(['id', 'name', 'capacity'])->each(function (Edge $edge) use (&$lines): void {
+            $report = $edge->capacity['route_health'] ?? null;
+            if (! is_array($report)) {
+                return;
+            }
+            $labels = sprintf('edge="%s",pop="%s"', $edge->id, $this->label($edge->name));
+            $lines[] = sprintf('cdnfoundry_edge_route_withdrawn{%s} %d', $labels, $report['state'] === 'withdraw' ? 1 : 0);
+            foreach (array_intersect(self::ROUTE_REASONS, $report['reasons'] ?? []) as $reason) {
+                $lines[] = sprintf('cdnfoundry_edge_route_withdraw_reason{%s,reason="%s"} 1', $labels, $reason);
+            }
+        });
+
+        return $lines === [] ? [] : ['# HELP cdnfoundry_edge_route_withdrawn Whether an edge host asks its route speaker to withdraw the site.', '# TYPE cdnfoundry_edge_route_withdrawn gauge', ...$lines];
     }
 
     /**

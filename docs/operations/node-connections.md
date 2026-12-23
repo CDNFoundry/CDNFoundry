@@ -19,7 +19,7 @@ It is off until you accept a plan. A fleet with it off renders the same bundles 
 
 Only pairs that talk are connected. There is no full mesh.
 
-A database cluster and an object-store cluster advertise one address for each member. If their members cannot all use the same private network, every pair of that cluster uses the tunnel.
+A database cluster, an object-store cluster, and the monitoring members advertise one address for each member. If their members cannot all use the same private network, every pair of that cluster uses the tunnel.
 
 The private path is not encrypted by CDNFoundry. Use this feature only on private networks you trust, the same rule as for an address you enter.
 
@@ -68,13 +68,16 @@ Once it is on, `deploy`, `bootstrap`, `apply-config`, `node add`, `database`, an
 | Database cluster | 5440, 8008, 2379, 2380 |
 | Object-store cluster formed while the network is on | The store ports of [Services and ports](../reference/services-and-ports.md) |
 | Usage database | 5432 |
-| Monitoring host to every node | 9100, and 9105, 9598, 8083, 8500, or 9599 by role |
+| Monitoring host, or the region's Prometheus pair, to every node | 9100, and 9105, 9598, 8083, 8500, or 9599 by role |
+| [Monitoring members](monitoring-cluster.md) to each other and to the monitoring host | The ports each member publishes, such as 9090, 9093, 9094, and 3100 |
 | Every node to the monitoring or log host | 8444 |
 | Edge hosts to their regional hubs | 8443 |
 
 An address you entered for a link is kept. An object-store cluster that existed before stays on its public addresses, because its members know each other by them. A node with a specific `bind_ipv4` or a `monitor_ipv4` is scraped as before.
 
-Zone transfers from the control node to DNS nodes and the edge agents' connection to `edge-control` stay on their public addresses. Both are authenticated, and neither is moved by this feature. SSH from Fleet never uses the tunnel.
+Monitoring members use one address each: a private network that all of them share, otherwise the tunnel.
+
+Zone transfers from the control node to DNS nodes, the edge agents' connection to `edge-control`, and log shipping to a second Loki copy stay on their public addresses. All three are authenticated, and none is moved by this feature. SSH from Fleet never uses the tunnel.
 
 ## The firewall of the tunnel
 

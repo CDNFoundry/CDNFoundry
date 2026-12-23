@@ -1573,6 +1573,10 @@ local function add_scoped_exclusions(off, waf_settings, method, uri)
     end
 end
 
+-- Every header a visitor sent. A smaller limit would hide the later ones from the WAF and the rules, so there is none here:
+-- Nginx refuses a request with more than max_headers of them (edge-runtime.conf) before any of this runs.
+local function request_headers() return (ngx.req.get_headers(0)) end
+
 local function score_request(body_limit, off_list)
     local outcome, body = waf_body.get(body_limit)
     if not waf_body.is_known(outcome) then return nil, outcome end
@@ -1584,7 +1588,8 @@ local function score_request(body_limit, off_list)
     if not connected then return nil, "scoring_failed" end
     local lines = {ngx.req.get_method() .. " " .. (ngx.var.request_uri or "/") .. " HTTP/1.1", "Connection: close"}
     if off_list and #off_list > 0 then lines[#lines + 1] = "X-CDNF-Internal-WAF-Off: ," .. table.concat(off_list, ",") .. "," end
-    for name, value in pairs(ngx.req.get_headers(100, true)) do
+    -- Raw names, so a header sent with an underscore or in another case is scored as it was sent.
+    for name, value in pairs((ngx.req.get_headers(0, true))) do
         local lowered = name:lower()
         if not SCORE_HOP_HEADERS[lowered] and lowered ~= "x-cdnf-internal-waf-off" then
             if type(value) ~= "table" then value = {value} end
@@ -2106,7 +2111,7 @@ local function schema_violation(schema, method, uri, size, content_type)
         return "wrong_method"
     end
     local arguments = ngx.req.get_uri_args(100)
-    local headers = ngx.req.get_headers(100)
+    local headers = request_headers()
     local cookies = headers["cookie"]
     local invalid = false
     for index, parameter in ipairs(fitting_method.operation.parameters or {}) do
@@ -2993,8 +2998,7 @@ end
 local function request_header_size()
     local ok, raw = pcall(ngx.req.raw_header)
     if ok and raw then return #raw end
-    local headers, err = ngx.req.get_headers(100, true)
-    if err == "truncated" then return math.huge end
+    local headers = ngx.req.get_headers(0, true)
     local size = #(ngx.req.get_method() or "") + #(ngx.var.request_uri or "") + 16
     for name, value in pairs(headers or {}) do
         if type(value) == "table" then
@@ -3335,7 +3339,7 @@ function M.upload_verdict(settings, endpoint, domain_id)
         if body then
             local policy = setmetatable({raw = endpoint.raw == true}, {__index = settings})
             local ok, first, second = pcall(require("safe_upload").inspect,
-                {headers = ngx.req.get_headers(100), args = ngx.req.get_uri_args(100), body = body}, policy, M.upload_scanner)
+                {headers = request_headers(), args = ngx.req.get_uri_args(100), body = body}, policy, M.upload_scanner)
             if ok then verdict, detail = first, second else verdict, detail = "failed", "scanner_error" end
         else
             verdict, detail = "failed", "body_unreadable"
@@ -3376,7 +3380,7 @@ M.REQUEST_FIELDS = {
     referer_host = function(request) return referer_host(request.referer) end,
     file_extension = function(request) return rawget(request, "path"):match("%.([%w]+)$") end,
     tls_version = function() return ngx.var.https == "on" and (ngx.var.ssl_protocol or "none") or "none" end,
-    headers = function() return ngx.req.get_headers(100) end,
+    headers = request_headers,
 }
 M.LAZY_REQUEST = {__index = function(request, field)
     local load = M.REQUEST_FIELDS[field]
@@ -4357,6 +4361,21 @@ local function shared_memory_report()
         end
     end
     return report
+end
+
+-- The smallest answer the agent's route health needs, so it can ask every second without building the status report.
+function M.health_state()
+    local expected = os.getenv("EDGE_STATUS_TOKEN") or ""
+    local supplied = ngx.req.get_headers()["x-edge-status-token"] or ""
+    if expected == "" or supplied ~= expected then return ngx.exit(404) end
+    ngx.header["Content-Type"] = "application/json"
+    ngx.say(cjson.encode({
+        name = os.getenv("EDGE_CELL_NAME") or "unknown",
+        status = ngx.shared.runtime_limits:get("control:drained") == true and "drained" or "ready",
+        active_generation = state.generation_id,
+        -- Set only by a cell on the host network: which service addresses its running configuration holds.
+        listen_digest = ngx.var.cdn_listen_digest,
+    }))
 end
 
 function M.passive_failures()

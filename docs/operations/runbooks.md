@@ -214,6 +214,22 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Check whether the PoP still serves (Synthetic probes). If it does not, drain it; if it does, restart only the agent.
 
+## Edge route withdrawn {#edge-route-withdrawn}
+
+**Open:** PoP fleet. The reason is on the `cdnfoundry_edge_route_withdraw_reason` metric and in the agent log (`route_health_changed`).
+
+**Likely causes:** A [route health](simple-anycast.md#route-health) check fails on the host: a cell or the gateway does not answer, the store is behind, a disk is nearly full, or the uplink is saturated.
+
+**First action:** Confirm with your router that the site's prefixes are withdrawn and that other sites carry the traffic. Then fix the named reason. The host says `serve` again by itself after it has been healthy for the hold time.
+
+## Every edge route withdrawn {#every-edge-route-withdrawn}
+
+**Open:** PoP fleet, then the reason of each host.
+
+**Likely causes:** A fault that reached every host together, such as a bad release, a bulk change that no host can apply in time (`store_stale`), or saturation during an attack.
+
+**First action:** Check whether your routers still announce the prefixes. If hosts still serve and only the check is wrong, hold the announcements on the router or stop the route speaker's use of the check. For `store_stale` during a bulk change, raise `EDGE_ANYCAST_STORE_LAG_SECONDS` or set it to `0`.
+
 ## WAF scoring failing {#waf-scoring-failing}
 
 **Open:** Fleet → Edges → the edge → Cells, then the cell's container log.
@@ -614,3 +630,27 @@ The Logs explorer also holds one saved template for each class of event (errors,
 **Likely causes:** The primary origin failed and traffic moved to the backup.
 
 **First action:** Repair the primary origin. Traffic returns when it is healthy.
+
+## Monitoring member down {#monitoring-member-down}
+
+**Open:** Telemetry pipeline.
+
+**Likely causes:** The host of a [monitoring member](monitoring-cluster.md) is down, its container stopped, or the private network or firewall no longer admits the port.
+
+**First action:** Run `scripts/cdnfoundry-fleet doctor`. It names the member that does not answer. The other member of the pair or cluster keeps working. If the host is lost, run `monitoring replace` with a new node.
+
+## Regional metrics missing {#regional-metrics-missing}
+
+**Open:** Telemetry pipeline, then the region in the alert's `federated` label.
+
+**Likely causes:** Both Prometheus members of the region are down, or the central Prometheus cannot reach them on port 9090 over the private network.
+
+**First action:** Check the members with `scripts/cdnfoundry-fleet doctor`. Serving is not affected. While the members run, they still raise the region's host and PoP alerts, but global alerts and dashboards do not see that region.
+
+## Alertmanager cluster split {#alertmanager-cluster-split}
+
+**Open:** Telemetry pipeline.
+
+**Likely causes:** Members cannot reach each other on port 9094, TCP and UDP, over the private network.
+
+**First action:** Run `scripts/cdnfoundry-fleet doctor` and check the private network between the members. Until they see each other, one alert can be notified more than once. No alert is lost.

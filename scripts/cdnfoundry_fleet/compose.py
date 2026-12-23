@@ -27,6 +27,8 @@ ROLE_PROFILES = {
     "application": {"application"},
     # A database node runs only what the database cluster adds to it.
     "database": {"database-node"},
+    # A monitoring member runs only its node exporter and what the monitoring cluster adds to it.
+    "observability": {"observability-node"},
 }
 
 

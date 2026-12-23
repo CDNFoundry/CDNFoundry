@@ -109,6 +109,17 @@ def hubs_for(state: dict[str, Any], node: dict[str, Any]) -> list[dict[str, Any]
     return sorted(hubs, key=lambda hub: (hub["region"] != node["region"], hub["name"]))[:2]
 
 
+def monitoring_peers(state: dict[str, Any]) -> set[str]:
+    """The monitoring host and the members of the monitoring cluster, when there is one. Each is known by one address."""
+    from . import monitoring_cluster
+
+    if not monitoring_cluster.enabled(state):
+        return set()
+    names = {name for service in monitoring_cluster.SERVICES for name in monitoring_cluster.members(state, service)}
+    host = monitoring_cluster.monitoring_host(state)
+    return {name for name in {*names, host} if name in state["nodes"]}
+
+
 def wanted(state: dict[str, Any]) -> dict[str, Want]:
     """Every pair that needs a path, from the roles and features of the inventory."""
     wants: dict[str, Want] = {}
@@ -154,9 +165,15 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
     for usage in (n["name"] for n in nodes if n["role"] == "usage"):
         for reader in [*controls, *([monitoring_host(state)] if monitoring_host(state) else [])]:
             need(reader, usage, tcp(5432))
+    from . import monitoring_cluster  # asks this module for member addresses
+
     monitor = monitoring_host(state)
-    scrapers = [monitor] if monitor else []
-    scrapers += [n["name"] for n in nodes if n["role"] == "control" and ha.is_watcher(state, n)]
+    watchers = [n["name"] for n in nodes if n["role"] == "control" and ha.is_watcher(state, n)]
+    members = monitoring_peers(state)
+    for name in sorted(members):
+        for (_, port, protocol), sources in monitoring_cluster.published(state, name).items():
+            for source in sources:
+                need(source, name, [(port, protocol)], group="monitoring")
     logs = state["features"]["logs"]
     log_host = logs.get("host") if logs.get("mode") == "centralized" else None
     for node in nodes:
@@ -167,8 +184,12 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
             ports += tcp(8083, 9598) + (tcp(8500) if lightning_enabled(state) else [])
         if log_host:
             ports += tcp(9599)
-        for scraper in scrapers:
-            need(scraper, node["name"], ports)
+        scrapers = [monitor] if monitor else []
+        if monitoring_cluster.enabled(state):
+            region = monitoring_cluster.scraped_by_region(state, node)
+            scrapers = monitoring_cluster.regions(state)[region] if region else monitoring_cluster.centrals(state)
+        for scraper in [*scrapers, *watchers]:
+            need(scraper, node["name"], ports, group="monitoring" if scraper in members and node["name"] in members else "")
         for target in {monitor, log_host} - {None}:
             need(node["name"], str(target), tcp(TELEMETRY_PORT))
         for hub in hubs_for(state, node):
@@ -263,7 +284,7 @@ def entered(state: dict[str, Any], name: str, other: str) -> str:
     value = ""
     if node.get("role") == "control" and peer.get("role") == "control":
         value = ha.replication_address(state, name)
-    elif {node.get("role"), peer.get("role")} & {"application", "database"}:
+    elif {node.get("role"), peer.get("role")} & {"application", "database"} or {name, other} <= monitoring_peers(state):
         value = str(node.get("private_address") or "")
     if value and ipaddress.ip_address(value) in ipaddress.ip_network(settings(state)["range4"]):
         return ""
@@ -392,7 +413,7 @@ def choose(state: dict[str, Any], facts: dict[str, dict[str, Any]], proofs: dict
 
 def _settle_groups(state: dict[str, Any], plan: Plan) -> None:
     """A cluster member advertises one address. When the pairs of a cluster disagree, the whole cluster uses the tunnel."""
-    for group in ("database", "object-store"):
+    for group in ("database", "object-store", "monitoring"):
         members = {name: link for name, link in plan.links.items() if group in link["groups"]}
         seen: dict[str, set[str]] = {}
         for name, link in members.items():

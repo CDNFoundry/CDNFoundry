@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from . import host_network
+from . import host_network, monitoring_cluster
 from .common import FleetError
 from .ssh import SshError, Target
 
@@ -204,6 +204,30 @@ def monitoring_checks(transport: Any, target: Target) -> list[Check]:
     return [Check(target.name, "Watchdog alert firing", firing, "" if firing else "Prometheus does not report Watchdog")]
 
 
+def member_checks(transport: Any, target: Target, state: dict[str, Any]) -> list[Check]:
+    """Each service this node runs for the monitoring cluster answers, and an Alertmanager sees every other member."""
+    duties = monitoring_cluster.duties(state, target.name)
+    if target.name == monitoring_cluster.monitoring_host(state):
+        duties = ["alertmanager"] if monitoring_cluster.enabled(state) else []
+    probes = {"prometheus": ("Regional Prometheus ready", "prometheus", "http://127.0.0.1:9090/-/ready"),
+              "central": ("Central Prometheus ready", "prometheus", "http://127.0.0.1:9090/-/ready"),
+              "alertmanager": ("Alertmanager ready", "alertmanager", "http://127.0.0.1:9093/-/ready")}
+    out = []
+    for duty in duties:
+        if duty not in probes:
+            continue
+        label, service, url = probes[duty]
+        ok = transport.run(target, f"cd {REMOTE} && docker compose --env-file .env.prod exec -T {service} wget -qO- '{url}'").ok
+        out.append(Check(target.name, label, ok, "" if ok else f"{service} does not answer"))
+    expected = len(monitoring_cluster.alertmanagers(state))
+    if "alertmanager" in duties and expected > 1:
+        r = transport.run(target, f"cd {REMOTE} && docker compose --env-file .env.prod exec -T alertmanager wget -qO- 'http://127.0.0.1:9093/metrics'")
+        seen = next((line.split()[-1] for line in r.stdout.splitlines() if line.startswith("alertmanager_cluster_members ")), "0") if r.ok else "0"
+        ok = seen == str(expected)
+        out.append(Check(target.name, "Alertmanager cluster complete", ok, "" if ok else f"sees {seen} of {expected} members; check port 9094 on the private network"))
+    return out
+
+
 def host_network_check(transport: Any, target: Target, node: dict[str, Any], stage: str) -> Check:
     def run(command: str) -> str:
         r = transport.run(target, command)
@@ -233,6 +257,8 @@ def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: 
                 out += control_components(transport, target)
             if target.name in (monitoring_hosts or set()):
                 out += monitoring_checks(transport, target)
+            if state and monitoring_cluster.enabled(state):
+                out += member_checks(transport, target, state)
             node = (state or {}).get("nodes", {}).get(target.name)
             stage = host_network.stage_of(state, {**node, "name": target.name}) if node else None
             if stage:

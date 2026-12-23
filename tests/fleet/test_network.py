@@ -347,3 +347,29 @@ def test_the_private_key_is_nowhere_in_fleets_files(store, tmp_path) -> None:  #
         if path.is_file():
             assert "PrivateKey" not in path.read_text(errors="replace"), path
     assert "private" not in json.dumps(store.load()["features"]["network"]["nodes"])
+
+
+def test_monitoring_members_need_no_entered_address_once_the_network_is_on(store, tmp_path) -> None:  # noqa: F811
+    hosts = Hosts()
+    for name, role, last, region in (("control-1", "control", 10, "global"), ("obs-1", "observability", 20, "global"),
+                                     ("hub-eu", "hub", 30, "eu"), ("obs-eu", "observability", 31, "eu"), ("edge-eu", "edge", 40, "eu")):
+        add(store, {**node(name, role, f"203.0.113.{last}"), "region": region, "location": region})
+    store.configure_feature(store.load(), "monitoring", {"mode": "colocated"})
+    with pytest.raises(ValidationError, match="no private address"):
+        store.configure_feature(store.load(), "monitoring_cluster", {"alertmanager": ["obs-1"]})
+    state = store.load()
+    state["features"]["network"] = {"enabled": True}
+    store._write(state)
+    store.configure_feature(store.load(), "monitoring_cluster", {"alertmanager": ["obs-1"], "regions": {"eu": ["hub-eu", "obs-eu"]}})
+    fleet = engine(store, tmp_path, hosts)
+    fleet.sync_network()
+    state = store.load()
+    links = state["features"]["network"]["links"]
+    # The pair of the region scrapes its hosts; the central Prometheus does not.
+    assert "edge-eu|hub-eu" in links and "edge-eu|obs-eu" in links
+    assert not [a for a, _ in network.wanted(state)["control-1|edge-eu"].accepts["edge-eu"] if a == 9100]
+    member = network.group_address(state, "obs-1", "monitoring")
+    bundles = render(store, tmp_path)
+    assert f"--cluster.advertise-address={member}:9094" in (bundles / "obs-1/generated/monitoring/alertmanager-start.sh").read_text()
+    pair = network.reach(state, "obs-eu", "edge-eu")
+    assert f"{pair}:9100" in (bundles / "obs-eu/generated/prometheus-node-targets.yml").read_text()
