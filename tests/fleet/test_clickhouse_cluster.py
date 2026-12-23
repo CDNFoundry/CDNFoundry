@@ -325,3 +325,18 @@ def test_a_second_shard_refuses_the_way_back_to_one_server(store, tmp_path) -> N
     with pytest.raises(ValidationError, match="point of no return"):
         life.ops.disable()
     assert not life.log
+
+
+def test_private_addresses_of_the_second_family_are_published_and_dialled(store, tmp_path) -> None:  # noqa: F811
+    hosts(store)
+    state = store.load()
+    for index, name in enumerate(sorted(state["nodes"])):
+        state["nodes"][name]["private_address"] = f"2001:db8:1::{index + 1:x}"
+    store._write(state)
+    cluster_with_hubs(store)
+    bundles = render(store, tmp_path)
+    addresses = {name: node["private_address"] for name, node in store.load()["nodes"].items()}
+    assert f"[{addresses['ch-1']}]:9009:9009/tcp" in compose(bundles, "ch-1")["clickhouse"]["ports"]
+    assert f"server [{addresses['ch-1']}]:8123" in (bundles / "control-1/generated/clickhouse/router.conf").read_text()
+    assert f"server [{addresses['hub-eu']}]:6441" in (bundles / "edge-eu/generated/telemetry/relay.conf").read_text()
+    assert f"[{addresses['hub-eu']}]:6441:6441/tcp" in compose(bundles, "hub-eu")["telemetry-hub"]["ports"]
