@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import database_cluster, ha, host_network
+from . import database_cluster, ha, host_network, monitoring_cluster
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -30,7 +30,7 @@ from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as o
 # The hub, object-store, and usage rows are estimates from their container limits; every role has a row.
 HARDWARE_MINIMUMS = {
     "control": (4, 8), "monitoring": (4, 8), "dns": (2, 2), "edge": (4, 8), "dns-edge": (4, 8),
-    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4), "database": (2, 4),
+    "hub": (2, 2), "object-store": (2, 4), "usage": (2, 4), "application": (2, 4), "database": (2, 4), "observability": (4, 8),
 }
 MINIMUM_HUBS_PER_REGION = 2
 MINIMUM_POPS = 2
@@ -42,7 +42,7 @@ CLI = "scripts/cdnfoundry-fleet"
 # Rule ids in the order the review lists them when severity is equal.
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
-    "hub-not-on-pop", "monitoring-off-edge", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
+    "hub-not-on-pop", "monitoring-off-edge", "monitoring-pair", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
     "host-network-store",
 )
 
@@ -56,6 +56,7 @@ RULE_TITLES = {
     "hub-per-region": "Too few hubs in a region",
     "hub-not-on-pop": "A hub sits on a PoP host",
     "monitoring-off-edge": "Monitoring runs on an edge host",
+    "monitoring-pair": "A monitoring pair or cluster has no spare",
     "control-standby-location": "The control standby shares a location",
     "database-member-location": "Database cluster members share a location",
     "object-store-nodes": "The object store is too small or in one place",
@@ -85,6 +86,8 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
      "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once."},
     {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
      "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
+    {"role": "observability", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "monitoring add --service prometheus|alertmanager|loki|grafana|central --member <node>",
+     "why": "The host runs nothing until `monitoring add` gives it a member of the monitoring cluster."},
     {"role": "database", "via_node_add": False, "steps": ["add-node --database-member standby|witness|replica --private-address <address>"], "then": "database enable",
      "why": "Database nodes hold nothing until `database enable` installs them; `node add` refuses them. A later replica joins with `database add-replica`."},
     {"role": "usage", "via_node_add": False, "steps": ["add-node", "bootstrap --node <node>"], "then": "configure-database --target usage ...",
@@ -357,6 +360,27 @@ def _monitoring_off_edge(state: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _monitoring_pairs(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """An optional monitoring cluster that cannot lose a host: a single regional Prometheus, two Alertmanagers, or a shared location."""
+    if not monitoring_cluster.enabled(state):
+        return []
+    out: list[dict[str, Any]] = []
+
+    def check(label: str, names: list[str], needed: int, fix: str, command: str) -> None:
+        present = [n for n in names if n in state["nodes"]]
+        if len(present) < needed:
+            out.append(_finding("monitoring-pair", WARNING, present, f"{label} has {len(present)} member(s). It needs {needed} to lose one host and keep working.", fix, command=command, gap=needed - len(present)))
+        elif len({state["nodes"][n]["location"] for n in present}) == 1:
+            out.append(_finding("monitoring-pair", WARNING, present, f"The members of {label} are all in {state['nodes'][present[0]]['location']}. One failure there stops all of them.", "Move one member to another location.",
+                                command=f"{CLI} monitoring replace --service <service> --member {present[-1]} --with-node <node>"))
+
+    for region, names in sorted(monitoring_cluster.regions(state).items()):
+        check(f"the Prometheus pair of the region {region}", names, 2, "Add a second Prometheus in the region.", f"{CLI} monitoring add --service prometheus --region {_quote(region)} --member <node>")
+    if monitoring_cluster.section(state).get("alertmanager"):
+        check("the Alertmanager cluster", monitoring_cluster.alertmanagers(state), 3, "Add a third Alertmanager.", f"{CLI} monitoring add --service alertmanager --member <node>")
+    return out
+
+
 def _control_standby(state: dict[str, Any]) -> list[dict[str, Any]]:
     if not ha.enabled(state):
         return []
@@ -469,6 +493,7 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _hub_per_region(state)
     findings += _hub_not_on_pop(state)
     findings += _monitoring_off_edge(state)
+    findings += _monitoring_pairs(state)
     findings += _control_standby(state)
     findings += _database_members(state)
     findings += _object_store(state)

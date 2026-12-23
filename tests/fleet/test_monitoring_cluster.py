@@ -9,7 +9,7 @@ import yaml
 
 from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  (fixtures)
 
-from cdnfoundry_fleet import monitoring_cluster as cluster, node_lifecycle as node_plans
+from cdnfoundry_fleet import monitoring_cluster as cluster, node_lifecycle as node_plans, topology
 from cdnfoundry_fleet.common import FleetError, ValidationError
 from cdnfoundry_fleet.monitoring_cluster_ops import MonitoringOps
 from cdnfoundry_fleet.render import Renderer
@@ -339,3 +339,11 @@ def test_no_federation_rule_lets_an_unlisted_label_leave_the_region() -> None:
             continue
         by = set(re.match(r"sum by \(([^)]*)\)", rule["expr"]).group(1).split(", "))
         assert not by & {"domain", "domain_id", "hostname", "client", "cpu", "device"}, rule
+
+
+def test_the_review_names_a_pair_or_cluster_without_a_spare(store) -> None:  # noqa: F811
+    fleet(store)
+    assert "monitoring-pair" not in {f["rule"] for f in topology.review(store.load())["findings"]}
+    configure(store, regions={"eu": ["hub-eu"]}, alertmanager=["obs-1"])
+    found = [f["message"] for f in topology.review(store.load())["findings"] if f["rule"] == "monitoring-pair"]
+    assert any("region eu has 1 member" in m for m in found) and any("Alertmanager cluster has 2 member" in m for m in found)
