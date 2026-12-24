@@ -13,10 +13,19 @@ single source of truth; `make version-check` enforces it.
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
   you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+- **Investigate page.** One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
+  decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
+  (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose
+  a shorter time range or one domain. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
 - **Origin pools.** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
   leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
   pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
   of pools. Off by default. See [Proxy and origins](docs/guides/proxy-and-origins.md).
+- **Return the control database to any minute.** Fleet can keep hourly backups and a continuous log of the control database, and
+  restore a chosen minute into a new database. It shows what you would lose and asks before it switches, keeps the replaced
+  database, and can finish or undo a switch that was cut off. A single deleted domain can be put back alone. Access that was
+  removed since the chosen minute does not come back. Off by default. See
+  [Database recovery](docs/operations/database-recovery.md).
 - **Everything Fleet can do, in Fleet web.** Every command and option of the command line now has a form in Fleet web: database
   failover, the private network, host network mode, the packet filter, the clusters, upgrades and more. The few options that
   cannot have a form, such as a path on your computer, are left out with a written reason. A form that changes something asks you to type a word first.
@@ -28,6 +37,11 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because
+  the one that looked finished still held its lock.
+- **An API token stays limited after its last domain is deleted.** A token limited to certain domains could reach all other
+  domains of its owner once every domain it was limited to had been deleted. If you use such tokens, review them after the
+  upgrade.
 - **A DNS-only node gets its zones with the default zone transfers.** Nothing set up the transfers on such a node, so it
   received no new zones, and 2.11.0 refused to add one. Fleet now installs a small zone agent on it, on a new installation and
   on an upgrade. See [Node changes](docs/operations/node-changes.md).

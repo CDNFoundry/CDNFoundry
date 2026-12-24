@@ -511,7 +511,10 @@ failed visitor requests, scheduled health checks only report, and a slow origin 
 
 ### FEAT-12: an Investigate page for addresses, networks, domains and URLs
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23, without URL scanning.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23,
+without URL scanning. Own data, public threat lists and outside domain lookups are built. By owner decision all stored-event
+parts of one search share one 4 s ClickHouse budget, so at 10 million rows an administrator's network search over all domains
+can show parts as unavailable; such a search reaches back 24 hours. Open gates: the browser specs and the screenshots.
 
 Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
 administrators read through the API only. No screen answers "who is this and what did it do".
@@ -740,9 +743,12 @@ disabled in turn until none was left.
 
 ### FEAT-22: return the control database to any minute
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23 and moved to 2.12.0 by the owner on 2026-12-24,
-so that 2.11.0 is released sooner. Today one full backup is made each day, so up to a
-day of changes can be lost. A standby database does not help after a mistake, because it copies the mistake at once.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23.
+The PHP tests of the area, PHPStan, the Fleet tests and eleven container scenarios passed, including a cut-off switch, a
+failover, a lost server, an S3 repository and the services as Fleet renders them. Open gates: the Fleet browser specs of the
+Databases page, a run on staging against a real storage provider, and moving revisions forward for an external database.
+Stopping the writers on application nodes is covered by Fleet tests only. A restore without a live database cannot know which
+access was removed since; the guide tells the operator to review it.
 
 | Field | Content |
 | --- | --- |
