@@ -26,6 +26,8 @@ test('the cache form shows example placeholders and plain-words tooltips', async
         const hasTags = (await input.locator('xpath=ancestor::*[contains(@class,"fi-fo-tags-input")]').count()) > 0;
         if (!hasTags) expect(placeholder, `input ${await input.getAttribute('id')} needs an example placeholder`).not.toEqual('');
     }
+    const shield = modal.getByRole('combobox', { name: /Fetch from the origin through/ });
+    await expect(shield.locator('option')).toHaveText(['Automatic: the region of each location', 'asia', 'eu']);
     expect(await modal.locator('[x-tooltip]').count()).toBeGreaterThanOrEqual(8);
     await expectAccessible(page);
     await expect(modal).toHaveScreenshot('cache-settings-form.png');
