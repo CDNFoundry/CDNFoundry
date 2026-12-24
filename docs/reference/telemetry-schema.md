@@ -20,6 +20,10 @@ from the collector's own settings and never reads them from the event.
 
 ## Edge events
 
+`client_ip` and `request_id` have bloom filter indexes, so a search for one
+address or request ([Investigate](../guides/investigate.md)) does not read every
+stored event. The indexes cover rows written after the migration that adds them.
+
 | Field | Type or bound |
 | --- | --- |
 | `occurred_at` | UTC millisecond timestamp |
@@ -35,7 +39,7 @@ from the collector's own settings and never reads them from the event.
 | `cache_status` | low-cardinality string, 24 characters |
 | `origin_latency_ms` | nullable unsigned integer |
 | `origin_error`, `tls_error` | bounded strings, 256 characters |
-| `origin_role` | `primary` or `backup` (8 characters) |
+| `origin_role` | `primary`, `backup`, or `pool` for an origin of an [origin pool](../guides/proxy-and-origins.md#origin-pools) (8 characters) |
 | `origin_transition` | stable reason, 32 characters; `none` when the request stayed on its origin, and on TLS events. Rows written by older collectors can hold an empty value instead, so the failover views and the `OriginFailover` alert count neither |
 | `security_action` | low-cardinality string, 24 characters |
 | `security_reason` | low-cardinality string, 64 characters; a request let through can name one too, such as `crawler_challenge_skipped` `crawler_false`, or `virtual_patch_log`. For a virtual patch match, `security_rule` holds the CVE |
@@ -71,7 +75,7 @@ from the collector's own settings and never reads them from the event.
 | `upload_reason` | a reason code such as `clean`, `malware`, `no_file`, `split_upload`, `archive_limit`, or `scanner_unavailable`; never a file name or content |
 | `upload_engine` | `clamav <version>/<signature database number>`, or empty when the scanner did not answer |
 | `request_time_ms` | unsigned integer, 0 when the timing is missing or over 3,600 seconds |
-| `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt |
+| `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt of the cell's public listener, which connects to the cell's own origin hop |
 | `edge_ttfb_ms` | nullable unsigned integer: milliseconds from the first byte of the request to the cell sending the response headers. Null when the cell did not reach that point, such as a TLS error, and never 0 for a missing sample. A value above `request_time_ms` is capped to it |
 | `server_protocol` | `h2`, `h3`, `http/1.1`, or empty |
 | `ssl_protocol`, `ssl_cipher` | 16 and 64 characters |

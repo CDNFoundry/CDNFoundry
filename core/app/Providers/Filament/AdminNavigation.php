@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\Admin\Pages\AdminDashboard;
 use App\Filament\Admin\Pages\AssistantSettings;
 use App\Filament\Admin\Pages\FirstRunSetup;
+use App\Filament\Admin\Pages\Investigate;
 use App\Filament\Admin\Pages\PlatformSettings;
 use App\Filament\Admin\Pages\RequestLogs;
 use App\Filament\Admin\Pages\SystemDnsIdentity;
@@ -42,7 +43,7 @@ final class AdminNavigation
 
         return $builder->groups([
             self::group('Monitoring', 'phosphor-pulse', [
-                ...self::items([Telemetry::class, RequestLogs::class]),
+                ...self::items([Investigate::class, Telemetry::class, RequestLogs::class]),
                 self::liveOperationalLogs(),
             ]),
             self::group('Infrastructure', 'phosphor-squares-four', self::items([

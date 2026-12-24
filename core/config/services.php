@@ -20,6 +20,7 @@ return [
     ],
     'geoip' => [
         'database' => env('GEOIP_DATABASE', '/mmdb/GeoLite2-City.mmdb'),
+        'asn_database' => env('GEOIP_ASN_DATABASE', '/mmdb/GeoLite2-ASN.mmdb'),
     ],
     'vector' => ['metrics_url' => env('VECTOR_METRICS_URL', 'http://vector:9598/metrics')],
     'metrics' => ['token' => '', 'token_file' => env('METRICS_TOKEN_FILE')],

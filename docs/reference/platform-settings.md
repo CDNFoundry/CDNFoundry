@@ -32,8 +32,8 @@ requests or scheduled work. They do not rewrite every domain.
 
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
-`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
-`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
+`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `threat_lists`, `log_push`, `revision_history`,
+`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, `crawlers`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -359,11 +359,36 @@ serving traffic.
 
 - `enabled`: when turned off, the **Request logs** page is hidden in both panels, `GET /api/domains/{domain}/logs/requests` and `GET /api/admin/logs/requests` answer 403, and requests for an export and for the file answer 403. Exports that are waiting fail with `request_logs_disabled`. Stored events, log push, the error, security and DNS logs, and Analytics are not affected. Turning it on again restores everything. See [Request logs](../guides/logs.md).
 
+## Investigate
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | off | on or off |
+| `searches_per_minute` | 20 | 1 to 120, per user |
+| `outside_lookups` | off | on or off |
+| `lookups_per_minute` | 5 | 1 to 30, per user; 30 for the platform as a whole |
+
+See [Investigate](../guides/investigate.md). While `enabled` is off the page is hidden and the API answers 403.
+
+## Public threat lists
+
+The group is `threat_lists`.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `tor_exits` | off | on or off |
+| `spamhaus_drop` | off | on or off |
+| `phishing_database` | off | on or off |
+| `stale_after_hours` | 72 | 12 to 720 |
+
+A list that is on is downloaded in the background and only labels [Investigate](../guides/investigate.md#public-threat-lists) results. It blocks nothing.
+
 ## Log push
 
 | Field | Default | Allowed |
 | --- | --- | --- |
 | `domain_user_log_push` | off | on or off |
+| `otlp_export` | off | on or off |
 | `max_destinations_per_domain` | 2 | 1–5 |
 | `max_destinations` | 2,000 | 1–20,000 |
 | `batch_rows` | 5,000 | 100–50,000 |
@@ -373,6 +398,7 @@ serving traffic.
 | `failure_notify_after` | 5 | 1–100 |
 
 - `domain_user_log_push`: lets domain users push the logs of their own domains to an endpoint they control. When turned off, every push stops within a minute and the destinations are kept. Central platform logs are not affected. See [Log push](../guides/log-push.md).
+- `otlp_export`: lets domain users add [OpenTelemetry destinations](../guides/log-push.md#opentelemetry-logs). It also needs `domain_user_log_push`. When turned off, OTLP destinations are kept and stop within a minute.
 - `max_destinations`: bounds the worker time spent each minute across all domains.
 - `batch_rows` and `max_batches_per_run`: one delivery carries at most this many rows, and a destination that is behind sends at most this many deliveries a minute, so it catches up over several minutes.
 - `ingest_margin_seconds`: each run leaves this many seconds for rows still on their way into ClickHouse. A larger margin delays every delivery by as much.
@@ -589,6 +615,19 @@ Narrow rules against known vulnerabilities. See [Virtual patches](../guides/secu
 
 With `enabled` off, no patch runs on any domain, whatever the domain chose. A change sends new configuration to the edges. The
 domain's choice is kept and applies again when you turn the switch on.
+
+## Origin load balancing
+
+Offers [origin pools](../guides/proxy-and-origins.md#origin-pools) to domains.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+
+With `enabled` off, no pool can be created or assigned, edges receive no pools, and
+every hostname uses its own origin. Pools and choices are kept. Changing the field
+starts one platform-wide edge reconcile. Upgrade the edges first: an edge without
+this release keeps using the hostname's own origin.
 
 ## Public response headers
 

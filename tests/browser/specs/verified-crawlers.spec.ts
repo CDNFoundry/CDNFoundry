@@ -18,6 +18,8 @@ async function setPlatform(page: Page, on: boolean): Promise<void> {
 }
 
 test('the address lists and the domain choice appear only when the platform turns the feature on', async ({ page }) => {
+    // One long path through both panels and the platform settings, close to the usual limit on a phone.
+    test.setTimeout(120_000);
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
 
     await setPlatform(page, false);
@@ -41,17 +43,22 @@ test('the address lists and the domain choice appear only when the platform turn
     await expect(modal.getByText('It skips the challenge only')).toBeVisible();
     // DuckDuckGo calls its list full, so a false crawler can be named. Nothing but a log entry happens until someone chooses more.
     await expect(modal.getByText('False crawlers')).toBeVisible();
-    await expect(modal.getByText('Log', { exact: true })).toBeVisible();
+    await expect(modal.getByRole('combobox', { name: /False crawlers/ })).toHaveValue('log');
     await expect(modal.getByRole('switch', { name: /Search engines/ })).toHaveAttribute('aria-checked', 'true');
     await expect(modal.getByRole('switch', { name: /AI crawlers/ })).toHaveAttribute('aria-checked', 'false');
     await expectAccessible(page);
     await expect(modal).toHaveScreenshot('verified-crawlers-form.png');
 
-    // Choosing neither group is refused on the field.
+    // Choosing neither group is allowed while false crawlers can be named: the domain then only acts on those.
     await modal.getByRole('switch', { name: /Search engines/ }).click();
     await modal.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(modal.getByText('Choose search engines, AI crawlers, or both.')).toBeVisible();
+    await expect(page.getByText('Verified crawlers saved')).toBeVisible();
+    await expect(page.getByText('Marking false crawlers', { exact: true })).toBeVisible();
 
+    await page.reload();
+    await settle(page);
+    await page.getByTestId('overview-action-crawlers').click();
+    await expect(modal.getByRole('switch', { name: /Search engines/ })).toHaveAttribute('aria-checked', 'false');
     await modal.getByRole('switch', { name: /Search engines/ }).click();
     await modal.getByRole('switch', { name: /AI crawlers/ }).click();
     await modal.getByRole('button', { name: 'Save', exact: true }).click();
@@ -59,7 +66,8 @@ test('the address lists and the domain choice appear only when the platform turn
     await expect(page.getByText('Search engines and AI crawlers', { exact: true })).toBeVisible();
 
     await page.getByTestId('overview-action-crawlers').click();
-    await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Turn off', exact: true }).click();
+    await modal.getByRole('button', { name: 'Turn off', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Verified crawlers turned off')).toBeVisible();
 
     await setPlatform(page, false);

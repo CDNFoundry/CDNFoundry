@@ -237,6 +237,7 @@ CHOICE_WORDS = {
     "fpm": "PHP-FPM", "octane": "Octane", "4": "IPv4", "6": "IPv6", "prometheus": "Regional Prometheus pair", "central": "Second central Prometheus",
     "alertmanager": "Alertmanager", "loki": "Loki", "grafana": "Grafana", "verify-full": "Certificate and host name", "verify-ca": "Certificate only",
     "enabled": "Enabled", "disabled": "Disabled", "draining": "Draining", "distributed": "Distributed", "external": "External S3 service", "auto": "Automatic",
+    "full": "Full backup", "incr": "Only what changed", "host": "Bucket in the host name", "path": "Bucket in the path",
 }
 
 
@@ -507,6 +508,25 @@ def on_page(page: str, role: str = "") -> list[Command]:
     return [c for c in COMMANDS if c.page == page and (not c.roles or role in c.roles)]
 
 
+# The Databases page has the most forms, so they stand under headings. Under each: look first, then change, then undo or turn off.
+DATABASE_GROUPS: dict[str, tuple[str, ...]] = {
+    "Automatic failover and pooling": ("database-status", "database-plan", "database-enable", "database-disable", "database-switchover", "database-pooler", "database-rollback"),
+    "Members of the database cluster": ("database-add-replica", "database-remove-replica", "database-replace"),
+    "A database server you run": ("configure-database", "move-control-database"),
+    "Return to any minute": ("recovery-status", "recovery-configure-plan", "recovery-configure", "recovery-backup", "recovery-restore-point", "recovery-trial", "recovery-disable"),
+    "Restore the whole control database": ("recovery-prepare", "recovery-restore", "recovery-switch", "recovery-finish", "recovery-undo", "recovery-publish", "recovery-remove"),
+    "Put one domain back": ("recovery-domain-plan", "recovery-domain"),
+}
+
+
+def under_headings(commands: list[Command]) -> list[tuple[str, list[Command]]]:
+    """The forms of a page as (heading, forms). Forms that no heading names come first, without one."""
+    named = {key for keys in DATABASE_GROUPS.values() for key in keys}
+    found = [("", [c for c in commands if c.key not in named])]
+    found += [(heading, [c for key in keys for c in commands if c.key == key]) for heading, keys in DATABASE_GROUPS.items()]
+    return [(heading, forms) for heading, forms in found if forms]
+
+
 def _build() -> tuple[Command, ...]:
     found: list[Command] = []
     for module in _GROUPS:
@@ -612,6 +632,70 @@ DATABASES = (
     command("move-control-database", "/databases", "Move the control database to your server", "Takes a verified backup and restores it into an empty database on your server. The control plane is read-only while it moves.", "move-control-database",
             Field("--host", "Server host", required=True, placeholder="db.example.com"), *_database_server("The CA that signs the server certificate."),
             Field("--confirm", "Type MOVE CONTROL DATABASE to proceed", required=True, placeholder="MOVE CONTROL DATABASE"), button="Move database"),
+)
+
+def _moment() -> tuple[Field, ...]:
+    return (
+        Field("--time", "Moment to return to", hint="With a zone. Empty, with no restore point: the newest stored moment.", placeholder="2026-12-24T14:04:00Z"),
+        Field("--point", "Or a restore point", hint="The name of a restore point. Give a moment or a restore point, not both.", placeholder="before-cleanup"),
+    )
+
+
+def _restored_database(required: bool = True) -> Field:
+    return Field("--database", "Restored or kept database", required=required, hint="The name that Restore, Prepare or Show recovery printed.",
+                 placeholder="cdnf_restore_20261224_140400")
+
+
+def _deleted_domain() -> Field:
+    return Field("--domain", "Domain", required=True, hint="The domain that was deleted or damaged.", placeholder="example.com")
+
+
+def _repository() -> tuple[Field, ...]:
+    return (
+        Field("--s3-endpoint", "Repository S3 endpoint", hint="Host name with an optional port. Store its two keys on Secrets first.", placeholder="s3.example.com"),
+        Field("--s3-bucket", "Repository S3 bucket", hint="A bucket that only this installation uses.", placeholder="cdn-database"),
+        Field("--s3-region", "Repository S3 region", hint="Default: us-east-1.", placeholder="us-east-1"),
+        Field("--s3-uri-style", "How the bucket is addressed", "select", ("host", "path"), hint="Not set: in the host name."),
+        Field("--repository-directory", "Directory instead of S3", hint="A directory on the database host. It is lost with that host.", placeholder="/srv/database-repository"),
+        Field("--repository-path", "Path in the bucket", hint="Default: /control.", placeholder="/control"),
+        Field("--keep-days", "Days to keep", "number", hint="How long backups and log are kept. Default: 14.", placeholder="14"),
+        Field("--full-days", "Days between full backups", "number", hint="Changes are backed up every hour. Default: 7.", placeholder="7"),
+        Field("--queue-max-mib", "Most waiting log (MiB)", "number", hint="Log that may wait while the repository does not answer. Default: 4096.", placeholder="4096"),
+        Field("--bandwidth-mib", "Backup speed limit (MiB a second)", "number", hint="0 means no limit. Stored log is not limited.", placeholder="0"),
+        Field("--trial-hours", "Hours between trial restores", "number", hint="Default: 24.", placeholder="24"),
+    )
+
+
+RECOVERY = (
+    command("recovery-status", "/databases", "Show return to any minute", "Whether it is on, the backups held, and the newest stored log.", "database-recovery status", button="Show"),
+    command("recovery-configure-plan", "/databases", "Show the plan to turn on return to any minute", "Shows what would be stored and where. Nothing changes.",
+            "database-recovery configure --plan-only", *_repository(), button="Show plan"),
+    command("recovery-configure", "/databases", "Turn on or change return to any minute", "Stores the database log and backups, encrypted, and takes the first backup. Turning it on restarts PostgreSQL once.",
+            "database-recovery configure", *_repository(), confirm="RESTART", button="Save"),
+    command("recovery-backup", "/databases", "Take a backup now", "Adds a backup to the repository.", "database-recovery backup",
+            Field("--type", "Kind of backup", "select", ("full", "incr"), hint="Not set: what is due."), button="Back up"),
+    command("recovery-restore-point", "/databases", "Store a restore point", "A named moment you can return to.", "database-recovery restore-point",
+            Field("--name", "Restore point name", required=True, hint="Letters, digits, dot, dash and underscore.", placeholder="before-cleanup"), button="Store"),
+    command("recovery-trial", "/databases", "Try a restore now", "Restores into a throwaway database. The live database is not touched.", "database-recovery trial", button="Try"),
+    command("recovery-prepare", "/databases", "Show what a restore would lose", "Restores the moment into a new database beside the live one and lists what switching to it would lose. Nothing live changes.",
+            "database-recovery prepare", *_moment(), button="Prepare"),
+    command("recovery-restore", "/databases", "Restore a chosen minute and switch to it", "Restores and switches at once; use the form above first to see what would be lost. The panels stop while the databases are exchanged, and the replaced one is kept.",
+            "database-recovery restore", *_moment(), confirm="RESTORE", button="Restore"),
+    command("recovery-switch", "/databases", "Switch to a restored or kept database", "Makes it the live database and keeps the current one.", "database-recovery switch",
+            _restored_database(), Field("--without-live", "The live database is damaged: take nothing from it", "check"), confirm="SWITCH", button="Switch"),
+    command("recovery-finish", "/databases", "Finish a switch that was cut off", "Completes the exchange of the databases at the step where it stopped, applies the schema, starts the services and publishes.",
+            "database-recovery finish", confirm="RESTORE", button="Finish"),
+    command("recovery-undo", "/databases", "Undo a switch that was cut off", "Gives the live database its name back, as it was, and starts the services. Refused when the new database had already taken the live name.",
+            "database-recovery undo", confirm="RESTORE", button="Undo"),
+    command("recovery-publish", "/databases", "Publish to DNS and the edges again", "Use when a step after a switch failed.", "database-recovery publish", button="Publish"),
+    command("recovery-remove", "/databases", "Remove a restored or kept database", "Frees its disk. The live database cannot be removed here.", "database-recovery remove",
+            _restored_database(), confirm="REMOVE", button="Remove"),
+    command("recovery-domain-plan", "/databases", "Show what putting one domain back would do", "Lists the rows that would return. Nothing changes.", "database-recovery domain --plan-only",
+            _deleted_domain(), *_moment(), _restored_database(required=False), button="Show plan"),
+    command("recovery-domain", "/databases", "Put one domain back", "Returns one deleted or damaged domain. Nothing else changes.", "database-recovery domain",
+            _deleted_domain(), *_moment(), _restored_database(required=False), confirm="PUT BACK", button="Put back"),
+    command("recovery-disable", "/databases", "Turn off return to any minute", "Stops storing the log. The repository is left as it is. PostgreSQL restarts once.", "database-recovery disable",
+            confirm="DISABLE", button="Turn off"),
 )
 
 # -- networks of the hosts ------------------------------------------------------------------------------------
@@ -786,6 +870,6 @@ CONTROL = (
     _ha_command("remove-standby", "Remove the standby", "Returns to a single control node.", _LONG_EDGE_TIMEOUT, confirm="REMOVE", button="Remove"),
 )
 
-_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS, CLUSTERS, RELEASES, CONTROL]
+_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, RECOVERY, NETWORKS, CLUSTERS, RELEASES, CONTROL]
 COMMANDS = _build()
 BY_KEY = {c.key: c for c in COMMANDS}

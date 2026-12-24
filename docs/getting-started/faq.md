@@ -165,7 +165,9 @@ domain that is DNS-only gets no certificate.
 
 ### Can one hostname have two origins?
 
-No. One proxied hostname has one origin. See [Proxy and origins](../guides/proxy-and-origins.md).
+Yes. It can have a backup origin, or, where the administrator offers them, origin
+pools that share requests by weight and location. See
+[Origin pools](../guides/proxy-and-origins.md#origin-pools).
 
 ### Can I point an origin at a private address?
 

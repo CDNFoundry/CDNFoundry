@@ -363,6 +363,12 @@ class Domain extends Model
         return $this->hasMany(IpList::class);
     }
 
+    /** @return HasMany<OriginPool, $this> */
+    public function originPools(): HasMany
+    {
+        return $this->hasMany(OriginPool::class);
+    }
+
     public function securityRules(): HasMany
     {
         return $this->hasMany(SecurityRule::class);

@@ -1,6 +1,6 @@
 ---
 title: Log push
-description: Send the logs of your own domains to an HTTPS endpoint or S3-compatible storage.
+description: Send the logs of your own domains to an HTTPS endpoint, S3-compatible storage, or an OpenTelemetry receiver.
 ---
 
 # Log push
@@ -54,9 +54,59 @@ and stops deliveries within a minute.
 Credentials are stored encrypted and are never shown again. The same actions are in the API under
 `/api/domains/{domain}/log-push`.
 
+## OpenTelemetry logs
+
+OpenTelemetry is an open standard that many observability tools read. Its transfer protocol is called OTLP. With an
+OpenTelemetry destination the platform sends the same rows as log records, so your tool needs no custom parser.
+
+**Example:** your team already runs an OpenTelemetry Collector at `https://otel.example.com:4318`. You add it as a
+destination, and each request for `www.example.com` shows up there as one log record within about two minutes.
+
+An administrator must also turn on **Platform settings, Log push, Domain users can add OpenTelemetry destinations**. It is
+off by default.
+
+1. Choose **Add destination**, then **OpenTelemetry (OTLP)** as the type.
+2. Give the **OTLP endpoint**, the base `https://` address of the receiver. The platform adds `/v1/logs`. An address that
+   already ends in `/v1/logs` is used as it is. A query string is refused.
+3. Add the **Headers** your receiver asks for, for example an API key. At most ten. Names and values are stored encrypted and
+   never shown again. The platform sets `Host`, `Content-Type`, `Content-Length`, `User-Agent`, and the connection headers
+   itself and refuses them here.
+4. Pick the logs, then choose **Send test**. It sends one record with the path `/cdnfoundry-log-push-test`.
+
+[Connect OpenTelemetry tools](opentelemetry.md) has receiver examples.
+
+### What a record holds
+
+The request body is OTLP over HTTP in its JSON encoding (`Content-Type: application/json`), without compression.
+
+| Part | Content |
+| --- | --- |
+| Resource attributes | `service.name` = `cdnfoundry`, `cdnfoundry.domain` = your domain |
+| Time | `timeUnixNano` is when the event happened |
+| Severity | `INFO`; security events are `WARN` |
+| Body | A short line, such as `GET /a 200` |
+| Attributes | `cdnfoundry.dataset`, `cdnfoundry.event_id`, and the fields of the dataset under the same names as in JSON lines. Empty fields are left out |
+
+One request holds at most 5,000 records, or fewer when **Rows per batch** is lower.
+
+### What happens when the receiver does not accept a request
+
+The platform follows the OTLP specification:
+
+| Answer | What the platform does |
+| --- | --- |
+| 200 | Done |
+| 200 with a partial success | The accepted part is done. The rejected count is added to the destination, and these records are **not** sent again |
+| 408, 429, 502, 503, 504, or no connection | Sends the same rows again later. A `Retry-After` header is honoured, up to one hour |
+| Any other 4xx or 5xx, for example 400, 401, or 404 | **Drops that batch.** The specification says not to send it again. The rows are counted as rejected, and the destination backs off |
+
+So a wrong API key or address loses one batch at each attempt, up to 30 minutes apart, until you fix it. **Send test** finds
+this before you lose rows. The status reads **Failing**, then **Rows rejected** for a day after the last rejected row. The API
+returns the total as `rejected_rows`.
+
 ## What you receive
 
-A delivery is a plain-text body of JSON lines (NDJSON, `application/x-ndjson`, no compression), one row each, in time order. An HTTPS request also names the dataset in `X-CDNFoundry-Dataset`. Each row has a `dataset`, an `event_id`, and
+For the HTTPS and S3 types, a delivery is a plain-text body of JSON lines (NDJSON, `application/x-ndjson`, no compression), one row each, in time order. An HTTPS request also names the dataset in `X-CDNFoundry-Dataset`. Each row has a `dataset`, an `event_id`, and
 an `occurred_at` time (UTC) followed by that dataset's fields. Only rows of your own domain are ever read. Edge and cell names,
 internal addresses, platform hostnames, other domains' IDs, and raw query strings are never included; a request carries only
 its `query_hash`. Use `event_id` to drop a duplicate if a delivery is retried. On a single ClickHouse server, a request that was stored twice because the server stopped in the middle of a write has two different `event_id` values. With [hub telemetry or a ClickHouse cluster](../operations/clickhouse-cluster.md) both rows keep the same one.
@@ -89,6 +139,7 @@ still exists and records the gap.
 
 - An endpoint goes through the same destination checks as an origin: no loopback, private, link-local, metadata, or platform
   address. The address is resolved again and pinned when the worker connects.
+- An OTLP destination has at most ten custom headers, each value at most 2,048 printable ASCII characters.
 - One shared `log-pusher` worker serves every destination. Nothing runs per domain, and the worker is separate from the
   notifier, so a slow endpoint never delays alerts. Serving and central telemetry are never affected.
 - A batch holds at most 5,000 rows, a destination sends at most five batches a minute, and the platform holds at most 2,000

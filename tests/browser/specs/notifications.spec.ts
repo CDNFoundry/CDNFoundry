@@ -127,7 +127,8 @@ test('the bell of the domain panel shows the notices of the user', async ({ page
     const overflow = await sheet.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow, 'a long domain name wraps inside the sheet').toBeLessThanOrEqual(0);
     await expectAccessible(page);
-    await expect(sheet).toHaveScreenshot('panel-notices-app.png');
+    // The dialog itself is only the frame of the backdrop and has no size of its own.
+    await expect(sheet.locator('.fi-modal-window')).toHaveScreenshot('panel-notices-app.png');
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
 

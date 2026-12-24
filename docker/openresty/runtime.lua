@@ -103,6 +103,8 @@ function M.present(value)
     if value == nil or value == cjson.null then return nil end
     return value
 end
+M.LOAD_BALANCING = require "load_balancing"
+M.ORIGIN_HEALTH = require "origin_health"
 local telemetry_proof
 local state = { hosts = {}, certificates = {}, sequence = 0, generation_id = "bootstrap" }
 local path = os.getenv("EDGE_RUNTIME_FILE") or "/var/lib/cdnfoundry/runtime/active.json"
@@ -4013,7 +4015,16 @@ function M.origin_access()
     local role = active_role
     if failover and active_role == "backup" and now >= failback_at then role = "primary" end
     local origin = role == "backup" and primary.backup or primary
-    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or "none"
+    -- A hostname with origin pools is served by them instead of its own origin and backup.
+    local pooled, pool_reference, pool_transition = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
+        function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health,
+        function() return client_limit_key(ngx.var.http_x_cdn_client_address or "") end)
+    if pooled then
+        origin, role, failover = pooled, "pool", nil
+        M.ORIGIN_HEALTH.watch(config, host, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
+    end
+    ngx.var.cdn_pool_origin = pool_reference or ""
+    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or pool_transition or "none"
     if not failover then
         local circuit_key = "security:origin:open:" .. tostring(config.domain)
         local open_until = tonumber(dictionary:get(circuit_key)) or 0
@@ -4288,6 +4299,8 @@ function M.balance()
     local config = state.hosts[hostname]
     local origin = config and config.origin
     if origin and ngx.var.cdn_origin_role == "backup" then origin = origin.backup end
+    -- A runtime update can remove a pool between the two phases; the hostname's own origin then supplies the same platform policy.
+    if ngx.var.cdn_origin_role == "pool" then origin = M.LOAD_BALANCING.origin(config, ngx.var.cdn_pool_origin) or origin end
     local peer = (ngx.var.origin_address or ""):gsub("^%[", ""):gsub("%]$", "")
     if not origin or not allowed_origin_ports[tonumber(ngx.var.origin_port)]
         or blocked(peer, origin.private_allowlist, origin.blocked_networks, origin.blocked_addresses) then
@@ -4332,6 +4345,11 @@ function M.record_passive_failure()
     if not config then
         -- A runtime update can remove this hostname while its origin request
         -- is in flight. The acquired reservation still belongs to the request.
+        M.origin_done()
+        return
+    end
+    -- The control plane records a passive failure against the record's own origin, which a pool request never used.
+    if ngx.var.cdn_origin_role == "pool" then
         M.origin_done()
         return
     end
@@ -4426,6 +4444,11 @@ function M.origin_done()
     dictionary:incr("capacity:origin_connections", -1, 0)
     if not domain then return end
     local status = tonumber((ngx.var.upstream_status or ""):match("(%d+)%s*$")) or tonumber(ngx.status) or 0
+    -- A pool's origin is left out after failures to reach it; an error the application itself returns is not one.
+    if role == "pool" then
+        M.LOAD_BALANCING.outcome(config, ngx.var.cdn_pool_origin, ngx.ctx.origin_failed == true or status == 0 or (status >= 502 and status <= 504), ngx.shared.origin_health)
+        return
+    end
     local failed = ngx.ctx.origin_failed == true or status >= 500 or status == 0
     local failover = (config and config.origin and M.present(config.origin.backup) and M.present(config.origin.failover)) or M.present(ngx.ctx.origin_failover)
     if failover and host ~= "" then

@@ -46,6 +46,9 @@ their documented bounds. The per-user and per-domain caps are under
 | Upload scanning | 10 paths per domain; 50 files and 8 MiB per request; 8 concurrent scans per cell, 4 per domain |
 | Security rules | 1,000 per domain (lower with `security_rules_per_domain`), 500 per import, 5 conditions per rule, 100 values per list condition, 20 rate-limit rules (ceiling 50) |
 | Usage export | 10,000 rows |
+| Investigate | 20 searches per user per minute (setting), ranges up to 7 days (24 hours for a network or AS number searched over all domains), 4 s shared by the stored-event parts of one report, 50 requests in a report, 100,000 IP list entries and 2,000 rules compared |
+| Outside domain lookup | 5 per user per minute (setting), 30 for the platform; one at a time on the platform, about 30 s for each, at most 2 minutes of waiting; 10 certificates; a 2 MB certificate answer |
+| Public threat lists | Download: 60 s; 8 MB for Tor and DROP, 32 MB per Phishing.Database file; at most 1,500,000 entries per list |
 | Request log export | 100,000 requests and about 64 MiB per file; one unfinished export per account; 2 GiB for all stored files; files kept 24 hours |
 | TLS upload | 16 KiB leaf, 64 KiB chain, 16 KiB key. Keys: RSA 2048 to 4096 bits, or EC P-256 or P-384 |
 
@@ -129,6 +132,24 @@ See [Verified crawlers](../guides/security.md#verified-crawlers).
 | Body inspected | Complete, not compressed, and within the domain's WAF body limit, at most 1 MiB |
 
 See [Virtual patches](../guides/security.md#virtual-patches).
+
+## Origin pools
+
+| Limit | Value |
+| --- | --- |
+| Pools per domain, pools per record, origins per pool | 10, 4, 8 |
+| Health checks per edge cell | 256 distinct checks |
+| Distinct checks of one address and port per cell | 4, however many domains use it |
+| Checks running at once per cell | 8 |
+| One check | 3 seconds for each of connect, send and read |
+| A check stays registered after the last request | 10 minutes |
+| Failed requests that leave an origin out without a health check | 3 in a row, for 30 seconds |
+
+Domains that share an origin and use the same check share one check in a cell. Each
+cell of an edge host checks on its own, so an origin receives at most one check per
+interval from each cell that serves it. An origin past a limit is not checked and
+counts as healthy. Checks run in rounds, so origins that do not answer make a round
+longer and a check can run later than its interval. See [Origin pools](../guides/proxy-and-origins.md#origin-pools).
 
 ## Regional hubs
 
@@ -264,7 +285,7 @@ objects until it fits.
 | --- | --- |
 | Aggregate query range | 90 days |
 | Raw query range | 24 hours |
-| Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log reads events across domains |
+| Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log and Investigate read events across domains |
 | Metrics gauge snapshot | Rebuilt every minute; a scrape runs no database query |
 | Domains in one Analytics or log view | 5,000 |
 | Vector batch, request and DNS sinks | 1,000 events or 2 seconds |
@@ -281,6 +302,9 @@ objects until it fits.
 | Domains with their own [usage counters](../guides/edges.md#usage-counters) in one cell, until it restarts | 20,000; further domains are counted as unattributed |
 | Usage counter memory of one cell | 24 MiB for counters and 16 MiB for closed buckets, fixed |
 | Usage report request from an edge | At most 24 reports, and about 1 MiB unless one report alone is larger; the control plane accepts 4 MiB |
+| [Log push](../guides/log-push.md) destinations per domain | 2 by default, set by the administrator |
+| Log push batch | 1,000 to 50,000 rows as set; an OTLP request holds at most 5,000 log records |
+| Custom headers of an OTLP destination | 10, each value up to 2,048 printable ASCII characters |
 | Raw event TTL | 7 days |
 | Hourly aggregate TTL | 400 days |
 | Daily aggregate TTL | 3 years |

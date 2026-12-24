@@ -51,6 +51,8 @@ notices you have not read.
 **Who:** every domain user. It needs no setup, and you see only notices about
 domains assigned to you at the time.
 
+<Screenshot name="app-notices" alt="The notices sheet open on the right with three notices: nameservers changed, domain registration expires soon, and nameservers verified, and the actions Mark all as read and Clear." caption="Notices under the bell, newest first. Unread notices are marked." />
+
 For example, someone changes the nameservers of `example.com` at the registrar:
 the bell shows **Nameservers changed**, so you find out in the panel.
 

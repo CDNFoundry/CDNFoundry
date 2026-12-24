@@ -174,11 +174,32 @@ return [
                 'enabled' => ['type' => 'boolean', 'label' => 'Request logs are available', 'default' => true, 'description' => 'When off, the Request logs page is hidden in both panels, the request log API and exports answer 403, and exports that are waiting fail. Stored events, log push and the other logs are not affected.', 'rules' => ['required', 'boolean']],
             ],
         ],
+        'investigate' => [
+            'label' => 'Investigate',
+            'description' => 'One search for an address, network, AS number, domain, URL or request ID. It reads stored data and changes no traffic.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Investigate is available', 'default' => false, 'description' => 'When off, the Investigate page is hidden in both panels and its API answers 403.', 'rules' => ['required', 'boolean']],
+                'searches_per_minute' => ['type' => 'integer', 'label' => 'Searches per user per minute', 'default' => 20, 'description' => 'Each search reads several parts of the stored events. A search over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,120']],
+                'outside_lookups' => ['type' => 'boolean', 'label' => 'Outside domain lookups', 'default' => false, 'description' => 'When on, a user can ask for the registration, DNS and certificate details of a domain. The domain name is sent to DNS, to the registry of its ending and to crt.sh.', 'rules' => ['required', 'boolean']],
+                'lookups_per_minute' => ['type' => 'integer', 'label' => 'Outside lookups per user per minute', 'default' => 5, 'description' => 'The platform as a whole runs at most 30 a minute, to stay polite to the outside services.', 'rules' => ['required', 'integer', 'between:1,30']],
+            ],
+        ],
+        'threat_lists' => [
+            'label' => 'Public threat lists',
+            'description' => 'Lists downloaded to this platform and compared locally, so no searched value or visitor address is sent to a list provider. They label results and block nothing.',
+            'fields' => [
+                'tor_exits' => ['type' => 'boolean', 'label' => 'Tor exit relays (Tor Project, CC0)', 'default' => false, 'description' => 'Downloaded from onionoo.torproject.org every 6 hours.', 'rules' => ['required', 'boolean']],
+                'spamhaus_drop' => ['type' => 'boolean', 'label' => 'Spamhaus DROP (hijacked and criminal networks)', 'default' => false, 'description' => 'Downloaded from spamhaus.org once a day, under the DROP terms, with credit to The Spamhaus Project.', 'rules' => ['required', 'boolean']],
+                'phishing_database' => ['type' => 'boolean', 'label' => 'Phishing.Database (phishing domains and links, MIT)', 'default' => false, 'description' => 'Downloaded from phish.co.za once a day, about 15 MB and 450,000 entries kept in the control database.', 'rules' => ['required', 'boolean']],
+                'stale_after_hours' => ['type' => 'integer', 'label' => 'List stale threshold (hours)', 'default' => 72, 'description' => 'A list whose last successful download is older than this is still used and is marked as old.', 'rules' => ['required', 'integer', 'between:12,720']],
+            ],
+        ],
         'log_push' => [
             'label' => 'Log push',
             'description' => 'Lets domain users send the logs of their own domains to an endpoint they control. Central platform logs are not affected.',
             'fields' => [
                 'domain_user_log_push' => ['type' => 'boolean', 'label' => 'Domain users can push logs to their own endpoint', 'default' => false, 'description' => 'When off, every push stops within a minute and the destinations are kept.', 'rules' => ['required', 'boolean']],
+                'otlp_export' => ['type' => 'boolean', 'label' => 'Domain users can add OpenTelemetry destinations', 'default' => false, 'description' => 'Allows OTLP over HTTPS as a destination type. Domain users also need the switch above. When off, OTLP destinations are kept and stop within a minute.', 'rules' => ['required', 'boolean']],
                 'max_destinations_per_domain' => ['type' => 'integer', 'label' => 'Destinations per domain', 'default' => 2, 'description' => 'Maximum log push destinations one domain may have.', 'rules' => ['required', 'integer', 'between:1,5']],
                 'max_destinations' => ['type' => 'integer', 'label' => 'Destinations on the platform', 'default' => 2000, 'description' => 'Maximum log push destinations across all domains. It bounds the worker time spent each minute.', 'rules' => ['required', 'integer', 'between:1,20000']],
                 'batch_rows' => ['type' => 'integer', 'label' => 'Rows per batch', 'default' => 5000, 'description' => 'Maximum rows in one delivery. A batch is compressed before it is sent.', 'rules' => ['required', 'integer', 'between:100,50000']],
@@ -291,6 +312,13 @@ return [
             'description' => 'Narrow rules that stop requests exploiting one known vulnerability (CVE) before the application is updated. The rules ship with each release. It is off for new installations, and each domain then chooses for itself.',
             'fields' => [
                 'enabled' => ['type' => 'boolean', 'label' => 'Offer virtual patches', 'default' => false, 'description' => 'When off, no patch runs on any domain, whatever the domain chose. Turning it off stops every patch once the edges receive the new configuration.', 'rules' => ['required', 'boolean']],
+            ],
+        ],
+        'load_balancing' => [
+            'label' => 'Origin load balancing',
+            'description' => 'Lets a proxied hostname spread requests over pools of origins. It is off for new installations. Turning it off makes every hostname use its own origin again and keeps the pools.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Offer origin pools', 'default' => false, 'description' => 'When off, no pool can be created or assigned, and edges receive no pools.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'public_headers' => [

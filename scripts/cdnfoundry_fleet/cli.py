@@ -37,7 +37,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "clickhouse", "network"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "database-recovery", "monitoring", "clickhouse", "network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -303,6 +303,31 @@ def parser() -> argparse.ArgumentParser:
     watching.add_argument("--regional-memory-mb", type=int, help="configure: memory limit of a regional Prometheus (default 4096)")
     watching.add_argument("--central-memory-mb", type=int, help="configure: memory limit of a central Prometheus (default 2048)")
 
+    recovery_help = ("Return the control database to any minute, off by default: show it (`status`), turn it on or off (`configure`, `disable`), take a backup "
+                     "or a restore point now (`backup`, `restore-point`), try a restore (`trial`), restore into a new database and switch to it "
+                     "(`restore`, `prepare`, `switch`, `publish`, `remove`), end a switch that was cut off (`finish`, `undo`), or put one domain back (`domain`)")
+    recovery_parser = sub.add_parser("database-recovery", parents=[command_common], help=recovery_help, description=recovery_help)
+    recovery_parser.add_argument("recovery_action", choices=["status", "configure", "disable", "backup", "restore-point", "trial", "restore", "prepare",
+                                                            "switch", "finish", "undo", "publish", "remove", "domain"], help="What to do")
+    recovery_parser.add_argument("--s3-endpoint", help="configure: S3 endpoint host, with an optional port")
+    recovery_parser.add_argument("--s3-bucket", help="configure: S3 bucket")
+    recovery_parser.add_argument("--s3-region", help="configure: S3 region (default us-east-1)")
+    recovery_parser.add_argument("--s3-uri-style", choices=["host", "path"], help="configure: how the bucket is addressed (default host)")
+    recovery_parser.add_argument("--repository-directory", help="configure: a directory on the database host instead of S3; it is lost with that host")
+    recovery_parser.add_argument("--repository-path", help="configure: path inside the S3 bucket (default /control)")
+    recovery_parser.add_argument("--keep-days", type=int, help="configure: how long backups and log are kept (default 14)")
+    recovery_parser.add_argument("--full-days", type=int, help="configure: days between full backups (default 7)")
+    recovery_parser.add_argument("--queue-max-mib", type=int, help="configure: most log that waits while the repository does not answer (default 4096)")
+    recovery_parser.add_argument("--bandwidth-mib", type=int, help="configure: MiB a second for backups and restores, 0 for no limit (default 0)")
+    recovery_parser.add_argument("--trial-hours", type=int, help="configure: hours between trial restores (default 24)")
+    recovery_parser.add_argument("--type", dest="backup_type", choices=["full", "incr"], help="backup: full or only what changed (default: what is due)")
+    recovery_parser.add_argument("--name", help="restore-point: its name")
+    recovery_parser.add_argument("--time", dest="at", help="restore, prepare and domain: the moment, with a zone, such as 2026-12-24T14:04:00Z")
+    recovery_parser.add_argument("--point", help="restore, prepare and domain: a restore point instead of a time")
+    recovery_parser.add_argument("--database", help="switch, remove and domain: a database that restore, prepare or status named")
+    recovery_parser.add_argument("--domain", help="domain: the domain to put back")
+    recovery_parser.add_argument("--without-live", action="store_true", help="switch: the live database is damaged; take no numbers or records from it")
+    recovery_parser.add_argument("--plan-only", action="store_true", help="configure and domain: show what would happen and change nothing")
     database = sub.add_parser("database", parents=[command_common], help="Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`)")
     database.add_argument("database_action", choices=["status", "plan", "enable", "disable", "switchover", "add-replica", "remove-replica", "replace", "rollback", "pooler"],
                           help="status shows the members; plan shows what a change would do; rollback undoes an `enable` that did not finish")
@@ -1659,6 +1684,93 @@ def _database(args: argparse.Namespace, engine: Any) -> int:
     return EXIT_OK
 
 
+def _database_recovery(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.recovery_ops()
+    action = args.recovery_action
+
+    def done(result: Any) -> int:
+        print(json.dumps(result, indent=2))
+        return EXIT_OK
+
+    def required(option: str, value: Any) -> Any:
+        if not value:
+            raise ValidationError(f"database-recovery {action} needs {option}")
+        return value
+
+    if action == "status":
+        return done(ops.status())
+    if action == "configure":
+        kind = "path" if args.repository_directory else ("s3" if args.s3_endpoint or args.s3_bucket else None)
+        repository = {"type": kind, "endpoint": args.s3_endpoint, "bucket": args.s3_bucket, "region": args.s3_region,
+                      "uri_style": args.s3_uri_style, "path": args.repository_directory or args.repository_path}
+        entry = ops.settings({"repository": repository, "keep_days": args.keep_days, "full_days": args.full_days,
+                              "queue_max_mib": args.queue_max_mib, "bandwidth_mib": args.bandwidth_mib, "trial_hours": args.trial_hours})
+        print("\n".join(ops.plan_configure(entry)))
+        if args.plan_only:
+            return EXIT_OK
+        _confirm(args, "Turn database recovery on")
+        return done(ops.configure(entry))
+    if action == "disable":
+        _confirm(args, "Turn database recovery off; PostgreSQL restarts once and no further log is stored")
+        return done(ops.disable())
+    if action == "backup":
+        return done(ops.backup(args.backup_type))
+    if action == "restore-point":
+        return done(ops.restore_point(required("--name", args.name)))
+    if action == "trial":
+        return done(ops.trial())
+    if action == "publish":
+        return done(ops.publish())
+    if action == "finish":
+        _confirm(args, "Finish the switch that was cut off")
+        return done(ops.finish())
+    if action == "undo":
+        _confirm(args, "Return to the database as it was before the switch")
+        return done(ops.undo())
+    if action == "remove":
+        database = required("--database", args.database)
+        _confirm(args, f"Remove the database {database}")
+        return done(ops.remove(database))
+    if args.at and args.point:
+        raise ValidationError("Give --time or --point, not both")
+    if action == "prepare":
+        plan = ops.prepare(at=args.at, point=args.point)
+        print("\n".join(ops.describe(plan)))
+        return EXIT_OK
+    if action == "restore":
+        plan = ops.prepare(at=args.at, point=args.point)
+        print("\n".join(ops.describe(plan)))
+        if args.non_interactive and not args.yes:
+            print(f"Nothing is switched. To switch: database-recovery switch --database {plan['database']}")
+            return EXIT_OK
+        try:
+            _confirm(args, "Switch the control database to this restored copy")
+        except ValidationError:
+            ops.remove(plan["database"])
+            raise
+        return done(ops.switch(plan["database"]))
+    if action == "switch":
+        database = required("--database", args.database)
+        _confirm(args, f"Switch the control database to {database}; the current one is kept")
+        return done(ops.switch(database, without_live=args.without_live))
+    name = required("--domain", args.domain)
+    database, prepared = args.database, None
+    if not database:
+        if not (args.at or args.point):
+            raise ValidationError("database-recovery domain needs --time, --point or --database")
+        database = prepared = ops.prepare(at=args.at, point=args.point)["database"]
+    try:
+        preview = ops.domain(name, database)
+        print(json.dumps(preview, indent=2))
+        if args.plan_only:
+            return EXIT_OK
+        _confirm(args, f"Put {name} back from {database}; nothing else changes")
+        return done(ops.domain(name, database, apply=True))
+    finally:
+        if prepared:
+            ops.remove(prepared)
+
+
 def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir: Path, tracker: Any) -> int:
     from . import management
     from .engine import ControlActions, FleetEngine
@@ -1942,6 +2054,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return _object_store(args, engine)
     elif args.command == "database":
         return _database(args, engine)
+    elif args.command == "database-recovery":
+        return _database_recovery(args, engine)
     elif args.command == "monitoring":
         return _monitoring(args, engine)
     elif args.command == "clickhouse":
