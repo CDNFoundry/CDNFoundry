@@ -22,6 +22,7 @@ from .actions import sync_script
 from .control_cli import Runner, bundle_digest
 from . import network
 from .database_ops import DatabaseOps
+from .database_recovery_ops import RecoveryOps
 from .network_ops import NetworkOps, last_status
 from .object_store_ops import ObjectStoreOps
 from .clickhouse_cluster_ops import ClickHouseOps
@@ -776,6 +777,11 @@ class FleetEngine:
 
         return DatabaseOps(self.store, self.work, run=run, push=self.push_bundle, install=install, apply_config=self.apply_config, say=self.say)
 
+    def recovery_ops(self) -> "RecoveryOps":
+        """Return of the control database to any minute, wired to this engine's deploys and SSH logins."""
+        database = self.database_ops()
+        return RecoveryOps(self.store, run=database.run, apply_config=self.apply_config, leader=database.leader, say=self.say)
+
     def reconcile_origin_probe(self) -> actions.Outcome:
         """Apply changes to the optional worker using the installed release and recorded service hashes."""
         state = self.state()
@@ -1056,6 +1062,9 @@ class FleetEngine:
         plan, manifest, _diff = self.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives, waves=waves)
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
+        if any(state["nodes"].get(s.node, {}).get("role") in {"control", "application", "database"} for s in plan.steps):
+            # Before the control plane changes, so the database can be returned to this moment.
+            self.recovery_ops().restore_point_before("upgrade")
         candidate = copy.deepcopy(state)
         old_release = candidate["global"]["release"]
         candidate["global"]["release"] = manifest["release"]
@@ -1594,6 +1603,7 @@ class ControlDatabaseMove:
         if tables:
             raise ValidationError(f"The remote database already holds {tables} table(s). Give the move an empty database")
         previous = state["features"].get("databases", {}).get("control")
+        recovery = state["features"].get("database_recovery")
         stopped = False
         switched = False
 
@@ -1606,6 +1616,8 @@ class ControlDatabaseMove:
             if switched:
                 restored = {"target": "control", "mode": "embedded"} if previous is None else {**previous, "target": "control"}
                 self.e.store.configure_feature(self.e.state(), "databases", restored)
+                if recovery:
+                    self.e.store.configure_feature(self.e.state(), "database_recovery", recovery)
                 self.e.apply_config(log=say)
             if stopped:
                 writers("up -d")
@@ -1614,11 +1626,16 @@ class ControlDatabaseMove:
             say("Stopping the writers")
             writers("stop")
             stopped = True
+            self.e.recovery_ops().restore_point_before("database-move")
             before = self.counts(state, name)
             say("Taking a verified backup")
             receipt = json.loads(self.control.backup_now())
             snapshot = receipt["snapshot_id"]
             say("Switching the control node to the remote database")
+            if recovery:
+                say("Turning database recovery off: the remote server's provider keeps its log and backups")
+                self.e.store.configure_feature(self.e.state(), "database_recovery", {"enabled": False})
+                self.e.recovery_ops().stop_service()
             self.e.store.configure_feature(self.e.state(), "databases", {**config, "target": "control", "mode": "remote"})
             switched = True
             outcome = self.e.apply_config(log=say)

@@ -13,13 +13,35 @@ single source of truth; `make version-check` enforces it.
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
   you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+- **Investigate page.** One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
+  decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
+  (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose
+  a shorter time range or one domain. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
+- **Origin pools.** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
+  leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
+  pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
+  of pools. Off by default. See [Proxy and origins](docs/guides/proxy-and-origins.md).
+- **Return the control database to any minute.** Fleet can keep hourly backups and a continuous log of the control database, and
+  restore a chosen minute into a new database. It shows what you would lose and asks before it switches, keeps the replaced
+  database, and can finish or undo a switch that was cut off. A single deleted domain can be put back alone. Access that was
+  removed since the chosen minute does not come back. Off by default. See
+  [Database recovery](docs/operations/database-recovery.md).
 - **Everything Fleet can do, in Fleet web.** Every command and option of the command line now has a form in Fleet web: database
   failover, the private network, host network mode, the packet filter, the clusters, upgrades and more. The few options that
   cannot have a form, such as a path on your computer, are left out with a written reason. A form that changes something asks you to type a word first.
   After you add the nodes for a feature, the Overview offers the next step. See [Fleet web](docs/operations/fleet-web.md).
 
+- **A bell in the domain panel.** Domain users now see notices about their own domains: the nameservers were verified or changed,
+  or the registration ends soon. These notices were written before, but only administrators had a bell. See
+  [The bell](docs/handbook/domain-user/account.md#the-bell).
+
 ### Fixed
 
+- **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because
+  the one that looked finished still held its lock.
+- **An API token stays limited after its last domain is deleted.** A token limited to certain domains could reach all other
+  domains of its owner once every domain it was limited to had been deleted. If you use such tokens, review them after the
+  upgrade.
 - **A DNS-only node gets its zones with the default zone transfers.** Nothing set up the transfers on such a node, so it
   received no new zones, and 2.11.0 refused to add one. Fleet now installs a small zone agent on it, on a new installation and
   on an upgrade. See [Node changes](docs/operations/node-changes.md).
@@ -35,7 +57,29 @@ single source of truth; `make version-check` enforces it.
   `/api/ready` now also names the cache.
 - **Security events are counted correctly after an edge cell restarts** or stops reporting for a while. New events could be
   missed, and old ones counted twice. Upgrade the control plane and the edge nodes.
-- The API lists the newest backup first.
+- **DMARC and DKIM records can be added.** Every name with an underscore was refused, except for SRV records, so a domain could
+  not publish `_dmarc` or `selector._domainkey`. TXT, CNAME and NS records now accept them. See
+  [DNS records](docs/reference/dns-records.md#zone-wide-validation).
+- **One TXT value can no longer stop the DNS changes of a domain.** A line break, a tab or an accented letter was accepted, and
+  then the DNS servers refused the whole zone. Such a value is now refused when you save it.
+- **A zone import keeps your records as they are.** A name outside the domain was added below it, parentheses in a TXT value
+  disappeared, a host named `mx`, `ns` or `txt` was refused, and a domain user could not import a file with the NS records of
+  the old provider. An export now also splits long TXT values. See [Import](docs/guides/dns.md#import).
+- An NS record for the domain itself is refused. It would have joined the nameservers that the platform publishes.
+- **An uploaded certificate that is not PEM text gets a clear message.** The API answered 500. The certificate and key fields also
+  accepted a `file://` path to a file on the control server; now only the pasted text is read.
+- **Two redirects that send visitors in a circle are refused.** The presets "www to the apex domain" and "the apex domain to
+  www" could both be on, and then no page of the site opened. See
+  [What a redirect refuses](docs/reference/request-rules.md#what-a-redirect-refuses).
+- **The alert for a silent service no longer fires for a healthy `core` or `dnsdist`.** They write a line only when something is
+  wrong, so a quiet half hour after a few warnings looked like a stopped service.
+- The API lists the newest backup first. A restore preflight ends when you delete its backup; before, it stayed running.
+- **The API reference shows the fields of every request.** About 70 operations had an empty request body, among them security
+  rules, request rules, cache settings and DNS clusters. An operation that reads nothing now has no body, and the analytics
+  and log operations list `from` and `to`. Geo-DNS shows its answers by country and continent as an object.
+- The links on a GitHub release page work. They pointed to files next to the notes, which that page does not have.
+- The text of the **Heartbeat freshness** setting said that a silent edge leaves DNS. It does not. The documentation now
+  also says that a fleet of two PoPs needs you to drain a dead PoP. See [Health probes](docs/operations/health-probes.md).
 
 ## [2.11.0] - 2026-12-24
 

@@ -22,8 +22,8 @@ For example, you want alerts in your own chat service: you add a notification ch
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
-Active origin monitoring, Verified crawlers, Public response headers, and Proxy defaults. **Search
+logs, Investigate, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
+Active origin monitoring, Verified crawlers, Origin load balancing, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
 1. Change the fields you need. A value outside its limits is refused, with the
@@ -31,11 +31,15 @@ settings** finds a field by name.
 2. Choose **Save changes** at the bottom. It stays disabled until you change
    something, and it saves every group you changed at once.
 3. Check that it took effect:
-   - **Edge runtime**, **Origin destination safety**, **Proxy defaults**, and
-     **Public response headers** start one platform-wide edge reconcile. Follow it under **Operations**; it is done
+   - **Edge runtime**, **Origin destination safety**, **Origin load balancing**,
+     **Proxy defaults**, and **Public response headers** start one platform-wide edge reconcile. Follow it under **Operations**; it is done
      when it succeeds and the domains' **Latest change** cards are *Live*.
    - Every other group applies to the next request or the next scheduled run.
      Nothing is rewritten.
+
+**Origin load balancing** lets domains use [origin pools](../../guides/proxy-and-origins.md#origin-pools).
+It is off at first. Turn on **Offer origin pools** and choose **Save changes**. It took effect when the reconcile
+under **Operations** succeeds and domains show an **Origin pools** tab.
 
 **Earlier values** at the top of the page lists what each group held before a
 change, shows what returning would change, and returns to it. See
@@ -93,6 +97,8 @@ Some settings switch whole screens on or off for domain users: **Request logs**
 shows the **Request logs** page, **Log push** shows the **Log push** tab, its
 OpenTelemetry switch adds that destination type there, and
 domain-user channels under **Notifications** show the **Notifications** page.
+**Investigate** shows the **Investigate** page in both panels, and **Public
+threat lists** labels its results. See [Investigate](../../guides/investigate.md).
 Every field, its default, its limits, and its effect:
 [Platform settings reference](../../reference/platform-settings.md).
 

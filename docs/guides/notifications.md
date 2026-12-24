@@ -22,6 +22,9 @@ they want to be told about their own domains.
 **You need:** an administrator account to add platform channels, or a domain-user
 account while an administrator has turned domain-user channels on.
 
+This page is about messages outside the panel. The bell inside the domain panel needs no setup:
+see [The bell](../handbook/domain-user/account.md#the-bell).
+
 ## Who receives what
 
 | Channel owner | Receives |

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -138,6 +139,23 @@ def test_every_form_is_on_its_page_with_each_of_its_fields(served) -> None:
         assert found, (command.key, path)
         for field in command.fields:
             assert f'name="{field.name}"' in found.group(0), (command.key, field.option)
+
+
+def test_an_action_is_finished_only_after_it_is_recorded_and_unlocked(served, monkeypatch) -> None:
+    web, _ = served
+    record, seen = web.vault.record, []
+
+    def slow_record(kind: str, detail: str) -> None:
+        time.sleep(0.3)
+        seen.append(next(iter(web.jobs.values())).state)
+        record(kind, detail)
+
+    monkeypatch.setattr(web.vault, "record", slow_record)
+    job = web.run_job("Look", lambda _engine: "done", "look")
+    while job.state == "running":
+        time.sleep(0.01)
+    assert seen == ["running"] and not web.write_lock.locked()
+    assert (job.state, job.result, web.vault.history(1)[0]["kind"]) == ("ok", "done", "look")
 
 
 def test_a_form_runs_the_command_line_and_records_it(served) -> None:

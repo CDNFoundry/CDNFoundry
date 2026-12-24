@@ -40,6 +40,17 @@ tests that need hardware or a staging fleet this repository does not have: line-
 the benchmark host targets and the live fleet checks. They are **not tested yet**. They do not block the release, they stay
 listed as open gates on their items, and they are never reported as passed. Every test that can run here still has to pass.
 
+**Release 2.13.0, planned content (owner decision, 24 December 2026).** Work starts after 2.12.0 is released.
+
+| Order | Content | Items |
+| --- | --- | --- |
+| 1 | Topologies and node lifecycle: Fleet proposes where each server goes, and adds or removes it without interruption | FEAT-24, and what is left of FEAT-4 |
+| 2 | Open checks of built items that the staging fleet can close | The open gates listed on each item |
+| 3 | The performance items that are partly built | PERF-5 first, because CPU per cached request is above its target, then what is left of PERF-2, PERF-3, PERF-4, PERF-21, PERF-30, PERF-31 and PERF-34 |
+
+The [final acceptance](#final-acceptance) with 1,000,000 domains is not part of 2.13.0. It has no release until a
+qualification fleet exists.
+
 ## Open fixes
 
 ### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
@@ -147,7 +158,7 @@ admitted.
 
 ### FEAT-4: change any production node without interrupting traffic or the control plane
 
-Status: **open**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
+Status: **open, the rest is planned for 2.13.0**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
 (hub, object store node, ClickHouse node, application node) lands with its Fleet lifecycle, and the rest is built
 with PERF-34. The owner extended it on 2026-12-20 to the monitoring roles of PERF-29 and PERF-32: a ClickHouse shard
 or replica, a ClickHouse Keeper node, a regional Prometheus pair, an Alertmanager member, a Loki node, and a Grafana
@@ -476,7 +487,11 @@ a diagram.
 
 ### FEAT-11: origin load balancing with pools, steering and health-based failover
 
-Status: **open, planned for 2.12.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23. All
+four steps, the pool screens and API, and the failover reporting are built. The real-cell test `origin_pools_cell.py` passed
+over IPv4 and IPv6, with country steering, origin certificate checks and failover. The browser spec passed in both themes and
+widths (25 December 2026). Open gates: the handbook screenshot, and the latency budget on the benchmark host. The panel shows no health per origin, and an origin that fails
+inside a pool which can still serve raises no event.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
 failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
@@ -496,7 +511,11 @@ failed visitor requests, scheduled health checks only report, and a slow origin 
 
 ### FEAT-12: an Investigate page for addresses, networks, domains and URLs
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23, without URL scanning.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23,
+without URL scanning. Own data, public threat lists and outside domain lookups are built. By owner decision all stored-event
+parts of one search share one 4 s ClickHouse budget, so at 10 million rows an administrator's network search over all domains
+can show parts as unavailable; such a search reaches back 24 hours. The browser spec passed in both themes and widths
+(25 December 2026). Open gate: the handbook screenshot.
 
 Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
 administrators read through the API only. No screen answers "who is this and what did it do".
@@ -555,8 +574,9 @@ block actions of FEAT-13, which depend on it. Admitted by the owner on 2026-12-2
   `challenge_binding.py` (both on the lane's image, before the last change of `crawler.lua`), the affected PHP tests, the edge
   agent's Go tests, the contract tests, PHPStan and the documentation check. A local comparison of the cell CPU per request, off
   and on, showed no difference above the noise.
-- **Not run:** the browser spec `verified-crawlers.spec.ts` and the screenshots, the benchmark gate (PERF-44), and one run with
-  the control plane, the agent and a cell together.
+- **Browser:** `verified-crawlers.spec.ts` passed in both themes and widths (24 December 2026).
+- **Not run:** the handbook screenshots, the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell
+  together.
 
 | Field | Content |
 | --- | --- |
@@ -725,9 +745,12 @@ disabled in turn until none was left.
 
 ### FEAT-22: return the control database to any minute
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23 and moved to 2.12.0 by the owner on 2026-12-24,
-so that 2.11.0 is released sooner. Today one full backup is made each day, so up to a
-day of changes can be lost. A standby database does not help after a mistake, because it copies the mistake at once.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23.
+The PHP tests of the area, PHPStan, the Fleet tests and eleven container scenarios passed, including a cut-off switch, a
+failover, a lost server, an S3 repository and the services as Fleet renders them. The Fleet browser specs of the Databases page
+passed in both themes and widths. Open gates: a run on staging against a real storage provider, and moving revisions forward for an external database.
+Stopping the writers on application nodes is covered by Fleet tests only. A restore without a live database cannot know which
+access was removed since; the guide tells the operator to review it.
 
 | Field | Content |
 | --- | --- |
@@ -765,7 +788,7 @@ and a freeze on staging during a certificate renewal.
 
 ### FEAT-24: Fleet proposes a topology and builds it step by step
 
-Status: **open**, no release chosen. Admitted by the owner on 2026-12-24. It builds on the topology review (FEAT-7), the node
+Status: **open, planned for 2.13.0**. Admitted by the owner on 2026-12-24. It builds on the topology review (FEAT-7), the node
 lifecycle (FEAT-4), private links (FEAT-17) and the Fleet web forms (FEAT-18), and adds no second way to install a node.
 
 Today Fleet reviews the servers you already added and names one next node. It does not help before that: an owner has to know
@@ -817,6 +840,52 @@ architectures:
 | First step | Write down the minimum and recommended counts of each template with their source, for the owner to confirm. Counts such as "15 nodes in 10 cities" are examples until then. |
 | Tests | Unit tests: every template at its minimum and recommended size passes the topology review, places are filled in the same order for the same input, partial fleets, mixed roles, a changed design, and import of a running fleet. An e2e test that chooses a design, installs the first stage on containers, and continues after Fleet restarts. Fleet web browser specs in both themes and at phone width, with the accessibility check. |
 | Docs | A new guide "Choose and build a topology" with one worked example, the Fleet web guide and its screenshots, the Fleet CLI reference, [review your topology](../docs/operations/review-your-topology.md), and the reference architectures. |
+
+### FEAT-25: wildcard DNS records
+
+Status: **open, release not decided**. Admitted by the owner on 2026-12-24.
+
+Today a record name with `*` is refused. An owner whose application creates names on its own, for example one hostname for
+each customer, has to add every name by hand or through the API.
+
+**Example.** An administrator turns wildcard records on. The owner of `example.com` adds `*.example.com`. Now
+`anna.example.com` and `ben.example.com` both answer, without a record of their own. `www.example.com` has its own record and
+keeps its own answer.
+
+| Field | Content |
+| --- | --- |
+| Requirement | A domain can hold a record whose first label is `*`. It answers for every name below that point which has no record of its own. |
+| Defaults | Off for the platform. Only an administrator can turn it on, in Platform settings. While it is off, the panel, the API and the zone import refuse a wildcard name with a clear message, for administrators too. When it is on, users can add wildcard records to the domains assigned to them. |
+| Names | `*` is allowed only as the whole first label: `*.example.com` and `*.shop.example.com` are valid, `a*.example.com` and `www.*.example.com` are not. Matching follows RFC 4592: a name that has any record of its own, or names below it, is not answered by the wildcard. |
+| Build order | (1) DNS only records. (2) Geo-DNS records. (3) Proxied records. Each step is usable and tested alone. NS and SRV records stay without wildcards. |
+| Proxied | The cell and the edge gateway look for the exact hostname first, then for the closest wildcard. A hostname that belongs to a separately added subdomain never falls back to the wildcard of its parent, the same as in DNS. |
+| Certificates | A certificate for `*.example.com` covers one label, but in DNS the wildcard also answers `a.b.example.com`. The first step of the proxied part decides what a visitor of such a name gets, and the panel says so. A deeper wildcard such as `*.shop.example.com` needs its own certificate name. Managed issuance stays DNS-01, and a wildcard record must not break the `_acme-challenge` names. |
+| Durable state | One platform setting, and wildcard names in the existing DNS records. Turning the setting off refuses new and changed wildcard records. Existing ones keep serving and can be deleted, so the switch never takes a website offline. |
+| Bounds and permissions | A wildcard counts as one record in the account limits. Visitors can invent any number of hostnames, so the cache, the rate limit counters, the logs and the analytics must stay bounded per domain. No server block, worker or reload for each hostname. Security rules, cache rules and purge work on the hostname the visitor asked for. |
+| Tests | PHP tests: off by default, administrator only, names, conflicts, import and export, and the switch turned off with records in place. E2e over IPv4 and IPv6 with real PowerDNS and DNSdist, for exact names, wildcard names, names with other record types and a separately added subdomain. A real cell and gateway for proxied names, certificates, purge and a flood of invented hostnames. Browser specs for the setting and the record form in both themes and sizes. |
+| Docs | DNS records reference, the DNS guide, proxy and origins, TLS, platform settings, limits, both handbooks, the API reference, and troubleshooting. |
+
+### FEAT-26: the Investigate page opens with a summary
+
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-24. It extends FEAT-12.
+
+Today the Investigate page opens with a search box and one line of help. The rest is empty until you search, so you have to know
+already what to look for.
+
+**Example.** An administrator opens Investigate after an alert. Before typing, they see that one address was refused 4,000 times
+in the last 24 hours, mostly on one hostname and by one rule. They select the address, and its report opens.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The page opens with a short summary of the last 24 hours above the fold, under the search box. Each value in it starts the search for that value. After a search, the report replaces the summary. |
+| Content | (1) Totals: requests, refused, challenged, and the change against the 24 hours before. (2) The addresses, AS numbers, countries and hostnames with the most refused or challenged requests, at most five of each. (3) The rules that acted most. (4) How many of those addresses are in a public threat list, when a list is on. The first step is to choose from these with a drawing for the owner, so the page stays short. |
+| Scope | An administrator sees all domains. A domain user sees only the domains assigned to them, and the same values are masked as in a report. |
+| No data | A new or quiet platform says that nothing was refused, and still shows its totals and three example searches. Numbers are never invented. |
+| Bounds | The search box shows at once and the summary loads after it. The summary reads rollups or a stored result where they have the value. Its queries share one time budget, as a search does, and its result is kept for a short time for each scope, so opening the page often costs ClickHouse little. It does not count as a search in the limit for each user. |
+| ClickHouse is down | The page opens, the search box stays, and the summary says that its data is unavailable. |
+| Durable state | None in PostgreSQL, unless a value needs a new rollup. It has no setting of its own: it is part of the Investigate page, which stays off by default. |
+| Tests | PHP tests for the scope of both users, masking, the kept result, no data and a ClickHouse outage. The query cost at 10 million rows, measured with `investigate_query_cost.py`. Browser spec in both themes and sizes, with and without data, with the accessibility check. |
+| Docs | The Investigate guide, both handbooks with a picture of the page, and limits. |
 
 ## Performance and scalability programme
 

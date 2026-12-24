@@ -48,4 +48,19 @@ class OpenApiDescriberTest extends TestCase
     {
         $this->assertSame([], (new OpenApiDescriber)->fieldSchema(['sometimes', 'custom_rule']));
     }
+
+    public function test_a_map_a_description_and_a_refused_field(): void
+    {
+        $schema = (new OpenApiDescriber)->schemaFromRules([
+            'limits' => ['required', 'map', 'description:Every limit, by name.'],
+            'limits.*' => ['integer', 'min:1'],
+            'rate' => ['nullable', 'array'],
+            'rate.key' => ['required', 'string'],
+            'old_field' => ['prohibited'],
+        ]);
+
+        $this->assertSame(['description' => 'Every limit, by name.', 'type' => 'object', 'additionalProperties' => ['type' => 'integer', 'minimum' => 1]], $schema['properties']['limits']);
+        $this->assertSame(['object', 'null'], $schema['properties']['rate']['type']);
+        $this->assertArrayNotHasKey('old_field', $schema['properties']);
+    }
 }

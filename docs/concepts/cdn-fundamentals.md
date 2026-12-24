@@ -156,7 +156,8 @@ have converged.
 
 Geo-DNS is a separate record feature. It returns DNS values you define by
 country or continent. It is not an HTTP load balancer or a health checker. See
-[Geo-DNS](../guides/geo-dns.md).
+[Geo-DNS](../guides/geo-dns.md). To spread the requests of a proxied hostname over
+several origin servers, use [origin pools](../guides/proxy-and-origins.md#origin-pools).
 
 ## Control plane versus data plane
 

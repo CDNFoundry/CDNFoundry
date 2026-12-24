@@ -57,7 +57,7 @@ For PowerDNS, edge, TLS, cache, security, and purge work: authorize; validate ty
 
 DNSdist is the only public authoritative DNS endpoint. PowerDNS stays private. Validate zone boundaries, Punycode, types, values, TTLs, CNAME rules, duplicates, A/AAAA parity, and monotonic serials. Never remove an active zone before validating its replacement. Runtime DNS never calls Laravel or an external GeoIP API. PowerAdmin is diagnostic and its edits are drift.
 
-One proxied hostname has one explicitly validated origin. Reject loopback, link-local, metadata, multicast, internal platform, edge-service, and proxy-loop destinations and revalidate resolution before connection. Normalize forwarding and hop-by-hop headers. Bound connections, retries, timeouts, headers, bodies, cache admission, and temporary storage.
+A proxied hostname has one origin, with an optional backup, or optional origin pools, and every origin of a pool is explicitly validated. Each rule here applies to each origin: reject loopback, link-local, metadata, multicast, internal platform, edge-service, and proxy-loop destinations and revalidate resolution before connection. Normalize forwarding and hop-by-hop headers. Bound connections, retries, timeouts, headers, bodies, cache admission, and temporary storage.
 
 All OpenResty cells run one data-driven runtime and receive only assigned domains/certificates. Stable placement supports shared, quarantine, and exceptional dedicated cells. Activate a target before draining a source. Invalid bundles never replace active bundles. Protection remains bounded per client/domain/cell and does not claim volumetric scrubbing when the uplink is saturated.
 

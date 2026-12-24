@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 106 alerts.
+There are 109 alerts.
 
 ## Team: noc
 
@@ -71,6 +71,8 @@ There are 106 alerts.
 | `ControlPlaneMetricsUnavailable` | critical | 2m | CDNFoundry operational metrics are unavailable | [Runbook](../operations/runbooks.md#control-plane-metrics-unavailable) | Control plane |
 | `ControlSecretFingerprintMismatch` | critical | 5m | The control nodes do not hold the same shared secrets | [Runbook](../operations/runbooks.md#control-node-lost) | Control plane |
 | `ControlStandbyNotStreaming` | critical | 5m | The standby control node is not streaming PostgreSQL from the active node | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
+| `DatabaseLogStorageStopped` | critical | 5m | The control database log is not reaching the backup repository, so recent minutes cannot be restored | [Runbook](../operations/runbooks.md#database-log-storage) | Backups and recovery |
+| `DatabaseTrialRestoreFailed` | critical | 5m | The last trial restore of the control database failed | [Runbook](../operations/runbooks.md#database-trial-restore) | Backups and recovery |
 | `EdgeIdentityCertificateExpiring` | critical | 10m | An edge identity certificate expires within 30 days and has not been renewed | [Runbook](../operations/runbooks.md#edge-identity-certificate-expiring) | PoP fleet |
 | `HostClockDrift` | critical | 2m | A CDNFoundry host clock offset exceeds five seconds | [Runbook](../operations/runbooks.md#host-clock) | Hosts and containers |
 | `HostClockUnsynchronized` | critical | 2m | A CDNFoundry host clock is not synchronized | [Runbook](../operations/runbooks.md#host-clock) | Hosts and containers |
@@ -90,6 +92,7 @@ There are 106 alerts.
 | `ControlPlaneMetricsSnapshotStale` | warning | 5m | The control-plane health gauges have not been refreshed for over five minutes, so alerts built on them may be reading old values | [Runbook](../operations/runbooks.md#metrics-snapshot-stale) | Control plane |
 | `ControlReplicationLagHigh` | warning | 2m | Control database replication lag exceeds ten seconds | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
 | `ControlValkeyReplicationBroken` | warning | 5m | The Valkey replica is not linked to the active node | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
+| `DatabaseBackupCopyStale` | warning | 15m | The newest backup of the control database in the repository is over three hours old | [Runbook](../operations/runbooks.md#database-backup-copy) | Backups and recovery |
 | `EdgeGatewayCandidateRejected` | warning | 1m | An edge gateway rejected a routing-map candidate and retained its last valid map | [Runbook](../operations/runbooks.md#gateway-candidate-rejected) | PoP detail |
 | `EdgeMissingControlAddresses` | warning | 15m | At least one PoP has not reported the current control address list | [Runbook](../operations/runbooks.md#control-node-lost) | PoP fleet |
 | `FleetRolloutPaused` | warning | 1m | A fleet rollout paused on a safety threshold | [Runbook](../operations/runbooks.md#paused-fleet-rollout) | Fleet and rollouts |

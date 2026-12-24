@@ -112,6 +112,12 @@ that is already remote is not moved again: take a backup and use `restore` again
 - Grafana's control-database datasource and its provisioning step use the same CA file and database name, on the control node and on a
   dedicated monitoring host.
 
+## Return to a chosen minute
+
+Fleet does not store the log of a remote control database, and moving to one turns
+[Return the database to any minute](./database-recovery.md#an-external-database) off. That page says what to ask the
+provider for.
+
 ## Qualification
 
 `tests/e2e/remote_control_database.py` runs a real TLS PostgreSQL server and the real control image, with the files Fleet rendered:

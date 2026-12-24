@@ -187,7 +187,7 @@ transforms:
         if !match(.origin_error, r'(^|[, :])5[0-9][0-9]($|[, :])') { .origin_error = "" }
       }
       .origin_role = slice!(to_string(.origin_role) ?? "primary", 0, 8)
-      if .origin_role != "backup" { .origin_role = "primary" }
+      if !includes(["backup", "pool"], .origin_role) { .origin_role = "primary" }
       # to_string(null) is "", not an error, so an absent or empty transition is set to "none" here: alerts count every other value.
       .origin_transition = slice!(to_string(.origin_transition) ?? "", 0, 32)
       if .origin_transition == "" || .origin_transition == "-" { .origin_transition = "none" }

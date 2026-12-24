@@ -174,6 +174,26 @@ return [
                 'enabled' => ['type' => 'boolean', 'label' => 'Request logs are available', 'default' => true, 'description' => 'When off, the Request logs page is hidden in both panels, the request log API and exports answer 403, and exports that are waiting fail. Stored events, log push and the other logs are not affected.', 'rules' => ['required', 'boolean']],
             ],
         ],
+        'investigate' => [
+            'label' => 'Investigate',
+            'description' => 'One search for an address, network, AS number, domain, URL or request ID. It reads stored data and changes no traffic.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Investigate is available', 'default' => false, 'description' => 'When off, the Investigate page is hidden in both panels and its API answers 403.', 'rules' => ['required', 'boolean']],
+                'searches_per_minute' => ['type' => 'integer', 'label' => 'Searches per user per minute', 'default' => 20, 'description' => 'Each search reads several parts of the stored events. A search over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,120']],
+                'outside_lookups' => ['type' => 'boolean', 'label' => 'Outside domain lookups', 'default' => false, 'description' => 'When on, a user can ask for the registration, DNS and certificate details of a domain. The domain name is sent to DNS, to the registry of its ending and to crt.sh.', 'rules' => ['required', 'boolean']],
+                'lookups_per_minute' => ['type' => 'integer', 'label' => 'Outside lookups per user per minute', 'default' => 5, 'description' => 'The platform as a whole runs at most 30 a minute, to stay polite to the outside services.', 'rules' => ['required', 'integer', 'between:1,30']],
+            ],
+        ],
+        'threat_lists' => [
+            'label' => 'Public threat lists',
+            'description' => 'Lists downloaded to this platform and compared locally, so no searched value or visitor address is sent to a list provider. They label results and block nothing.',
+            'fields' => [
+                'tor_exits' => ['type' => 'boolean', 'label' => 'Tor exit relays (Tor Project, CC0)', 'default' => false, 'description' => 'Downloaded from onionoo.torproject.org every 6 hours.', 'rules' => ['required', 'boolean']],
+                'spamhaus_drop' => ['type' => 'boolean', 'label' => 'Spamhaus DROP (hijacked and criminal networks)', 'default' => false, 'description' => 'Downloaded from spamhaus.org once a day, under the DROP terms, with credit to The Spamhaus Project.', 'rules' => ['required', 'boolean']],
+                'phishing_database' => ['type' => 'boolean', 'label' => 'Phishing.Database (phishing domains and links, MIT)', 'default' => false, 'description' => 'Downloaded from phish.co.za once a day, about 15 MB and 450,000 entries kept in the control database.', 'rules' => ['required', 'boolean']],
+                'stale_after_hours' => ['type' => 'integer', 'label' => 'List stale threshold (hours)', 'default' => 72, 'description' => 'A list whose last successful download is older than this is still used and is marked as old.', 'rules' => ['required', 'integer', 'between:12,720']],
+            ],
+        ],
         'log_push' => [
             'label' => 'Log push',
             'description' => 'Lets domain users send the logs of their own domains to an endpoint they control. Central platform logs are not affected.',
@@ -231,7 +251,7 @@ return [
             'label' => 'Edge runtime',
             'description' => 'Bounds controlling edge health, placement transitions, and generated artifacts.',
             'fields' => [
-                'heartbeat_fresh_seconds' => ['type' => 'integer', 'label' => 'Heartbeat freshness (seconds)', 'default' => 45, 'description' => 'An edge is routable only while its most recent authenticated heartbeat is within this window.', 'rules' => ['required', 'integer', 'between:10,300']],
+                'heartbeat_fresh_seconds' => ['type' => 'integer', 'label' => 'Heartbeat freshness (seconds)', 'default' => 45, 'description' => 'An edge whose last heartbeat is older than this is shown as stale and gets no new origin tests or nameserver checks. Silence alone never takes it out of DNS.', 'rules' => ['required', 'integer', 'between:10,300']],
                 'placement_drain_seconds' => ['type' => 'integer', 'label' => 'Placement drain time (seconds)', 'default' => 300, 'description' => 'Minimum overlap after a target placement is active before the previous placement may drain.', 'rules' => ['required', 'integer', 'between:30,86400']],
                 'promotion_quorum_percent' => ['type' => 'integer', 'label' => 'Promotion quorum (percent)', 'default' => 100, 'description' => 'Share of healthy participating PoPs that must acknowledge a placement before it is promoted. At least one always must.', 'rules' => ['required', 'integer', 'between:1,100']],
                 'promotion_grace_seconds' => ['type' => 'integer', 'label' => 'Promotion grace (seconds)', 'default' => 120, 'description' => 'After this long in deploying, a PoP that has not acknowledged is lagging: it stops counting toward the quorum and catches up on its own.', 'rules' => ['required', 'integer', 'between:30,3600']],
@@ -285,6 +305,13 @@ return [
             'fields' => [
                 'enabled' => ['type' => 'boolean', 'label' => 'Verify crawlers', 'default' => false, 'description' => 'When off, no list is downloaded, edges receive an empty data set, and every domain behaves as if it had not chosen anything.', 'rules' => ['required', 'boolean']],
                 'stale_after_days' => ['type' => 'integer', 'label' => 'List is stale after (days)', 'default' => 7, 'description' => 'A list that could not be read for this long no longer marks a visitor as a false crawler. It still recognizes real crawlers, and it never blocks anyone by being old.', 'rules' => ['required', 'integer', 'between:1,30']],
+            ],
+        ],
+        'load_balancing' => [
+            'label' => 'Origin load balancing',
+            'description' => 'Lets a proxied hostname spread requests over pools of origins. It is off for new installations. Turning it off makes every hostname use its own origin again and keeps the pools.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Offer origin pools', 'default' => false, 'description' => 'When off, no pool can be created or assigned, and edges receive no pools.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'public_headers' => [

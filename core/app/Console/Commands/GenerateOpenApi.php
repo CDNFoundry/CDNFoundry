@@ -58,6 +58,12 @@ class GenerateOpenApi extends Command
         'GET /domains/{domain}/dns/records/{record}/origin' => 'Get record origin', 'POST /domains/{domain}/dns/records/{record}/geo/preview' => 'Preview Geo-DNS answers',
         'GET /domains/{domain}/dns/records/{record}/geo' => 'Get Geo-DNS answers', 'PUT /domains/{domain}/dns/records/{record}/geo' => 'Replace Geo-DNS answers',
         'GET /domains/{domain}/security/platform-rulesets' => 'List platform rulesets for the domain',
+        'GET /domains/{domain}/origin-pools' => 'List origin pools', 'POST /domains/{domain}/origin-pools' => 'Create an origin pool',
+        'GET /domains/{domain}/origin-pools/{pool}' => 'Get an origin pool', 'PUT /domains/{domain}/origin-pools/{pool}' => 'Replace an origin pool',
+        'DELETE /domains/{domain}/origin-pools/{pool}' => 'Delete an origin pool',
+        'GET /domains/{domain}/dns/records/{record}/load-balancing' => 'Get the origin pools of a record',
+        'PUT /domains/{domain}/dns/records/{record}/load-balancing' => 'Choose the origin pools of a record',
+        'DELETE /domains/{domain}/dns/records/{record}/load-balancing' => 'Return a record to its own origin',
         'GET /domains/{domain}/security/crawlers' => 'Get the verified crawler choice', 'PUT /domains/{domain}/security/crawlers' => 'Choose verified crawlers',
         'DELETE /domains/{domain}/security/crawlers' => 'Turn verified crawlers off', 'GET /admin/crawlers' => 'List crawler address lists',
         'POST /admin/crawlers/refresh' => 'Download the crawler address lists',
@@ -75,9 +81,10 @@ class GenerateOpenApi extends Command
         'auth' => 'Authentication', 'me' => 'Authentication', 'health' => 'Service status', 'ready' => 'Service status', 'nameservers' => 'Service status',
         'domains' => 'Domains', 'activate' => 'Domains', 'deploy' => 'Domains', 'deployment' => 'Domains', 'disable' => 'Domains', 'status' => 'Domains',
         'delivery-status' => 'Domains', 'revisions' => 'Domains', 'rollback' => 'Domains', 'verify-nameservers' => 'Domains', 'proxy' => 'Domains',
-        'dns' => 'DNS', 'analytics' => 'Analytics', 'usage' => 'Analytics', 'logs' => 'Logs', 'log-exports' => 'Logs', 'log-push' => 'Logs',
+        'dns' => 'DNS', 'origin-pools' => 'DNS', 'analytics' => 'Analytics', 'usage' => 'Analytics', 'logs' => 'Logs', 'log-exports' => 'Logs', 'log-push' => 'Logs',
         'cache' => 'Cache', 'tls' => 'TLS', 'request-rules' => 'Request rules', 'security' => 'Security', 'waf' => 'Security', 'safe-upload' => 'Security',
         'reputation-sharing' => 'Security', 'incident' => 'Security', 'notification-channels' => 'Notifications', 'operations' => 'Operations',
+        'investigate' => 'Investigate',
     ];
 
     /** Administrator tags by the first segment after /admin; names differ from the account tags so each is unique. */
@@ -94,6 +101,7 @@ class GenerateOpenApi extends Command
         'Security' => 'Firewall, WAF, rate limits, challenges, upload scanning and incident controls.',
         'Notifications' => 'Where your alerts are sent.',
         'Operations' => 'Follow the asynchronous work a change started.',
+        'Investigate' => 'One report about an address, network, AS number, domain, URL or request ID.',
         'Platform analytics' => 'Traffic and usage across every domain, edge and cell.',
         'Platform logs' => 'Request, error, security and edge logs across the platform.',
         'Audit log' => 'Who changed what, and when.',
@@ -124,6 +132,10 @@ class GenerateOpenApi extends Command
 
     public function handle(): int
     {
+        // The describer holds the parsed source of every controller and check it reads, which passes PHP's default limit.
+        if (ini_parse_quantity((string) ini_get('memory_limit')) > 0) {
+            ini_set('memory_limit', '1G');
+        }
         $paths = [];
         $catalog = [];
         $describer = new OpenApiDescriber;
@@ -152,6 +164,9 @@ class GenerateOpenApi extends Command
                                 $parameters[] = array_filter(['name' => $field, 'in' => 'query', 'required' => $describer->isRequired($list), 'schema' => $describer->fieldSchema($list) ?: (object) []], fn ($value): bool => $value !== false);
                             }
                         }
+                    }
+                    if ($method === 'get' && $path === '/investigate') {
+                        $parameters = array_map(fn (array $parameter): array => ($parameter['name'] ?? '') !== 'window' ? $parameter : [...$parameter, 'description' => 'An administrator\'s search of all domains for a network or an AS number covers at most 24h. The answer then has window 24h and says why in window_note.'], $parameters);
                     }
                     if ($idempotent) {
                         $parameters[] = ['$ref' => '#/components/parameters/IdempotencyKey'];
@@ -193,7 +208,7 @@ class GenerateOpenApi extends Command
                         'tags' => [$this->tag($path)],
                         'security' => $authenticated ? [['bearerAuth' => []]] : null,
                         'parameters' => $parameters === [] ? null : $parameters,
-                        'requestBody' => $mutation && ($method !== 'delete' || isset($body['properties']['confirm_name'])) ? [
+                        'requestBody' => $mutation && ($method === 'delete' ? isset($body['properties']['confirm_name']) : isset($body['properties']) || $rules === [] && $describer->readsInput($route)) ? [
                             'required' => isset($body['required']),
                             'content' => ['application/json' => ['schema' => isset($body['properties'])
                                 ? $body + ['additionalProperties' => true]

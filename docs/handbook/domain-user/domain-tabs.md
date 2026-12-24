@@ -60,6 +60,29 @@ shown in the **TLS** card. Procedures: [DNS](../../guides/dns.md),
 [Proxy and origins](../../guides/proxy-and-origins.md), and
 [Geo-DNS](../../guides/geo-dns.md).
 
+## Origin pools
+
+**Where:** a domain, then **Origin pools**. **Who:** users of the domain. The tab
+shows while **Platform settings → Origin load balancing** is on, or while the
+domain still has a pool.
+
+| Column | What it shows |
+| --- | --- |
+| **Pool** | The pool's name |
+| **Origins** | Each origin with its weight, and **(disabled)** when it receives nothing |
+| **Used by** | The proxied records that use the pool |
+| **Changed** | When the pool was last saved |
+
+1. Choose **Add pool**, give a **Name**, and add the origins.
+2. Optionally set **Steering** and **Health check**, then **Add pool**.
+3. On **DNS records**, open a proxied record's menu, choose **Load balancing**,
+   and choose the **Default pool**. **Load balancing** shows on a proxied record
+   when the domain has a pool, or while the record still uses one.
+4. The change is live when **Latest change** says so.
+
+**Edit** shows only while pools are offered. **Delete** is refused while a record
+uses the pool. How the edges choose: [Origin pools](../../guides/proxy-and-origins.md#origin-pools).
+
 ## Firewall
 
 <Screenshot name="app-firewall-rules" alt="The Firewall tab with firewall rules and, below them, named IP lists, in the seeded test stack." caption="Firewall. Rules run in order; IP lists are named sets the rules refer to." />

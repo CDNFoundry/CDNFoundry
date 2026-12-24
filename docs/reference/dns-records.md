@@ -25,10 +25,10 @@ zone name itself.
 | --- | --- | --- |
 | `A` | IPv4 address | May be DNS-only, Geo-DNS, or proxied |
 | `AAAA` | IPv6 address | Stored in lower case. May be DNS-only, Geo-DNS, or proxied |
-| `CNAME` | DNS target | May be DNS-only, Geo-DNS, or proxied |
+| `CNAME` | DNS target, underscores allowed | May be DNS-only, Geo-DNS, or proxied |
 | `MX` | DNS target | Priority 0 to 65,535 is required |
-| `TXT` | 1 to 4,096 characters | A zone import joins quoted segments into one value |
-| `NS` | DNS target | Only administrators can create or change NS records |
+| `TXT` | 1 to 4,096 printable ASCII characters | No line breaks, tabs, or accented letters. Enter a long value, such as a DKIM key, as one text; CDNFoundry splits it for DNS |
+| `NS` | DNS target | Only administrators can create or change NS records, and only for a subdomain. CDNFoundry publishes the NS records of the domain itself |
 | `CAA` | flags, tag, value | Write `flags tag "value"`. Flags are 0 to 255. The tag is `issue`, `issuewild`, or `iodef` |
 | `SRV` | DNS target | The name starts with `_service._tcp`, `_udp`, or `_sctp`. Priority, weight, and port are required |
 | `PTR` | DNS target | Only in managed `in-addr.arpa` or `ip6.arpa` zones |
@@ -49,7 +49,7 @@ See [Geo-DNS](../guides/geo-dns.md) for how answers are chosen, panel and API
 examples, resolver limits, and the GeoIP database (MMDB) behavior.
 
 Only A, AAAA, and CNAME records can be proxied. A proxied hostname has exactly
-one record and one origin. No other A, AAAA, or CNAME can exist at the same
+one record and one origin, which [origin pools](../guides/proxy-and-origins.md#origin-pools) can replace. No other A, AAAA, or CNAME can exist at the same
 name. A proxied name that is not the apex is published as a CNAME, and it must
 be the only record at that name. A proxied apex can share its name with other
 types such as MX and TXT.
@@ -64,6 +64,10 @@ so old parent DS records do not make the new unsigned zone fail validation.
 - A duplicate record is rejected after normalization.
 - A published CNAME cannot share a name with any other record.
 - A Geo-DNS record must be the only record of its type at its name.
-- Only SRV names can contain underscores.
-- A record name cannot leave the managed zone.
+- Names of `TXT`, `CNAME`, `NS`, and `SRV` records can contain underscores, for example `_dmarc` and
+  `selector._domainkey`. Names of `A`, `AAAA`, `MX`, `CAA`, `PTR`, and proxied records cannot.
+- Only `TXT` records can use the name `_acme-challenge`, alone or in front of another name. CDNFoundry publishes its own
+  certificate checks there, next to your values.
+- A record name cannot leave the managed zone. A name that ends with a dot is complete: in the zone `example.com`,
+  `www.other.net.` is refused, and `www` means `www.example.com`.
 - You do not set zone serials. CDNFoundry keeps them increasing.

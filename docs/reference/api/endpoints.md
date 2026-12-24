@@ -74,6 +74,9 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/domains/{domain}/dns/records/{record}/geo/preview` | Preview Geo-DNS answers | Required | No | `post.domains.domain.dns.records.record.geo.preview` |
 | `GET` | `/domains/{domain}/dns/records/{record}/geo` | Get Geo-DNS answers | Required | No | `get.domains.domain.dns.records.record.geo` |
 | `PUT` | `/domains/{domain}/dns/records/{record}/geo` | Replace Geo-DNS answers | Required | Supported | `put.domains.domain.dns.records.record.geo` |
+| `DELETE` | `/domains/{domain}/dns/records/{record}/load-balancing` | Return a record to its own origin | Required | Supported | `delete.domains.domain.dns.records.record.load-balancing` |
+| `GET` | `/domains/{domain}/dns/records/{record}/load-balancing` | Get the origin pools of a record | Required | No | `get.domains.domain.dns.records.record.load-balancing` |
+| `PUT` | `/domains/{domain}/dns/records/{record}/load-balancing` | Choose the origin pools of a record | Required | Supported | `put.domains.domain.dns.records.record.load-balancing` |
 | `GET` | `/domains/{domain}/dns/records/{record}/origin/health` | Get origin health | Required | No | `get.domains.domain.dns.records.record.origin.health` |
 | `POST` | `/domains/{domain}/dns/records/{record}/origin/test` | Test the record origin | Required | Supported | `post.domains.domain.dns.records.record.origin.test` |
 | `GET` | `/domains/{domain}/dns/records/{record}/origin` | Get record origin | Required | No | `get.domains.domain.dns.records.record.origin` |
@@ -96,6 +99,11 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/domains/{domain}/logs/requests/exports` | Export request logs | Required | Supported | `post.domains.domain.logs.requests.exports` |
 | `GET` | `/domains/{domain}/logs/requests` | List request logs | Required | No | `get.domains.domain.logs.requests` |
 | `GET` | `/domains/{domain}/logs/security` | List security logs | Required | No | `get.domains.domain.logs.security` |
+| `DELETE` | `/domains/{domain}/origin-pools/{pool}` | Delete an origin pool | Required | Supported | `delete.domains.domain.origin-pools.pool` |
+| `GET` | `/domains/{domain}/origin-pools/{pool}` | Get an origin pool | Required | No | `get.domains.domain.origin-pools.pool` |
+| `PUT` | `/domains/{domain}/origin-pools/{pool}` | Replace an origin pool | Required | Supported | `put.domains.domain.origin-pools.pool` |
+| `GET` | `/domains/{domain}/origin-pools` | List origin pools | Required | No | `get.domains.domain.origin-pools` |
+| `POST` | `/domains/{domain}/origin-pools` | Create an origin pool | Required | Supported | `post.domains.domain.origin-pools` |
 | `GET` | `/domains/{domain}/proxy` | Get domain proxy | Required | No | `get.domains.domain.proxy` |
 | `PATCH` | `/domains/{domain}/proxy` | Update domain proxy | Required | Supported | `patch.domains.domain.proxy` |
 | `GET` | `/domains/{domain}/raw-request-rows` | Get domain raw request rows | Required | No | `get.domains.domain.raw-request-rows` |
@@ -191,6 +199,8 @@ for authentication, pagination, response, and retry behaviour.
 | `PATCH` | `/domains/{domain}` | Update domain | Required | Supported | `patch.domains.domain` |
 | `GET` | `/domains` | List domains | Required | No | `get.domains` |
 | `POST` | `/domains` | Create domain | Required | Supported | `post.domains` |
+| `POST` | `/investigate/lookup` | Lookup investigate | Required | Supported | `post.investigate.lookup` |
+| `GET` | `/investigate` | Get investigate | Required | No | `get.investigate` |
 | `GET` | `/log-exports/{operation}/download` | Download a log export | Required | No | `get.log-exports.operation.download` |
 | `POST` | `/me/confirm` | Confirm it is you before a dangerous action | Required | Supported | `post.me.confirm` |
 | `PUT` | `/me/password` | Change your password | Required | Supported | `put.me.password` |

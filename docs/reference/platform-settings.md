@@ -32,8 +32,8 @@ requests or scheduled work. They do not rewrite every domain.
 
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
-`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
-`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
+`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `threat_lists`, `log_push`, `revision_history`,
+`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, `crawlers`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -359,6 +359,30 @@ serving traffic.
 
 - `enabled`: when turned off, the **Request logs** page is hidden in both panels, `GET /api/domains/{domain}/logs/requests` and `GET /api/admin/logs/requests` answer 403, and requests for an export and for the file answer 403. Exports that are waiting fail with `request_logs_disabled`. Stored events, log push, the error, security and DNS logs, and Analytics are not affected. Turning it on again restores everything. See [Request logs](../guides/logs.md).
 
+## Investigate
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | off | on or off |
+| `searches_per_minute` | 20 | 1 to 120, per user |
+| `outside_lookups` | off | on or off |
+| `lookups_per_minute` | 5 | 1 to 30, per user; 30 for the platform as a whole |
+
+See [Investigate](../guides/investigate.md). While `enabled` is off the page is hidden and the API answers 403.
+
+## Public threat lists
+
+The group is `threat_lists`.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `tor_exits` | off | on or off |
+| `spamhaus_drop` | off | on or off |
+| `phishing_database` | off | on or off |
+| `stale_after_hours` | 72 | 12 to 720 |
+
+A list that is on is downloaded in the background and only labels [Investigate](../guides/investigate.md#public-threat-lists) results. It blocks nothing.
+
 ## Log push
 
 | Field | Default | Allowed |
@@ -456,7 +480,7 @@ source IP address.
 | `probe_result_max_age_seconds` | 180 | 30–3,600 |
 | `max_domain_artifact_bytes` | 2,097,152 | 65,536–16,777,216 |
 
-- `heartbeat_fresh_seconds`: an edge is routable only while its last authenticated heartbeat is this recent.
+- `heartbeat_fresh_seconds`: how old an edge's last heartbeat may be before the panel, the metrics and the alerts call it stale. A stale edge gets no new origin tests or nameserver checks. It is **not** taken out of DNS for silence alone: see [How a PoP leaves DNS](../operations/health-probes.md).
 - `placement_drain_seconds`: the minimum overlap after a new placement is active before the old one may drain.
 - `promotion_quorum_percent`: the share of healthy PoPs that must acknowledge a placement before it is promoted. At least one must always acknowledge.
 - `promotion_grace_seconds`: a PoP that has not acknowledged after this long in deploying counts as lagging. It stops counting toward the quorum and catches up on its own.
@@ -580,6 +604,19 @@ and `POST /api/admin/crawlers/refresh` queues a download now.
 
 If a list really did become much smaller or larger, check it at the operator, then accept it with
 `cdnf:crawlers:refresh --accept-size-change=<crawler>`, such as `--accept-size-change=bingbot`.
+
+## Origin load balancing
+
+Offers [origin pools](../guides/proxy-and-origins.md#origin-pools) to domains.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+
+With `enabled` off, no pool can be created or assigned, edges receive no pools, and
+every hostname uses its own origin. Pools and choices are kept. Changing the field
+starts one platform-wide edge reconcile. Upgrade the edges first: an edge without
+this release keeps using the hostname's own origin.
 
 ## Public response headers
 

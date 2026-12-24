@@ -1793,6 +1793,7 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			Hostnames     []struct {
 				Hostname         string         `json:"hostname"`
 				Origin           map[string]any `json:"origin"`
+				LoadBalancing    map[string]any `json:"load_balancing"`
 				TLSCertificateID string         `json:"tls_certificate_id"`
 			} `json:"hostnames"`
 		}
@@ -1895,6 +1896,10 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 				hostTLS["certificate_id"] = hostCertificateID
 			}
 			compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
+			// The origin pools of a hostname; absent when its own origin serves it.
+			if host.LoadBalancing != nil {
+				compiled["load_balancing"] = host.LoadBalancing
+			}
 			if domain.SafeUpload != nil {
 				compiled["safe_upload"] = domain.SafeUpload
 			}

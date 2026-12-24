@@ -20,6 +20,10 @@ from the collector's own settings and never reads them from the event.
 
 ## Edge events
 
+`client_ip` and `request_id` have bloom filter indexes, so a search for one
+address or request ([Investigate](../guides/investigate.md)) does not read every
+stored event. The indexes cover rows written after the migration that adds them.
+
 | Field | Type or bound |
 | --- | --- |
 | `occurred_at` | UTC millisecond timestamp |
@@ -35,7 +39,7 @@ from the collector's own settings and never reads them from the event.
 | `cache_status` | low-cardinality string, 24 characters |
 | `origin_latency_ms` | nullable unsigned integer |
 | `origin_error`, `tls_error` | bounded strings, 256 characters |
-| `origin_role` | `primary` or `backup` (8 characters) |
+| `origin_role` | `primary`, `backup`, or `pool` for an origin of an [origin pool](../guides/proxy-and-origins.md#origin-pools) (8 characters) |
 | `origin_transition` | stable reason, 32 characters; `none` when the request stayed on its origin, and on TLS events. Rows written by older collectors can hold an empty value instead, so the failover views and the `OriginFailover` alert count neither |
 | `security_action` | low-cardinality string, 24 characters |
 | `security_reason` | low-cardinality string, 64 characters; a request let through can name one too, such as `crawler_challenge_skipped` or `crawler_false` |

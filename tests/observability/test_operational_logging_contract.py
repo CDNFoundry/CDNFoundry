@@ -100,6 +100,13 @@ class OperationalLoggingContractTest(unittest.TestCase):
         self.assertIsNotNone(flush, "the operational exporter must set flush_period_secs")
         self.assertGreaterEqual(int(flush.group(1)), 3600)
 
+    def test_a_service_that_logs_only_problems_is_never_called_silent(self) -> None:
+        rule = (ROOT / "docker/prometheus/telemetry-alerts.yml").read_text().split("alert: OperationalCriticalServiceSilent\n", 1)[1].split("for:", 1)[0]
+        for service in ("edge-agent", "edge-gateway", "pdns-auth", "loki"):
+            self.assertIn(service, rule)
+        for service in ("core", "dnsdist"):
+            self.assertNotIn(service, rule)
+
     def test_normalized_envelope_contains_every_required_field(self) -> None:
         for field in (
             "timestamp", "level", "environment", "service", "role", "host", "event", "message",

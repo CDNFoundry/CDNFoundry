@@ -24,6 +24,7 @@ profile of `compose.prod.yml`.
 | `application-listeners` | The `application-listeners` relay on the control node, only while an application node exists. It publishes PostgreSQL (5432), Valkey (6379 queues, 6380 cache), the PowerDNS API (8081), ClickHouse (8123), Prometheus (9090), Loki (3100), Alertmanager (9093), the object store (8333), and Vector metrics (9698) on the control node's private address, for those services the control node runs. Only application nodes are admitted |
 | `database-etcd`, `database-member`, `database-router` | Optional [automatic database failover](../operations/database-failover.md): `etcd` (2379, 2380), `database-member` (PostgreSQL under Patroni, published on 5440, health on 8008), and the HAProxy router that takes the `control-db` name on the control node. Private address only |
 | `octane` | The `octane` service of the optional [Octane mode](../operations/octane.md) on a control or application node. It listens on TCP 8000 of the private network between it and `web`. No published port |
+| `database-backup` | Optional [return to any minute](../operations/database-recovery.md): takes backups and tries restores beside each copy of the control database. With it on, `control-db` runs from the CDNFoundry database image. No published port |
 | `db-pooler` | Optional [connection pooling](../operations/database-failover.md#connection-pooling): PgBouncer on the control and application nodes. No published port |
 | `dns` | `pdns-auth`, `dnsdist`, `vector`, `node-exporter`, `mmdb-updater` |
 | `dns-agent` | The `dns-agent` service (the edge-agent image started with `--dns`) on a host that serves DNS only, beside the `dns` profile. It sets up and pulls the zones. It has no published port, joins `dns-private` and `egress`, and keeps its identity in the volume `dns-agent-state`. Not used with the Lightning Stream distribution |
@@ -137,7 +138,7 @@ firewalls.
 
 ## Durable volumes
 
-`compose.prod.yml` defines these volumes: `core-storage`, `control-db`,
+`compose.prod.yml` defines these volumes: `core-storage`, `control-db`, `control-db-socket`, `database-recovery`,
 `object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
 `grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-route-health`, `edge-gateway-state`,
