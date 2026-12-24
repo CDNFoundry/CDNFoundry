@@ -49,6 +49,8 @@ test('an administrator searches, reads the report and is told what an input lack
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await expectAccessible(page);
 
+    await expect(page.locator('main')).toContainText('3,980');
+
     await page.getByTestId('investigate-block').first().click();
     const modal = page.locator('.fi-modal-window:visible');
     await expect(modal.getByRole('heading', { name: 'Block 198.51.100.7' })).toBeVisible();

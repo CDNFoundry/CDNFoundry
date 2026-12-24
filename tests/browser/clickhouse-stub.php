@@ -82,6 +82,32 @@ if (str_contains($sql, 'AS cache_requests') || str_contains($sql, 'waf_engine, u
     return;
 }
 
+// Investigate: totals, the five breakdowns, the decisions and two requests of whatever subject was searched.
+$investigate = match (true) {
+    str_contains($sql, 'uniq(client_ip) AS addresses') => [['requests' => '4312', 'blocked' => '3980', 'errors' => '12', 'sent_bytes' => '7340032', 'addresses' => '1',
+        'first_seen' => gmdate('Y-m-d H:i:s.000', time() - 7200), 'last_seen' => gmdate('Y-m-d H:i:s.000', time() - 60)]],
+    preg_match('/^SELECT toString\((domain_id|country|asn|path|client_ip)\) AS value/', $sql, $column) === 1 => array_map(
+        fn (array $row): array => ['value' => $row[0], 'requests' => $row[1], 'blocked' => $row[2]],
+        ['domain_id' => [['1', '4300', '3980'], ['999999', '12', '0']], 'country' => [['DE', '4300', '3980'], ['ZZ', '12', '0']], 'asn' => [['64500', '4312', '3980']],
+            'path' => [['/wp-login.php', '3980', '3980'], ['/downloads/releases/2026/an-exceptionally-long-file-name-that-keeps-going-past-the-column-width.tar.zst', '332', '0']],
+            'client_ip' => [['198.51.100.7', '4312', '3980']]][$column[1]]),
+    str_contains($sql, 'SELECT security_action, security_reason, security_rule, shadow_rule, domain_id') => [
+        ['security_action' => 'block', 'security_reason' => 'custom_rule_block', 'security_rule' => 'r1', 'shadow_rule' => '', 'domain_id' => 1, 'requests' => '3980'],
+        ['security_action' => 'allow', 'security_reason' => '', 'security_rule' => '', 'shadow_rule' => 'r2', 'domain_id' => 1, 'requests' => '40']],
+    str_contains($sql, 'SELECT occurred_at, request_id, domain_id, hostname, method, path, status, security_action') => array_map(
+        fn (array $row): array => ['occurred_at' => gmdate('Y-m-d H:i:s.000', time() - $row[0]), 'request_id' => $row[1], 'domain_id' => 1, 'hostname' => 'alpha-browser.example', 'method' => $row[2], 'path' => $row[3],
+            'status' => $row[4], 'security_action' => $row[5], 'security_reason' => $row[6], 'security_rule' => $row[7], 'client_ip' => '198.51.100.7', 'country' => 'DE', 'asn' => 64500],
+        [[60, '4fa1c2d9e0b34a7d0001', 'POST', '/wp-login.php', 403, 'block', 'custom_rule_block', 'r1'], [95, '4fa1c2d9e0b34a7d0002', 'GET', '/', 200, 'allow', '', '']]),
+    default => null,
+};
+if ($investigate !== null) {
+    foreach ($investigate as $row) {
+        echo json_encode($row, JSON_UNESCAPED_SLASHES)."\n";
+    }
+
+    return;
+}
+
 // Response time: one overall row, or a few awkward groups (a very long hostname and path, punycode, a group with no sample of the
 // measure that ranks them). Each measure the query asks for answers with its own fixed numbers; the filter on HIT or MISS halves them.
 if (str_contains($sql, '_quantiles')) {
