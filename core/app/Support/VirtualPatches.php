@@ -20,10 +20,10 @@ final class VirtualPatches
         return SystemSetting::query()->find('virtual_patches') !== null && app(PlatformSettings::class)->get('virtual_patches', 'enabled') === true;
     }
 
-    /** Blocking stays refused until the accuracy limits in the security acceptance thresholds are approved. */
+    /** Blocking stays refused until the control plane can enforce its accuracy limits for each patch on each domain. */
     public static function blockAllowed(): bool
     {
-        return config('security.virtual_patch_block_approved') === true;
+        return config('security.virtual_patch_block_available') === true;
     }
 
     /** @return array<string, array{id: string, product: string, exploited_since: ?string}> the shipped patches by CVE, exploited ones first */

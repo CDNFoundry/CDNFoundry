@@ -87,20 +87,20 @@ class VirtualPatchesTest extends TestCase
         $this->assertNull($domain->refresh()->virtual_patches);
     }
 
-    public function test_blocking_is_refused_with_a_stable_code_until_the_limits_are_approved(): void
+    public function test_blocking_is_refused_with_a_stable_code_while_it_is_not_offered(): void
     {
         Queue::fake();
         $this->turnOn();
         [$user, $domain, $url] = $this->ownedDomain();
 
-        $this->assertFalse(config('security.virtual_patch_block_approved'));
-        $this->actingAs($user)->putJson($url, ['action' => 'block'])->assertStatus(409)->assertJsonPath('code', 'virtual_patch_block_not_approved');
+        $this->assertFalse(config('security.virtual_patch_block_available'));
+        $this->actingAs($user)->putJson($url, ['action' => 'block'])->assertStatus(409)->assertJsonPath('code', 'virtual_patch_block_unavailable');
         $this->assertNull($domain->refresh()->virtual_patches);
         // A stored block choice from a later release is delivered as log.
         $domain->update(['virtual_patches' => ['action' => 'block', 'off' => []]]);
         $this->assertSame('log', SecurityConfig::compile($domain)['virtual_patches']['action']);
 
-        config(['security.virtual_patch_block_approved' => true]);
+        config(['security.virtual_patch_block_available' => true]);
         $this->actingAs($user)->putJson($url, ['action' => 'block'])->assertStatus(202);
         $this->assertSame('block', SecurityConfig::compile($domain->refresh())['virtual_patches']['action']);
     }

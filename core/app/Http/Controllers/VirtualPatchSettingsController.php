@@ -19,7 +19,7 @@ class VirtualPatchSettingsController extends DetectionSettingsController
             throw new SafeguardException('virtual_patches_unavailable', 'The administrator has not turned on virtual patches.', []);
         }
         if ($request->input('action') === 'block' && ! VirtualPatches::blockAllowed()) {
-            throw new SafeguardException('virtual_patch_block_not_approved', 'This release can only log matches. Blocking is not approved yet.', []);
+            throw new SafeguardException('virtual_patch_block_unavailable', 'This release can only log matches. Blocking is not offered yet.', []);
         }
 
         return parent::update($request, $domain);
