@@ -16,6 +16,24 @@ It ships no list content and passes none on.
 | Spamhaus DROP, IPv4 and IPv6 | The DROP page says the list is free to download and use for any size and type of business and by any appliance, with credit to The Spamhaus Project and its date and copyright text kept. The DROP terms keep copyright and database right, grant no further licence, forbid using the Spamhaus name in marketing, and can be withdrawn. Fetch at most once an hour; once a day is asked for. | Fetched once a day. The page shows the credit. This is a use permission, not an open licence. **Accepted by the owner on 24 December 2026, off by default.** |
 | Phishing.Database, active domains and links (`phish.co.za`) | The repository that publishes the lists is MIT licensed. | It does not document the origin of its entries. Its community additions repository has no licence file. The only external list it names is used to avoid false positives. **Accepted by the owner on 24 December 2026, off by default.** |
 
+## Which list may act on a visitor
+
+Only Spamhaus DROP (`actionable` in `core/config/threat_lists.php`). It names whole networks that are hijacked or leased to
+criminals. Tor exits are a label only, and Phishing.Database holds domains and links, not visitors.
+
+Checked on 25 December 2026, on the published files: 1,769 IPv4 networks (/12 to /24) and 91 IPv6 networks (widest /29).
+
+| Compared with | Result |
+| --- | --- |
+| Bing's crawler file | No overlap |
+| The published ranges of four large CDN and cloud providers | No overlap |
+| 12 addresses of public resolvers | No overlap |
+| Google's crawler file | **Not checked**: the download was refused (403) |
+| Shared mobile addresses | **Not checked**: no published source was found to compare with |
+
+The platform repeats part of this check by itself: a listed network that contains an edge address, a blocked origin address or an
+address on a stored crawler list is left out whole.
+
 ## Not added
 
 | Source | Reason |

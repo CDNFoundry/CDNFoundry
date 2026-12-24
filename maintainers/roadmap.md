@@ -534,8 +534,17 @@ administrators read through the API only. No screen answers "who is this and wha
 
 ### FEAT-13: threat lists and a traffic score that customers can act on
 
-Status: **open, planned for 2.12.0**, together with FEAT-12. Admitted by the owner on 2026-12-23. The first step is a gate:
-nothing is built on a source or a model before it passes.
+Status: **threat lists implemented on `dev`, off by default** (25 December 2026); **the traffic score is not built**. Planned for
+2.12.0. Admitted by the owner on 2026-12-23. The first step is a gate: nothing is built on a source or a model before it passes.
+
+- **Threat lists:** a domain can log, challenge or block visitors from Spamhaus DROP networks. The source check, with what it
+  could not cover, is in [public threat list sources](security/threat-list-sources.md). IPsum failed the licence check.
+- **Tests that ran:** `listed_networks_cell.py` and `verified_crawlers_cell.py` with real cells over IPv4 and IPv6, the affected
+  PHP tests, the edge agent's Go tests, the telemetry contract tests and PHPStan. A local comparison of the cell CPU per request
+  showed no difference above the noise.
+- **Open:** the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell together.
+- **Traffic score:** step 2 needs later traffic with at least 30,000 visitors known to be normal. Development data cannot provide
+  that, so no model was trained or offered. It needs real traffic and an owner decision on where that comes from.
 
 | Field | Content |
 | --- | --- |

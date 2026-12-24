@@ -91,7 +91,8 @@ lists on under **Platform settings → Public threat lists**. All are off by def
 
 The platform downloads each list and compares on its own servers. A searched value
 or a visitor address is never sent to a list provider. A listing is the source's
-opinion, not proof, and blocks nothing.
+opinion, not proof, and blocks nothing on this page. A domain can choose to act on
+visitors from Spamhaus DROP networks: see [Listed networks](security.md#listed-networks).
 
 A download that fails, is cut off, is not the expected format, or changes size by
 far (under half or over three times the last one) is refused. The last good copy

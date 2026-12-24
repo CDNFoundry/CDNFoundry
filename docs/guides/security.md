@@ -614,6 +614,39 @@ list that could not be read for longer than **List is stale after (days)** stops
 **Privacy and load.** The edge compares the address only when the user agent names one of the crawlers. No request waits for a
 download or a DNS lookup, and no visitor address is sent to any operator.
 
+### Listed networks
+
+Some networks are stolen, or rented to criminals as a whole. Spamhaus publishes them as the DROP list. You can choose what
+happens to visitors from those networks.
+
+**Example.** The network `203.0.113.0/24` is on the list. With **Log**, a visitor at `203.0.113.7` gets the page as before, and
+**Security events** shows *Listed network, logged*. With **Block**, the same visitor gets a `403`.
+
+Set it up:
+
+1. An administrator turns on **Spamhaus DROP** and **Let domains act on listed networks** under **Platform settings → Public
+   threat lists**. The platform then downloads the list and sends its networks to the edges.
+2. On the domain, choose **Set up** on the **Listed networks** row of the **Protection** card.
+3. Leave **A visitor from a listed network** on **Log** and choose **Save**.
+4. After some days, open the sheet again. **Matched in the last 7 days** shows how many requests **Challenge** or **Block** would
+   have caught. Look at some of them in **Security events**, then choose.
+
+**Who is never acted on.** A client that one of your `allow` rules trusts, a [verified crawler](#verified-crawlers) when that is
+on for the domain, an address of the platform itself, and any listed network that contains an address on a crawler list the
+platform holds. Your firewall rules and the managed WAF decide first, so a request they refuse is counted there.
+
+**What it does not do.** The list names whole bad networks, not single attacking computers. Most attacks come from other networks,
+so keep your other protection on. Tor exits and phishing links are never acted on; those lists only label results.
+
+**When the list cannot be read.** The edges keep the last good list. When it is older than **List stale threshold (hours)**,
+counted up to whole days, they stop acting on it. If an administrator turns the setting off, every action stops within a few
+minutes, and your choice is kept.
+
+**Privacy and load.** Each edge compares addresses in its own memory. No visitor address is sent to Spamhaus, and no request waits
+for a lookup. List: The Spamhaus Project, under the [DROP terms](https://www.spamhaus.org/drop/terms/).
+
+**API:** `GET`, `PUT` and `DELETE /api/domains/{domain}/security/listed-networks`, with `action` as `log`, `challenge` or `block`.
+
 ### Virtual patches
 
 **You need:** an administrator to turn it on for the platform, then edit rights on the domain.
@@ -879,6 +912,14 @@ against the visitor. The list above holds blocked requests and rule matches, so 
 | `crawler_false` | A false crawler was recorded and treated like anyone else |
 | `crawler_false_challenge` | A false crawler got the check page |
 | `crawler_false_block` | A false crawler was refused with `403` |
+
+[Listed networks](#listed-networks) add three more. The rule of such an event is the list, `spamhaus_drop`.
+
+| Reason | Meaning |
+| --- | --- |
+| `listed_network_log` | A visitor from a listed network was recorded and served |
+| `listed_network_challenge` | A visitor from a listed network got the check page |
+| `listed_network_block` | A visitor from a listed network was refused with `403` |
 
 **What the list is.** The list is built from stored request events of the last
 24 hours, kept for 7 days. It pages with a cursor over time and event ID, 25 or 50
