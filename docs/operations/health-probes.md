@@ -9,6 +9,8 @@ CDNFoundry checks health in three separate ways. They answer different
 questions, so a problem can show in one and not in another. This page explains
 each check, and the one rule that keeps a probe from taking down your service.
 
+For example, a network fault cuts `fra-1` off from visitors while the host itself looks fine. Other PoPs cannot connect to it, and when enough of them agree, DNS stops handing out its address.
+
 **Read this if:** a PoP shows as unhealthy, an alert mentions a probe, or you want to
 know why a PoP did or did not leave DNS.
 

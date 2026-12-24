@@ -7,6 +7,8 @@ description: CPU and RAM for CDNFoundry edge, DNS, control, application, hub, ob
 
 Use this page to size hosts. The host-level numbers come from the staging measurements in the staging qualification of 2026-11-15, taken on 4 vCPU Intel Xeon E5-2697 v4 virtual machines with a 10 Gbit/s NIC. The per-cell and DNS numbers come from the performance audit of 2026-11-21 on the same CPU model. Rows marked **estimate** were not measured at that size.
 
+For example, at a peak of 2,000 requests per second with the WAF on, the [calculator](#calculator) suggests 7 edge hosts of 8 vCPU, one of them spare. With too few hosts, requests queue and visitors see timeouts. Read this before you buy or rent hosts. A test machine only needs the minimum row below.
+
 ::: warning The edge host figures predate the 2026-11-21 changes
 The 2026-11-21 release cut a cell's CPU per cached request by about 4 times with the WAF off and about 2.3 times with it on, and removed the duplicate stdout access log that cost dockerd CPU on every request. The host-level edge figures below were measured before that and were not measured again, so they are conservative. A whole edge host under combined load has not been re-measured.
 :::

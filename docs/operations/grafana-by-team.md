@@ -9,6 +9,8 @@ Grafana shows how your CDN is doing. Each team gets its own folders and its own
 first screen, so nobody has to search through 35 dashboards. This page tells
 each team where to start and what to do with what it sees.
 
+For example, a support agent gets a ticket about one site. They sign in, land on **Domain overview**, and see that site's traffic and errors without seeing the servers.
+
 **You need:** a Grafana login for your team. An administrator creates it and adds
 you to the team. See [Grafana dashboards](grafana.md#start-and-sign-in) for how
 to sign in. Grafana is read-only. It never changes your CDN.

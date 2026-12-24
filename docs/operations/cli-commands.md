@@ -11,6 +11,8 @@ environment file, host role, and database endpoint. Never paste secrets into
 command arguments or run maintenance commands against an assumed context.
 :::
 
+For example, nobody can sign in to the panel because there is no administrator yet. You run one command on the control host and create one. You need this page for jobs that have no screen, and to see what runs on a schedule. Most days you use the panel instead.
+
 These are the Artisan commands CDNFoundry adds. Most run by themselves on the scheduler. You run the others by hand. Run commands from the Laravel application directory, or through the repository's `core` Docker Compose service. List only CDNFoundry commands with:
 
 ```sh

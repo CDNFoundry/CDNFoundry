@@ -7,6 +7,8 @@ description: Add Horizon workers, DNS hosts, edge hosts, and telemetry capacity 
 
 You will add capacity to one part of CDNFoundry. You need to know which resource is saturated before you start.
 
+For example, edge hosts in Frankfurt run at full CPU every evening while DNS is idle. You add an edge host there and nothing else. Read this when a part is near its limit. A fleet with spare capacity needs no change.
+
 ::: warning Scale measured bottlenecks
 Add workers, DNS capacity, ClickHouse capacity, edges, or cells only after you have found the saturated resource. Never solve growth by creating a process, container, worker, timer, Nginx server block, cache directory, or reload for each domain.
 :::

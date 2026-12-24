@@ -5,6 +5,8 @@ description: How the latest release gets automatic security patches, and how Fle
 
 # Automated security patches
 
+For example, a serious flaw is published in a library that the latest release uses, and a fixed version exists. The project's daily run can publish it as a patch release such as `v2.9.1`, and you install it from Fleet. If no fix can be installed yet, the run reports the finding and publishes nothing for it. Everyone who runs the latest release benefits. Installing by itself is off until you turn it on.
+
 Only the latest release receives security patches. The latest release is the highest stable tag `vX.Y.Z` (numeric order,
 no prerelease suffix) whose GitHub release is published, whose tag is a signed annotated tag that GitHub shows as
 **Verified** and that an allowed signer signed, and whose `release-manifest.json`, `release-manifest.sigstore.json`, and

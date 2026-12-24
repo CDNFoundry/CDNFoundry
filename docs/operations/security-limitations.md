@@ -7,6 +7,8 @@ description: What the managed WAF, upload scanning and security updates do not c
 
 Read this before you rely on a security feature to stop something. Each feature is off until you turn it on.
 
+For example, the managed WAF does not look at traffic that floods your network link before it reaches the edge. If you count on it for that, you are not protected.
+
 ## Managed WAF
 
 | Case | What happens | What you can do |

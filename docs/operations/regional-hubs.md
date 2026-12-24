@@ -7,6 +7,8 @@ description: Add a hub to a region, point edge hosts at it, and know what happen
 
 A hub relays the signed [change log](../architecture/change-log.md) to the edge hosts of its region, so the control region serves a few hubs instead of every host. Read [Regional hubs](../architecture/regional-hubs.md) first for what a hub is and what it is not.
 
+For example, you have 40 edge hosts in Singapore and your control node is in Frankfurt. Without a hub, all 40 fetch every change across the world. With a hub in Singapore, they read it nearby. A small fleet, or one close to its control node, does not need a hub.
+
 Run two hubs per region. One hub works, and an agent falls back to the control region when it fails, but a second hub keeps delivery close.
 
 ## What a hub needs
