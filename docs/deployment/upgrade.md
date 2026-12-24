@@ -7,7 +7,7 @@ description: Upgrade a running CDNFoundry fleet to a new release with Fleet or b
 
 This page shows how to move a running fleet to a new release, check it, and go back if needed.
 
-For example, you run 2.9.0 and want 2.10.0. Hosts change one at a time, and if the first one fails its health check, the rest stay as they are. Everyone with a running fleet needs this for each release.
+For example, you run 2.10.0 and want 2.11.0. Hosts change one at a time, and if the first one fails its health check, the rest stay as they are. Everyone with a running fleet needs this for each release.
 
 **Role:** the operator who holds the Fleet vault, or root on each host.
 
@@ -142,6 +142,26 @@ are coming from a release older than 2.3.0.
 - **Fleet:** upgrade the Fleet checkout first. It restarts or reloads services whose mounted files changed, including
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
+
+## From 2.10.0 to 2.11.0 {#from-2-10-0}
+
+- **Fleet:** check out `v2.11.0` in the Fleet checkout first, then upgrade as usual. Fleet trusts one new release image,
+  `control-db`, which only database failover and connection pooling use.
+- **Every node:** upgrade all control and application nodes in one go. A node that still runs 2.10.0 does not enforce a
+  freeze, and its audit pruning fails once entries are chained.
+- **Database:** the migrations only add columns, tables, indexes and vacuum settings. The panel search indexes need the
+  PostgreSQL extension `pg_trgm`. The migration creates it. On a PostgreSQL server you operate, the CDNFoundry database
+  user needs the `CREATE` right on its database, or an administrator creates the extension first.
+- **ClickHouse:** three migrations add columns and tables and replace some views, and ClickHouse restarts once for a changed user profile.
+  Edges keep request records in their buffer during the restart.
+- **Edges:** upgrade the control plane and the edge agents to get usage from edges with many domains. An edge that still
+  runs 2.10.0 cannot check an IPv4 nameserver address, so change the platform DNS identity after the edges are upgraded.
+- **API clients:** a call that would leave nothing serving answers `409` with `last_serving_path` or `last_dns_primary`
+  until it sends `confirm_name`. A new platform rule that blocks or challenges starts in shadow mode. See
+  [What protects the platform from a mistake](../operations/safeguards.md).
+- **Manual Compose:** add the `EDGE_ANYCAST_*` values, and the other new keys, from `.env.prod.example` to each
+  `.env.prod`. Their defaults keep every new part off.
+- **New capabilities:** nothing optional is on after the upgrade. Turn each one on from its own page.
 
 ## From 2.9.0 to 2.10.0 {#from-2-9-0}
 
