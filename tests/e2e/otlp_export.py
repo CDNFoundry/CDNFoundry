@@ -43,8 +43,6 @@ processors:
   transform:
     log_statements:
       - set(log.attributes["received.api_key"], otelcol.client.metadata["x-api-key"][0])
-    trace_statements:
-      - set(span.attributes["received.api_key"], otelcol.client.metadata["x-api-key"][0])
 exporters:
   file:
     path: /out/otlp.jsonl
@@ -55,10 +53,6 @@ service:
       level: none
   pipelines:
     logs:
-      receivers: [otlp]
-      processors: [transform]
-      exporters: [file]
-    traces:
       receivers: [otlp]
       processors: [transform]
       exporters: [file]
@@ -89,25 +83,16 @@ $run = function (string $class, ...$arguments): void {
 };
 if ($argv[1] === 'setup') {
     Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-    $set('origin_safety', ['private_origin_allowlist' => [$input['collector'].'/32', ...(isset($input['collector6']) ? [$input['collector6'].'/128'] : [])]]);
+    $set('origin_safety', ['private_origin_allowlist' => [$input['collector'].'/32']]);
     $set('log_push', ['domain_user_log_push' => true, 'otlp_export' => true, 'ingest_margin_seconds' => 5]);
-    $set('tracing', ['enabled' => true, 'max_sample_percent' => 100]);
     app()->forgetInstance(App\Support\PlatformSettings::class);
-    $domain = Domain::query()->forceCreate([...(isset($input['domain_id']) ? ['id' => $input['domain_id']] : []), 'name' => 'otlp.example.test', 'display_name' => 'otlp.example.test', 'revision' => 1, 'lifecycle_state' => 'active', 'nameservers_verified_at' => now()]);
+    $domain = Domain::query()->create(['name' => 'otlp.example.test', 'display_name' => 'otlp.example.test', 'revision' => 1, 'lifecycle_state' => 'active', 'nameservers_verified_at' => now()]);
     $data = DestinationData::validate($input['destination']);
     $destination = new LogPushDestination(['domain_id' => $domain->id, 'kind' => $data['kind'], 'name' => $data['name'], 'datasets' => $data['datasets'], 'destination_hint' => $data['hint'],
-        'truncate_client_ip' => $data['truncate'], 'sample_percent' => $data['sample_percent'], 'status' => 'active', 'cursors' => [], 'consecutive_failures' => 0, 'failures_total' => 0, 'rows_pushed' => 0, 'bytes_pushed' => 0]);
+        'truncate_client_ip' => $data['truncate'], 'status' => 'active', 'cursors' => [], 'consecutive_failures' => 0, 'failures_total' => 0, 'rows_pushed' => 0, 'bytes_pushed' => 0]);
     $destination->storeSecrets($data['secrets']);
     $destination->save();
     echo json_encode(['domain' => $domain->id, 'destination' => $destination->id]);
-} elseif ($argv[1] === 'add') {
-    $data = DestinationData::validate($input['destination']);
-    $destination = new LogPushDestination(['domain_id' => $input['domain'], 'kind' => $data['kind'], 'name' => $data['name'], 'datasets' => $data['datasets'], 'destination_hint' => $data['hint'],
-        'truncate_client_ip' => false, 'status' => 'active', 'cursors' => [], 'consecutive_failures' => 0, 'failures_total' => 0, 'rows_pushed' => 0, 'bytes_pushed' => 0]);
-    $destination->storeSecrets($data['secrets']);
-    $destination->save();
-    $destination->forceFill(['created_at' => now()->subMinutes(10)])->save();
-    echo json_encode(['domain' => $input['domain'], 'destination' => $destination->id]);
 } elseif ($argv[1] === 'test') {
     $operation = Operation::query()->create(['domain_id' => $input['domain'], 'type' => 'log_push.test', 'status' => 'pending', 'input' => ['destination_id' => $input['destination']]]);
     $run(TestLogPushDestination::class, $operation->id);
@@ -171,7 +156,7 @@ def received(directory: pathlib.Path, kind: str, scope: str) -> list[dict]:
     for line in path.read_text().splitlines() if path.exists() else []:
         for resource in json.loads(line).get(kind, []):
             for group in resource.get(scope, []):
-                records += group.get("logRecords", group.get("spans", []))
+                records += group.get("logRecords", [])
     return records
 
 

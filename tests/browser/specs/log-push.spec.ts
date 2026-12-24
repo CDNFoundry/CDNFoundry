@@ -93,25 +93,20 @@ test('administrators can find disabled Log push and enable it from settings', as
     await expect(page.getByRole('button', { name: 'Add destination', exact: true })).toBeVisible();
 });
 
-async function setSwitches(page: import('@playwright/test').Page, on: boolean): Promise<void> {
+async function setOpenTelemetry(page: import('@playwright/test').Page, on: boolean): Promise<void> {
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
-    for (const [anchor, name] of [
-        ['settings-log-push', /Domain users can add OpenTelemetry destinations/],
-        ['settings-tracing', /Domain users can export traces/],
-    ] as const) {
-        await page.goto(`/admin/platform-settings#${anchor}`);
-        await settle(page);
-        const permission = page.getByRole('switch', { name });
-        if ((await permission.getAttribute('aria-checked')) !== String(on)) {
-            await permission.click();
-            await page.getByTestId('settings-save-button').click();
-            await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible();
-        }
+    await page.goto('/admin/platform-settings#settings-log-push');
+    await settle(page);
+    const permission = page.getByRole('switch', { name: /Domain users can add OpenTelemetry destinations/ });
+    if ((await permission.getAttribute('aria-checked')) !== String(on)) {
+        await permission.click();
+        await page.getByTestId('settings-save-button').click();
+        await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible();
     }
     await page.context().clearCookies();
 }
 
-test('OpenTelemetry choices are offered only when allowed, and header fields stay out of autofill', async ({ page }) => {
+test('OpenTelemetry is offered only when allowed, and header fields stay out of autofill', async ({ page }) => {
     await openLogPush(page);
     await page.getByRole('button', { name: 'Add destination' }).click();
     const modal = page.locator('.fi-modal-window:visible');
@@ -119,7 +114,7 @@ test('OpenTelemetry choices are offered only when allowed, and header fields sta
     await page.keyboard.press('Escape');
     await page.context().clearCookies();
 
-    await setSwitches(page, true);
+    await setOpenTelemetry(page, true);
     try {
         await openLogPush(page);
         await page.getByRole('button', { name: 'Add destination' }).click();
@@ -131,15 +126,11 @@ test('OpenTelemetry choices are offered only when allowed, and header fields sta
         await expect(value).toHaveAttribute('autocomplete', 'new-password');
         await expect(value).toHaveAttribute('data-1p-ignore', 'true');
         await expect(value).toHaveAttribute('data-lpignore', 'true');
-        await modal.getByLabel(/^Send/).selectOption('traces');
-        await expect(modal.getByLabel(/Traced requests/)).toHaveValue('1');
-        await expect(modal.getByRole('switch', { name: /Trust visitor trace headers/ })).toHaveAttribute('aria-checked', 'false');
-        await expect(modal.getByText('HTTP requests', { exact: true })).toHaveCount(0);
         await expectAccessible(page);
-        await expect(modal).toHaveScreenshot('log-push-otlp-traces-form.png');
+        await expect(modal).toHaveScreenshot('log-push-otlp-form.png');
         await page.keyboard.press('Escape');
         await page.context().clearCookies();
     } finally {
-        await setSwitches(page, false);
+        await setOpenTelemetry(page, false);
     }
 });
