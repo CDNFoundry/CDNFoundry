@@ -9,6 +9,27 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Fleet adds, removes and changes nodes without an interruption**: PoPs, DNS nodes and hubs, from `cdnfoundry-fleet node`
+  or the node's page in Fleet web. Fleet shows the plan, starts the new service first, takes the old one out of DNS, waits
+  until clients have left it, and refuses a change that would leave too few nodes. See
+  [Add, remove, or re-role a node](docs/operations/node-changes.md).
+- **A topology review.** `cdnfoundry-fleet topology review` and the **Topology** page of Fleet web say which hosts share a
+  location or a provider, what stops working when one is lost, and which node to add next. Nodes can carry a provider
+  label. It changes nothing. See [Review your topology](docs/operations/review-your-topology.md).
+- **A map of the platform.** The **Topology** page of the admin panel shows edges, hubs, DNS and telemetry, and which
+  connections are active, with zoom and details. Fleet web has a map of its hosts. See
+  [Infrastructure](docs/handbook/admin/infrastructure.md) and [Fleet web](docs/operations/fleet-web.md).
+- **Shared nameserver addresses.** Mark a nameserver address that several DNS nodes announce as shared, and Fleet keeps two
+  nodes behind it when one leaves. See
+  [Shared nameserver addresses](docs/operations/node-changes.md#shared-nameserver-addresses).
+- **More detail in Response time.** The card shows eight timings instead of two, now including the edge's time to first byte and the WAF's
+  time, in four groups, and can be filtered by cache result. New timings have no history from before the upgrade. See
+  [Response time](docs/guides/analytics.md#response-time).
+- **Hubs in the Edges list.** The admin panel lists the regional hubs, the edges that read from each, and whether a hub is
+  behind. See [Regional hubs](docs/architecture/regional-hubs.md).
+- **Two optional edge runtime settings**, off by default: publish domain placement to the change log, and accept the
+  position an edge serves as its acknowledgement, for fleets with very many domains. See
+  [Platform settings](docs/reference/platform-settings.md).
 - **Optional telemetry through regional hubs**, off by default. Edges send their request records to a hub nearby, which keeps
   them on disk and writes larger batches. When a hub stops, its edges use the other one. See
   [Telemetry through hubs and a ClickHouse cluster](docs/operations/clickhouse-cluster.md).
@@ -76,13 +97,13 @@ single source of truth; `make version-check` enforces it.
 ### Changed
 
 - The documentation explains each feature in plain words first: the problem it solves, a small example, what happens when it
-  fails, and who needs it.
+  fails, and who needs it. Its diagrams can be enlarged and followed step by step.
 - **Security checks no longer need a hand-written ignore list.** CI fails on a known vulnerability only when a fixed
   release can be installed. A finding without a fix is reported as a warning, whatever its severity, and does not stop a
   release. A check that could not run still fails. The daily security run makes a patch when it can and stays green when
   it cannot. See [Security patches](docs/operations/security-patches.md).
-- **Fleet web shows the theme as an icon.** The button next to the name shows a monitor, a sun, or a moon for System,
-  Light, and Dark.
+- **Fleet web has a new layout**: grouped navigation, setup steps that fold away when done, and a button beside the name that
+  switches between the System, Light and Dark themes.
 - **A domain page summary.** The three values above a domain's cards became a summary: serving, nameservers, DNS
   records, certificate, protection, and cache, each as a word with a note, and requests per hour for the last 24 hours
   with the day's requests, bandwidth, and share from cache. See
@@ -95,6 +116,11 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Backups no longer stop after an interrupted run.** A backup that was killed left a lock in the repository, and every
+  later backup and prune failed. A stale lock is now removed once and the run tried again. See
+  [Backup and recovery](docs/operations/backup-and-recovery.md).
+- **Adding a DNS node no longer moves `ns1` or `ns2`** to a host your registrar does not point at. Fleet keeps both names on
+  the nodes that hold them.
 - The count of matches in the last 24 hours on the security rules screen was refused by ClickHouse and never shown. The
   upgrade restarts ClickHouse once to allow it.
 - **Counted usage no longer stops arriving from busy edges.** The control listener refused usage reports over 32 KB, so an
@@ -114,6 +140,11 @@ single source of truth; `make version-check` enforces it.
 - **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more
   headers than that was not seen. Request rules, API schema checks, and upload scanning had the same limit. A request with
   more than 1,000 headers is answered with `400`. See [Managed WAF](docs/guides/managed-waf.md).
+
+### Security
+
+- Grafana 12.4.18, OpenResty 1.31.9.1, league/commonmark 2.11.1, and es-toolkit 1.54.0 in the documentation site, each for
+  published security advisories.
 
 ## [2.10.0] - 2026-12-20
 
