@@ -109,7 +109,7 @@ assert(host() == "b", "the faster origin is preferred")
 latency(1, 45)
 clock = clock + 100
 assert(host() == "b", "a slightly faster origin does not move traffic")
-latency(1, 10)
+latency(1, 30)
 assert(host() == "a")
 latency(2, 1)
 assert(host() == "a" or clock < 0, "not before the hold-down")
