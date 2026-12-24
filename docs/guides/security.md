@@ -540,15 +540,75 @@ time**, and **Challenge solve time** by band. See the [telemetry schema](../refe
 token is refused with a JSON body, `{"error":"challenge_required","message":...}`, so API and mobile clients see the reason instead
 of a page. Under attack mode a domain chooses which path prefixes and methods skip the check.
 
-**Search engines.** The platform does not ship crawler address ranges: a range list needs a maintained source, a freshness rule,
-and a way to withdraw it, and a stale list would turn a real crawler into a blocked one. To let a crawler through, add an
-[IP list](#ip-lists) with the ranges the search engine publishes and an `allow` rule that matches its user agent and that list; an
-`allow` rule also skips the challenge. A user agent that claims to be a crawler from an address outside the list is challenged like
-any other client.
+**Search engines and AI crawlers.** A challenge stops a crawler, because a crawler does not run the check. To let real crawlers
+through, use [Verified crawlers](#verified-crawlers).
 
-**Not provided.** There is no TLS-fingerprint signal, no bot score, and no crawler verification dataset. Each needs a corpus of
-real traffic to show that it does not flag real visitors, and a source that can be revoked, and neither exists here. A fingerprint
-or a solved check is not proof of humanity, and these are not offered until that evidence does.
+**Not provided.** There is no TLS-fingerprint signal and no bot score. Each needs a corpus of real traffic to show that it does not
+flag real visitors, and a source that can be revoked, and neither exists here. A fingerprint or a solved check is not proof of
+humanity, and these are not offered until that evidence does.
+
+### Verified crawlers
+
+**You need:** an administrator to turn it on for the platform, then edit rights on the domain.
+
+A verified crawler is a search engine or AI service that proves it is who it says by its address. You can let it skip the
+challenge, and nothing else.
+
+**Example.** Your shop is under attack and you turn on Under attack mode. Every visitor now gets the check page. A browser in
+Singapore solves it and goes on. A search engine's crawler cannot solve it, so your pages could drop out of the search results.
+With verified crawlers on, a request whose user agent says `bingbot` is checked against the addresses Bing publishes. When the
+address is on the list, the crawler gets the page without the check. When it is not on the list, it gets the check like anyone
+else.
+
+**What happens when it fails.** The platform keeps the last good list when a download fails or a new file looks wrong. A crawler
+whose new address is not on the list yet is challenged like any other visitor. It is never blocked because a list is old.
+
+**Who needs it.** A domain that uses challenge rules or Under attack mode and wants to stay in search results. Leave it off when
+you never challenge anybody: it changes nothing then.
+
+**Turn it on.**
+
+1. An administrator turns on **Verify crawlers** under **Platform settings → Verified crawlers**. The platform then downloads the
+   lists. The same group shows each list: how many networks it has, when it was read, and why the last try was refused.
+2. On the domain, choose **Set up** on the **Verified crawlers** row of the **Protection** card.
+3. Turn on **Search engines**, **AI crawlers**, or both, and choose **Save**.
+4. It took effect when the row reads your choice and **Latest change** shows *Live*.
+
+The API is `GET`, `PUT`, and `DELETE /api/domains/{domain}/security/crawlers`:
+
+```sh
+curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/security/crawlers" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"search": true, "ai": false}'
+```
+
+**The crawlers.** The two groups are separate, so you can let search engines through and keep AI crawlers on the check.
+
+| Group | Crawlers, by the name in their user agent |
+| --- | --- |
+| Search engines | `bingbot` (Microsoft Bing), `applebot` (Apple), `duckduckbot` (DuckDuckGo) |
+| AI crawlers | `duckassistbot` (DuckDuckGo), `oai-searchbot`, `gptbot`, `chatgpt-user` (OpenAI), `perplexitybot`, `perplexity-user` (Perplexity) |
+
+Google's crawler is not offered. Google refused the download of its list, so the platform does not read it. To let a crawler that
+is not offered through, add an [IP list](#ip-lists) with the ranges its operator publishes and an `allow` rule that matches its user
+agent and that list.
+
+**What a verified crawler still meets.** It skips the challenge of Under attack mode and of an incident. Your firewall rules,
+including your own `challenge` and `block` rules, rate limits, the managed WAF, request limits, and temporary blocks of an address
+all still apply. Turning a group off does not block its crawlers; use a firewall rule to block one.
+
+**False crawlers.** A false crawler uses a crawler's name from an address that is not on its list. The platform names one only when
+the operator says its list is complete, IPv6 included. **None of the offered operators says that today**, so no visitor is marked
+as a false crawler, the **False crawlers** field is not shown, and the API refuses `false_action` other than `log`. All the lists
+hold IPv4 networks only, so a crawler that visits over IPv6 is not verified and meets the check.
+
+When a later release marks an operator's list as complete, the field offers **Log** (the default), **Challenge**, and **Block**. It
+acts after your own rules, so a client that an `allow` rule trusts is not touched. A list that could not be read for longer than
+**List is stale after (days)** stops marking anyone.
+
+**Privacy and load.** The edge compares the address only when the user agent names one of the crawlers. No request waits for a
+download or a DNS lookup, and no visitor address is sent to any operator.
 
 ### Platform reputation (shadow)
 
@@ -737,6 +797,16 @@ column menu.
   managed firewall it skips the managed rules for that path. It is not offered for a
   platform rule, because platform rules run before the domain's own rules.
 - A platform rule is named by its ruleset only. Its conditions are never shown.
+
+[Verified crawlers](#verified-crawlers) add four reasons to the domain's security events and request logs. None of them counts
+against the visitor. The list above holds blocked requests and rule matches, so of these four it shows the blocked one.
+
+| Reason | Meaning |
+| --- | --- |
+| `crawler_challenge_skipped` | A verified crawler did not get the challenge. The request was allowed |
+| `crawler_false` | A false crawler was recorded and treated like anyone else |
+| `crawler_false_challenge` | A false crawler got the check page |
+| `crawler_false_block` | A false crawler was refused with `403` |
 
 **What the list is.** The list is built from stored request events of the last
 24 hours, kept for 7 days. It pages with a cursor over time and event ID, 25 or 50

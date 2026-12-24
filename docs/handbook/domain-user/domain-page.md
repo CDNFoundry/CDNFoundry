@@ -61,7 +61,7 @@ delivered, protected, or cached yet.
 | **Delegation** | Nameservers, verification, claim, checks, registration expiry | **Verify nameservers** (at the top while unverified) | [Domains list and onboarding](domains.md#verify-the-nameservers) |
 | **DNS deployment** | Each DNS cluster's desired and active zone revision | **Reconcile**, **Import zone**, **Export zone** | [DNS](../../guides/dns.md) |
 | **Delivery** | Placement, revisions, proxy settings, last failure. **Request rows** appears when your administrator keeps a [sample of request rows](../../guides/logs.md#which-requests-are-kept) | **Proxy settings**, **Maintenance**, and in a menu **Roll back** | [Proxy and origins](../../guides/proxy-and-origins.md) |
-| **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
+| **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, verified crawlers, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
 | **TLS** | Mode, certificate status, names, expiry, fingerprint, managed order | **Mode**, **Upload certificate**, and in a menu **Renew**, **Reissue**, **Remove custom certificate** | [TLS](../../guides/tls.md) |
 | **Cache** | Cache policy, purge epoch, development mode | **Settings**, **Explain**, **Purge**, **Development mode** | [Cache](../../guides/cache.md) |
 
@@ -89,6 +89,18 @@ See [Cache](../../guides/cache.md#purge) for limits and the API.
 The platform issues a certificate by itself when a hostname is first proxied.
 Choose **Mode** on the **TLS** card to change how certificates are chosen. See
 [TLS](../../guides/tls.md) for each mode and what happens on renewal.
+
+### Example: let search engines past the challenge
+
+**Who:** you have edit rights, and your administrator has turned verified crawlers on. Otherwise the row reads *Not turned on by
+the administrator*.
+
+1. On the **Protection** card, choose **Set up** on the **Verified crawlers** row, or **Edit** when it is set.
+2. Turn on **Search engines**, **AI crawlers**, or both, and choose **Save**.
+3. It took effect when the row reads your choice and **Latest change** shows *Live*.
+
+This sheet has no screenshot yet. A verified crawler skips the challenge only. To stop using the setting, open the sheet and choose **Turn off**. See
+[Verified crawlers](../../guides/security.md#verified-crawlers).
 
 ## Is my change live?
 
