@@ -2,18 +2,29 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\DeleteControlBackup;
 use App\Jobs\DeprovisionDnsZone;
+use App\Jobs\FinalizeDomainDeprovisioning;
+use App\Jobs\ImportDnsZone;
 use App\Jobs\ReconcileAllDnsZones;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcileDnsZone;
 use App\Jobs\ReconcileEdgeDomain;
+use App\Models\Backup;
+use App\Models\DnsCluster;
 use App\Models\Domain;
+use App\Models\Operation;
 use App\Support\ControlPlaneGauges;
+use App\Support\PowerDnsClient;
+use App\Support\ResticBackupRepository;
 use App\Support\SystemHealth;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class DatabaseRecoveryTest extends TestCase
@@ -83,6 +94,88 @@ class DatabaseRecoveryTest extends TestCase
         Queue::assertNotPushed(ReconcileAllDnsZones::class);
 
         $this->artisan('cdnf:control:republish', ['--domain' => 'missing.example.com'])->assertFailed();
+    }
+
+    private function cluster(): void
+    {
+        DnsCluster::query()->create(['name' => 'dns-1', 'location' => 'x', 'enabled' => true, 'api_url' => 'http://pdns.test', 'api_key' => 'k',
+            'server_id' => 'localhost', 'nameservers' => [], 'capacity_zones' => 10]);
+        Http::fake(['*' => Http::response([], 204)]);
+    }
+
+    /** Queued jobs live outside the database, so one asked for before a domain was put back still runs afterwards. */
+    public function test_a_removal_queued_before_a_domain_was_put_back_removes_nothing(): void
+    {
+        Queue::fake();
+        $this->cluster();
+        $domain = $this->domain('example.com', 'deprovisioning');
+        $removal = new DeprovisionDnsZone($domain->id);
+        $finalization = new FinalizeDomainDeprovisioning($domain->id);
+        // What `database-recovery domain` leaves behind: the same row, in the state of the chosen moment.
+        $domain->forceFill(['lifecycle_state' => 'active', 'deprovision_after' => null, 'revision' => $domain->revision + 1])->save();
+
+        $removal->handle(app(PowerDnsClient::class));
+        $finalization->handle();
+
+        Http::assertNothingSent();
+        $this->assertDatabaseHas('domains', ['id' => $domain->id, 'lifecycle_state' => 'active']);
+        $this->assertDatabaseMissing('dns_deployments', ['domain_id' => $domain->id, 'tombstone' => true]);
+        $this->assertDatabaseCount('domain_name_tombstones', 0);
+    }
+
+    public function test_the_same_queued_removal_does_remove_a_domain_that_stayed_retired(): void
+    {
+        Queue::fake();
+        $this->cluster();
+        $domain = $this->domain('example.com', 'deprovisioning');
+
+        (new DeprovisionDnsZone($domain->id))->handle(app(PowerDnsClient::class));
+
+        Http::assertSent(fn ($request): bool => $request->method() === 'DELETE' && str_contains($request->url(), '/zones/example.com.'));
+    }
+
+    public function test_a_removal_queued_for_a_domain_that_the_restored_database_does_not_hold_removes_nothing(): void
+    {
+        $this->cluster();
+
+        try {
+            (new DeprovisionDnsZone(4000))->handle(app(PowerDnsClient::class));
+            $this->fail('A missing domain has no zone to remove.');
+        } catch (ModelNotFoundException) {
+        }
+        (new FinalizeDomainDeprovisioning(4000))->handle();
+
+        Http::assertNothingSent();
+    }
+
+    public function test_jobs_for_operations_that_the_restored_database_does_not_hold_change_nothing(): void
+    {
+        $backup = Backup::query()->create(['status' => 'succeeded', 'snapshot_id' => 'abc123']);
+        $repository = $this->mock(ResticBackupRepository::class);
+        $repository->shouldNotReceive('forget');
+
+        foreach ([fn () => (new DeleteControlBackup($backup->id, (string) Str::uuid()))->handle($repository),
+            fn () => (new ImportDnsZone((string) Str::uuid()))->handle()] as $job) {
+            try {
+                $job();
+                $this->fail('The job must not find its operation.');
+            } catch (ModelNotFoundException) {
+            }
+        }
+
+        $this->assertDatabaseHas('backups', ['id' => $backup->id]);
+        $this->assertDatabaseCount('dns_records', 0);
+    }
+
+    public function test_putting_one_domain_back_ends_the_removal_that_was_under_way(): void
+    {
+        Queue::fake();
+        $domain = $this->domain('example.com');
+        $removal = Operation::query()->create(['type' => 'domain.deprovision', 'status' => 'pending', 'input' => ['domain_id' => $domain->id]]);
+
+        $this->artisan('cdnf:control:republish', ['--domain' => 'example.com'])->assertSuccessful();
+
+        $this->assertSame('failed', $removal->refresh()->status);
     }
 
     /**

@@ -39,6 +39,9 @@ class RepublishControlState extends Command
 
                 return self::FAILURE;
             }
+            // A removal asked for before the domain was put back must not read as still under way.
+            Operation::query()->where('type', 'domain.deprovision')->whereIn('status', ['pending', 'running'])->where('input->domain_id', $domain->id)
+                    ->update(['status' => 'failed', 'error' => 'The domain was put back from a copy of the database.', 'finished_at' => now()]);
             Operation::coalesceDomain('dns.zone_reconcile', $domain->id, null);
             ReconcileDnsZone::dispatch($domain->id);
             Operation::coalesceDomain('edge.domain_reconcile', $domain->id, null);
