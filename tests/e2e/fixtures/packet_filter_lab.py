@@ -6,6 +6,7 @@ import struct
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 SERVER = {4: "192.0.2.1", 6: "2001:db8:a::ffff"}
 # Three sources per family, each in its own IPv6 /64. "neighbour" shares the /64 of "flooder".
@@ -78,6 +79,19 @@ def http(name, family):
             return request(connection)
     except OSError:
         return False
+
+
+def opened(name, family, attempts=20):
+    """How many of `attempts` simultaneous connections open. Each sends one SYN: the first retransmission is a second later."""
+    def attempt(_):
+        try:
+            connect(name, family, timeout=0.8).close()
+            return True
+        except OSError:
+            return False
+
+    with ThreadPoolExecutor(attempts) as pool:
+        return sum(pool.map(attempt, range(attempts)))
 
 
 def query(number):
@@ -214,15 +228,15 @@ def flooding(mac, name, family):
 
 
 def established(mac):
-    """A connection opened before the flood keeps working while the same source cannot open another one."""
+    """A connection opened before the flood keeps working while the same source can hardly open another one."""
     result = {}
     for family in (4, 6):
         held = connect("flooder", family, timeout=3)
         first = request(held)
         stop, worker = flooding(mac, "flooder", family)
         result[str(family)] = {
-            "before": first, "after": request(held), "new_from_flooder": http("flooder", family),
-            "new_from_neighbour": http("neighbour", family) if family == 6 else None,
+            "before": first, "after": request(held), "opened_by_flooder": opened("flooder", family),
+            "opened_by_neighbour": opened("neighbour", family) if family == 6 else None,
             "new_from_other": http("other", family), "new_from_management": http("management", family),
         }
         stop.set()
