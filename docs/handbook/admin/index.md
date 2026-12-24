@@ -41,6 +41,7 @@ user, edge, or page.
 | **Domains** | Top | Always | Manage every domain, its owners, and admin-only actions | [Domains](domains.md) |
 | **Operations** | Top | Always | Follow, retry, and acknowledge background work | [Overview, operations, and assistant](overview-and-operations.md#operations) |
 | **Assistant** | Top | When the assistant is on for administrators | Ask about the platform and its domains | [Overview, operations, and assistant](overview-and-operations.md#assistant) |
+| **Investigate** | Monitoring | When Investigate is on | One report about an address, network, domain, URL or request | [Monitoring](monitoring.md#investigate) |
 | **Traffic analytics** | Monitoring | Always | Platform-wide traffic, usage, and rebuilds | [Monitoring](monitoring.md#traffic-analytics) |
 | **Request logs** | Monitoring | When request logs are on | Search requests across every domain | [Monitoring](monitoring.md#request-logs) |
 | **Live operational logs** | Monitoring | When a Grafana Explore address is configured | Open service logs in Grafana, in a new tab | [Monitoring](monitoring.md#live-operational-logs) |

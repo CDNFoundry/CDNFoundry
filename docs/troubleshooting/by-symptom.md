@@ -324,6 +324,10 @@ different menus. Check the condition before you suspect a fault:
 | Missing | Shown when |
 | --- | --- |
 | **Request logs** in either panel | **Platform settings → Request logs** is on |
+| **Investigate** in either panel | **Platform settings → Investigate** is on |
+| **Look up** on an Investigate report | Outside domain lookups are on, and the report is about a domain or a URL |
+| **Block**, **Challenge**, or **Add to IP list** on Investigate | The searched value can be used in a rule: an address, network or AS number, or a URL of a domain you manage. **Add to IP list** takes only an address or network |
+| **Public threat lists** on an Investigate report | A list that covers the searched kind of value is on |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |

@@ -36,6 +36,7 @@ platform turns their feature on, so your menu can be shorter than this list.
 | **Domains** | Domains | Always | List your domains, add one, and open one to manage it | [Domains](domains.md) |
 | **Analytics and logs** | Observe | Always | See traffic, errors, cache, and latency for a domain | [Analytics and request logs](analytics-and-logs.md#analytics) |
 | **Request logs** | Observe | When the platform enables request logs | Search single requests and export them | [Analytics and request logs](analytics-and-logs.md#request-logs) |
+| **Investigate** | Observe | When the platform enables Investigate | Find out what an address, network, domain or URL did on your domains | [Analytics and request logs](analytics-and-logs.md#investigate) |
 | **API tokens** | Account | Always | Create tokens for scripts and the API | [Your account](account.md#api-tokens) |
 | **Notifications** | Account | When the platform lets domain users add channels | Send events for your domains to chat | [Your account](account.md#notifications) |
 | **Assistant** | Account | When an administrator turns it on for domain users | Ask questions about your domains | [Your account](account.md#assistant) |

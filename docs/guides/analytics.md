@@ -348,6 +348,9 @@ It also limits the length of paths, user agents, referrers, errors, names, and a
 Raw events keep the full client address and user agent for seven days.
 Views and exports mask client addresses with the platform IPv4 and IPv6 prefix
 settings. Long-lived rollups hold neither field.
+[Investigate](investigate.md) reads the same events: a domain user's search for
+one address is widened to the masked network, and an administrator's is written
+to the audit log.
 
 ### DNS log ownership
 

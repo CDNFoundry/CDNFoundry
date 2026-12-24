@@ -20,6 +20,10 @@ from the collector's own settings and never reads them from the event.
 
 ## Edge events
 
+`client_ip` and `request_id` have bloom filter indexes, so a search for one
+address or request ([Investigate](../guides/investigate.md)) does not read every
+stored event. The indexes cover rows written after the migration that adds them.
+
 | Field | Type or bound |
 | --- | --- |
 | `occurred_at` | UTC millisecond timestamp |

@@ -32,7 +32,7 @@ requests or scheduled work. They do not rewrite every domain.
 
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
-`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
+`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `threat_lists`, `log_push`, `revision_history`,
 `account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
@@ -358,6 +358,30 @@ serving traffic.
 | `enabled` | on | on or off |
 
 - `enabled`: when turned off, the **Request logs** page is hidden in both panels, `GET /api/domains/{domain}/logs/requests` and `GET /api/admin/logs/requests` answer 403, and requests for an export and for the file answer 403. Exports that are waiting fail with `request_logs_disabled`. Stored events, log push, the error, security and DNS logs, and Analytics are not affected. Turning it on again restores everything. See [Request logs](../guides/logs.md).
+
+## Investigate
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | off | on or off |
+| `searches_per_minute` | 20 | 1 to 120, per user |
+| `outside_lookups` | off | on or off |
+| `lookups_per_minute` | 5 | 1 to 30, per user; 30 for the platform as a whole |
+
+See [Investigate](../guides/investigate.md). While `enabled` is off the page is hidden and the API answers 403.
+
+## Public threat lists
+
+The group is `threat_lists`.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `tor_exits` | off | on or off |
+| `spamhaus_drop` | off | on or off |
+| `phishing_database` | off | on or off |
+| `stale_after_hours` | 72 | 12 to 720 |
+
+A list that is on is downloaded in the background and only labels [Investigate](../guides/investigate.md#public-threat-lists) results. It blocks nothing.
 
 ## Log push
 
