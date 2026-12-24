@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Laravel\Octane\ApplicationFactory;
 use Laravel\Octane\Contracts\OperationTerminated;
@@ -45,10 +46,15 @@ class OctaneStateTest extends TestCase
 
     private FakeWorker $worker;
 
+    private string $sessions;
+
     protected function setUp(): void
     {
         parent::setUp();
-        config(['session.driver' => 'file', 'session.files' => sys_get_temp_dir()]);
+        // A folder of its own: the session clean-up, which runs on some requests, reads the whole folder. Here it runs on every one.
+        $this->sessions = sys_get_temp_dir().'/cdnf-octane-sessions-'.bin2hex(random_bytes(6));
+        mkdir($this->sessions, 0700);
+        config(['session.driver' => 'file', 'session.files' => $this->sessions, 'session.lottery' => [1, 1]]);
         $this->app->register(OctaneServiceProvider::class);
         $this->client = new FakeClient([]);
         $this->worker = new FakeWorker(new class($this->app) extends ApplicationFactory
@@ -68,6 +74,12 @@ class OctaneStateTest extends TestCase
             }
         }, $this->client);
         $this->worker->boot();
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory($this->sessions);
+        parent::tearDown();
     }
 
     public function test_php_fpm_does_not_load_the_octane_provider(): void
