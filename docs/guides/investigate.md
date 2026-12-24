@@ -157,7 +157,10 @@ who asked and administrators can read it. See the
 - Events older than the [telemetry retention](../reference/platform-settings.md#telemetry)
   are gone, and a search reaches back at most 7 days. A search of all domains for a
   network or an AS number reaches back 24 hours.
-- A very broad search over a busy platform can reach the query limits of the
-  analytics store. That part then says it is unavailable. Choose a shorter range or
-  a narrower value.
+- All the parts of a report that come from stored events share one 4 second time
+  budget. A very wide search on a busy platform, such as a network or an AS number
+  over all domains, can use it up. The parts that did not finish then say they are
+  unavailable, and the rest of the page is shown. Choose a shorter time range, or look
+  at one domain: search the domain or a URL of it, or open its
+  [request logs](logs.md) and filter by client network or AS number.
 - IP list comparison reads at most 100,000 entries and 2,000 rules.

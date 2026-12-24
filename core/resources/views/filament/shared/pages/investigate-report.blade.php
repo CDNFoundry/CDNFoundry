@@ -1,7 +1,7 @@
 @php
     $subject = $report['subject'];
     $traffic = $report['traffic'];
-    $unavailable = 'This part could not be loaded. Serving is not affected.';
+    $unavailable = 'This part could not be loaded. Serving is not affected. A very wide search can run out of time: choose a shorter time range, or look at one domain.';
     $head = fn (array $columns): \Illuminate\Support\HtmlString => new \Illuminate\Support\HtmlString('<tr>'.implode('', array_map(fn (string $column): string => '<th scope="col">'.e($column).'</th>', $columns)).'</tr>');
 @endphp
 
