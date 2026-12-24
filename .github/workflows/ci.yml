@@ -292,6 +292,8 @@ jobs:
         run: python3 tests/e2e/request_rules.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Qualify the shared cache of a PoP with three real edge hosts
         run: CDNF_PEER_RUNTIME_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci python3 tests/e2e/peer_cache.py
+      - name: Qualify the regional cache tier with 150 simulated PoPs
+        run: CDNF_TIER_RUNTIME_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci python3 tests/e2e/cache_tier.py
       - name: Qualify edge serving without Vector DNS
         run: python3 tests/e2e/edge_telemetry_startup.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Qualify one request count across raw rows, rollups, analytics, export, Log Push and Grafana
