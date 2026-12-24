@@ -133,7 +133,8 @@ See [Verified crawlers](../guides/security.md#verified-crawlers).
 Domains that share an origin and use the same check share one check in a cell. Each
 cell of an edge host checks on its own, so an origin receives at most one check per
 interval from each cell that serves it. An origin past a limit is not checked and
-counts as healthy. See [Origin pools](../guides/proxy-and-origins.md#origin-pools).
+counts as healthy. Checks run in rounds, so origins that do not answer make a round
+longer and a check can run later than its interval. See [Origin pools](../guides/proxy-and-origins.md#origin-pools).
 
 ## Regional hubs
 
