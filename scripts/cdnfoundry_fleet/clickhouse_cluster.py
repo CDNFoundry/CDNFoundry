@@ -525,14 +525,19 @@ CLUSTER_PROFILES = """<clickhouse>
 
 _GRANT = re.compile(r"^(?P<indent>\s*)<query>GRANT (?P<privilege>.+?) ON cdnf\.(?P<table>[a-z0-9_]+)</query>\s*$")
 
+_BUDGET_READ = re.compile(r"GRANT SELECT\([^)]*\) ON (system\.(?:disks|parts))(?=<)")
+
 
 def cluster_users(users_xml: str) -> str:
     """The users file with the same grant on the local table of every sharded one, and what the disk budget needs.
 
-    A query on a Distributed table runs on each server with the user's own rights, so it needs both.
+    A query on a Distributed table runs on each server with the user's own rights, so it needs both. The disk budget
+    reads two system tables across the cluster, which ClickHouse refuses to a column grant: in a cluster its account
+    reads all columns of those two, which describe disks and parts and hold no rows of any table.
     """
     lines: list[str] = []
     for line in users_xml.splitlines():
+        line = _BUDGET_READ.sub(r"GRANT SELECT ON \1", line)
         lines.append(line)
         found = _GRANT.match(line)
         if found and found["table"] not in GLOBAL_TABLES and found["table"] != "served_zone_dictionary":

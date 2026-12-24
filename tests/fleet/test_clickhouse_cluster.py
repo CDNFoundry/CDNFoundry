@@ -376,3 +376,17 @@ def test_doctor_reads_the_replication_state_of_a_server(store, answer, ok) -> No
 
     found = clickhouse_checks(Transport(), SimpleNamespace(name="ch-1"), store.load())
     assert [check.ok for check in found] == [ok]
+
+
+def test_cluster_accounts_get_the_local_tables_and_only_the_writer_reads_whole_system_tables() -> None:
+    source = (ROOT / "docker/clickhouse/users.d/telemetry.xml").read_text(encoding="utf-8")
+    users = cluster.cluster_users(source)
+    reader = users.split("<cdnf_reader>")[-1].split("</cdnf_reader>")[0]
+    writer = users.split("<cdnf_zones>")[1].split("</cdnf_zones>")[0]
+    assert "GRANT SELECT ON cdnf.rule_matches_hourly_local<" in reader
+    assert "system." not in reader and "ON *.*" not in reader
+    assert "GRANT SELECT ON system.disks<" in writer and "GRANT SELECT ON system.parts<" in writer
+    assert "SELECT ON cdnf." not in writer
+    assert "GRANT ALTER DELETE ON cdnf.edge_events_local<" in writer
+    # One server keeps the narrow column grants.
+    assert "GRANT SELECT(name, free_space, total_space) ON system.disks<" in source
