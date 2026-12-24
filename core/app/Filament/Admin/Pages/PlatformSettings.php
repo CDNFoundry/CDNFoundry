@@ -41,7 +41,7 @@ class PlatformSettings extends Page
                 ->visible(fn (): bool => Freeze::current() === null)
                 ->requiresConfirmation()->modalHeading('Freeze every change?')
                 ->modalDescription('No one can change domains, DNS, edges, users or settings until the freeze is lifted. Traffic, DNS, certificate renewal and running protection continue.')
-                ->schema([Textarea::make('reason')->label('Reason')->helperText('Shown to administrators while the freeze is on.')->required()->maxLength(500)->rows(3)])
+                ->schema([Textarea::make('reason')->label('Reason')->placeholder('An administrator account may be stolen')->helperText('Shown to administrators while the freeze is on.')->required()->maxLength(500)->rows(3)])
                 ->modalSubmitActionLabel('Freeze changes')
                 ->action(function (array $data): void {
                     Freeze::set($data['reason'], 'panel', auth()->user(), request()->ip());
