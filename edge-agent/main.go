@@ -177,9 +177,14 @@ func main() {
 		return
 	}
 	hubMode := len(os.Args) == 2 && os.Args[1] == "--hub"
+	// A DNS-only host: the agent sets up and pulls the zones of the node-local PowerDNS and nothing else.
+	dnsMode := len(os.Args) == 2 && os.Args[1] == "--dns"
 	runtimeDir := env("EDGE_RUNTIME_DIR", "")
-	if !hubMode {
+	if !hubMode && !dnsMode {
 		runtimeDir = required("EDGE_RUNTIME_DIR")
+	}
+	if dnsMode {
+		required("EDGE_DNS_API_URL")
 	}
 	c := &client{
 		base: strings.TrimRight(required("EDGE_CONTROL_URL"), "/"), dir: env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent"),
@@ -278,6 +283,14 @@ func main() {
 		if err := c.runHub(ctx); err != nil {
 			fatal(err)
 		}
+		return
+	}
+	if dnsMode {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		c.lifetime = ctx
+		logger.Info("edge agent started", "event", "service_started", "edge_id", c.id.EdgeID, "version", version, "mode", "dns")
+		c.runDNSNode(ctx)
 		return
 	}
 	c.restoreHostBindings()
