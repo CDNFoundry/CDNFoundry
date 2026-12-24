@@ -18523,9 +18523,9 @@
                                         }
                                     },
                                     "countries": {
-                                        "type": "array",
-                                        "maxItems": 64,
-                                        "items": {
+                                        "description": "Answers by country: an ISO 3166-1 alpha-2 code such as DE, and its list of targets.",
+                                        "type": "object",
+                                        "additionalProperties": {
                                             "type": "array",
                                             "minItems": 1,
                                             "maxItems": 8,
@@ -18536,9 +18536,9 @@
                                         }
                                     },
                                     "continents": {
-                                        "type": "array",
-                                        "maxItems": 7,
-                                        "items": {
+                                        "description": "Answers by continent: a code such as EU, and its list of targets.",
+                                        "type": "object",
+                                        "additionalProperties": {
                                             "type": "array",
                                             "minItems": 1,
                                             "maxItems": 8,
