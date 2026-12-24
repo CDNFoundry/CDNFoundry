@@ -389,7 +389,40 @@ def phase_damaged(stack: Stack) -> None:
     check(trial["trial_ok"] is False and trial["trial_error"], "the trial restore reports the damage")
 
 
-PHASES = {"restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
+# A stand-in for the repository sends 4 MiB; the tool's limit is 1 MiB a second.
+BANDWIDTH = """
+import importlib.util, os, socket, threading, time
+os.environ.update({"PGBACKREST_REPO1_TYPE": "s3", "PGBACKREST_REPO1_S3_ENDPOINT": "127.0.0.1:8099", "CDNF_RECOVERY_BANDWIDTH_MIB": "1", "CDNF_RECOVERY_DIR": "/tmp/work"})
+spec = importlib.util.spec_from_file_location("tool", "/usr/local/lib/cdnf/database_recovery.py")
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+def serve():
+    server = socket.socket()
+    server.bind(("127.0.0.1", 8099))
+    server.listen()
+    while True:
+        client, _ = server.accept()
+        client.sendall(b"x" * 4194304)
+        client.close()
+threading.Thread(target=serve, daemon=True).start()
+time.sleep(0.5)
+with tool.throttled() as route:
+    started = time.monotonic()
+    client = socket.create_connection(("127.0.0.1", int(route[1].split("=")[1])))
+    received = 0
+    while chunk := client.recv(65536):
+        received += len(chunk)
+    print(received, time.monotonic() - started)
+"""
+
+
+def phase_bandwidth(stack: Stack) -> None:
+    received, seconds = run("docker", "run", "--rm", "-i", "--memory", "256m", "--cpus", "1", "-v", f"{SCRIPT}:{TOOL}:ro",
+                            "--entrypoint", "python3", stack.image, "-", input_text=BANDWIDTH).split()
+    check(int(received) == 4194304 and 3 <= float(seconds) <= 8, f"backups and restores are held to the limit: 4 MiB took {float(seconds):.1f} s at 1 MiB/s")
+
+
+PHASES = {"bandwidth": phase_bandwidth, "restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
           "lost": phase_lost, "outage": phase_outage, "damaged": phase_damaged}
 
 
