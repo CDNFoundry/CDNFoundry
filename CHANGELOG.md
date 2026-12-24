@@ -9,6 +9,12 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Optional telemetry through regional hubs**, off by default. Edges send their request records to a hub nearby, which keeps
+  them on disk and writes larger batches. When a hub stops, its edges use the other one. See
+  [Telemetry through hubs and a ClickHouse cluster](docs/operations/clickhouse-cluster.md).
+- **An optional ClickHouse cluster**, off by default: shards, replicas and three Keeper members, managed from the Fleet
+  command line. One server is converted in place, and members are added, replaced and removed while records are kept. One
+  added database column is applied to every installation; nothing else changes until you turn it on.
 - **A shared cache without entered addresses.** With the private network on, the hosts of a PoP that share a cache are
   joined by Fleet over a proven private network or the WireGuard tunnel, and TCP 18601 to 18608 opens between them only.
   Addresses you entered are kept. See [One cache per PoP](docs/operations/peer-cache.md).
@@ -89,6 +95,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- The count of matches in the last 24 hours on the security rules screen was refused by ClickHouse and never shown. The
+  upgrade restarts ClickHouse once to allow it.
 - **Counted usage no longer stops arriving from busy edges.** The control listener refused usage reports over 32 KB, so an
   edge with a few hundred active domains could send the same report forever. It now accepts up to 4 MiB from a verified
   edge, and the agent sends about 1 MiB at a time. Upgrade the control plane and the edge agents.
