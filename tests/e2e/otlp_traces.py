@@ -106,9 +106,11 @@ def main() -> None:
 
     def cpu_per_request(hostname: str, count: int = 20000) -> float:
         # A cell's fixed rate limit holds one client address to 100 requests a second with a burst of 200. The load therefore
-        # arrives on the PROXY protocol listener, as from the gateway, with a new client address for every 200 requests.
+        # arrives on the PROXY protocol listener, as from the gateway, with a new client address for every 200 requests. It
+        # connects over IPv4 because the cell trusts a PROXY header only from the IPv4 range above; over IPv6 the header is
+        # ignored and every request counts against the one load container.
         addresses = [f"10.{(n >> 16) & 255}.{(n >> 8) & 255}.{n & 255}" for n in (next(clients) for _ in range(count // 200))]
-        script = ("for client in " + " ".join(addresses) + "; do curl -s -o /dev/null -w '%{http_code}\\n' --haproxy-clientip \"$client\" "
+        script = ("for client in " + " ".join(addresses) + "; do curl -4 -s -o /dev/null -w '%{http_code}\\n' --haproxy-clientip \"$client\" "
                   f"-H 'Host: {hostname}' 'http://cell:8081/m#[1-200]'; done")
         before = cell_cpu()
         codes = run("docker", "run", "--rm", "--network", otlp.RUN, "--memory", "256m", "--cpus", "2", "--entrypoint", "sh", CURL, "-c", script).split()
