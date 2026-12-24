@@ -21,7 +21,6 @@ SOURCES = Path(__file__).resolve().parents[2] / "scripts/cdnfoundry_fleet"
 # Commands whose forms are not written yet. It only shrinks, and it is gone when every command has its control.
 PENDING: set[str] = {
     "clickhouse",
-    "configure-database",
     "control add-standby",
     "control check",
     "control demote",
@@ -31,11 +30,9 @@ PENDING: set[str] = {
     "control remove-standby",
     "control status",
     "control switchover",
-    "database",
     "dns-names",
     "host-network",
     "monitoring",
-    "move-control-database",
     "network",
     "object-store",
     "packet-filter",
@@ -214,3 +211,34 @@ def test_a_refusal_of_the_command_line_fails_the_job_and_changes_nothing(served)
     body = wait_job(port, response.getheader("Location"))
     assert "Failed" in body and "control-1" in body
     assert web.read(lambda e: e.state())["nodes"]["control-1"]["role"] == "control"
+
+
+def test_an_unfinished_change_is_named_with_the_way_to_undo_it(served, monkeypatch) -> None:
+    from cdnfoundry_fleet.database_ops import DatabaseOps
+
+    web, port = served
+    assert 'data-testid="unfinished-database-rollback"' not in get(port, "/databases")[1]
+    monkeypatch.setattr(DatabaseOps, "last_change", lambda self: {"action": "enable", "status": "failed"})
+    body = get(port, "/databases")[1]
+    assert 'data-testid="unfinished-database-rollback"' in body and "undo it with" in body
+
+
+def test_no_form_with_a_typed_word_runs_without_it(served) -> None:
+    web, port = served
+    add_node(web, port)
+    for command in wc.COMMANDS:
+        if command.confirm:
+            path = f"/commands/{command.key}" + ("/control-1" if command.page == "node" else "")
+            status, body, _ = post(port, path, {"csrf": web.csrf, **fill(command)})
+            assert status == 400 and ("Type exactly" in body or "does not apply" in body), (command.key, status)
+    assert len(web.jobs) == 0
+
+
+def test_turning_on_failover_without_a_standby_is_refused_and_changes_nothing(served) -> None:
+    web, port = served
+    add_node(web, port)
+    before = web.read(lambda e: e.state())
+    status, _, response = post(port, "/commands/database-enable", {"csrf": web.csrf, "confirm": "ENABLE"})
+    assert status == 303
+    assert "Failed" in wait_job(port, response.getheader("Location"))
+    assert web.read(lambda e: e.state()) == before

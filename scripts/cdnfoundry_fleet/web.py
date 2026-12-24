@@ -55,15 +55,19 @@ SEASON_ASSETS = Path(__file__).resolve().parents[2] / "core/resources/season"
 SEASON_FILES = {"season.css": "text/css", "season.js": "text/javascript", "new-year.svg": "image/svg+xml", "lunar-new-year.svg": "image/svg+xml", "nowruz.svg": "image/svg+xml"}
 LOOPBACK = "127.0.0.1"
 PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
-         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
+         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/databases", "Databases"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls"]),
     ("Nodes", ["/nodes", "/inventory", "/topology"]),
-    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history"]),
+    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history", "/databases"]),
     ("Security", ["/security", "/secrets"]),
 ]
 MAX_KEPT_JOBS = 20
 HISTORY_LOG_LINES = 200
+# Pages made of command forms: the changes each one can leave unfinished, as (name, engine operations, form that undoes it).
+COMMAND_PAGES: dict[str, list[tuple[str, str, str]]] = {
+    "/databases": [("database", "database_ops", "database-rollback")],
+}
 ROTATABLE = ["metrics-token", "telemetry-token", "edge-proxy-secret", "log-auth-token"]
 
 HELP: dict[str, tuple[str, str]] = {
@@ -81,6 +85,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
     "/backups": ("Back up the fleet and restore a control node.", "Back up before every upgrade. Restoring needs a snapshot ID and typing RESTORE with it."),
     "/ha": ("Add and manage the standby control node.", "A standby lets the control plane survive the loss of one host. First point the DNS names and addresses, prepare the host, then deploy the standby. Add it after the first deploy works."),
+    "/databases": ("Where the databases run, and automatic failover.", "Add a standby and a witness node first, then turn failover on. A change that pauses database writes says so and asks you to type a word. Show the plan before you run a change."),
     "/secrets": ("Rotate fleet secrets.", "Rotate one secret at a time. Hosts that use it are updated for you."),
     "/history": ("Everything Fleet has done, who did it, and the result.", "Use it to find out what changed before a problem started."),
 }
@@ -944,6 +949,15 @@ class FleetWeb:
             return ""
         return f'<h2 id="commands">{heading}</h2>' + "".join(wc.render(c, state, self.csrf, node) for c in forms)
 
+    def _unfinished(self, path: str) -> str:
+        """A change of this page that did not finish, with the form that undoes it. Running the same change again finishes it."""
+        def read(e: FleetEngine) -> list[tuple[str, dict[str, Any] | None, str]]:
+            return [(label, getattr(e, ops)().last_change(), key) for label, ops, key in COMMAND_PAGES[path]]
+
+        found = [(label, last, key) for label, last, key in self.read(read) if last and last.get("status") in {"running", "failed"}]
+        return "".join(f'<p class="hint" data-testid="unfinished-{esc(key)}">The last {esc(label)} change ({esc(last.get("action", ""))}) is {esc(last["status"])}. '
+                       f'Run it again to finish it, or undo it with "{esc(wc.BY_KEY[key].title)}" below.</p>' for label, last, key in found)
+
     def _command_post(self, path: str, form: dict[str, str]) -> tuple[str, str]:
         parts = path.split("/")
         chosen, name = wc.BY_KEY.get(parts[2]), parts[3] if len(parts) > 3 else ""
@@ -1148,6 +1162,8 @@ class FleetWeb:
                                        [("switchover", "Planned switchover"), ("demote", "Demote the active node"), ("promote", "Promote the standby"),
                                         ("rejoin", "Rejoin the former active node"), ("remove-standby", "Remove the standby"), ("refresh-ingress", "Refresh the standby's control certificate")])
             return 200, self.layout(path, "HA", info + actions_html, flash)
+        if path in COMMAND_PAGES:
+            return 200, self.layout(path, dict(PAGES)[path], self._unfinished(path), flash)
         if path == "/secrets":
             options = "".join(f"<option>{esc(n)}</option>" for n in ROTATABLE)
             body = ("<p>Rotates a fleet secret, then deploys it to the nodes that use it. Application keys, the backup password, and the database passwords rotate only through the "

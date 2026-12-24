@@ -462,6 +462,46 @@ SETTINGS = (
     command("reconcile-origin-probe", "/config", "Apply the origin check setting now", "Starts or stops only the origin check workers, without a full deploy.", "reconcile-origin-probe", button="Apply"),
 )
 
-_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS]
+# -- databases ------------------------------------------------------------------------------------------------
+def _database_server(ca_hint: str) -> tuple[Field, ...]:
+    return (
+        Field("--port", "Port", "number", placeholder="5432"),
+        Field("--database", "Database name", placeholder="cdnfoundry"),
+        Field("--username", "User", placeholder="cdnfoundry"),
+        Field("--sslmode", "TLS check", "select", ("verify-full", "verify-ca")),
+        Field("--ca-file", "CA certificates (PEM)", "file", hint=ca_hint, placeholder="-----BEGIN CERTIFICATE-----"),
+    )
+
+
+def _database_member(label: str = "Database node", option: str = "--node", required: bool = True) -> Field:
+    return node_field(label, "database", option, required)
+
+
+DATABASES = (
+    command("database-status", "/databases", "Show failover and pooling", "Which members exist, which one is primary and how far the others lag.", "database status", button="Show"),
+    command("database-plan", "/databases", "Show a change plan", "Shows what a change would do. Nothing runs.", "database plan",
+            Field("--change", "Change", "select", ("enable", "disable", "switchover", "add-replica", "remove-replica", "replace"), True),
+            _database_member(required=False), _database_member("Node that takes its place", "--with-node", False), button="Show plan"),
+    command("database-enable", "/databases", "Turn on database failover", "Needs a synchronous standby and an etcd witness in the plan. Database writes pause while the primary moves under failover control.", "database enable",
+            confirm="ENABLE", button="Turn on"),
+    command("database-disable", "/databases", "Turn off database failover", "Returns to the embedded database on the control node. Database writes pause.", "database disable", confirm="DISABLE", button="Turn off"),
+    command("database-switchover", "/databases", "Switch over to the standby", "Makes the standby the primary. Database writes pause for a few seconds.", "database switchover", confirm="SWITCHOVER", button="Switch over"),
+    command("database-add-replica", "/databases", "Add a replica", "Installs a replica and starts streaming to it.", "database add-replica", _database_member(), confirm="ADD", button="Add replica"),
+    command("database-remove-replica", "/databases", "Remove a replica", "Stops one asynchronous replica and removes it from the cluster.", "database remove-replica", _database_member(), confirm="REMOVE", button="Remove replica"),
+    command("database-replace", "/databases", "Replace a database member", "The new node must be in the plan, added as disabled. Database writes can pause.", "database replace",
+            _database_member("Node to replace"), _database_member("Node that takes its place", "--with-node"), confirm="REPLACE", button="Replace"),
+    command("database-pooler", "/databases", "Connection pooling", "Turns pooling in transaction mode on or off. Open database connections are dropped once.", "database pooler",
+            Field("--mode", "Pooling", "select", ("enabled", "disabled"), True), confirm="POOLING", button="Apply"),
+    command("database-rollback", "/databases", "Undo an unfinished turn-on", "Undoes an enable that did not finish.", "database rollback", confirm="ROLLBACK", button="Undo"),
+    command("configure-database", "/databases", "Use a database server you run", "Chooses where the control or usage database runs. Store the password on Secrets, then deploy.", "configure-database",
+            Field("--target", "Database", "select", ("control", "usage"), True), Field("--mode", "Where it runs", "select", ("embedded", "remote", "auto", "colocated", "node"), True, "control: embedded or remote. usage: auto, colocated, node or remote."),
+            Field("--host", "Server host", placeholder="db.example.com"), *_database_server("Without it the system roots are used."),
+            Field("--clear-ca", "Stop using a stored CA file", "check"), button="Save"),
+    command("move-control-database", "/databases", "Move the control database to your server", "Takes a verified backup and restores it into an empty database on your server. The control plane is read-only while it moves.", "move-control-database",
+            Field("--host", "Server host", required=True, placeholder="db.example.com"), *_database_server("The CA that signs the server certificate."),
+            Field("--confirm", "Type MOVE CONTROL DATABASE to proceed", required=True, placeholder="MOVE CONTROL DATABASE"), button="Move database"),
+)
+
+_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES]
 COMMANDS = _build()
 BY_KEY = {c.key: c for c in COMMANDS}
