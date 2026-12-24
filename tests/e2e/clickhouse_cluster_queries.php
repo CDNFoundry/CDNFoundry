@@ -52,11 +52,12 @@ foreach (['timeseries', 'status-codes', 'cache', 'countries', 'hostnames', 'orig
     'volume-countries', 'security-bands', 'security-actions', 'security-countries', 'security-asns', 'security-paths', 'security-agents', 'dns'] as $view) {
     $calls["aggregate {$view}"] = fn () => $store->aggregate($domain, $range, $view);
 }
-foreach (['traffic', 'cache', 'origin', 'security'] as $view) {
+foreach (['traffic', 'cache', 'origin', 'dns'] as $view) {
     $calls["investigation {$view}"] = fn () => $store->investigation($domain, $range, $raw, $view);
 }
 $calls += [
-    'logs edge' => fn () => $store->logs($domain, $raw, 'edge', null),
+    'logs requests' => fn () => $store->logs($domain, $raw, 'requests', null),
+    'logs errors' => fn () => $store->logs($domain, $raw, 'errors', null),
     'logs security' => fn () => $store->logs($domain, $raw, 'security', null),
     'logs dns' => fn () => $store->logs($domain, $raw, 'dns', null),
     'traffic series' => fn () => $store->operationalTrafficSeries(null, $range),
@@ -66,7 +67,7 @@ $calls += [
     'mitigations' => fn () => $store->mitigations($domain, $raw, []),
     'blocked minutes' => fn () => $store->blockedMinutes($domain, $range),
     'top blocked' => fn () => $store->topBlocked($domain, $raw, 'path'),
-    'blocked breakdown' => fn () => $store->blockedBreakdown($domain, $raw, 'country'),
+    'blocked breakdown' => fn () => $store->blockedBreakdown($domain, $raw, 'security_rule'),
     'false positives' => fn () => $store->falsePositiveCandidates($domain, $raw),
     'usage interval' => fn () => $store->usageInterval($from, $to, [701]),
     'usage by domain' => fn () => $store->usageByDomain($from, $to),
@@ -83,8 +84,6 @@ $failed = [];
 foreach ($calls as $label => $call) {
     try {
         $call();
-    } catch (Illuminate\Validation\ValidationException $exception) {
-        echo "SKIPPED {$label}: ".$exception->getMessage()."\n";
     } catch (Throwable $exception) {
         $failed[] = "{$label}: ".get_class($exception).' '.($exception->getPrevious()?->getMessage() ?? $exception->getMessage());
     }
