@@ -83,6 +83,8 @@ test('a token limited to networks shows them and a bad network is refused', asyn
     await page.getByTestId('token-networks').fill('192.0.2.0/24 2001:db8::/32');
     await page.getByTestId('token-create-button').click();
     await expect(page.getByText('192.0.2.0/24, 2001:db8::/32')).toBeVisible();
+    // The message stays while the pointer is on it. Otherwise it can fade out during the check, and half-faded text has too little contrast.
+    await page.locator('.fi-no-notification', { hasText: 'Token created' }).hover();
     await expectNoSidewaysScroll(page);
     await expectAccessible(page);
 });
