@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
+from . import clickhouse_cluster, database_cluster, hub_telemetry, object_store
 from .common import ValidationError
 from .state import GLOBAL_SECRET_NAMES, NODE_SECRET_NAMES, OPTIONAL_GLOBAL_SECRET_NAMES, ROLES
 
@@ -389,6 +390,23 @@ def render(command_: Command, state: dict[str, Any], csrf: str, node: dict[str, 
     return (f'<details class="help" data-testid="command-{command_.key}"><summary>{esc(command_.title)}</summary><p>{esc(command_.about)}</p>'
             f'<form class="stack" method="post" action="{esc(action)}"><input type="hidden" name="csrf" value="{esc(csrf)}">{fields}{typed}'
             f'<button data-testid="command-{command_.key}-submit">{esc(command_.button)}</button></form></details>')
+
+
+def next_steps(state: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """What the added nodes make possible and is still off, as (text, page, form key). The page offers it and never starts it."""
+    nodes = [n for n in state["nodes"].values() if n.get("enabled", True)]
+    count = lambda role: sum(1 for n in nodes if n["role"] == role)  # noqa: E731
+    members = {n.get("database_member") for n in nodes if n["role"] == "database"}
+    found: list[tuple[str, str, str]] = []
+    if {"standby", "witness"} <= members and not database_cluster.active(state):
+        found.append(("A standby and a witness are in the plan: turn on database failover.", "/databases", "database-enable"))
+    if count("clickhouse-keeper") >= 3 and not clickhouse_cluster.enabled(state):
+        found.append(("Three Keeper nodes are in the plan: turn on the ClickHouse cluster.", "/clusters", "clickhouse-enable"))
+    if count("object-store") >= 3 and object_store.kind(state) != "distributed":
+        found.append(("Three object-store nodes are in the plan: store the change log on them.", "/config", "configure-object-store"))
+    if count("hub") and not hub_telemetry.enabled(state):
+        found.append(("Hubs are in the plan: you can send telemetry through them.", "/config", "configure-hub-telemetry"))
+    return found
 
 
 def on_page(page: str, role: str = "") -> list[Command]:

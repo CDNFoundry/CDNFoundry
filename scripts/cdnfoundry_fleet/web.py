@@ -1029,7 +1029,8 @@ class FleetWeb:
                          + "</p>")
             probe = self.action_form("/live/refresh", "Probe now", inline=True)
             recent = [wv.history_entry(h) for h in self.vault.history(8)]
-            body = (self._roadmap(state, current) + kpis + '<h2>Fleet map</h2>' + self._topology(state) + '<div class="live-row">' + live_line + probe + "</div>"
+            offers = "".join(f'<li>{esc(text)} <a href="{page}#commands" data-testid="next-step-{key}">Open {esc(wc.BY_KEY[key].title)}</a></li>' for text, page, key in wc.next_steps(state))
+            body = (self._roadmap(state, current) + (f'<h2>Next steps</h2><ul class="attention">{offers}</ul>' if offers else "") + kpis + '<h2>Fleet map</h2>' + self._topology(state) + '<div class="live-row">' + live_line + probe + "</div>"
                     + "<h2>Needs attention</h2>" + needs + '<div class="actions">' + self.action_form("/check", "Run check of the whole stack", primary=True, inline=True) + "</div>"
                     + '<h2>Recent activity</h2>' + wv.activity(recent) + '<p><a href="/history">All history</a></p>')
             return 200, self.layout(path, "Overview", body, flash)

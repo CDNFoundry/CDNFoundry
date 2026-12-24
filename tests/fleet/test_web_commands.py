@@ -213,3 +213,17 @@ def test_turning_on_failover_without_a_standby_is_refused_and_changes_nothing(se
     assert status == 303
     assert "Failed" in wait_job(port, response.getheader("Location"))
     assert web.read(lambda e: e.state()) == before
+
+
+def test_the_overview_offers_the_next_step_and_starts_nothing(served) -> None:
+    web, port = served
+    add_node(web, port)
+    assert "Next steps" not in get(port, "/")[1]
+    for index, member in enumerate(("standby", "witness"), start=1):
+        status, _, response = post(port, "/commands/add-node", {"csrf": web.csrf, "node": f"database-{index}", "role": "database", "region": "eu", "location": "frankfurt",
+                                                                "public_ipv4": f"203.0.113.{40 + index}", "private_address": f"10.20.0.{index}", "database_member": member})
+        assert status == 303
+        wait_job(port, response.getheader("Location"))
+    jobs = len(web.jobs)
+    body = get(port, "/")[1]
+    assert 'data-testid="next-step-database-enable"' in body and len(web.jobs) == jobs
