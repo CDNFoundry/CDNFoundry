@@ -59,9 +59,13 @@ It is off until you accept a plan. A fleet with it off renders the same bundles 
 | `private` | Each node answered the other over a private address. Fleet starts a one-time listener on the intended host and accepts the path only when that host returns the token it was given. Two sites that use the same private range are therefore not taken for one network |
 | `tunnel` | Every other pair. WireGuard from the Linux kernel, over the public IPv4 addresses, or over IPv6 when IPv4 does not carry the tunnel |
 
+The hosts of a PoP that [share a cache](peer-cache.md) need no entered address. A pair whose entered peer addresses already share an address family is left as it is.
+
 Only pairs that talk are connected. There is no full mesh.
 
 A database cluster, an object-store cluster, and the monitoring members advertise one address for each member. If their members cannot all use the same private network, every pair of that cluster uses the tunnel.
+
+The [ClickHouse cluster and hub telemetry](clickhouse-cluster.md) get their paths the same way. Each ClickHouse server and Keeper member, each host that reads telemetry, and each host that sends it to a hub has its own path to the other side, so one cluster may use a private network for some pairs and the tunnel for others.
 
 The private path is not encrypted by CDNFoundry. Use this feature only on private networks you trust, the same rule as for an address you enter.
 
@@ -114,6 +118,7 @@ Once it is on, `deploy`, `bootstrap`, `apply-config`, `node add`, `database`, an
 | [Monitoring members](monitoring-cluster.md) to each other and to the monitoring host | The ports each member publishes, such as 9090, 9093, 9094, and 3100 |
 | Every node to the monitoring or log host | 8444 |
 | Edge hosts to their regional hubs | 8443 |
+| Edge hosts of one PoP that [share a cache](peer-cache.md), both ways | 18601 to 18608 |
 
 An address you entered for a link is kept. An object-store cluster that existed before stays on its public addresses, because its members know each other by them. A node with a specific `bind_ipv4` or a `monitor_ipv4` is scraped as before.
 
@@ -147,7 +152,7 @@ The node and its peers switch at the same moment. Open connections stay open; pa
 ## Undo
 
 - `network rollback` returns to the configuration from before the last change. Use it also after an interrupted change, or run `network apply` again to finish it.
-- `network disable` moves the services back and removes the interfaces. Fleet refuses while a service has no other address, for example an application node without `--private-address`.
+- `network disable` moves the services back and removes the interfaces. Fleet refuses while a service has no other address, for example an application node without `--private-address`, or a shared cache whose hosts have no entered addresses.
 
 ## Limits
 

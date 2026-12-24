@@ -37,7 +37,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "network"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "clickhouse", "network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -274,6 +274,23 @@ def parser() -> argparse.ArgumentParser:
     object_store.add_argument("--failed", action="store_true", help="replace: the old node is dead; do not contact it and rebuild its copies from the others")
     object_store.add_argument("--change", choices=["add", "remove", "replace"], help="plan: which change to show")
 
+    telemetry_hubs = sub.add_parser("configure-hub-telemetry", parents=[command_common], help="Send the telemetry of edge and DNS hosts through the hubs of their region, or straight to ClickHouse again")
+    telemetry_hubs.add_argument("--mode", choices=["enabled", "draining", "disabled"], required=True, help="enabled sends through the hubs; draining sends straight to ClickHouse again while the hubs deliver what they hold; disabled then removes the hub collectors")
+
+    columns = sub.add_parser("clickhouse", parents=[command_common], help="The optional ClickHouse cluster: show it (`status`), show a change first (`plan`), turn it on or off (`enable`, `disable`), add, remove or replace a server or Keeper member (`add`, `remove`, `replace`), move old data to an S3 service (`cold-storage`), set the server memory (`configure`), or undo an unfinished change (`rollback`)")
+    columns.add_argument("clickhouse_action", choices=["status", "plan", "enable", "disable", "add", "remove", "replace", "cold-storage", "configure", "rollback"], help="status shows servers and Keeper members; plan shows what a change would do; enable converts the single server in place; disable returns to it while there is one shard")
+    columns.add_argument("--change", choices=["enable", "disable", "add", "remove", "replace"], help="plan: which change to show")
+    columns.add_argument("--member", help="add, remove, replace: the node")
+    columns.add_argument("--with-node", help="replace: the node that takes its place; it must be installed")
+    columns.add_argument("--shard", type=int, help="add: the shard the server joins (default 1; the next number starts a new shard, after which one server cannot be restored)")
+    columns.add_argument("--keeper", action="append", help="enable: a clickhouse-keeper node; give it three times")
+    columns.add_argument("--failed", action="store_true", help="remove, replace: the old node is dead; do not contact it")
+    columns.add_argument("--cold-mode", choices=["enabled", "disabled"], help="cold-storage: turn the S3 volume on or off")
+    columns.add_argument("--endpoint", help="cold-storage: the S3 URL with the bucket in its path, for example `https://s3.example.test/telemetry`")
+    columns.add_argument("--region", help="cold-storage: the S3 region, when the service needs one")
+    columns.add_argument("--after-days", type=int, help="cold-storage: parts older than this move to the S3 service (default 30)")
+    columns.add_argument("--memory-mb", type=int, help="configure: the memory limit of each ClickHouse server (default 4096)")
+
     watching = sub.add_parser("monitoring", parents=[command_common], help="Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`)")
     watching.add_argument("monitoring_action", choices=["status", "plan", "add", "remove", "replace", "disable", "configure", "rollback"], help="status shows the members; plan shows what a change would do; add, remove, replace and disable run it; configure sets retention and memory; rollback undoes the last unfinished change")
     watching.add_argument("--change", choices=["add", "remove", "replace", "disable"], help="plan: which change to show")
@@ -442,7 +459,7 @@ def parser() -> argparse.ArgumentParser:
     pf.add_argument("--syn-per-second", type=int, help="New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000)")
     pf.add_argument("--udp-per-second", type=int, help="UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000)")
     pf.add_argument("--interface", action="append", default=[], help="Public interface to attach to; repeat for several (default: the interfaces of the default routes)")
-    pc = sub.add_parser("peer-cache", parents=[command_common], help="one cache per PoP, off by default: record a host's private address (`address`), turn it on or off for a PoP (`enable`, `disable`), or show what each PoP has (`status`). `apply-config` deploys the change")
+    pc = sub.add_parser("peer-cache", parents=[command_common], help="one cache per PoP, off by default: turn it on or off for a PoP (`enable`, `disable`), enter a host's private address when the private network does not choose it (`address`), or show what each PoP has (`status`). `apply-config` deploys the change")
     pc.add_argument("peer_cache_action", choices=["address", "enable", "disable", "status"])
     pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
     pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
@@ -1111,6 +1128,9 @@ def execute(args: argparse.Namespace) -> int:
         elif args.command == "configure-monitoring":
             store.configure_feature(state, "monitoring", {"mode": args.mode, "host": args.host})
             print(json.dumps({"status": "configured", "feature": "monitoring", "mode": args.mode}))
+        elif args.command == "configure-hub-telemetry":
+            store.configure_feature(state, "hub_telemetry", {"mode": args.mode})
+            print(json.dumps({"status": "configured", "feature": "hub_telemetry", "mode": args.mode, "next": "run apply-config"}))
         elif args.command == "configure-logs":
             store.configure_feature(
                 state, "logs", {"mode": args.mode, "host": args.host, "endpoint": args.endpoint}
@@ -1433,6 +1453,55 @@ def _node_lifecycle(args: argparse.Namespace, engine: Any) -> int:
     else:
         result = ops.change_role(args.node, args.role, country=args.country, continent=args.continent, drain_seconds=args.drain_seconds)
     print(json.dumps(result))
+    return EXIT_OK
+
+
+def _clickhouse(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.clickhouse_ops()
+    action = args.clickhouse_action
+    if action == "status":
+        print(json.dumps(ops.status(), sort_keys=True))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Roll back the last ClickHouse change")
+        print(json.dumps(ops.rollback(), sort_keys=True))
+        return EXIT_OK
+    if action == "configure":
+        if args.memory_mb is None:
+            raise ValidationError("clickhouse configure needs --memory-mb")
+        print(json.dumps({"status": "configured", "memory_mb": ops.configure(args.memory_mb), "next": "run apply-config"}, sort_keys=True))
+        return EXIT_OK
+    if action == "cold-storage":
+        if not args.cold_mode:
+            raise ValidationError("clickhouse cold-storage needs --cold-mode enabled or disabled")
+        settings = None
+        if args.cold_mode == "enabled":
+            settings = {name: value for name, value in (("endpoint", args.endpoint), ("region", args.region), ("after_days", args.after_days)) if value is not None}
+        _confirm(args, f"Turn ClickHouse cold storage {'on' if settings is not None else 'off'}")
+        print(json.dumps(ops.cold_storage(settings), sort_keys=True))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change:
+        raise ValidationError("clickhouse plan needs --change")
+    plan = ops.plan(change, args.member, other=args.with_node, shard=args.shard, keeper_nodes=args.keeper, failed=args.failed)
+    for line in plan.describe():
+        print(line, file=sys.stderr if action != "plan" else sys.stdout)
+    if action == "plan":
+        return EXIT_OK if not plan.refusal else EXIT_VALIDATION
+    if plan.refusal:
+        raise ValidationError(plan.refusal)
+    _confirm(args, f"ClickHouse {action} {args.member or ''}".strip())
+    if action == "enable":
+        result = ops.enable(args.keeper)
+    elif action == "disable":
+        result = ops.disable()
+    elif action == "add":
+        result = ops.add(args.member, shard=args.shard)
+    elif action == "remove":
+        result = ops.remove(args.member, failed=args.failed)
+    else:
+        result = ops.replace(args.member, args.with_node, failed=args.failed)
+    print(json.dumps(result, sort_keys=True))
     return EXIT_OK
 
 
@@ -1873,6 +1942,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return _database(args, engine)
     elif args.command == "monitoring":
         return _monitoring(args, engine)
+    elif args.command == "clickhouse":
+        return _clickhouse(args, engine)
     elif args.command == "node":
         return _node_lifecycle(args, engine)
     elif args.command == "rollout":

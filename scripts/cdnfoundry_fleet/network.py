@@ -14,7 +14,7 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from . import database_cluster, ha
+from . import database_cluster, ha, peer_cache
 from .common import ValidationError
 from .dns_distribution import lightning_enabled
 from .host_network import stage_of
@@ -162,6 +162,17 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
             if lightning_enabled(state):
                 for node in (n for n in nodes if n["role"] in DNS_ROLES):
                     need(node["name"], store, tcp(S3_PORT), group="object-store")
+    from . import clickhouse_cluster, hub_telemetry  # both ask this module for addresses
+
+    # Each host maps a ClickHouse or Keeper name to its own path, so these pairs need no shared address.
+    for name in clickhouse_cluster.member_names(state):
+        for port, sources in clickhouse_cluster.listeners(state, name, monitoring_host(state)):
+            for source in sources:
+                need(source, name, tcp(port))
+    if hub_telemetry.present(state):
+        for node in (n for n in nodes if n["role"] in hub_telemetry.SENDER_ROLES):
+            for hub in hub_telemetry.hubs_for(state, node):
+                need(node["name"], hub["name"], tcp(*hub_telemetry.PORTS.values()))
     for usage in (n["name"] for n in nodes if n["role"] == "usage"):
         for reader in [*controls, *([monitoring_host(state)] if monitoring_host(state) else [])]:
             need(reader, usage, tcp(5432))
@@ -194,6 +205,10 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
             need(node["name"], str(target), tcp(TELEMETRY_PORT))
         for hub in hubs_for(state, node):
             need(node["name"], hub["name"], tcp(HUB_PORT))
+    peer_ports = tcp(*(peer_cache.port(cell) for cell in range(1, 9)))
+    for a, b in peer_cache.network_pairs(state):
+        need(a, b, peer_ports, group="peer-cache")
+        need(b, a, peer_ports, group="peer-cache")
     return {name: wants[name] for name in sorted(wants) if all(part in state["nodes"] for part in name.split("|"))}
 
 
@@ -204,6 +219,9 @@ def pending(state: dict[str, Any]) -> list[str]:
     links, wants = section(state).get("links", {}), wanted(state)
     reasons = [f"{name} has no path yet" for name in wants if name not in links]
     reasons += [f"{name} no longer talks" for name in links if name not in wants]
+    # A pair that already had a path gets the peer ports of a shared cache only when its path is applied again.
+    reasons += [f"{name} shares a cache differently" for name, want in wants.items()
+                if name in links and ("peer-cache" in want.groups) != ("peer-cache" in links[name].get("groups", []))]
     for name, entry in section(state).get("nodes", {}).items():
         node = state["nodes"].get(name)
         if node and entry.get("public") and entry["public"] != public_addresses(node):
@@ -282,9 +300,13 @@ def entered(state: dict[str, Any], name: str, other: str) -> str:
     """The address the administrator entered for `name` on the link to `other`, or ''. An address from the tunnel range was never entered."""
     node, peer = state["nodes"].get(name, {}), state["nodes"].get(other, {})
     value = ""
-    if node.get("role") == "control" and peer.get("role") == "control":
+    # One side of a shared cache has an entered address and the other none: the path is proven over the entered one.
+    shared = peer_cache.addresses(state, name) if peer_cache.needs_path(state, name, other) and not peer_cache.addresses(state, other) else []
+    if shared:
+        value = shared[0]
+    elif node.get("role") == "control" and peer.get("role") == "control":
         value = ha.replication_address(state, name)
-    elif {node.get("role"), peer.get("role")} & {"application", "database"} or {name, other} <= monitoring_peers(state):
+    elif {node.get("role"), peer.get("role")} & {"application", "database", "clickhouse", "clickhouse-keeper"} or {name, other} <= monitoring_peers(state):
         value = str(node.get("private_address") or "")
     if value and ipaddress.ip_address(value) in ipaddress.ip_network(settings(state)["range4"]):
         return ""

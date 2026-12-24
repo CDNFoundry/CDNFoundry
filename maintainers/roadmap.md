@@ -614,7 +614,7 @@ Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs 
 Status: **implemented on `dev`, off by default** (`cdnfoundry-fleet network apply`). Fleet proves a private path or sets up
 WireGuard for every pair of nodes that talk, including the monitoring members. Every Fleet test and
 `tests/e2e/private_network.py` with real WireGuard between containers pass. **Not tested yet:** a real host (package
-installation, the boot unit, a deployment and database failover over the tunnel), and a real NAT. **Open:** the hosts of one PoP that share a cache still need an entered address, and Fleet web shows the links but
+installation, the boot unit, a deployment and database failover over the tunnel), and a real NAT. The hosts of one PoP that share a cache are covered too, with no entered address (Fleet unit tests, and the peer ports over a real tunnel in `tests/e2e/private_network.py`). Not tested yet: real hosts, and cells that share over a tunnel. **Open:** Fleet web shows the links but
 cannot change them (FEAT-18). Admitted by the owner on 2026-12-23. The administrator adds servers and their node
 types; nothing on a host is set up by hand.
 
@@ -656,7 +656,9 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 
 ### FEAT-20: documentation that explains every feature simply, with examples
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+Status: **in progress for 2.11.0** (24 December 2026). Admitted by the owner on 2026-12-23. The concept, guide, operations,
+deployment, handbook and hand-written reference pages open with the problem and an example, and the documentation check
+passes. Open: the pages of the manual Compose guide, private links and the ClickHouse cluster, and the reader test below.
 
 | Field | Content |
 | --- | --- |
@@ -1347,7 +1349,7 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   share one cache over mutual TLS on TCP 18601 to 18608, and a host that cannot reach the owner of an object fetches it
   itself. In the container test with 3 hosts the hit ratio equals one host with 3 times the disk (0.0 points apart), and
   the hop adds about 1 ms at the median. **Not tested yet:** real hosts and a real PoP network. **Open:** the Fleet web
-  control (FEAT-18), and private links that cover the hosts of one PoP (FEAT-17).
+  control (FEAT-18).
 
 ##### PERF-25: a regional cache tier (origin shield)
 
@@ -1427,6 +1429,11 @@ Status: **open, planned for 2.12.0**. It was moved to 2.12.0 by the owner on 202
 - **Acceptance:** scenario M for 24 hours across 12 hubs: no buffer growth at hubs or edges, active parts per
   partition below 300, a hub outage loses no event (its PoPs fail over to the other hub), and per-domain panel
   queries p95 below 300 ms.
+- **Status (24 December 2026): implemented on `dev`, off by default** (`cdnfoundry-fleet clickhouse`, and telemetry through
+  the hubs). `tests/e2e/clickhouse_cluster.py` passed from a clean start on containers: conversion of one server and back,
+  dead hubs, replicas and Keeper members, two shards, replacement and removal, with exact counts and no row stored twice.
+  **Not tested yet:** the 24-hour run with 12 hubs, cold storage, a real network between hosts, IPv6 at runtime, and a full
+  release upgrade. **Open:** Fleet web controls for the cluster commands (FEAT-18).
 
 ##### PERF-28: which raw rows are kept (owner decision)
 

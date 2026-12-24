@@ -67,13 +67,14 @@ Each threshold comes from a page of this documentation or from the check Fleet a
 | `hub-not-on-pop` | A hub shares its PoP label with an edge host | Warning | Place each role: a hub is in the region, not on a PoP host |
 | `monitoring-off-edge` | The monitoring host or the central log host is an edge or `dns-edge` node | Warning | Place each role: monitoring is not on an edge |
 | `monitoring-pair` | With [monitoring members](monitoring-cluster.md): a region has one Prometheus, the Alertmanager cluster has two members, or the members of one group share a location | Warning | [Monitoring across regions](monitoring-cluster.md): a pair per region and three Alertmanagers |
+| `clickhouse-spare` | With the [ClickHouse cluster](clickhouse-cluster.md): a shard has one replica, both replicas of a shard share a location, or two Keeper members share a location | Warning | [Telemetry through hubs and a ClickHouse cluster](clickhouse-cluster.md): two replicas and three Keeper members, each in its own location |
 | `control-standby-location` | A control standby is in the location of the active node (error) or has its provider (warning). Only checked when high availability is on | Error or warning | [Control plane high availability](set-up-control-plane-ha.md) |
 | `host-network-store` | A host has [host network mode](edge-host-network.md) without the runtime store | Error | The mode needs the store |
 | `http3-packet-filter` | A host serves [HTTP/3](edge-host-network.md#http3) and its packet filter allows fewer UDP packets per source than the default | Warning | Every QUIC packet counts |
 | `database-member-location` | With database nodes: the standby is in the location of the control node (error), the witness shares a location with one of them, or the standby has the provider of the control node (warning) | Error or warning | [Database failover](database-failover.md) |
 | `object-store-nodes` | A distributed object store has fewer than 3 enabled nodes (error), or all its nodes are in one location (warning) | Error or warning | [The object store](object-store.md): three nodes for two copies |
 | `private-link-down` | The last `network status` found a link with a problem. Run it again after the fix: the review reads no host itself | Error | [How nodes connect](node-connections.md) |
-| `peer-cache` | A PoP with [one cache per PoP](peer-cache.md) on has fewer than 2 enabled edge hosts, or a host without a private peer address | Warning | [One cache per PoP](peer-cache.md): at least two hosts, each with a private address |
+| `peer-cache` | A PoP with [one cache per PoP](peer-cache.md) on has fewer than 2 enabled edge hosts, or, with the private network off, a host without a private peer address | Warning | [One cache per PoP](peer-cache.md): at least two hosts, each with a private address that you enter or the private network chooses |
 | `hardware-minimum` | A host has fewer CPU cores or less memory than the minimum to start for its role | Warning | The **Minimum to start** column of [Hardware requirements](hardware-requirements.md): 4 vCPU and 8 GB for control, monitoring, observability, edge, and `dns-edge`; 2 vCPU and 2 GB for DNS and hub; 2 vCPU and 4 GB for `object-store`, usage, `application`, and `database` |
 
 Notes on the rules:
@@ -111,6 +112,8 @@ Every role can be installed with Fleet. Eight roles go through `add-node` and th
 | `application` | `add-node`, then `node add`. With the [private network](node-connections.md) off, also `--private-address` on the new node and on the control node | A new application node is held out of the gateway until it answers its health check |
 | `monitoring` | `add-node`, then `node add`, then `configure-monitoring --mode dedicated --host NAME` | |
 | `observability` | `add-node --private-address`, then `node add`, then `monitoring add` | The host runs nothing until it has a [monitoring member](monitoring-cluster.md) |
+| `clickhouse` | `add-node --private-address`, then `node add`, then `clickhouse add` | The host runs nothing until it holds a copy of a [shard](clickhouse-cluster.md) |
+| `clickhouse-keeper` | `add-node --private-address`, then `node add`, then `clickhouse enable` | The host runs nothing until the cluster names it as a Keeper member |
 
 The review prints this table too, so a design that needs a second control node or a usage node tells you which command to use. See [Add, remove, or re-role a node](node-changes.md) for the plan and the refusals of each change.
 

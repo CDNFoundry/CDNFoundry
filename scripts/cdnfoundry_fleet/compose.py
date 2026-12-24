@@ -29,6 +29,9 @@ ROLE_PROFILES = {
     "database": {"database-node"},
     # A monitoring member runs only its node exporter and what the monitoring cluster adds to it.
     "observability": {"observability-node"},
+    # ClickHouse servers and Keeper members run what the cluster adds to them.
+    "clickhouse": {"clickhouse-member"},
+    "clickhouse-keeper": {"clickhouse-keeper-member"},
 }
 
 

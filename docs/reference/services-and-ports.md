@@ -58,7 +58,7 @@ The optional [private network](../operations/node-connections.md) adds, on each 
 | DNSdist | `${DNS_BIND_V4}:53` TCP and UDP | Dual-homed on `ingress` and `dns-private`; public authoritative DNS with a private PowerDNS backend |
 | Cell host diagnostics | loopback `18081` to `18088` (HTTP), `18444` to `18451` (HTTPS), `19081` to `19088` (status) | Never public |
 | Edge gateway | The service IPv4 and IPv6 addresses, TCP `80` and `443` | The gateway runs on the host network. Public or NAT addresses map one-to-one to local listeners. TLS passes through. A plain-HTTP request for a host that is not routed here gets a `421` from the gateway, so synthetic probes can tell a serving PoP from a dead one. An unrouted TLS name is dropped |
-| Peer cache listeners | the host's private peer address, TCP `18601` to `18608`, one per cell | Only for a PoP with [one cache per PoP](../operations/peer-cache.md). Mutual TLS; the Fleet firewall admits the other hosts of the PoP only |
+| Peer cache listeners | the host's private or tunnel address, TCP `18601` to `18608`, one per cell | Only for a PoP with [one cache per PoP](../operations/peer-cache.md). Entered with `peer-cache address`, or chosen by the [private network](../operations/node-connections.md). Mutual TLS; the Fleet firewall admits the other hosts of the PoP only |
 | Gateway metrics | `${EDGE_GATEWAY_METRICS_ADDRESS}`, default `0.0.0.0:9105` | Fleet firewall admits fleet node addresses and local containers only |
 | Cell listeners inside the cell | TCP `8081` (HTTP), `8444` (HTTPS) | Private gateway-to-cell network. PROXY protocol version 2 is required |
 | Cells in [host network mode](../operations/edge-host-network.md) | The pool service addresses, TCP `80` and `443`, and UDP `443` where [HTTP/3](../operations/edge-host-network.md#http3) is on; `127.0.0.1` ports `18081`-`18088`, `18444`-`18451`, `19081`-`19088` | Only on a host where the mode is on. The gateway then holds no listener. The firewall limits connections per source on TCP `80` and `443`, and on UDP `443` with HTTP/3 |
@@ -102,6 +102,22 @@ These listeners exist only with [monitoring members](../operations/monitoring-cl
 | ClickHouse `9000` and `9363` | The monitoring host | `9000` Grafana copies, `9363` a second central Prometheus |
 | Grafana `3000` | The monitoring host | A second central Prometheus. A Grafana copy itself listens on `127.0.0.1:3000` only |
 
+## ClickHouse cluster and hub telemetry
+
+These listeners exist only with [hub telemetry or the ClickHouse cluster](../operations/clickhouse-cluster.md). Each binds the private address of its host, and the Fleet firewall admits only the hosts in the last column.
+
+| Listener | On | Admitted |
+| --- | --- | --- |
+| Hub telemetry `6441` request events, `6442` counts, `6443` security, `6444` DNS, `6445` origin probes | Every hub with a private address | Edge and DNS hosts, with a certificate of the telemetry CA on both sides |
+| Vector metrics `9598` | Every such hub | Fleet node addresses |
+| ClickHouse HTTP `8123` and native `9000` | Every ClickHouse server of the cluster | The other servers, control, application, hub, and monitoring hosts, and Grafana copies |
+| ClickHouse replication `9009` | Every ClickHouse server | The other servers |
+| Keeper client `9181` | Every Keeper member | The servers and the other members |
+| Keeper consensus `9234` | Every Keeper member | The other members |
+| Metrics `9363` | Every server and Keeper member | The monitoring host |
+
+`clickhouse-router` on each host that reads or writes telemetry listens on `8123` and `9000` inside its Docker network only. `telemetry-relay` on an edge or DNS host listens on the hub ports inside its Docker network only.
+
 ## Networks
 
 | Network | Property |
@@ -141,6 +157,8 @@ Do not remove these volumes during a routine stop, upgrade, or test. To recover,
 you need the control database, its encryption and signing keys, and your
 externally stored TLS material. The PowerDNS database and the edge snapshots
 can be rebuilt, but keeping them makes recovery faster.
+
+With the cluster, each Keeper host keeps `clickhouse-keeper-<generation>-<member id>`, and a hub that receives telemetry keeps `telemetry-hub-data`, its disk buffer.
 
 ## Container filesystems
 

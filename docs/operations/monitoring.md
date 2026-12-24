@@ -11,7 +11,7 @@ This page explains how to tell whether the platform is healthy. You need adminis
 
 For example, a PoP stops answering at night. An alert reaches your channel, and this page tells you where to look first. Everyone who runs a production fleet needs it. If monitoring itself stops, visitors are still served, but nothing warns you.
 
-This page describes one monitoring host. For a Prometheus pair per region, an Alertmanager cluster, and copies of Loki and Grafana, see [Monitoring across regions](monitoring-cluster.md).
+This page describes one monitoring host. For a Prometheus pair per region, an Alertmanager cluster, and copies of Loki and Grafana, see [Monitoring across regions](monitoring-cluster.md). For more than one ClickHouse server, see [Telemetry through hubs and a ClickHouse cluster](clickhouse-cluster.md).
 
 ::: info Metrics are evidence, not control state
 Use metrics to find and investigate symptoms. PostgreSQL holds the desired state. Revision acknowledgements and the last valid runtime state stay authoritative. Never repair a deployment by editing a dashboard or a derived metric.

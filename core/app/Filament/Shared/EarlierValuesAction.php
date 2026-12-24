@@ -33,11 +33,12 @@ final class EarlierValuesAction
             ->modalSubmitActionLabel('Return to these values')
             ->schema([
                 Select::make('earlier')->label('Values as they were before the change of')->required()->live()->native(false)
+                    ->helperText('Each entry is what a change replaced, with the time and who made the change.')
                     ->options(fn (): array => $query()->with('actor')->latest('id')->limit(config('platform.earlier_values.per_object') * 5)->get()
                         ->mapWithKeys(fn (EarlierValue $earlier): array => [$earlier->getKey() => self::label($earlier)])->all()),
                 TextEntry::make('differences')->label('Returning would change')->listWithLineBreaks()
                     ->state(fn (Get $get): array => self::differences($query(), $get('earlier'))),
-                TextInput::make('confirm_name')->label('Name')->helperText('Leave empty. If the return is refused, the message says which name to type here.')->maxLength(253),
+                TextInput::make('confirm_name')->label('Name')->placeholder('shared-default')->helperText('Leave empty. If the return is refused, the message says which name to type here.')->maxLength(253),
             ])
             ->action(function (array $data, Action $action) use ($query): void {
                 try {

@@ -144,6 +144,21 @@ Never scan or delete a cache volume for a normal full purge.
 5. Confirm backlog drains without resource starvation.
 6. Record the telemetry-loss interval; do not invent missing usage.
 
+## ClickHouse cluster member lost {#clickhouse-cluster-member}
+
+1. Run `scripts/cdnfoundry-fleet clickhouse status` and `scripts/cdnfoundry-fleet doctor`.
+2. One replica or one Keeper member down: nothing else stops. Restart the host or container. A returning replica copies what it missed; wait until `status` shows no read-only table and every replica active.
+3. A dead host: add a new node, then `scripts/cdnfoundry-fleet clickhouse replace --member OLD --with-node NEW --failed`.
+4. Every replica of a shard down: analytics answer 503 `analytics_unavailable` and records wait on disk. Bring one replica back first. If both disks are lost, that shard's history is gone; restore the usage rollups from a [backup](backup-and-recovery.md).
+5. Two Keeper members down: inserts fail and stored data stays readable. Restore one of them; do not start a new, empty Keeper set.
+
+## Hub telemetry stopped {#hub-telemetry}
+
+1. On an edge, `docker compose --env-file .env.prod ps` must show `telemetry-relay` and `vector` healthy.
+2. On each hub of the region, `telemetry-hub` must be healthy. Its log names the reason when it cannot write to ClickHouse or refuses a certificate.
+3. A full hub buffer means ClickHouse does not accept writes: repair ClickHouse first.
+4. To go back to sending direct, follow [the two steps](clickhouse-cluster.md#turn-on-telemetry-through-hubs).
+
 ## Log lines lost {#log-lines-lost}
 
 **Open:** the Telemetry pipeline dashboard, then the node the alert names.

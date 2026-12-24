@@ -30,7 +30,7 @@ Expect `{"added": "sin-2", "role": "edge"}`. See
 
 By default they do not share: each host keeps its own copy. With
 [one cache per PoP](../operations/peer-cache.md) on, one host of the location
-keeps each file and the others ask it over their private network. With three
+keeps each file and the others ask it over a private path. With three
 hosts, your origin is asked for `photo.jpg` once instead of three times.
 
 No object store is used for this. The optional
@@ -39,19 +39,24 @@ changes (and, if you choose it, copies of DNS zones), never your visitors' files
 
 ### Do all edge hosts connect to each other? By tunnel or public address, and on which port?
 
-There is no network that joins all of them.
+No. There is no network that joins all of them. Only the hosts of one location
+that share a cache connect to each other for files.
 
 | Connection | Address and port |
 | --- | --- |
-| Shared cache, only between hosts of one location that has it on | Their private addresses, TCP `18601` to `18608`, encrypted with a certificate on both sides |
+| Shared cache, only between hosts of one location that has it on | A private address or the tunnel, never the public address: TCP `18601` to `18608`, encrypted with a certificate on both sides |
 | Health checks: each edge host tests the others | The others' public service addresses, TCP `80` and `443` |
 | Configuration | Each host connects out to control, TCP `8443`. With a hub, to the hub on TCP `8443` |
 
 For example, `sin-1` asks `sin-2` for a shared file on `10.10.0.12`, TCP `18601`.
-The tunnel that Fleet can build (WireGuard, UDP `51830`) joins other pairs, such
-as two control servers, not the hosts of a shared cache. See
-[Services and ports](../reference/services-and-ports.md) and
-[How nodes connect](../operations/node-connections.md).
+With the [private network](../operations/node-connections.md) on, you enter no
+address: Fleet uses a private network that both hosts prove, and otherwise a
+WireGuard tunnel over their public addresses (UDP `51830` or the next free port).
+Without it, you record each host's private address yourself. A host in another
+location is never connected this way. If the path stops working, each host
+fetches from your origin itself. See
+[One cache per PoP](../operations/peer-cache.md) and
+[Services and ports](../reference/services-and-ports.md).
 
 ### What is a hub for, and do I need one?
 
@@ -100,6 +105,31 @@ down times. For example, **Down for** 12 minutes means every fresh check has fai
 since then. Times are as exact as the scheduled check interval. The API returns
 `failing_since` from `GET /api/domains/{domain}/dns/records/{record}/origin/health`.
 See [How long an origin has been down](../guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
+
+### Can one wrong click take every site offline?
+
+Not by itself. If you drain the last edge host that serves a pool, the panel
+refuses, says how many domains depend on it, and asks you to type its name. See
+[what protects the platform from a mistake](../operations/safeguards.md).
+
+### I cannot sign in as administrator any more. What now?
+
+Recover the account on the control host. For example, after a lost phone:
+
+```sh
+docker compose --env-file .env.prod -f compose.prod.yml exec core \
+  php artisan cdnf:admin:recover admin@example.com --reset-two-factor
+```
+
+Use `--password` for a forgotten password. Every API token of that account is
+revoked. See [Account protection](../guides/account-protection.md).
+
+### Do I need a ClickHouse cluster?
+
+Not to start. One ClickHouse server is the normal setup, and if it stops,
+websites and DNS keep serving while analytics say the data is unavailable. A
+cluster keeps a second copy of request logs and traffic history. See
+[Telemetry through hubs and a ClickHouse cluster](../operations/clickhouse-cluster.md).
 
 ## Trying and installing
 
