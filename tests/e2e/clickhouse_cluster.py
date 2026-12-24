@@ -159,7 +159,7 @@ class Fleet:
     # -- ClickHouse and events -------------------------------------------------------------------------
 
     def query(self, node: str, sql: str, user: str = "cdnf") -> str:
-        key = {"cdnf": "CLICKHOUSE_PASSWORD", "cdnf_reader": "CLICKHOUSE_PASSWORD", "cdnf_ingest": "CLICKHOUSE_INGEST_PASSWORD"}[user]
+        key = {"cdnf": "CLICKHOUSE_PASSWORD", "cdnf_reader": "CLICKHOUSE_READER_PASSWORD", "cdnf_ingest": "CLICKHOUSE_INGEST_PASSWORD"}[user]
         password = parse_env(self.deployed / node / ".env.prod")[key]
         return sh("docker", "compose", "--env-file", ".env.prod", "exec", "-T", "clickhouse", "clickhouse-client", "--user", user, "--password", password, "-q", sql,
                   cwd=self.deployed / node, env={**os.environ, "COMPOSE_PROJECT_NAME": self.project(node)}).strip()
@@ -395,7 +395,7 @@ def queries(fleet: Fleet, expected: dict) -> None:
 
         def php(mode: str) -> str:
             return sh("docker", "exec", "-i", "-e", "CLICKHOUSE_URL=http://clickhouse-router:8123", "-e", "CLICKHOUSE_CLUSTER=cdnf", "-e", "CLICKHOUSE_USER=cdnf_reader",
-                      "-e", f"CLICKHOUSE_PASSWORD={env['CLICKHOUSE_PASSWORD'] if 'CLICKHOUSE_PASSWORD' in env else ''}",
+                      "-e", f"CLICKHOUSE_PASSWORD={env['CLICKHOUSE_READER_PASSWORD']}",  # what the control plane itself connects with
                       "-e", f"CLICKHOUSE_ZONES_PASSWORD={env['CLICKHOUSE_ZONES_PASSWORD']}", "-e", f"CHC_MODE={mode}", app,
                       "php", "/tests/e2e/clickhouse_cluster_queries.php", timeout=600)
 
