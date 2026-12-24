@@ -481,7 +481,7 @@ def render(command_: Command, state: dict[str, Any], csrf: str, node: dict[str, 
     action = f"/commands/{command_.key}" + (f"/{node['name']}" if node is not None else "")
     fields = "".join(_control(command_, field, state, node) for field in command_.fields)
     word = command_.confirm.format(node=node["name"] if node is not None else "")
-    typed = (f'<label>Type <b>{esc(word)}</b> to confirm<input name="confirm" required autocomplete="off" pattern="{esc(word)}" placeholder="{esc(word)}" data-testid="command-{command_.key}-confirm"></label>') if word else ""
+    typed = (f'<label><span>Type <b>{esc(word)}</b> to confirm</span><input name="confirm" required autocomplete="off" pattern="{esc(word)}" placeholder="{esc(word)}" data-testid="command-{command_.key}-confirm"></label>') if word else ""
     return (f'<details class="help" data-testid="command-{command_.key}"><summary>{esc(command_.title)}</summary><p>{esc(command_.about)}</p>'
             f'<form class="stack" method="post" action="{esc(action)}"><input type="hidden" name="csrf" value="{esc(csrf)}">{fields}{typed}'
             f'<button data-testid="command-{command_.key}-submit">{esc(command_.button)}</button></form></details>')

@@ -11,6 +11,7 @@ use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Models\Contracts\FilamentUser;
+use Filament\Notifications\Notification;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -151,6 +152,15 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     public function domains(): BelongsToMany
     {
         return $this->belongsToMany(Domain::class)->withPivot('created_at');
+    }
+
+    /**
+     * Puts a notice under the bell of the panel. It is written now: Filament's own sendToDatabase() queues it on a queue that no
+     * worker reads, and the callers already run in the background.
+     */
+    public function showNotice(Notification $notice): void
+    {
+        $this->notifyNow($notice->toDatabase());
     }
 
     public function isDisabled(): bool

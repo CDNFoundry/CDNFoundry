@@ -843,7 +843,7 @@ class FleetWeb:
         return f'<input type="hidden" name="csrf" value="{esc(self.csrf)}">'
 
     def action_form(self, action: str, label: str, *, primary: bool = False, fields: str = "", confirm: str | None = None, inline: bool = False) -> str:
-        typed = (f'<label>Type <b>{esc(confirm)}</b> to confirm<input name="confirm" required autocomplete="off" pattern="{esc(confirm)}" placeholder="{esc(confirm)}"></label>' if confirm else "")
+        typed = (f'<label><span>Type <b>{esc(confirm)}</b> to confirm</span><input name="confirm" required autocomplete="off" pattern="{esc(confirm)}" placeholder="{esc(confirm)}"></label>' if confirm else "")
         return (f'<form class="{"inline" if inline else "stack"}" method="post" action="{action}">{self.csrf_field()}{fields}{typed}'
                 f'<button{" class=primary" if primary else ""}>{esc(label)}</button></form>')
 

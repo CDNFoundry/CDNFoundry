@@ -393,6 +393,9 @@ class EdgeAgentController extends Controller
             'count' => ['required', 'integer', 'between:1,2147483647'],
             'occurred_at' => ['required', 'integer', 'min:0'],
             'clients' => ['sometimes', 'integer', 'between:0,1000'],
+            // When the agent's running total began, in milliseconds, and the part of it that was on the cells before that.
+            'counted_since' => ['sometimes', 'integer', 'min:0'],
+            'inherited' => ['sometimes', 'integer', 'between:0,2147483647'],
         ], $advisoryDropped);
         $data['passive_origins'] = $this->advisoryEntries($request->input('passive_origins', []), [
             'domain' => ['required', 'string', 'max:253'],

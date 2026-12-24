@@ -5,6 +5,8 @@ No browser automation. The test starts one cell that trusts the Docker edge
 network for PROXY protocol and one that trusts nothing, plus an echoing origin.
 """
 
+import collections
+import concurrent.futures
 import json
 import os
 import pathlib
@@ -65,6 +67,21 @@ def wait_ready(name: str) -> None:
             return
         time.sleep(0.5)
     raise RuntimeError(f"{name} did not become ready")
+
+
+BURST = 900
+
+
+def burst(address: str, host: str, forwarded, source: str = "198.51.100.30") -> dict[int, int]:
+    """Status codes of many requests sent at once through one connection address, each naming a client in X-Forwarded-For."""
+    def one(index: int) -> int:
+        with socket.create_connection((address, 8081), timeout=10) as connection:
+            connection.sendall(proxy_header(source) + (f"GET / HTTP/1.1\r\nHost: {host}\r\nX-Forwarded-For: {forwarded(index)}\r\n"
+                                                       "Connection: close\r\n\r\n").encode())
+            return int(connection.makefile("rb").readline().split()[1])
+
+    with concurrent.futures.ThreadPoolExecutor(48) as pool:
+        return dict(collections.Counter(pool.map(one, range(BURST))))
 
 
 def main() -> None:
@@ -128,6 +145,15 @@ def main() -> None:
             assert chained["xff"] == "192.0.2.55", chained
             garbage = fetch(trusting, "198.51.100.7", {"X-Forwarded-For": "192.0.2.55, not-an-address"}, BEHIND_PROXY)
             assert garbage["xff"] == "198.51.100.7", garbage
+
+            # The request limit counts the client behind a trusted proxy, not the proxy: many visitors through one proxy are
+            # served, one visitor is still limited, and a client that is no trusted proxy gains nothing by naming others.
+            visitors = burst(trusting, BEHIND_PROXY, lambda index: f"192.0.2.{index % 200 + 1}")
+            assert visitors == {200: BURST}, visitors
+            one_visitor = burst(trusting, BEHIND_PROXY, lambda index: "192.0.2.250")
+            assert one_visitor.get(503, 0) > 0, one_visitor
+            forging = burst(trusting, HOST, lambda index: f"192.0.2.{index % 200 + 1}", source="198.51.100.40")
+            assert forging.get(503, 0) > 0, forging
 
             # A PROXY header from a peer outside the trusted network is ignored.
             ignored = fetch(untrusting, "198.51.100.9")

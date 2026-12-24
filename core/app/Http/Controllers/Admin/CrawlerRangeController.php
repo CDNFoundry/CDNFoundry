@@ -30,8 +30,8 @@ class CrawlerRangeController extends Controller
         }
         $accept = array_values($data['accept_size_change'] ?? []);
         AuditLog::record($request->user(), 'crawler_ranges.refresh_requested', SystemSetting::query()->findOrFail('crawlers'), ['accept_size_change' => $accept], $request->ip());
-        RefreshCrawlerRanges::dispatch($accept);
+        $operation = RefreshCrawlerRanges::request($accept, $request->user()->id);
 
-        return response()->json(['data' => ['status' => 'queued']], 202);
+        return response()->json(['data' => ['status' => 'queued', 'operation_id' => $operation->id]], 202);
     }
 }
