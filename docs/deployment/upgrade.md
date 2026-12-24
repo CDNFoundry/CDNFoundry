@@ -143,6 +143,12 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.11.0 to 2.12.0 {#from-2-11-0}
+
+- **DNS-only hosts:** a host with the `dns` role now runs a small agent that sets up its transfer key and zones. The
+  upgrade enrolls each `dns` host and starts the agent, so zones added while it had none arrive then. Compare its answer
+  for a new domain with another DNS node after the upgrade. See [DNS nodes](../operations/dns-nodes.md#add-a-node).
+
 ## From 2.10.0 to 2.11.0 {#from-2-10-0}
 
 - **Fleet:** check out `v2.11.0` in the Fleet checkout first, then upgrade as usual. Fleet trusts one new release image,
