@@ -4,6 +4,7 @@ namespace App\Filament\Domain\Resources\Domains\RelationManagers;
 
 use App\Filament\Admin\Pages\PlatformSettings as PlatformSettingsPage;
 use App\Filament\Domain\Resources\Domains\RelationManagers\Concerns\SyncsDomainPage;
+use App\Jobs\PushDomainLogs;
 use App\Jobs\TestLogPushDestination;
 use App\Models\AuditLog;
 use App\Models\Domain;
@@ -12,11 +13,14 @@ use App\Models\Operation;
 use App\Support\FilamentHelp;
 use App\Support\LogPush\DestinationData;
 use App\Support\LogPush\LogDatasets;
+use App\Support\LogPush\OtlpHeaders;
 use App\Support\PlatformSettings;
 use App\Support\RawRequestRows;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -55,10 +59,24 @@ class LogPushRelationManager extends RelationManager
         return app(PlatformSettings::class)->get('log_push', 'domain_user_log_push') === true;
     }
 
+    private static function otlpEnabled(): bool
+    {
+        return PushDomainLogs::allowed('otlp', app(PlatformSettings::class));
+    }
+
     /** A gap counted in the last day stays visible on the destination. */
     private static function missedRecently(LogPushDestination $record): bool
     {
-        return $record->missed_rows > 0 && $record->last_gap_at !== null && now()->subDay()->lt($record->last_gap_at);
+        return $record->missed_rows + $record->rejected_rows > 0 && $record->last_gap_at !== null && now()->subDay()->lt($record->last_gap_at);
+    }
+
+    private static function gap(LogPushDestination $record): string
+    {
+        return implode(' ', array_filter([
+            $record->missed_rows > 0 ? Number::format($record->missed_rows).' rows reached the log store too late to send.' : null,
+            $record->rejected_rows > 0 ? Number::format($record->rejected_rows).' rows were rejected by the receiver and are not sent again.' : null,
+            'The last was counted '.CarbonImmutable::parse($record->last_gap_at)->diffForHumans().'.',
+        ]));
     }
 
     public function table(Table $table): Table
@@ -72,36 +90,44 @@ class LogPushRelationManager extends RelationManager
                 $columns::make('datasets')->label('Logs')->badge()->color('gray')->formatStateUsing(fn (string $state): string => LogDatasets::ALL[$state] ?? $state),
                 $columns::make('status')->badge()->formatStateUsing(fn (string $state, $record): string => match (true) {
                     $record->consecutive_failures > 0 => 'Failing',
-                    self::missedRecently($record) => 'Rows missed',
+                    self::missedRecently($record) => $record->rejected_rows > 0 ? 'Rows rejected' : 'Rows missed',
                     default => ucfirst($state),
                 })
                     ->color(fn (string $state, $record): string => $record->consecutive_failures > 0 ? 'danger' : (self::missedRecently($record) ? 'warning' : ($state === 'active' ? 'success' : 'gray')))
-                    ->tooltip(fn ($record): ?string => self::missedRecently($record) ? Number::format((int) $record->missed_rows).' rows reached the log store too late to send. The last was counted '.$record->last_gap_at->diffForHumans().'.' : null),
+                    ->tooltip(fn (LogPushDestination $record): ?string => self::missedRecently($record) ? self::gap($record) : null),
                 $columns::make('last_delivery_at')->label(FilamentHelp::label('Last delivery', 'When a batch last reached the destination. Nothing is sent while the domain has no new log rows.'))->since()->placeholder('Not yet'),
                 $columns::make('lag_seconds')->label(FilamentHelp::label('Lag', 'How old the newest delivered row was when it was sent. A destination that keeps failing falls further behind.'))
                     ->formatStateUsing(fn ($state): string => $state === null ? 'None' : Number::format((int) $state).' s')->alignEnd(),
                 $columns::make('consecutive_failures')->label(FilamentHelp::label('Failures', 'Deliveries that failed in a row. It returns to 0 after a success. The last error appears on hover.'))
                     ->tooltip(fn ($record): ?string => $record->last_error)->alignEnd(),
-                $columns::make('bytes_pushed')->label(FilamentHelp::label('Sent', 'Compressed bytes delivered so far.'))->formatStateUsing(fn ($state): string => Number::fileSize((int) $state))->alignEnd()->toggleable(isToggledHiddenByDefault: true),
+                $columns::make('bytes_pushed')->label(FilamentHelp::label('Sent', 'Bytes delivered so far.'))->formatStateUsing(fn ($state): string => Number::fileSize((int) $state))->alignEnd()->toggleable(isToggledHiddenByDefault: true),
             ])->headerActions([
                 Action::make('addDestination')->label('Add destination')->icon('phosphor-plus')->visible(fn (): bool => self::enabled())->modalWidth('lg')
                     ->modalDescription('Rows of this domain only. Delivery starts with the next new row.')
                     ->schema([
                         TextInput::make('name')->label('Name')->placeholder('Security team SIEM')->required()->maxLength(100),
-                        Select::make('kind')->label(FilamentHelp::label('Type', 'HTTPS posts compressed JSON lines to your endpoint. S3 writes one object per batch to an S3-compatible bucket.'))
-                            ->options(['https' => 'HTTPS endpoint', 's3' => 'S3-compatible storage'])->default('https')->live()->required(),
+                        Select::make('kind')->label(FilamentHelp::label('Type', 'HTTPS posts JSON lines to your endpoint. S3 writes one object per batch to an S3-compatible bucket. OpenTelemetry sends OTLP over HTTPS to a collector or observability service.'))
+                            ->options(fn (): array => ['https' => 'HTTPS endpoint', 's3' => 'S3-compatible storage', ...(self::otlpEnabled() ? ['otlp' => 'OpenTelemetry (OTLP)'] : [])])->default('https')->live()->required(),
                         CheckboxList::make('datasets')->label(FilamentHelp::label('Logs', 'HTTP requests are every request served for the domain. Security events are the requests the platform blocked or flagged. DNS queries are questions answered for your zone.'))
                             ->options(LogDatasets::ALL)->default([LogDatasets::HTTP_REQUESTS])->required(),
                         TextInput::make('url')->label('Endpoint URL')->placeholder('https://logs.example.com/ingest')->url()->visible(fn (Get $get): bool => $get('kind') === 'https')->required(fn (Get $get): bool => $get('kind') === 'https'),
+                        TextInput::make('url')->key('otlp_url')->label(FilamentHelp::label('OTLP endpoint', 'The base address of your OTLP over HTTP receiver. The platform adds /v1/logs.'))
+                            ->placeholder('https://otel.example.com:4318')->url()->visible(fn (Get $get): bool => $get('kind') === 'otlp')->required(fn (Get $get): bool => $get('kind') === 'otlp'),
+                        Repeater::make('headers')->label(FilamentHelp::label('Headers', 'Sent with every request, for example an API key your service asks for. Names and values are stored encrypted and never shown again.'))
+                            ->schema([
+                                TextInput::make('name')->label('Header name')->placeholder('x-api-key')->required()->maxLength(64)->autocomplete(false),
+                                self::secretInput('value')->label('Header value')->required()->maxLength(2048),
+                            ])->columns(2)->default([])->maxItems(OtlpHeaders::MAX)->reorderable(false)->addActionLabel('Add header')
+                            ->visible(fn (Get $get): bool => $get('kind') === 'otlp'),
                         Select::make('auth')->label(FilamentHelp::label('Authentication', 'Bearer sends your token in the Authorization header. Signature adds an X-CDNFoundry-Signature header (HMAC-SHA256 of the body) and shows you the signing secret once.'))
                             ->options(['hmac' => 'Signature (HMAC)', 'bearer' => 'Bearer token'])->default('hmac')->live()->visible(fn (Get $get): bool => $get('kind') === 'https'),
-                        TextInput::make('bearer_token')->label('Bearer token')->password()->revealable()->placeholder('d1f2a3b4c5d6e7f8')->visible(fn (Get $get): bool => $get('kind') === 'https' && $get('auth') === 'bearer')->required(fn (Get $get): bool => $get('kind') === 'https' && $get('auth') === 'bearer'),
+                        self::secretInput('bearer_token')->label('Bearer token')->revealable()->placeholder('d1f2a3b4c5d6e7f8')->visible(fn (Get $get): bool => $get('kind') === 'https' && $get('auth') === 'bearer')->required(fn (Get $get): bool => $get('kind') === 'https' && $get('auth') === 'bearer'),
                         TextInput::make('endpoint')->label('Endpoint')->placeholder('https://s3.eu-west-1.amazonaws.com')->url()->visible(fn (Get $get): bool => $get('kind') === 's3')->required(fn (Get $get): bool => $get('kind') === 's3'),
                         TextInput::make('bucket')->label('Bucket')->placeholder('cdn-logs')->visible(fn (Get $get): bool => $get('kind') === 's3')->required(fn (Get $get): bool => $get('kind') === 's3'),
                         TextInput::make('region')->label('Region')->placeholder('eu-west-1')->visible(fn (Get $get): bool => $get('kind') === 's3')->required(fn (Get $get): bool => $get('kind') === 's3'),
                         TextInput::make('prefix')->label(FilamentHelp::label('Folder', 'Optional path inside the bucket. Objects are written under folder/domain/log/date.'))->placeholder('cdnfoundry')->visible(fn (Get $get): bool => $get('kind') === 's3'),
                         TextInput::make('access_key')->label('Access key')->placeholder('AKIAIOSFODNN7EXAMPLE')->visible(fn (Get $get): bool => $get('kind') === 's3')->required(fn (Get $get): bool => $get('kind') === 's3'),
-                        TextInput::make('secret_key')->label('Secret key')->password()->revealable()->placeholder('wJalrXUtnFEMI/K7MDENG')->visible(fn (Get $get): bool => $get('kind') === 's3')->required(fn (Get $get): bool => $get('kind') === 's3'),
+                        self::secretInput('secret_key')->label('Secret key')->revealable()->placeholder('wJalrXUtnFEMI/K7MDENG')->visible(fn (Get $get): bool => $get('kind') === 's3')->required(fn (Get $get): bool => $get('kind') === 's3'),
                         Toggle::make('truncate_client_ip')->label(FilamentHelp::label('Truncate client addresses', 'Sends 203.0.113.0 instead of 203.0.113.77, and the first 48 bits of an IPv6 address. Use it when your receiver should not hold full addresses.')),
                     ])->action(fn (array $data) => $this->create($data)),
                 Action::make('logPushSettings')->label('Log push settings')->icon('phosphor-sliders-horizontal')
@@ -109,7 +135,7 @@ class LogPushRelationManager extends RelationManager
                     ->url(fn (): string => PlatformSettingsPage::getUrl(panel: 'admin').'#settings-log-push')
                     ->visible(fn (): bool => auth()->user()?->isAdmin() === true && ! self::enabled()),
             ])->recordActions([
-                Action::make('test')->label('Send test')->icon('phosphor-paper-plane-tilt')->visible(fn (): bool => self::enabled())->action(fn (LogPushDestination $record) => $this->test($record)),
+                Action::make('test')->label('Send test')->icon('phosphor-paper-plane-tilt')->visible(fn (LogPushDestination $record): bool => PushDomainLogs::allowed($record->kind, app(PlatformSettings::class)))->action(fn (LogPushDestination $record) => $this->test($record)),
                 Action::make('toggle')->label(fn (LogPushDestination $record): string => $record->status === 'paused' ? 'Resume' : 'Pause')->icon('phosphor-pause')
                     ->action(fn (LogPushDestination $record) => $this->setStatus($record, $record->status === 'paused' ? 'active' : 'paused')),
                 DeleteAction::make()->using(fn (LogPushDestination $record): bool => $this->remove($record)),
@@ -120,8 +146,16 @@ class LogPushRelationManager extends RelationManager
             ->paginated(false);
     }
 
+    /** A credential field that a browser or password manager leaves empty, so a saved password cannot land in it. */
+    private static function secretInput(string $name): TextInput
+    {
+        return TextInput::make($name)->password()->autocomplete('new-password')
+            ->extraInputAttributes(['data-1p-ignore' => 'true', 'data-lpignore' => 'true', 'data-bwignore' => 'true', 'data-form-type' => 'other']);
+    }
+
     private function create(array $data): void
     {
+        abort_unless(PushDomainLogs::allowed((string) ($data['kind'] ?? ''), app(PlatformSettings::class)), 403);
         try {
             $validated = DestinationData::validate($data);
             $domain = $this->getOwnerRecord();

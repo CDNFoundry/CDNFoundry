@@ -110,6 +110,7 @@ ol.roadmap { list-style: none; padding: 0; margin: 0; display: grid; border-radi
 ol.roadmap li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; padding: 0.625rem 1rem; border-top: 1px solid var(--hairline); }
 ol.roadmap li:first-child { border-top: 0; }
 h3 { margin: 1.25rem 0 0.5rem; }
+h3.command-group { font-size: 0.875rem; font-weight: 600; color: var(--strong); }
 code { overflow-wrap: anywhere; }
 /* Inline code keeps to the line height of its text, so a change in the monospace font metrics never moves the lines around it. */
 :not(pre) > code { line-height: 1; }

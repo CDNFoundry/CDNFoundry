@@ -19761,6 +19761,9 @@
                                                         "format": "date-time"
                                                     },
                                                     "missed_rows": {},
+                                                    "rejected_rows": {
+                                                        "type": "integer"
+                                                    },
                                                     "next_retry_at": {
                                                         "type": [
                                                             "string",
@@ -19834,7 +19837,8 @@
                                     "kind": {
                                         "enum": [
                                             "https",
-                                            "s3"
+                                            "s3",
+                                            "otlp"
                                         ],
                                         "type": "string"
                                     },
@@ -19865,6 +19869,14 @@
                                             "null"
                                         ],
                                         "maxLength": 2048
+                                    },
+                                    "headers": {
+                                        "type": [
+                                            "array",
+                                            "object",
+                                            "null"
+                                        ],
+                                        "maxItems": 10
                                     },
                                     "auth": {
                                         "enum": [
@@ -19981,6 +19993,9 @@
                                                     "format": "date-time"
                                                 },
                                                 "missed_rows": {},
+                                                "rejected_rows": {
+                                                    "type": "integer"
+                                                },
                                                 "next_retry_at": {
                                                     "type": [
                                                         "string",
@@ -20052,6 +20067,9 @@
                                                     "format": "date-time"
                                                 },
                                                 "missed_rows": {},
+                                                "rejected_rows": {
+                                                    "type": "integer"
+                                                },
                                                 "next_retry_at": {
                                                     "type": [
                                                         "string",
@@ -20320,6 +20338,9 @@
                                                     "format": "date-time"
                                                 },
                                                 "missed_rows": {},
+                                                "rejected_rows": {
+                                                    "type": "integer"
+                                                },
                                                 "next_retry_at": {
                                                     "type": [
                                                         "string",
@@ -20391,6 +20412,9 @@
                                                     "format": "date-time"
                                                 },
                                                 "missed_rows": {},
+                                                "rejected_rows": {
+                                                    "type": "integer"
+                                                },
                                                 "next_retry_at": {
                                                     "type": [
                                                         "string",

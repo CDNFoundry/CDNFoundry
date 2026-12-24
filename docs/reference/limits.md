@@ -290,6 +290,9 @@ objects until it fits.
 | Domains with their own [usage counters](../guides/edges.md#usage-counters) in one cell, until it restarts | 20,000; further domains are counted as unattributed |
 | Usage counter memory of one cell | 24 MiB for counters and 16 MiB for closed buckets, fixed |
 | Usage report request from an edge | At most 24 reports, and about 1 MiB unless one report alone is larger; the control plane accepts 4 MiB |
+| [Log push](../guides/log-push.md) destinations per domain | 2 by default, set by the administrator |
+| Log push batch | 1,000 to 50,000 rows as set; an OTLP request holds at most 5,000 log records |
+| Custom headers of an OTLP destination | 10, each value up to 2,048 printable ASCII characters |
 | Raw event TTL | 7 days |
 | Hourly aggregate TTL | 400 days |
 | Daily aggregate TTL | 3 years |

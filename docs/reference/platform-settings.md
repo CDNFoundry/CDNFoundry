@@ -388,6 +388,7 @@ A list that is on is downloaded in the background and only labels [Investigate](
 | Field | Default | Allowed |
 | --- | --- | --- |
 | `domain_user_log_push` | off | on or off |
+| `otlp_export` | off | on or off |
 | `max_destinations_per_domain` | 2 | 1–5 |
 | `max_destinations` | 2,000 | 1–20,000 |
 | `batch_rows` | 5,000 | 100–50,000 |
@@ -397,6 +398,7 @@ A list that is on is downloaded in the background and only labels [Investigate](
 | `failure_notify_after` | 5 | 1–100 |
 
 - `domain_user_log_push`: lets domain users push the logs of their own domains to an endpoint they control. When turned off, every push stops within a minute and the destinations are kept. Central platform logs are not affected. See [Log push](../guides/log-push.md).
+- `otlp_export`: lets domain users add [OpenTelemetry destinations](../guides/log-push.md#opentelemetry-logs). It also needs `domain_user_log_push`. When turned off, OTLP destinations are kept and stop within a minute.
 - `max_destinations`: bounds the worker time spent each minute across all domains.
 - `batch_rows` and `max_batches_per_run`: one delivery carries at most this many rows, and a destination that is behind sends at most this many deliveries a minute, so it catches up over several minutes.
 - `ingest_margin_seconds`: each run leaves this many seconds for rows still on their way into ClickHouse. A larger margin delays every delivery by as much.

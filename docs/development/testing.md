@@ -146,6 +146,9 @@ Two tests are not in this CI target because they failed on shared runners and we
   seconds. Run it by hand with `python3 tests/e2e/edge_distribution.py` on a running development stack.
 - OpenResty runtime traffic (`openresty_runtime.py`): run it with `make dev-cache-e2e` or `make dev-compression-e2e`.
 
+`otlp_export.py` checks [OpenTelemetry log export](../guides/log-push.md#opentelemetry-logs) against a real OpenTelemetry
+Collector, with its own network and containers.
+
 Expensive jobs run separately:
 
 | Command | Runs |

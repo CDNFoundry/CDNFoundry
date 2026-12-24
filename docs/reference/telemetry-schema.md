@@ -75,7 +75,7 @@ stored event. The indexes cover rows written after the migration that adds them.
 | `upload_reason` | a reason code such as `clean`, `malware`, `no_file`, `split_upload`, `archive_limit`, or `scanner_unavailable`; never a file name or content |
 | `upload_engine` | `clamav <version>/<signature database number>`, or empty when the scanner did not answer |
 | `request_time_ms` | unsigned integer, 0 when the timing is missing or over 3,600 seconds |
-| `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt |
+| `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt of the cell's public listener, which connects to the cell's own origin hop |
 | `edge_ttfb_ms` | nullable unsigned integer: milliseconds from the first byte of the request to the cell sending the response headers. Null when the cell did not reach that point, such as a TLS error, and never 0 for a missing sample. A value above `request_time_ms` is capped to it |
 | `server_protocol` | `h2`, `h3`, `http/1.1`, or empty |
 | `ssl_protocol`, `ssl_cipher` | 16 and 64 characters |

@@ -66,6 +66,8 @@ shown in the **TLS** card. Procedures: [DNS](../../guides/dns.md),
 shows while **Platform settings → Origin load balancing** is on, or while the
 domain still has a pool.
 
+<Screenshot name="app-origin-pools" alt="The Origin pools tab with one pool of two weighted origins, in the seeded test stack." caption="Origin pools. The numbers after the origins are their weights." />
+
 | Column | What it shows |
 | --- | --- |
 | **Pool** | The pool's name |
@@ -148,7 +150,9 @@ checks. Filter by **Source** to separate people from the platform.
 
 Shown when the platform allows domain users to push logs, or when the domain
 already has a destination. **Add destination** sends this domain's request logs
-to your own HTTPS endpoint or storage bucket; **Send test** checks it. Procedure:
+to your own HTTPS endpoint or storage bucket, and, when the administrator allows it, as
+[OpenTelemetry logs](../../guides/log-push.md#opentelemetry-logs); **Send test** checks it. The **Status** column
+reads *Rows missed* or *Rows rejected* for a day after rows were lost. Procedure:
 [Log push](../../guides/log-push.md).
 
 ## WAF exclusions

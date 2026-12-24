@@ -141,6 +141,16 @@ def test_every_form_is_on_its_page_with_each_of_its_fields(served) -> None:
             assert f'name="{field.name}"' in found.group(0), (command.key, field.option)
 
 
+def test_the_databases_forms_each_stand_under_one_heading(served) -> None:
+    web, port = served
+    named = [key for keys in wc.DATABASE_GROUPS.values() for key in keys]
+    assert sorted(named) == sorted(c.key for c in wc.on_page("/databases")), "every form of the page is under exactly one heading"
+    body = get(port, "/databases")[1]
+    order = re.findall(r'<h3 class="command-group">([^<]+)</h3>|<details class="help" data-testid="command-([a-z-]+)">', body)
+    assert [heading or key for heading, key in order] == [item for heading, keys in wc.DATABASE_GROUPS.items() for item in (heading, *keys)]
+    assert 'class="command-group"' not in get(port, "/clusters")[1]
+
+
 def test_an_action_is_finished_only_after_it_is_recorded_and_unlocked(served, monkeypatch) -> None:
     web, _ = served
     record, seen = web.vault.record, []

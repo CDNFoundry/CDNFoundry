@@ -189,6 +189,7 @@ const guides = [
       { text: 'Investigate', link: '/guides/investigate' },
       { text: 'Notifications', link: '/guides/notifications' },
       { text: 'Log push', link: '/guides/log-push' },
+      { text: 'Connect OpenTelemetry tools', link: '/guides/opentelemetry' },
       { text: 'Assistant', link: '/guides/assistant' }
     ]
   }

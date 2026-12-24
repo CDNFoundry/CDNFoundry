@@ -67,6 +67,8 @@ platform serves while you examine an incident.
    to a few minutes; reload the page.
 3. A line that ends in **Last try refused** names why, and the earlier list is kept.
 
+<Screenshot name="admin-settings-crawlers" alt="The Verified crawlers settings group with the Verify crawlers switch on and the address lists below it, in the seeded test stack." caption="Verified crawlers. The address lists show only while the feature is on." />
+
 See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
 [settings reference](../../reference/platform-settings.md#verified-crawlers).
 
@@ -94,7 +96,8 @@ are kept. The GeoIP database stale threshold is under **Telemetry retention and
 privacy**.
 
 Some settings switch whole screens on or off for domain users: **Request logs**
-shows the **Request logs** page, **Log push** shows the **Log push** tab, and
+shows the **Request logs** page, **Log push** shows the **Log push** tab, its
+OpenTelemetry switch adds that destination type there, and
 domain-user channels under **Notifications** show the **Notifications** page.
 **Investigate** shows the **Investigate** page in both panels, and **Public
 threat lists** labels its results. See [Investigate](../../guides/investigate.md).
