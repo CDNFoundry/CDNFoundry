@@ -84,6 +84,7 @@ class GenerateOpenApi extends Command
         'dns' => 'DNS', 'origin-pools' => 'DNS', 'analytics' => 'Analytics', 'usage' => 'Analytics', 'logs' => 'Logs', 'log-exports' => 'Logs', 'log-push' => 'Logs',
         'cache' => 'Cache', 'tls' => 'TLS', 'request-rules' => 'Request rules', 'security' => 'Security', 'waf' => 'Security', 'safe-upload' => 'Security',
         'reputation-sharing' => 'Security', 'incident' => 'Security', 'notification-channels' => 'Notifications', 'operations' => 'Operations',
+        'investigate' => 'Investigate',
     ];
 
     /** Administrator tags by the first segment after /admin; names differ from the account tags so each is unique. */
@@ -100,6 +101,7 @@ class GenerateOpenApi extends Command
         'Security' => 'Firewall, WAF, rate limits, challenges, upload scanning and incident controls.',
         'Notifications' => 'Where your alerts are sent.',
         'Operations' => 'Follow the asynchronous work a change started.',
+        'Investigate' => 'One report about an address, network, AS number, domain, URL or request ID.',
         'Platform analytics' => 'Traffic and usage across every domain, edge and cell.',
         'Platform logs' => 'Request, error, security and edge logs across the platform.',
         'Audit log' => 'Who changed what, and when.',
@@ -162,6 +164,9 @@ class GenerateOpenApi extends Command
                                 $parameters[] = array_filter(['name' => $field, 'in' => 'query', 'required' => $describer->isRequired($list), 'schema' => $describer->fieldSchema($list) ?: (object) []], fn ($value): bool => $value !== false);
                             }
                         }
+                    }
+                    if ($method === 'get' && $path === '/investigate') {
+                        $parameters = array_map(fn (array $parameter): array => ($parameter['name'] ?? '') !== 'window' ? $parameter : [...$parameter, 'description' => 'An administrator\'s search of all domains for a network or an AS number covers at most 24h. The answer then has window 24h and says why in window_note.'], $parameters);
                     }
                     if ($idempotent) {
                         $parameters[] = ['$ref' => '#/components/parameters/IdempotencyKey'];

@@ -234,6 +234,7 @@ that the variable is ignored. See [Platform settings](platform-settings.md#certi
 | `CLICKHOUSE_URL` | telemetry/control query | Local `http://clickhouse:8123` or verified external endpoint |
 | `CLICKHOUSE_DATABASE` | internal/default | Database queried by Laravel; Compose fixes `cdnf` |
 | `GEOIP_DATABASE` | edge runtime | MMDB file path; Compose fixes `/mmdb/GeoLite2-City.mmdb` |
+| `GEOIP_ASN_DATABASE` | edge runtime, control query | MMDB file with network numbers; default `/mmdb/GeoLite2-ASN.mmdb`. The Investigate page reads it for the AS number of an address |
 | `PROMETHEUS_URL` | optional control | Default `http://prometheus:9090` |
 | `LOKI_URL` | optional control | Default `http://loki:3100`. The health page checks Loki readiness here. |
 | `ALERTMANAGER_URL` | optional control | Default `http://alertmanager:9093`. The health page reads the running configuration from it to report whether alerts have a receiver |

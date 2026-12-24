@@ -373,6 +373,10 @@ different menus. Check the condition before you suspect a fault:
 | Missing | Shown when |
 | --- | --- |
 | **Request logs** in either panel | **Platform settings → Request logs** is on |
+| **Investigate** in either panel | **Platform settings → Investigate** is on |
+| **Look up** on an Investigate report | Outside domain lookups are on, and the report is about a domain or a URL |
+| **Block**, **Challenge**, or **Add to IP list** on Investigate | The searched value can be used in a rule: an address, network or AS number, or a URL of a domain you manage. **Add to IP list** takes only an address or network |
+| **Public threat lists** on an Investigate report | A list that covers the searched kind of value is on |
 | **Origin pools** tab on a domain | **Platform settings → Origin load balancing** is on, or the domain still has a pool |
 | **Load balancing** on a proxied record | The domain has a pool and pools are offered, or the record still uses pools |
 | **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |

@@ -14,12 +14,18 @@ use Tests\TestCase;
  * Panel and API queries across domains read the rollups. Raw request and DNS events are read for one domain and a bounded
  * window, except by the request log itself. This test sends every store call that accepts more than one domain with no
  * domain and with a set of domains, and fails when a call reaches a raw table. A store method that takes a domain scope and
- * is neither listed here nor in the request log family fails the test, so a new query has to say which side it is on.
+ * is neither listed here nor in one of the raw families below fails the test, so a new query has to say which side it is on.
  */
 class AnalyticsRollupGuardTest extends TestCase
 {
     /** The request log reads raw events across domains by design; its window is at most 24 hours and one page of rows. */
     private const REQUEST_LOG = ['logs', 'logEvents', 'logOutcomes', 'exportLogEvents'];
+
+    /**
+     * Investigate looks up one value in stored events across the viewer's domains by design. Its window is at most seven days
+     * (24 hours for a network or AS number over all domains, see InvestigateTest), with a row limit and a shared time budget.
+     */
+    private const INVESTIGATION = ['subjectTotals', 'subjectBreakdown', 'subjectDecisions', 'subjectRequests', 'subjectDnsQueries'];
 
     private const RAW_TABLES = ['cdnf.edge_events', 'cdnf.dns_events'];
 
@@ -41,7 +47,7 @@ class AnalyticsRollupGuardTest extends TestCase
 
     public function test_every_store_call_that_accepts_a_set_is_covered_by_this_guard(): void
     {
-        $covered = [...array_keys($this->calls(new Domain, $this->range())), ...self::REQUEST_LOG];
+        $covered = [...array_keys($this->calls(new Domain, $this->range())), ...self::REQUEST_LOG, ...self::INVESTIGATION];
 
         $this->assertEqualsCanonicalizing(array_unique($covered), array_unique($this->everyMultiDomainEntryPoint()));
     }

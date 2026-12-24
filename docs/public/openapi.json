@@ -75,6 +75,10 @@
             "description": "Follow the asynchronous work a change started."
         },
         {
+            "name": "Investigate",
+            "description": "One report about an address, network, AS number, domain, URL or request ID."
+        },
+        {
             "name": "Platform analytics",
             "description": "Traffic and usage across every domain, edge and cell."
         },
@@ -158,7 +162,8 @@
                 "Request rules",
                 "Security",
                 "Notifications",
-                "Operations"
+                "Operations",
+                "Investigate"
             ]
         },
         {
@@ -11638,6 +11643,8 @@
                                 "revision_history",
                                 "notifications",
                                 "request_logs",
+                                "investigate",
+                                "threat_lists",
                                 "log_push",
                                 "account_limits",
                                 "protection",
@@ -11696,6 +11703,8 @@
                                 "revision_history",
                                 "notifications",
                                 "request_logs",
+                                "investigate",
+                                "threat_lists",
                                 "log_push",
                                 "account_limits",
                                 "protection",
@@ -29281,6 +29290,174 @@
                 "responses": {
                     "200": {
                         "$ref": "#/components/responses/Success"
+                    }
+                }
+            }
+        },
+        "/investigate": {
+            "get": {
+                "operationId": "get.investigate",
+                "summary": "Get investigate",
+                "tags": [
+                    "Investigate"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 2048
+                        }
+                    },
+                    {
+                        "name": "window",
+                        "in": "query",
+                        "schema": {
+                            "enum": [
+                                "1h",
+                                "24h",
+                                "7d"
+                            ],
+                            "type": "string"
+                        },
+                        "description": "An administrator's search of all domains for a network or an AS number covers at most 24h. The answer then has window 24h and says why in window_note."
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    }
+                }
+            }
+        },
+        "/investigate/lookup": {
+            "post": {
+                "operationId": "post.investigate.lookup",
+                "summary": "Lookup investigate",
+                "tags": [
+                    "Investigate"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "q": {
+                                        "type": "string",
+                                        "maxLength": 2048
+                                    }
+                                },
+                                "required": [
+                                    "q"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful response.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "operation_id": {},
+                                                "status": {}
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "A desired-state resource was created.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "operation_id": {},
+                                                "status": {}
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
                     }
                 }
             }

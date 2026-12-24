@@ -123,3 +123,24 @@ says **Request rows are sampled**; see
 [log push](domain-tabs.md#log-push).
 
 Filters, limits, and exports in detail: [Request logs](../../guides/logs.md).
+
+## Investigate
+
+**Where:** **Observe → Investigate**, at `/app/investigate`.
+**Who:** domain users, when the platform enables Investigate. You see only your
+own domains, and client addresses are masked.
+
+This screen has no screenshot yet.
+
+1. Type an address, network, AS number, domain, URL or request ID, pick the time
+   range, and choose **Search**. If you type one address, the whole masked network
+   is searched and the page says so.
+2. Read the report. Parts that the analytics store cannot answer say that they are
+   unavailable.
+3. To act, choose **Block**, **Challenge** or **Add to IP list**, pick one of your
+   verified domains, and confirm. The rule or list entry appears on the domain's
+   **Security** tab.
+4. For a domain or URL, **Look up**, when the platform allows it, reads DNS,
+   registration and certificate details. Only the domain name is sent.
+
+Details: [Investigate](../../guides/investigate.md).
