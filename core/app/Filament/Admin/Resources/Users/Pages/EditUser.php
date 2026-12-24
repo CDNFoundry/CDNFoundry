@@ -5,6 +5,7 @@ namespace App\Filament\Admin\Resources\Users\Pages;
 use App\Filament\Admin\Resources\Users\UserResource;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\Protection\Freeze;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
@@ -42,7 +43,9 @@ class EditUser extends EditRecord
                         $locked = User::query()->lockForUpdate()->findOrFail($user->getKey());
                         abort_if($locked->is(auth()->user()), 422, 'You cannot disable your own account.');
                         $disabling = ! $locked->isDisabled();
-                        $locked->forceFill(['disabled_at' => $disabling ? now() : null])->save();
+                        $save = fn (): bool => $locked->forceFill(['disabled_at' => $disabling ? now() : null])->save();
+                        // Disabling stays possible while frozen; enabling an account does not.
+                        $disabling ? Freeze::allow($save) : $save();
                         if ($disabling) {
                             $locked->tokens()->delete();
                         }
