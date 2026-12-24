@@ -14,6 +14,7 @@ use App\Http\Middleware\EnsureHorizonAdmin;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\IdempotentRequest;
 use App\Http\Middleware\RecordRequestMetrics;
+use App\Http\Middleware\RefuseWhileFrozen;
 use App\Http\Middleware\RequireServingEdge;
 use App\Http\Middleware\RestrictToManagementNetworks;
 use App\Http\Middleware\SendContentSecurityPolicy;
@@ -55,6 +56,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'token.scope' => EnforceTokenScope::class,
             'admin' => EnsureUserIsAdmin::class,
             'domain.verified' => EnsureDomainIsVerified::class,
+            'freeze' => RefuseWhileFrozen::class,
             'idempotent' => IdempotentRequest::class,
             'horizon.admin' => EnsureHorizonAdmin::class,
             'edge.auth' => AuthenticateEdge::class,

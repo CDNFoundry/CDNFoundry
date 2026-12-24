@@ -2,13 +2,17 @@
 
 namespace App\Providers;
 
+use App\Filament\Shared\ProtectionNotices;
 use App\Models\ApiToken;
 use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Models\User;
 use App\Support\AccountLimits;
 use App\Support\ControlPlaneMetrics;
+use App\Support\Impersonation;
 use App\Support\PlatformSettings;
+use App\Support\Protection\Freeze;
+use App\Support\Protection\Protection;
 use App\Support\TrimmedFailedJobProvider;
 use Filament\Forms\Components\TagsInput;
 use Filament\Support\Facades\FilamentTimezone;
@@ -17,12 +21,18 @@ use Filament\Tables\Columns\TextColumn;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Console\Events\CommandFinished;
+use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Failed\DatabaseUuidFailedJobProvider;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,6 +40,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Octane\OctaneServiceProvider;
 use Laravel\Sanctum\Sanctum;
+use WeakMap;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -39,6 +50,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(PlatformSettings::class, fn (): PlatformSettings => new PlatformSettings);
+        $this->app->scoped(Freeze::class);
         // The optional Octane mode: the package is not auto-discovered, so PHP-FPM, Horizon and the scheduler never load it.
         if (config('octane.application_server') === 'octane') {
             $this->app->register(OctaneServiceProvider::class);
@@ -79,12 +91,15 @@ class AppServiceProvider extends ServiceProvider
             $_ENV['PGSSLROOTCERT'] = $_SERVER['PGSSLROOTCERT'] = $root;
         }
         Sanctum::usePersonalAccessTokenModel(ApiToken::class);
+        // A token limited to networks is not a credential from anywhere else.
+        Sanctum::authenticateAccessTokensUsing(fn (ApiToken $token, bool $valid): bool => $valid && $token->allowsAddress(request()->ip()));
         // An empty cell in a clickable row would be a link with no name, so every empty value shows a dash.
         // A switched-off flag is not a failure: it shows a grey dash, never a red cross.
         IconColumn::configureUsing(fn (IconColumn $column) => $column->falseIcon('phosphor-minus')->falseColor('gray'));
         TextColumn::configureUsing(fn (TextColumn $column) => $column->placeholder('—'));
         // List fields say how to add a value instead of Filament's "New tag".
         TagsInput::configureUsing(fn (TagsInput $input) => $input->placeholder('Type a value and press Enter'));
+        ProtectionNotices::register();
         FilamentTimezone::set(fn (): string => app(PlatformSettings::class)->displayTimezone());
 
         // Sign-ins are counted by result and by which surface asked, so a failed-login burst is visible.
@@ -93,13 +108,24 @@ class AppServiceProvider extends ServiceProvider
             // Panel sign-ins are audited like API sign-ins, so a new network is visible to the SOC.
             if ($event->user instanceof User) {
                 AuditLog::record($event->user, 'auth.login', $event->user, ['surface' => 'panel'], request()->ip());
+                // A password entered now is a confirmation. A remembered or borrowed sign-in is not.
+                if ($event->guard === 'web' && request()->hasSession() && ! Impersonation::active() && ! Auth::guard('web')->viaRemember()) {
+                    Protection::markConfirmed($event->user);
+                }
             }
         });
         Event::listen(Failed::class, fn (Failed $event) => ControlPlaneMetrics::recordLogin(false, ($event->user->type ?? null) === 'admin' ? 'admin' : 'domain'));
 
         Queue::before(function (JobProcessing $event): void {
             Context::add('job_id', $event->job->uuid() ?? $event->job->getJobId());
+            // A job on a real queue was accepted before; a freeze does not stop it. One run inside the request is not.
+            if (! in_array(config("queue.connections.{$event->connectionName}.driver"), ['sync', 'deferred', null], true)) {
+                app(Freeze::class)->jobStarting();
+            }
         });
+        $this->guardFrozenWrites();
+        Event::listen(CommandStarting::class, fn (CommandStarting $event) => app(Freeze::class)->commandStarting($event->command));
+        Event::listen(CommandFinished::class, fn () => app(Freeze::class)->commandFinished());
         $clearJobContext = static fn (JobProcessed|JobExceptionOccurred $event) => Context::forget('job_id');
         Queue::after($clearJobContext);
         Queue::exceptionOccurred($clearJobContext);
@@ -140,5 +166,23 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('change-log-delivery', fn (Request $request): Limit => Limit::perMinute((int) config('change_log.delivery.requests_per_minute'))->by((string) ($request->header('X-Edge-Certificate-Serial') ?: $request->ip())));
         RateLimiter::for('purge-log', fn (Request $request): Limit => Limit::perMinute((int) config('change_log.purge_log.requests_per_minute'))->by((string) ($request->header('X-Edge-Certificate-Serial') ?: $request->ip())));
         RateLimiter::for('edge-agent', fn (Request $request): Limit => Limit::perMinute(app(PlatformSettings::class)->integer('rate_limits', 'edge_agent_per_minute'))->by((string) ($request->header('X-Edge-Certificate-Serial') ?: $request->ip())));
+    }
+
+    /**
+     * The freeze is judged where every change ends up, so no endpoint, action or command can leave it out. It is attached
+     * to each connection of the control database as it is made, because the Octane mode drops connections between requests.
+     */
+    private function guardFrozenWrites(): void
+    {
+        $guarded = new WeakMap;
+        $guard = function (Connection $connection) use ($guarded): void {
+            if ($connection->getName() !== config('database.default') || isset($guarded[$connection])) {
+                return;
+            }
+            $guarded[$connection] = true;
+            $connection->beforeExecuting(fn (string $query, array $bindings, Connection $connection) => app(Freeze::class)->inspect($query, $connection));
+        };
+        Event::listen(ConnectionEstablished::class, fn (ConnectionEstablished $event) => $guard($event->connection));
+        $guard(DB::connection());
     }
 }

@@ -7,6 +7,7 @@ use App\Jobs\SealAuditChain;
 use App\Models\IdempotencyKey;
 use App\Support\Cluster;
 use App\Support\ControlPlane;
+use App\Support\Protection\Freeze;
 use App\Support\ResticBackupRepository;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -91,6 +92,12 @@ Schedule::call(fn () => Artisan::call('cdnf:development:demo', ['--heartbeat' =>
 // With several application nodes, only the scheduler that holds the lease runs them.
 foreach (Schedule::events() as $event) {
     $event->when(fn (): bool => ControlPlane::mayRun() && Cluster::leads())->onOneServer();
+    // While frozen, nothing that deletes evidence or removes a domain runs.
+    foreach (Freeze::SCHEDULE_PAUSED as $paused) {
+        if (str_contains($event->command.' '.$event->description, $paused)) {
+            $event->skip(fn (): bool => Freeze::active());
+        }
+    }
     // A command lost with its node must not stay marked as running for the framework's day.
     if (Cluster::enabled() && $event->withoutOverlapping) {
         $event->expiresAt = 10;

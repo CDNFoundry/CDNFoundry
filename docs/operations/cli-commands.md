@@ -67,6 +67,16 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:api:openapi --c
 | `cdnf:audit:seal` | Chains the audit entries that have no link yet. The platform does this by itself every minute. | No |
 | `cdnf:audit:verify {--accept-break=}` | Checks every audit entry against the chain and prints the head hash to compare with a copy kept outside. Fails when an entry was removed or changed. `--accept-break="reason"`, after you examined the break, chains what is left again and records that in the audit log. | No |
 
+## Account protection
+
+Run these on the control host. They work when the panel is not trusted. See [Account protection](../guides/account-protection.md).
+
+| Command and syntax | Purpose and effects | Scheduled |
+| --- | --- | --- |
+| `cdnf:platform:freeze {--reason=}` | Stops every change to desired state. A freeze set here, or set again here, can only be lifted here. | No |
+| `cdnf:platform:unfreeze` | Lifts the freeze, wherever it was set. | No |
+| `cdnf:admin:recover {email} {--password} {--reset-two-factor} {--enable} {--disable} {--allow-password-only}` | Recovers or shuts an administrator account. It always revokes every API token of the account. `--password` asks for a new password without echo and ends the account's browser sessions. `--reset-two-factor` removes the second factor and its recovery codes. `--allow-password-only` stops requiring two-factor sign-in for every administrator. | No |
+
 ## Backups
 
 | Command and syntax | Purpose and effects | Scheduled |

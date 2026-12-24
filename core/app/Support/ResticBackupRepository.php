@@ -42,11 +42,14 @@ class ResticBackupRepository
     /** Keep a bounded history and reclaim the space of everything older. */
     public function prune(): void
     {
-        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-control', '--group-by', 'tags',
+        // Pruning is a deletion too: inside the protected period every snapshot stays, whatever the daily counts say.
+        $days = (int) app(PlatformSettings::class)->valueOrDefault('protection', 'backup_protection_days');
+        $protected = $days > 0 ? ['--keep-within', "{$days}d"] : [];
+        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-control', '--group-by', 'tags', ...$protected,
             '--keep-daily', (string) config('services.backups.keep_daily'),
             '--keep-weekly', (string) config('services.backups.keep_weekly'),
             '--keep-monthly', (string) config('services.backups.keep_monthly')], 3600);
-        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-rollups', '--group-by', 'tags',
+        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-rollups', '--group-by', 'tags', ...$protected,
             '--keep-daily', (string) config('services.backups.keep_daily'),
             '--keep-weekly', (string) config('services.backups.keep_weekly'),
             '--keep-monthly', (string) config('services.backups.keep_monthly')], 3600);
