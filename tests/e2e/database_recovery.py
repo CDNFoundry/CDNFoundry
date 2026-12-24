@@ -12,10 +12,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
+import sys
+import tempfile
 import time
-from pathlib import Path
 import uuid
+from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 PGDATA = "/var/lib/postgresql/18/docker"
@@ -88,16 +92,16 @@ class Stack:
             server.boot()
         return server
 
-    def migrate(self, node: "Node") -> None:
+    def migrate(self, node: "Node", *, network: str | None = None, password: str = PASSWORD) -> None:
         """The real schema, from the application's own migrations."""
         mounts = ["-v", f"{ROOT / 'core'}:/app:ro"]
         if self.vendor:
             mounts += ["-v", f"{self.vendor}:/app/vendor:ro"]
-        run("docker", "run", "--rm", "--network", self.prefix, "--memory", "768m", "--cpus", "2", *mounts, "-w", "/app",
+        run("docker", "run", "--rm", "--network", network or self.prefix, "--memory", "768m", "--cpus", "2", *mounts, "-w", "/app",
             "--tmpfs", "/app/storage:mode=1777", "--tmpfs", "/app/bootstrap/cache:mode=1777",
             "-e", "APP_ENV=testing", "-e", "APP_KEY=base64:MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=", "-e", "LOG_CHANNEL=stderr",
             "-e", "CACHE_STORE=array", "-e", "DB_CONNECTION=pgsql", "-e", f"DB_HOST={node.name}", "-e", "DB_PORT=5432",
-            "-e", "DB_DATABASE=cdnf", "-e", "DB_USERNAME=cdnf", "-e", f"DB_PASSWORD={PASSWORD}", "-e", "APP_CONFIG_CACHE=/tmp/config.php",
+            "-e", "DB_DATABASE=cdnf", "-e", "DB_USERNAME=cdnf", "-e", f"DB_PASSWORD={password}", "-e", "APP_CONFIG_CACHE=/tmp/config.php",
             "--entrypoint", "sh", self.core_image, "-c", "mkdir -p storage/framework/views storage/framework/cache storage/logs && php artisan migrate --force")
 
 
@@ -520,6 +524,83 @@ def phase_damaged(stack: Stack) -> None:
     check(trial["trial_ok"] is False and trial["trial_error"], "the trial restore reports the damage")
 
 
+def phase_rendered(stack: Stack) -> None:
+    """The bundle Fleet renders: its own database and database-backup services, driven by Fleet's own commands."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from cdnfoundry_fleet.cli import parse_env as env_values
+    from cdnfoundry_fleet.database_recovery_ops import RecoveryOps
+    from cdnfoundry_fleet.render import Renderer
+    from cdnfoundry_fleet.state import FleetState
+
+    with tempfile.TemporaryDirectory(prefix=stack.prefix) as directory:
+        root = Path(directory)
+        repository = root / "repository"
+        repository.mkdir()
+        run("docker", "run", "--rm", "--user", "0", "--memory", "256m", "-v", f"{repository}:/repository", "--entrypoint", "chown",
+            stack.image, "70:70", "/repository")
+        store = FleetState(root / "state")
+        with store.locked():
+            store.init({"operator_domain": "ops.example.com", "platform_domain": "example.net", "release": "v1.0.0", "acme_email": "ops@example.com"})
+            store.add_node(store.load(), {"name": "control-1", "role": "control", "region": "eu", "location": "control-1",
+                                          "public_ipv4": "192.0.2.10", "bind_ipv4": "0.0.0.0"})
+        store.configure_feature(store.load(), "database_recovery", {"enabled": True, "repository": {"type": "path", "path": str(repository)}})
+        Renderer(ROOT, store, root / "bundles").render(store.load())
+        bundle = root / "bundles/control-1"
+        # Smaller than on a real host, so the test fits beside other work. Nothing else of the services is changed.
+        (bundle / "compose.override.yml").write_text(
+            "services:\n  control-db: {mem_limit: 768m, cpus: 2}\n  database-backup: {mem_limit: 768m, cpus: 2}\n")
+        environment = {**os.environ, "COMPOSE_PROJECT_NAME": stack.prefix, "CDNF_CONTROL_DB_IMAGE": stack.image}
+
+        def shell(_node: dict, command: str, stdin: str | None) -> str:
+            result = subprocess.run(["sh", "-c", command], cwd=bundle, env=environment, input=stdin, capture_output=True, text=True, timeout=900)
+            if result.returncode != 0:
+                raise RuntimeError(f"{command[:120]} failed: {(result.stdout + result.stderr)[-1200:]}")
+            return result.stdout
+
+        compose = "docker compose --env-file .env.prod --profile database-recovery"
+        ops = RecoveryOps(store, run=shell, apply_config=lambda: None, leader=lambda: None, say=lambda _m: None)
+        try:
+            shell({}, f"{compose} up -d --no-deps control-db", None)
+            query = f"{compose} exec -T control-db psql -X -q -A -t -v ON_ERROR_STOP=1 -U cdnf -d cdnf -f -"
+            wait_for("the rendered database", lambda: shell({}, query, "select 1").strip() == "1", 120)
+            network = f"{stack.prefix}_control"
+            service = shell({}, f"{compose} ps -q control-db", None).strip()
+            alias = f"{stack.prefix}-rendered-db"
+            run("docker", "network", "disconnect", network, service)
+            run("docker", "network", "connect", "--alias", "control-db", "--alias", alias, network, service)
+            stack.migrate(SimpleNamespace(name=alias), network=network, password=env_values(bundle / ".env.prod")["CONTROL_DB_PASSWORD"])
+            shell({}, query, SEED)
+            shell({}, f"{compose} up -d --no-deps database-backup", None)
+
+            def recorded() -> dict:
+                row = shell({}, query, "select data from database_recovery_status").strip()
+                return json.loads(row) if row else {}
+
+            wait_for("the rendered service to back up and try a restore", lambda: recorded().get("copies", 0) >= 1 and recorded().get("trial_ok") is True, 300)
+            check(True, f"the rendered service took a backup and tried a restore: {recorded()['trial_seconds']} s")
+            shell({}, f"{compose} exec -T database-backup python3 {TOOL} healthy", None)
+            check(True, "its health check passes with a read-only file system and no added capability")
+            status = ops.status()
+            check(status["repository"] == "ok" and status["switch"] is None, f"Fleet reads its status: {status.get('repository')}")
+            check(ops.restore_point("before-change")["stored"], "Fleet stores a restore point through it")
+            shell({}, query, "delete from domains")
+            plan = ops.prepare(point="before-change")
+            check(plan["rows"]["domains"] == 2, "Fleet prepares a restore through it")
+            state = ops._tool("switch-state")
+            check(not state["running"] and state["interrupted"] is None and state["databases"] == [plan["database"]], "Fleet reads the switch state")
+            result = ops._tool("switch", "--database", plan["database"])
+            check(shell({}, query, "select count(*) from domains where lifecycle_state = 'active'").strip() == "2", "the switch runs inside the rendered service")
+            check(result["compared_with_live"], "it compared with the replaced database")
+            ops.remove(result["kept"])
+        except BaseException:
+            print(subprocess.run(["sh", "-c", f"{compose} logs --tail 40"], cwd=bundle, env=environment, capture_output=True, text=True).stdout[-4000:])
+            raise
+        finally:
+            subprocess.run(["sh", "-c", f"{compose} down -v --remove-orphans"], cwd=bundle, env=environment, capture_output=True, text=True, timeout=300)
+            run("docker", "run", "--rm", "--user", "0", "--memory", "256m", "-v", f"{repository}:/repository", "--entrypoint", "sh",
+                stack.image, "-c", "rm -rf /repository/*", check=False)
+
+
 # A stand-in for the repository sends 4 MiB; the tool's limit is 1 MiB a second.
 BANDWIDTH = """
 import importlib.util, os, socket, threading, time
@@ -586,7 +667,7 @@ def phase_s3(stack: Stack) -> None:
     check(db.tool("status")["repository"] == "ok", "the repository reports that it is sound")
 
 
-PHASES = {"cutoff": phase_cutoff, "s3": phase_s3, "bandwidth": phase_bandwidth, "restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
+PHASES = {"cutoff": phase_cutoff, "rendered": phase_rendered, "s3": phase_s3, "bandwidth": phase_bandwidth, "restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
           "lost": phase_lost, "outage": phase_outage, "damaged": phase_damaged}
 
 
