@@ -4,6 +4,10 @@
 # database failover or connection pooling on.
 FROM postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
 COPY requirements.txt /tmp/requirements.txt
+# Security updates the PostgreSQL image does not have yet. gosu only lets its entrypoint leave root; this image never runs as root.
+RUN apk add --no-cache --upgrade 'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
+      'krb5-libs>=1.22.4-r0' 'libxml2>=2.13.9-r5' 'libxslt>=1.1.43-r4' \
+    && rm /usr/local/bin/gosu
 RUN apk add --no-cache python3 haproxy=~3.4 pgbouncer=~1.25 \
     && python3 -m venv /opt/patroni \
     && /opt/patroni/bin/pip install --no-cache-dir --no-deps -r /tmp/requirements.txt \
