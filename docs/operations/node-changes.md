@@ -204,6 +204,8 @@ Fleet changes these roles in place:
 ./scripts/cdnfoundry-fleet node change-role --node edge-tokyo --role dns-edge
 ```
 
+A change between `dns` and `dns-edge` enrolls the host again. Its agent replaces the stored identity once the control plane confirms that the old one is retired; you do not remove any volume.
+
 Only the services of that node change. Any other role change is a remove and an add: add the new node first, then remove the old one.
 
 ## Undo an unfinished change
