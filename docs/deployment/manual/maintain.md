@@ -20,6 +20,10 @@ cd /opt/cdnfoundry
 dc() { docker compose --env-file .env.prod -f compose.prod.yml "$@"; }
 ```
 
+::: warning Checked against the files, not run
+The backup, upgrade, rollback, restore, and removal steps were checked against the Compose files and the code. They were not run as written. Practise them on a test installation first.
+:::
+
 ## Back up {#back-up}
 
 The control database and your secrets are what you cannot rebuild. [Backup and recovery](../../operations/backup-and-recovery.md) lists the whole recovery set, the retention rules, and the restore test.

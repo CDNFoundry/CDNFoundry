@@ -47,6 +47,10 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Row sampling](#row-sampling) | Panel | Nothing to install |
 | [Octane mode](#octane) | Control, application | Extra Compose file and profile |
 
+::: warning Checked against the files, not run
+The commands and overrides on this page were checked against the Compose files and the code. They were not run as written. Try each one on a test host first.
+:::
+
 ## Runtime store {#runtime-store}
 
 Cells read each hostname from one memory-mapped store when a request needs it. Use it for large domain counts; host network mode needs it. [The runtime store](../../operations/runtime-generations.md#the-runtime-store) explains it and lists its limits.

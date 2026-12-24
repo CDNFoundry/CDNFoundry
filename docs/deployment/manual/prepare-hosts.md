@@ -7,6 +7,10 @@ description: What every CDNFoundry host needs before the first docker compose co
 
 This page is the preparation that Fleet would do for you. Do it once for every host, then follow the [node type](node-types.md) of that host.
 
+::: warning Checked against the files, not run
+Only the `config --quiet` check of the template is run automatically. The host tuning, WireGuard, and firewall commands were checked against the scripts and were not run as written.
+:::
+
 ## Each host
 
 | Need | Detail |

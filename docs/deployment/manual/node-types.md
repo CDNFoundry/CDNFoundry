@@ -35,6 +35,10 @@ dc() { docker compose --env-file .env.prod -f compose.prod.yml -f compose.overri
 
 A migration never runs by itself. `migrate`, `pdns-migrate`, and `clickhouse-migrate` are one-off services in the `tools` profile.
 
+::: warning Checked against the files, not run
+The commands, overrides, and configuration files on this page were checked against the Compose files and the code. They were not run as written, except where [the small installation](small-installation.md) runs the same commands. Try each one on a test host first.
+:::
+
 ## Control {#control}
 
 One host: panels, API, queue workers, control database, two Valkey instances, the hidden DNS primary, and the public gateway.
@@ -175,6 +179,7 @@ services:
   core: { <<: *peer, depends_on: !override { mmdb-updater: { condition: service_healthy } } }
   horizon: { <<: *peer, depends_on: !override { mmdb-updater: { condition: service_healthy } } }
   scheduler: { <<: *peer, depends_on: !override { mmdb-updater: { condition: service_healthy } } }
+  octane: { <<: *peer, depends_on: !override { mmdb-updater: { condition: service_healthy } } }
   web: { <<: *peer }
 ```
 
