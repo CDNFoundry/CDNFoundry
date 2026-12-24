@@ -76,6 +76,12 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Counted usage no longer stops arriving from busy edges.** The control listener refused usage reports over 32 KB, so an
+  edge with a few hundred active domains could send the same report forever. It now accepts up to 4 MiB from a verified
+  edge, and the agent sends about 1 MiB at a time. Upgrade the control plane and the edge agents.
+- A cell whose counter memory is full no longer loses other domains' usage. Domains that do not fit, and domains past
+  20,000 in one cell, are counted as unattributed, and the cell logs `usage memory is full`. See
+  [Usage counters](docs/guides/edges.md#usage-counters).
 - **A request body sent over HTTP/2 without a Content-Length** is now held to the body size limit, the emergency switch for
   request bodies, and the longest request time. It used to pass all three.
 - **An origin that fails from two regions is shown as unhealthy.** It stayed degraded for the whole outage when no other
