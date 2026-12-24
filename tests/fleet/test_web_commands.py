@@ -236,3 +236,13 @@ def test_a_required_choice_starts_empty_and_codes_are_spelled_out(served) -> Non
     assert '<option value="lightning_stream">Lightning Stream</option>' in form
     mode = re.search(r'<details class="help" data-testid="command-configure-hub-telemetry">.*?</details>', body, re.S).group(0)
     assert '<option value="">Choose</option>' in mode
+
+
+def test_every_field_has_an_example_and_help() -> None:
+    # The browser crawl accepts these labels without help; every other label explains itself in a tip.
+    obvious = {"name", "host", "ssh user", "ssh port", "region", "public ipv4", "role", "node", "secret"}
+    fields = [(c.key, f) for c in wc.COMMANDS for f in c.fields if f.kind != "check"]
+    assert [(key, f.label) for key, f in fields if f.kind != "select" and not f.placeholder] == []
+    assert [(key, f.label) for key, f in fields
+            if not (f.hint or wc.HINTS.get(f.label)) and f.label.lower() not in obvious and not f.label.startswith("Type ")] == []
+    assert set(wc.HINTS) <= {f.label for _, f in fields}, "help for a label no form has"
