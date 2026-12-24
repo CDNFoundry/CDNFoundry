@@ -80,7 +80,8 @@ def maintained_documents() -> list[pathlib.Path]:
             path.relative_to(DOCS_ROOT).parts
         )
     ]
-    return [*PUBLIC_DOCUMENTS, *sorted(documents)]
+    internal = sorted((ROOT / "maintainers").rglob("*.md"))
+    return [*PUBLIC_DOCUMENTS, *sorted(documents), *internal]
 
 
 def content_lines(text: str) -> list[tuple[int, str]]:
@@ -249,6 +250,8 @@ def validate_implementation_references(
 
     referenced_paths = set(SCRIPT_PATH.findall(text))
     referenced_paths.update(COMPOSE_PATH.findall(text))
+    # Files an operator writes on a host of a manual Compose installation; the repository does not hold them.
+    referenced_paths -= {"compose.override.yml", "compose.yml"}
     for path in sorted(referenced_paths):
         if not (ROOT / path).is_file() and not (
             ROOT / "deploy" / "production" / path

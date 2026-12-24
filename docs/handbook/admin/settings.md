@@ -10,6 +10,8 @@ The **Settings** group of the admin menu holds the settings that apply to the
 whole platform. Every change is checked against its limits, saved in the
 control database, and written to the audit log.
 
+For example, you want alerts in your own chat service: you add a notification channel here once, for the whole platform.
+
 ## Platform settings
 
 **Where:** **Settings → Platform settings**, at `/admin/platform-settings`.
@@ -20,7 +22,7 @@ control database, and written to the audit log.
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Log push, Account limits, API rate limits, Edge runtime, Change log, Origin destination safety,
+logs, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
 Active origin monitoring, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
@@ -35,6 +37,25 @@ settings** finds a field by name.
    - Every other group applies to the next request or the next scheduled run.
      Nothing is rewritten.
 
+**Earlier values** at the top of the page lists what each group held before a
+change, shows what returning would change, and returns to it. See
+[Going back](../../operations/safeguards.md#going-back).
+
+**Account protection** decides what a stolen password, session, or token can do:
+required two-factor sign-in, confirming again before dangerous actions, whether
+tokens may run them, how long backups are protected, and whether audit entries
+are copied to the logs. All of it is off at first. You cannot require two-factor
+sign-in while you have none: the field says so and nothing is saved. See
+[Account protection](../../guides/account-protection.md).
+
+**Freeze changes**, at the top of the page, stops every change to what the
+platform serves while you examine an incident.
+
+1. Choose **Freeze changes**, enter the **Reason**, and confirm.
+2. It took effect when both panels show the banner **Changes are frozen**.
+3. When you are done, choose **Lift freeze**. It asks you to confirm it is you.
+   A freeze set on the control host is lifted there.
+
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per
 domain, and API writes to one domain each minute. A lowered cap keeps what a
@@ -43,6 +64,12 @@ domain already has and refuses only new items.
 **Change log** holds one field, **Recompile chunk (domains)**: how many domains one job writes to the
 [change log](../../architecture/change-log.md) at a time when the record format changes. It is 1,000 by default and
 accepts 500 to 2,000. Saving it changes no runtime state, and a recompile that is already running keeps its plan.
+
+**Purge log** holds **Deliver purges on the log**, off by default, and **Purges per response**, 1,000 by default
+and accepting 100 to 5,000. With the switch on, edges that have purge markers turned on read purges from the
+[purge log](../../architecture/change-log.md#the-purge-log) instead of receiving a task each. See
+[Purge on the log](../../operations/runtime-generations.md#purge-on-the-log) before you turn it on. Turning it off
+returns every edge to tasks.
 
 **Certificates** holds the managed certificate tunables: the certificate
 authority contact email, new orders per hour, the renewal window, the DNS

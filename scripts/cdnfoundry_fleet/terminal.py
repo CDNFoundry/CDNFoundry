@@ -32,9 +32,9 @@ def inventory_table(nodes: dict[str, dict[str, Any]], inventories: dict[str, dic
     for name in sorted(nodes):
         i = inventories.get(name, {})
         disk = inv.worst_disk(i)
-        rows.append([name, nodes[name]["role"], str(i.get("cpu_cores") or "-"), memory(i.get("mem_total_mb")), percent(i.get("mem_used_pct")), percent(disk["used_pct"] if disk else None),
+        rows.append([name, nodes[name]["role"], nodes[name].get("location") or "-", nodes[name].get("provider") or "-", str(i.get("cpu_cores") or "-"), memory(i.get("mem_total_mb")), percent(i.get("mem_used_pct")), percent(disk["used_pct"] if disk else None),
                      i.get("kernel") or "-", i.get("docker") or "-", i.get("virt") or "-"])
-    return grid(["HOST", "ROLE", "CORES", "MEMORY", "MEM USED", "DISK", "KERNEL", "DOCKER", "PLATFORM"], rows, right={2, 3, 4, 5})
+    return grid(["HOST", "ROLE", "LOCATION", "PROVIDER", "CORES", "MEMORY", "MEM USED", "DISK", "KERNEL", "DOCKER", "PLATFORM"], rows, right={4, 5, 6, 7})
 
 
 def watch_table(nodes: dict[str, dict[str, Any]], probes: dict[str, dict[str, Any]]) -> str:

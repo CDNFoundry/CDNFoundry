@@ -7,36 +7,83 @@ description: Set cache rules for a domain, bypass the cache while developing, pu
 
 This page shows how to set the cache rules of a domain, bypass the cache for a short time, and purge cached content. **You need:** a proxied hostname on the domain. See [Proxy and origins](proxy-and-origins.md).
 
-A cache keeps copies of origin responses on the edge. A hit is served from the copy. A miss goes to your origin. A purge removes copies.
+**The problem it solves:** 500 visitors ask for `photo.jpg` and your web server
+sends it 500 times. With the cache, an edge host asks your server a few times,
+keeps the copy, and sends that. When you replace the photo, you purge it.
+
+**When it fails:** if your server is down, a stored copy may still be served
+for a while, under the stale settings. A purge that has not reached a host is
+retried and shows as waiting.
+
+**Who needs it:** sites with files that are the same for every visitor, such as
+images, scripts, and downloads. Pages made for one signed-in person should not
+be cached: a request with a cookie or `Authorization` skips the cache by default.
+
+A cache keeps copies of origin responses on the edge. A hit is served from the copy. A miss goes to your origin. A purge makes the copies unreachable, so the next request fetches a fresh one.
 
 | Concern | How it works |
 | --- | --- |
 | Storage | Each cell has its own persistent cache volume. Keys separate domain, policy, epoch, and URL generation |
 | Key | Lookup and URL purge use the same normalized key |
 | Full purge | Raises a per-domain epoch number. Nothing scans the disk |
-| URL purge | One durable task per edge |
+| URL purge | One durable task per edge, or one entry in the purge log that edges read |
 | Development mode | Bypasses the cache until a fixed time |
 | Failure | The same task is retried and the backlog is visible |
 
-```mermaid
+One key serves both the lookup and the URL purge. The cell builds it from the scheme, the host, and the normalized URL, then adds the domain epoch, the URL generation, and a digest of the cache policy:
+
+```mermaid steps
 flowchart LR
-    subgraph Read["Request path"]
-      Request["Request"] --> Normalize["Normalize key"] --> Epoch["Domain epoch"]
-      Epoch --> Lookup{"Fresh object?"}
-      Lookup -- Yes --> Hit["HIT"]
-      Lookup -- No --> Origin["Fetch origin"] --> Admit{"Eligible + bounded?"}
-      Admit -- Yes --> Store["Atomic store"]
-      Admit -- No --> Bypass["BYPASS"]
-    end
-    subgraph Purge["Purge path"]
-      Full["Full purge"] --> Increment["Increment epoch"]
-      URL["URL purge"] --> Normalize
-      Normalize --> Task["Per-edge delete"]
-    end
+    accTitle: Cache lookup
+    accDescr: A request builds the cache key from the normalized URL, the domain epoch, the URL generation, and the policy digest. A fresh object is a hit. Otherwise the cell asks the origin and stores the response only when policy and bounds allow.
+    Request(["Request"]):::outside e1@--> Key["Key: scheme, host, URL, epoch, URL generation, policy"]
+    Key e2@--> Lookup{"Fresh object under this key?"}:::decision
+    Lookup e3@-->|Yes| Hit["HIT"]:::healthy
+    Lookup -- No --> Origin["Fetch from the validated origin"] --> Admit{"Eligible and within bounds?"}:::decision
+    Admit -- Yes --> Store["Store atomically"]
+    Admit -- No --> Bypass["BYPASS: serve without storing"]
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
 ```
 
+By default each edge host caches on its own. An operator can let the hosts of one PoP share their caches: see [One cache per PoP](../operations/peer-cache.md). The key and the purge below are the same either way.
+
+Code path: `docker/openresty/runtime.lua` (`request_cache_key`) for the key in the cell, and `core/app/Support/CacheKey.php` for the same key in the control plane.
+
+## How a purge reaches every cell
+
+A purge never scans or deletes files. It changes the key, so the old object is no longer found and the next request is a miss. A full purge raises the domain epoch. A URL purge raises the generation of the purged URLs.
+
+```mermaid steps
+sequenceDiagram
+    accTitle: Cache purge
+    accDescr: The API records a purge and one task per enabled edge in one transaction and answers 202. Each edge agent stores the purge on disk, tells every cell, and acknowledges. The next request for the purged key is a miss.
+    box Control plane
+      participant API as API or panel
+      participant DB as PostgreSQL
+    end
+    box Edge host
+      participant A as Edge agent
+      participant C as OpenResty cells
+    end
+    API->>DB: One transaction: raise the epoch for a full purge, record the purge and one task per enabled edge
+    DB-->>API: Committed, the API answers 202 with the operation ID
+    A->>API: Poll for tasks over the outbound mTLS connection
+    API-->>A: Cache purge task
+    A->>A: Persist the purge on disk before telling any cell
+    A->>C: Local control request to every cell on the host
+    C->>C: Store the new epoch or the purge ID for each URL key
+    A-->>API: Acknowledge, the purge counts as delivered
+    Note over C: The next request for the purged key is a MISS
+```
+
+Code path: `core/app/Actions/DispatchCachePurge.php`, `edge-agent/main.go` (`runCachePurge`) and `edge-agent/cache_purges.go`, and the `cache_purge` action in `docker/openresty/runtime.lua` (`control`). An agent restores the stored purges to a cell that restarted.
+
+An edge with purge markers reads purges from the signed [purge log](../architecture/change-log.md#the-purge-log) instead. It writes them to its runtime store, the cells read them there, and it gets no task. This is off by default; see [Purge on the log](../operations/runtime-generations.md#purge-on-the-log).
+
 ::: info Purge completion
-A `202` reply proves only that the purge tasks exist. Check the purge status, then
+A `202` reply proves only that the purge is recorded. Check the purge status, then
 request the URL and look for a MISS.
 :::
 
@@ -211,8 +258,8 @@ Use `{"type": "all"}` for a full purge. Follow progress with `GET /api/domains/{
 - `urls`, which accepts 1 to 100 distinct URLs and generates exact cache keys.
 
 The payload is limited to 128 KiB. A domain may have at most 1,000 outstanding
-(pending or running) purges. The control plane creates one durable task per eligible edge and returns
-`202`. The idempotency key and task ID make repeats safe.
+(pending or running) purges. The control plane records the purge, creates one durable task per edge that
+does not read the purge log, and returns `202`. The idempotency key and task ID make repeats safe.
 
 A purge URL must be absolute, use `http` or `https`, belong to the domain, use
 the default port, and carry no credentials (`user@`) and no fragment (`#`).
@@ -229,6 +276,9 @@ cell restart. A purge that would exceed the 50,000-key bound fails with
 `cache_purge_capacity_exceeded` instead of being forgotten. Failed delivery
 keeps the same task, records `last_error`, and retries with a bounded delay.
 Traffic continues throughout.
+
+An edge with [purge markers](../architecture/change-log.md#the-purge-log) has no 16 MiB dictionary bound and no
+50,000-key bound: markers are records in its runtime store, are never evicted early, and survive a cell restart.
 
 **If the purge does not finish:** read the purge status and its `last_error`. Fix the edge or its connection and the retry completes the same task. If you get `cache_purge_capacity_exceeded`, the agent already holds 50,000 URL purges. Use a full purge instead.
 

@@ -10,12 +10,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, management as mg
+from . import databases, ha, host_network, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
 from .firewall import HUB_PORT, fleet_addresses, render_firewall_script
 from .compose import (
+    VAR_RE,
     bind_mount_sources,
     dump_yaml,
     load_yaml,
@@ -25,6 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
+from . import application, clickhouse_cluster, clickhouse_render, database_cluster, hub_telemetry, monitoring_cluster, monitoring_render, network, octane
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -54,6 +56,20 @@ while pending:
     if pending:
         time.sleep(min(2, max(0, deadline - time.monotonic())))
 '''
+
+
+# Before a start that recreates this member while it is the primary, hand the role to the synchronous standby: writes
+# stop for a moment instead of for a failover. Without a healthy standby nothing is handed over and the start goes on.
+DATABASE_HANDOVER = """member="$(docker compose --env-file .env.prod ps -q database-member 2>/dev/null || true)"
+if [ -n "$member" ]; then
+    wanted="$(docker compose --env-file .env.prod --profile database-member config --hash database-member | awk '{print $2}')"
+    running="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.config-hash" }}' "$member")"
+    if [ "$wanted" != "$running" ] && docker exec "$member" wget -q -O /dev/null http://127.0.0.1:8008/primary; then
+        echo "Handing the database primary over before this member restarts."
+        docker exec "$member" /opt/patroni/bin/patronictl -c /etc/patroni.yml switchover --force || echo "No standby could take over; the restart continues."
+    fi
+fi
+"""
 
 
 class Renderer:
@@ -134,6 +150,8 @@ class Renderer:
                 f"{node['name']} has the monitoring role, but monitoring is colocated on the control node. "
                 f"Run configure-monitoring --mode dedicated --host {node['name']}, or remove the node"
             )
+        if node["role"] == application.ROLE:
+            application.apply_node(state, node, base["services"])
         watcher = ha.is_watcher(state, node)
         logs_enabled = state["features"]["logs"]["mode"] == "centralized"
         filtered = select_services(
@@ -147,12 +165,35 @@ class Renderer:
             object_store=node["role"] == "control" and object_store_enabled(state),
             object_store_balancer=node["role"] == "control" and store_module.kind(state) == "distributed",
             dns_lightning=dns_module.lightning_enabled(state),
+            application_listeners=application.enabled(state),
+            octane=octane.enabled(node),
+            database_profiles=database_cluster.profiles(state, node),
         )
+        if database_cluster.active(state) and node["role"] == "control":
+            filtered["services"].pop("control-db", None)
+        database_cluster.apply_compose(state, node, filtered["services"])
+        if node["role"] == application.ROLE and "db-pooler" in filtered["services"]:
+            filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
+        if node["role"] == "control":
+            application.apply_control(state, node, filtered["services"])
+        octane.apply_compose(node, filtered["services"])
         if watcher:
             ha.restrict_to_watcher(filtered["services"])
         self._apply_generated_overrides(state, node, filtered)
+        host_network.apply_compose(state, node, base, filtered)
+        packet_filter.apply_compose(state, node, base, filtered)
+        monitoring_render.apply_compose(state, node, base, filtered, fallback=self.store.secret_path(monitoring_cluster.FALLBACK_SECRET).exists())
+        telemetry_host = monitoring_cluster.monitoring_host(state)
+        clickhouse_render.apply_compose(state, node, base, filtered, monitoring_host=telemetry_host)
+        peer_cells = peer_cache.apply_compose(state, node, filtered)
         prune_top_level(filtered)
-        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher)
+        member = bool(monitoring_cluster.duties(state, node["name"]))
+        env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
+        if member and "grafana" in monitoring_cluster.duties(state, node["name"]):
+            host = state["nodes"][monitoring_cluster.monitoring_host(state)]
+            env = monitoring_render.environment(state, node, env, self._environment(state, host, set(env), monitoring_host=True))
+        if node["role"] == application.ROLE:
+            env = {**env, **self._shared_application_environment(state), **application.environment(state, node)}
 
         destination = self.output_dir / node["name"]
         if self.dry_run:
@@ -162,13 +203,18 @@ class Renderer:
         with tempfile.TemporaryDirectory(prefix=f".{node['name']}.", dir=self.output_dir) as tmp_dir:
             tmp = Path(tmp_dir)
             self._copy_runtime_files(filtered, tmp)
-            certificate_node = dict(node)
+            certificate_node = {**node, "additional_ips": network.addresses_of(state, node["name"])}
             if node["role"] == "control":
                 certificate_node["additional_dns_names"] = [f"edge-control.{state['global']['operator_domain']}"]
             self.pki.copy_node_material(certificate_node, tmp / "pki", include_private_key=node["role"] not in {"edge", "dns-edge"})
             atomic_write(tmp / "compose.yml", dump_yaml(filtered), 0o600)
             atomic_write(tmp / ".env.prod", self._format_env(env), 0o600)
-            self._write_generated_configs(state, node, tmp, monitoring_host or watcher)
+            self._write_generated_configs(state, node, tmp, monitoring_host or watcher or member)
+            monitoring_render.write_files(self, state, node, filtered["services"], tmp)
+            clickhouse_render.write_files(self, state, node, filtered["services"], tmp, monitoring_host=telemetry_host)
+            clickhouse_render.prometheus_config(state, tmp, telemetry_host, node["name"])
+            peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
+            self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
             atomic_write(tmp / "README.md", self._node_readme(state, node, filtered), 0o600)
@@ -184,6 +230,26 @@ class Renderer:
                 os.replace(destination, previous)
             os.replace(tmp, destination)
         return destination
+
+    def _apply_telemetry_path(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any]) -> None:
+        """Send this node's telemetry over the private network: its certificate name resolves to the address of that path."""
+        host = self._feature_host(state, "monitoring")
+        if host is None or host["name"] == node["name"]:
+            return
+        value = network.reach(state, node["name"], host["name"])
+        if not value:
+            return
+        for service in services.values():
+            if any(key in str(service.get("environment", "")) for key in ("CLICKHOUSE_URL", "LOKI_ENDPOINT")):
+                service["extra_hosts"] = [*service.get("extra_hosts", []), f"telemetry.{state['global']['operator_domain']}={value}"]
+
+    def _shared_application_environment(self, state: dict[str, Any]) -> dict[str, str]:
+        """The application settings and secrets of the control node, which every application node uses unchanged."""
+        control = application.control_node(state)
+        core = {"services": {"core": load_yaml(self.repo_root / "compose.prod.yml")["services"]["core"]}}
+        names = {match[0] for match in VAR_RE.findall(dump_yaml(core))}
+        values = self._environment(state, control, required_env(core), monitoring_host=self._is_monitoring_host(state, control))
+        return {key: value for key, value in values.items() if key in names and not key.startswith("CDNF_")}
 
     def _is_monitoring_host(self, state: dict[str, Any], node: dict[str, Any]) -> bool:
         feature = state["features"]["monitoring"]
@@ -235,6 +301,7 @@ class Renderer:
         if "pdns-lightning-node" in services and state["features"]["monitoring"]["mode"] != "disabled":
             bind = node.get("monitor_ipv4") or node["bind_ipv4"]
             services["pdns-lightning-node"].setdefault("ports", []).append(f"{bind}:8500:8500/tcp")
+        self._apply_telemetry_path(state, node, services)
         if node.get("bind_ipv6"):
             self._add_ipv6_publications(services, node["bind_ipv6"])
         if "log-collector" in services:
@@ -303,6 +370,22 @@ class Renderer:
                 elif isinstance(depends, list):
                     service["depends_on"] = [name for name in depends if name != "control-db"]
 
+    def _cluster_secret(self, state: dict[str, Any], name: str) -> str:
+        """Empty unless the control database runs as a cluster."""
+        return self._secret(name) if database_cluster.active(state) else ""
+
+    def _write_database_cluster(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any], destination: Path) -> None:
+        generated = destination / "generated" / "database"
+        if "database-member" in services:
+            atomic_write(generated / "patroni.yml", database_cluster.patroni_config(state, node), 0o644)
+        if database_cluster.active(state) and node["role"] == "control":
+            atomic_write(generated / "haproxy.cfg", database_cluster.haproxy_config(state, node), 0o644)
+        if "db-pooler" in services:
+            atomic_write(generated / "pgbouncer.ini", database_cluster.pgbouncer_config(), 0o644)
+            # start.sh gives the file to the container's user.
+            atomic_write(destination / "secrets" / "pgbouncer-users.txt",
+                         database_cluster.users_file("cdnf", self._secret("control-db-password")), 0o600)
+
     def _usage_password(self, state: dict[str, Any], node: dict[str, Any]) -> str:
         """The usage node holds the one password; the control nodes read the same value. Without a usage node a control node may carry its own."""
         if node["role"] == "usage":
@@ -334,7 +417,7 @@ class Renderer:
         if mode == "node":
             usage = self.usage_node(state)
             assert usage is not None
-            host, port, database, user, sslmode, ca = usage["public_ipv4"], "5432", "cdnfoundry_usage", "cdnfoundry_usage", "verify-full", True
+            host, port, database, user, sslmode, ca = network.reach(state, node["name"], usage["name"]) or usage["public_ipv4"], "5432", "cdnfoundry_usage", "cdnfoundry_usage", "verify-full", True
         else:
             entry = databases.settings(state, "usage")
             host, port, database, user, sslmode, ca = str(entry["host"]), str(entry["port"]), entry["database"], entry["username"], entry["sslmode"], bool(entry.get("ca"))
@@ -373,6 +456,14 @@ class Renderer:
                     line = f"hostssl cdnfoundry_usage cdnf_grafana {address}/{32 if address.version == 4 else 128} scram-sha-256"
                     if line not in lines:
                         lines.append(line)
+        usage = self.usage_node(state)
+        for client in sorted((n for n in state["nodes"].values() if n["role"] in {"control", "monitoring"} and n.get("enabled", True)), key=lambda n: n["name"]):
+            value = network.reach(state, usage["name"], client["name"]) if usage else None
+            if value:
+                address = ipaddress.ip_address(value)
+                user = "cdnfoundry_usage" if client["role"] == "control" else "cdnf_grafana"
+                for role in [user, *(["cdnf_grafana"] if client["role"] == "control" else [])]:
+                    lines.append(f"hostssl cdnfoundry_usage {role} {address}/{32 if address.version == 4 else 128} scram-sha-256")
         return "\n".join(lines) + "\n"
 
     def _apply_usage_database(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any]) -> None:
@@ -412,6 +503,7 @@ class Renderer:
             "CDNF_EDGE_GATEWAY_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:{node['release']}",
             "CDNF_MMDB_UPDATER_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-mmdb-updater:{node['release']}",
             "CDNF_LIGHTNING_STREAM_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-lightning-stream:{node['release']}",
+            "CDNF_CONTROL_DB_IMAGE": f"ghcr.io/cdnfoundry/cdnfoundry-control-db:{node['release']}",
             "HOST_BIND_IPV4": node["bind_ipv4"],
             "HOST_BIND_IPV6": node.get("bind_ipv6") or "::",
             "DNS_BIND_V4": node["bind_ipv4"],
@@ -455,7 +547,7 @@ class Renderer:
             "LOKI_ENDPOINT": self._loki_url(state, node),
             "LOG_AUTH_TOKEN": self._secret("log-auth-token"),
             "EDGE_STATUS_TOKEN": self._optional_node_secret("edge-status-token", node),
-            "EDGE_NETWORK_SUBNET": "172.29.250.0/24",
+            "EDGE_NETWORK_SUBNET": host_network.DEFAULT_EDGE_SUBNET,
             "FPM_NETWORK_SUBNET": "172.31.254.0/29",
             "EDGE_ID": node.get("edge_id") or "",
             "CDNF_TELEMETRY_POP": node["name"],
@@ -473,6 +565,8 @@ class Renderer:
             "SESSION_SECURE_COOKIE": "true",
             "CONTROL_BIND": "127.0.0.1:8080",
             "DB_URL": "",
+            "CONTROL_REPLICATION_PASSWORD": self._cluster_secret(state, "control-replication-password"),
+            "PATRONI_RESTAPI_PASSWORD": self._cluster_secret(state, "database-restapi-password"),
             "DB_HOST": "control-db",
             "DB_PORT": "5432",
             "DB_SSLMODE": "prefer",
@@ -491,6 +585,12 @@ class Renderer:
             "EDGE_HUB_CACHE_MAX_BYTES": str(8 << 30),
             "EDGE_HUB_MEMORY": "512m",
             "EDGE_HUB_CPUS": "1",
+            # Empty on a single node. The control node takes part in the scheduler election once an application node serves.
+            "APPLICATION_NODE_NAME": node["name"] if node["role"] == "control" and application.clustered(state) else "",
+            "APPLICATION_NODE_KIND": "control",
+            # Only a two-node control plane fills these; see ha.environment.
+            "CONTROL_NODE_NAME": "",
+            "CONTROL_PEER_ADDRESSES": "",
             "REDIS_PORT": "6379",
             "ACME_DIRECTORY_URL": "https://acme-v02.api.letsencrypt.org/directory",
             "ACME_VERIFY_TLS": "true",
@@ -520,6 +620,17 @@ class Renderer:
             "EDGE_STORE_SIZE": "2g",
             # The store is filled from the change log only on a node that turns it on with update-node --extra-env.
             "EDGE_STORE_FROM_CHANGE_LOG": "false",
+            # Purges are read from the signed purge log only on a node that turns it on.
+            "EDGE_PURGE_MARKERS": "false",
+            # Route health for anycast stays off until an operator turns it on for a node with update-node --extra-env.
+            "EDGE_ANYCAST_HEALTH": "false",
+            "EDGE_ANYCAST_ADDRESSES": "",
+            "EDGE_ANYCAST_STORE_LAG_SECONDS": "60",
+            "EDGE_ANYCAST_HOLD_SECONDS": "30",
+            "EDGE_ANYCAST_DISK_MIN_FREE_PERCENT": "5",
+            "EDGE_ANYCAST_UPLINK_MBPS": "0",
+            "EDGE_ANYCAST_UPLINK_SATURATED_PERCENT": "95",
+            "EDGE_ANYCAST_UPLINK_SOURCE": "/dev/null",
             "EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS": "256",
             "EDGE_GATEWAY_IDLE_TIMEOUT_SECONDS": "120",
             "EDGE_GATEWAY_HALF_CLOSE_TIMEOUT_SECONDS": "30",
@@ -557,7 +668,7 @@ class Renderer:
             "GRAFANA_BIND": "127.0.0.1:3000",
             "GRAFANA_COOKIE_SECURE": "true",
             "GRAFANA_LOKI_URL": "http://loki:3100",
-            "GRAFANA_CLICKHOUSE_HOST": "clickhouse",
+            "GRAFANA_CLICKHOUSE_HOST": clickhouse_render.ROUTER if clickhouse_cluster.enabled(state) else "clickhouse",
             "GRAFANA_CLICKHOUSE_PORT": "9000",
             "GRAFANA_CLICKHOUSE_PROTOCOL": "native",
             "GRAFANA_CLICKHOUSE_SECURE": "false",
@@ -579,10 +690,16 @@ class Renderer:
         usage = self.usage_node(state)
         if node["role"] == "control" and usage is not None and databases.effective_usage_mode(state) == "node":
             # The control plane connects to the fleet's usage node over TLS, verified against the fleet CA, at the address in its certificate.
-            for key, value in {"USAGE_DB_HOST": usage["public_ipv4"], "USAGE_DB_PORT": "5432", "USAGE_DB_SSLMODE": "verify-full"}.items():
+            for key, value in {"USAGE_DB_HOST": network.reach(state, node["name"], usage["name"]) or usage["public_ipv4"], "USAGE_DB_PORT": "5432", "USAGE_DB_SSLMODE": "verify-full"}.items():
                 if key not in explicit_env:
                     values[key] = value
                     derived_env.add(key)
+        if clickhouse_cluster.enabled(state):
+            values["CLICKHOUSE_CLUSTER_SECRET"] = self._secret("clickhouse-cluster-secret")
+            values["CLICKHOUSE_INTERSERVER_PASSWORD"] = self._secret("clickhouse-interserver-password")
+            if clickhouse_cluster.cold(state):
+                values["CLICKHOUSE_COLD_ACCESS_KEY"] = self._secret("clickhouse-cold-access-key")
+                values["CLICKHOUSE_COLD_SECRET_KEY"] = self._secret("clickhouse-cold-secret-key")
         values.update(explicit_env)
         if node["role"] in {"edge", "dns-edge", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
             raise RenderError(
@@ -724,9 +841,9 @@ class Renderer:
                 chosen = store_module.choose_masters(state)
             by_name = {n["name"]: n for n in state["nodes"].values()}
             values.update({
-                "OBJECT_STORE_NODE_ADDRESS": node["public_ipv4"],
+                "OBJECT_STORE_NODE_ADDRESS": network.store_address(state, node),
                 "OBJECT_STORE_NODE_NAME": node["name"],
-                "OBJECT_STORE_MASTERS": ",".join(f"{by_name[name]['public_ipv4']}:{store_module.MASTER_PORT}" for name in chosen if name in by_name),
+                "OBJECT_STORE_MASTERS": ",".join(f"{network.store_address(state, by_name[name])}:{store_module.MASTER_PORT}" for name in chosen if name in by_name),
                 "OBJECT_STORE_RUN_MASTER": "true" if node["name"] in chosen else "false",
                 "OBJECT_STORE_VOLUME_MAX": "100",
             })
@@ -806,28 +923,30 @@ class Renderer:
         if not configured:
             return ""
         v4, v6 = fleet_addresses(state)
+        for name in state["nodes"]:
+            v4 = [*v4, *(a for a in network.addresses_of(state, name) if ":" not in a and a not in v4)]
         return " ".join([*configured, *(f"{a}/32" for a in v4), *(f"{a}/128" for a in v6)])
 
+    @staticmethod
+    def _addresses(state: dict[str, Any], roles: tuple[str, ...], family: int) -> str:
+        """The public addresses of these nodes, then the addresses they use on the private network."""
+        chosen = [node for node in state["nodes"].values() if node["enabled"] and (not roles or node["role"] in roles)]
+        found = [node[f"public_ipv{family}"] for node in chosen if node.get(f"public_ipv{family}")]
+        found += [value for node in chosen for value in network.addresses_of(state, node["name"])
+                  if ipaddress.ip_address(value).version == family and value not in found]
+        return " ".join(found)
+
     def _control_allowlist(self, state: dict[str, Any], *, family: int = 4) -> str:
-        field = f"public_ipv{family}"
-        return " ".join(
-            node[field] for node in state["nodes"].values()
-            if node["role"] == "control" and node["enabled"] and node.get(field)
-        )
+        return self._addresses(state, ("control",), family)
 
     def _edge_allowlist(self, state: dict[str, Any], *, family: int = 4) -> str:
-        field = f"public_ipv{family}"
-        return " ".join(
-            node[field]
-            for node in state["nodes"].values()
-            if node["role"] in {"edge", "dns-edge"} and node["enabled"] and node.get(field)
-        )
+        return self._addresses(state, ("edge", "dns-edge"), family)
 
     def _all_public_ipv4(self, state: dict[str, Any]) -> str:
-        return " ".join(node["public_ipv4"] for node in state["nodes"].values() if node["enabled"])
+        return self._addresses(state, (), 4)
 
     def _all_public_ipv6(self, state: dict[str, Any]) -> str:
-        return " ".join(node["public_ipv6"] for node in state["nodes"].values() if node["enabled"] and node.get("public_ipv6"))
+        return self._addresses(state, (), 6)
 
     def _feature_host(self, state: dict[str, Any], feature: str) -> dict[str, Any] | None:
         cfg = state["features"][feature]
@@ -842,6 +961,8 @@ class Renderer:
         return state["nodes"].get(name) if name else None
 
     def _clickhouse_url(self, state: dict[str, Any], node: dict[str, Any]) -> str:
+        if clickhouse_cluster.enabled(state) and node["name"] in clickhouse_cluster.client_nodes(state, monitoring_cluster.monitoring_host(state)):
+            return f"http://{clickhouse_render.ROUTER}:8123"
         host = self._feature_host(state, "monitoring")
         if host is None:
             return "http://127.0.0.1:8123"
@@ -897,7 +1018,7 @@ class Renderer:
 
     def _object_store_balancer(self, state: dict[str, Any]) -> str:
         """The one stable address of a distributed store: the first healthy node takes every request, the next one takes over on a failure."""
-        upstreams = " ".join(f"https://{n['public_ipv4']}:{store_module.S3_PORT}" for n in store_module.serving_nodes(state))
+        upstreams = " ".join(f"https://{network.store_address(state, n)}:{store_module.S3_PORT}" for n in store_module.serving_nodes(state))
         return f"""# Rendered by cdnfoundry-fleet. Do not edit.
 {{
 	auto_https off
@@ -962,15 +1083,17 @@ class Renderer:
             access_key, secret_key = self._dns_lightning_keys(state, node)
             atomic_write(secrets_dir / "dns-lightning-access-key", access_key, 0o640)
             atomic_write(secrets_dir / "dns-lightning-secret-key", secret_key, 0o640)
-        if (node["role"] == "control" or monitoring_host) and not self.dry_run:
+        if (node["role"] in {"control", application.ROLE} or monitoring_host) and not self.dry_run:
             databases.copy_ca_files(state, self.store.state_dir, destination)
-        if node["role"] == "control" or monitoring_host:
+        if node["role"] in {"control", application.ROLE} or monitoring_host:
             # The bundle directory is mode 0700. Group-read permission is required by
             # the non-root PHP and Prometheus processes after start.sh restricts the
             # file to the PHP worker group and grants Prometheus that same group.
             atomic_write(secrets_dir / "metrics-token", self.store.read_secret("metrics-token") + "\n", 0o640)
-        if node["role"] == "control" or monitoring_host:
+        if node["role"] in {"control", application.ROLE} or monitoring_host:
             self._write_allowlists(state, destination / "generated" / "allowlists")
+        if node["role"] == application.ROLE:
+            self._write_edge_proxy_secret(secrets_dir)
         if node["role"] == "control":
             atomic_write(secrets_dir / "valkey.conf", ha.valkey_config(state, node, self.store.read_secret("valkey-password")), 0o640)
             ha.write_files(self.store, self.repo_root, state, node, destination)
@@ -978,9 +1101,12 @@ class Renderer:
                 atomic_write(secrets_dir / "object-store-s3.json", self._object_store_config(state), 0o640)
             if store_module.kind(state) == "distributed":
                 atomic_write(destination / "generated" / "object-store" / "Caddyfile", self._object_store_balancer(state), 0o644)
-            # nginx includes this file as-is; PHP reads the secret from the same file.
-            secret = self.store.read_secret("edge-proxy-secret")
-            atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
+            self._write_edge_proxy_secret(secrets_dir)
+            # Always present, so the last application node leaves no stale upstream list behind.
+            atomic_write(destination / "generated" / "allowlists" / "application-upstreams.caddy", application.upstreams_config(state), 0o644)
+            if application.enabled(state):
+                atomic_write(destination / "generated" / "application" / "listeners.conf",
+                             application.listeners_config(application.listened(load_yaml(destination / "compose.yml")["services"])), 0o644)
         if state["features"]["backups"]["mode"] != "disabled":
             atomic_write(secrets_dir / "restic-password", self.store.read_secret("backup-password") + "\n", 0o600)
         if node["role"] in {"control", "dns", "dns-edge"}:
@@ -1015,6 +1141,11 @@ class Renderer:
             atomic_write(generated / "prometheus-log-targets.yml", self._prometheus_service_targets(state, "logs", node), 0o644)
             atomic_write(generated / "geo-routing-policy.json", json.dumps(self._geo_policy(state), indent=2) + "\n", 0o600)
 
+    def _write_edge_proxy_secret(self, secrets_dir: Path) -> None:
+        # nginx includes this file as-is; PHP reads the secret from the same file.
+        secret = self.store.read_secret("edge-proxy-secret")
+        atomic_write(secrets_dir / "edge-proxy-secret.conf", f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{secret}";\n', 0o640)
+
     def _write_allowlists(self, state: dict[str, Any], directory: Path) -> None:
         """The address lists the gateways and the control plane read, one small file each in one directory that the services mount.
 
@@ -1035,7 +1166,10 @@ class Renderer:
         atomic_write(directory / "management-networks.txt", management + "\n", 0o644)
         atomic_write(directory / "log-sources.caddy", matcher(log4, log6), 0o644)
         atomic_write(directory / "telemetry-log-sources.caddy", matcher(edge4, edge6, log4, log6), 0o644)
-        atomic_write(directory / "clickhouse-sources.caddy", matcher(edge4, edge6, control4, control6), 0o644)
+        applications = [node[field] for node in application.nodes(state) for field in ("public_ipv4", "public_ipv6") if node.get(field)]
+        if hub_telemetry.present(state):  # a hub inserts what its edges send
+            applications += [node[field] for node in hub_telemetry.hubs(state) for field in ("public_ipv4", "public_ipv6", "private_address") if node.get(field)]
+        atomic_write(directory / "clickhouse-sources.caddy", matcher(edge4, edge6, control4, control6, *applications), 0o644)
         directory.chmod(0o755)  # atomic_write keeps a new directory private; the gateway and the web workers run as other users
 
     def _write_pdns_config(self, state: dict[str, Any], node: dict[str, Any], destination: Path) -> None:
@@ -1070,12 +1204,21 @@ cd "$(dirname "$0")"
 exec python3 ./reconcile-pdns-password.py
 '''
 
+    @staticmethod
+    def _scrape_address(state: dict[str, Any], monitoring_node: dict[str, Any], node: dict[str, Any]) -> str:
+        """Where a scraper reaches a node: the entered monitor address, the private network, else the public address."""
+        if node.get("monitor_ipv4"):
+            return str(node["monitor_ipv4"])
+        # An exporter bound to one address does not listen on the network's address.
+        private = network.reach(state, monitoring_node["name"], node["name"]) if node.get("bind_ipv4") in (None, "", "0.0.0.0") else None
+        return private or str(node["public_ipv4"])
+
     def _prometheus_targets(self, state: dict[str, Any], monitoring_node: dict[str, Any]) -> str:
         groups = []
         for node in sorted(state["nodes"].values(), key=lambda item: item["name"]):
             if not node["enabled"]:
                 continue
-            address = "node-exporter" if node["name"] == monitoring_node["name"] else node.get("monitor_ipv4") or node["public_ipv4"]
+            address = "node-exporter" if node["name"] == monitoring_node["name"] else self._scrape_address(state, monitoring_node, node)
             groups.append(
                 {
                     "targets": [f"{address}:9100"],
@@ -1123,7 +1266,7 @@ exec python3 ./reconcile-pdns-password.py
                     continue
                 target, role = "pdns-lightning-primary:8500", "dns-primary"
             else:
-                address = "pdns-lightning-node" if same_host else node.get("monitor_ipv4") or node["public_ipv4"]
+                address = "pdns-lightning-node" if same_host else self._scrape_address(state, monitoring_node, node)
                 target, role = f"{address}:8500", node["role"]
             groups.append({"targets": [target], "labels": {"node": node["name"], "role": role}})
         return yaml.safe_dump(groups, sort_keys=False) if groups else "[]\n"
@@ -1133,14 +1276,14 @@ exec python3 ./reconcile-pdns-password.py
     ) -> str:
         groups = []
         for node in sorted(state["nodes"].values(), key=lambda item: item["name"]):
-            address = node.get("monitor_ipv4") or node["public_ipv4"]
             if not node["enabled"]:
                 continue
+            address = self._scrape_address(state, monitoring_node, node)
             if service == "edge" and node["role"] not in {"edge", "dns-edge"}:
                 continue
             if service == "dns" and node["role"] not in {"dns", "dns-edge"}:
                 continue
-            if service == "vector" and node["role"] not in {"edge", "dns", "dns-edge"}:
+            if service == "vector" and node["role"] not in {"edge", "dns", "dns-edge"} and not (node["role"] == "hub" and hub_telemetry.present(state)):
                 continue
             if service == "logs" and state["features"]["logs"]["mode"] != "centralized":
                 continue
@@ -1213,7 +1356,7 @@ exec python3 ./reconcile-pdns-password.py
     def _node_readme(self, state: dict[str, Any], node: dict[str, Any], compose: dict[str, Any]) -> str:
         services = ", ".join(compose.get("services", {}))
         listeners = self._listeners(state, node)
-        start_order = self._node_start_order(node)
+        start_order = self._node_start_order(node, state)
         database_mode = "external PostgreSQL" if self._uses_remote_control_db(node) else "embedded PostgreSQL"
         operator_domain = state["global"]["operator_domain"]
         control_bootstrap = ""
@@ -1367,18 +1510,18 @@ After successful validation and the retention period, securely remove obsolete t
             rows.append("| TCP 8333, 8888, 9333, 8080 and the gRPC ports 18888, 19333, 18080 | Other object-store nodes and the control nodes only: the firewall admits fleet addresses; the S3 port speaks TLS |")
         if role == "hub":
             rows.append(f"| TCP {HUB_PORT} | Edge hosts only: mutual TLS with an edge identity certificate; the firewall admits fleet addresses |")
+        if role == "clickhouse":
+            rows.append("| TCP 8123, 9000, 9009, 9363 | Cluster members, the hosts that read or write telemetry, and monitoring only, on the private address |")
+        if role == "clickhouse-keeper":
+            rows.append("| TCP 9181, 9234, 9363 | Cluster members and monitoring only, on the private address |")
         rows.append("| TCP 9100 | Monitoring host/private monitoring network only |")
         return "\n".join(rows)
 
     def _hub_list(self, state: dict[str, Any], node: dict[str, Any]) -> str:
-        """The hubs an edge host tries before the control region: the enrolled hubs of its region first, then the others, at most two."""
-        if node["role"] not in {"edge", "dns-edge"}:
-            return ""
-        hubs = [n for n in state["nodes"].values() if n["role"] == "hub" and n.get("enabled", True) and n.get("extra_env", {}).get("EDGE_ID")]
-        hubs.sort(key=lambda hub: (hub["region"] != node["region"], hub["name"]))
+        """The hubs an edge host tries before the control region, by the address this host reaches each at."""
         entries = []
-        for hub in hubs[:2]:
-            host = hub["public_ipv4"]
+        for hub in network.hubs_for(state, node):
+            host = network.reach(state, node["name"], hub["name"]) or hub["public_ipv4"]
             entries.append(f"{hub['extra_env']['EDGE_ID']}=https://{host}:{HUB_PORT}")
         return ",".join(entries)
 
@@ -1390,9 +1533,14 @@ docker compose --env-file .env.prod --profile '*' stop
 docker compose --env-file .env.prod --profile '*' ps
 """
 
-    def _node_start_order(self, node: dict[str, Any]) -> str:
+    def _node_start_order(self, node: dict[str, Any], state: dict[str, Any]) -> str:
         if node["role"] == "control":
             dependencies = "redis" if self._uses_remote_control_db(node) else "control-db redis"
+            if database_cluster.active(state):
+                # The router is ready once a primary answers, which may be on the standby.
+                dependencies = "etcd database-member control-db redis"
+            if database_cluster.pooled(state):
+                dependencies += " db-pooler"
             # On a new volume the image first runs a temporary server that listens on its socket only, so the
             # container can report healthy before the real server accepts the connections the migration makes.
             ready = (
@@ -1450,7 +1598,7 @@ case "$pdns_mode" in
     *) echo "PowerDNS credentials must be transfer-safe mode 600 or activated as root:82 mode 640; rerun start.sh as root." >&2; exit 1 ;;
 esac
 """
-        if node["role"] == "control":
+        if node["role"] in {"control", application.ROLE}:
             identity_key_validation = """identity_key_mode="$(stat -c '%a' pki/edge-identity-ca.key)"
 case "$identity_key_mode" in
     600) ;;
@@ -1506,12 +1654,26 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
         profiles: list[str] = []
         if node["role"] == "control":
             profiles.append("control")
+            if application.enabled(state):
+                profiles.append("application-listeners")
+        if node["role"] == application.ROLE:
+            profiles.append("application")
+        if octane.enabled(node):
+            profiles.append(octane.PROFILE)
+        profiles += sorted(database_cluster.profiles(state, node))
         if node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns")
         if node["role"] == "usage":
             profiles.append("usage")
         if node["role"] == "hub":
             profiles.append("hub")
+        if clickhouse_cluster.enabled(state):
+            if node["role"] == clickhouse_cluster.ROLE and node["name"] in clickhouse_cluster.servers(state):
+                profiles.append(clickhouse_cluster.NODE_PROFILE)
+            if node["name"] in clickhouse_cluster.keeper_nodes(state):
+                profiles.append(clickhouse_cluster.KEEPER_PROFILE)
+            if node["role"] != "hub" and node["name"] in clickhouse_cluster.client_nodes(state, monitoring_cluster.monitoring_host(state)):
+                profiles.append(clickhouse_render.ROUTER_PROFILE)
         if dns_module.lightning_enabled(state) and node["role"] == "control":
             profiles.append("dns-lightning-primary")
         if dns_module.lightning_enabled(state) and node["role"] in {"dns", "dns-edge"}:
@@ -1526,8 +1688,12 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("telemetry")
         if state["features"]["logs"]["mode"] == "centralized":
             profiles.append("logs")
+        if monitoring_cluster.duties(state, node["name"]):
+            profiles.append(monitoring_cluster.PROFILE)
         if self._upload_scanner_enabled(state, node):
             profiles.append("upload-scanner")
+        if packet_filter.settings_for(state, node):
+            profiles.append("packet-filter")
         return " ".join(f"--profile {profile}" for profile in profiles)
 
     def _upload_scanner_enabled(self, state: dict[str, Any], node: dict[str, Any]) -> bool:
@@ -1541,13 +1707,19 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
         standby_script = ha.start_script(state, node)
         if standby_script is not None:
             return standby_script
-        migration = self._node_start_order(node)
+        migration = self._node_start_order(node, state)
+        if database_cluster.active(state) and database_cluster.holds_data(node):
+            # A restart of the primary is a planned switchover to the synchronous standby, not a failover.
+            migration = f"{DATABASE_HANDOVER}{migration}"
         if self._is_monitoring_host(state, node):
             # The telemetry schema is migrated the same way as the databases: explicitly, once per version.
             clickhouse_migration = (
                 "docker compose --env-file .env.prod --profile telemetry up -d --wait --wait-timeout 300 clickhouse\n"
                 "docker compose --env-file .env.prod --profile telemetry --profile tools run --rm clickhouse-migrate"
             )
+            if clickhouse_cluster.enabled(state) and node["name"] not in clickhouse_cluster.servers(state):
+                # Its server moved to other hosts; the schema is still migrated from here, once they answer.
+                clickhouse_migration = "docker compose --env-file .env.prod --profile telemetry --profile tools run --rm --no-deps clickhouse-migrate"
             migration = clickhouse_migration if migration.startswith("#") else f"{migration}\n{clickhouse_migration}"
         profiles = self._start_profiles(state, node)
         activation = (
@@ -1612,13 +1784,32 @@ fi
 chown 0:82 pki/edge-identity-ca.key docker/pdns/primary.conf
 chmod 0640 pki/edge-identity-ca.key docker/pdns/primary.conf
 """
-        if self._is_monitoring_host(state, node) or node["role"] == "control":
+        if node["role"] == application.ROLE:
+            key_permissions = """if [ "$(id -u)" != "0" ]; then
+    echo "Application activation must run as root so the edge identity CA key can be restricted to its container reader group." >&2
+    exit 1
+fi
+chown 0:82 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-secret.conf
+chmod 0640 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-secret.conf
+"""
+            if state['features']['backups']['mode'] != 'disabled':
+                key_permissions += """chown 0:82 secrets/restic-password
+chmod 0640 secrets/restic-password
+"""
+        if self._is_monitoring_host(state, node) or node["role"] == "control" or monitoring_cluster.duties(state, node["name"]):
             key_permissions += """if [ "$(id -u)" != "0" ]; then
     echo "Monitoring activation must run as root so the metrics token remains restricted and readable by its consumers." >&2
     exit 1
 fi
 chown 0:82 secrets/metrics-token
 chmod 0640 secrets/metrics-token
+"""
+        if monitoring_cluster.enabled(state):
+            # The second address Alertmanager notifies, readable by the group Alertmanager joins.
+            key_permissions += """if [ -f secrets/alert-fallback-url ]; then
+    chown 0:82 secrets/alert-fallback-url
+    chmod 0640 secrets/alert-fallback-url
+fi
 """
         if node["role"] == "control":
             key_permissions += ha.permissions_snippet(state, node)
@@ -1634,6 +1825,10 @@ chmod 0640 secrets/object-store-s3.json
             if state['features']['backups']['mode'] != 'disabled':
                 key_permissions += """chown 0:82 secrets/restic-password
 chmod 0640 secrets/restic-password
+"""
+        if database_cluster.pooled(state) and node["role"] in {"control", application.ROLE}:
+            key_permissions += f"""chown {database_cluster.POSTGRES_UID}:{database_cluster.POSTGRES_UID} secrets/pgbouncer-users.txt
+chmod 0400 secrets/pgbouncer-users.txt
 """
         if node["role"] == store_module.STORE_ROLE:
             key_permissions += """chown 0:1000 secrets/object-store-s3.json secrets/object-store-tls.key secrets/object-store-tls.crt
@@ -1657,7 +1852,7 @@ done
 {dns_preparation}
 ./firewall.sh
 {enrollment_validation}{migration}
-{activation}
+{octane.start_script(node, profiles)}{activation}{octane.stop_script(node)}
 {origin_probe_activation}
 # The log collector follows containers by ID. A container Compose recreated, or a one-shot that ran and was removed, leaves an ID it keeps
 # asking Docker about, so it reports delivery errors until it restarts. Restart it after activation when it runs on this node.

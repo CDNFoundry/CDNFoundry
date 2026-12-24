@@ -23,16 +23,18 @@ from cdnfoundry_fleet.progress import plan_steps  # noqa: E402
 from cdnfoundry_fleet.ssh import Target, save_target, SshTransport, Result  # noqa: E402
 from cdnfoundry_fleet.state import FleetState  # noqa: E402
 from cdnfoundry_fleet.vault import Vault  # noqa: E402
-from cdnfoundry_fleet.web import FleetWeb, esc, make_server  # noqa: E402
+from cdnfoundry_fleet import web_map, web_topology  # noqa: E402
+from cdnfoundry_fleet.web import FleetWeb, esc, make_server, table  # noqa: E402
 
 PORT = int(os.environ.get("CDNF_FLEET_BROWSER_PORT", "18765"))
+# name, role, IPv4, IPv6, region, location, provider. Both DNS nodes sit in one location, so the Topology page shows a finding.
 NODES = [
-    ("control-1", "control", "203.0.113.10", None),
-    ("dns-1", "dns", "203.0.113.20", "2001:db8::20"),
-    ("dns-2", "dns", "203.0.113.21", None),
-    ("pop-singapore-a", "edge", "203.0.113.30", None),
-    ("pop-frankfurt-with-a-very-long-point-of-presence-name", "edge", "203.0.113.31", "2001:db8::31"),
-    ("monitoring-1", "monitoring", "203.0.113.40", None),
+    ("control-1", "control", "203.0.113.10", None, "eu", "frankfurt", "example-cloud"),
+    ("dns-1", "dns", "203.0.113.20", "2001:db8::20", "eu", "frankfurt", "example-cloud"),
+    ("dns-2", "dns", "203.0.113.21", None, "eu", "frankfurt", "example-cloud"),
+    ("pop-singapore-a", "edge", "203.0.113.30", None, "as", "singapore", "example-hosting"),
+    ("pop-frankfurt-with-a-very-long-point-of-presence-name", "edge", "203.0.113.31", "2001:db8::31", "eu", "frankfurt", "example-cloud"),
+    ("monitoring-1", "monitoring", "203.0.113.40", None, "eu", "frankfurt", "example-cloud"),
 ]
 
 BACKUPS = [{'status':'succeeded','snapshot_id':'a'*64,'size_bytes':1253702,'created_at':'2026-11-21 16:41:38'},
@@ -60,6 +62,30 @@ PATCH = patches.PatchCheck(
     env_images={**PATCH_RUNNING["env_images"], "CDNF_CORE_IMAGE": IMAGE.format("core", "c" * 64)},
     status={"run_at": "2026-12-14T03:23:00Z", "result": "published"})
 
+# A fleet with every role for the map scenes: a stale edge, a failed hub, one host being rolled out, and one cell over its bound.
+MAP_NODES = [
+    ("fx-control", "control", "eu", "frankfurt"), ("fx-standby", "control", "eu", "amsterdam"), ("fx-dns-a", "dns", "eu", "frankfurt"), ("fx-dns-edge", "dns-edge", "as", "singapore"),
+    ("fx-hub-eu", "hub", "eu", "frankfurt"), ("fx-hub-as", "hub", "as", "singapore"), ("fx-store", "object-store", "eu", "frankfurt"), ("fx-usage", "usage", "eu", "frankfurt"),
+    ("fx-monitoring", "monitoring", "eu", "frankfurt"), ("fx-edge-as-1", "edge", "as", "singapore"), ("fx-edge-as-2", "edge", "as", "singapore"),
+    *[(f"fx-edge-eu-{i}", "edge", "eu", "frankfurt") for i in range(1, 9)],
+]
+MAP_STALE, MAP_FAILED, MAP_BUSY = "fx-edge-as-2", "fx-hub-as", "fx-edge-eu-2"
+MAP_HARDWARE = {"cpu_cores": 8, "mem_total_mb": 16384, "disks": [{"label": "system", "total_gb": 160.0}]}
+
+# The private network links of a fleet with every kind of path and every state a check can find.
+LONG_NODE = "fx-pop-frankfurt-with-a-very-long-point-of-presence-name"
+LINKS = {
+    "fx-control|fx-standby": {"path": "private", "addresses": {"fx-control": "10.20.0.1", "fx-standby": "10.20.0.2"}},
+    f"fx-control|{LONG_NODE}": {"path": "tunnel", "addresses": {"fx-control": "10.213.0.1", LONG_NODE: "10.213.0.3"}},
+    "fx-control|fx-edge-as-1": {"path": "tunnel", "addresses": {"fx-control": "fd4e:c3f1:9a20::1", "fx-edge-as-1": "fd4e:c3f1:9a20::4"}},
+    "fx-control|fx-usage": {"path": "entered", "addresses": {"fx-control": "10.20.0.1", "fx-usage": "10.20.0.9"}},
+}
+LINKS_CHECKED = {"enabled": True, "checked_at": "2026-12-14 03:23", "links": [
+    {"nodes": ["fx-control", "fx-standby"], **LINKS["fx-control|fx-standby"], "handshake": None, "problem": ""},
+    {"nodes": ["fx-control", LONG_NODE], **LINKS[f"fx-control|{LONG_NODE}"], "handshake": 42, "problem": ""},
+    {"nodes": ["fx-control", "fx-edge-as-1"], **LINKS["fx-control|fx-edge-as-1"], "handshake": None, "problem": "no recent handshake: check UDP between the public addresses"},
+]}
+
 # How long each kind of upgrade step takes in the documentation scene, in seconds.
 STEP_SECONDS = {"prepull": 41.2, "provision": 7.4, "upload": 2.1, "validate": 16.8, "activate": 33.5, "gate": 12.9}
 UPGRADE_RELEASE = "v2.1.0"
@@ -79,10 +105,23 @@ class FixtureWeb(FleetWeb):
             # A verified patch of a running release, as a check would leave it. No check reaches GitHub or the checkout.
             self.fixture_running, self.patch_found = PATCH_RUNNING, PATCH
             return 200, self.layout(path, "Fixture", '<p><a href="/security">Open Security</a></p>')
+        if path == "/fixture/links":
+            return 200, self.layout(path, "Private network links", web_topology.links_section(LINKS, [*LINKS, "fx-control|fx-hub-as"], LINKS_CHECKED, table)
+                                    + '<div class="actions">' + self.action_form("/topology/links", "Check the links", inline=True) + "</div>")
+        if path == "/fixture/map":
+            return 200, self.layout(path, "Fleet map", self._fixture_map())
         if path != "/fixture/rolling-upgrade":
             return super().page(path, query)
         job = self.run_job("Rolling upgrade", self._staged_upgrade, "upgrade")
         return 200, self.layout(path, "Fixture", f'<p><a href="/jobs/{esc(job.id)}">Open the rolling upgrade</a></p>')
+
+    def _fixture_map(self) -> str:
+        now = time.time()
+        nodes = {n: {"role": r, "region": region, "location": loc, "pop": n, "enabled": True} for n, r, region, loc in MAP_NODES}
+        state = {"global": {"release": "v2.1.0"}, "nodes": nodes, "ha": {"standby": "fx-standby"}, "features": {"monitoring": {"mode": "dedicated", "host": "fx-monitoring"}}}
+        live = {n: {"state": "offline" if n == MAP_FAILED else "online", "at": now - (900 if n == MAP_STALE else 4)} for n in nodes}
+        model = web_map.build(state, live=live, results={}, hardware={n: MAP_HARDWARE for n in nodes}, installed=set(nodes), busy={MAP_BUSY}, now=now, interval=60)
+        return web_map.render(model)
 
     def _patches_page(self, current):
         return super()._patches_page(current or self.fixture_running)
@@ -128,8 +167,8 @@ def main_() -> None:
     with vault.session() as session:
         store = FleetState(session)
         state = store.load()
-        for name, role, ipv4, ipv6 in NODES:
-            state = store.add_node(state, {"name": name, "role": role, "public_ipv4": ipv4, "public_ipv6": ipv6})
+        for name, role, ipv4, ipv6, region, location, provider in NODES:
+            state = store.add_node(state, {"name": name, "role": role, "public_ipv4": ipv4, "public_ipv6": ipv6, "region": region, "location": location, "provider": provider})
             save_target(session, Target(name, "127.0.0.1", 1, "root"))
     vault.record("setup", '{"operator": "fixture", "title": "Seed the browser fixture"}')
     server = make_server(FixtureWeb(vault, ROOT, work / "bundles", transport_factory=FixtureTransport), "127.0.0.1", PORT)

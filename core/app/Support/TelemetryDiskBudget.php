@@ -19,6 +19,8 @@ use RuntimeException;
  * rollups, then the daily rollups. Each tier keeps a floor that is never dropped: today's raw data, and the current and the
  * previous month of every rollup, which the usage build and 95th-percentile billing read. Dropping a partition is instant and
  * never rewrites data. Telemetry never decides serving, so losing it never stops traffic.
+ *
+ * On a ClickHouse cluster the server with the least free space decides, and a dropped partition leaves every shard.
  */
 final class TelemetryDiskBudget
 {
@@ -34,8 +36,8 @@ final class TelemetryDiskBudget
     public const TIERS = [
         'raw' => ['edge_events', 'dns_events', 'edge_traffic_1m', 'edge_volume_1m', 'dns_traffic_1m'],
         'hourly' => ['edge_hourly', 'security_hourly', 'rule_matches_hourly', 'challenge_hourly', 'dns_hourly', 'dns_top_names', 'edge_traffic_hourly',
-            'edge_usage_5m', 'edge_usage_hourly', 'edge_compression_hourly', 'edge_volume_hourly', 'tls_failures_hourly'],
-        'daily' => ['edge_daily', 'dns_daily', 'edge_traffic_daily'],
+            'edge_usage_5m', 'edge_usage_hourly', 'edge_compression_hourly', 'edge_latency_hourly', 'edge_volume_hourly', 'tls_failures_hourly'],
+        'daily' => ['edge_daily', 'dns_daily', 'edge_traffic_daily', 'edge_latency_daily'],
     ];
 
     /** ClickHouse's own logs, including the copies it renames to `<name>_<n>` when an upgrade changes their columns. */
@@ -46,12 +48,15 @@ final class TelemetryDiskBudget
      */
     public function enforce(int $minimumFreePercent): array
     {
-        $disk = $this->select("SELECT toUInt64(free_space) AS free, toUInt64(total_space) AS total FROM system.disks WHERE name = 'default'")[0] ?? null;
+        $disk = $this->select('SELECT hostName() AS host, toUInt64(free_space) AS free, toUInt64(total_space) AS total FROM '.$this->everywhere('system.disks')." WHERE name = 'default'"
+            .' ORDER BY free_space / greatest(total_space, 1) LIMIT 1'.$this->reachable())[0] ?? null;
         if ($disk === null || (int) $disk['total'] === 0) {
             throw new RuntimeException('ClickHouse reported no default disk.');
         }
         $total = (int) $disk['total'];
-        $pending = (int) ($this->select("SELECT toUInt64(sum(bytes_on_disk)) AS bytes FROM system.parts WHERE NOT active AND disk_name = 'default'")[0]['bytes'] ?? 0);
+        $host = $this->cluster() === null ? null : (string) $disk['host'];
+        $pending = (int) ($this->select('SELECT toUInt64(sum(bytes_on_disk)) AS bytes FROM '.$this->everywhere('system.parts')." WHERE NOT active AND disk_name = 'default'"
+            .$this->only($host).$this->reachable())[0]['bytes'] ?? 0);
         $free = (int) $disk['free'] + $pending;
         $minimum = $minimumFreePercent / 100;
         $result = ['free_ratio' => round($free / $total, 4), 'minimum_ratio' => $minimum, 'dropped' => [], 'exhausted' => false];
@@ -62,11 +67,11 @@ final class TelemetryDiskBudget
         }
         $needed = (int) ceil(($minimumFreePercent + self::MARGIN_PERCENT) / 100 * $total) - $free;
         $released = 0;
-        foreach ($this->candidates(CarbonImmutable::now('UTC')) as $candidate) {
+        foreach ($this->candidates(CarbonImmutable::now('UTC'), $host) as $candidate) {
             if ($released >= $needed || count($result['dropped']) >= self::MAXIMUM_DROPS) {
                 break;
             }
-            $this->execute("ALTER TABLE {$candidate['database']}.{$candidate['table']} DROP PARTITION ID '{$candidate['partition']}'");
+            $this->drop($candidate);
             $released += $candidate['bytes'];
             $result['dropped'][] = ['table' => "{$candidate['database']}.{$candidate['table']}", 'partition' => $candidate['partition'], 'bytes' => $candidate['bytes']];
             Log::warning('Dropped a telemetry partition because the ClickHouse disk is low on free space', [
@@ -84,12 +89,15 @@ final class TelemetryDiskBudget
      *
      * @return list<array{database: string, table: string, partition: string, bytes: int, end: int, tier: int}>
      */
-    public function candidates(CarbonImmutable $now): array
+    public function candidates(CarbonImmutable $now, ?string $host = null): array
     {
         $tables = array_merge(...array_values(self::TIERS));
-        $rows = $this->select("SELECT database, table, partition_id AS partition, toUInt64(sum(bytes_on_disk)) AS bytes FROM system.parts WHERE active AND disk_name = 'default' AND ("
+        if ($this->cluster() !== null) {
+            $tables = array_map(fn (string $table): string => "{$table}_local", $tables);
+        }
+        $rows = $this->select('SELECT database, table, partition_id AS partition, toUInt64(sum(bytes_on_disk)) AS bytes FROM '.$this->everywhere('system.parts')." WHERE active AND disk_name = 'default' AND ("
             ."(database = 'cdnf' AND table IN ('".implode("', '", $tables)."')) OR (database = 'system' AND match(table, '^[a-z_]+_log(_[0-9]+)?$'))"
-            .') GROUP BY database, table, partition_id');
+            .')'.$this->only($host).' GROUP BY database, table, partition_id'.$this->reachable());
         $today = $now->startOfDay()->getTimestamp();
         // A month partition ends at the start of the next month: ending by the start of last month keeps the current and the previous one.
         $rollupFloor = $now->startOfMonth()->subMonth()->getTimestamp();
@@ -133,8 +141,41 @@ final class TelemetryDiskBudget
         return (isset($parts[3]) ? $start->addDay() : $start->addMonth())->getTimestamp();
     }
 
+    private function cluster(): ?string
+    {
+        $cluster = (string) config('services.clickhouse.cluster');
+
+        return preg_match('/^[a-z_]+$/', $cluster) === 1 ? $cluster : null;
+    }
+
+    private function everywhere(string $table): string
+    {
+        return $this->cluster() === null ? $table : "clusterAllReplicas('{$this->cluster()}', {$table})";
+    }
+
+    private function only(?string $host): string
+    {
+        return $host === null ? '' : " AND hostName() = '".addslashes($host)."'";
+    }
+
+    /** A server that is down does not stop the others from being relieved. */
+    private function reachable(): string
+    {
+        return $this->cluster() === null ? '' : ' SETTINGS skip_unavailable_shards = 1';
+    }
+
+    /** @param array{database: string, table: string, partition: string} $candidate */
+    private function drop(array $candidate): void
+    {
+        $everywhere = $this->cluster() === null ? '' : " ON CLUSTER {$this->cluster()}";
+        // A server that is down gets the statement when it returns; the run does not wait for it.
+        $settings = $this->cluster() === null ? '' : " SETTINGS distributed_ddl_task_timeout = 10, distributed_ddl_output_mode = 'never_throw'";
+        $this->execute("ALTER TABLE {$candidate['database']}.{$candidate['table']}{$everywhere} DROP PARTITION ID '{$candidate['partition']}'{$settings}");
+    }
+
     private static function tierOf(string $table): ?string
     {
+        $table = preg_replace('/_local$/', '', $table);
         foreach (self::TIERS as $tier => $tables) {
             if (in_array($table, $tables, true)) {
                 return $tier;

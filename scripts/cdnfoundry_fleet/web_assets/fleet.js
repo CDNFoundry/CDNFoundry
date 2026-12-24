@@ -165,6 +165,7 @@
       if (document.hidden) { return; }
       fetch('/api/live', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (data) {
         paint(data);
+        paintMap(data.map);
         if (data.job && !banner && !one('.job[data-job]') && !one('[data-testid=deploy-running]')) { window.location.reload(); }
         if (!data.job && banner) { window.location.reload(); }
       }).catch(function () { /* the next tick tries again */ });
@@ -215,9 +216,187 @@
     if (label && !label.contains(event.relatedTarget) && !label.contains(document.activeElement)) { label.removeAttribute('data-tip-closed'); }
   });
 
+  /* ---- theme: follows the system until the toggle chooses; the choice stays in this browser ---- */
+  function initTheme() {
+    var button = one('[data-theme-toggle]');
+    var order = ['system', 'light', 'dark'];
+    var names = { system: 'System', light: 'Light', dark: 'Dark' };
+    function current() { try { return localStorage.getItem('fleet-theme') || 'system'; } catch (e) { return 'system'; } }
+    function apply(choice) {
+      if (choice === 'system') { document.documentElement.removeAttribute('data-theme'); } else { document.documentElement.setAttribute('data-theme', choice); }
+      if (button) {
+        button.setAttribute('data-choice', choice);
+        button.setAttribute('aria-label', 'Theme: ' + names[choice]);
+        button.title = 'Theme: ' + names[choice];
+      }
+    }
+    apply(current());
+    if (button) {
+      button.addEventListener('click', function () {
+        var next = order[(order.indexOf(current()) + 1) % order.length];
+        try { localStorage.setItem('fleet-theme', next); } catch (e) { /* the choice applies to this page only */ }
+        apply(next);
+      });
+    }
+  }
+
+  /* ---- fleet map: zoom, pan, full screen, details, and line states from the live poll ---- */
+  function initMap(root) {
+    var view = one('.map-view', root);
+    var svg = one('svg', view);
+    var base = svg.getAttribute('viewBox').split(' ').map(Number);
+    var box = base.slice();
+    var side = one('.map-side', root);
+    var moving = false;
+    var last = null;
+    var start = null;
+    var dragged = false;
+    var chosen = '';
+
+    function put() { svg.setAttribute('viewBox', box.map(function (n) { return Math.round(n * 10) / 10; }).join(' ')); }
+    function zoom(factor, cx, cy) {
+      var w = Math.min(base[2] * 4, Math.max(base[2] / 6, box[2] / factor));
+      var k = w / box[2];
+      cx = cx === undefined ? box[0] + box[2] / 2 : cx;
+      cy = cy === undefined ? box[1] + box[3] / 2 : cy;
+      box = [cx - (cx - box[0]) * k, cy - (cy - box[1]) * k, w, box[3] * k];
+      put();
+    }
+    function pan(dx, dy) { box[0] += dx * box[2]; box[1] += dy * box[3]; put(); }
+    function reset() { box = base.slice(); put(); }
+    function full(on) {
+      root.classList.toggle('is-full', on);
+      var button = one('[data-map-act=full]', root);
+      if (button) { button.setAttribute('aria-pressed', String(on)); button.textContent = on ? 'Exit full screen' : 'Full screen'; }
+    }
+    function select(name) {
+      // The chosen host again, or no host, closes the details. Focus returns to the host only when it was inside them.
+      var before = chosen;
+      var inside = side.contains(document.activeElement);
+      if (name === chosen) { name = ''; }
+      chosen = name;
+      all('.node', svg).forEach(function (n) { n.classList.toggle('selected', n.getAttribute('data-node') === name); });
+      all('.map-detail', side).forEach(function (d) { d.hidden = d.getAttribute('data-detail') !== name; });
+      side.hidden = !name;
+      svg.classList.toggle('chosen', !!name);
+      paintLinks();
+      var open = all('.map-detail', side).filter(function (d) { return !d.hidden; })[0];
+      if (open) { one('h3', open).setAttribute('tabindex', '-1'); one('h3', open).focus(); }
+      else if (before && inside) { all('.node', svg).filter(function (n) { return n.getAttribute('data-node') === before; }).forEach(function (n) { n.focus({ preventScroll: true }); }); }
+    }
+    // A cleared kind of line still shows for the chosen host.
+    function paintLinks() {
+      var kinds = all('[data-map-kind]', root).filter(function (k) { return k.checked; }).map(function (k) { return k.getAttribute('data-map-kind'); });
+      all('path.link', svg).forEach(function (l) {
+        var own = !!chosen && (l.getAttribute('data-from') === chosen || l.getAttribute('data-to') === chosen);
+        l.classList.toggle('own', own);
+        l.toggleAttribute('hidden', !own && kinds.indexOf(l.getAttribute('data-kind')) < 0);
+      });
+    }
+    function point(event) {
+      var r = svg.getBoundingClientRect();
+      return [box[0] + (event.clientX - r.left) / r.width * box[2], box[1] + (event.clientY - r.top) / r.height * box[3]];
+    }
+
+    // A host reached with the keyboard scrolls into the visible part of the map.
+    svg.addEventListener('focusin', function (event) {
+      var node = event.target.closest && event.target.closest('.node');
+      var rect = node && one('rect', node);
+      if (!rect) { return; }
+      var x = Number(rect.getAttribute('x')), y = Number(rect.getAttribute('y')), w = Number(rect.getAttribute('width')), h = Number(rect.getAttribute('height'));
+      if (x < box[0] || y < box[1] || x + w > box[0] + box[2] || y + h > box[1] + box[3]) {
+        box[0] = x + w / 2 - box[2] / 2; box[1] = y + h / 2 - box[3] / 2; put();
+      }
+    });
+    one('.map-tools', root).addEventListener('click', function (event) {
+      var act = event.target.getAttribute && event.target.getAttribute('data-map-act');
+      if (act === 'in') { zoom(1.4); } else if (act === 'out') { zoom(1 / 1.4); } else if (act === 'reset') { reset(); } else if (act === 'full') { full(!root.classList.contains('is-full')); }
+    });
+    svg.addEventListener('click', function (event) {
+      var node = event.target.closest && event.target.closest('.node[data-node]');
+      if (node) { event.preventDefault(); if (!dragged) { select(node.getAttribute('data-node')); } }
+    });
+    view.addEventListener('wheel', function (event) {
+      if (!event.ctrlKey && !event.metaKey) { return; }
+      event.preventDefault();
+      var p = point(event);
+      zoom(event.deltaY < 0 ? 1.2 : 1 / 1.2, p[0], p[1]);
+    }, { passive: false });
+    // A drag may start on a host. The pointer is captured only once it moves, so a plain press still reaches the host.
+    view.addEventListener('pointerdown', function (event) { moving = true; dragged = false; start = last = [event.clientX, event.clientY]; });
+    view.addEventListener('dragstart', function (event) { event.preventDefault(); });
+    view.addEventListener('pointermove', function (event) {
+      if (!moving) { return; }
+      if (event.buttons === 0) { stop(); return; }
+      if (!dragged) {
+        if (Math.hypot(event.clientX - start[0], event.clientY - start[1]) <= 4) { return; }
+        dragged = true; view.classList.add('dragging'); view.setPointerCapture(event.pointerId);
+      }
+      var r = svg.getBoundingClientRect();
+      box[0] -= (event.clientX - last[0]) / r.width * box[2]; box[1] -= (event.clientY - last[1]) / r.height * box[3];
+      last = [event.clientX, event.clientY];
+      put();
+    });
+    function stop() { moving = false; view.classList.remove('dragging'); setTimeout(function () { dragged = false; }, 0); }
+    // A press on the empty map that is not a drag closes the details.
+    view.addEventListener('pointerup', function (event) { if (moving && !dragged && !event.target.closest('.node')) { select(''); } stop(); });
+    side.addEventListener('click', function (event) { if (event.target.closest('[data-map-close]')) { select(''); } });
+    view.addEventListener('pointercancel', stop);
+    root.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        if (root.classList.contains('is-full')) { full(false); } else { select(''); }
+        return;
+      }
+      if (event.target.closest && event.target.closest('input, select, textarea')) { return; }
+      var onView = event.target === view;
+      if (event.key === '+' || event.key === '=') { zoom(1.4); }
+      else if (event.key === '-') { zoom(1 / 1.4); }
+      else if (event.key === '0') { reset(); }
+      else if (event.key.toLowerCase() === 'f' && onView) { full(!root.classList.contains('is-full')); }
+      else if (onView && event.key === 'ArrowLeft') { pan(-0.1, 0); }
+      else if (onView && event.key === 'ArrowRight') { pan(0.1, 0); }
+      else if (onView && event.key === 'ArrowUp') { pan(0, -0.1); }
+      else if (onView && event.key === 'ArrowDown') { pan(0, 0.1); }
+      else if (event.target.closest && event.target.closest('.node[data-node]') && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); select(event.target.closest('.node').getAttribute('data-node')); }
+      else { return; }
+      if (event.target === view) { event.preventDefault(); }
+    });
+    all('[data-map-kind]', root).forEach(function (box2) {
+      box2.addEventListener('change', paintLinks);
+    });
+    // A narrow screen starts readable at the first columns, and tall enough to show the hosts of a short, wide map.
+    if (view.clientWidth && view.clientWidth < 700) {
+      box[2] = base[2] / 2.2;
+      box[3] = Math.min(base[3], box[2] * 0.9);
+      svg.style.aspectRatio = box[2] + ' / ' + box[3];
+      put();
+    }
+  }
+
+  var LINK_WORD = { live: 'Current', updating: 'Fleet is working on it', stale: 'Stale', failed: 'Failed', unknown: 'Not probed' };
+  function paintMap(map) {
+    if (!map) { return; }
+    Object.keys(map.nodes).forEach(function (name) {
+      all('.fleet-map .node[data-node]').forEach(function (el) {
+        if (el.getAttribute('data-node') !== name) { return; }
+        el.setAttribute('data-health', map.nodes[name].health);
+        if (map.nodes[name].busy) { el.setAttribute('data-busy', ''); } else { el.removeAttribute('data-busy'); }
+      });
+    });
+    Object.keys(map.links).forEach(function (id) {
+      all('.fleet-map [data-link]').forEach(function (el) {
+        if (el.getAttribute('data-link') !== id) { return; }
+        if (el.tagName === 'path') { el.setAttribute('data-activity', map.links[id]); }
+        else { var w = one('.link-word', el); if (w) { w.textContent = LINK_WORD[map.links[id]]; } }
+      });
+    });
+  }
+
   var logs = one('.job[data-logs-url]');
   if (logs) { initLogs(logs); }
-  if (one('[data-live-node]')) { initLive(); }
+  if (one('[data-live-node]') || one('.fleet-map')) { initLive(); }
+  initTheme();
+  all('.fleet-map').forEach(initMap);
 
   var job = one('.job[data-job]');
   if (job) {

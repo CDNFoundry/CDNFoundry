@@ -9,12 +9,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import control_cli, rollout
+from . import control_cli, octane, rollout
 from .rollout import ROLLOUT_MODES
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
+from .database_cluster import MEMBERS as DATABASE_MEMBERS
 from .databases import TARGETS as DATABASE_TARGETS
 from .render import Renderer
+from .monitoring_cluster import SERVICES as MONITORING_SERVICES
 from .state import (
     BACKUP_MODES,
     ORIGIN_PROBE_MODES,
@@ -35,13 +37,14 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "clickhouse", "network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
 EXIT_STATE = 4
 EXIT_RENDER = 5
 EXIT_EXTERNAL = 6
+EXIT_FINDINGS = 7
 
 SETUP_GLOBAL_FIELDS = {"operator_domain", "platform_domain", "release", "acme_email", "management_networks", "ipv6"}
 SETUP_TOP_LEVEL_FIELDS = {"preset", "global", "nodes", "features"} | SETUP_GLOBAL_FIELDS
@@ -57,8 +60,8 @@ SETUP_FEATURE_FIELDS = {
 }
 SETUP_DATABASE_FIELDS = {"mode", "host", "port", "database", "username", "sslmode", "ca_file"}
 SETUP_NODE_FIELDS = {
-    "name", "role", "region", "location", "pop", "hostname", "public_ipv4", "public_ipv6",
-    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "release", "extra_env",
+    "name", "role", "region", "location", "pop", "provider", "hostname", "public_ipv4", "public_ipv6",
+    "bind_ipv4", "bind_ipv6", "monitor_ipv4", "monitor_ipv6", "log_ipv4", "log_ipv6", "private_address", "database_member", "application_server", "release", "extra_env",
     "enabled", "draining", "health",
 }
 
@@ -251,12 +254,70 @@ def parser() -> argparse.ArgumentParser:
     dns_command.add_argument("--packet-cache-entries", type=int, help="the DNSdist packet cache size in entries; 0 (default) turns it off")
     dns_command.add_argument("--packet-cache-max-ttl", type=int, help="the longest time in seconds DNSdist keeps any answer, whatever its record TTL (1 to 30, default 3)")
 
+    lifecycle = sub.add_parser("node", parents=[command_common], help="Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and shared addresses (`nameservers`)")
+    lifecycle.add_argument("node_action", choices=["plan", "add", "remove", "change-role", "rollback", "status", "nameservers"], help="plan shows a change and runs nothing; add, remove and change-role run it; rollback undoes the last unfinished change; status shows the node in Fleet and the control plane; nameservers records which DNS nodes answer for ns1 and ns2, or with --address which DNS nodes announce a shared address")
+    lifecycle.add_argument("--node", help="the node to change; add it to the plan with add-node first")
+    lifecycle.add_argument("--change", choices=["add", "remove", "change-role"], help="plan: which change to show")
+    lifecycle.add_argument("--role", choices=["edge", "dns", "dns-edge"], help="change-role: the role the node gets (edge and dns-edge, dns and dns-edge)")
+    lifecycle.add_argument("--country", help="add, change-role: ISO country code of a new PoP (it places the PoP in Geo-DNS)")
+    lifecycle.add_argument("--continent", help="add, change-role: continent code of a new PoP")
+    lifecycle.add_argument("--drain-seconds", type=int, help="remove, change-role: wait at least this long after DNS stops publishing a PoP before it stops (default: the TTL of the routing records)")
+    lifecycle.add_argument("--ns1", help="nameservers: the DNS node that answers for ns1")
+    lifecycle.add_argument("--ns2", help="nameservers: the DNS node that answers for ns2")
+    lifecycle.add_argument("--address", help="nameservers: a shared nameserver address (marked shared in the System DNS identity); pair it with --nodes or --forget")
+    lifecycle.add_argument("--nodes", help="nameservers --address: the DNS nodes that announce the address, comma separated, at least two (for example dns-1,dns-2,dns-3)")
+    lifecycle.add_argument("--forget", action="store_true", help="nameservers --address: drop Fleet's record of the address after it is out of the System DNS identity")
     object_store = sub.add_parser("object-store", parents=[command_common], help="Show the distributed object store (`status`), show a change first (`plan`), add, remove or replace a node (`add`, `remove`, `replace`), or restore the inventory from before the last change (`rollback`)")
     object_store.add_argument("object_store_action", choices=["status", "plan", "add", "remove", "replace", "rollback"], help="status shows masters, nodes and replication; plan shows what a change would do; add, remove and replace run it; rollback restores the inventory from before the last change")
     object_store.add_argument("--node", help="the node to add, remove or replace")
     object_store.add_argument("--with-node", help="replace: the node that takes its place; it must already be in the plan (add-node --role object-store)")
     object_store.add_argument("--failed", action="store_true", help="replace: the old node is dead; do not contact it and rebuild its copies from the others")
     object_store.add_argument("--change", choices=["add", "remove", "replace"], help="plan: which change to show")
+
+    telemetry_hubs = sub.add_parser("configure-hub-telemetry", parents=[command_common], help="Send the telemetry of edge and DNS hosts through the hubs of their region, or straight to ClickHouse again")
+    telemetry_hubs.add_argument("--mode", choices=["enabled", "draining", "disabled"], required=True, help="enabled sends through the hubs; draining sends straight to ClickHouse again while the hubs deliver what they hold; disabled then removes the hub collectors")
+
+    columns = sub.add_parser("clickhouse", parents=[command_common], help="The optional ClickHouse cluster: show it (`status`), show a change first (`plan`), turn it on or off (`enable`, `disable`), add, remove or replace a server or Keeper member (`add`, `remove`, `replace`), move old data to an S3 service (`cold-storage`), set the server memory (`configure`), or undo an unfinished change (`rollback`)")
+    columns.add_argument("clickhouse_action", choices=["status", "plan", "enable", "disable", "add", "remove", "replace", "cold-storage", "configure", "rollback"], help="status shows servers and Keeper members; plan shows what a change would do; enable converts the single server in place; disable returns to it while there is one shard")
+    columns.add_argument("--change", choices=["enable", "disable", "add", "remove", "replace"], help="plan: which change to show")
+    columns.add_argument("--member", help="add, remove, replace: the node")
+    columns.add_argument("--with-node", help="replace: the node that takes its place; it must be installed")
+    columns.add_argument("--shard", type=int, help="add: the shard the server joins (default 1; the next number starts a new shard, after which one server cannot be restored)")
+    columns.add_argument("--keeper", action="append", help="enable: a clickhouse-keeper node; give it three times")
+    columns.add_argument("--failed", action="store_true", help="remove, replace: the old node is dead; do not contact it")
+    columns.add_argument("--cold-mode", choices=["enabled", "disabled"], help="cold-storage: turn the S3 volume on or off")
+    columns.add_argument("--endpoint", help="cold-storage: the S3 URL with the bucket in its path, for example `https://s3.example.test/telemetry`")
+    columns.add_argument("--region", help="cold-storage: the S3 region, when the service needs one")
+    columns.add_argument("--after-days", type=int, help="cold-storage: parts older than this move to the S3 service (default 30)")
+    columns.add_argument("--memory-mb", type=int, help="configure: the memory limit of each ClickHouse server (default 4096)")
+
+    watching = sub.add_parser("monitoring", parents=[command_common], help="Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`)")
+    watching.add_argument("monitoring_action", choices=["status", "plan", "add", "remove", "replace", "disable", "configure", "rollback"], help="status shows the members; plan shows what a change would do; add, remove, replace and disable run it; configure sets retention and memory; rollback undoes the last unfinished change")
+    watching.add_argument("--change", choices=["add", "remove", "replace", "disable"], help="plan: which change to show")
+    watching.add_argument("--service", choices=sorted(MONITORING_SERVICES), help="prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host")
+    watching.add_argument("--member", help="the node to add, remove or replace")
+    watching.add_argument("--with-node", help="replace: the node that takes its place; it must be installed")
+    watching.add_argument("--region", help="prometheus: the region of the pair (default the node's region)")
+    watching.add_argument("--retention-days", type=int, help="configure: days of detail a regional Prometheus keeps (default 15)")
+    watching.add_argument("--retention-gb", type=int, help="configure: the most disk a regional Prometheus uses (default 50)")
+    watching.add_argument("--regional-memory-mb", type=int, help="configure: memory limit of a regional Prometheus (default 4096)")
+    watching.add_argument("--central-memory-mb", type=int, help="configure: memory limit of a central Prometheus (default 2048)")
+
+    database = sub.add_parser("database", parents=[command_common], help="Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`)")
+    database.add_argument("database_action", choices=["status", "plan", "enable", "disable", "switchover", "add-replica", "remove-replica", "replace", "rollback", "pooler"],
+                          help="status shows the members; plan shows what a change would do; rollback undoes an `enable` that did not finish")
+    database.add_argument("--node", help="add-replica, remove-replica and replace: the database node")
+    database.add_argument("--with-node", help="replace: the node that takes its place, added with add-node --disabled")
+    database.add_argument("--change", choices=["enable", "disable", "switchover", "add-replica", "remove-replica", "replace"], help="plan: which change to show")
+    database.add_argument("--mode", choices=["enabled", "disabled"], help="pooler: turn connection pooling in transaction mode on or off")
+
+    links = sub.add_parser("network", parents=[command_common], help="The private network between nodes: show the path of every pair (`plan`), accept and apply it (`apply`), check every link (`status`), renew keys (`rotate`), undo the last change (`rollback`), or turn it off (`disable`)")
+    links.add_argument("network_action", choices=("plan", "apply", "status", "rotate", "rollback", "disable"), help="What to do")
+    links.add_argument("--range4", help="IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses")
+    links.add_argument("--range6", help="IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64)")
+    links.add_argument("--port", type=int, help="First UDP port of the tunnel (default 51830)")
+    links.add_argument("--node", action="append", help="rotate: only these nodes (default every node with a tunnel)")
+    links.add_argument("--json", action="store_true", help="Print the result as JSON")
 
     render = sub.add_parser("render", parents=[command_common], help="Generate the host bundles")
     render.add_argument("--node", help="Node name")
@@ -392,6 +453,24 @@ def parser() -> argparse.ArgumentParser:
     hw.add_argument("--node", action="append", default=[], help="Node name; repeat for several (default: every node)")
     hw.add_argument("--refresh", action="store_true", help="Read the hosts over SSH now and record the result")
     hw.add_argument("--json", action="store_true", help="Print the result as JSON")
+    pf = sub.add_parser("packet-filter", parents=[command_common], help="the optional XDP packet filter of an edge or DNS host: attach it and keep it only if the host still answers (`enable`), detach it at once (`disable`), or show what it does (`status`)")
+    pf.add_argument("packet_filter_action", choices=["enable", "disable", "status"])
+    pf.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the filter)")
+    pf.add_argument("--syn-per-second", type=int, help="New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000)")
+    pf.add_argument("--udp-per-second", type=int, help="UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000)")
+    pf.add_argument("--interface", action="append", default=[], help="Public interface to attach to; repeat for several (default: the interfaces of the default routes)")
+    pc = sub.add_parser("peer-cache", parents=[command_common], help="one cache per PoP, off by default: turn it on or off for a PoP (`enable`, `disable`), enter a host's private address when the private network does not choose it (`address`), or show what each PoP has (`status`). `apply-config` deploys the change")
+    pc.add_argument("peer_cache_action", choices=["address", "enable", "disable", "status"])
+    pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
+    pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
+    pc.add_argument("--ipv6", help="The host's private IPv6 address")
+    hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
+    hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
+    hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
+    topo = sub.add_parser("topology", parents=[command_common], help="review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something")
+    topo.add_argument("topology_action", choices=["review"], help="review lists each rule the design breaks, the change that fixes it, and the next node to add")
+    topo.add_argument("--json", action="store_true", help="Print the result as JSON")
+    topo.add_argument("--offline", action="store_true", help="Do not read the control plane; skip the rules that need its nameserver addresses")
     watch = sub.add_parser("watch", parents=[command_common], help="a live table of every host: state, load, memory, disk, and containers")
     watch.add_argument("--interval", type=int, default=10, help="Seconds between readings (minimum 5)")
     watch.add_argument("--once", action="store_true", help="Read once, print, and exit")
@@ -419,6 +498,7 @@ def _node_arguments(
     target.add_argument("--region", required=require_name, help="Region label")
     target.add_argument("--location", required=require_name, help="Location label")
     target.add_argument("--pop", help="PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP")
+    target.add_argument("--provider", help="Who owns the host or its network (a cloud, a data centre, or your own); the topology review compares it. An empty value clears it")
     target.add_argument("--hostname", help="Public host name of the node")
     target.add_argument("--public-ipv4", required=require_name, help="Public IPv4 address")
     target.add_argument("--public-ipv6", help="Public IPv6 address")
@@ -428,6 +508,9 @@ def _node_arguments(
     target.add_argument("--monitor-ipv6", help="IPv6 address the monitoring role reaches this node on")
     target.add_argument("--log-ipv4", help="IPv4 address the log collector reaches this node on")
     target.add_argument("--log-ipv6", help="IPv6 address the log collector reaches this node on")
+    target.add_argument("--private-address", help="Address on the private network or VPN that joins the control node with the application and database nodes")
+    target.add_argument("--database-member", choices=DATABASE_MEMBERS, help="What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica")
+    target.add_argument("--application-server", choices=octane.MODES, help="What serves the panels and the API of a control or application node: PHP-FPM (default) or the optional Octane mode")
     target.add_argument("--release", help="Release manifest version to deploy to this node")
     target.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE environment setting for this node; repeat for more")
     target.add_argument("--disabled", action="store_true", default=None if optional else False, help="Keep the node in the plan but deploy nothing to it")
@@ -500,6 +583,7 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "region": "region",
         "location": "location",
         "pop": "pop",
+        "provider": "provider",
         "hostname": "hostname",
         "public_ipv4": "public_ipv4",
         "public_ipv6": "public_ipv6",
@@ -509,6 +593,9 @@ def _node_payload(args: argparse.Namespace, config: dict[str, Any], *, update: b
         "monitor_ipv6": "monitor_ipv6",
         "log_ipv4": "log_ipv4",
         "log_ipv6": "log_ipv6",
+        "private_address": "private_address",
+        "database_member": "database_member",
+        "application_server": "application_server",
         "release": "release",
     }
     for target, arg_name in mapping.items():
@@ -877,6 +964,26 @@ def _doctor(args: argparse.Namespace, store: FleetState) -> int:
     return EXIT_OK if ok else EXIT_VALIDATION
 
 
+def _peer_cache(args: argparse.Namespace, store: FleetState) -> int:
+    from . import peer_cache
+
+    state = store.load()
+    if args.peer_cache_action == "status":
+        print(json.dumps(peer_cache.status(state), indent=2))
+        return EXIT_OK
+    if not args.target:
+        raise ValidationError(f"{args.peer_cache_action} needs a {'node' if args.peer_cache_action == 'address' else 'PoP'} name")
+    if args.peer_cache_action == "address":
+        candidate = peer_cache.set_address(state, args.target, args.ipv4, args.ipv6)
+    else:
+        candidate = peer_cache.set_enabled(state, args.target, args.peer_cache_action == "enable")
+    store.validate(candidate, require_secrets=False)
+    store._write(candidate)
+    print(json.dumps(peer_cache.status(candidate), indent=2))
+    print("Run `apply-config` to deploy the change.", file=sys.stderr)
+    return EXIT_OK
+
+
 def execute(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir)
     output_dir = Path(args.output_dir)
@@ -906,11 +1013,13 @@ def execute(args: argparse.Namespace) -> int:
             print(json.dumps(control_cli.execute(args, store, output_dir, runner=runner), indent=2))
         return EXIT_OK
 
-    with store.locked(exclusive=args.command not in {"list-nodes", "show-start-order", "status", "security"}):
+    with store.locked(exclusive=args.command not in {"list-nodes", "show-start-order", "status", "security", "topology"}):
         if args.command in ENGINE_COMMANDS:
             return _engine_command(args, store, output_dir)
         if args.command == "setup":
             return _setup(args, store, output_dir, config)
+        if args.command == "peer-cache":
+            return _peer_cache(args, store)
         if args.command == "init":
             values = config.get("global", config)
             operator = args.operator_domain or values.get("operator_domain")
@@ -1005,6 +1114,7 @@ def execute(args: argparse.Namespace) -> int:
                     "region": node["region"],
                     "location": node["location"],
                     "pop": node.get("pop", node["name"]),
+                    "provider": node.get("provider"),
                     "hostname": node["hostname"],
                     "public_ipv4": node["public_ipv4"],
                     "enabled": node["enabled"],
@@ -1018,6 +1128,9 @@ def execute(args: argparse.Namespace) -> int:
         elif args.command == "configure-monitoring":
             store.configure_feature(state, "monitoring", {"mode": args.mode, "host": args.host})
             print(json.dumps({"status": "configured", "feature": "monitoring", "mode": args.mode}))
+        elif args.command == "configure-hub-telemetry":
+            store.configure_feature(state, "hub_telemetry", {"mode": args.mode})
+            print(json.dumps({"status": "configured", "feature": "hub_telemetry", "mode": args.mode, "next": "run apply-config"}))
         elif args.command == "configure-logs":
             store.configure_feature(
                 state, "logs", {"mode": args.mode, "host": args.host, "endpoint": args.endpoint}
@@ -1292,6 +1405,148 @@ def _engine_command(args: argparse.Namespace, store: FleetState, output_dir: Pat
             bar.close()
 
 
+def _node_lifecycle(args: argparse.Namespace, engine: Any) -> int:
+    from . import management
+
+    ops = engine.node_lifecycle_ops()
+    action = args.node_action
+    if action == "rollback":
+        _confirm(args, "Undo the last unfinished node change and activate the inventory from before it")
+        print(json.dumps(ops.rollback()))
+        return EXIT_OK
+    if action == "nameservers" and args.address:
+        if args.ns1 or args.ns2:
+            raise ValidationError("nameservers takes --ns1 and --ns2, or --address with --nodes or --forget, not both")
+        if bool(args.nodes) == bool(args.forget):
+            raise ValidationError("nameservers --address needs --nodes a,b to record the DNS nodes that serve it, or --forget to drop it")
+        names = [n.strip() for n in args.nodes.split(",") if n.strip()] if args.nodes else None
+        _confirm(args, f"Forget the shared address {args.address}" if args.forget else f"Record that {', '.join(names or [])} serve the shared address {args.address}")
+        print(json.dumps(ops.set_shared_address(args.address, names, forget=args.forget)))
+        return EXIT_OK
+    if action == "nameservers":
+        if not (args.ns1 and args.ns2):
+            raise ValidationError("nameservers needs --ns1 and --ns2")
+        _confirm(args, f"Record ns1 at {args.ns1} and ns2 at {args.ns2}")
+        print(json.dumps(ops.set_nameservers(args.ns1, args.ns2, check=management.check_name)))
+        return EXIT_OK
+    if not args.node:
+        raise ValidationError(f"node {action} needs --node")
+    if action == "status":
+        print(json.dumps(ops.status(args.node), indent=2))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change:
+        raise ValidationError("node plan needs --change add, remove or change-role")
+    if args.drain_seconds is not None and not 0 <= args.drain_seconds <= 86400:
+        raise ValidationError("--drain-seconds must be between 0 and 86400")
+    plan = ops.plan(change, args.node, args.role)
+    print("\n".join(plan.describe()))
+    if plan.refusal:
+        return EXIT_VALIDATION
+    if action == "plan":
+        return EXIT_OK
+    _confirm(args, f"{change.capitalize()} node {args.node}" + (f" to {args.role}" if change == "change-role" else ""))
+    if change == "add":
+        result = ops.add(args.node, country=args.country, continent=args.continent)
+    elif change == "remove":
+        result = ops.remove(args.node, drain_seconds=args.drain_seconds)
+    else:
+        result = ops.change_role(args.node, args.role, country=args.country, continent=args.continent, drain_seconds=args.drain_seconds)
+    print(json.dumps(result))
+    return EXIT_OK
+
+
+def _clickhouse(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.clickhouse_ops()
+    action = args.clickhouse_action
+    if action == "status":
+        print(json.dumps(ops.status(), sort_keys=True))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Roll back the last ClickHouse change")
+        print(json.dumps(ops.rollback(), sort_keys=True))
+        return EXIT_OK
+    if action == "configure":
+        if args.memory_mb is None:
+            raise ValidationError("clickhouse configure needs --memory-mb")
+        print(json.dumps({"status": "configured", "memory_mb": ops.configure(args.memory_mb), "next": "run apply-config"}, sort_keys=True))
+        return EXIT_OK
+    if action == "cold-storage":
+        if not args.cold_mode:
+            raise ValidationError("clickhouse cold-storage needs --cold-mode enabled or disabled")
+        settings = None
+        if args.cold_mode == "enabled":
+            settings = {name: value for name, value in (("endpoint", args.endpoint), ("region", args.region), ("after_days", args.after_days)) if value is not None}
+        _confirm(args, f"Turn ClickHouse cold storage {'on' if settings is not None else 'off'}")
+        print(json.dumps(ops.cold_storage(settings), sort_keys=True))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change:
+        raise ValidationError("clickhouse plan needs --change")
+    plan = ops.plan(change, args.member, other=args.with_node, shard=args.shard, keeper_nodes=args.keeper, failed=args.failed)
+    for line in plan.describe():
+        print(line, file=sys.stderr if action != "plan" else sys.stdout)
+    if action == "plan":
+        return EXIT_OK if not plan.refusal else EXIT_VALIDATION
+    if plan.refusal:
+        raise ValidationError(plan.refusal)
+    _confirm(args, f"ClickHouse {action} {args.member or ''}".strip())
+    if action == "enable":
+        result = ops.enable(args.keeper)
+    elif action == "disable":
+        result = ops.disable()
+    elif action == "add":
+        result = ops.add(args.member, shard=args.shard)
+    elif action == "remove":
+        result = ops.remove(args.member, failed=args.failed)
+    else:
+        result = ops.replace(args.member, args.with_node, failed=args.failed)
+    print(json.dumps(result, sort_keys=True))
+    return EXIT_OK
+
+
+def _monitoring(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.monitoring_ops()
+    action = args.monitoring_action
+    if action == "status":
+        print(json.dumps(ops.status(), sort_keys=True))
+        return EXIT_OK
+    if action == "configure":
+        chosen = {name: value for name, value in (("regional_retention_days", args.retention_days), ("regional_retention_gb", args.retention_gb),
+                                                  ("regional_memory_mb", args.regional_memory_mb), ("central_memory_mb", args.central_memory_mb)) if value is not None}
+        if not chosen:
+            raise ValidationError("monitoring configure needs --retention-days, --retention-gb, --regional-memory-mb or --central-memory-mb")
+        print(json.dumps({"status": "configured", "settings": ops.configure(chosen), "next": "run apply-config"}, sort_keys=True))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Roll back the last monitoring change")
+        print(json.dumps(ops.rollback(), sort_keys=True))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change or not args.service:
+        raise ValidationError(f"monitoring {action} needs --service" + (" and --change" if action == "plan" else ""))
+    if change != "disable" and not args.member:
+        raise ValidationError(f"monitoring {action} needs --member")
+    plan = ops.plan(change, args.service, args.member, other=args.with_node, region=args.region)
+    for line in plan.describe():
+        print(line, file=sys.stderr if action != "plan" else sys.stdout)
+    if action == "plan":
+        return EXIT_OK if not plan.refusal else EXIT_VALIDATION
+    if plan.refusal:
+        raise ValidationError(plan.refusal)
+    _confirm(args, f"{change.capitalize()} the {args.service} monitoring member {args.member or args.region or ''}".rstrip())
+    if change == "add":
+        result = ops.add(args.service, args.member, region=args.region)
+    elif change == "remove":
+        result = ops.remove(args.service, args.member)
+    elif change == "replace":
+        result = ops.replace(args.service, args.member, args.with_node)
+    else:
+        result = ops.disable(args.service, region=args.region)
+    print(json.dumps(result, sort_keys=True))
+    return EXIT_OK
+
+
 def _object_store(args: argparse.Namespace, engine: Any) -> int:
     ops = engine.object_store_ops()
     action = args.object_store_action
@@ -1320,6 +1575,84 @@ def _object_store(args: argparse.Namespace, engine: Any) -> int:
         result = ops.remove(args.node)
     else:
         result = ops.replace(args.node, args.with_node, failed=args.failed)
+    print(json.dumps(result))
+    return EXIT_OK
+
+
+def _network(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.network_ops()
+    action = args.network_action
+    options = {"range4": args.range4, "range6": args.range6, "port": args.port}
+    if action == "status":
+        result = ops.status()
+        if args.json:
+            print(json.dumps(result, indent=2))
+        elif not result["enabled"]:
+            print("The private network is off. `network plan` shows what it would do.")
+        else:
+            for link in result["links"]:
+                seen = f", last handshake {link['handshake']} s ago" if link["handshake"] is not None else ""
+                print(f"{'FAIL' if link['problem'] else 'OK'}  {' <-> '.join(link['nodes'])}: {link['path'] or 'no path'}{seen}" + (f". {link['problem']}" if link["problem"] else ""))
+        return EXIT_EXTERNAL if any(link["problem"] for link in result["links"]) else EXIT_OK
+    if action in {"plan", "apply"}:
+        plan, _ = ops.plan(**options)
+        print("\n".join(plan.describe()))
+        if plan.refusals:
+            return EXIT_VALIDATION
+        if action == "plan":
+            return EXIT_OK
+        _confirm(args, "Set up these paths and move the services onto them")
+        print(json.dumps(ops.apply(**options)))
+        return EXIT_OK
+    if action == "rotate":
+        _confirm(args, "Give the tunnels new keys, one node at a time")
+        print(json.dumps(ops.rotate(args.node)))
+    elif action == "rollback":
+        _confirm(args, "Return to the network configuration from before the last change")
+        print(json.dumps(ops.rollback()))
+    else:
+        _confirm(args, "Turn the private network off and move the services back")
+        print(json.dumps(ops.disable()))
+    return EXIT_OK
+
+
+def _database(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.database_ops()
+    action = args.database_action
+    if action == "status":
+        print(json.dumps(ops.status(), indent=2))
+        return EXIT_OK
+    if action == "rollback":
+        _confirm(args, "Undo the database change that did not finish")
+        print(json.dumps(ops.rollback()))
+        return EXIT_OK
+    if action == "pooler":
+        if not args.mode:
+            raise ValidationError("database pooler needs --mode enabled or disabled")
+        _confirm(args, f"Turn connection pooling {'on' if args.mode == 'enabled' else 'off'}; the application services restart")
+        print(json.dumps(ops.set_pooler(args.mode == "enabled")))
+        return EXIT_OK
+    change = args.change if action == "plan" else action
+    if not change:
+        raise ValidationError("database plan needs --change")
+    if change in {"add-replica", "remove-replica", "replace"} and not args.node:
+        raise ValidationError(f"database {change} needs --node")
+    if change == "replace" and not args.with_node:
+        raise ValidationError("replace needs --with-node, the node that takes its place")
+    plan = ops.plan(change, args.node, args.with_node)
+    print("\n".join(plan.describe()))
+    if plan.refusal:
+        return EXIT_VALIDATION
+    if action == "plan":
+        return EXIT_OK
+    _confirm(args, f"Run the database change {change}")
+    engine.sync_network()
+    if change == "replace":
+        result = ops.replace(args.node, args.with_node)
+    elif change in {"add-replica", "remove-replica"}:
+        result = getattr(ops, change.replace("-", "_"))(args.node)
+    else:
+        result = getattr(ops, change)()
     print(json.dumps(result))
     return EXIT_OK
 
@@ -1443,7 +1776,7 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             engine.collect_inventory(names)
         recorded = {n: v for n, v in engine.inventory().items() if n in names}
         if args.json:
-            print(json.dumps({n: {**recorded.get(n, {}), "findings": inv_mod.findings(state["nodes"][n], recorded.get(n, {}))} for n in names}, indent=2, sort_keys=True))
+            print(json.dumps({n: {"location": state["nodes"][n].get("location"), "provider": state["nodes"][n].get("provider"), **recorded.get(n, {}), "findings": inv_mod.findings(state["nodes"][n], recorded.get(n, {}))} for n in names}, indent=2, sort_keys=True))
         else:
             print(inventory_table({n: state["nodes"][n] for n in names}, recorded))
             found = [f"{n}: {f['text']}" for n in names for f in inv_mod.findings(state["nodes"][n], recorded.get(n, {}))] + [f["text"] for f in inv_mod.fleet_findings(recorded)]
@@ -1451,6 +1784,45 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             if len(recorded) < len(names):
                 print(f"\n{len(names) - len(recorded)} host(s) have not been read. Run with --refresh.")
         return EXIT_OK
+    if args.command == "host-network":
+        from . import host_network
+
+        if args.host_network_action == "status":
+            print(json.dumps(host_network.status(engine, args.node), indent=2))
+            return EXIT_OK
+        if not args.node:
+            raise ValidationError(f"{args.host_network_action} needs a node name")
+        action = {"enable": host_network.enable, "disable": host_network.disable, "enable-http3": host_network.enable_http3,
+                  "disable-http3": host_network.disable_http3}[args.host_network_action]
+        print(json.dumps(action(engine, args.node)))
+        return EXIT_OK
+    if args.command == "packet-filter":
+        from . import packet_filter
+
+        if args.packet_filter_action == "status":
+            print(json.dumps(packet_filter.status(engine, args.node), indent=2))
+            return EXIT_OK
+        if not args.node:
+            raise ValidationError(f"{args.packet_filter_action} needs a node name")
+        if args.packet_filter_action == "disable":
+            print(json.dumps(packet_filter.disable(engine, args.node)))
+            return EXIT_OK
+        changes = {name: value for name, value in (("syn_per_second", args.syn_per_second), ("udp_per_second", args.udp_per_second)) if value is not None}
+        if args.interface:
+            changes["interfaces"] = args.interface
+        print(json.dumps(packet_filter.enable(engine, args.node, changes)))
+        return EXIT_OK
+    if args.command == "network":
+        return _network(args, engine)
+    if args.command == "topology":
+        from . import topology
+
+        result = engine.topology_review(control_plane=not args.offline)
+        if args.json:
+            print(json.dumps(result, indent=2, sort_keys=True))
+        else:
+            print("\n".join(topology.render_text(result)))
+        return topology.exit_code(result)
     if args.command == "watch":
         import time as time_mod
 
@@ -1566,6 +1938,14 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return outcome(engine.reconcile_origin_probe())
     elif args.command == "object-store":
         return _object_store(args, engine)
+    elif args.command == "database":
+        return _database(args, engine)
+    elif args.command == "monitoring":
+        return _monitoring(args, engine)
+    elif args.command == "clickhouse":
+        return _clickhouse(args, engine)
+    elif args.command == "node":
+        return _node_lifecycle(args, engine)
     elif args.command == "rollout":
         return _rollout(args, engine, outcome)
     elif args.command == "apply-config":

@@ -7,9 +7,11 @@ description: "How a CDNFoundry production fleet fits together: which service run
 
 This page explains how a production fleet is built. Read it before you plan hosts, open firewall ports, or rotate a secret. For the commands, see the [Fleet operator guide](production-fleet-operator-guide.md). For every option and JSON field, see the [Fleet configuration reference](production-fleet-config-reference.md).
 
+For example, an edge host gets only what it needs to serve visitors, and never the database password. If that host is broken into, the control plane's secrets are not on it.
+
 ## How the fleet is built
 
-A fleet is a set of hosts. Each host has one role: `control`, `dns`, `edge`, `dns-edge` (both), or `monitoring`. [Fleet](../operations/fleet-engine.md), the infrastructure tool, runs on your workstation. It keeps the plan, the secrets, and the certificate authorities in an encrypted vault. For each host it writes one private bundle that holds only what that role needs. Docker Compose runs the bundle on the host.
+A fleet is a set of hosts. Each host has one role. A starter fleet uses `control` and `dns-edge` (DNS and edge together). Larger fleets also use `dns`, `edge`, `monitoring`, and the optional `hub`, `usage`, `object-store`, `application`, `database`, and `observability` roles. [Fleet](../operations/fleet-engine.md), the infrastructure tool, runs on your workstation. It keeps the plan, the secrets, and the certificate authorities in an encrypted vault. For each host it writes one private bundle that holds only what that role needs. Docker Compose runs the bundle on the host.
 
 - The control host runs the hidden PowerDNS primary (`pdns-primary`) with its own PostgreSQL (`pdns-db`). It never uses the control-plane application's database.
 - Each `dns` or `dns-edge` host runs a PowerDNS secondary (`pdns-auth`) with a local SQLite store and no database service. It pulls its zones from the primary over TSIG-signed transfers (transfers signed with a shared key). See [DNS nodes](../operations/dns-nodes.md).
@@ -21,6 +23,8 @@ A fleet is a set of hosts. Each host has one role: `control`, `dns`, `edge`, `dn
 
 ```mermaid
 flowchart TB
+    accTitle: Production fleet topology
+    accDescr: The management plane holds the control plane, PostgreSQL, Valkey, edge-control, the hidden PowerDNS primary, and telemetry. Regional hosts run edge agents, gateways and cells, PowerDNS secondaries, and DNSdist. Resolvers and clients reach the regional hosts, and the regional hosts send telemetry back.
     subgraph Management["Management"]
       CONTROL["Control plane"] --> PG[("PostgreSQL")]
       CONTROL --> V[("Valkey")]
@@ -31,7 +35,7 @@ flowchart TB
     subgraph Runtime["Regional runtime"]
       Agents["Edge agents"] -->|"outbound mTLS"| EDGE_CONTROL
       Agents --> CELLS["Gateway + bounded cells"] --> Origins["Validated origins"]
-      PRIMARY -->|"signed transfers"| PDNS["PowerDNS secondary"]
+      PDNS["PowerDNS secondary"] -->|"pulls signed transfers"| PRIMARY
       DNSDIST["DNSdist"] --> PDNS
     end
     Resolvers["Resolvers"] --> DNSDIST
@@ -48,6 +52,8 @@ Publish the names under your operator domain (`control`, `edge-control`, `teleme
 
 ```mermaid
 flowchart TD
+    accTitle: Geo-Unicast answer selection
+    accDescr: DNS locates the requester from a valid ECS client subnet or the resolver address, filters to the ready service addresses of the pool, and answers with the country set, else the continent set, else the global set.
     subgraph Locate["Locate requester"]
       Q["DNS query"] --> ECS{"Valid ECS?"}
       ECS -->|Yes| C["Client subnet"]
@@ -67,40 +73,20 @@ flowchart TD
     end
 ```
 
+Code path: `core/app/Actions/EvaluateEndpointPublication.php` decides which endpoints are published (when every endpoint looks unhealthy, the last published set stays) and `core/app/Support/PlatformDnsZone.php` writes the country, continent, and global sets.
+
 ECS (EDNS Client Subnet) lets a resolver pass the client's network to the authoritative server. When it is missing or invalid, the answer uses the resolver address. A and AAAA health are judged separately. DNS TTLs make global changes eventual, not instant. See [Geo-DNS](../guides/geo-dns.md) for the settings.
 
 ## Edge request flow
 
-```mermaid
-sequenceDiagram
-    box Internet
-      participant Client
-      participant DNS as Authoritative DNS
-    end
-    box Delivery POP
-      participant Edge
-    end
-    box Customer
-      participant Origin
-    end
-    Client->>DNS: A/AAAA query
-    DNS-->>Client: deterministic healthy edge address
-    Client->>Edge: HTTP/TLS request
-    Edge->>Edge: validate host, policy, cache, and signed configuration
-    alt cache hit
-        Edge-->>Client: cached response
-    else cache miss
-        Edge->>Origin: protected origin request
-        Origin-->>Edge: response
-        Edge->>Edge: cache under policy
-        Edge-->>Client: response
-    end
-```
+The request path from DNS answer to origin is drawn once, with its code path, in [Customer HTTP and HTTPS](../architecture/data-flows.md#customer-http-and-https). The DNS side is in [Authoritative DNS](../architecture/data-flows.md#authoritative-dns).
 
 ## Monitoring and logging flow
 
 ```mermaid
 flowchart LR
+    accTitle: Monitoring and logging flow
+    accDescr: Prometheus scrapes the control, DNS, edge, and monitoring hosts. Each host's log collector sends logs to Loki. Grafana reads from Prometheus and Loki.
     subgraph Fleet["Every fleet host"]
       C["Control"]
       D["DNS"]
@@ -108,20 +94,22 @@ flowchart LR
       MH["Monitoring"]
     end
     subgraph Collect["Central collection"]
-      C --> P["Prometheus"]
-      D --> P
-      E --> P
-      MH --> P
-      C --> L["Loki"]
+      P["Prometheus"] -->|"scrapes"| C
+      P --> D
+      P --> E
+      P --> MH
+      C -->|"logs, bounded disk buffer"| L[("Loki")]:::store
       D --> L
       E --> L
       MH --> L
     end
     subgraph View["Operations"]
-      P --> G["Grafana"]
-      L --> G
+      G["Grafana"] --> P
+      G --> L
     end
 ```
+
+Code path: `docker/prometheus/` (scrape jobs) and `docker/vector/operational.yaml` (the log collector).
 
 Prometheus scrapes every enabled host. Each host's log collector (a Vector instance) sends logs to Loki with a bounded disk buffer and retries. Fleet creates one log token for the whole fleet and puts it in every bundle that runs a collector. If you turn central logs off, the collector and the token leave the bundles. See [Monitoring](../operations/monitoring.md) and [Operational logging](../operations/operational-logging.md).
 
@@ -129,6 +117,8 @@ Prometheus scrapes every enabled host. Each host's log collector (a Vector insta
 
 ```mermaid
 flowchart TB
+    accTitle: Fleet certificate authorities
+    accDescr: The edge identity CA signs edge-agent certificates. The edge server CA signs one node certificate per host. The control host's certificate also names edge-control, and the same certificate secures the edge runtime listener on each PoP.
     subgraph Authority["Protected fleet authority"]
       ICA["Edge identity CA"]
       SCA["Edge server CA"]
@@ -138,9 +128,11 @@ flowchart TB
     end
     subgraph Servers["Server certificates"]
       SCA --> NC["One node certificate per host<br/>(the control host's also names edge-control)"]
-      SCA --> EC["Edge runtime listener on each PoP"]
+      NC --> EC["Used by edge-control and by the edge runtime listener on each PoP"]
     end
 ```
+
+Code path: `scripts/cdnfoundry_fleet/certs.py` (`ensure` creates both CAs, `ensure_node_certificate` signs a node certificate).
 
 Fleet creates two certificate authorities (CAs), each valid for 10 years:
 
@@ -153,6 +145,8 @@ Fleet reissues a node certificate when the node's hostname, public addresses, or
 
 ```mermaid
 flowchart TD
+    accTitle: Fleet startup order
+    accDescr: Fleet validates the bundles, starts the dedicated monitoring data services and the usage database, then the control host database, Valkey, migrations, and control services. DNS hosts start next, then edge gateways and cells, and exporters and log collectors start last.
     subgraph Prepare["Prepare"]
       V["Validate bundles"] --> M["Dedicated monitoring data services"] --> U["Dedicated usage database"]
     end
@@ -167,6 +161,8 @@ flowchart TD
       ES --> O["Exporters + log collectors"]
     end
 ```
+
+Code path: `scripts/cdnfoundry_fleet/render.py` (`Renderer.start_order`). Hub and object-store hosts are not part of this order. Fleet installs them with the other pending hosts.
 
 Run `show-start-order` to list your own nodes in this order; a step with no host of its role is skipped. Fleet also writes `STARTUP-ORDER.md` in the bundle directory. The control host starts `control-db` and Valkey, runs the application migration, starts `pdns-db`, then runs the PowerDNS migration. A DNS host has no database to migrate.
 
@@ -183,15 +179,19 @@ A `dns-edge` host starts DNS first. Its edge services start only after you set i
 
 ```mermaid
 flowchart TD
-    subgraph Deploy["Release deployment"]
-      R["Render bundle"] --> T["Upload next to active"] --> V["Validate on the node"] --> P["Copy over active and start"] --> H{"Healthy?"}
-      H -->|Yes| K["Keep previous bundle as rollback target"]
-      H -->|No| B["Return node to previous bundle"] --> S["Restart without deleting volumes"]
+    accTitle: Release deployment and rollback
+    accDescr: Fleet renders a bundle, pulls the images, uploads the bundle next to the active one, validates it on the node, copies it over the active bundle, starts it, and checks health. A healthy node keeps the previous bundle as the rollback target. An unhealthy node returns to the previous bundle without deleting volumes. Separately, a regional failure removes its addresses from DNS and the wider sets answer.
+    subgraph Deploy["Release deployment, one host at a time"]
+      R["Render bundle"] --> PP["Pull images on the host"] --> T["Upload next to active"] --> V["Validate on the node"] --> P["Copy over active and start"] --> H{"Healthy?"}:::decision
+      H -->|Yes| K["Keep previous bundle as rollback target"]:::healthy
+      H -->|No| B["Return node to previous bundle"]:::fault --> S["Restart without deleting volumes"]
     end
     subgraph Traffic["Independent traffic fallback"]
       RF["Regional failure"] --> HF["Its addresses leave DNS"] --> RR["Continent set answers"] --> GF["Global set answers"]
     end
 ```
+
+Code path: `scripts/cdnfoundry_fleet/actions.py` (`plan_upgrade` lists the steps, `Engine._run` runs them, and `Engine._rollback` restores the previous bundle). The canary host goes first within its role, and a control standby is upgraded before the active node.
 
 `upgrade`, `apply-config`, and `rollback` do this, one node at a time. See [Fleet engine](../operations/fleet-engine.md#upgrades) for the plan, the health gate, and what a rollback cannot undo.
 
@@ -312,7 +312,7 @@ Fleet regenerates the Prometheus target files when you add, change, disable, or 
 
 ### Set up a dedicated monitoring host
 
-A `monitoring`-role host always runs the whole telemetry stack (Prometheus, Grafana, Loki, ClickHouse, Vector). Grafana reads the control database, so the monitoring host must reach PostgreSQL over a **private** network. A control node installed by Fleet keeps its database on a private Docker network, so you must make it reachable first. Use a private LAN or a WireGuard tunnel as in [Set up control-plane HA step by step](../operations/set-up-control-plane-ha.md) (step 2). Never publish PostgreSQL on a public address.
+A `monitoring`-role host always runs the whole telemetry stack (Prometheus, Grafana, Loki, ClickHouse, Vector). Grafana reads the control database, so the monitoring host must reach PostgreSQL over a **private** network. A control node installed by Fleet keeps its database on a private Docker network, so you must make it reachable first. With the [private network](../operations/node-connections.md) on, `network status` shows the address Fleet uses between the two hosts, and you skip step 1. Never publish PostgreSQL on a public address.
 
 1. Connect the control and monitoring hosts privately. Below, the control host has `10.77.0.1` and the monitoring host `10.77.0.2`.
 2. Make PostgreSQL on the control host reachable on its private address only. One way is a small forwarder container that publishes the port on that address only:
@@ -361,7 +361,7 @@ To plan IPv6, run `setup --dual-stack` (or `"ipv6": true` in the JSON), then giv
 
 The Docker daemon on the host must have IPv6 enabled.
 
-A new IPv6 nameserver address is not saved until it answers. In the admin panel, open **Infrastructure → System DNS identity**. Through the API, use `PATCH /api/admin/system/settings/dns` (or check first with `POST /api/admin/system/settings/dns/validate`). When you enter a new IPv6 address, the control plane asks up to three registered edges with a fresh heartbeat to send a SOA query for the platform zone to that address over IPv6. The first save fails with a message on the address. Save again after the probe answers. An answer counts for 24 hours. Addresses you saved earlier are not probed again.
+Each new nameserver address is checked before it is saved: up to three edges send a SOA query for the platform zone to it. In the admin panel, open **Infrastructure → System DNS identity**. Through the API, use `PATCH /api/admin/system/settings/dns` (or check first with `POST /api/admin/system/settings/dns/validate`, which lists `unanswered`). Until an address answers, saving it is refused with `nameserver_not_answering` unless you send the platform domain as `confirm_name`. See [Nameserver address probe](../operations/health-probes.md#nameserver-address-probe).
 
 On a new installation, save IPv4 first, because the zone must be served before an address can answer for it. Set up firewalls, glue records, health probes, monitoring, and routing for each address family separately. An edge can be healthy for A and unhealthy for AAAA without leaving both.
 

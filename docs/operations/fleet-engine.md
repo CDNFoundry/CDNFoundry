@@ -13,6 +13,12 @@ Fleet has a command line (`cdnfoundry-fleet`) and a local web page. Both run the
 (`scripts/cdnfoundry_fleet/engine.py`). Neither has logic of its own. Use whichever you prefer. This page explains
 what the engine does. For every command and option, see the [Fleet CLI reference](../reference/fleet-cli.md).
 
+For example, you want a new edge host in Singapore. Without Fleet you install Docker, copy the right secrets and certificates, and start the services by hand. With Fleet you add the host to the plan and run one install. Fleet gives that host only what its role needs.
+
+**When an action fails:** Fleet stops and keeps a journal. Fix the cause and run the same command again, and it resumes. If you lose your workstation, the hosts keep serving, and you restore the vault from its backup.
+
+**Who needs it:** everyone who uses the guided or bundle install. If you install [by hand with Compose](../deployment/manual-compose.md), you do these jobs yourself.
+
 ## The vault
 
 Fleet keeps all its state in one SQLite file called the vault. The default path is
@@ -120,13 +126,12 @@ Bootstrap shows a plan and asks for confirmation. Then it does these steps in or
 7. Starts the bundle with its own `start.sh`.
 8. Runs the health gate.
 
-See [host preparation qualification](fleet-bootstrap-qualification.md) for executed package checks and
-the distribution and service-activation coverage that remains unqualified.
+Package checks ran on the supported distributions. Distribution and service-activation coverage beyond those is not qualified yet.
 
 When Fleet enrolls a PoP, it runs `cdnf:edges:enroll` on the control node. That command creates the edge, joins
 every cell slot to the default `shared` pool, and creates the PoP's service endpoint from its public addresses. It
 then hands the node its edge ID and a one-time bootstrap token. The country and continent codes place the PoP in
-Geo-DNS.
+Geo-DNS. Fleet also sends the node's region, so the admin panel can match each hub with the PoPs of its region.
 
 Edge and DNS-edge hosts keep a listener certificate and key, a state encryption key, and (DNS-edge only) the node
 key in `/dev/shm/cdnfoundry`. Private keys are owned by UID 10101 with mode 0400; certificates use mode 0444.
@@ -196,8 +201,8 @@ documented sequence. See [Control plane high availability](control-plane-high-av
 A release manifest is a signed file that names exactly what a release contains. Fleet deploys only releases that
 a manifest describes. It never changes an image or a config file on a host outside a release.
 
-CI publishes and scans the images but does not sign a manifest. The release owner builds and signs one with
-`scripts/cdnfoundry-release-manifest`. The owner uses an Ed25519 key that stays outside CI, and the digests come
+CI publishes and scans the images but does not sign a manifest. A signer builds and signs one with
+`scripts/cdnfoundry-release-manifest`, using an Ed25519 key that stays outside CI, and the digests come
 from the published release evidence. The manifest lists:
 
 - every image digest;
@@ -337,6 +342,55 @@ status:
 - fixed upstream, but no release carries the fix yet.
 
 Fleet flags an expired classification.
+
+## Packet filter {#packet-filter}
+
+The packet filter is a small XDP program that drops unwanted packets on a public interface of an edge or DNS host before the kernel does any work for them. It is off on every host until you turn it on, host by host. It does not add capacity to the network link: see [its limits](security-limitations.md#packet-filter).
+
+What it drops:
+
+- **Malformed packets:** IP, TCP or UDP headers that are truncated or claim more than the packet holds, a TCP packet with no flag or with `SYN` together with `FIN` or `RST`, destination port 0, and a multicast or broadcast source.
+- **New TCP connections above a rate:** by default 1,000 `SYN` packets per second from one IPv4 address or one IPv6 `/64`.
+- **UDP above a rate:** by default 10,000 packets per second from one IPv4 address or one IPv6 `/64`. This includes DNS queries and the DNS answers the host itself receives.
+
+A source may briefly send two seconds of its rate at once. Each rate table holds the 65,536 most recent sources.
+
+It never filters the addresses of the fleet's own hosts or the [management networks](../security/hardening.md), and it never limits established TCP connections or ICMP. Everything it passes reaches the kernel, DNSdist and the edge gateway unchanged. It attaches only to the interfaces of the host's default routes, never to loopback or a container bridge.
+
+**You need** an installed edge or DNS host with Linux 5.9 or later, and a release that includes the filter. The program and its loader are part of the edge gateway image, which the signed release manifest pins.
+
+1. Put every network you administer hosts from in the management networks (`cdnfoundry-fleet management-networks`), and run `apply-config` if anything is waiting to be deployed.
+2. Turn it on for one host:
+
+   ```sh
+   cdnfoundry-fleet packet-filter enable pop-1
+   ```
+
+   Change a rate with `--syn-per-second` or `--udp-per-second` (10 to 10,000,000), and name interfaces with `--interface` when the default routes are not the public ones. Run the same command again to change a running filter, or to attach one that detached itself. The loader restarts, so the host is unfiltered for a few seconds.
+3. Read the result. `"attached": true` means the program runs. `checks` lists the public services that answered before and still answer now.
+
+`enable` first asks the host's public addresses for a DNS answer or a TCP connection on ports 80 and 443, deploys the filter, asks again, and keeps it only if nothing that answered before has stopped. It fails if the kernel or the driver refuses the program, if a check fails, or if the deployment fails. A first attach that fails is removed. A failed change puts the previous settings back and checks them the same way; if that also fails, the message says so and gives the `disable` command.
+
+Every attach and every change starts unconfirmed. A filter that Fleet does not confirm detaches by itself after three minutes, so a lost connection cannot leave it in place.
+
+The program runs in the network driver where the driver supports XDP. Attaching it there can reset the link for a moment with some drivers, so enable one host at a time. Otherwise it runs in the kernel's generic mode, which protects less and costs more CPU; `enable` and the status say so.
+
+See what it does on every host that has it, or on one host:
+
+```sh
+cdnfoundry-fleet packet-filter status
+cdnfoundry-fleet packet-filter status pop-1
+```
+
+The counters are `cdnf_packet_filter_packets_total` (labels `family`, `result`, `reason`), `cdnf_packet_filter_attached` and `cdnf_packet_filter_generic_mode`. They reach Prometheus with the host's node metrics when monitoring is on. The [`PacketFilterNotAttached`](runbooks.md#packet-filter-not-attached) alert fires when a host that should have the filter does not.
+
+Detach it at once:
+
+```sh
+cdnfoundry-fleet packet-filter disable pop-1
+```
+
+The filter also goes away whenever its loader stops, for any reason: the kernel removes the program with the process that attached it. After a reboot Docker starts the loader again, and a confirmed filter attaches without a new confirmation. Disable the filter before you return a host to a release that does not include it.
 
 ## Origin probe policy reconciliation
 

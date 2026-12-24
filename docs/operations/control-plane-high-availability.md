@@ -11,6 +11,10 @@ CDNFoundry stays serving when its control plane is down: DNS and HTTP use the la
 valid state on every node. High availability is about the control plane itself: the
 API, both panels, deployments, TLS issuance and renewal, purges, and edge sync.
 
+For example, `control-1` loses power at 03:00. Visitors notice nothing, but nobody can change a record until `control-1` is back. With a standby, you run `control promote` on `control-2` and the panel works again in minutes.
+
+**Who needs it:** teams that cannot wait for a restore from backup before they make a change. If a few hours without the panel is acceptable, stay with one control node and good [backups](backup-and-recovery.md).
+
 It is **optional**. A single control node is a supported production setup. The status
 page, the **Standby node** check, and the qualification report show `ha: none` as a
 warning, never as a failure.
@@ -21,13 +25,13 @@ With high availability you run two control nodes:
 - the **standby** node holds a streaming copy of both PostgreSQL databases and a
   Valkey replica, and runs no application service until you promote it.
 
-There is no third node, no cluster, and no automatic failover. Two nodes cannot tell
+There is no third control node, no cluster, and no automatic failover. Two nodes cannot tell
 a dead peer from a broken link between them. A standby that promoted itself during a
 network fault would leave two nodes accepting writes, and desired state would fork.
 Because DNS and HTTP keep serving while control is down, a few minutes without control
 costs no traffic. One safe command is simpler than automatic failover on two nodes.
 
-For a hands-on walkthrough with a local network or a WireGuard tunnel, see [Set up control-plane HA step by step](set-up-control-plane-ha.md).
+For a hands-on walkthrough, see [Set up control-plane HA step by step](set-up-control-plane-ha.md).
 
 ## What you get
 
@@ -55,8 +59,10 @@ PostgreSQL by the reconcilers that already recover after a Valkey restart.
 
 ## Requirements
 
-- **A private network or VPN between the two control nodes.** PostgreSQL and Valkey
-  replication use it. The fleet generator refuses a replication address that is not
+- **A private path between the two control nodes.** PostgreSQL and Valkey replication
+  use it. With the [private network](node-connections.md) on, Fleet uses a private
+  network when one works and otherwise installs a WireGuard tunnel. With it off, you
+  provide the private network or VPN. Fleet refuses a replication address that is not
   private. Never replicate across the public internet.
 - **Two fixed public addresses**, one per node. CDNFoundry does not use a floating or
   virtual address.
@@ -126,18 +132,18 @@ the fingerprints to match. A node with a different signing key cannot become rea
 them with `cdnfoundry-fleet dns-names --standby-address 203.0.113.11 --check`, which asks 1.1.1.1, or on the HA
 page of Fleet web. Then add the standby.
 
-Authorize the Fleet public key (`cdnfoundry-fleet public-key`) on the new host, put both control nodes on a private
-network or VPN, then give Fleet the new host's address and nothing else:
+Authorize the Fleet public key (`cdnfoundry-fleet public-key`) on the new host, turn the
+[private network](node-connections.md) on (or put both control nodes on a private network or VPN yourself), then give Fleet the new host's address and nothing else:
 
 ```sh
 cdnfoundry-fleet control add-standby 203.0.113.11
 ```
 
 Fleet already holds everything else. It names the node (`control-2`, or the next free `control-N`), records SSH access
-and pins the host key, installs the prerequisites on the host, reads the one private address of each node over SSH for
-replication, and reads the certificate the active node's Caddy already holds for `control.<operator zone>` so the standby
-can serve it. It copies the shared secrets from its own vault. If a node has no private address or several, Fleet stops
-and says so instead of guessing; pass `--replication-address` and `--active-replication-address` then. You can still
+and pins the host key, installs the prerequisites on the host, connects the two nodes for replication (with the private
+network off, it reads the one private address of each node over SSH), and reads the certificate the active node's Caddy already holds for `control.<operator zone>` so the standby
+can serve it. It copies the shared secrets from its own vault. With the network off, a node with no private address or several makes Fleet stop
+and say so instead of guessing; pass `--replication-address` and `--active-replication-address` then. You can still
 supply `--ingress-certificate` and `--ingress-key` to use your own certificate.
 
 The control certificate renews on the active node. Run `cdnfoundry-fleet control refresh-ingress` to copy the renewed
@@ -191,6 +197,27 @@ old node:
 ```sh
 cdnfoundry-fleet control rejoin
 ```
+
+```mermaid steps
+sequenceDiagram
+    accTitle: Control-plane switchover
+    accDescr: Fleet demotes the active node, which stops its application services and makes its databases read-only. Fleet then promotes the standby with the final write positions, which raises the control epoch and starts the services. Edges move to the new node through their second control address. After you apply the DNS changes, rejoin rebuilds the old node as the standby.
+    participant F as Fleet
+    participant O as Old active node
+    participant S as Standby node
+    participant E as Edge agents
+    F->>O: Demote: stop services, make databases read-only
+    O-->>F: Final write positions
+    F->>S: Promote with those positions
+    S->>S: Replay to the positions, promote both databases and Valkey, raise control_epoch
+    F->>S: Start the application services
+    E->>S: Connect through the second control address
+    S-->>E: Responses carry the higher epoch
+    F-->>F: Print the DNS record changes to apply
+    F->>O: Rejoin: rebuild it as the standby
+```
+
+Code path: `scripts/cdnfoundry_fleet/control_cli.py` (`demote`, `promote`, `switchover`, `rejoin`) and `core/app/Support/ControlPlane.php` (the epoch, the fence, and `mayRun`). After a lost active node, `promote` runs without the demote step, and keep the old node off until `rejoin`.
 
 ## After the active node is lost
 
@@ -248,7 +275,9 @@ nodes, so an external dead-man alarm fires if both nodes go silent.
 
 ## Limitations
 
-- Two nodes only. No consensus, no automatic failover, no floating address.
+- Two control nodes only. No consensus, no automatic failover, no floating address.
+- A standby cannot be combined with [application nodes](application-nodes.md), which add PHP hosts but no database or Valkey copy.
+- A standby cannot be combined with [automatic database failover](database-failover.md). It is a separate, optional way to keep the database.
 - Replication is asynchronous.
 - ClickHouse, Grafana, Loki, and Vector are single instances. Only the usage rollup
   tables are backed up (see [Backup and recovery](./backup-and-recovery.md)). Raw logs

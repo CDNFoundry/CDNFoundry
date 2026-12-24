@@ -7,6 +7,8 @@ description: Add Horizon workers, DNS hosts, edge hosts, and telemetry capacity 
 
 You will add capacity to one part of CDNFoundry. You need to know which resource is saturated before you start.
 
+For example, edge hosts in Frankfurt run at full CPU every evening while DNS is idle. You add an edge host there and nothing else. Read this when a part is near its limit. A fleet with spare capacity needs no change.
+
 ::: warning Scale measured bottlenecks
 Add workers, DNS capacity, ClickHouse capacity, edges, or cells only after you have found the saturated resource. Never solve growth by creating a process, container, worker, timer, Nginx server block, cache directory, or reload for each domain.
 :::
@@ -37,6 +39,8 @@ The bundled throughput and scale tests give correctness evidence on their own ho
 
 An edge-only host runs the edge agent, gateway, and cells. It does not need a new DNS cluster.
 
+With Fleet, add the host with `add-node`, then run `node add`. Fleet holds the PoP out of DNS until its cells are ready and it has acknowledged its domains. See [Add, remove, or re-role a node](node-changes.md#add-a-pop). The steps below are the manual path for a host Fleet does not manage.
+
 <div class="steps">
 
 1. In the admin panel, open **Infrastructure → Edges** and create the edge row. Configure its cells. Copy the one-time enrollment token.
@@ -62,7 +66,7 @@ After enrollment, clear the one-time token with `clear-edge-bootstrap-token --no
 
 ## Add a DNS host
 
-Adding DNS capacity does not create an edge runtime.
+Adding DNS capacity does not create an edge runtime. To add a DNS node to an existing Fleet, use `node add`, see [Add a DNS node](node-changes.md#add-a-dns-node). The steps below set up the hidden primary cluster.
 
 <div class="steps">
 
@@ -78,6 +82,8 @@ Adding DNS capacity does not create an edge runtime.
 ## Move telemetry
 
 Use the `telemetry` profile, or a generated monitoring-role bundle with an exact allowlist of edge sources. Set the control `CLICKHOUSE_URL` and the edge Vector endpoints to verified TLS. Keep ClickHouse and Prometheus private.
+
+For more than one ClickHouse server, or to collect telemetry through regional hubs, use [Telemetry through hubs and a ClickHouse cluster](clickhouse-cluster.md).
 
 Prove that a telemetry outage and a backlog drain do not affect serving. See the [ClickHouse or Vector outage runbook](./runbooks.md#clickhouse-or-vector-outage).
 

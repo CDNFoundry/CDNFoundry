@@ -7,11 +7,59 @@ description: Find stored requests with typed filters, narrow a time window from 
 
 This page shows how to find the requests behind a problem. **You need:** access to the domain. Administrators use `/admin` to search every domain.
 
+**The problem it solves:** a visitor says "I got an error at 14:05". You filter
+that time window for status 500 and above, and see the path, the status, and
+whether the edge or your origin answered.
+
+**When it fails:** if the log store is unreachable, the page says the data is
+unavailable and your website keeps serving. Events can be missing after a
+telemetry outage.
+
+**Who needs it:** anyone who answers questions about single requests. For totals
+and trends use [Analytics](analytics.md).
+
 Open **Request logs** under **Observe** in either panel. The page reads the request events that edges stored in ClickHouse. It has no live mode. To receive events as they happen, use [log push](./log-push.md). DNS queries are not on this page; read them in [Analytics](./analytics.md) or through the DNS log API.
 
 ## Choose the window
 
 Choose a **Time range**: the last 15 minutes, hour, 6 hours or 24 hours, or **Custom times**. One query covers at most 24 hours, and events are kept for 7 days. Relative ranges end when you opened the page; **Refresh** moves the end to now. Administrators can leave **Domain** on **All domains**. Domain users see their assigned domains only; a user with more than 5,000 domains sees the first 5,000 until they choose one.
+
+## Which requests are kept
+
+Every request keeps a row unless an administrator chooses a sample for the
+domain. Totals, traffic charts, analytics and usage are exact either way,
+because the edges count every request themselves.
+
+With a sample, a row is kept for:
+
+- every error (status 400 and above);
+- every security event: a block, a challenge, a rule match, a shadow match, an
+  upload verdict or a logged WAF finding;
+- the chosen share of all other requests: 1, 2, 4, 5 (the default), 10, 20, 25
+  or 50 percent, chosen at random by the edge.
+
+So every blocked request can still be found. The request log, log push, exports
+and the lists by path or user agent hold only the kept rows. The **Outcomes**
+chart, path and user agent counts, timings by path and request rule previews
+weigh each sampled row by the requests it stands for, so they are estimates and
+the screens say so. A chosen row says how many requests it stands for, and the
+API and exports carry it as `sample_weight`. API answers that cover sampled rows
+set `meta.sampling` to `raw_rows`. Screens keep saying this for 7 days after
+sampling is turned off, while sampled rows are still stored.
+
+**Choose it (administrators):** open the domain, and on the **Delivery** card
+choose **Edit** in the row **Request rows**. Pick **Errors, security events and a sample**, set
+**Sample of the other requests**, and choose **Save**. The row **Request rows**
+on the card shows the choice. It applies to new requests once the edges have the
+new revision. In the API, send `PATCH /api/admin/domains/{domain}/raw-request-rows`
+with `{"mode": "sampled", "sample_percent": 5}` or `{"mode": "all"}`;
+`GET /api/domains/{domain}/raw-request-rows` reads it.
+
+::: warning Upgrade every edge and collector first
+An edge cell from an earlier release ignores the choice and keeps every row.
+Turn sampling on only after the control plane, ClickHouse, every collector and
+every edge run a release that has it.
+:::
 
 ## Read the outcomes
 

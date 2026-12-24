@@ -5,16 +5,33 @@ description: The domain lifecycle, how delegation works, the three record modes,
 
 # Domains and DNS concepts
 
+A domain is a name such as `example.com` that CDNFoundry answers DNS for. Each
+record in it says where one name goes.
+
+For example, a visitor asks for `www.example.com`. A **DNS only** record answers
+with your own address, `192.0.2.10`. A **proxied** record answers with the address
+of a CDNFoundry edge host, which then fetches the site from `192.0.2.10`.
+
+Until you set the nameservers at your registrar, CDNFoundry cannot activate the
+domain and your current DNS keeps working. Proxy web hostnames. Keep other
+records, such as mail, DNS only.
+
 ```mermaid
 stateDiagram-v2
+    accTitle: Domain lifecycle
+    accDescr: A new domain waits for delegation, then an administrator activates it. A domain can be disabled and re-enabled. Deleting a domain, or letting an unverified claim expire, starts deprovisioning, which cannot be undone. After the delay and the removal acknowledgements the name is a tombstone, and it becomes reclaimable after the cooldown.
     [*] --> PendingVerification: create
-    PendingVerification --> Active: delegation verified
+    PendingVerification --> Active: delegation verified, then activate
     Active --> Disabled: disable
-    Disabled --> Active: re-enable before retirement
-    Disabled --> Deprovisioning: delay expires
-    Deprovisioning --> Tombstoned: targets acknowledge removal
+    Disabled --> Active: activate
+    PendingVerification --> Deprovisioning: delete or the claim expires
+    Active --> Deprovisioning: delete
+    Disabled --> Deprovisioning: delete
+    Deprovisioning --> Tombstoned: delay expires and targets acknowledge removal
     Tombstoned --> Reclaimable: cooldown expires
 ```
+
+Code path: `core/app/Enums/DomainLifecycleState.php` (the four stored states), `core/app/Http/Controllers/DomainController.php` (`disable` and `destroy`), and `core/app/Jobs/DeprovisionDnsZone.php` with the `cdnf:dns:deprovision-due` command.
 
 A new domain has no origin. Its stored lifecycle state is `pending_verification`,
 `active`, `disabled`, or `deprovisioning`. The diagram also shows the steps after
@@ -22,8 +39,9 @@ removal.
 
 - Nameserver verification runs in the background. A domain can be activated only
   after its delegation is verified.
-- A disabled domain keeps serving its last valid DNS and edge state for the
-  *deprovision delay*. The default is 7 days, and you can set 1 to 365.
+- A disabled domain keeps its last valid DNS and edge state until you activate or
+  delete it. Deleting a domain starts the *deprovision delay*. The default is 7
+  days, and you can set 1 to 365.
 - After the delay, jobs publish tombstones (removal markers) and wait until every
   target acknowledges them.
 - The name then stays reserved for the *reclaim cooldown*. The default is 7 days,

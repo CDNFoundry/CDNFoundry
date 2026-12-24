@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\CompilesChangeLogDomains;
 use Tests\TestCase;
 
@@ -215,6 +216,80 @@ class ChangeLogDeliveryTest extends TestCase
             'agent_version' => '2.9.0', 'listener_ready' => true, 'active_sequence' => 0, 'change_log_applied_sequence' => -1,
             'cells' => [['name' => 'cell-01', 'status' => 'ready', 'capacity' => ['ready' => true]]],
         ])->assertUnprocessable();
+    }
+
+    public function test_a_pop_heartbeat_records_the_served_sequence_and_what_it_withheld(): void
+    {
+        $pop = $this->enrol('pop');
+        $pop->cells()->create(['slot' => 1, 'edge_pool_id' => null, 'status' => 'unassigned']);
+
+        $this->sendHeartbeat($pop, ['change_log_applied_sequence' => 90, 'change_log_served_sequence' => 88, 'change_log_shadow' => ['log_only' => 1, 'refused' => [], 'refused_more' => false]])->assertOk();
+        $pop->refresh();
+        $this->assertSame(88, (int) $pop->change_log_served_sequence);
+        $this->assertSame([[], false, 1], [$pop->capacity['change_log_shadow']['refused'], $pop->capacity['change_log_shadow']['refused_more'], $pop->capacity['change_log_shadow']['log_only']]);
+
+        $withheld = ['sequence' => 88, 'kind' => 'domain', 'key' => 'one.example.test'];
+        $this->sendHeartbeat($pop, ['change_log_shadow' => ['refused' => [$withheld], 'refused_more' => true]])->assertOk();
+        $this->assertSame([$withheld], $pop->refresh()->capacity['change_log_shadow']['refused']);
+        $this->sendHeartbeat($pop, ['change_log_shadow' => ['refused' => array_fill(0, 21, $withheld)]])->assertUnprocessable();
+    }
+
+    public function test_a_pop_heartbeat_records_the_source_it_reads_the_log_from(): void
+    {
+        $pop = $this->enrol('pop');
+        $hub = $this->enrol('hub');
+        $pop->cells()->create(['slot' => 1, 'edge_pool_id' => null, 'status' => 'unassigned']);
+
+        $this->sendHeartbeat($pop, ['change_log_source' => $hub->id])->assertOk();
+        $pop->refresh();
+        $this->assertSame($hub->id, $pop->change_log_source);
+        $this->assertNotNull($pop->change_log_source_reported_at);
+
+        $this->sendHeartbeat($pop, ['change_log_source' => 'control'])->assertOk();
+        $this->assertSame('control', $pop->refresh()->change_log_source);
+    }
+
+    public function test_an_unknown_source_is_stored_as_unknown(): void
+    {
+        $pop = $this->enrol('pop');
+        $otherPop = $this->enrol('pop');
+        $pop->cells()->create(['slot' => 1, 'edge_pool_id' => null, 'status' => 'unassigned']);
+
+        foreach (['hub-that-does-not-exist', '4c1ad0c4-0d0b-4a5b-9f55-3b1f5f1f6d11', $otherPop->id] as $reported) {
+            $this->sendHeartbeat($pop, ['change_log_source' => $reported])->assertOk();
+            $this->assertSame('unknown', $pop->refresh()->change_log_source, 'a source that names no hub is not trusted as a hub');
+        }
+    }
+
+    public function test_a_source_longer_than_the_limit_is_refused(): void
+    {
+        $pop = $this->enrol('pop');
+        $pop->cells()->create(['slot' => 1, 'edge_pool_id' => null, 'status' => 'unassigned']);
+
+        $this->sendHeartbeat($pop, ['change_log_source' => str_repeat('a', 65)])->assertUnprocessable();
+    }
+
+    public function test_a_heartbeat_without_a_source_keeps_the_recorded_one(): void
+    {
+        $pop = $this->enrol('pop');
+        $pop->cells()->create(['slot' => 1, 'edge_pool_id' => null, 'status' => 'unassigned']);
+        $pop->update(['change_log_source' => 'control', 'change_log_source_reported_at' => now()->subMinute()]);
+
+        $this->sendHeartbeat($pop, [])->assertOk();
+
+        $pop->refresh();
+        $this->assertSame('control', $pop->change_log_source);
+        $this->assertTrue($pop->change_log_source_reported_at->lt(now()->subSeconds(30)), 'an agent that omits the field does not refresh the report time');
+    }
+
+    /** @param array<string, mixed> $extra */
+    private function sendHeartbeat(Edge $pop, array $extra): TestResponse
+    {
+        return $this->withHeaders($this->identity($pop))->postJson('/edge/v1/heartbeat', [
+            'agent_version' => '2.9.0', 'listener_ready' => true, 'active_sequence' => 0,
+            'cells' => [['name' => 'cell-01', 'status' => 'ready', 'capacity' => ['ready' => true]]],
+            ...$extra,
+        ]);
     }
 
     public function test_a_heartbeat_without_the_applied_sequence_keeps_the_recorded_one(): void

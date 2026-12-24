@@ -46,13 +46,13 @@ log collector.
 
 | Job | Checks |
 | --- | --- |
-| `core` | PHP 8.4 setup, Composer install, validate, and audit, npm install and audit, Pint, PHPStan, frontend build, Laravel tests, PostgreSQL concurrency checks, OpenAPI check |
+| `core` | PHP 8.4 setup, Composer install and validate, npm install, the [dependency audits](../operations/security-patches.md#without-a-fix) (`scripts/ci/dependency_audit.py composer` and `npm`), Pint, PHPStan, frontend build, Laravel tests, PostgreSQL concurrency checks, OpenAPI check |
 | `images` | Build the production images in three groups (application, edge, agents) |
-| `compose` | Development and production Compose config, Compose policy, image scans, runtime image checks |
+| `compose` | Development and production Compose config, Compose policy, image scans that fail on findings with an installable fix, runtime image checks |
 | `backend-e2e` | Full real development stack, migrations, cumulative Python non-UI E2E |
 | `scale-e2e` | Bounded control stack with a 500,000-zone, 1,000,000-record dataset and mutation qualification |
 | `go` | Go 1.26 formatting, vet, tests, build, origin probe qualification |
-| `docs` | Version consistency, no tracked screenshots, the benchmark result and gate unit tests, dependency audit, and `make docs-check` |
+| `docs` | Version consistency, no tracked screenshots, the benchmark result and gate unit tests, dependency audit (`scripts/ci/dependency_audit.py docs`), and `make docs-check` |
 | `deploy-docs` | Publish the documentation to GitHub Pages on `main` |
 | `publish-images` | Refuse an unverified release tag and a tag that breaks the release contract (`scripts/ci/release_tag_policy.py`), then push, scan, sign, and attest the images, and write release evidence |
 | `github-release` | On a release tag, create the GitHub release from its release notes and attach `release-manifest.json` and its Sigstore bundle `release-manifest.sigstore.json` |
@@ -66,7 +66,7 @@ pushes to `main` and weekly. Both report to **Security → Code scanning**. See
 
 `Security patches` (`.github/workflows/security-patches.yml`) runs daily and after every release tag. It finds the
 latest release, plans its `autopatch/X.Y` branch, and looks for fixed advisories with a read-only token. See
-[Automated security patches](../operations/security-patches.md#daily-run).
+[Automated security patches](../operations/security-patches.md#how-patches-are-made).
 
 `publish-images` and `deploy-docs` run after `core`, `compose`, `backend-e2e`,
 `scale-e2e`, `go`, and `docs` pass. The `docs` job checks Markdown, duplicate
@@ -106,7 +106,7 @@ not greater than every other stable tag of its `X.Y` series, and from 2.9.0 on a
 0. It also refuses a tag on
 neither `main` nor `autopatch/X.Y`, a security patch tag on `main`, a tag on `autopatch/X.Y` whose release notes record no
 security patch, and a signer that may not sign that kind of tag. The signers come from `security/allowed_signers` on
-`main`: `release-owner` (the owner's key) signs every release, `security-patches` (the project machine user) signs
+`main`: `release-owner` (the project's release key) signs every release, `security-patches` (the security patch key) signs
 only security patches. Prerelease tags keep the rules above and are not checked by it.
 
 A security patch tag keeps the `VERSION` file of its base release. `scripts/ci/version_check.py` accepts a tag in the

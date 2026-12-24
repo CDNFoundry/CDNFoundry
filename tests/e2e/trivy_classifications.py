@@ -3,6 +3,7 @@
 import copy
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -37,11 +38,12 @@ def main() -> None:
         ('expired', approved, TARGET, True, False, 2, 0),
         ('end-of-life', [], TARGET, False, True, 0, 0),
     ]
-    policy = (ROOT / 'supply-chain/trivy-classifications.yaml').read_text()
+    # The boundaries under test do not depend on today's date: an approval that lapses must not fail every later run.
+    policy = re.sub(r'expired_at: \d{4}-\d{2}-\d{2}', 'expired_at: 2999-01-01', (ROOT / 'supply-chain/trivy-classifications.yaml').read_text())
     with tempfile.TemporaryDirectory(prefix='cdnf-trivy-classifications-') as directory:
         work = Path(directory)
         (work / 'approved.yaml').write_text(policy)
-        (work / 'expired.yaml').write_text(policy.replace('2026-12-28', '2000-01-01'))
+        (work / 'expired.yaml').write_text(policy.replace('2999-01-01', '2000-01-01'))
         for name, vulnerabilities, target, expired, eol, remaining, suppressed in cases:
             fixture = copy.deepcopy(report)
             fixture['Results'][0].update(Target=target, Vulnerabilities=vulnerabilities)

@@ -5,6 +5,8 @@ description: "Every managed WAF setting (protection level, paranoia, anomaly thr
 
 # Managed WAF reference
 
+The managed WAF (web application firewall) is a ready-made set of rules that looks for attacks in the requests to your site. For example, a request whose search field holds a piece of SQL is recorded, or refused with a 403, depending on the level you choose.
+
 The managed WAF is the OWASP Core Rule Set (CRS) running in ModSecurity inside each cell. The ruleset version is pinned in the
 cell image and shown in the WAF sheet and in `GET /api/domains/{domain}/waf`. Cells never download rules. The
 [Managed WAF guide](../guides/managed-waf.md) explains the workflow; this page lists every setting with examples.

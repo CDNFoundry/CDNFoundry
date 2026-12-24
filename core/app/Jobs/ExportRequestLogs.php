@@ -10,9 +10,12 @@ use App\Models\Domain;
 use App\Models\Operation;
 use App\Models\User;
 use App\Support\AnalyticsStore;
+use App\Support\Cluster;
 use App\Support\LogFilters;
 use App\Support\PlatformSettings;
+use App\Support\Protection\Freeze;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -83,6 +86,12 @@ class ExportRequestLogs implements ShouldQueue
      */
     public static function request(User $user, ?array $domainIds, ?int $singleDomainId, array $window, LogFilters $filters, string $format, bool $internal, ?string $ipAddress = null): Operation
     {
+        // Copying logs out during an incident is evidence, so a freeze does not stop it.
+        return Freeze::allow(fn (): Operation => self::accept($user, $domainIds, $singleDomainId, $window, $filters, $format, $internal, $ipAddress));
+    }
+
+    private static function accept(User $user, ?array $domainIds, ?int $singleDomainId, array $window, LogFilters $filters, string $format, bool $internal, ?string $ipAddress): Operation
+    {
         abort_unless(isset(self::FORMATS[$format]), 422, 'The export format must be csv or ndjson.');
         self::closeStalled($user);
         abort_if(Operation::query()->where('type', self::TYPE)->whereIn('status', ['pending', 'running'])->where('input->user_id', $user->getKey())->exists(), 409, self::BUSY);
@@ -117,6 +126,9 @@ class ExportRequestLogs implements ShouldQueue
             });
     }
 
+    /** Set by tests only, so their result does not depend on how full the machine they run on is. */
+    public static ?Closure $freeBytes = null;
+
     /** Room for one more export of the largest size, both under the total for stored exports and on the disk itself. */
     public static function hasRoom(): bool
     {
@@ -125,7 +137,7 @@ class ExportRequestLogs implements ShouldQueue
         foreach ($disk->files('log-exports') as $file) {
             $stored += (int) $disk->size($file);
         }
-        $free = @disk_free_space($disk->path(''));
+        $free = self::$freeBytes === null ? @disk_free_space($disk->path('')) : (self::$freeBytes)();
 
         return $stored + self::MAX_BYTES <= self::MAX_STORED_BYTES && ($free === false || $free >= self::MAX_BYTES);
     }
@@ -143,6 +155,12 @@ class ExportRequestLogs implements ShouldQueue
         }
         if (! app(PlatformSettings::class)->requestLogsEnabled()) {
             $operation->update(['status' => 'failed', 'finished_at' => now(), 'error' => 'request_logs_disabled: Request logs are turned off by the administrator.']);
+
+            return;
+        }
+        // With several nodes the request may have been accepted on a host that does not keep the files, so the room is checked here again.
+        if (Cluster::enabled() && ! self::hasRoom()) {
+            $operation->update(['status' => 'failed', 'finished_at' => now(), 'error' => 'export_storage_full: Export storage is full. Try again later.']);
 
             return;
         }

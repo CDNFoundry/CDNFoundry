@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 import { documentationCaptureDirectory as output } from './documentation-artifacts';
 
 // Captures the screenshots of the Admin and Domain User handbooks from the disposable seeded browser stack, in both
@@ -33,6 +33,15 @@ async function firstLink(page: Page, list: string, pattern: RegExp): Promise<str
     );
     expect(href, `a row link on ${list}`).not.toBe('');
     return new URL(href, page.url()).pathname;
+}
+
+/** The page of the seeded hub that is current and has a reader, found by its name in the Edges list. */
+async function hubPage(page: Page): Promise<string> {
+    await page.goto('/admin/edges');
+    await settle(page);
+    const href = await page.getByRole('row').filter({ hasText: /^\s*hub-singapore-a\b/ }).getByRole('link').first().getAttribute('href');
+    expect(href, 'the seeded hub on /admin/edges').not.toBeNull();
+    return new URL(href!, page.url()).pathname;
 }
 
 const domainPage = (page: Page) => firstLink(page, '/app/domains', /\/app\/domains\/\d+$/);
@@ -127,6 +136,18 @@ const scenes: Scene[] = [
     { name: 'app-tls-mode', panel: 'app', path: domainPage, act: (page) => openOverviewAction(page, 'tls-mode') },
     { name: 'app-under-attack', panel: 'app', path: domainPage, act: (page) => openAction(page, 'Under attack mode') },
     { name: 'app-analytics', panel: 'app', path: '/app/analytics' },
+    {
+        // The response time card alone, with the cache filter on MISS so the table shows how requests that reached the origin were timed.
+        name: 'app-response-time', panel: 'app', path: '/app/analytics',
+        act: async (page) => {
+            await page.getByTestId('response-time-cache').selectOption('MISS');
+            await expect(page.getByTestId('response-time-overall')).toBeVisible();
+            // The card is taller than the window, where the sticky top bar would be drawn over it.
+            await page.addStyleTag({ content: '.fi-topbar-ctn, .fi-topbar { visibility: hidden !important; }' });
+            await settle(page);
+        },
+        clip: (page) => page.getByTestId('response-time'),
+    },
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
     { name: 'app-api-tokens', panel: 'app', path: '/app/tokens' },
     { name: 'app-notifications', panel: 'app', path: '/app/notifications' },
@@ -169,8 +190,10 @@ const scenes: Scene[] = [
     { name: 'admin-assistant', panel: 'admin', path: '/admin/assistant' },
     { name: 'admin-telemetry', panel: 'admin', path: '/admin/telemetry' },
     { name: 'admin-request-logs', panel: 'admin', path: '/admin/logs' },
+    { name: 'admin-topology', panel: 'admin', path: '/admin/topology' },
     { name: 'admin-edges', panel: 'admin', path: '/admin/edges' },
     { name: 'admin-edge-view', panel: 'admin', path: (page) => firstLink(page, '/admin/edges', /\/admin\/edges\/[0-9a-f]{8}-[0-9a-f-]+$/) },
+    { name: 'admin-hub-view', panel: 'admin', path: hubPage },
     { name: 'admin-edge-pools', panel: 'admin', path: '/admin/edge-pools' },
     { name: 'admin-edge-pool-edit', panel: 'admin', path: (page) => firstLink(page, '/admin/edge-pools', /\/admin\/edge-pools\/\d+\/edit$/) },
     { name: 'admin-dns-clusters', panel: 'admin', path: '/admin/dns-clusters' },
@@ -231,6 +254,8 @@ for (const scene of scenes) {
             mkdirSync(inventoryDirectory, { recursive: true });
             writeFileSync(join(inventoryDirectory, `${scene.name}.json`), JSON.stringify(await inventory(page), null, 2) + '\n');
         }
+        // A menu opened by the scene must not be pictured half-transparent.
+        await animationsFinished(page);
         mkdirSync(`${output}/${scheme}`, { recursive: true });
         const file = `${output}/${scheme}/${scene.name}.png`;
         if (scene.clip) {

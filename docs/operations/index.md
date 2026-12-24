@@ -20,19 +20,10 @@ prove that customer traffic reaches both failure domains.
 - [Production qualification](production-qualification.md): the two-POP acceptance gate and its evidence.
 - [Hardware requirements](hardware-requirements.md): sizing guidance and capacity planning.
 
-## Releases and dated records
+## Releases and verification
 
 - [Release notes](releases/index.md): every release, newest first, and the version these pages describe.
-
-The records below show what was tested on a given day and source. They are evidence, not current instructions, and not a
-guarantee for your release. The sidebar group **Dated records and evidence** holds the full list.
-
-- [Assistant development qualification](assistant-development-qualification.md): the tested model, queue, browser and edge canary.
-- [Staging qualification, 2026-11-15](staging-qualification-2026-11-15.md): partial results from the staging fleet.
-- [Performance audit](performance-audit-2026-11-21.md): measured workloads and component costs, with their limits.
 - [WAF verification baseline](waf-verification-baseline.md): corpora, harness, recorded detection, false positive and latency baseline, and how later changes compare.
-- [Request-rule qualification](request-rules-qualification-2026-11-21.md): runtime and browser evidence for redirects, rewrites, headers, and cache rules.
-- [Fleet host and backup qualification](fleet-bootstrap-qualification.md): verified receipts, host preparation, and the untested host matrix.
 
 ## See what is happening
 
@@ -62,18 +53,20 @@ metrics.
 
 ## Edge traffic and addresses
 
+- [How nodes connect](node-connections.md): private networks and WireGuard tunnels between the nodes, set up by Fleet.
+- [Edge host network mode](edge-host-network.md): the optional mode in which cells listen on the pool addresses themselves, with no relay.
 - [Edge gateway ingress](gateway-ingress.md): service-address binding, Host/SNI routing, migration, last-valid
   recovery, metrics, and scale evidence.
 - [Pool service endpoints](pool-service-endpoints.md): Geo-Unicast addressing.
 - [Simple Anycast pools](simple-anycast.md): operator-routed shared POP pairs.
-  [Simple Anycast qualification](simple-anycast-qualification.md) records the agent evidence and the remaining owner-run release gate.
+  Gateway readiness does not prove route advertisement, so the network operator records route evidence independently.
 - [DNS nodes and the hidden primary](dns-nodes.md): how zones reach DNS nodes, and how to add or lose a node.
 - [CDNFoundry CLI commands](cli-commands.md): the Artisan commands and their schedules.
 
 ## Prepare for and recover from failure
 
 - [Control-plane high availability](control-plane-high-availability.md): add an optional warm standby control node.
-- [Set up control-plane HA step by step](set-up-control-plane-ha.md): add the standby over a local network or WireGuard, check it, and practise a switchover.
+- [Set up control-plane HA step by step](set-up-control-plane-ha.md): add the standby, check it, and practise a switchover.
 - [Backup and recovery](backup-and-recovery.md): read it before an incident.
 - [Incident runbooks](runbooks.md): bounded recovery steps.
 - [Troubleshooting](../troubleshooting/index.md): diagnosis that starts from a symptom.

@@ -28,6 +28,7 @@ use App\Support\ArtifactSigner;
 use App\Support\ChallengeKeys;
 use App\Support\ClientReputation;
 use App\Support\ControlPlane;
+use App\Support\ControlPlaneGauges;
 use App\Support\EdgeCertificateAuthority;
 use App\Support\EdgeKeyEnvelope;
 use App\Support\EdgeRejectionReasons;
@@ -36,6 +37,7 @@ use App\Support\OriginHealth;
 use App\Support\OriginPolicy;
 use App\Support\PlatformSettings;
 use App\Support\PowerDnsClient;
+use App\Support\PurgeLog;
 use App\Support\RuntimeVersions;
 use App\Support\SecurityConfig;
 use App\Support\SharedKeyEpochs;
@@ -258,6 +260,18 @@ class EdgeAgentController extends Controller
         return $valid;
     }
 
+    /** A reported change log source is `control` or a hub's edge ID; anything else is stored as `unknown`. */
+    private function knownChangeLogSource(string $reported): string
+    {
+        if ($reported === Edge::CHANGE_LOG_SOURCE_CONTROL) {
+            return $reported;
+        }
+
+        return Str::isUuid($reported) && Edge::withHubs()->whereKey($reported)->where('kind', Edge::KIND_HUB)->exists()
+            ? $reported
+            : Edge::CHANGE_LOG_SOURCE_UNKNOWN;
+    }
+
     public function heartbeat(Request $request): JsonResponse
     {
         $edge = $request->attributes->get('edge');
@@ -275,6 +289,9 @@ class EdgeAgentController extends Controller
             'active_sequence' => ['required', 'integer', 'min:0'], 'cells' => ['required', 'array', 'max:32'],
             'change_log_verified_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
+            'change_log_source' => ['sometimes', 'string', 'max:64'],
+            'change_log_served_sequence' => ['sometimes', 'integer', 'min:0'],
+            'purge_log_applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow' => ['sometimes', 'array', 'max:16'],
             'change_log_shadow.applied_sequence' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.segments_applied' => ['sometimes', 'integer', 'min:0'],
@@ -287,6 +304,13 @@ class EdgeAgentController extends Controller
             'change_log_shadow.differences' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.entries_rejected' => ['sometimes', 'integer', 'min:0'],
             'change_log_shadow.rejection' => ['sometimes', 'string', 'max:500'],
+            'change_log_shadow.log_only' => ['sometimes', 'integer', 'min:0'],
+            'change_log_shadow.refused' => ['sometimes', 'array', 'max:20'],
+            'change_log_shadow.refused.*' => ['array'],
+            'change_log_shadow.refused.*.sequence' => ['required', 'integer', 'min:0'],
+            'change_log_shadow.refused.*.kind' => ['required', 'string', 'max:32'],
+            'change_log_shadow.refused.*.key' => ['required', 'string', 'max:255'],
+            'change_log_shadow.refused_more' => ['sometimes', 'boolean'],
             'change_log_shadow.samples' => ['sometimes', 'array', 'max:5'],
             'change_log_shadow.samples.*' => ['string', 'max:300'],
             'identity_expires_at' => ['sometimes', 'integer', 'min:0'],
@@ -308,6 +332,13 @@ class EdgeAgentController extends Controller
             'gateway.connections_rejected' => ['sometimes', 'integer', 'min:0'],
             'gateway.errors' => ['sometimes', 'integer', 'min:0'],
             'gateway.candidate_rejections' => ['sometimes', 'integer', 'min:0'],
+            // The host's own serve or withdraw statement, present only when its agent has route health turned on.
+            'route_health' => ['sometimes', 'array:state,reasons,since,store_lag_seconds'],
+            'route_health.state' => ['required_with:route_health', 'in:serve,withdraw'],
+            'route_health.reasons' => ['sometimes', 'array', 'max:8'],
+            'route_health.reasons.*' => ['string', Rule::in(ControlPlaneGauges::ROUTE_REASONS)],
+            'route_health.since' => ['sometimes', 'integer', 'min:0'],
+            'route_health.store_lag_seconds' => ['sometimes', 'integer', 'min:0'],
             'cells.*.name' => ['required', 'regex:/^cell-(0[1-9]|[12][0-9]|3[0-2])$/', 'distinct'], 'cells.*.status' => ['required', 'in:ready,degraded,drained,stopped'],
             'cells.*.capacity' => ['required', 'array', 'max:24'],
             'noisy_domains' => ['sometimes', 'array'], 'passive_origins' => ['sometimes', 'array', 'max:100'],
@@ -417,16 +448,29 @@ class EdgeAgentController extends Controller
                 'advisory_entries_dropped' => $advisoryDropped,
                 'control_addresses_checksum' => $data['control_addresses_checksum'] ?? null,
                 'upload_scanner' => $scanner,
+                'route_health' => $data['route_health'] ?? null,
                 // What an agent whose store is filled from the log found when it compared the log with its artifacts.
                 ...(isset($data['change_log_shadow']) ? ['change_log_shadow' => [...$data['change_log_shadow'], 'reported_at' => now()->toIso8601String()]] : []),
             ]),
             ...(isset($data['runtime_versions']) ? ['runtime_versions' => $data['runtime_versions'], 'runtime_versions_reported_at' => now()] : []),
-            // The last change log sequence this agent verified, and the last it applied. Reported only; acknowledgement still follows the artifacts.
+            // The last change log sequence this agent verified, and the last it applied. The sequence the cells serve acknowledges a revision only when acknowledging by sequence is on.
             ...(isset($data['change_log_verified_sequence']) ? ['change_log_verified_sequence' => $data['change_log_verified_sequence']] : []),
+            ...(isset($data['change_log_source']) ? [
+                'change_log_source' => $this->knownChangeLogSource($data['change_log_source']),
+                'change_log_source_reported_at' => now(),
+            ] : []),
             ...(isset($data['change_log_applied_sequence']) ? ['change_log_applied_sequence' => $data['change_log_applied_sequence']] : []),
+            ...(isset($data['change_log_served_sequence']) ? ['change_log_served_sequence' => $data['change_log_served_sequence']] : []),
         ]);
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
         $edge->refresh();
+        // Reporting a purge log position enrols a host and keeps it enrolled; no longer reporting one hands it back to tasks.
+        if (isset($data['purge_log_applied_sequence'])) {
+            PurgeLog::note($edge, (int) $data['purge_log_applied_sequence']);
+        } elseif ($edge->purge_log_applied_sequence !== null) {
+            PurgeLog::leave($edge);
+        }
+        PurgeLog::settle();
         $endpointRoutingChanged = false;
         if (isset($data['gateway'])) {
             $gatewayReady = (bool) ($data['gateway']['ready'] ?? false);
@@ -480,7 +524,8 @@ class EdgeAgentController extends Controller
         PromoteReadyEdgePlacements::execute();
         $this->completeAcknowledgedTombstones();
 
-        return response()->json(['data' => ['accepted' => true, 'server_time' => now()->toIso8601String()]]);
+        // A drained or disabled edge asks its route speaker to withdraw. The agent ignores this unless route health is on.
+        return response()->json(['data' => ['accepted' => true, 'server_time' => now()->toIso8601String(), 'route_withdraw' => $edge->drained || ! $edge->enabled]]);
     }
 
     /**
@@ -884,9 +929,13 @@ class EdgeAgentController extends Controller
         if ($row->type === 'cache_purge' && $row->cache_purge_id !== null) {
             $purge = CachePurge::query()->find($row->cache_purge_id);
             if ($purge !== null) {
-                $tasks = $purge->tasks()->get();
-                $terminal = $tasks->isNotEmpty() && $tasks->every(fn (EdgeTask $task): bool => in_array($task->status, ['succeeded', 'failed'], true));
-                $purge->update(['status' => $terminal ? ($tasks->contains('status', 'failed') ? 'failed' : 'succeeded') : 'running']);
+                if ($purge->delivered_by_log) {
+                    PurgeLog::refreshStatus($purge);
+                } else {
+                    $tasks = $purge->tasks()->get();
+                    $terminal = $tasks->isNotEmpty() && $tasks->every(fn (EdgeTask $task): bool => in_array($task->status, ['succeeded', 'failed'], true));
+                    $purge->update(['status' => $terminal ? ($tasks->contains('status', 'failed') ? 'failed' : 'succeeded') : 'running']);
+                }
             }
         }
         if ($row->type === 'emergency_mode' && isset($row->payload['operation_id'])) {

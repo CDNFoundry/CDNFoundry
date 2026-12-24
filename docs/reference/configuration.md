@@ -5,6 +5,8 @@ description: Reference every CDNFoundry deployment, edge-agent, development, and
 
 # Configuration reference
 
+For example, a key in `.env.prod` on the control host decides where backups go. Fleet writes these files for you, so read this page when you install by hand or need to know what one key does.
+
 ::: danger Environment files contain production secrets
 Keep `.env.prod` mode `0600`, outside version control, and accessible only to
 the owning host administrators. Share individual cross-host values through a
@@ -34,6 +36,8 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | `ASSISTANT_DOCUMENTATION_PATH` | image-managed | Local assistant documentation corpus. The production image bundles the guides and reference pages. Development reads the checkout. |
 | `ASSISTANT_DOCUMENTATION_VERSION` | image-managed | Version returned with each documentation result. The production build supplies the release version. Development reads the checkout's `VERSION` file. |
 | `CDNF_RELEASE_VERSION` | image-managed | Release tag the core image was built from, such as `v2.8.6`. The panels, **Release** on the Overview, and the update API report it, so a security patch shows its own number while `VERSION` stays at the base release. A build without a release tag, such as development, reports the checkout's `VERSION`. |
+| `CDNF_SEASON` | control | Decoration of the panels on a few days of the year: `auto` (default) or `off`. `preview` is for the disposable browser stack |
+| `CDNF_BROWSER_OCTANE` | disposable browser qualification | `true` serves the panels of the disposable browser stack with [Octane mode](../operations/octane.md). Production ignores this setting. |
 | `CDNF_BROWSER_ASSISTANT` | disposable browser qualification | Enable the seeded assistant conversation fixture with `true`. Production ignores this setting. |
 | `SESSION_SECURE_COOKIE` | HTTPS control | Secure-cookie flag; production default `true` |
 | `CONTROL_BIND` | control | Host publication for web; default `127.0.0.1:8080` |
@@ -59,6 +63,10 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | `DB_URL` | external DB | Full PostgreSQL URL; empty uses individual DB fields |
 | `DB_HOST` | control | Default `control-db` |
 | `DB_PORT` | control | Default `5432` |
+| `DB_POOLED` | control, application | Default `false`. `true` sends unnamed statements, which PgBouncer in transaction mode needs. Fleet sets it with [connection pooling](../operations/database-failover.md#connection-pooling) |
+| `DB_DIRECT_HOST` | control, application | Empty by default. The PostgreSQL host that backups and restores use when `DB_HOST` is the pooler. Fleet sets it with connection pooling |
+| `CDNF_CONTROL_DB_IMAGE` | control, application, database | The image of the optional failover and pooling services. Fleet renders it from the release |
+| `CONTROL_REPLICATION_PASSWORD`, `PATRONI_RESTAPI_PASSWORD` | control, database | Secrets of [automatic database failover](../operations/database-failover.md). Fleet generates them; empty while it is off |
 | `DB_SSLMODE` | control | Default `prefer`; use verified TLS across hosts. Fleet sets `verify-full` for a [remote control database](../operations/remote-databases.md) |
 | `DB_DATABASE`, `DB_USERNAME` | control | Default `cdnf` |
 | `DB_CA_FILE` | control | Host path of that CA file inside the bundle; Fleet sets it, default the fleet CA |
@@ -115,6 +123,19 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_HUBS` | edge | Ordered list of at most two hubs, `<hub edge id>=https://<host>[:port]`, separated by commas. Empty means the agent follows no change log. Fleet renders it |
 | `EDGE_RUNTIME_STORE` | edge agent | `true` makes the agent write the [runtime store](../architecture/runtime-store.md) and publish small pointer files for cells; default `false`. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_RUNTIME_STORE=true` |
 | `EDGE_STORE_FROM_CHANGE_LOG` | edge agent | `true` makes the agent apply the verified [change log](../architecture/change-log.md#how-an-agent-applies-the-log) and build the runtime store from it as well as from the artifacts; default `false`. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_HUBS`, and the agent refuses to start without them. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=true` |
+| `EDGE_PURGE_MARKERS` | edge agent | `true` makes the agent read the signed [purge log](../architecture/change-log.md#the-purge-log) and keep purge markers in the runtime store; default `false`. It needs `EDGE_RUNTIME_STORE=true`, and the agent refuses to start without it. `EDGE_HUBS` is used when set. Fleet renders `false`; turn it on for one node with `update-node --node NAME --extra-env EDGE_PURGE_MARKERS=true` |
+| `EDGE_ANYCAST_HEALTH` | edge agent | `true` makes the agent write the signed [route health](../operations/simple-anycast.md#route-health) statement; default `false`. Fleet renders `false` |
+| `EDGE_ANYCAST_ADDRESSES` | edge agent | Local gateway addresses whose cells decide route health, comma separated, at most 64. Empty (default) means all |
+| `EDGE_ANYCAST_STORE_LAG_SECONDS` | edge agent | How long the host may stay behind newer state before it says withdraw; default 60, from 0 (off) to 86400 |
+| `EDGE_ANYCAST_HOLD_SECONDS` | edge agent | How long every check must pass before the host says serve again; default 30, from 5 to 3600 |
+| `EDGE_ANYCAST_DISK_MIN_FREE_PERCENT` | edge agent | Free disk share under which the host says withdraw; default 5, from 0 (off) to 40 |
+| `EDGE_ANYCAST_UPLINK_MBPS` | edge agent | Uplink speed for the saturation check; default 0 (off) |
+| `EDGE_ANYCAST_UPLINK_SATURATED_PERCENT` | edge agent | Share of the uplink speed that counts as saturated; default 95, from 50 to 100 |
+| `EDGE_ANYCAST_UPLINK_SOURCE` | edge host Compose | The host's `/sys/class/net/<interface>/statistics` directory, mounted read only; default `/dev/null` |
+| `EDGE_ANYCAST_HEALTH_DIR`, `EDGE_ANYCAST_UPLINK_STATISTICS` | edge agent | Where the agent writes the statement and reads the counters; the defaults match the Compose mounts |
+| `EDGE_HOST_NETWORK` | edge agent | `true` publishes the pool addresses to the cells instead of to the gateway; default off. It needs `EDGE_RUNTIME_STORE=true` and `EDGE_CELL_SOCKET_DIR`, and the agent refuses to start without them. Fleet sets it; turn it on with `host-network enable NAME`, never by hand. See [Edge host network mode](../operations/edge-host-network.md) |
+| `EDGE_CELL_SOCKET_DIR` | edge agent, cells | Directory of the unix sockets through which the agent reads cells that run on the host network; unset by default. Fleet sets it for a host in host network mode |
+| `EDGE_WORKER_CONNECTIONS` | cells in host network mode | Connections per worker, `1024`–`65536` (default `4096`). Set it for one host with `update-node --node NAME --extra-env` |
 | `EDGE_STORE_DIR` | edge agent | Directory of the runtime store; Compose sets `/var/lib/cdnfoundry/store`, a memory-backed volume in production |
 | `EDGE_STORE_MAP_BYTES` | edge agent | Largest size the store can grow to, in bytes, at least 64 MiB; default 64 GiB of address space |
 | `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, rendered by Fleet and changed per node with `--extra-env`, not reserved up front |
@@ -325,6 +346,10 @@ the supported host collector.
 | `EDGE_CONTROL_ADDRESSES` | edge agent | Optional comma-separated seed of at most two control IP addresses, dialed in order under the `EDGE_CONTROL_URL` hostname. Control's signed address list replaces it. Empty uses the hostname's DNS answer |
 | `CONTROL_NODE_NAME` | control, two-node only | This node's name as recorded in `control_plane_state.active_node`; empty on a single node |
 | `CONTROL_PEER_ADDRESSES` | control, two-node only | The other control node's public addresses, asked for `/control-state` under the control hostname before this node starts; empty on a single node |
+| `APPLICATION_NODE_NAME` | control, application | This node's name in the scheduler election. Empty, the default, means a single node: no election, and minute commands run in the scheduler. Fleet sets it when [application nodes](../operations/application-nodes.md) exist |
+| `CDNF_APPLICATION_SERVER` | control, application | `fpm` (default) or `octane`. Only the `octane` service sets `octane`; do not set it in `.env.prod`. See [Octane mode](../operations/octane.md) |
+| `OCTANE_LISTEN_ALIAS` | `octane` service | The private network name the server listens on. The Compose release sets it |
+| `APPLICATION_NODE_KIND` | control, application | `control` (default) or `application`. An application node does not run the lanes that need the control node's files |
 | `CONTROL_REPLICATION_BIND` | control, two-node only | This node's private address that publishes PostgreSQL (5432, 5433) and Valkey (6379) replication |
 | `EDGE_CONTROL_BIND` | control | Listener publication, default `0.0.0.0:8443` |
 | `EDGE_CONTROL_SERVER_CERTIFICATE` | control | Edge-control server certificate path |
@@ -449,12 +474,46 @@ child process; they are not deployment settings.
 isolated loopback cell endpoint and a temporary synthetic token file. Never point
 this fixture at a staging or production cell. These are not deployment settings.
 
+## Monitoring members
+
+Fleet keeps these in the inventory under `features.monitoring_cluster`. Change them with `cdnfoundry-fleet monitoring`, not by hand. The section is absent while no member exists and every setting is at its default.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `regions` | none | The Prometheus members of each region, at most two |
+| `central`, `grafana` | none | At most one extra member each |
+| `alertmanager`, `loki` | none | At most two extra members each |
+| `regional_retention_days` | `15` | Days a regional Prometheus keeps, 1 to 90 |
+| `regional_retention_gb` | `50` | Disk bound of a regional Prometheus, 1 to 2000 |
+| `regional_memory_mb` | `4096` | Memory limit of a regional Prometheus |
+| `central_memory_mb` | `2048` | Memory limit of a central Prometheus |
+
+The optional vault secret `alert-fallback-url` is a webhook address that receives every alert beside the control plane, so notifications arrive when the control region is lost. See [Notifications without the control region](../operations/monitoring-cluster.md#notifications-without-the-control-region).
+
+## ClickHouse cluster and hub telemetry
+
+Fleet keeps these in the inventory under `features.hub_telemetry` and `features.clickhouse_cluster`. Change them with `cdnfoundry-fleet configure-hub-telemetry` and `cdnfoundry-fleet clickhouse`, not by hand. Both sections are absent by default. See [Telemetry through hubs and a ClickHouse cluster](../operations/clickhouse-cluster.md).
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `hub_telemetry.mode` | off | `enabled` sends edge and DNS telemetry through the hubs; `draining` sends direct again while hubs deliver the rest; `disabled` removes the hub collectors |
+| `clickhouse_cluster.replicas` | none | Each server with its shard number. The cluster is on while this is set |
+| `clickhouse_cluster.keepers` | none | The three Keeper members |
+| `clickhouse_cluster.memory_mb` | `4096` | Memory limit of each server, 1024 to 524288 |
+| `clickhouse_cluster.cold_storage` | off | `endpoint` (bucket in the path), `region`, and `after_days` (default 30, 3 to 365) |
+
+The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-password` are created by Fleet. Cold storage reads `clickhouse-cold-access-key` and `clickhouse-cold-secret-key`, which you store with `set-secret`.
+
+| Variable | Where | Meaning |
+| --- | --- | --- |
+| `CLICKHOUSE_CLUSTER` | `core`, `horizon`, `scheduler` | The cluster name, set by Fleet with the cluster. Empty for one server. The disk budget then reads every server and drops a partition on every shard |
+
 ## Other keys
 
 | Variable | Required | Meaning and default |
 | --- | --- | --- |
 | `REDIS_QUEUE_RETRY_AFTER` | control | Seconds before a queued job that is still reserved is delivered again; default `3900`. It must stay above every Horizon worker timeout and every job `$timeout`. The longest is the control backup at 3700 seconds. A lower value delivers a running job a second time. `make config-check` runs `QueueTimingContractTest` to enforce this. When a worker dies without cleanup, the job is redelivered after this interval, and the scheduled repair jobs cover the gap |
-| `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host |
+| `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host. Fleet renders it for [monitoring members](../operations/monitoring-cluster.md) |
 | `NOTIFIER_TEST_PROVIDER_URL` | development only | Replaces the Telegram, Discord, and Slack hosts with a fake receiver. It is ignored in production |
 | `LOG_PUSH_TEST_CA_FILE` | development only | A CA file that lets the log pusher trust a fake receiver's private certificate in qualification. It is ignored in production |
 | `HORIZON_MEMORY` | control | Memory limit of the Horizon container in production Compose. Default `1536m`. Every lane's workers, their supervisors, and the restic runs of backup maintenance share it |
@@ -464,6 +523,9 @@ this fixture at a staging or production cell. These are not deployment settings.
 | `EDGE_CELL_CPUS` | cells | CPU limit of each cell in production Compose. Default `1`. Use whole numbers: each CPU adds one nginx worker, up to eight, and a fraction only adds pauses. See [Hardware requirements](../operations/hardware-requirements.md) |
 | `EDGE_CELL_MEMORY` | cells | Memory limit of each cell in production Compose. Default `512m` |
 | `EDGE_CACHE_MAX_SIZE` | cells | Disk that the four cache areas of each cell share, for example `200g`, from `1g` to `64t`. Unset keeps the default sizes (13.25 GiB in all). A cell with an invalid value does not start. See [Limits](limits.md#standard-cell-resources) |
+| `EDGE_PEER_CACHE` | cells | `true` shares one cache among the edge hosts of a PoP. Default off. Fleet sets it for the PoPs named with `peer-cache enable`. See [One cache per PoP](../operations/peer-cache.md) |
+| `EDGE_PEER_HOT_REQUESTS` | cells | Requests, at most a second apart, after which an object another host owns is also stored on this host. Default `5`, from `1` to `10000`. Applies only with `EDGE_PEER_CACHE` |
+| `EDGE_PEER_LISTEN` | cells | Addresses and ports of the peer listener inside the cell, comma separated. Default `8445,[::]:8445`. Required in host network mode, where each cell needs its own port on a private address |
 | `EDGE_AGENT_CPUS` | edge agent | CPU limit of the edge agent in production Compose. Default `1` |
 | `EDGE_AGENT_MEMORY` | edge agent | Memory limit of the edge agent in production Compose. Default `1g` |
 | `EDGE_GATEWAY_CPUS` | edge gateway | CPU limit of the edge gateway in production Compose. Default `2` |

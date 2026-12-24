@@ -2,17 +2,20 @@
 
 namespace App\Filament\Admin\Pages;
 
+use App\Actions\SavePlatformDnsIdentity;
+use App\Exceptions\SafeguardException;
+use App\Filament\Shared\EarlierValuesAction;
+use App\Filament\Shared\Safeguard;
 use App\Http\Requests\Admin\PlatformDnsSettingsRequest;
-use App\Jobs\ApplyPlatformDnsSettings;
-use App\Models\AuditLog;
 use App\Models\DnsCluster;
-use App\Models\Operation;
 use App\Models\PlatformDnsSetting;
 use App\Support\FilamentHelp;
+use App\Support\NameserverCheck;
 use App\Support\PlatformDnsConfirmation;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
@@ -22,7 +25,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Facades\DB;
 
 class SystemDnsIdentity extends Page
 {
@@ -37,6 +39,15 @@ class SystemDnsIdentity extends Page
     public ?array $preview = null;
 
     public ?string $confirmationToken = null;
+
+    /** @var list<array{field: string, address: string, status: string}> */
+    public array $unanswered = [];
+
+    /** @return list<Action> */
+    protected function getHeaderActions(): array
+    {
+        return [EarlierValuesAction::make('dns_identity', fn (): string => '1')];
+    }
 
     public function mount(): void
     {
@@ -93,6 +104,7 @@ class SystemDnsIdentity extends Page
                         TextInput::make('hostname')->label('Hostname')->placeholder('ns1.cdn.example.net')->required()->maxLength(253),
                         TextInput::make('ipv4')->label(FilamentHelp::label('IPv4', 'The public address this nameserver answers on, published as glue.'))->placeholder('192.0.2.53')->required()->ipv4(),
                         TextInput::make('ipv6')->label(FilamentHelp::label('IPv6', 'Optional. Leave empty for IPv4-only authoritative DNS.'))->placeholder('2001:db8::53')->ipv6(),
+                        Toggle::make('shared')->label(FilamentHelp::label('Shared address', 'Turn on when several DNS nodes announce this address, for example by anycast you route. Fleet then lets one node leave while two others still serve it. CDNFoundry never announces routes.'))->default(false),
                     ])->columns(['default' => 1, 'md' => 3]),
                     Repeater::make('customer_pairs')->label(FilamentHelp::label('Customer nameserver pairs', 'The pairs customers set at their registrar. A domain is assigned one pair.'))
                         ->helperText('Readable pairs offered to customers for delegation, separate from the apex NS set above. Each pair needs two hostnames inside the platform domain with public addresses. A competing claim on a name always gets a different pair, so offer at least two.')
@@ -100,9 +112,11 @@ class SystemDnsIdentity extends Page
                             TextInput::make('first_hostname')->label('First hostname')->placeholder('ada.ns.cdn.example.net')->required()->maxLength(253),
                             TextInput::make('first_ipv4')->label('First IPv4')->placeholder('192.0.2.53')->required()->ipv4(),
                             TextInput::make('first_ipv6')->label('First IPv6')->placeholder('2001:db8::53')->ipv6(),
+                            Toggle::make('first_shared')->label(FilamentHelp::label('First address shared', 'Turn on when several DNS nodes announce this address, for example by anycast you route. Fleet then lets one node leave while two others still serve it. CDNFoundry never announces routes.'))->default(false),
                             TextInput::make('second_hostname')->label('Second hostname')->placeholder('bob.ns.cdn.example.net')->required()->maxLength(253),
                             TextInput::make('second_ipv4')->label('Second IPv4')->placeholder('198.51.100.53')->required()->ipv4(),
                             TextInput::make('second_ipv6')->label('Second IPv6')->placeholder('2001:db8:1::53')->ipv6(),
+                            Toggle::make('second_shared')->label(FilamentHelp::label('Second address shared', 'Turn on when several DNS nodes announce this address, for example by anycast you route. Fleet then lets one node leave while two others still serve it. CDNFoundry never announces routes.'))->default(false),
                         ])->columns(['default' => 1, 'md' => 3]),
                     TextEntry::make('hidden_primary')
                         ->label('Hidden primary')
@@ -132,6 +146,7 @@ class SystemDnsIdentity extends Page
         $this->form->fill($this->withPairRows($data));
         $this->preview = $data;
         $this->confirmationToken = PlatformDnsConfirmation::issue($data);
+        $this->unanswered = NameserverCheck::unanswered($data);
         $this->mountAction('confirmDnsIdentity');
     }
 
@@ -140,7 +155,8 @@ class SystemDnsIdentity extends Page
         return Action::make('confirmDnsIdentity')->icon('phosphor-check-circle')
             ->modalHeading('Review and save DNS identity')
             ->modalDescription('Validation succeeded. Review the normalized desired state before saving and queueing deployment.')
-            ->schema([
+            ->schema(fn (): array => [
+                ...$this->unansweredSection(),
                 Section::make('Validated. Nothing has been saved yet')
                     ->description('The red button writes revisioned desired state and queues an asynchronous DNS deployment.')
                     ->icon('phosphor-check-circle')
@@ -172,16 +188,18 @@ class SystemDnsIdentity extends Page
                     ->schema([
                         RepeatableEntry::make('nameservers')
                             ->hiddenLabel()
-                            ->state(fn (): array => $this->preview['nameservers'] ?? [])
+                            ->state(fn (): array => collect($this->preview['nameservers'] ?? [])->map(fn (array $nameserver): array => [...$nameserver, 'shared' => self::sharedLabel($nameserver)])->all())
                             ->table([
                                 TableColumn::make('Hostname'),
                                 TableColumn::make('IPv4 glue'),
                                 TableColumn::make('IPv6 glue'),
+                                TableColumn::make('Shared'),
                             ])
                             ->schema([
                                 TextEntry::make('hostname')->placeholder('Not configured'),
                                 TextEntry::make('ipv4')->placeholder('Not configured'),
                                 TextEntry::make('ipv6')->placeholder('Not configured'),
+                                TextEntry::make('shared'),
                             ]),
                     ]),
                 Section::make('Customer nameserver pairs')
@@ -196,12 +214,14 @@ class SystemDnsIdentity extends Page
                                 TableColumn::make('Hostname'),
                                 TableColumn::make('IPv4 glue'),
                                 TableColumn::make('IPv6 glue'),
+                                TableColumn::make('Shared'),
                             ])
                             ->schema([
                                 TextEntry::make('pair'),
                                 TextEntry::make('hostname')->placeholder('Not configured'),
                                 TextEntry::make('ipv4')->placeholder('Not configured'),
                                 TextEntry::make('ipv6')->placeholder('Not configured'),
+                                TextEntry::make('shared'),
                             ]),
                     ]),
                 Section::make('Hidden primary')
@@ -246,6 +266,7 @@ class SystemDnsIdentity extends Page
                     ->icon('phosphor-warning')
                     ->iconColor('danger')
                     ->compact(),
+                ...($this->unanswered === [] ? [] : [Safeguard::nameField((string) ($this->preview['platform_domain'] ?? ''))]),
             ])
             ->modalWidth('5xl')
             ->stickyModalHeader()
@@ -255,32 +276,47 @@ class SystemDnsIdentity extends Page
             ->modalSubmitAction(fn (Action $action): Action => $action
                 ->label('Save DNS identity and queue update')
                 ->color('danger'))
-            ->action(fn () => $this->saveDnsIdentity());
+            ->action(fn (array $data, Action $action) => $this->saveDnsIdentity($data['confirm_name'] ?? null, $action));
     }
 
-    private function saveDnsIdentity(): void
+    /** @return list<Section> */
+    private function unansweredSection(): array
+    {
+        if ($this->unanswered === []) {
+            return [];
+        }
+
+        return [
+            Section::make('Some nameserver addresses have not answered')
+                ->description('An edge asked each new address for the platform zone. Return to editing and preview again in a moment, or type the platform domain below to save anyway.')
+                ->icon('phosphor-warning')
+                ->iconColor('danger')
+                ->schema([
+                    RepeatableEntry::make('unanswered')
+                        ->hiddenLabel()
+                        ->state(fn (): array => collect($this->unanswered)->map(fn (array $row): array => ['address' => $row['address'], 'status' => NameserverCheck::STATUSES[$row['status']]])->all())
+                        ->table([TableColumn::make('Address'), TableColumn::make('Result')])
+                        ->schema([TextEntry::make('address'), TextEntry::make('status')]),
+                ]),
+        ];
+    }
+
+    private function saveDnsIdentity(?string $confirmation, Action $action): void
     {
         $data = PlatformDnsSettingsRequest::validateInput($this->formState());
         abort_unless(PlatformDnsConfirmation::valid($this->confirmationToken, $data), 409, 'Preview and confirm this exact DNS identity payload before applying it.');
-        $operation = DB::transaction(function () use ($data): Operation {
-            $current = PlatformDnsSetting::query()->lockForUpdate()->find(1);
-            $settings = PlatformDnsSetting::query()->updateOrCreate(['id' => 1], [
-                ...$data,
-                'revision' => ($current?->revision ?? 0) + 1,
-            ]);
-            $operation = Operation::query()->create([
-                'actor_id' => auth()->id(),
-                'type' => 'platform_dns_identity.update',
-                'status' => 'pending',
-                'input' => ['settings_id' => 1, 'revision' => $settings->revision],
-            ]);
-            AuditLog::record(auth()->user(), 'platform_dns_settings.update_requested', $settings, ['operation_id' => $operation->id, 'revision' => $settings->revision], request()->ip());
+        try {
+            $operation = SavePlatformDnsIdentity::run($data, auth()->user(), request()->ip(), $confirmation);
+        } catch (SafeguardException $refusal) {
+            $this->unanswered = NameserverCheck::unanswered($data);
+            Notification::make()->danger()->title('Change refused')->body($refusal->getMessage())->persistent()->send();
+            $action->halt();
 
-            return $operation;
-        });
-        ApplyPlatformDnsSettings::dispatch($operation->getKey())->afterCommit();
+            return;
+        }
         $this->preview = null;
         $this->confirmationToken = null;
+        $this->unanswered = [];
         Notification::make()->success()->title('DNS identity update queued')->body("Operation {$operation->getKey()}")->send();
     }
 
@@ -290,8 +326,8 @@ class SystemDnsIdentity extends Page
         $state = $this->form->getState();
         if (isset($state['customer_pairs'])) {
             $state['customer_nameserver_pairs'] = collect($state['customer_pairs'])->map(fn (array $row): array => [
-                ['hostname' => $row['first_hostname'] ?? null, 'ipv4' => $row['first_ipv4'] ?? null, 'ipv6' => $row['first_ipv6'] ?? null],
-                ['hostname' => $row['second_hostname'] ?? null, 'ipv4' => $row['second_ipv4'] ?? null, 'ipv6' => $row['second_ipv6'] ?? null],
+                ['hostname' => $row['first_hostname'] ?? null, 'ipv4' => $row['first_ipv4'] ?? null, 'ipv6' => $row['first_ipv6'] ?? null, 'shared' => (bool) ($row['first_shared'] ?? false)],
+                ['hostname' => $row['second_hostname'] ?? null, 'ipv4' => $row['second_ipv4'] ?? null, 'ipv6' => $row['second_ipv6'] ?? null, 'shared' => (bool) ($row['second_shared'] ?? false)],
             ])->values()->all();
         }
         unset($state['customer_pairs']);
@@ -303,22 +339,28 @@ class SystemDnsIdentity extends Page
     private function withPairRows(array $settings): array
     {
         $settings['customer_pairs'] = collect($settings['customer_nameserver_pairs'] ?? [])->map(fn (array $pair): array => [
-            'first_hostname' => $pair[0]['hostname'] ?? null, 'first_ipv4' => $pair[0]['ipv4'] ?? null, 'first_ipv6' => $pair[0]['ipv6'] ?? null,
-            'second_hostname' => $pair[1]['hostname'] ?? null, 'second_ipv4' => $pair[1]['ipv4'] ?? null, 'second_ipv6' => $pair[1]['ipv6'] ?? null,
+            'first_hostname' => $pair[0]['hostname'] ?? null, 'first_ipv4' => $pair[0]['ipv4'] ?? null, 'first_ipv6' => $pair[0]['ipv6'] ?? null, 'first_shared' => (bool) ($pair[0]['shared'] ?? false),
+            'second_hostname' => $pair[1]['hostname'] ?? null, 'second_ipv4' => $pair[1]['ipv4'] ?? null, 'second_ipv6' => $pair[1]['ipv6'] ?? null, 'second_shared' => (bool) ($pair[1]['shared'] ?? false),
         ])->all();
 
         return $settings;
     }
 
-    /** @return list<array{pair:string,hostname:?string,ipv4:?string,ipv6:?string}> one row per customer nameserver, numbered by pair */
+    /** @return list<array{pair:string,hostname:?string,ipv4:?string,ipv6:?string,shared:string}> one row per customer nameserver, numbered by pair */
     private function customerPairRows(): array
     {
         return collect($this->preview['customer_nameserver_pairs'] ?? [])->flatMap(
             fn (array $pair, int $index): array => collect($pair)->map(fn (array $nameserver): array => [
                 'pair' => 'Pair '.($index + 1),
-                'hostname' => $nameserver['hostname'] ?? null, 'ipv4' => $nameserver['ipv4'] ?? null, 'ipv6' => $nameserver['ipv6'] ?? null,
+                'hostname' => $nameserver['hostname'] ?? null, 'ipv4' => $nameserver['ipv4'] ?? null, 'ipv6' => $nameserver['ipv6'] ?? null, 'shared' => self::sharedLabel($nameserver),
             ])->all(),
         )->values()->all();
+    }
+
+    /** @param array<string, mixed> $nameserver */
+    private static function sharedLabel(array $nameserver): string
+    {
+        return ($nameserver['shared'] ?? false) === true ? 'Shared' : 'One node';
     }
 
     /** @return list<string> the enabled DNS primary (normally one hidden PowerDNS), as "name (target)" */

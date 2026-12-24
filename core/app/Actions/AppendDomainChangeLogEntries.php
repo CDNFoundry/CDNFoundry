@@ -4,10 +4,14 @@ namespace App\Actions;
 
 use App\Models\Domain;
 use App\Models\EdgePool;
+use App\Models\EdgeRevision;
 use App\Support\CachePolicy;
 use App\Support\CompressionPolicy;
+use App\Support\ComputedPlacement;
 use App\Support\ManagedWaf;
+use App\Support\PlacementLayout;
 use App\Support\PlatformSettings;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Turns one compiled domain snapshot into change log objects: the domain record, and the shared objects it
@@ -26,22 +30,44 @@ final class AppendDomainChangeLogEntries
      */
     public const RECORD_FORMAT = 1;
 
+    /**
+     * The format a recompile writes now: the base format, one higher while placement is published, so turning that on
+     * writes every domain's placement once and turning it off again never needs a rewrite. A release that changes the
+     * shape of an object therefore raises the base format by two.
+     */
+    public static function currentFormat(): int
+    {
+        return self::RECORD_FORMAT + (ComputedPlacement::publishing() ? 1 : 0);
+    }
+
     /** @param  array<string, mixed>  $snapshot the compiled snapshot of the revision being marked compiled */
     public static function execute(Domain $domain, array $snapshot, ?EdgePool $pool, bool $retired): int
     {
+        $publishing = ComputedPlacement::publishing();
         if ($retired) {
-            return AppendChangeLogEntries::execute([['kind' => 'domain', 'key' => $domain->name, 'body' => null]]);
+            return AppendChangeLogEntries::execute([
+                ['kind' => 'domain', 'key' => $domain->name, 'body' => null],
+                ...($publishing ? [['kind' => 'placement', 'key' => $domain->name, 'body' => null]] : []),
+            ]);
+        }
+        $appended = AppendChangeLogEntries::execute(self::objects($domain, $snapshot, $pool));
+        if ($publishing) {
+            // The entry that carries this revision, so a host that has applied the log up to it has the revision.
+            $sequence = DB::table('change_log_heads')->where('kind', 'placement')->where('key', $domain->name)->value('sequence');
+            EdgeRevision::query()->where('domain_id', $domain->id)->where('revision', (int) $snapshot['revision'])
+                ->update(['change_log_sequence' => $sequence]);
         }
 
-        return AppendChangeLogEntries::execute(self::objects($domain, $snapshot, $pool));
+        return $appended;
     }
 
     /**
      * @param  array<string, mixed>  $snapshot
      * @return list<array{kind: string, key: string, body: array<mixed>|null}>
      */
-    public static function objects(Domain $domain, array $snapshot, ?EdgePool $pool): array
+    public static function objects(Domain $domain, array $snapshot, ?EdgePool $pool, ?PlacementLayout $layout = null): array
     {
+        $publishing = ComputedPlacement::publishing();
         $settings = app(PlatformSettings::class);
         $shared = [];
         $references = [];
@@ -56,6 +82,7 @@ final class AppendDomainChangeLogEntries
                 'name' => $pool->name, 'kind' => $pool->kind, 'cache_profile' => $pool->cache_profile,
                 'compression_profile' => $pool->compression_profile, 'waf_capable' => (bool) $pool->waf_capable,
                 'upload_scan_capable' => (bool) $pool->upload_scan_capable,
+                ...($publishing ? ['replicas_per_edge' => (int) $pool->replicas_per_edge] : []),
             ]);
         }
         $cacheName = (string) $snapshot['cache']['profile_name'];
@@ -83,7 +110,17 @@ final class AppendDomainChangeLogEntries
         ];
         $record['references'] = $references;
 
-        return [...$shared, ['kind' => 'domain', 'key' => $domain->name, 'body' => $record]];
+        $objects = [...$shared, ['kind' => 'domain', 'key' => $domain->name, 'body' => $record]];
+        if ($publishing) {
+            $pools = array_values(array_map('strval', $snapshot['pools'] ?? []));
+            // After the domain record, so a host that has applied this entry holds the record too.
+            $objects[] = ['kind' => 'placement', 'key' => $domain->name, 'body' => [
+                'domain' => $domain->name, 'revision' => (int) $snapshot['revision'], 'pools' => $pools,
+                'overrides' => (object) ComputedPlacement::overrides($domain->id, $domain->name, $pools, $layout),
+            ]];
+        }
+
+        return $objects;
     }
 
     /**

@@ -44,6 +44,8 @@ One control host, and two combined DNS and edge hosts in different failure domai
 
 ```mermaid
 flowchart LR
+    accTitle: Reference architecture A: regional POPs
+    accDescr: Operators use the control plane. DNS nodes pull zones from the hidden primary and edge agents connect outbound to edge-control. Resolvers reach the DNS nodes of each POP, clients reach the gateways, and cells reach validated origins.
     subgraph Management["Control region"]
       Operators["Operators"] --> CONTROL["Control plane"] --> State[("PostgreSQL + Valkey")]
       EC["edge-control"] --> CONTROL
@@ -91,6 +93,8 @@ Separate control, telemetry, DNS, and edge hosts, so each can scale and be maint
 
 ```mermaid
 flowchart TB
+    accTitle: Reference architecture B: separated management network
+    accDescr: A private management network holds the control applications, edge-control, telemetry, and the hidden primary. DNS hosts pull zones from the primary and edge hosts connect outbound to edge-control. Both send bounded telemetry back.
     subgraph Management["Private management network"]
       Control["Control applications + workers"]
       EdgeControl["edge-control<br/>mTLS ingress"]
@@ -152,6 +156,8 @@ Add edge capacity in more locations. Domain state and runtime formats stay share
 
 ```mermaid
 flowchart LR
+    accTitle: Reference architecture C: Geo-Unicast
+    accDescr: Authoritative DNS answers with the address of the POP for the client region, or the fallback POP. Each POP delivers to validated origins.
     subgraph Selection["Geo-Unicast selection"]
       DNS["Authoritative DNS"] --> POP1["POP 1 address"]
       DNS --> POP2["POP 2 address"]
@@ -190,6 +196,8 @@ Simple Anycast publishes one pool address pair (IPv4 and IPv6) from several edge
 
 ```mermaid
 flowchart TB
+    accTitle: Reference architecture D: operator-routed Simple Anycast
+    accDescr: Clients reach one shared service IP that the operator routes to several POPs with BGP. Each POP agent reports readiness to the control plane.
     subgraph Routing["Internet routing"]
       Clients["Internet clients"] --> Anycast["Shared service IP"]
     end
@@ -199,10 +207,11 @@ flowchart TB
       Anycast -->|"BGP"| POPC["POP C"]
     end
     subgraph ControlPlane["Control plane"]
-      Control["CDNFoundry"] -. "runtime + readiness" .-> POPA
-      Control -.-> POPB
-      Control -.-> POPC
+      Control["CDNFoundry"]
     end
+    POPA -. "agent: readiness and acknowledgements, outbound mTLS" .-> Control
+    POPB -.-> Control
+    POPC -.-> Control
 ```
 
 Use this only when you can prove all of these:
@@ -219,8 +228,8 @@ Use this only when you can prove all of these:
 Simple Anycast records which edges belong to a pool and whether their endpoints are ready. CDNFoundry has no router credentials, does not advertise or withdraw a prefix, and cannot prove that Internet routing has converged. Routing automation and rollback are entirely yours.
 :::
 
-Use [Simple Anycast](../operations/simple-anycast.md) and its
-[qualification procedure](../operations/simple-anycast-qualification.md).
+Use [Simple Anycast](../operations/simple-anycast.md). The network operator records route
+evidence independently of CDNFoundry.
 
 ## Choose a placement model
 
@@ -262,6 +271,22 @@ Back up and protect all of these together:
 
 PowerDNS runtime rows, edge artifacts, active snapshots, cache objects, and telemetry aggregates can be rebuilt or lost without losing desired state. Do not treat a manual edit on a runtime service as the source of truth. CDNFoundry treats such an edit as drift.
 
+## Place each role
+
+Fleet installs every role with `add-node` and then `node add`, or with **Add a node** in Fleet web. This table says how many of each to run and where to put them. The count is the safe minimum Fleet enforces or the guide recommends.
+
+| Role | How many | Where | Guide |
+| --- | --- | --- | --- |
+| `control` | 1, plus a warm standby | The standby in another failure domain | [Control plane high availability](../operations/set-up-control-plane-ha.md) |
+| `edge` or `dns-edge` | 2 or more PoPs | Each PoP in its own location; Fleet refuses to remove the last one | [Add, remove, or re-role a node](../operations/node-changes.md) |
+| `dns` | 2 or more DNS nodes in all, counting `dns-edge` | `ns1`, `ns2`, and the two names of every pair in different locations | [Plan nameservers and DNS nodes](plan-nameservers-and-dns-nodes.md) |
+| `hub` | 2 per region that has PoPs | In the region, not on a PoP host | [Run a regional hub](../operations/regional-hubs.md) |
+| `object-store` | 3 or more for a distributed store | Three hosts in different racks or locations | [The object store](../operations/object-store.md) |
+| `monitoring` | 1 | Not on an edge, so a busy PoP never hides its own alerts | [Monitoring and alerting](../operations/monitoring.md) |
+| `usage` | 0 or 1 | Only when usage accounting needs its own database | [Configuration](../reference/configuration.md) |
+
+Grow the role that is short of capacity, one node at a time, and let Fleet show the plan before each change. `topology review` (and the **Topology** page in Fleet web) checks your inventory against this table and names the next node to add: see [Review your topology](../operations/review-your-topology.md).
+
 ## Growth path
 
 1. Start with Architecture A and prove restoration and one-edge failure.
@@ -269,7 +294,8 @@ PowerDNS runtime rows, edge artifacts, active snapshots, cache objects, and tele
 3. Add an edge when host, address, bandwidth, or failure-domain capacity is the
    constraint.
 4. Split DNS and edge roles when their resources or maintenance ownership
-   conflict.
+   conflict. Plan names and DNS node placement with
+   [Plan nameservers and DNS nodes](plan-nameservers-and-dns-nodes.md).
 5. Split telemetry when retention and query load compete with management.
 6. Move control data externally only with a tested database reliability model.
 7. Adopt Anycast only after routing qualification and operational ownership

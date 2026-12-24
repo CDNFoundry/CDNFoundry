@@ -37,6 +37,14 @@ static int store_cursor_next(MDB_cursor *cursor, MDB_cursor_op op, void **key, s
 	*key = k.mv_data; *key_length = k.mv_size; *value = v.mv_data; *value_length = v.mv_size;
 	return 0;
 }
+// store_cursor_seek positions on the first key at or after the given one.
+static int store_cursor_seek(MDB_cursor *cursor, const void *from, size_t from_length, void **key, size_t *key_length, void **value, size_t *value_length) {
+	MDB_val k = {from_length, (void *)from}, v;
+	int rc = mdb_cursor_get(cursor, &k, &v, MDB_SET_RANGE);
+	if (rc != 0) return rc;
+	*key = k.mv_data; *key_length = k.mv_size; *value = v.mv_data; *value_length = v.mv_size;
+	return 0;
+}
 */
 import "C"
 
@@ -253,10 +261,52 @@ func (t *storeTransaction) entries(name string, keepValue bool) (map[string][]by
 	}
 }
 
+// scan returns up to limit entries (all when limit is negative) with a key after the given one, in key order.
+func (t *storeTransaction) scan(name, after string, limit int) ([]string, [][]byte, error) {
+	dbi, err := t.open(name, false)
+	if err != nil {
+		if isNotFound(err) {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+	var cursor *C.MDB_cursor
+	if err := lmdbError("cursor", C.mdb_cursor_open(t.txn, dbi, &cursor)); err != nil {
+		return nil, nil, err
+	}
+	defer C.mdb_cursor_close(cursor)
+	var keys []string
+	var values [][]byte
+	var key, value unsafe.Pointer
+	var keyLength, valueLength C.size_t
+	var code C.int
+	if after == "" {
+		code = C.store_cursor_next(cursor, C.MDB_cursor_op(C.MDB_FIRST), &key, &keyLength, &value, &valueLength)
+	} else {
+		from := []byte(after)
+		code = C.store_cursor_seek(cursor, bytesPointer(from), C.size_t(len(from)), &key, &keyLength, &value, &valueLength)
+	}
+	for limit < 0 || len(keys) < limit {
+		if code == C.MDB_NOTFOUND {
+			break
+		}
+		if err := lmdbError("cursor", code); err != nil {
+			return nil, nil, err
+		}
+		if found := string(C.GoBytes(key, C.int(keyLength))); found != after {
+			keys, values = append(keys, found), append(values, C.GoBytes(value, C.int(valueLength)))
+		}
+		code = C.store_cursor_next(cursor, C.MDB_cursor_op(C.MDB_NEXT), &key, &keyLength, &value, &valueLength)
+	}
+	return keys, values, nil
+}
+
 // applyRuntimeStore writes the plan in one write transaction. Either every record and every cell meta of the
 // plan is visible to a reader afterwards, or none is: a failure aborts the transaction and the previous state
 // stays. Records whose digest did not change are not written, so one changed domain touches a few pages.
 func applyRuntimeStore(directory string, mapBytes uint64, plan storePlan) (storeID string, changed int, err error) {
+	storeWrites.Lock()
+	defer storeWrites.Unlock()
 	// LMDB ties a write transaction to the thread that began it.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -401,6 +451,8 @@ func (t *storeTransaction) ensureIdentity() (string, error) {
 
 // readRuntimeStoreHost returns the verified host record of one cell, for tests and the verification command.
 func readRuntimeStoreHost(directory, cell, hostname string) (map[string]any, error) {
+	storeWrites.Lock()
+	defer storeWrites.Unlock()
 	store, err := openRuntimeStore(directory, 0)
 	if err != nil {
 		return nil, err

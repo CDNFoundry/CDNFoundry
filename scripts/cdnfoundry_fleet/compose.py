@@ -24,6 +24,14 @@ ROLE_PROFILES = {
     "usage": {"usage"},
     "hub": {"hub"},
     "object-store": {"object-store-node"},
+    "application": {"application"},
+    # A database node runs only what the database cluster adds to it.
+    "database": {"database-node"},
+    # A monitoring member runs only its node exporter and what the monitoring cluster adds to it.
+    "observability": {"observability-node"},
+    # ClickHouse servers and Keeper members run what the cluster adds to them.
+    "clickhouse": {"clickhouse-member"},
+    "clickhouse-keeper": {"clickhouse-keeper-member"},
 }
 
 
@@ -114,6 +122,9 @@ def select_services(
     object_store: bool = False,
     object_store_balancer: bool = False,
     dns_lightning: bool = False,
+    application_listeners: bool = False,
+    octane: bool = False,
+    database_profiles: set[str] | None = None,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
         raise ValidationError(f"Unsupported role: {role}")
@@ -138,6 +149,12 @@ def select_services(
         active_profiles.add("dns-lightning-primary")
     if dns_lightning and "dns" in active_profiles:
         active_profiles.add("dns-lightning-node")
+
+    if application_listeners and role == "control":
+        active_profiles.add("application-listeners")
+    if octane and role in {"control", "application"}:
+        active_profiles.add("octane")
+    active_profiles |= database_profiles or set()
 
     selected: set[str] = set()
     for name, service in services.items():

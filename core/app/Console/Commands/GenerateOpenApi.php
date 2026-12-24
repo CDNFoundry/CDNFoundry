@@ -36,6 +36,9 @@ class GenerateOpenApi extends Command
         'POST /auth/login' => 'Sign in and get a token', 'POST /auth/logout' => 'Sign out and revoke the current token',
         'GET /me' => 'Get your account', 'PATCH /me' => 'Update your account', 'PUT /me/password' => 'Change your password',
         'GET /me/tokens' => 'List your API tokens', 'POST /me/tokens' => 'Create an API token', 'DELETE /me/tokens/{token}' => 'Revoke an API token',
+        'POST /me/confirm' => 'Confirm it is you before a dangerous action',
+        'GET /admin/audit-logs/chain' => 'Get the state of the audit chain',
+        'GET /admin/protection/freeze' => 'Get the freeze', 'POST /admin/protection/freeze' => 'Freeze every change', 'DELETE /admin/protection/freeze' => 'Lift the freeze',
         'GET /health' => 'Check that the API is up', 'GET /ready' => 'Check that the API is ready', 'GET /nameservers' => 'Get the platform nameservers',
         'GET /admin/jobs/failed' => 'List failed jobs', 'DELETE /admin/jobs/failed/{job}' => 'Delete a failed job', 'POST /admin/jobs/failed/{job}/retry' => 'Retry a failed job',
         'POST /admin/domains/{domain}/force-verify' => 'Mark domain nameservers verified', 'POST /admin/domains/{domain}/return-to-normal' => 'Return domain to its normal pool',
@@ -49,7 +52,7 @@ class GenerateOpenApi extends Command
         'GET /log-exports/{operation}/download' => 'Download a log export', 'GET /domains/{domain}/security/ddos' => 'Get DDoS settings',
         'PATCH /domains/{domain}/security/ddos' => 'Update DDoS settings', 'GET /domains/{domain}/security/ddos/events' => 'List DDoS events',
         'GET /domains/{domain}/security/ddos/status' => 'Get DDoS status', 'GET /domains/{domain}/security/false-positive-candidates' => 'List possible false positives',
-        'POST /domains/{domain}/security/rules/estimate' => 'Estimate a security rule', 'POST /domains/{domain}/security/rules/preview' => 'Preview a security rule',
+        'POST /domains/{domain}/security/rules/estimate' => 'Estimate a security rule', 'POST /admin/platform-rulesets/{ruleset}/rules/estimate' => 'Estimate a platform rule', 'GET /admin/earlier-values/{subject}/{id}' => 'List earlier values', 'POST /admin/earlier-values/{earlierValue}/restore' => 'Return to earlier values', 'POST /domains/{domain}/security/rules/preview' => 'Preview a security rule',
         'POST /domains/{domain}/security/rules/import' => 'Import security rules', 'GET /domains/{domain}/security/client-keys' => 'List client key fields',
         'POST /domains/{domain}/dns/records/{record}/origin/test' => 'Test the record origin', 'GET /domains/{domain}/dns/records/{record}/origin/health' => 'Get origin health',
         'GET /domains/{domain}/dns/records/{record}/origin' => 'Get record origin', 'POST /domains/{domain}/dns/records/{record}/geo/preview' => 'Preview Geo-DNS answers',
@@ -104,6 +107,7 @@ class GenerateOpenApi extends Command
         'Platform rulesets' => 'Rulesets that apply to every domain.',
         'Platform security' => 'Challenge keys and client reputation.',
         'Platform notifications' => 'Where platform alerts are sent.',
+        'Account protection' => 'The freeze that stops every change to desired state.',
     ];
 
     private const ADMIN_TAGS = [
@@ -112,6 +116,7 @@ class GenerateOpenApi extends Command
         'edge-routing' => 'Edges', 'edge-pools' => 'Edge pools', 'users' => 'Users', 'operations' => 'Platform operations', 'jobs' => 'Platform operations',
         'backups' => 'Backups', 'system' => 'System', 'fleet' => 'Fleet', 'updates' => 'Security updates', 'platform-rulesets' => 'Platform rulesets',
         'challenge-keys' => 'Platform security', 'client-reputation' => 'Platform security', 'notification-channels' => 'Platform notifications',
+        'protection' => 'Account protection',
     ];
 
     public function handle(): int
@@ -185,7 +190,7 @@ class GenerateOpenApi extends Command
                         'tags' => [$this->tag($path)],
                         'security' => $authenticated ? [['bearerAuth' => []]] : null,
                         'parameters' => $parameters === [] ? null : $parameters,
-                        'requestBody' => $mutation && $method !== 'delete' ? [
+                        'requestBody' => $mutation && ($method !== 'delete' || isset($body['properties']['confirm_name'])) ? [
                             'required' => isset($body['required']),
                             'content' => ['application/json' => ['schema' => isset($body['properties'])
                                 ? $body + ['additionalProperties' => true]

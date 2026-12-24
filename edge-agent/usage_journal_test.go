@@ -128,6 +128,27 @@ func TestTheJournalIsBoundedAndTurnsTheOldestCountsIntoLostMarkers(t *testing.T)
 	}
 }
 
+func TestABatchIsBoundedByReportsAndBytes(t *testing.T) {
+	journal := &usageJournal{}
+	for sequence := uint64(1); sequence <= usageBatchSize+5; sequence++ {
+		journal.Reports = append(journal.Reports, bucket(sequence, `{"7":{"r":4}}`))
+	}
+	if got := len(journal.batch()); got != usageBatchSize {
+		t.Fatalf("small reports fill a batch: %d", got)
+	}
+	large := json.RawMessage(`{"1":{"r":` + strings.Repeat("9", usageBatchBytes*2/5) + `}}`)
+	for index := range journal.Reports {
+		journal.Reports[index].Domains = large
+	}
+	if got := len(journal.batch()); got != 2 {
+		t.Fatalf("two large reports fit in one request: %d", got)
+	}
+	journal.Reports[0].Domains = json.RawMessage(`{"1":{"r":` + strings.Repeat("9", usageBatchBytes*2) + `}}`)
+	if got := len(journal.batch()); got != 1 {
+		t.Fatalf("a report over the bound is still sent, alone: %d", got)
+	}
+}
+
 func TestSyncPullsFromTheCellAndKeepsTheJournalWhenTheControlPlaneIsDown(t *testing.T) {
 	cell := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Edge-Status-Token") != "status-secret" || r.URL.Path != "/usage" {

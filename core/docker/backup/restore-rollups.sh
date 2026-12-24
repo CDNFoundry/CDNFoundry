@@ -36,7 +36,7 @@ function finish() { if (command != "") { close(command); print table, rows > cou
 /^-- table: / {
     finish(); table = substr($0, 11); rows = 0
     if (table !~ /^(edge_hourly|dns_hourly|edge_daily|dns_daily)$/) { exit 2 }
-    command = "curl --silent --show-error --fail --max-time 3000 --user \"$CH_USER:$CH_PASSWORD\" --data-binary @- \"$CH_URL/?query=INSERT%20INTO%20cdnf." table "%20FORMAT%20JSONEachRow\""
+    command = "curl --silent --show-error --fail --max-time 3000 --user \"$CH_USER:$CH_PASSWORD\" --data-binary @- \"$CH_URL/?insert_deduplicate=0&query=INSERT%20INTO%20cdnf." table "%20FORMAT%20JSONEachRow\""
     next
 }
 /^-- complete$/ || $0 == "" { next }

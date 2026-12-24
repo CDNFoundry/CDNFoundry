@@ -54,7 +54,8 @@ class DomainNeedsAttention extends Widget
                 if (in_array($summary['state'], ['unhealthy', 'degraded'], true)) {
                     $problems[] = [
                         'text' => ($summary['state'] === 'unhealthy' ? 'Origin is unhealthy' : 'Origin is degraded').': '.$record->name.($role === 'backup' ? ' (backup)' : ''),
-                        'fix' => 'Check that the origin is reachable and answers the health check, then test the origin again.',
+                        'fix' => ($summary['failing_seconds'] === null ? '' : ($summary['state'] === 'unhealthy' ? 'Down for ' : 'Failing for ').OriginHealth::duration($summary['failing_seconds']).'. ')
+                            .'Check that the origin is reachable and answers the health check, then test the origin again.',
                     ];
                 }
             }

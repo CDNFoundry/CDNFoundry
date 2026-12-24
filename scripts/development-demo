@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Fill the local development Compose stack with many labelled demo items and synthetic traffic."""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import re
+
+loader = importlib.machinery.SourceFileLoader('development_review', str(pathlib.Path(__file__).with_name('development-review')))
+review = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(review)
+
+NAME = re.compile(r'[a-z0-9-]+\.demo\.invalid')
+EDGE = re.compile(r'demo-[a-z0-9-]+')
+PLACE = re.compile(r'[A-Za-z0-9-]+')
+
+
+def artisan(*args):
+    return review.run([*review.COMPOSE, 'exec', '-T', 'core', 'php', 'artisan', 'cdnf:development:demo', *args])
+
+
+def listed():
+    """The demo domains and reporting PoPs. Anything that is not clearly a demo item stops the command."""
+    items = json.loads(artisan('--list').strip())
+    if not all(type(d['id']) is int and d['id'] > 0 and NAME.fullmatch(d['name']) for d in items['domains']) or not all(
+        EDGE.fullmatch(e['name']) and all(PLACE.fullmatch(str(e[k])) for k in ('id', 'region', 'country_code', 'continent_code')) for e in items['edges']
+    ):
+        raise RuntimeError('Unexpected demo identity; telemetry was not changed.')
+    return items
+
+
+def traffic(items, recent, older):
+    """Requests and DNS answers, generated inside ClickHouse so the rollups fill through their own views."""
+    domains = '[' + ','.join(f"({d['id']},'{d['name']}')" for d in items['domains']) + ']'
+    edges = '[' + ','.join(f"('{e['id']}','{e['name']}','{e['region']}','{e['country_code']}','{e['continent_code']}')" for e in items['edges']) + ']'
+    total, pops = len(items['domains']), len(items['edges'])
+    # Squaring a uniform number gives a few busy domains and a long quiet tail.
+    domain = f'arrayElement({domains}, 1 + toUInt32(pow((cityHash64(n, 1) % 10000) / 10000, 2) * {total}))'
+    edge = f'arrayElement({edges}, 1 + cityHash64(n, 2) % {pops})'
+    address = ("if(cityHash64(n, 11) % 100 < 70, concat(arrayElement(['192.0.2', '198.51.100', '203.0.113'], 1 + cityHash64(n, 12) % 3), '.', toString(1 + cityHash64(n, 13) % 250)),"
+               " concat('2001:db8:', lower(hex(cityHash64(n, 12) % 8)), '::', toString(1 + cityHash64(n, 13) % 1000)))")
+    for rows, seconds, newest in ((recent, 48 * 3600, 0), (older, 28 * 86400, 48 * 3600)):
+        # The filter on the hour drops part of the night traffic, so charts show a daily wave.
+        at = f'now() - toIntervalSecond({newest} + cityHash64(n, 99) % {seconds})'
+        source = f"FROM (SELECT number AS n, {domain} AS d, {edge} AS e, {at} AS at FROM numbers({rows})) WHERE cityHash64(n, 98) % 100 < 65 + 35 * sin((toHour(at) - 8) / 12 * pi())"
+        review.sql(f"""
+INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, bytes_in, bytes_out, bytes_sent, cache_status, origin_latency_ms, upstream_header_ms,
+    origin_error, security_action, security_reason, security_class, edge_id, pop, region, client_ip, ip_version, country, continent, asn, user_agent, event_type,
+    request_time_ms, server_protocol, ssl_protocol, scheme, request_id, waf_profile, waf_rule_id, waf_score, waf_action, waf_processing_us, client_key)
+SELECT at, d.1, concat(arrayElement(['cdn.', 'static.'], 1 + cityHash64(n, 3) % 2), d.2), if(cityHash64(n, 4) % 100 < 90, 'GET', 'POST'),
+    arrayElement(['/', '/login', '/api/items', '/search', '/images/hero.webp', '/assets/app.js', '/assets/site.css', '/video/intro.mp4', '/checkout', '/feed.xml'], 1 + cityHash64(n, 5) % 10),
+    multiIf(action = 'block', 403, cityHash64(n, 6) % 1000 < 930, 200, cityHash64(n, 6) % 1000 < 965, 304, cityHash64(n, 6) % 1000 < 992, 404, 503) AS code,
+    400 + cityHash64(n, 7) % 800, 1500 + (cityHash64(n, 8) % 1000) * 80, 2000 + (cityHash64(n, 8) % 1000) * 90,
+    if(cityHash64(n, 9) % 100 < 45 + d.1 % 50, 'HIT', arrayElement(['MISS', 'EXPIRED', 'BYPASS', 'STALE'], 1 + cityHash64(n, 10) % 4)) AS cache,
+    if(cache = 'HIT', NULL, toUInt32(20 + cityHash64(n, 14) % 600)) AS origin, if(cache = 'HIT', NULL, toUInt32(origin * 0.6)), if(code = 503 AND cache != 'HIT', '502', ''),
+    multiIf(cityHash64(n, 15) % 1000 < 22, 'block', cityHash64(n, 15) % 1000 < 30, 'challenge', 'allow') AS action,
+    multiIf(cityHash64(n, 15) % 1000 < 10, 'waf_rule_matched', cityHash64(n, 15) % 1000 < 16, 'custom_rule_block', cityHash64(n, 15) % 1000 < 22, 'domain_rate_exceeded', cityHash64(n, 15) % 1000 < 30, 'custom_rule_challenge', ''),
+    multiIf(cityHash64(n, 15) % 1000 < 10, 'waf', cityHash64(n, 15) % 1000 < 22, 'block', cityHash64(n, 15) % 1000 < 30, 'challenge', ''),
+    e.1, e.2, e.3, {address} AS ip, if(position(ip, ':') > 0, '6', '4'), e.4, e.5, 64500 + cityHash64(n, 16) % 12,
+    arrayElement(['Mozilla/5.0 (X11; Linux x86_64)', 'curl/8.5.0', 'Googlebot/2.1', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17)', 'python-requests/2.32'], 1 + cityHash64(n, 17) % 5), 'request',
+    toUInt32(5 + pow((cityHash64(n, 18) % 1000) / 1000, 4) * 900), multiIf(cityHash64(n, 19) % 100 < 60, 'h2', cityHash64(n, 19) % 100 < 95, 'http/1.1', 'h3'),
+    if(cityHash64(n, 20) % 100 < 80, 'TLSv1.3', 'TLSv1.2'), 'https', concat('demo-', lower(hex(cityHash64(n, 21, at)))),
+    'balanced', if(cityHash64(n, 15) % 1000 < 10, 942100 + cityHash64(n, 22) % 5, 0), if(cityHash64(n, 15) % 1000 < 10, 5, 0), if(cityHash64(n, 15) % 1000 < 10, 'block', 'inspect'),
+    200 + cityHash64(n, 23) % 800, concat('demo-', toString(cityHash64(n, 12, 13) % 400))
+{source};
+INSERT INTO cdnf.dns_events (occurred_at, domain_id, zone, qname, qtype, rcode, client_ip, dns_cluster, country, continent, outcome, asn, pop, region)
+SELECT at, d.1, d.2, concat(arrayElement(['', 'www.', 'cdn.', 'static.'], 1 + cityHash64(n, 3) % 4), d.2), arrayElement(['A', 'AAAA', 'A', 'MX', 'TXT'], 1 + cityHash64(n, 4) % 5),
+    if(cityHash64(n, 5) % 100 < 6, 'NXDOMAIN', 'NOERROR'), {address}, 'demo-dns', e.4, e.5, 'answered', 64500 + cityHash64(n, 16) % 12, e.2, e.3
+{source} AND n % 3 = 0;
+""")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--domains', type=int, default=150, help='how many domains, 10 to 1000 (default: 150)')
+    parser.add_argument('--user-id', type=int, help='also assign every third domain to this existing domain user')
+    parser.add_argument('--traffic-only', action='store_true', help='keep the items and replace only their synthetic traffic')
+    parser.add_argument('--remove', action='store_true', help='remove every demo item and its telemetry')
+    args = parser.parse_args()
+    # Telemetry goes first: once the domains are gone, nothing says which rows were theirs.
+    review.clear(listed()['domains'])
+    if args.remove:
+        print(artisan('--remove').strip())
+        return
+    if not args.traffic_only:
+        print(artisan(f'--domains={args.domains}', *([f'--user-id={args.user_id}'] if args.user_id else [])).strip())
+    items = listed()
+    if not items['domains']:
+        raise SystemExit('There are no demo domains. Run the command without --traffic-only first.')
+    traffic(items, 400_000, 400_000)
+    print(f"Traffic for {len(items['domains'])} domains over 30 days is ready. Search the panels for \"demo\".")
+
+
+if __name__ == '__main__':
+    main()

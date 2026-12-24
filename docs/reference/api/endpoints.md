@@ -98,6 +98,7 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/domains/{domain}/logs/security` | List security logs | Required | No | `get.domains.domain.logs.security` |
 | `GET` | `/domains/{domain}/proxy` | Get domain proxy | Required | No | `get.domains.domain.proxy` |
 | `PATCH` | `/domains/{domain}/proxy` | Update domain proxy | Required | Supported | `patch.domains.domain.proxy` |
+| `GET` | `/domains/{domain}/raw-request-rows` | Get domain raw request rows | Required | No | `get.domains.domain.raw-request-rows` |
 | `GET` | `/domains/{domain}/reputation-sharing` | Get domain reputation sharing | Required | No | `get.domains.domain.reputation-sharing` |
 | `PUT` | `/domains/{domain}/reputation-sharing` | Update domain reputation sharing | Required | Supported | `put.domains.domain.reputation-sharing` |
 | `PUT` | `/domains/{domain}/request-rules/order` | Update request rules order | Required | Supported | `put.domains.domain.request-rules.order` |
@@ -188,6 +189,7 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/domains` | List domains | Required | No | `get.domains` |
 | `POST` | `/domains` | Create domain | Required | Supported | `post.domains` |
 | `GET` | `/log-exports/{operation}/download` | Download a log export | Required | No | `get.log-exports.operation.download` |
+| `POST` | `/me/confirm` | Confirm it is you before a dangerous action | Required | Supported | `post.me.confirm` |
 | `PUT` | `/me/password` | Change your password | Required | Supported | `put.me.password` |
 | `DELETE` | `/me/tokens/{token}` | Revoke an API token | Required | Supported | `delete.me.tokens.token` |
 | `GET` | `/me/tokens` | List your API tokens | Required | No | `get.me.tokens` |
@@ -214,6 +216,7 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/admin/analytics/volume/countries` | Get traffic volume by country | Required | No | `get.admin.analytics.volume.countries` |
 | `GET` | `/admin/analytics/volume/domains` | Get traffic volume by domain | Required | No | `get.admin.analytics.volume.domains` |
 | `GET` | `/admin/analytics/volume/edges` | Get traffic volume by edge | Required | No | `get.admin.analytics.volume.edges` |
+| `GET` | `/admin/audit-logs/chain` | Get the state of the audit chain | Required | No | `get.admin.audit-logs.chain` |
 | `GET` | `/admin/audit-logs` | Get audit logs | Required | No | `get.admin.audit-logs` |
 | `POST` | `/admin/backups/{backup}/restore` | Restore backup | Required | Supported | `post.admin.backups.backup.restore` |
 | `DELETE` | `/admin/backups/{backup}` | Delete backup | Required | Supported | `delete.admin.backups.backup` |
@@ -239,10 +242,13 @@ for authentication, pagination, response, and retry behaviour.
 | `PATCH` | `/admin/domains/{domain}/isolation` | Update domain isolation | Required | Supported | `patch.admin.domains.domain.isolation` |
 | `POST` | `/admin/domains/{domain}/move` | Move domain | Required | Supported | `post.admin.domains.domain.move` |
 | `POST` | `/admin/domains/{domain}/quarantine` | Quarantine domain | Required | Supported | `post.admin.domains.domain.quarantine` |
+| `PATCH` | `/admin/domains/{domain}/raw-request-rows` | Update domain raw request rows | Required | Supported | `patch.admin.domains.domain.raw-request-rows` |
 | `POST` | `/admin/domains/{domain}/return-to-normal` | Return domain to its normal pool | Required | Supported | `post.admin.domains.domain.return-to-normal` |
 | `DELETE` | `/admin/domains/{domain}/users/{user}` | Delete domain user | Required | Supported | `delete.admin.domains.domain.users.user` |
 | `GET` | `/admin/domains/{domain}/users` | List domain users | Required | No | `get.admin.domains.domain.users` |
 | `POST` | `/admin/domains/{domain}/users` | Create domain user | Required | Supported | `post.admin.domains.domain.users` |
+| `POST` | `/admin/earlier-values/{earlierValue}/restore` | Return to earlier values | Required | Supported | `post.admin.earlier-values.earlierValue.restore` |
+| `GET` | `/admin/earlier-values/{subject}/{id}` | List earlier values | Required | No | `get.admin.earlier-values.subject.id` |
 | `POST` | `/admin/edge-cells/{cell}/drain` | Drain edge cell | Required | Supported | `post.admin.edge-cells.cell.drain` |
 | `POST` | `/admin/edge-cells/{cell}/restart` | Restart edge cell | Required | Supported | `post.admin.edge-cells.cell.restart` |
 | `POST` | `/admin/edge-cells/{cell}/undrain` | Undrain edge cell | Required | Supported | `post.admin.edge-cells.cell.undrain` |
@@ -301,6 +307,7 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/admin/operations/{operation}/retry` | Retry operation | Required | Supported | `post.admin.operations.operation.retry` |
 | `GET` | `/admin/operations/{operation}` | Get operation | Required | No | `get.admin.operations.operation` |
 | `GET` | `/admin/operations` | List operations | Required | No | `get.admin.operations` |
+| `POST` | `/admin/platform-rulesets/{ruleset}/rules/estimate` | Estimate a platform rule | Required | No | `post.admin.platform-rulesets.ruleset.rules.estimate` |
 | `DELETE` | `/admin/platform-rulesets/{ruleset}/rules/{rule}` | Delete platform ruleset rule | Required | Supported | `delete.admin.platform-rulesets.ruleset.rules.rule` |
 | `PATCH` | `/admin/platform-rulesets/{ruleset}/rules/{rule}` | Update platform ruleset rule | Required | Supported | `patch.admin.platform-rulesets.ruleset.rules.rule` |
 | `GET` | `/admin/platform-rulesets/{ruleset}/rules` | Get platform ruleset rules | Required | No | `get.admin.platform-rulesets.ruleset.rules` |
@@ -310,6 +317,9 @@ for authentication, pagination, response, and retry behaviour.
 | `PATCH` | `/admin/platform-rulesets/{ruleset}` | Update platform ruleset | Required | Supported | `patch.admin.platform-rulesets.ruleset` |
 | `GET` | `/admin/platform-rulesets` | List platform rulesets | Required | No | `get.admin.platform-rulesets` |
 | `POST` | `/admin/platform-rulesets` | Create platform ruleset | Required | Supported | `post.admin.platform-rulesets` |
+| `DELETE` | `/admin/protection/freeze` | Lift the freeze | Required | Supported | `delete.admin.protection.freeze` |
+| `GET` | `/admin/protection/freeze` | Get the freeze | Required | No | `get.admin.protection.freeze` |
+| `POST` | `/admin/protection/freeze` | Freeze every change | Required | Supported | `post.admin.protection.freeze` |
 | `POST` | `/admin/reconcile/{scope}` | Reconcile a runtime scope | Required | Supported | `post.admin.reconcile.scope` |
 | `GET` | `/admin/reports/{report}/download` | Download a report | Required | No | `get.admin.reports.report.download` |
 | `GET` | `/admin/reports` | List reports | Required | No | `get.admin.reports` |

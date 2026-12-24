@@ -2,9 +2,11 @@
 
 namespace App\Jobs;
 
+use App\Actions\AppendEdgeLocationEntries;
 use App\Models\Domain;
 use App\Models\EdgePool;
 use App\Models\Operation;
+use App\Support\ComputedPlacement;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -48,6 +50,10 @@ class ReconcileAllEdgeDomains implements ShouldBeUniqueUntilProcessing, ShouldQu
             ->when($operation->input['edge_id'] ?? null, fn ($query, $edgeId) => $query->whereHas('edgeCells', fn ($cells) => $cells->where('edge_id', $edgeId)));
         $ids = $domains->where('id', '>', $cursor)->orderBy('id')->limit(500)->pluck('id');
         $operation->update(['status' => 'running', 'started_at' => $operation->started_at ?? now(), 'attempts' => $operation->attempts + 1]);
+        if ($cursor === 0 && ComputedPlacement::publishing() && AppendEdgeLocationEntries::all() > 0) {
+            // Hosts are few, and a domain's placement entry assumes the cells its hosts already know about.
+            PublishChangeLogSegments::dispatch();
+        }
         // A new pool policy is new desired state for each domain; its revision is what edges acknowledge.
         if ($policyChange && $pool !== null) {
             Domain::query()->whereKey($ids)->increment('revision');

@@ -6,6 +6,7 @@ use App\Jobs\CompileChangeLogChunk;
 use App\Jobs\PublishChangeLogSegments;
 use App\Models\ChangeLogRecompile;
 use App\Models\ChangeLogRecompileChunk;
+use App\Support\ComputedPlacement;
 use App\Support\PlatformSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +29,7 @@ final class StartChangeLogRecompile
         if ($active !== null) {
             return $active;
         }
-        $current = AppendDomainChangeLogEntries::RECORD_FORMAT;
+        $current = AppendDomainChangeLogEntries::currentFormat();
         if (! $force && ChangeLogRecompile::query()->where('status', 'completed')->where('record_format', '>=', $current)->exists()) {
             return null;
         }
@@ -39,6 +40,10 @@ final class StartChangeLogRecompile
             return $failed;
         }
 
+        if (ComputedPlacement::publishing()) {
+            // Hosts are few, so their locations are written before the first chunk of domains.
+            AppendEdgeLocationEntries::all();
+        }
         $size = app(PlatformSettings::class)->integer('change_log', 'recompile_chunk_domains');
         // The first id of every chunk: the 1st, then every size-th domain in id order. Domains created after this
         // are compiled by their own reconcile, at the current format.

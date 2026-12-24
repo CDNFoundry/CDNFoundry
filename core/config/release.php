@@ -1,7 +1,7 @@
 <?php
 
 // The release the source tree belongs to. Must equal the repository VERSION file; `make version-check` enforces it.
-$source = '2.10.0';
+$source = '2.11.0';
 
 // A release image carries the tag it was built from, such as v2.8.6. A security patch keeps VERSION at its base
 // release, so only that tag names the patch a platform runs. Development and test builds carry no tag.

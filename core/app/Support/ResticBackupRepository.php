@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 
 class ResticBackupRepository
@@ -41,11 +42,14 @@ class ResticBackupRepository
     /** Keep a bounded history and reclaim the space of everything older. */
     public function prune(): void
     {
-        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-control', '--group-by', 'tags',
+        // Pruning is a deletion too: inside the protected period every snapshot stays, whatever the daily counts say.
+        $days = (int) app(PlatformSettings::class)->valueOrDefault('protection', 'backup_protection_days');
+        $protected = $days > 0 ? ['--keep-within', "{$days}d"] : [];
+        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-control', '--group-by', 'tags', ...$protected,
             '--keep-daily', (string) config('services.backups.keep_daily'),
             '--keep-weekly', (string) config('services.backups.keep_weekly'),
             '--keep-monthly', (string) config('services.backups.keep_monthly')], 3600);
-        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-rollups', '--group-by', 'tags',
+        $this->run(['restic', 'forget', '--prune', '--tag', 'cdnfoundry-rollups', '--group-by', 'tags', ...$protected,
             '--keep-daily', (string) config('services.backups.keep_daily'),
             '--keep-weekly', (string) config('services.backups.keep_weekly'),
             '--keep-monthly', (string) config('services.backups.keep_monthly')], 3600);
@@ -94,10 +98,32 @@ class ResticBackupRepository
         if (! $this->configured()) {
             throw new RuntimeException('Encrypted off-host backup repository is not configured.');
         }
-        $process = new Process($command, null, $this->environment());
-        $process->setTimeout($timeout)->mustRun();
+        $process = $this->process($command, $timeout);
+        $process->run();
+        if (! $process->isSuccessful() && $this->lockedByAnotherRun($process)) {
+            // A run that was killed (for example by the out-of-memory killer) leaves its exclusive lock behind, and every
+            // later backup and prune then fails until someone unlocks the repository. `restic unlock` removes only stale
+            // locks (not refreshed for 30 minutes, or held by a process that no longer exists), so a live run keeps its lock.
+            $this->process(['restic', 'unlock'], 300)->mustRun();
+            $process = $this->process($command, $timeout);
+            $process->run();
+        }
+        if (! $process->isSuccessful()) {
+            throw new ProcessFailedException($process);
+        }
 
         return $process->getOutput();
+    }
+
+    /** @param  list<string>  $command */
+    protected function process(array $command, int $timeout): Process
+    {
+        return (new Process($command, null, $this->environment()))->setTimeout($timeout);
+    }
+
+    private function lockedByAnotherRun(Process $process): bool
+    {
+        return str_contains($process->getErrorOutput().$process->getOutput(), 'repository is already locked');
     }
 
     /**
@@ -115,7 +141,7 @@ class ResticBackupRepository
             'AWS_ACCESS_KEY_ID' => config('services.backups.access_key'),
             'AWS_SECRET_ACCESS_KEY' => config('services.backups.secret_key'),
             'AWS_DEFAULT_REGION' => config('services.backups.region'),
-            'PGHOST' => config('database.connections.pgsql.host'),
+            'PGHOST' => config('database.connections.pgsql.direct_host') ?: config('database.connections.pgsql.host'),
             'PGPORT' => (string) config('database.connections.pgsql.port'),
             'PGDATABASE' => config('database.connections.pgsql.database'),
             'PGUSER' => config('database.connections.pgsql.username'),

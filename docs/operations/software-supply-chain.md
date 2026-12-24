@@ -7,6 +7,8 @@ description: Verify CDNFoundry image digests, signatures, SBOMs, provenance, sca
 
 You will check that the CDNFoundry images you deploy are the ones CI built, signed, and scanned. You need the `release-evidence-<commit>` artifact from the CI run, a checkout of the same commit, and `cosign` and `jq`.
 
+For example, before an upgrade you want proof that the `core` image you are about to run is the one the project's CI built, and that nobody replaced it in the registry. Do these checks if your rules require that proof. Fleet already [verifies a release](security-patches.md#fleet-verification) before it installs it.
+
 Production images are built only after all test jobs succeed. The protected
 `production` environment grants the publishing job only `contents: read`,
 `packages: write`, and OIDC `id-token: write`. Publishing is permitted for
@@ -21,8 +23,8 @@ run; the workflow does not assemble it by hand.
 Mutable channel tags are convenience aliases only. Deploy the `image` digest
 from `release-manifest.json`.
 
-The release contains only the eight CDNFoundry-built images: `core`, `web`,
-`edge-control`, `edge-runtime`, `edge-agent`, `edge-gateway`, `mmdb-updater`, and `lightning-stream`.
+The release contains only the nine CDNFoundry-built images: `core`, `web`,
+`edge-control`, `edge-runtime`, `edge-agent`, `edge-gateway`, `mmdb-updater`, `lightning-stream`, and `control-db`.
 Supply-chain verification, scanning, signing, and provenance cover these images
 only.
 
@@ -120,7 +122,7 @@ fleet = json.loads(Path('fleet.json').read_text())
 commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
 require(manifest['source_commit'] == commit, 'Manifest source differs from checkout')
 components = {'core', 'web', 'edge-control', 'edge-runtime', 'edge-agent',
-              'edge-gateway', 'mmdb-updater', 'lightning-stream'}
+              'edge-gateway', 'mmdb-updater', 'lightning-stream', 'control-db'}
 rows = manifest['images']
 require(len(rows) == len(components) and {r['component'] for r in rows} == components,
         'Manifest components are missing or duplicated')
@@ -155,8 +157,10 @@ gate; a source build or example manifest cannot substitute for release evidence.
 ## Vulnerability policy and exceptions
 
 Trivy reports every severity in machine-readable JSON and fails publication on
-any unclassified High or Critical finding, whether fixed or unfixed, or on an
-end-of-life OS. The scan uses an empty ignore file, retains every finding in JSON
+an unclassified High or Critical finding that has an installable fix, or on an
+end-of-life OS. A finding without one is printed as a warning and listed in the
+run summary. See
+[Findings with and without a fix](security-patches.md#without-a-fix). The scan uses an empty ignore file, retains every finding in JSON
 and a readable table, then evaluates that same JSON with `convert`. Approved
 classifications apply only during conversion. Additional `*.classified.json`
 reports retain the excluded findings, reasons and policy path through Trivy's
@@ -165,14 +169,14 @@ Supply-chain scanning covers only images built from this repository. Upstream
 images referenced by Compose (for example Grafana, Prometheus, or PostgreSQL)
 are outside this scope; they are pinned by digest and maintained by their
 publishers. The scan runs once per release image, in the compose gate, and
-publication reuses that report. No High finding is accepted automatically. An exception must name
-the CVE, affected component/digest, compensating control, owner, approval, and
+publication reuses that report. No High finding with an installable fix is accepted automatically. An exception must name
+the CVE, affected component/digest, compensating control, approver, approval, and
 an expiry no later than 30 days. Exceptions are narrow reviewed policy changes;
 permanent wildcards and broad ignore files are forbidden. Keep scanner version and database freshness metadata with the reports.
 
 ### Recorded exception: Tempo findings in Grafana
 
-`supply-chain/trivy-classifications.yaml` holds two owner-approved classifications for CVE-2026-21728 and CVE-2026-28377. The owner approved them on 2026-09-19 and renewed them on 2026-10-29 and again on 2026-11-28 after checking that Grafana 12.4.16, the newest 12.4 release, still links the same Tempo commit. They expire on **2026-12-28**. After that date the scanner blocks these findings again.
+`supply-chain/trivy-classifications.yaml` holds two approved classifications for CVE-2026-21728 and CVE-2026-28377. They were approved on 2026-09-19 and renewed on 2026-10-29 and again on 2026-11-28 after checking that Grafana 12.4.16, the newest 12.4 release, still links the same Tempo commit. They expire on **2026-12-28**. After that date the scanner counts these findings again.
 
 Each classification matches only the Grafana backend at `usr/share/grafana/bin/grafana` and exactly `github.com/grafana/tempo@v1.5.1-0.20260427112133-525d1bab07e0`. The scanner compares a Go pseudo-version with product 2.x versions, so it still reports both fixes as missing. Grafana links only the Tempo protobuf packages, not the affected server. The pinned source contains both fixes:
 
@@ -181,9 +185,9 @@ Each classification matches only the Grafana backend at `usr/share/grafana/bin/g
 | CVE-2026-21728 | [Frontend configuration](https://github.com/grafana/tempo/blob/525d1bab07e0/modules/frontend/config.go) sets the search maximum to 256 × 1024. The pinned changelog includes the 2.10.2 fix. |
 | CVE-2026-28377 | [S3 configuration](https://github.com/grafana/tempo/blob/525d1bab07e0/tempodb/backend/s3/config.go) uses `flagext.Secret` for the customer encryption key. The pinned changelog includes the 2.10.3 fix. |
 
-This approval does not accept a running affected Tempo server, and it does not waive any other Grafana or plugin finding. Grafana is an upstream image that Compose pins by digest. The eight images this project builds do not ship it, so these classifications only matter if a scanned image contains that exact binary.
+This approval does not accept a running affected Tempo server, and it does not waive any other Grafana or plugin finding. Grafana is an upstream image that Compose pins by digest. The nine images this project builds do not ship it, so these classifications only matter if a scanned image contains that exact binary.
 
-`python3 tests/e2e/trivy_classifications.py` exercises the pinned scanner. Matching findings are classified. Different versions, paths, or packages, unapproved findings, an expired approval, and an end-of-life OS still fail.
+`python3 tests/e2e/trivy_classifications.py` exercises the pinned scanner. Matching findings are classified. Different versions, paths, or packages, unapproved findings, an expired approval, and an end-of-life OS are not covered by the classification.
 
 ## Updating dependencies and bases
 
@@ -277,7 +281,9 @@ release evidence controls.
 
 ## Lightning Stream image
 
-The optional [Lightning Stream DNS distribution](dns-nodes.md#distribute-zones-with-lightning-stream) needs PowerDNS Lightning Stream, which its authors publish as source only. `docker/lightning-stream/Dockerfile` builds it from the upstream tag `v1.0.5` at commit `143e640f9953969f2381ab8c2219db0f895457ad` (MIT licence) with a Go toolchain and a Debian base that are both pinned by digest. The runtime image is assembled from scratch and holds only the binary, the Debian glibc it links against (LMDB file locks must match the PowerDNS image's libc), bash for the health check, and the CA bundle, so no package manager or unused Debian package ships in it. Dependencies of the pinned release that have published advisories are moved to their first fixed versions during the build; the Dockerfile lists each one. The build is a CDNFoundry image: CI scans, signs, and attests it like the other seven, and the release manifest carries it as `lightning-stream`. A release made before this image existed has no such entry. Fleet still verifies it, and the image is needed only when the Lightning Stream mode is on. To move to a newer upstream release, change the commit and the digests in the Dockerfile and qualify the result.
+The optional [Lightning Stream DNS distribution](dns-nodes.md#distribute-zones-with-lightning-stream) needs PowerDNS Lightning Stream, which its authors publish as source only. `docker/lightning-stream/Dockerfile` builds it from the upstream tag `v1.0.5` at commit `143e640f9953969f2381ab8c2219db0f895457ad` (MIT licence) with a Go toolchain and a Debian base that are both pinned by digest. The runtime image is assembled from scratch and holds only the binary, the Debian glibc it links against (LMDB file locks must match the PowerDNS image's libc), bash for the health check, and the CA bundle, so no package manager or unused Debian package ships in it. Dependencies of the pinned release that have published advisories are moved to their first fixed versions during the build; the Dockerfile lists each one. The build is a CDNFoundry image: CI scans, signs, and attests it like the other images, and the release manifest carries it as `lightning-stream`. A release made before this image existed has no such entry. Fleet still verifies it, and the image is needed only when the Lightning Stream mode is on. To move to a newer upstream release, change the commit and the digests in the Dockerfile and qualify the result.
+
+The optional [database failover and pooling](database-failover.md) use `docker/control-db/Dockerfile`: the pinned PostgreSQL image of the single database with Patroni (MIT licence, Python packages at exact versions), HAProxy (GPL 2.0 or later), and PgBouncer (ISC licence) from the Alpine release of that image. CI builds, scans, signs, and attests it, and the release manifest carries it as `control-db`. A release made before this image existed has no such entry. Fleet still verifies it, and the image is needed only when failover or pooling is on. etcd is the upstream image, pinned by digest.
 
 ## Image registry
 

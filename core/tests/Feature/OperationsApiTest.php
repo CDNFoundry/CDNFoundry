@@ -231,8 +231,8 @@ class OperationsApiTest extends TestCase
     public function test_audit_pruning_is_bounded_and_uses_database_policy(): void
     {
         $old = User::factory()->create();
-        AuditLog::record($old, 'old.event');
-        AuditLog::query()->update(['created_at' => now()->subDays(400)]);
+        // Written in the past, not rewritten afterwards: a changed entry is what the chain refuses. The database gives the time.
+        DB::table('audit_logs')->insert(['actor_id' => $old->id, 'action' => 'old.event', 'metadata' => '{}', 'created_at' => now()->subDays(400)]);
         AuditLog::record($old, 'current.event');
         $this->artisan('cdnf:audit:prune', ['--batch' => 1])->assertSuccessful();
         $this->assertDatabaseMissing('audit_logs', ['action' => 'old.event']);

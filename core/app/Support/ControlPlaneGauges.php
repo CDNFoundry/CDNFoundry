@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\UserType;
 use App\Models\AuditLog;
 use App\Models\CachePurge;
 use App\Models\DnsDeployment;
@@ -20,6 +21,8 @@ use App\Models\TlsOrder;
 use App\Models\UpdateRequest;
 use App\Models\UsageCounterProducer;
 use App\Models\UsageRollup;
+use App\Support\Audit\AuditChain;
+use App\Support\Protection\Freeze;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +37,9 @@ use Throwable;
 class ControlPlaneGauges
 {
     public const CACHE_KEY = 'metrics:control-plane-gauges';
+
+    /** The reasons an edge may give in its route health report (edge-agent/route_health.go). */
+    public const ROUTE_REASONS = ['requested', 'not_synced', 'cells_not_ready', 'gateway_not_ready', 'store_stale', 'disk_full', 'uplink_saturated', 'recovering'];
 
     public const FAILURES_KEY = 'metrics:control-plane-gauges:failures';
 
@@ -281,6 +287,7 @@ class ControlPlaneGauges
                 $lines[] = sprintf('cdnfoundry_edge_identity_expires_seconds{edge="%s"} %d', $edge->id, $expires->timestamp - now()->timestamp);
             }
         });
+        array_push($lines, ...$this->routeHealthLines());
         array_push($lines, ...$this->uploadScannerLines());
         $lines[] = '# HELP cdnfoundry_emergency_modes_active Emergency modes switched on and not yet expired.';
         $lines[] = '# TYPE cdnfoundry_emergency_modes_active gauge';
@@ -288,6 +295,7 @@ class ControlPlaneGauges
         $lines[] = '# HELP cdnfoundry_admin_logins_new_network_recent Administrator sign-ins in the last 15 minutes from a network that administrator had not used in the previous 30 days.';
         $lines[] = '# TYPE cdnfoundry_admin_logins_new_network_recent gauge';
         $lines[] = 'cdnfoundry_admin_logins_new_network_recent '.$this->newNetworkAdminLogins();
+        array_push($lines, ...$this->protectionLines());
         $lines[] = '# HELP cdnfoundry_waf_scoring_failures_recent Requests the managed WAF could not score in the last 15 minutes, so inline inspection with unadjusted rules decided them.';
         $lines[] = '# TYPE cdnfoundry_waf_scoring_failures_recent gauge';
         $lines[] = 'cdnfoundry_waf_scoring_failures_recent '.$this->recentScoringFailures();
@@ -301,6 +309,26 @@ class ControlPlaneGauges
         $lines[] = 'cdnfoundry_tls_certificates_expiring '.TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))->count();
 
         return $lines;
+    }
+
+    /** Hosts that report route health, while their heartbeat is fresh. Hosts with it turned off have no series. */
+    private function routeHealthLines(): array
+    {
+        $lines = [];
+        $fresh = now()->subSeconds(app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'));
+        Edge::query()->where('enabled', true)->where('last_heartbeat_at', '>=', $fresh)->orderBy('id')->limit(1000)->get(['id', 'name', 'capacity'])->each(function (Edge $edge) use (&$lines): void {
+            $report = $edge->capacity['route_health'] ?? null;
+            if (! is_array($report)) {
+                return;
+            }
+            $labels = sprintf('edge="%s",pop="%s"', $edge->id, $this->label($edge->name));
+            $lines[] = sprintf('cdnfoundry_edge_route_withdrawn{%s} %d', $labels, $report['state'] === 'withdraw' ? 1 : 0);
+            foreach (array_intersect(self::ROUTE_REASONS, $report['reasons'] ?? []) as $reason) {
+                $lines[] = sprintf('cdnfoundry_edge_route_withdraw_reason{%s,reason="%s"} 1', $labels, $reason);
+            }
+        });
+
+        return $lines === [] ? [] : ['# HELP cdnfoundry_edge_route_withdrawn Whether an edge host asks its route speaker to withdraw the site.', '# TYPE cdnfoundry_edge_route_withdrawn gauge', ...$lines];
     }
 
     /**
@@ -396,6 +424,31 @@ class ControlPlaneGauges
         }
 
         return $count;
+    }
+
+    /** @return list<string> */
+    private function protectionLines(): array
+    {
+        // Only the newest entries are looked at, so a scrape costs the same however long the audit log is.
+        $floor = (int) AuditLog::query()->max('id') - 20000;
+        $recent = fn () => AuditLog::query()->where('id', '>', $floor)->where('created_at', '>=', now()->subMinutes(10))
+            ->whereHas('actor', fn ($query) => $query->where('type', UserType::Admin));
+
+        return [
+            '# HELP cdnfoundry_destructive_actions_recent Deletions and typed overrides by administrators in the last 10 minutes.',
+            '# TYPE cdnfoundry_destructive_actions_recent gauge',
+            'cdnfoundry_destructive_actions_recent{kind="deletion"} '.$recent()->where('action', 'like', '%delete%')->count(),
+            'cdnfoundry_destructive_actions_recent{kind="override"} '.$recent()->where('action', 'platform.safeguard_overridden')->count(),
+            '# HELP cdnfoundry_protection_weakened_recent Times an account protection setting was weakened in the last 15 minutes.',
+            '# TYPE cdnfoundry_protection_weakened_recent gauge',
+            'cdnfoundry_protection_weakened_recent '.AuditLog::query()->where('action', 'protection.weakened')->where('created_at', '>=', now()->subMinutes(15))->count(),
+            '# HELP cdnfoundry_audit_chain_broken Whether a check found a removed or changed audit entry.',
+            '# TYPE cdnfoundry_audit_chain_broken gauge',
+            'cdnfoundry_audit_chain_broken '.(int) AuditChain::isBroken(),
+            '# HELP cdnfoundry_platform_frozen Whether changes to desired state are frozen.',
+            '# TYPE cdnfoundry_platform_frozen gauge',
+            'cdnfoundry_platform_frozen '.(int) Freeze::active(),
+        ];
     }
 
     /** A value safe inside a Prometheus label: one line, with quotes and backslashes escaped. */

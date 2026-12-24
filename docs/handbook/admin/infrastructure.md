@@ -6,26 +6,92 @@ pageClass: cdnf-wide
 
 # Infrastructure screens
 
-The **Infrastructure** group of the admin menu shows the platform's servers as
+The **Infrastructure** group of the admin menu (**Topology**, **Edges**, **Service pools**, **DNS primary**, and **System DNS identity**) shows the platform's servers as
 the control plane sees them. These screens record what each server should do and
 show what it reports. They never log in to a server: Fleet installs and removes
 hosts, and each server pulls its configuration from the control plane.
+
+For example, before you take `fra-1` down for maintenance, you drain it here so that visitors are sent to other edges.
+
+## Topology
+
+**Where:** **Infrastructure → Topology**, at `/admin/topology`.
+**Who:** administrators.
+
+<Screenshot name="admin-topology" alt="The Topology page: the telemetry row with its event rate on top, then the control plane, DNS clusters, regional hubs, and PoPs in region rows and role columns, with a line legend under the map." caption="Topology. The platform as the control plane records it." />
+
+**Topology** draws the platform from what the control plane already records. The **Telemetry** row at the top shows the path of
+analytics events. Below it, rows are regions and columns are roles: the control node and its standby, each DNS cluster,
+each regional hub, and each PoP. Each box shows the name, a note, and a dot with its health; the health is also a word in
+its details, so color is never the only signal. The name of a region is followed by its number of PoPs and how many are failed
+or disabled. The page reads the same bounded graph as the administrator topology API and changes nothing.
+
+A line is drawn only for a relation the control plane records or Prometheus measures:
+
+| Line | Drawn between | It is current when |
+| --- | --- | --- |
+| **Heartbeat to control** | Control and each PoP or hub | The PoP or hub reported inside the edge heartbeat window |
+| **Reads the change log from its hub** | A PoP and the hub its agent reported | The agent reported that source inside the heartbeat window |
+| **Zone updates from control** | Control and each DNS cluster | Never: the last health test is shown as **Recorded**, because no freshness window says it is current |
+| **Control replication** | The active and the standby control node | The standby reported in the last 5 minutes |
+| **Telemetry events** | PoPs and DNS, Vector, and ClickHouse | Events moved in the last 5 minutes |
+| **Metrics read by Prometheus** | Vector, ClickHouse, and Loki, each to Prometheus | The last scrape of that service succeeded |
+
+A line is **Current**, **Stale** (reported, but not recently), **Failed**, **Recorded**, or **Not reported**. Each has its own
+pattern in the legend. No line moves.
+
+**Heartbeat to control** starts hidden, because one line per PoP would cover the map and the dot of a PoP already says whether
+it reports. Select a node to see all of its own lines.
+
+The number on the line between Vector and ClickHouse is the average number of events per minute that Vector sent to ClickHouse
+over the last 5 minutes. *Losing 12 events/min* on a failed line means Vector dropped events it could not store. *No events*
+means nothing was sent. A box with *Did not answer* failed its health check, which waits at most 2 seconds. Without
+Prometheus the row is still drawn, and its lines say **Not reported**.
+
+1. Open **Topology**. The map opens at full width from the top. Drag to see more, or press **Zoom out**.
+2. Select a node, or focus it and press **Enter**. The side panel shows its kind, health, version (the agent version of a
+   PoP or hub), region, cells, last report, and its lines, and the map dims the lines of other nodes. A PoP, hub, or edge links to its page under **Edges**.
+   Select the node again, select an empty part of the map, or press **Close details** or **Escape** to close it.
+3. Press **Zoom in**, **Zoom out**, or **Reset view**, or press `+`, `-`, and `0` with the map focused. Drag to pan, or use the
+   arrow keys. Hold Ctrl and scroll to zoom with the wheel.
+4. Press **Full screen**, or press `f` with the map focused. **Escape** leaves full screen.
+5. Select or clear a box under the map to show or hide one kind of line. The selected node shows its own lines either way.
+
+**Expected result:** health and line states update every 10 seconds while the tab is visible and stop while it is hidden. If
+a PoP is added or removed, the page says so and offers **Reload the map**. With ClickHouse down the page still loads, and
+only the **Telemetry** row shows *Failed*.
+
+The page reads the same payload as `GET /admin/system/topology`, at most 15 seconds old for the telemetry row. Each node carries `id`, `kind` (`control`, `dns`, `hub`,
+`edge`, `cell`, or `telemetry`), `label`, `status`, `detail`, `version`, `region`, `cells`, `reported_at`, and `url`. Each link
+carries `from`, `to`, `kind` (`heartbeat`, `changelog`, `zone`, `replication`, `cells`, `telemetry`, or `metrics`), `status`,
+`activity` (`live`, `stale`, `failed`, `recorded`, or `unknown`), and `label` (the event rate, or null). Cells are in the API payload but are counted in their PoP
+on the page, not drawn.
+
+The map draws at most 60 nodes. A column in one region shows the first 6 nodes and one dashed box such as *+5 more pops*,
+whose health is the worst of the nodes it holds and whose side panel lists their names. The graph holds at most 200 PoPs
+and 50 hubs. Hardware such as processor and memory is read by Fleet and is shown on its [Topology page](../../operations/fleet-web.md#fleet-map), not here, because
+the control plane does not record it.
 
 ## Edges
 
 **Where:** **Infrastructure → Edges**, at `/admin/edges`.
 **Who:** administrators.
 
-<Screenshot name="admin-edges" alt="The Edges list in the admin panel, showing each PoP with its status, location, heartbeat, serving state, and version drift." caption="Edges. One row per point of presence." />
+<Screenshot name="admin-edges" alt="The Edges list in the admin panel, showing each PoP and regional hub with its kind, status, serving state, where it reads the change log from, location, heartbeat, and version drift." caption="Edges. One row per point of presence and per regional hub." />
 
 An edge is one point of presence: a host that serves traffic through up to
-eight cells. The list shows each edge's **Status**, **Location**, when the
+eight cells. The list also shows each [regional hub](../../architecture/regional-hubs.md),
+which relays the change log and serves no traffic. **Kind** says *PoP* or
+*Hub*, and the **Kind** filter narrows the list to one of them. The list shows
+each edge's **Status**, where it **Reads from**, its **Location**, when the
 **Control last heard** from it, whether other PoPs see it **Serving**, its
 **Cells**, and **Version drift** between the versions it runs and the ones it
 should run.
 
 | Column | Healthy looks like |
 | --- | --- |
+| **Kind** | *PoP* for a host that serves traffic, *Hub* for a regional hub |
+| **Reads from** | The hub's name when a hub answers, *Control* after a fallback to the control plane. *Not reported* until the agent sends its first source, and *Unknown* when it names a host that is not an enrolled hub. A hub shows *Not applicable* here and under **Serving** |
 | **Status** | *Active* |
 | **Control last heard** | Seconds or a minute ago. An edge that stops sending heartbeats becomes stale and is taken out of new placements |
 | **Serving** | *Serving*: other PoPs reach it. *Not serving* or *Unknown* needs a look, whatever the heartbeat says |
@@ -54,7 +120,9 @@ raise it, set `EDGE_CACHE_MAX_SIZE` on the edge's node with Fleet; see
 [Raise the cache size](../../reference/limits.md#raise-the-cache-size).
 
 **Enrollment instructions** at the top shows how to enroll the agent of a new
-edge. The **More** menu holds the actions. Each asks for confirmation:
+edge. The **More** menu holds the actions. Each asks for confirmation, and the
+confirmation of **Drain** and **Disable** shows how many domains it reaches and
+what keeps serving:
 
 | Action | Does | Undo |
 | --- | --- | --- |
@@ -63,9 +131,50 @@ edge. The **More** menu holds the actions. Each asks for confirmation:
 | **Rotate identity** | Issues a new bootstrap token, shown once, for a host that must enroll again | Enroll the agent with the new token |
 | **Remove** | Deletes the edge row and its cells, once the edge is drained and disabled. Retire the host itself with Fleet | None |
 
+If nothing else would serve those domains, the confirmation adds **Type the
+name exactly as shown.** Enter the edge's name to go ahead, or cancel. The same
+applies to **Drain** and **Unassign service pool** on a cell and to a pool
+endpoint you switch off. See
+[Protection from mistakes](../../operations/safeguards.md).
+
+**Edit** sets the name, **Country**, **Continent**, **Region**, and **Probe
+group**. **Region** is the Fleet region of the host. Fleet sets it when it
+enrolls the host and offers each PoP the hubs of its region; leave it empty to
+group by continent.
+
 **How you know a change took effect:** the edge's **Status** changes, and on a
 domain moved off a drained edge the **Latest change** card no longer lists it.
 Procedures: [Edges and placement](../../guides/edges.md).
+
+### Hubs
+
+Select a hub to open its page. A hub has no cells, pool endpoints, or serving
+state, so its page shows these instead.
+
+<Screenshot name="admin-hub-view" alt="A regional hub's page with its report: control last heard, agent version, verified sequence, newest published segment, cache use, cached segments and objects, upstream errors, and the tab of edges that read from it." caption="A hub's page. The report is what the hub last sent; the tab lists the edges that read from it now." />
+
+| Field | What it tells you |
+| --- | --- |
+| **Verified sequence** | The last change log sequence the hub has checked against the platform signature |
+| **Newest published segment** | The last sequence of the newest segment the control plane has published. A healthy hub reaches it within minutes |
+| **Cache use**, **Cached segments**, **Cached objects** | What the hub holds, as of its last report |
+| **Upstream errors** | Failed reads from the control plane since the hub started. A count that keeps rising means the hub cannot reach the control plane |
+
+The **Edges reading from this hub** tab lists those PoPs one page at a time,
+with cursor paging. A PoP leaves the tab when its
+heartbeat is no longer fresh or names another source.
+
+**Needs attention** appears above the tabs and lists only problems:
+
+| Row | Meaning and fix |
+| --- | --- |
+| **Hub is behind the change log** | The hub has not verified a segment that was published more than two minutes ago. A hub reports every 30 seconds, so this allows a few missed reports. Read the hub log for a refused segment or an upstream failure; see [Run a regional hub](../../operations/regional-hubs.md#when-something-fails) |
+| **No edge reads from this hub** | The hub is enabled, and an enabled PoP exists in its region, but no PoP names it as its source. The region is the hub's **Region**, the Fleet region it was enrolled with; a hub without one uses its continent. Check the hub list Fleet gave those PoPs and the hub address |
+
+The actions **Drain** and **Undrain** do not apply to a hub. To remove a hub,
+disable it here, then run `node remove` in Fleet; see
+[Add, remove, or re-role a node](../../operations/node-changes.md#add-or-remove-a-hub).
+The panel only reads which hub an edge uses. Fleet owns each edge's hub list.
 
 ## Service pools
 
@@ -96,6 +205,15 @@ the pool has none), *disabled*, or *withdrawn*.
 The **More** menu has **Maintenance** and **End maintenance**, **Disable** and
 **Enable**, **Withdraw** and **Restore** (take the pool's routing out of the
 platform DNS, or put it back), and **Delete**. Enabling a pool provisions its cells in the background.
+**Disable**, **Maintenance**, and **Withdraw** show how many domains they reach.
+On a *Simple Anycast* pool, clearing **Anycast IPv4** or **Anycast IPv6** takes
+that family away on every edge: the form then shows what is lost and asks for the
+pool's name.
+When the pool would be left with nothing serving it, they ask for the pool's
+name. **Earlier values** at the top of a pool's page lists what the settings held
+before each change and returns to one; see
+[Going back](../../operations/safeguards.md#going-back).
+
 Procedures: [Multi-cell pools](../../operations/multi-cell-pools.md) and
 [Pool service endpoints](../../operations/pool-service-endpoints.md).
 
@@ -128,6 +246,9 @@ On the edit page, **Test connection** checks the API URL and key; enable the
 primary only after the test succeeds. **Reconcile all zones**, above the list,
 sends every zone to the DNS nodes again.
 
+Turning **Enabled** off for the only enabled primary shows what it stops and
+asks for the primary's name.
+
 A domain can verify only while at least one enabled DNS primary is healthy.
 Procedures: [DNS nodes](../../operations/dns-nodes.md) and
 [First domain](../../getting-started/first-domain.md#register-the-dns-primary-first).
@@ -151,10 +272,28 @@ expire**, **SOA minimum TTL**, **Default TTL**).
 2. Choose **Validate and preview**. A review window shows the result, with a
    **Before you save** warning; nothing is saved yet. **Return to editing**
    goes back.
+   Every new nameserver address is checked by an edge. One that has not
+   answered is listed under **Some nameserver addresses have not answered**:
+   choose **Return to editing** and preview again in a moment, or type the
+   platform domain to save anyway.
 3. Choose **Save DNS identity and queue update**. The platform zone is then
    rebuilt and sent to every DNS node in the background.
 4. Check the update under **Operations**, then query a DNS node for the platform
    zone's SOA to see the new serial.
+
+Each nameserver and each customer pair name has a **Shared address** switch,
+off by default. Turn it on when several DNS nodes announce that address, for
+example by anycast that you route. The review window then shows **Shared** in
+that row, and **One node** for the others. The switch changes nothing in DNS: it
+tells Fleet that the address is not one node's own, so Fleet can let a node
+leave while two others still serve the address. CDNFoundry never announces or
+withdraws a route. After you turn it on, record the serving nodes with
+[`node nameservers --address`](../../operations/node-changes.md#shared-nameserver-addresses).
+The identity API accepts the same `shared` flag on every nameserver and pair
+entry; an omitted flag means `false`.
+
+**Earlier values** at the top of the page returns to an earlier identity. The
+earlier addresses are new again, so they are checked like any others.
 
 Offer at least two customer pairs: every competing claim on a name needs a pair
 different from the current delegation. Changing the platform domain or the

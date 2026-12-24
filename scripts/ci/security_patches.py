@@ -40,7 +40,7 @@ EXCEPTIONS_PATH = "security/patch-exceptions.yaml"
 EXCEPTION_MAX_DAYS = 90
 LOCK_SOURCES = {"composer": "core/composer.lock", "npm": "core/package-lock.json"}
 GO_MODULES = ("edge-agent/go.mod", "edge-gateway/go.mod")
-DOCKERFILES = ("core/Dockerfile", "docker/mmdb-updater/Dockerfile", "docker/lightning-stream/Dockerfile", "docker/nginx/Dockerfile.production", "docker/openresty/Dockerfile",
+DOCKERFILES = ("core/Dockerfile", "docker/mmdb-updater/Dockerfile", "docker/lightning-stream/Dockerfile", "docker/control-db/Dockerfile", "docker/nginx/Dockerfile.production", "docker/openresty/Dockerfile",
                "edge-agent/Dockerfile", "edge-gateway/Dockerfile")
 COMPOSE = "compose.prod.yml"
 
@@ -79,11 +79,12 @@ def next_patch(tag: str, tags: list[str]) -> str:
 # -- the world the run reads -----------------------------------------------------------------------------------------------
 
 class World:
-    """Live sources: GitHub, OSV, registries, Trivy, and the cosign check Fleet also uses."""
+    """Live sources: GitHub, OSV, Packagist, registries, Trivy, and the cosign check Fleet also uses."""
 
     def __init__(self, token: str | None = None) -> None:
         self.github = sources.GitHub(REPOSITORY, token)
-        self.osv, self.registry, self.trivy = sources.Osv(), sources.Registry(), sources.Trivy()
+        self.registry, self.trivy = sources.Registry(), sources.Trivy()
+        self.feeds = {"GitHub Advisory Database": self.github, "OSV": sources.Osv(), "Packagist": sources.Packagist()}
 
     def release(self, tag: str) -> dict[str, Any] | None:
         return self.github.release(tag)
@@ -101,7 +102,7 @@ class World:
         return self.registry.digest(reference) == reference.partition("@")[2]
 
     def advisories(self, source: str, ecosystem: str, packages: dict[str, str]) -> list[sources.Advisory]:
-        return (self.github if source == "GitHub Advisory Database" else self.osv).advisories(ecosystem, packages)
+        return self.feeds[source].advisories(ecosystem, packages)
 
     def scan(self, reference: str) -> list[dict[str, Any]]:
         return self.trivy.scan(reference)
@@ -257,7 +258,7 @@ def fix_present(repo: Path, ref: str, fix: dict[str, Any]) -> tuple[bool, str]:
     ecosystem, package, wanted = fix.get("ecosystem"), str(fix.get("package")), str(fix.get("to", ""))
     have = inventory(repo, ref)
     if ecosystem in ("composer", "npm", "go"):
-        version = have[ecosystem].get(package if ecosystem != "composer" else package.lower())
+        version = audited(have, ecosystem).get(package if ecosystem != "composer" else package.lower())
         if version is None:
             return True, f"{package} is no longer used"
         ok = sources.version_key(version) >= sources.version_key(wanted)
@@ -305,12 +306,14 @@ def enrollment(repo: Path, latest: Latest, remote: str = "origin") -> dict[str, 
 # -- what the release ships -------------------------------------------------------------------------------------------------------
 
 def inventory(repo: Path, ref: str, project_images: list[str] | None = None) -> dict[str, Any]:
-    """Shipped packages and every pinned image of a revision."""
-    out: dict[str, Any] = {"composer": {}, "npm": {}, "go": {}, "images": []}
+    """Shipped packages, the Composer development packages CI audits with them, and every pinned image of a revision."""
+    out: dict[str, Any] = {"composer": {}, "composer_dev": {}, "npm": {}, "go": {}, "images": []}
     composer = show(repo, ref, LOCK_SOURCES["composer"])
     if composer:
-        for package in json.loads(composer).get("packages") or []:
-            out["composer"][str(package["name"]).lower()] = str(package["version"])
+        lock = json.loads(composer)
+        for key, section in (("composer", "packages"), ("composer_dev", "packages-dev")):
+            for package in lock.get(section) or []:
+                out[key][str(package["name"]).lower()] = str(package["version"])
     npm = show(repo, ref, LOCK_SOURCES["npm"])
     if npm:
         for path, entry in (json.loads(npm).get("packages") or {}).items():
@@ -337,7 +340,19 @@ def inventory(repo: Path, ref: str, project_images: list[str] | None = None) -> 
     return out
 
 
+def audited(have: dict[str, Any], ecosystem: str) -> dict[str, str]:
+    """The packages the CI audit of an ecosystem covers: `composer audit --locked` also reads the development packages."""
+    return {**have.get("composer_dev", {}), **have["composer"]} if ecosystem == "composer" else have[ecosystem]
+
+
 # -- detection ----------------------------------------------------------------------------------------------------------------------
+
+# What the dependency audits of ci.yml refuse when a release without the advisory can be installed, by the feed they read:
+# Composer from any severity, npm from moderate up (scripts/ci/dependency_audit.py). A candidate that leaves such a fix out
+# cannot pass CI. An advisory without one only warns there, so it never holds a patch back.
+# Keep this in step with that script; a test compares them.
+CI_AUDITS = {"composer": ("Packagist", "UNKNOWN"), "npm": ("GitHub Advisory Database", "MEDIUM")}
+
 
 @dataclass
 class Detection:
@@ -345,6 +360,8 @@ class Detection:
     blocked: list[dict[str, Any]] = field(default_factory=list)
     excepted: list[dict[str, Any]] = field(default_factory=list)
     sources: dict[str, str] = field(default_factory=dict)
+    # Fixes that start no patch, but that a patch must carry to pass the audits of CI.
+    companions: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def complete(self) -> bool:
@@ -374,17 +391,17 @@ def load_exceptions(text: str | None, today: dt.date) -> tuple[dict[str, dict[st
 
 
 def dependency_fixes(have: dict[str, Any], world: Any, minimum: str, detection: Detection, exceptions: dict[str, dict[str, Any]]) -> None:
-    """Advisories from both sources, grouped by package and by shared ids or aliases. When sources disagree on the first
+    """Advisories from every source, grouped by package and by shared ids or aliases. When sources disagree on the first
     fixed version, the later one wins, so a candidate never stops short of what any source calls fixed."""
     groups: list[list[sources.Advisory]] = []
-    for source in ("GitHub Advisory Database", "OSV"):
+    for source in ("GitHub Advisory Database", "OSV", "Packagist"):
         state = "answered"
         for ecosystem in ("composer", "npm", "go"):
-            if not have[ecosystem]:
+            if not audited(have, ecosystem):
                 continue
             try:
-                found = world.advisories(source, ecosystem, have[ecosystem])
-            except sources.SourceUnavailable as exc:
+                found = world.advisories(source, ecosystem, audited(have, ecosystem))
+            except sources.UNREADABLE as exc:
                 state = f"unavailable: {exc}"
                 continue
             for advisory in found:
@@ -398,14 +415,18 @@ def dependency_fixes(have: dict[str, Any], world: Any, minimum: str, detection: 
         detection.sources[source] = state
     rank = lambda severity: sources.SEVERITIES.index(severity if severity in sources.SEVERITIES else "UNKNOWN")
     wanted: dict[tuple[str, str], str] = {}
-    pending: list[dict[str, Any]] = []
+    pending: list[tuple[bool, dict[str, Any]]] = []
     for group in groups:
         ecosystem, package = group[0].ecosystem, group[0].package
         ident = next((a.id for a in group if a.id.startswith("GHSA-")), group[0].id)
         severity = max((a.severity for a in group), key=rank)
-        if not sources.severity_at_least(severity, minimum):
+        # A shipped package at or above the minimum starts a patch. A fix the CI audit insists on must at least go along with one.
+        starts = package in have[ecosystem] and sources.severity_at_least(severity, minimum)
+        feed, lowest = CI_AUDITS.get(ecosystem, ("", ""))
+        audited_by_ci = any(feed in a.sources and sources.severity_at_least(a.severity, lowest) for a in group)
+        if not starts and not audited_by_ci:
             continue
-        current = have[ecosystem][package]
+        current = audited(have, ecosystem)[package]
         firsts, later_anywhere = [], False
         for advisory in group:
             later = sorted((v for v in advisory.fixed if sources.version_key(v) > sources.version_key(current)), key=sources.version_key)
@@ -419,13 +440,16 @@ def dependency_fixes(have: dict[str, Any], world: Any, minimum: str, detection: 
             target = max(firsts, key=sources.version_key)
             key = (ecosystem, package)
             wanted[key] = max([target, wanted.get(key, target)], key=sources.version_key)
-            pending.append(item)
-        elif ident in exceptions:
+            pending.append((starts, item))
+            continue
+        reason = "the fix exists only in a new major version" if later_anywhere else "there is no upstream fix"
+        if starts and ident in exceptions:
             detection.excepted.append({**item, "exception": exceptions[ident]})
-        else:
-            detection.blocked.append({**item, "reason": "the fix exists only in a new major version" if later_anywhere else "there is no upstream fix"})
+        elif starts:
+            detection.blocked.append({**item, "reason": reason})
     # One package moves once: to the highest version any of its advisories needs.
-    detection.fixes += [{**item, "to": wanted[(item["ecosystem"], item["package"])]} for item in sorted(pending, key=lambda i: (i["package"], i["id"]))]
+    for starts, item in sorted(pending, key=lambda i: (i[1]["package"], i[1]["id"])):
+        (detection.fixes if starts else detection.companions).append({**item, "to": wanted[(item["ecosystem"], item["package"])]})
 
 
 def newer_in_line(reference: str, world: Any) -> str | None:
@@ -461,7 +485,7 @@ def image_fixes(have: dict[str, Any], world: Any, minimum: str, detection: Detec
                 if finding["id"] not in remaining and finding["id"] in {f["id"] for f in world.scan(reference)}:
                     resolved.setdefault(finding["id"], (reference, newer))
         detection.sources["Trivy"] = "answered"
-    except sources.SourceUnavailable as exc:
+    except sources.UNREADABLE as exc:
         detection.sources["Trivy"] = f"unavailable: {exc}"
         return
     seen: set[tuple[str, str]] = set()
@@ -508,10 +532,29 @@ def detect(have: dict[str, Any], world: Any, minimum: str, exceptions: dict[str,
     dependency_fixes(have, world, minimum, detection, exceptions)
     image_fixes(have, world, minimum, detection, exceptions)
     # One change per image move: several advisories fixed by the same move stay separate records with the same target.
+    if detection.fixes:
+        detection.fixes += detection.companions
+    # A rebuild cannot be proved before CI has built the images. Claimed beside other fixes it would hold them all back
+    # when it does not clear the finding, so it is claimed only when it is the whole patch.
+    if any(f["ecosystem"] != "rebuild" for f in detection.fixes):
+        detection.blocked += [{**f, "reason": "the rebuilt images may clear it; this patch does not claim it"}
+                              for f in detection.fixes if f["ecosystem"] == "rebuild"]
+        detection.fixes = [f for f in detection.fixes if f["ecosystem"] != "rebuild"]
     return detection
 
 
 # -- the candidate --------------------------------------------------------------------------------------------------------------------
+
+class NotInstallable(Exception):
+    """The package manager cannot install this fix beside everything else; the patch goes on without it."""
+
+
+# What the package managers print when a registry is down, and when a version cannot be installed. Anything else is a
+# real failure of the run.
+NO_ANSWER = re.compile(r"curl error \d+|could not resolve host|failed to download|EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|"
+                       r"dial tcp|i/o timeout|TLS handshake|\b(429|502|503|504) (Too Many|Bad Gateway|Service|Gateway)", re.IGNORECASE)
+CANNOT_INSTALL = re.compile(r"could not be resolved to an installable set|ERESOLVE|ETARGET|No matching version|requires go >= |unknown revision")
+
 
 class PackageManagers:
     """The smallest lockfile change per fix. Runs package managers with scripts and plugins off, in a job with no token."""
@@ -519,13 +562,28 @@ class PackageManagers:
     def run(self, command: list[str], cwd: Path) -> None:
         import os
 
-        result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=1800,
-                                env={**os.environ, "COMPOSER_NO_INTERACTION": "1", "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local"})
+        # Composer 2.9 and later refuse to resolve a set that holds a package with an open advisory, even one with no fix.
+        # The patch is judged by the CI audit of the candidate instead, so that refusal is off here.
+        name = " ".join(command[:4])
+        try:
+            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=1800,
+                                    env={**os.environ, "COMPOSER_NO_INTERACTION": "1", "COMPOSER_NO_SECURITY_BLOCKING": "1",
+                                         "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local"})
+        except subprocess.TimeoutExpired as exc:
+            raise sources.SourceUnavailable(f"{name} did not finish in time") from exc
         if result.returncode != 0:
-            raise Blocked(f"{' '.join(command[:4])} failed: {(result.stderr or result.stdout).strip()[-300:]}")
+            output = (result.stderr + result.stdout).strip()
+            if NO_ANSWER.search(output):
+                raise sources.SourceUnavailable(f"{name} could not reach its registry: {output[-300:]}")
+            if CANNOT_INSTALL.search(output):
+                raise NotInstallable(f"{name}: {output[-300:]}")
+            raise Blocked(f"{name} failed: {output[-300:]}")
 
     def composer(self, tree: Path, package: str, _version: str) -> None:
+        lock = tree / LOCK_SOURCES["composer"]
+        before = lock.read_text(encoding="utf-8")
         self.run(["composer", "update", package, "--with-dependencies", "--no-install", "--no-scripts", "--no-plugins", "--no-progress"], tree / "core")
+        lock.write_text(only_moved(before, lock.read_text(encoding="utf-8")), encoding="utf-8")
 
     def npm(self, tree: Path, package: str, version: str) -> None:
         self.run(["npm", "install", f"{package}@{version}", "--package-lock-only", "--ignore-scripts", "--no-save", "--no-audit", "--no-fund"], tree / "core")
@@ -536,6 +594,20 @@ class PackageManagers:
             if module in patch_policy.go_requires((folder / "go.mod").read_text())[0]:
                 self.run(["go", "get", f"{module}@{version}"], folder)
                 self.run(["go", "mod", "tidy"], folder)
+
+
+def only_moved(before: str, after: str) -> str:
+    """A Composer lockfile that differs from `before` only in the packages whose version moved. A newer Composer than the
+    one that wrote the file also rewrites its own API version and the metadata of packages that did not move, which the
+    patch content rule refuses, in this repository and in every Fleet that checks the patch."""
+    old, new = json.loads(before), json.loads(after)
+    for section in ("packages", "packages-dev"):
+        kept = {p["name"]: p for p in old.get(section) or []}
+        if section in new:
+            new[section] = [kept[p["name"]] if kept.get(p["name"], {}).get("version") == p["version"] else p for p in new[section]]
+    if "plugin-api-version" in old:
+        new["plugin-api-version"] = old["plugin-api-version"]
+    return json.dumps(new, indent=4, ensure_ascii=False) + "\n"
 
 
 def mirror_paths(tree: Path) -> list[str]:
@@ -591,13 +663,42 @@ def index_row(tree: Path, tag: str) -> None:
 class Candidate:
     tag: str
     base: str
-    commit: str
+    commit: str | None
     report: dict[str, Any]
     notes: str
+    fixes: list[dict[str, Any]]
+    # Fixes the package managers could not install.
+    dropped: list[dict[str, Any]]
+
+
+def apply_fixes(repo: Path, tree: Path, fixes: list[dict[str, Any]], managers: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Apply each fix to the scratch tree. One the package manager cannot install is undone and reported, never claimed."""
+    applied: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    for fix in fixes:
+        if fix["ecosystem"] == "image":
+            replace_image(tree, fix["from"], fix["to"])
+        elif fix["ecosystem"] in ("composer", "npm", "go"):
+            before = {path: (tree / path).read_bytes() for path in patch_policy.LOCKFILES if (tree / path).is_file()}
+            try:
+                getattr(managers, fix["ecosystem"])(tree, fix["package"], fix["to"])
+                git(tree, "add", "-A")
+                present, evidence = fix_present(repo, git(tree, "write-tree"), fix)
+                reason = "" if present else f"the package manager left {evidence}"
+            except NotInstallable as exc:
+                reason = str(exc)
+            if reason:
+                for path, content in before.items():
+                    (tree / path).write_bytes(content)
+                dropped.append({**fix, "reason": f"the fix cannot be installed with the other requirements: {reason}"[:500]})
+                continue
+        applied.append(fix)
+    return applied, dropped
 
 
 def prepare(repo: Path, base: str, tag: str, detection: Detection, managers: Any, today: dt.date) -> Candidate:
-    """Build one candidate commit with every fix of the day on the base tag, then check it.
+    """Build one candidate commit with every fix of the day on the base tag, then check it. Without one installable fix
+    there is no commit.
 
     The publishing job later puts the candidate's tree on the security branch head as a new commit, so an earlier
     candidate that never qualified does not leak into this one.
@@ -606,25 +707,23 @@ def prepare(repo: Path, base: str, tag: str, detection: Detection, managers: Any
         tree = Path(folder) / "tree"
         git(repo, "worktree", "add", "--detach", "-q", str(tree), f"refs/tags/{base}")
         try:
-            for fix in detection.fixes:
-                if fix["ecosystem"] == "image":
-                    replace_image(tree, fix["from"], fix["to"])
-                elif fix["ecosystem"] in ("composer", "npm", "go"):
-                    getattr(managers, fix["ecosystem"])(tree, fix["package"], fix["to"])
+            fixes, dropped = apply_fixes(repo, tree, detection.fixes, managers)
+            if not fixes:
+                return Candidate(tag, base, None, {"ok": True, "violations": []}, "", [], dropped)
             notes_path = tree / "docs/operations/releases" / f"{tag}.md"
-            notes_path.write_text(release_notes(tag, base, detection.fixes, detection.excepted, today, {}))
+            notes_path.write_text(release_notes(tag, base, fixes, detection.excepted, today, {}))
             git(tree, "add", "-A")
             env = {"GIT_AUTHOR_NAME": "CDNFoundry security patches", "GIT_AUTHOR_EMAIL": "security-patches@users.noreply.github.com",
                    "GIT_COMMITTER_NAME": "CDNFoundry security patches", "GIT_COMMITTER_EMAIL": "security-patches@users.noreply.github.com"}
             git(tree, "commit", "-q", "-m", f"fix: security patch {tag} of {base}", env=env)
             draft = patch_policy.check(repo, base, git(tree, "rev-parse", "HEAD"), tag)
-            notes_path.write_text(release_notes(tag, base, detection.fixes, detection.excepted, today, draft.moved))
+            notes_path.write_text(release_notes(tag, base, fixes, detection.excepted, today, draft.moved))
             index_row(tree, tag)
             git(tree, "add", "-A")
             git(tree, "commit", "-q", "--amend", "--no-edit", env=env)
             commit = git(tree, "rev-parse", "HEAD")
             report = patch_policy.check(repo, base, commit, tag)
-            return Candidate(tag, base, commit, report.as_dict(), notes_path.read_text())
+            return Candidate(tag, base, commit, report.as_dict(), notes_path.read_text(), fixes, dropped)
         finally:
             git(repo, "worktree", "remove", "--force", str(tree), check=False)
 
@@ -640,6 +739,8 @@ def plan(repo: Path, world: Any, *, minimum: str, today: dt.date, signers_file: 
         latest = resolve_latest(repo, world, signers_file)
     except Blocked as exc:
         return {**result, "result": "blocked", "blocked": [{"reason": str(exc)}]}
+    except sources.UNREADABLE as exc:
+        return {**result, "result": "not-fully-checked", "sources": {"Release checks": f"unavailable: {exc}"}}
     result["latest_release"] = {"tag": latest.tag, "commit": latest.commit, "signer": latest.signer, "kind": latest.kind}
     enroll = enrollment(repo, latest, remote)
     result |= {"enrollment": enroll, "security_branch": enroll["branch"], "superseded": enroll["superseded"]}
@@ -649,7 +750,8 @@ def plan(repo: Path, world: Any, *, minimum: str, today: dt.date, signers_file: 
     result["exception_problems"] = problems
     detection = detect(inventory(repo, f"refs/tags/{latest.tag}", latest.images), world, minimum, exceptions)
     result |= {"fixes": detection.fixes, "blocked": detection.blocked, "excepted": detection.excepted, "sources": detection.sources}
-    if detection.fixes:
+    # Nothing is pushed while a source is silent: the run cannot say what a patch should hold.
+    if detection.fixes and detection.complete:
         result["result"] = "fix-available"
         result["candidate"] = {"base": latest.tag, "tag": next_patch(latest.tag, stable_tags(repo))}
     elif not detection.complete:
@@ -755,7 +857,11 @@ def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_f
         return stop("blocked", f"{branch} is not a security branch")
     if branch_head(repo, remote, branch) != sha:
         return stop("stop", f"{sha[:12]} is not the head of {branch}; the newer head qualifies on its own")
-    if not world.ci_succeeded(sha):
+    try:
+        succeeded = world.ci_succeeded(sha)
+    except sources.UNREADABLE as exc:
+        return stop("stop", f"GitHub did not say whether CI succeeded, so nothing is tagged: {exc}")
+    if not succeeded:
         return stop("stop", f"CI did not succeed for {sha[:12]}")
     tree = git(repo, "rev-parse", f"{sha}^{{tree}}")
     same = [t for t in stable_tags(repo) if git(repo, "rev-parse", f"refs/tags/{t}^{{tree}}") == tree]
@@ -774,7 +880,7 @@ def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_f
     if not report.ok:
         return stop("blocked", "The patch content rule refuses it: " + "; ".join(report.violations), tag=tag)
     seen = scanned_ids(scans)
-    unresolved = []
+    unresolved, rebuilds = [], []
     for fix in report.fixes:
         present, evidence = fix_present(repo, sha, fix)
         if not present:
@@ -783,7 +889,10 @@ def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_f
             if seen is None:
                 return stop("stop", "The image scans of the CI run are not available to prove the image fixes", tag=tag)
             if fix.get("id") in seen:
-                unresolved.append(f"{fix.get('id')} is still in the image scan")
+                (rebuilds if fix.get("ecosystem") == "rebuild" else unresolved).append(f"{fix.get('id')} is still in the image scan")
+    if rebuilds and not unresolved:
+        # Nothing is wrong with the candidate: the distribution's packages did not reach the rebuilt images yet.
+        return stop("stop", "The rebuild did not clear these findings, so there is nothing to tag: " + "; ".join(rebuilds), tag=tag)
     if unresolved:
         return stop("blocked", "Recorded advisories are not resolved: " + "; ".join(unresolved), tag=tag)
     existing = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}", check=False)
@@ -799,7 +908,7 @@ def publish_decision(repo: Path, world: Any, *, sha: str, branch: str, signers_f
         return stop("resume", f"{tag} already exists at this commit, signed by {signer}", tag=tag)
     try:
         latest = resolve_latest(repo, world, signers_file)
-    except Blocked as exc:
+    except (Blocked, *sources.UNREADABLE) as exc:
         return stop("stop", f"The latest release cannot be confirmed: {exc}", tag=tag)
     if latest.tag != base:
         return stop("stop", f"The latest release is now {latest.tag}, not {base}; the next daily run requalifies", tag=tag)
@@ -931,7 +1040,7 @@ def forward(repo: Path, tag: str, dev: str, managers: Any) -> Forward:
                     elif fix["ecosystem"] in ("composer", "npm", "go"):
                         getattr(managers, fix["ecosystem"])(tree, fix["package"], fix["to"])
                     items.append({"id": fix["id"], "package": fix["package"], "state": "applied", "evidence": f"{evidence} -> {fix['to']}"})
-                except Blocked as exc:
+                except (Blocked, NotInstallable, sources.SourceUnavailable) as exc:
                     conflict = True
                     items.append({"id": fix["id"], "package": fix["package"], "state": "conflict", "evidence": str(exc)[:300]})
             (tree / notes_path).write_text(show(repo, f"refs/tags/{tag}", notes_path) or "")
@@ -1007,7 +1116,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--out", default="security-patches", help="folder for plan.json, the candidate bundle, and status.json")
         command.add_argument("--remote", default="origin")
         command.add_argument("--today", help="the date of the run (YYYY-MM-DD), for tests")
-    sub.choices["plan"].add_argument("--minimum-severity", default="HIGH", choices=list(sources.SEVERITIES[1:]))
+    sub.choices["plan"].add_argument("--minimum-severity", default="HIGH", type=sources.severity_word, choices=list(sources.SEVERITIES[1:]))
     sub.choices["plan"].add_argument("--signers", default=str(ROOT / trust.SIGNERS_PATH))
     sub.choices["plan"].add_argument("--exceptions", default=str(ROOT / EXCEPTIONS_PATH))
     sub.choices["prepare"].add_argument("--lockfile-only-fixture", action="store_true", help="edit lockfiles directly, for the fixture dry run")
@@ -1080,8 +1189,21 @@ def main(argv: list[str] | None = None) -> int:
         candidate = document["candidate"]
         detection = Detection(document["fixes"], document["blocked"], document["excepted"], document["sources"])
         managers = LockfileOnly() if args.lockfile_only_fixture else PackageManagers()
-        built = prepare(repo, candidate["base"], candidate["tag"], detection, managers, today)
+        try:
+            built = prepare(repo, candidate["base"], candidate["tag"], detection, managers, today)
+        except sources.SourceUnavailable as exc:
+            write_prepared(out, document, result="not-fully-checked", candidate=None,
+                           sources={**document["sources"], "Package registries": f"unavailable: {exc}"})
+            print(f"## Security patches: not-fully-checked\n\nNo patch today: {exc}")
+            return 0
         (out / "candidate.json").write_text(json.dumps({"tag": built.tag, "base": built.base, "commit": built.commit, "report": built.report}, indent=1, sort_keys=True) + "\n")
+        if built.dropped:
+            write_prepared(out, document, result="fix-available" if built.commit else "blocked-fixes", fixes=built.fixes,
+                           blocked=document["blocked"] + built.dropped, candidate=document["candidate"] if built.commit else None)
+            print("".join(f"- Not installable: {d['id']} {d['package']}: {d['reason']}\n" for d in built.dropped))
+        if not built.commit:
+            print("No fix could be installed, so there is no candidate.")
+            return 0
         git(repo, "update-ref", "refs/security-patches/candidate", built.commit)
         git(repo, "bundle", "create", str((out / "candidate.bundle").resolve()), "refs/security-patches/candidate", f"^refs/tags/{candidate['base']}")
         print(built.notes)
@@ -1089,8 +1211,14 @@ def main(argv: list[str] | None = None) -> int:
             print("The candidate breaks the patch content rule:\n" + "\n".join(built.report["violations"]), file=sys.stderr)
             return 1
         return 0
-    print(write_status(args, out, document))
+    prepared = out / "prepared-plan.json"
+    print(write_status(args, out, json.loads(prepared.read_text()) if prepared.is_file() else document))
     return 0
+
+
+def write_prepared(out: Path, document: dict[str, Any], **changes: Any) -> None:
+    """What the day found once the fixes were tried; the status feed reads it instead of the plan."""
+    (out / "prepared-plan.json").write_text(json.dumps({**document, **changes}, indent=1, sort_keys=True) + "\n")
 
 
 def write_status(args: argparse.Namespace, out: Path, plan_document: dict[str, Any] | None) -> str:
@@ -1139,7 +1267,7 @@ class LockfileOnly:
     def composer(self, tree: Path, package: str, version: str) -> None:
         path = tree / LOCK_SOURCES["composer"]
         data = json.loads(path.read_text())
-        for entry in data.get("packages") or []:
+        for entry in [*(data.get("packages") or []), *(data.get("packages-dev") or [])]:
             if str(entry["name"]).lower() == package:
                 entry["version"] = version
         path.write_text(json.dumps(data, indent=4) + "\n")

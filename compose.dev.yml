@@ -472,7 +472,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
-    mem_limit: 4g
+    mem_limit: 2g
     image: clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
     environment:
       CLICKHOUSE_DB: cdnf
@@ -706,7 +706,7 @@ services:
   grafana:
     logging: *bounded-logging
     <<: *hardened
-    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
+    image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
     ports: ["127.0.0.1:3000:3000"]
     environment:
       GF_SECURITY_ADMIN_USER: admin
@@ -1013,6 +1013,7 @@ services:
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
       # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
+      EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-a:9105/metrics
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.10.10","fd00:cd0f:10::10"]'
@@ -1217,6 +1218,7 @@ services:
       EDGE_RUNTIME_DIR: /var/lib/cdnfoundry/runtime
       # The memory-mapped runtime store (docs/operations/runtime-generations.md). Off by default; cells read it only when the agent writes it.
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
+      EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-b:9105/metrics
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.20.10"]'

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 sys.path.insert(0, str(ROOT / "tests" / "fleet"))
 
+import dependency_audit  # noqa: E402
 import security_patches as sp  # noqa: E402
 from release_fixtures import COMPONENTS, git, signed_repo  # noqa: E402
 
@@ -27,7 +28,7 @@ class World:
     """A fixture world assembled in the test, written to JSON for the CLI."""
 
     def __init__(self) -> None:
-        self.data = {"releases": {}, "assets": {}, "tags": {}, "advisories": {"GitHub Advisory Database": [], "OSV": []}, "scans": {},
+        self.data = {"releases": {}, "assets": {}, "tags": {}, "advisories": {"GitHub Advisory Database": [], "OSV": [], "Packagist": []}, "scans": {},
                      "registry_tags": {}, "registry_digests": {}, "unreachable": [], "unpublished_images": [], "bad_bundles": []}
 
     def publish(self, repo, tag: str, *, bundle: bool = True, draft: bool = False, prerelease: bool = False) -> None:
@@ -96,7 +97,7 @@ def test_a_no_fix_day_patches_nothing_and_says_so(repo, world, tmp_path: Path) -
     assert document["result"] == "no-fix" and document["candidate"] is None
     assert document["latest_release"]["tag"] == "v9.12.40" and document["security_branch"] == "autopatch/9.12"
     assert document["enrollment"]["action"] == "create" and document["superseded"] == ["autopatch/9.11"]
-    assert document["sources"] == {"GitHub Advisory Database": "answered", "OSV": "answered", "Trivy": "answered"}
+    assert document["sources"] == {"GitHub Advisory Database": "answered", "OSV": "answered", "Packagist": "answered", "Trivy": "answered"}
     assert sp.validate_status(sp.status_document(document)) == []
 
 
@@ -163,6 +164,94 @@ def test_an_unreachable_source_is_never_a_no_fix_day(repo, world, tmp_path: Path
     world.data["unreachable"].append("OSV")
     document = run_plan(repo, world, tmp_path)
     assert document["result"] == "not-fully-checked" and document["sources"]["OSV"].startswith("unavailable")
+
+
+def test_an_advisory_the_ci_audit_refuses_joins_a_patch_but_starts_none(repo, world, tmp_path: Path) -> None:
+    # Below the minimum severity, and only Packagist knows them: `composer audit` still fails the qualification run.
+    world.advisory("Packagist", "composer", "vendor/library", "GHSA-medium", "medium", ["1.4.2"])
+    world.advisory("Packagist", "composer", "dev/tool", "PKSA-dev", "LOW", ["3.0.1"])
+    world.advisory("GitHub Advisory Database", "npm", "axios", "GHSA-moderate", "moderate", ["1.7.5"])
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "no-fix" and document["candidate"] is None and document["fixes"] == []
+
+    world.advisory("OSV", "go", "golang.org/x/net", "GO-2026-1", "HIGH", ["0.31.0"])
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "fix-available"
+    assert {(f["id"], f["to"]) for f in document["fixes"]} == {("GO-2026-1", "0.31.0"), ("GHSA-medium", "1.4.2"), ("PKSA-dev", "3.0.1"), ("GHSA-moderate", "1.7.5")}
+    detection = sp.Detection(document["fixes"], document["blocked"], document["excepted"], document["sources"])
+    built = sp.prepare(repo.path, "v9.12.40", "v9.12.41", detection, sp.LockfileOnly(), TODAY)
+    assert built.report["ok"], built.report["violations"]
+    assert sp.fix_present(repo.path, built.commit, next(f for f in document["fixes"] if f["id"] == "PKSA-dev"))[0]
+
+
+@pytest.mark.parametrize("fixed", [[], ["2.0.0"]])
+def test_an_advisory_without_an_installable_fix_holds_no_patch_back(repo, world, tmp_path: Path, fixed: list[str]) -> None:
+    world.advisory("OSV", "go", "golang.org/x/net", "GO-2026-1", "HIGH", ["0.31.0"])
+    world.advisory("Packagist", "composer", "vendor/library", "PKSA-open", "LOW", fixed)
+    world.advisory("Packagist", "composer", "vendor/helper", "PKSA-high", "HIGH", fixed)
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "fix-available" and document["candidate"] == {"base": "v9.12.40", "tag": "v9.12.41"}
+    assert [f["id"] for f in document["fixes"]] == ["GO-2026-1"]
+    # The High finding is still in the feed as blocked; the one below the minimum is CI's to warn about.
+    assert [b["id"] for b in document["blocked"]] == ["PKSA-high"]
+    assert sp.validate_status(sp.status_document(document)) == []
+
+
+@pytest.mark.parametrize("silent", ["GitHub Advisory Database", "OSV", "Packagist", "Trivy"])
+def test_no_candidate_is_pushed_while_a_source_is_silent(repo, world, tmp_path: Path, silent: str) -> None:
+    source = "Packagist" if silent == "OSV" else "OSV"
+    world.advisory(source, "go", "golang.org/x/net", "GO-2026-1", "HIGH", ["0.31.0"])
+    world.data["unreachable"].append(silent)
+    document = run_plan(repo, world, tmp_path)
+    assert document["result"] == "not-fully-checked" and document["candidate"] is None
+    assert sp.validate_status(sp.status_document(document)) == []
+
+
+def test_the_plan_knows_what_the_audits_of_ci_refuse() -> None:
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    for target in ("composer", "npm", "docs"):
+        assert f"scripts/ci/dependency_audit.py {target}\n" in workflow
+    assert "composer audit" not in workflow and "npm audit" not in workflow
+    assert " ".join(dependency_audit.AUDITS["composer"].command) == "composer audit --locked --no-interaction --format=json"
+    assert " ".join(dependency_audit.AUDITS["npm"].command) == "npm audit --omit=dev --audit-level=moderate --json"
+    assert " ".join(dependency_audit.AUDITS["docs"].command) == "npm audit --audit-level=high --json"
+    assert sp.CI_AUDITS["composer"] == ("Packagist", "UNKNOWN") and dependency_audit.AUDITS["composer"].level == ""
+    assert sp.CI_AUDITS["npm"] == ("GitHub Advisory Database", sp.sources.severity_word(dependency_audit.AUDITS["npm"].level))
+
+
+@pytest.mark.parametrize(("constraint", "version", "expected"), [
+    (">=2.6.0,<2.11.1", "2.10.11", True), (">=2.6.0,<2.11.1", "v2.11.1", False), (">=1.0,<1.2.3|>=2.0.0,<2.0.4", "2.0.3", True),
+    ("<=3.1.0", "3.1.0", True), ("<=3.1.0", "3.1.1", False), (">=1.0 <1.5 || 2.0.0", "2.0.0", True), ("*", "1.0.0", True), ("", "1.0.0", False),
+])
+def test_packagist_ranges_name_the_affected_versions(constraint: str, version: str, expected: bool) -> None:
+    assert sp.sources.affects(constraint, version) is expected
+
+
+def test_packagist_advisories_carry_the_github_id_and_skip_versions_they_do_not_affect(monkeypatch) -> None:
+    entry = {"advisoryId": "PKSA-1", "cve": None, "affectedVersions": ">=2.6.0,<2.11.1", "severity": "medium", "link": "https://example.test/a",
+             "sources": [{"name": "GitHub", "remoteId": "GHSA-aaaa"}]}
+    releases = {"packages": {"vendor/library": [{"version": v} for v in ("v3.0.0", "2.11.1", "2.11.1-RC1", "2.10.11")]}, "minified": "composer/2.0"}
+    monkeypatch.setattr(sp.sources, "request", lambda url, **_k: (json.dumps(
+        releases if "/p2/" in url else {"advisories": {"vendor/library": [entry]}}).encode(), {}))
+    found = sp.sources.Packagist().advisories("composer", {"vendor/library": "2.10.11"})
+    assert [(a.id, a.aliases, a.severity, a.fixed) for a in found] == [("GHSA-aaaa", ["PKSA-1"], "MEDIUM", ["2.11.1", "v3.0.0"])]
+    assert sp.sources.Packagist().advisories("composer", {"vendor/library": "2.11.1"}) == []
+    monkeypatch.setattr(sp.sources, "request", lambda *_a, **_k: (b'{"advisories": []}', {}))
+    assert sp.sources.Packagist().advisories("composer", {"vendor/library": "2.10.11"}) == []
+
+
+def test_a_newer_composer_changes_only_the_packages_that_moved(repo) -> None:
+    before = (ROOT / "core/composer.lock").read_text()
+    assert sp.only_moved(before, before) == before  # the format Composer writes is kept byte for byte
+    after = json.loads(before)
+    after["plugin-api-version"] = "99.0.0"
+    for package in after["packages"] + after["packages-dev"]:
+        package["published-time"] = "2026-12-01T00:00:00+00:00"
+    after["packages"][0]["version"] = "99.9.9"
+    result, old = json.loads(sp.only_moved(before, json.dumps(after))), json.loads(before)
+    assert result["packages"][0]["version"] == "99.9.9" and "published-time" in result["packages"][0]
+    assert result["packages"][1:] == old["packages"][1:] and result["packages-dev"] == old["packages-dev"]
+    assert result["plugin-api-version"] == old["plugin-api-version"]
 
 
 def test_major_only_and_unfixed_findings_are_reported_not_skipped(repo, world, tmp_path: Path) -> None:
@@ -306,3 +395,116 @@ def test_the_status_commit_holds_only_the_feed_and_builds_on_the_branch(repo, tm
     assert git(repo.path, "ls-tree", "--name-only", second) == "status.json"
     assert git(repo.path, "rev-list", "--count", second) == "2"
     assert git(repo.path, "log", "-1", "--format=%s", second) == "Security patch status 2026-12-14T03:00:00Z: no-fix"
+
+
+# -- the daily run fixes what it can and passes what it cannot -----------------------------------------------------------
+
+def daily(repo, world: World, tmp_path: Path, managers=None, monkeypatch=None) -> tuple[list[int], dict, Path]:
+    """plan, prepare and status as security-patches.yml runs them; returns their exit codes and the status feed."""
+    fixture, out = tmp_path / "fixture.json", tmp_path / "out"
+    fixture.write_text(json.dumps(world.data))
+    common = ["--repo", str(repo.path), "--fixture", str(fixture), "--out", str(out), "--today", "2026-12-14"]
+    flags = []
+    if managers is None:
+        flags = ["--lockfile-only-fixture"]
+    else:
+        monkeypatch.setattr(sp, "PackageManagers", lambda: managers)
+    codes = [sp.main(["plan", *common, "--signers", str(repo.path / "security/allowed_signers"), "--exceptions", str(tmp_path / "none.yaml")]),
+             sp.main(["prepare", *common, *flags]), sp.main(["status", *common])]
+    return codes, json.loads((out / "status.json").read_text()), out
+
+
+@pytest.mark.parametrize("severity", ["LOW", "MEDIUM", "HIGH", "CRITICAL"])
+@pytest.mark.parametrize("fixed", [[], ["2.0.0"]])
+def test_a_day_with_nothing_installable_ends_green_and_keeps_the_finding_visible(repo, world, tmp_path: Path, severity: str, fixed: list[str]) -> None:
+    for source in ("GitHub Advisory Database", "OSV", "Packagist"):
+        world.advisory(source, "composer", "vendor/library", "GHSA-open", severity, fixed)
+    world.data["scans"][f"postgres:18.6-alpine3.24@{A}"] = [{"id": "CVE-2026-9", "package": "libpq", "fixed": "18.7", "severity": severity,
+                                                             "url": "u", "class": "os-pkgs"}]
+    codes, status, out = daily(repo, world, tmp_path)
+    assert codes == [0, 0, 0] and not (out / "candidate.bundle").exists()
+    reported = severity in ("HIGH", "CRITICAL")
+    assert status["result"] == ("blocked-fixes" if reported else "no-fix")
+    assert sorted(b["id"] for b in status["blocked"]) == (["CVE-2026-9", "GHSA-open"] if reported else [])
+
+
+@pytest.mark.parametrize("severity", ["HIGH", "CRITICAL"])
+def test_an_installable_fix_is_patched_while_other_findings_stay_open(repo, world, tmp_path: Path, severity: str) -> None:
+    world.advisory("OSV", "npm", "axios", "GHSA-fix", severity, ["1.7.4"])
+    world.advisory("Packagist", "composer", "vendor/library", "PKSA-open", "CRITICAL", [])
+    world.advisory("OSV", "go", "golang.org/x/net", "GO-major", "CRITICAL", ["1.0.0"])
+    codes, status, out = daily(repo, world, tmp_path)
+    assert codes == [0, 0, 0] and (out / "candidate.bundle").stat().st_size > 0
+    assert status["result"] == "fix-available" and [f["id"] for f in status["fixes"]] == ["GHSA-fix"]
+    assert sorted(b["id"] for b in status["blocked"]) == ["GO-major", "PKSA-open"]
+
+
+class Managers(sp.LockfileOnly):
+    """One package cannot be installed, the rest move."""
+
+    def __init__(self, failure: Exception | None = None) -> None:
+        self.failure = failure
+
+    def composer(self, tree: Path, package: str, version: str) -> None:
+        if self.failure:
+            raise self.failure
+        # Composer can succeed and leave the version where it was.
+
+
+@pytest.mark.parametrize("failure", [None, sp.NotInstallable("could not be resolved to an installable set")])
+def test_a_fix_the_package_manager_cannot_install_is_left_out_and_reported(repo, world, tmp_path: Path, monkeypatch, failure) -> None:
+    world.advisory("OSV", "npm", "axios", "GHSA-fix", "HIGH", ["1.7.4"])
+    world.advisory("OSV", "composer", "vendor/library", "GHSA-held", "CRITICAL", ["1.4.2"])
+    codes, status, out = daily(repo, world, tmp_path, Managers(failure), monkeypatch)
+    assert codes == [0, 0, 0] and (out / "candidate.bundle").exists()
+    assert [f["id"] for f in status["fixes"]] == ["GHSA-fix"] and [b["id"] for b in status["blocked"]] == ["GHSA-held"]
+    candidate = json.loads((out / "candidate.json").read_text())
+    assert candidate["report"]["ok"] and list(candidate["report"]["moved"]) == ["core/package-lock.json"]
+
+
+def test_when_no_fix_installs_there_is_no_candidate_and_the_day_is_green(repo, world, tmp_path: Path, monkeypatch) -> None:
+    world.advisory("OSV", "composer", "vendor/library", "GHSA-held", "CRITICAL", ["1.4.2"])
+    codes, status, out = daily(repo, world, tmp_path, Managers(), monkeypatch)
+    assert codes == [0, 0, 0] and not (out / "candidate.bundle").exists()
+    assert status["result"] == "blocked-fixes" and status["fixes"] == [] and [b["id"] for b in status["blocked"]] == ["GHSA-held"]
+
+
+def test_a_silent_registry_while_preparing_is_not_fully_checked(repo, world, tmp_path: Path, monkeypatch) -> None:
+    world.advisory("OSV", "composer", "vendor/library", "GHSA-fix", "HIGH", ["1.4.2"])
+    codes, status, out = daily(repo, world, tmp_path, Managers(sp.sources.SourceUnavailable("curl error 7")), monkeypatch)
+    assert codes == [0, 0, 0] and not (out / "candidate.bundle").exists()
+    assert status["result"] == "not-fully-checked" and status["sources"]["Package registries"].startswith("unavailable")
+
+
+def test_a_silent_github_while_resolving_the_release_is_not_fully_checked(repo, world, tmp_path: Path) -> None:
+    fixtures = world.world(tmp_path)
+
+    def down(_tag: str):
+        raise sp.sources.SourceUnavailable("api.github.com answered 502")
+
+    fixtures.release = down
+    document = sp.plan(repo.path, fixtures, minimum="HIGH", today=TODAY, signers_file=repo.path / "security/allowed_signers", exceptions_text=None)
+    assert document["result"] == "not-fully-checked" and document["candidate"] is None
+    assert sp.validate_status(sp.status_document(document)) == []
+
+
+@pytest.mark.parametrize(("returncode", "output", "raised"), [
+    (100, "curl error 7 while downloading", sp.sources.SourceUnavailable),
+    (1, "npm error code ENOTFOUND", sp.sources.SourceUnavailable),
+    (2, "Your requirements could not be resolved to an installable set of packages.", sp.NotInstallable),
+    (1, "npm error code ERESOLVE", sp.NotInstallable),
+    (1, "the lockfile is corrupt", sp.Blocked),
+])
+def test_a_package_manager_failure_is_only_a_red_run_when_it_is_a_real_one(monkeypatch, returncode: int, output: str, raised) -> None:
+    monkeypatch.setattr(sp.subprocess, "run", lambda *_a, **_k: sp.subprocess.CompletedProcess([], returncode, "", output))
+    with pytest.raises(raised):
+        sp.PackageManagers().run(["composer", "update", "vendor/library"], ROOT)
+
+
+def test_a_rebuild_is_claimed_only_when_it_is_the_whole_patch(repo, world, tmp_path: Path) -> None:
+    project = f"ghcr.io/cdnfoundry/cdnfoundry-core@{A}"
+    world.data["scans"][project] = [{"id": "CVE-OS", "package": "busybox", "fixed": "1.1-r0", "severity": "CRITICAL", "url": "u", "class": "os-pkgs"}]
+    assert [f["ecosystem"] for f in run_plan(repo, world, tmp_path)["fixes"]] == ["rebuild"]
+    world.advisory("OSV", "npm", "axios", "GHSA-fix", "HIGH", ["1.7.4"])
+    document = run_plan(repo, world, tmp_path)
+    assert [f["id"] for f in document["fixes"]] == ["GHSA-fix"] and [b["id"] for b in document["blocked"]] == ["CVE-OS"]

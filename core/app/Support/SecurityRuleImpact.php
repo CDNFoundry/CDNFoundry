@@ -3,7 +3,9 @@
 namespace App\Support;
 
 use App\Models\Domain;
+use App\Models\PlatformRuleset;
 use Carbon\CarbonImmutable;
+use Closure;
 
 /**
  * What a rule would have matched in the last 24 hours, computed over the request fields the events store.
@@ -26,6 +28,22 @@ final class SecurityRuleImpact
     /** @param list<array<string, mixed>> $conditions normalized rule conditions */
     public static function estimate(Domain $domain, array $conditions, AnalyticsStore $store): array
     {
+        return self::counted($conditions, fn (CarbonImmutable $from, string $where, array $parameters): array => $store->countEvents($domain->id, $from, $where, $parameters));
+    }
+
+    /**
+     * The same estimate across every domain a platform ruleset reaches.
+     *
+     * @param  list<array<string, mixed>>  $conditions
+     */
+    public static function estimateForRuleset(PlatformRuleset $ruleset, array $conditions, AnalyticsStore $store): array
+    {
+        return self::counted($conditions, fn (CarbonImmutable $from, string $where, array $parameters): array => $store->countPlatformEvents(PlatformRulesets::reach($ruleset), $from, $where, $parameters));
+    }
+
+    /** @param  Closure(CarbonImmutable, string, array<string, mixed>): array{examined: int, matched: int}  $count */
+    private static function counted(array $conditions, Closure $count): array
+    {
         $known = [];
         $unknown = [];
         foreach ($conditions as $condition) {
@@ -37,7 +55,7 @@ final class SecurityRuleImpact
         foreach ($known as $index => $condition) {
             $clauses[] = self::clause($condition, $index, $parameters);
         }
-        $counted = $store->countEvents($domain->id, $window, $clauses === [] ? '1' : implode(' AND ', $clauses), $parameters);
+        $counted = $count($window, $clauses === [] ? '1' : implode(' AND ', $clauses), $parameters);
 
         return [
             'partial' => true, 'window_hours' => 24, 'from' => $window->toIso8601String(),

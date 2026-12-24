@@ -7,6 +7,8 @@ description: Recover DNS, edge, origin, TLS, cache, telemetry, and security inci
 
 Use this page when something is failing. Find the section that matches the symptom, then follow its steps. Each alert in Grafana links to its section in [Alert runbooks](#alert-runbooks). Most runbooks tell you to open a screen in the admin panel, such as **Infrastructure → Edges**, or a Grafana dashboard.
 
+For example, the `CDNFoundryCertificateExpiry` alert fires. Find it under [Alert runbooks](#alert-runbooks), read what to check, and follow the steps. Keep this page at hand if you are on call.
+
 ::: danger Preserve the last valid state
 During diagnosis, do not delete the agent identity, reset revisions, edit derived runtime files, remove zones by hand, or erase named volumes. Capture evidence. Then repair the desired state or the failed external dependency.
 :::
@@ -142,6 +144,21 @@ Never scan or delete a cache volume for a normal full purge.
 5. Confirm backlog drains without resource starvation.
 6. Record the telemetry-loss interval; do not invent missing usage.
 
+## ClickHouse cluster member lost {#clickhouse-cluster-member}
+
+1. Run `scripts/cdnfoundry-fleet clickhouse status` and `scripts/cdnfoundry-fleet doctor`.
+2. One replica or one Keeper member down: nothing else stops. Restart the host or container. A returning replica copies what it missed; wait until `status` shows no read-only table and every replica active.
+3. A dead host: add a new node, then `scripts/cdnfoundry-fleet clickhouse replace --member OLD --with-node NEW --failed`.
+4. Every replica of a shard down: analytics answer 503 `analytics_unavailable` and records wait on disk. Bring one replica back first. If both disks are lost, that shard's history is gone; restore the usage rollups from a [backup](backup-and-recovery.md).
+5. Two Keeper members down: inserts fail and stored data stays readable. Restore one of them; do not start a new, empty Keeper set.
+
+## Hub telemetry stopped {#hub-telemetry}
+
+1. On an edge, `docker compose --env-file .env.prod ps` must show `telemetry-relay` and `vector` healthy.
+2. On each hub of the region, `telemetry-hub` must be healthy. Its log names the reason when it cannot write to ClickHouse or refuses a certificate.
+3. A full hub buffer means ClickHouse does not accept writes: repair ClickHouse first.
+4. To go back to sending direct, follow [the two steps](clickhouse-cluster.md#turn-on-telemetry-through-hubs).
+
 ## Log lines lost {#log-lines-lost}
 
 **Open:** the Telemetry pipeline dashboard, then the node the alert names.
@@ -214,6 +231,22 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Check whether the PoP still serves (Synthetic probes). If it does not, drain it; if it does, restart only the agent.
 
+## Edge route withdrawn {#edge-route-withdrawn}
+
+**Open:** PoP fleet. The reason is on the `cdnfoundry_edge_route_withdraw_reason` metric and in the agent log (`route_health_changed`).
+
+**Likely causes:** A [route health](simple-anycast.md#route-health) check fails on the host: a cell or the gateway does not answer, the store is behind, a disk is nearly full, or the uplink is saturated.
+
+**First action:** Confirm with your router that the site's prefixes are withdrawn and that other sites carry the traffic. Then fix the named reason. The host says `serve` again by itself after it has been healthy for the hold time.
+
+## Every edge route withdrawn {#every-edge-route-withdrawn}
+
+**Open:** PoP fleet, then the reason of each host.
+
+**Likely causes:** A fault that reached every host together, such as a bad release, a bulk change that no host can apply in time (`store_stale`), or saturation during an attack.
+
+**First action:** Check whether your routers still announce the prefixes. If hosts still serve and only the check is wrong, hold the announcements on the router or stop the route speaker's use of the check. For `store_stale` during a bulk change, raise `EDGE_ANYCAST_STORE_LAG_SECONDS` or set it to `0`.
+
 ## WAF scoring failing {#waf-scoring-failing}
 
 **Open:** Fleet → Edges → the edge → Cells, then the cell's container log.
@@ -237,6 +270,14 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 **Likely causes:** The edge cannot reach the ClamAV update servers, the update servers are limiting the address, or the signature volume is full.
 
 **First action:** Read the scanner log for `freshclam` messages. Scanning continues with the old signatures, so recently published threats pass. Restore outbound HTTPS from the host, then restart the scanner to check at once.
+
+## Packet filter not attached {#packet-filter-not-attached}
+
+**Open:** on the operator's machine, `cdnfoundry-fleet packet-filter status NODE`. The host keeps serving; it only lacks the [early packet filter](fleet-engine.md#packet-filter).
+
+**Likely causes:** The kernel or the network driver refused the program, another XDP program already holds the interface, a named interface does not exist or the host has no default route, a newly enabled filter was not confirmed in time, or the loader container stopped.
+
+**First action:** Read the reason in the status, then the log with `docker compose --env-file .env.prod --profile '*' logs packet-filter` on the host. After fixing the cause, run `cdnfoundry-fleet packet-filter enable NODE` again. To stop the alert without the filter, run `cdnfoundry-fleet packet-filter disable NODE`. The counters are the `cdnf_packet_filter_*` series of the host's node metrics.
 
 ## Update failed or stalled {#update-failed}
 
@@ -312,7 +353,7 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **What it means:** each hourly usage row can hold two measurements. The analytics path (cells, Vector, ClickHouse) fills `requests`, `bytes_in`, `bytes_out` and `cache_hits`. The counter path (cells, edge agent, PostgreSQL) fills the `counted_*` columns from sequenced five-minute reports. When the counters cover the whole hour and agree within 1 percent the row becomes `reconciled`. When they differ the row keeps its analytics values, records the measured ratio in `reconciliation`, and stays `finalized`: nothing is resolved silently.
 
-**Likely causes:** a cell restart (its first bucket is partial and the bucket before it is lost), events dropped by a full telemetry buffer ([ClickHouse or Vector outage](#clickhouse-or-vector-outage)), a gateway or kernel refusal that only one path sees, or a retried delivery counted twice by the analytics path. Hours built before the `edge_usage_hourly` rollup existed read the general hourly rollup, which also counts blocked requests, so a domain with blocked requests in those hours shows the analytics value higher by exactly its blocked requests. A Vector that still runs a pipeline from before an upgrade can also write events into `edge_events` that the current pipeline keeps out (origin probe results, for example); restart that Vector.
+**Likely causes:** a cell restart (its first bucket is partial and the bucket before it is lost), a cell whose [counter memory is full](../guides/edges.md#usage-counters) (it logs `usage memory is full`, and the domains that do not fit are unattributed), events dropped by a full telemetry buffer ([ClickHouse or Vector outage](#clickhouse-or-vector-outage)), a gateway or kernel refusal that only one path sees, or a retried delivery counted twice by the analytics path. Hours built before the `edge_usage_hourly` rollup existed read the general hourly rollup, which also counts blocked requests, so a domain with blocked requests in those hours shows the analytics value higher by exactly its blocked requests. A Vector that still runs a pipeline from before an upgrade can also write events into `edge_events` that the current pipeline keeps out (origin probe results, for example); restart that Vector.
 
 **First action:** read `reconciliation.differences` on the row. If `counter_state` is `partial` the counters cannot prove the hour and nothing was compared. `cdnfoundry_usage_counter_open_gaps` above zero for a long time means a producer never delivered some sequences; check the edge agent journal and the control plane reachability. Usage stays an operational measure, not an invoice-grade record.
 
@@ -511,6 +552,54 @@ The Logs explorer also holds one saved template for each class of event (errors,
 
 **First action:** Contact the administrator. If unconfirmed, disable the account and revoke its tokens.
 
+## Many destructive actions {#many-destructive-actions}
+
+**Open:** Access and audit.
+
+**Likely causes:** A planned cleanup or script, or a stolen administrator account.
+
+**First action:** Ask the administrator named in the audit log. If nobody planned it, follow [An administrator account was stolen](#stolen-administrator-account).
+
+## Account protection weakened {#account-protection-weakened}
+
+**Open:** Access and audit.
+
+**Likely causes:** An administrator changed an account protection setting or raised the sign-in limit. The audit entry **Account protection weakened** names the fields.
+
+**First action:** Ask who did it and why. If nobody did, follow [An administrator account was stolen](#stolen-administrator-account).
+
+## Audit chain broken {#audit-chain-broken}
+
+**Open:** Access and audit.
+
+**Likely causes:** Someone changed or removed audit entries in the database, or the database was restored under another application key. A backup restored with its own `APP_KEY`, an upgrade, audit retention, and several application nodes do not report a break.
+
+**First action:** Treat it as an intrusion until you know otherwise. [Freeze every change](../guides/account-protection.md#freeze-every-change) from the control host, run `php artisan cdnf:audit:verify`, and compare the entry it names with the copy in Loki or in a backup. When you have the explanation, run `cdnf:audit:verify --accept-break="reason"`. Pruning of the audit log stops until then.
+
+## An administrator account was stolen {#stolen-administrator-account}
+
+Work from the control host: the panel may be in the intruder's hands. Traffic keeps serving throughout.
+
+1. Freeze every change:
+
+   ```sh
+   docker compose --env-file .env.prod -f compose.prod.yml exec core php artisan cdnf:platform:freeze --reason="account taken"
+   ```
+
+2. Shut the account and set a new password. This revokes its API tokens and ends its browser sessions:
+
+   ```sh
+   docker compose --env-file .env.prod -f compose.prod.yml exec core php artisan cdnf:admin:recover admin@example.com --disable --password
+   ```
+
+3. Read **Audit logs** for that account and for new users, promoted users, changed passwords, new API tokens, and weakened protection. Run `php artisan cdnf:audit:verify`.
+4. Run the same recovery command for every other account the intruder could have touched.
+5. Change back what was changed. **Earlier values** covers platform settings, the DNS identity, pools, and platform rulesets. For deleted data, [restore a backup](backup-and-recovery.md).
+6. Lift the freeze on the control host: `php artisan cdnf:platform:unfreeze`.
+7. Enable the account with `--enable`, have its owner set up two-factor sign-in, and turn on [account protection](../guides/account-protection.md#turn-it-on).
+
+If the control host itself may be taken, this is not enough: rebuild it from a backup and replace the keys.
+
 ## Telemetry integrity {#telemetry-integrity}
 
 **Open:** Telemetry integrity.
@@ -606,3 +695,27 @@ The Logs explorer also holds one saved template for each class of event (errors,
 **Likely causes:** The primary origin failed and traffic moved to the backup.
 
 **First action:** Repair the primary origin. Traffic returns when it is healthy.
+
+## Monitoring member down {#monitoring-member-down}
+
+**Open:** Telemetry pipeline.
+
+**Likely causes:** The host of a [monitoring member](monitoring-cluster.md) is down, its container stopped, or the private network or firewall no longer admits the port.
+
+**First action:** Run `scripts/cdnfoundry-fleet doctor`. It names the member that does not answer. The other member of the pair or cluster keeps working. If the host is lost, run `monitoring replace` with a new node.
+
+## Regional metrics missing {#regional-metrics-missing}
+
+**Open:** Telemetry pipeline, then the region in the alert's `federated` label.
+
+**Likely causes:** Both Prometheus members of the region are down, or the central Prometheus cannot reach them on port 9090 over the private network.
+
+**First action:** Check the members with `scripts/cdnfoundry-fleet doctor`. Serving is not affected. While the members run, they still raise the region's host and PoP alerts, but global alerts and dashboards do not see that region.
+
+## Alertmanager cluster split {#alertmanager-cluster-split}
+
+**Open:** Telemetry pipeline.
+
+**Likely causes:** Members cannot reach each other on port 9094, TCP and UDP, over the private network.
+
+**First action:** Run `scripts/cdnfoundry-fleet doctor` and check the private network between the members. Until they see each other, one alert can be notified more than once. No alert is lost.

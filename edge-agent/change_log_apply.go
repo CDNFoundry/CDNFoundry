@@ -17,6 +17,7 @@ import (
 //	objects  kind NUL key -> digest+body the bodies this host needs: shared objects, the domains it serves, and the
 //	                                     certificates those domains name
 //	meta     "applied"    -> position    the last segment applied: its last sequence and digest
+//	         "refused"    -> refusals    the objects whose latest entry this host refused
 //
 // A segment is applied in one write transaction, after every object it names was fetched and checked against
 // its digest and after every record in it passed validation. A segment that fails anywhere leaves the
@@ -27,12 +28,17 @@ const (
 	logObjectsDatabase = "objects"
 	logMetaDatabase    = "meta"
 	logMetaApplied     = "applied"
+	logMetaRefused     = "refused"
 	logStoreMapBytes   = 8 << 30
 	logFetchWorkers    = 8
+	// maximumRefusedKept bounds the refusals kept with the applied position. Past it the host only knows that there are more.
+	maximumRefusedKept = 1000
 )
 
 type logApplier struct {
 	store *runtimeStore
+	// hostID is this host: of the host locations in the log it needs only its own.
+	hostID string
 	// sharedGeneration changes whenever a shared object (anything but a domain) changes, so a reader holding
 	// derived results knows when they are stale.
 	sharedGeneration uint64
@@ -57,18 +63,59 @@ type applyResult struct {
 }
 
 type rejectedEntry struct {
-	Sequence uint64
-	Kind     string
-	Key      string
-	Reason   string
+	Sequence uint64 `json:"sequence"`
+	Kind     string `json:"kind"`
+	Key      string `json:"key"`
+	Reason   string `json:"-"`
 }
 
-func openLogApplier(directory string) (*logApplier, error) {
+// refusals are the objects whose latest entry this host refused. They are written with the applied position, so a
+// restarted agent still knows them. More is set once there were too many to keep, and stays set.
+type refusals struct {
+	Entries map[string]rejectedEntry `json:"entries"`
+	More    bool                     `json:"more"`
+}
+
+func readRefusals(read *storeTransaction) (refusals, error) {
+	held := refusals{Entries: map[string]rejectedEntry{}}
+	raw, err := read.get(logMetaDatabase, logMetaRefused)
+	if err != nil || raw == nil {
+		return held, err
+	}
+	if err := json.Unmarshal(raw, &held); err != nil {
+		return held, err
+	}
+	if held.Entries == nil {
+		held.Entries = map[string]rejectedEntry{}
+	}
+	return held, nil
+}
+
+// after returns the refusals once a segment is applied: an entry that applied clears the refusal of its object.
+func (held refusals) after(segment verifiedSegment, rejected []rejectedEntry) refusals {
+	next := refusals{Entries: make(map[string]rejectedEntry, len(held.Entries)), More: held.More}
+	for id, entry := range held.Entries {
+		next.Entries[id] = entry
+	}
+	for _, entry := range segment.Entries {
+		delete(next.Entries, objectID(entry.Kind, entry.Key))
+	}
+	for _, entry := range rejected {
+		if len(next.Entries) >= maximumRefusedKept {
+			next.More = true
+			break
+		}
+		next.Entries[objectID(entry.Kind, entry.Key)] = entry
+	}
+	return next
+}
+
+func openLogApplier(directory, hostID string) (*logApplier, error) {
 	store, err := openRuntimeStore(directory, logStoreMapBytes)
 	if err != nil {
 		return nil, err
 	}
-	return &logApplier{store: store, sharedGeneration: 1}, nil
+	return &logApplier{store: store, hostID: hostID, sharedGeneration: 1}, nil
 }
 
 func (a *logApplier) close() { a.store.close() }
@@ -292,7 +339,10 @@ func (a *logApplier) applySegment(segment verifiedSegment, assigned func(string)
 			result.Rejected = append(result.Rejected, rejectedEntry{Sequence: entry.Sequence, Kind: entry.Kind, Key: entry.Key, Reason: "this agent does not know the object kind"})
 			continue
 		}
-		if entry.Kind != kindDomain {
+		// A domain's own placement changes with the domain, and another host's location never matters here, so neither
+		// stales every domain's decision.
+		foreignLocation := entry.Kind == kindEdgeLocation && entry.Key != a.hostID
+		if entry.Kind != kindDomain && entry.Kind != kindPlacement && !foreignLocation {
 			changedShared = true
 		}
 		if entry.Tombstone {
@@ -313,6 +363,8 @@ func (a *logApplier) applySegment(segment verifiedSegment, assigned func(string)
 			if view.stored(id).ok {
 				queue(entry.Kind, entry.Key, *entry.Digest)
 			}
+		case foreignLocation:
+			// Known by its digest only.
 		default:
 			queue(entry.Kind, entry.Key, *entry.Digest)
 		}
@@ -396,6 +448,16 @@ func (a *logApplier) applySegment(segment verifiedSegment, assigned func(string)
 			return result, err
 		}
 	}
+	held, err := readRefusals(txn)
+	if err != nil {
+		txn.abort()
+		return result, err
+	}
+	refused, _ := json.Marshal(held.after(segment, result.Rejected))
+	if err := txn.put(logMetaDatabase, logMetaRefused, refused); err != nil {
+		txn.abort()
+		return result, err
+	}
 	next, _ := json.Marshal(chainPosition{Sequence: segment.Last, Digest: segment.Digest})
 	if err := txn.put(logMetaDatabase, logMetaApplied, next); err != nil {
 		txn.abort()
@@ -475,7 +537,7 @@ func (a *logApplier) download(view *logView, wanted []logWant, fetch func(string
 
 func knownLogKind(kind string) bool {
 	switch kind {
-	case kindDomain, kindPlatformDefaults, kindPool, kindCacheProfile, kindCompressionProfile, kindWAFProfile, kindWAFRuleset, kindCertificate:
+	case kindDomain, kindPlatformDefaults, kindPool, kindCacheProfile, kindCompressionProfile, kindWAFProfile, kindWAFRuleset, kindCertificate, kindPlacement, kindEdgeLocation:
 		return true
 	}
 	return false

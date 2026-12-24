@@ -7,18 +7,28 @@ description: Reference for the Fleet setup JSON, node objects, feature settings,
 
 This page lists every field of the Fleet setup file and what a rendered bundle contains. For the steps, see the [Fleet operator guide](production-fleet-operator-guide.md). For every command and option, see the generated [Fleet CLI reference](../reference/fleet-cli.md).
 
+For example, to add a second PoP you add one entry to the setup file with its name, role, and address, and render again. You need this page only if you write that file yourself.
+
 ```mermaid
 flowchart LR
+  accTitle: From the Fleet setup file to one bundle per host
+  accDescr: Fleet keeps the setup file, secrets, certificate authorities, and topology in a protected state. It renders one bundle per host role: control, DNS, DNS and edge, edge, hub, usage database, object store, and monitoring. Each bundle holds only what its host needs.
   subgraph Authority["Protected authority"]
-    JSON["Fleet JSON"] --> STATE["Secrets + PKI + topology"]
+    JSON["Fleet JSON"] --> STATE[("Secrets + PKI + topology")]:::store
   end
-  subgraph Bundles["Per-node bundles"]
-    STATE --> C["Control"]
-    STATE --> D["DNS"]
-    STATE --> E["Edge"]
-    STATE --> M["Telemetry"]
+  subgraph Bundles["Per-node bundles, one per host role"]
+    STATE --> C["control"]
+    STATE --> D["dns"]
+    STATE --> DE["dns-edge"]
+    STATE --> E["edge"]
+    STATE --> H["hub"]
+    STATE --> U["usage"]
+    STATE --> O["object-store"]
+    STATE --> M["monitoring"]
   end
 ```
+
+Code path: `scripts/cdnfoundry_fleet/render.py` (the renderer, and `start_order` for the order hosts start in) and `scripts/cdnfoundry_fleet/actions.py` (`ROLE_ORDER`, the roles).
 
 Copy `deploy/production/examples/starter-fleet.json` or `multi-region-fleet.json` to a protected local `fleet.json`, and change your data there. The files in the repository are templates. Do not edit the scripts or the generated Compose files to configure a fleet.
 
@@ -92,7 +102,8 @@ A `features.monitoring` entry in the file overrides the preset.
 | `name` | yes | Lowercase letters, digits, and hyphens. Starts with a letter. 2 to 63 characters |
 | `role` | yes | `control`, `dns`, `edge`, `dns-edge`, `monitoring`, or `usage` (at most one; see [the dedicated usage database](../operations/usage-database.md)) |
 | `region` | yes in the CLI | Routing and operations label |
-| `location` | yes in the CLI | Site label |
+| `location` | yes in the CLI | Site label. The topology review treats hosts in one location as one failure |
+| `provider` | no | Who owns the host or its network, for example a cloud or a data centre. Letters, digits, spaces, dots, dashes, and underscores, up to 64 characters. The [topology review](../operations/review-your-topology.md) compares it. An empty value on `update-node` clears it |
 | `hostname` | no | Defaults to `NAME.OPERATOR_DOMAIN` |
 | `public_ipv4` | yes | Public or routed IPv4 address, used for inventory, allowlists, and certificates |
 | `public_ipv6` | no | IPv6 service address |

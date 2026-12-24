@@ -15,6 +15,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # A security patch branch or patch tag holds only what the daily run could install. There the dependency audits and the
+  # image scan report their findings without failing; every other revision fails on a finding with an installable fix.
+  CDNF_SECURITY_REPORT_ONLY: >-
+    ${{ (startsWith(github.ref, 'refs/heads/autopatch/') ||
+    (startsWith(github.ref, 'refs/tags/v') && !endsWith(github.ref, '.0') && !contains(github.ref, '-'))) && '1' || '' }}
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -56,11 +63,11 @@ jobs:
             sleep $((attempt * 5))
           done
       - name: Validate PHP dependency contract and advisories
-        run: composer validate --strict && composer audit --locked --no-interaction
+        run: composer validate --strict && python3 ../scripts/ci/dependency_audit.py composer
       - name: Install frontend dependencies
         run: npm ci
       - name: Check production frontend dependency advisories
-        run: npm audit --omit=dev --audit-level=moderate
+        run: python3 ../scripts/ci/dependency_audit.py npm
       - name: Check PHP formatting
         run: vendor/bin/pint --test
       - name: Run static analysis against the committed baseline
@@ -75,6 +82,9 @@ jobs:
       - name: Qualify isolated PostgreSQL edge task receipts
         working-directory: .
         run: python3 tests/e2e/postgres_edge_tasks.py
+      - name: Qualify the audit chain and the freeze on isolated PostgreSQL
+        working-directory: .
+        run: python3 tests/e2e/postgres_account_protection.py
       - name: Qualify isolated assistant provider, queue, and telemetry
         working-directory: .
         run: |
@@ -172,7 +182,7 @@ jobs:
     name: Compose contracts and production images
     needs: images
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare disposable runner space for source image builds
@@ -211,28 +221,7 @@ jobs:
           SOURCE_REVISION: ${{ github.sha }}
         run: python3 scripts/ci/images.py load
       - name: Scan every built release image before allowing publication
-        run: |
-          if ! python3 scripts/supply-chain-policy.py --scan-release-images ci --output storage/qualification/release-image-scans; then
-            python3 - <<'PY'
-          import json
-          from pathlib import Path
-          root = Path('storage/qualification/release-image-scans')
-          summary = json.loads((root / 'summary.json').read_text())
-          for result in summary['results']:
-              if result['status'] != 'failed':
-                  continue
-              findings = []
-              classified = root / result['report'].replace('.json', '.classified.json')
-              if classified.exists():
-                  for target in json.loads(classified.read_text()).get('Results', []):
-                      for item in target.get('Vulnerabilities') or []:
-                          if item.get('Severity') in ('HIGH', 'CRITICAL'):
-                              findings.append(f"{item.get('VulnerabilityID')} {item.get('PkgName')} {item.get('InstalledVersion')}")
-              detail = '; '.join(findings[:12]) or 'scanner command failed before classified findings were available'
-              print(f"::error title=Release image scan failed::{result['image']}: {detail}")
-          PY
-            exit 1
-          fi
+        run: python3 scripts/supply-chain-policy.py --scan-release-images ci --output storage/qualification/release-image-scans
       - name: Retain complete release image scan evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -301,10 +290,14 @@ jobs:
         run: python3 tests/e2e/origin_destinations.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Qualify request rules, security ordering, rewritten URL purge, and IPv6
         run: python3 tests/e2e/request_rules.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
+      - name: Qualify the shared cache of a PoP with three real edge hosts
+        run: CDNF_PEER_RUNTIME_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci python3 tests/e2e/peer_cache.py
       - name: Qualify edge serving without Vector DNS
         run: python3 tests/e2e/edge_telemetry_startup.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Qualify one request count across raw rows, rollups, analytics, export, Log Push and Grafana
         run: python3 tests/e2e/telemetry_count_parity.py --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci --core-image cdnfoundry/core:ci
+      - name: Qualify the packet filter with real IPv4 and IPv6 packets in disposable namespaces
+        run: PACKET_FILTER_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:ci python3 tests/e2e/packet_filter.py
       - name: Qualify compiled DNS services and telemetry outage serving
         run: |
           if ! sudo -E python3 tests/e2e/dns_images.py > /tmp/cdnfoundry-dns-images.log 2>&1; then
@@ -572,7 +565,7 @@ jobs:
       - name: Install documentation dependencies
         run: npm ci --prefix docs
       - name: Audit documentation dependencies
-        run: npm audit --prefix docs --audit-level=high
+        run: python3 scripts/ci/dependency_audit.py docs
       - name: Validate and build documentation
         env:
           DOCS_SITE_URL: https://cdnfoundry.github.io/CDNFoundry
@@ -690,7 +683,7 @@ jobs:
           WORKFLOW_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          images=(core web edge-control edge-runtime edge-agent edge-gateway mmdb-updater lightning-stream)
+          images=(core web edge-control edge-runtime edge-agent edge-gateway mmdb-updater lightning-stream control-db)
           aliases=()
           # A rebuilt image with identical content reproduces the same digest. Sigstore
           # then reports the entry as already recorded (HTTP 409); accept only that
@@ -852,6 +845,12 @@ jobs:
         with:
           subject-name: ghcr.io/cdnfoundry/cdnfoundry-lightning-stream
           subject-digest: ${{ steps.publish.outputs.lightning_stream }}
+          push-to-registry: true
+      - name: Attest builder-generated SLSA provenance for control-db
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-name: ghcr.io/cdnfoundry/cdnfoundry-control-db
+          subject-digest: ${{ steps.publish.outputs.control_db }}
           push-to-registry: true
       - name: Normalize release evidence permissions
         if: always()

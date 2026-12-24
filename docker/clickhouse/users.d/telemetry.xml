@@ -32,6 +32,7 @@
       <networks><ip>::/0</ip></networks>
       <grants>
         <query>GRANT INSERT ON cdnf.edge_events</query>
+        <query>GRANT INSERT ON cdnf.edge_count_events</query>
         <query>GRANT INSERT ON cdnf.origin_probe_observations</query>
         <query>GRANT INSERT ON cdnf.dns_events</query>
         <!-- dns_events.served_domain_id is computed from the served-zone dictionary as each event is inserted. -->
@@ -73,6 +74,8 @@
         <query>GRANT ALTER DELETE ON cdnf.edge_daily</query>
         <query>GRANT ALTER DELETE ON cdnf.dns_daily</query>
         <query>GRANT ALTER DELETE ON cdnf.edge_traffic_daily</query>
+        <query>GRANT ALTER DELETE ON cdnf.edge_latency_hourly</query>
+        <query>GRANT ALTER DELETE ON cdnf.edge_latency_daily</query>
         <query>GRANT ALTER DELETE ON system.*</query>
       </grants>
     </cdnf_zones>
@@ -103,6 +106,8 @@
         <query>GRANT SELECT ON cdnf.edge_traffic_1m</query>
         <query>GRANT SELECT ON cdnf.edge_traffic_hourly</query>
         <query>GRANT SELECT ON cdnf.edge_traffic_daily</query>
+        <query>GRANT SELECT ON cdnf.edge_latency_hourly</query>
+        <query>GRANT SELECT ON cdnf.edge_latency_daily</query>
         <query>GRANT SELECT ON cdnf.edge_usage_5m</query>
         <query>GRANT SELECT ON cdnf.edge_usage_hourly</query>
         <query>GRANT SELECT ON cdnf.edge_usage_hourly_start</query>
@@ -110,6 +115,7 @@
         <query>GRANT SELECT ON cdnf.edge_volume_1m</query>
         <query>GRANT SELECT ON cdnf.edge_volume_hourly</query>
         <query>GRANT SELECT ON cdnf.tls_failures_hourly</query>
+        <query>GRANT SELECT ON cdnf.rule_matches_hourly</query>
         <query>GRANT SELECT ON cdnf.challenge_hourly</query>
         <query>GRANT SELECT ON cdnf.dns_traffic_1m</query>
         <query>GRANT SELECT ON cdnf.dns_top_names</query>

@@ -33,10 +33,11 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `clickhouse`, `clickhouse-keeper`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
+| `--provider` `PROVIDER` | Who owns the host or its network (a cloud, a data centre, or your own); the topology review compares it. An empty value clears it |
 | `--hostname` `HOSTNAME` | Public host name of the node |
 | `--public-ipv4` `PUBLIC_IPV4` | Public IPv4 address (required) |
 | `--public-ipv6` `PUBLIC_IPV6` | Public IPv6 address |
@@ -46,6 +47,9 @@ Add a host to the plan.
 | `--monitor-ipv6` `MONITOR_IPV6` | IPv6 address the monitoring role reaches this node on |
 | `--log-ipv4` `LOG_IPV4` | IPv4 address the log collector reaches this node on |
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
+| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN that joins the control node with the application and database nodes |
+| `--database-member` `DATABASE_MEMBER` | What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica (one of `standby`, `witness`, `replica`) |
+| `--application-server` `APPLICATION_SERVER` | What serves the panels and the API of a control or application node: PHP-FPM (default) or the optional Octane mode (one of `fpm`, `octane`) |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |
@@ -58,7 +62,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `clickhouse`, `clickhouse-keeper`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -106,6 +110,24 @@ Remove the one-time bootstrap token after successful mTLS enrollment.
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
 
+## clickhouse
+
+The optional ClickHouse cluster: show it (`status`), show a change first (`plan`), turn it on or off (`enable`, `disable`), add, remove or replace a server or Keeper member (`add`, `remove`, `replace`), move old data to an S3 service (`cold-storage`), set the server memory (`configure`), or undo an unfinished change (`rollback`).
+
+| Option | Meaning |
+| --- | --- |
+| `--change` `CHANGE` | plan: which change to show (one of `enable`, `disable`, `add`, `remove`, `replace`) |
+| `--member` `MEMBER` | add, remove, replace: the node |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place; it must be installed |
+| `--shard` `SHARD` | add: the shard the server joins (default 1; the next number starts a new shard, after which one server cannot be restored) |
+| `--keeper` `KEEPER` | enable: a clickhouse-keeper node; give it three times |
+| `--failed` | remove, replace: the old node is dead; do not contact it |
+| `--cold-mode` `COLD_MODE` | cold-storage: turn the S3 volume on or off (one of `enabled`, `disabled`) |
+| `--endpoint` `ENDPOINT` | cold-storage: the S3 URL with the bucket in its path, for example `https://s3.example.test/telemetry` |
+| `--region` `REGION` | cold-storage: the S3 region, when the service needs one |
+| `--after-days` `AFTER_DAYS` | cold-storage: parts older than this move to the S3 service (default 30) |
+| `--memory-mb` `MEMORY_MB` | configure: the memory limit of each ClickHouse server (default 4096) |
+
 ## configure-backups
 
 Set up backup settings.
@@ -152,6 +174,14 @@ Store a control-plane-created edge UUID and one-time bootstrap token.
 | `--edge-id` `EDGE_ID` | Edge identifier shown in the admin panel (required) |
 | `--bootstrap-token-file` `BOOTSTRAP_TOKEN_FILE` | File that holds the one-time enrollment token |
 | `--bootstrap-token-stdin` | Read the one-time enrollment token from standard input |
+
+## configure-hub-telemetry
+
+Send the telemetry of edge and DNS hosts through the hubs of their region, or straight to ClickHouse again.
+
+| Option | Meaning |
+| --- | --- |
+| `--mode` `MODE` | enabled sends through the hubs; draining sends straight to ClickHouse again while the hubs deliver what they hold; disabled then removes the hub collectors (one of `enabled`, `draining`, `disabled`; required) |
 
 ## configure-logs
 
@@ -330,6 +360,17 @@ Demote the active node, then promote the standby, losing no committed write.
 | `--deploy-dir` `DEPLOY_DIR` | No description. |
 | `--ssh-command` `SSH_COMMAND` | command used to reach a node; replaceable for tests |
 
+## database
+
+Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`).
+
+| Option | Meaning |
+| --- | --- |
+| `--node` `NODE` | add-replica, remove-replica and replace: the database node |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place, added with add-node --disabled |
+| `--change` `CHANGE` | plan: which change to show (one of `enable`, `disable`, `switchover`, `add-replica`, `remove-replica`, `replace`) |
+| `--mode` `MODE` | pooler: turn connection pooling in transaction mode on or off (one of `enabled`, `disabled`) |
+
 ## deploy
 
 Review, then install every host that is not installed yet, in start order.
@@ -357,6 +398,12 @@ Check the repository and the local tools.
 | Option | Meaning |
 | --- | --- |
 | `--json` | Print the result as JSON |
+
+## host-network
+
+The optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is.
+
+No options beyond the shared ones.
 
 ## init
 
@@ -406,6 +453,22 @@ Certificates for the control, grafana, and telemetry names.
 | `--cert-file` `CERT_FILE` | PEM certificate chain, your certificate first (set) |
 | `--key-file` `KEY_FILE` | PEM private key without a password (set) |
 
+## monitoring
+
+Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`).
+
+| Option | Meaning |
+| --- | --- |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`, `disable`) |
+| `--service` `SERVICE` | prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host (one of `alertmanager`, `central`, `grafana`, `loki`, `prometheus`) |
+| `--member` `MEMBER` | the node to add, remove or replace |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place; it must be installed |
+| `--region` `REGION` | prometheus: the region of the pair (default the node's region) |
+| `--retention-days` `RETENTION_DAYS` | configure: days of detail a regional Prometheus keeps (default 15) |
+| `--retention-gb` `RETENTION_GB` | configure: the most disk a regional Prometheus uses (default 50) |
+| `--regional-memory-mb` `REGIONAL_MEMORY_MB` | configure: memory limit of a regional Prometheus (default 4096) |
+| `--central-memory-mb` `CENTRAL_MEMORY_MB` | configure: memory limit of a central Prometheus (default 2048) |
+
 ## move-control-database
 
 Move the control database from the embedded PostgreSQL to a server you operate, through a verified backup and restore.
@@ -419,6 +482,36 @@ Move the control database from the embedded PostgreSQL to a server you operate, 
 | `--sslmode` `SSLMODE` | verify-full (default) or verify-ca |
 | `--ca-file` `CA_FILE` | PEM file with the CA certificates that sign the server certificate |
 | `--confirm` `CONFIRM` | type MOVE CONTROL DATABASE to proceed |
+
+## network
+
+The private network between nodes: show the path of every pair (`plan`), accept and apply it (`apply`), check every link (`status`), renew keys (`rotate`), undo the last change (`rollback`), or turn it off (`disable`).
+
+| Option | Meaning |
+| --- | --- |
+| `--range4` `RANGE4` | IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses |
+| `--range6` `RANGE6` | IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64) |
+| `--port` `PORT` | First UDP port of the tunnel (default 51830) |
+| `--node` `NODE` | rotate: only these nodes (default every node with a tunnel) |
+| `--json` | Print the result as JSON |
+
+## node
+
+Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and shared addresses (`nameservers`).
+
+| Option | Meaning |
+| --- | --- |
+| `--node` `NODE` | the node to change; add it to the plan with add-node first |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `change-role`) |
+| `--role` `ROLE` | change-role: the role the node gets (edge and dns-edge, dns and dns-edge) (one of `edge`, `dns`, `dns-edge`) |
+| `--country` `COUNTRY` | add, change-role: ISO country code of a new PoP (it places the PoP in Geo-DNS) |
+| `--continent` `CONTINENT` | add, change-role: continent code of a new PoP |
+| `--drain-seconds` `DRAIN_SECONDS` | remove, change-role: wait at least this long after DNS stops publishing a PoP before it stops (default: the TTL of the routing records) |
+| `--ns1` `NS1` | nameservers: the DNS node that answers for ns1 |
+| `--ns2` `NS2` | nameservers: the DNS node that answers for ns2 |
+| `--address` `ADDRESS` | nameservers: a shared nameserver address (marked shared in the System DNS identity); pair it with --nodes or --forget |
+| `--nodes` `NODES` | nameservers --address: the DNS nodes that announce the address, comma separated, at least two (for example dns-1,dns-2,dns-3) |
+| `--forget` | nameservers --address: drop Fleet's record of the address after it is out of the System DNS identity |
 
 ## node-ssh
 
@@ -442,6 +535,16 @@ Show the distributed object store (`status`), show a change first (`plan`), add,
 | `--failed` | replace: the old node is dead; do not contact it and rebuild its copies from the others |
 | `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`) |
 
+## packet-filter
+
+The optional XDP packet filter of an edge or DNS host: attach it and keep it only if the host still answers (`enable`), detach it at once (`disable`), or show what it does (`status`).
+
+| Option | Meaning |
+| --- | --- |
+| `--syn-per-second` `SYN_PER_SECOND` | New TCP connections accepted from one IPv4 address or IPv6 /64 (default 1000) |
+| `--udp-per-second` `UDP_PER_SECOND` | UDP packets accepted from one IPv4 address or IPv6 /64 (default 10000) |
+| `--interface` `INTERFACE` | Public interface to attach to; repeat for several (default: the interfaces of the default routes) |
+
 ## patches
 
 Security patches of the running release: check, install, and automatic installs.
@@ -451,6 +554,15 @@ Security patches of the running release: check, install, and automatic installs.
 | `--window` `WINDOW` | maintenance window for auto on, HH:MM-HH:MM in this machine's local time |
 | `--passphrase-file` `PASSPHRASE_FILE` | for auto on: file with the vault passphrase that the timer uses (mode 600) |
 | `--no-fetch` | check without fetching tags from origin |
+
+## peer-cache
+
+One cache per PoP, off by default: turn it on or off for a PoP (`enable`, `disable`), enter a host's private address when the private network does not choose it (`address`), or show what each PoP has (`status`). `apply-config` deploys the change.
+
+| Option | Meaning |
+| --- | --- |
+| `--ipv4` `IPV4` | The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both |
+| `--ipv6` `IPV6` | The host's private IPv6 address |
 
 ## public-key
 
@@ -607,6 +719,15 @@ Test that Fleet can log in to hosts over SSH (the same test as Fleet web).
 | --- | --- |
 | `--node` `NODE` | repeatable; default is every host |
 
+## topology
+
+Review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something.
+
+| Option | Meaning |
+| --- | --- |
+| `--json` | Print the result as JSON |
+| `--offline` | Do not read the control plane; skip the rules that need its nameserver addresses |
+
 ## trust-release-key
 
 Trust the Ed25519 public key that signs release manifests.
@@ -622,10 +743,11 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `control`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `usage`) |
+| `--role` `ROLE` | Node role (one of `application`, `clickhouse`, `clickhouse-keeper`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
+| `--provider` `PROVIDER` | Who owns the host or its network (a cloud, a data centre, or your own); the topology review compares it. An empty value clears it |
 | `--hostname` `HOSTNAME` | Public host name of the node |
 | `--public-ipv4` `PUBLIC_IPV4` | Public IPv4 address |
 | `--public-ipv6` `PUBLIC_IPV6` | Public IPv6 address |
@@ -635,6 +757,9 @@ Change a host in the plan.
 | `--monitor-ipv6` `MONITOR_IPV6` | IPv6 address the monitoring role reaches this node on |
 | `--log-ipv4` `LOG_IPV4` | IPv4 address the log collector reaches this node on |
 | `--log-ipv6` `LOG_IPV6` | IPv6 address the log collector reaches this node on |
+| `--private-address` `PRIVATE_ADDRESS` | Address on the private network or VPN that joins the control node with the application and database nodes |
+| `--database-member` `DATABASE_MEMBER` | What a database node does: the synchronous standby, the etcd witness, or an asynchronous replica (one of `standby`, `witness`, `replica`) |
+| `--application-server` `APPLICATION_SERVER` | What serves the panels and the API of a control or application node: PHP-FPM (default) or the optional Octane mode (one of `fpm`, `octane`) |
 | `--release` `RELEASE` | Release manifest version to deploy to this node |
 | `--extra-env` `EXTRA_ENV` | Extra KEY=VALUE environment setting for this node; repeat for more |
 | `--disabled` | Keep the node in the plan but deploy nothing to it |

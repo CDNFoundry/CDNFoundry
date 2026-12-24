@@ -27,6 +27,9 @@ const (
 	usageMaximumLostMarker = 288 // one day of buckets
 	usageJournalReports    = 2000
 	usageJournalBytes      = 10 << 20
+	// A request carries at most this much of reports, and always at least one. The control listener accepts 4 MiB,
+	// which fits the largest single report a cell can close.
+	usageBatchBytes = 1 << 20
 )
 
 var (
@@ -145,10 +148,15 @@ func (j *usageJournal) bound() {
 }
 
 func (j *usageJournal) batch() []usageReport {
-	if len(j.Reports) > usageBatchSize {
-		return j.Reports[:usageBatchSize]
+	count, total := 0, 0
+	for _, report := range j.Reports {
+		total += report.size()
+		if count == usageBatchSize || (count > 0 && total > usageBatchBytes) {
+			break
+		}
+		count++
 	}
-	return j.Reports
+	return j.Reports[:count]
 }
 
 // acknowledge removes every report the control plane answered, whatever the answer: accepted, a duplicate and a refusal are all final.
@@ -191,7 +199,7 @@ func (c *client) pullUsage(endpoint string, journal *usageJournal) {
 		return
 	}
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return
 	}

@@ -130,6 +130,9 @@ test('the rewrite list reads what the origin receives, and its presets ask for o
     await expect(rows.nth(1).getByText('Disabled', { exact: true })).toBeVisible();
     await expect(rows.nth(2)).toContainText('Prefix /api to nothing');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    // Away from the rows, so that no tooltip or row highlight is in the picture.
+    await page.mouse.move(0, 0);
+    await expect(page.locator('.tippy-box')).toHaveCount(0);
     await expect(page.locator('.fi-ta')).toHaveScreenshot('request-rules-rewrites.png');
     await expectAccessible(page);
 

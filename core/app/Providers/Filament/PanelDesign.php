@@ -2,7 +2,12 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Admin\Pages\AdminDashboard;
+use App\Filament\Domain\Pages\DomainDashboard;
 use App\Filament\InitialsAvatarProvider;
+use App\Filament\Shared\ProtectionNotices;
+use App\Support\Season;
+use Closure;
 use Filament\Panel;
 use Filament\Support\Colors\Color;
 use Filament\View\PanelsRenderHook;
@@ -33,6 +38,8 @@ class PanelDesign
     {
         PhosphorIcons::register();
 
+        self::decorate($panel);
+
         return $panel
             ->defaultAvatarProvider(InitialsAvatarProvider::class)
             ->viteTheme('resources/css/filament/shared/theme.css')
@@ -48,6 +55,27 @@ class PanelDesign
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->globalSearchDebounce('300ms')
             ->spa()
-            ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => Blade::render('<x-ui.sidebar-footer />'));
+            ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => Blade::render('<x-ui.sidebar-footer />'))
+            ->renderHook(PanelsRenderHook::BODY_START, fn (): string => ProtectionNotices::banner());
+    }
+
+    /** The decoration of a new year, when the control plane's date falls in one. See App\Support\Season. */
+    private static function decorate(Panel $panel): void
+    {
+        $dashboards = [AdminDashboard::class, DomainDashboard::class];
+        $hook = fn (string $view, array $data = []): Closure => function () use ($view, $data): string {
+            $season = Season::current();
+
+            return $season === null ? '' : view("components.season.{$view}", ['season' => $season, ...array_map(value(...), $data)])->render();
+        };
+
+        $panel
+            ->renderHook(PanelsRenderHook::HEAD_START, $hook('script'))
+            ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, $hook('toggle'))
+            ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, $hook('banner', ['greet' => false]))
+            ->renderHook(PanelsRenderHook::SIMPLE_PAGE_START, $hook('banner'))
+            ->renderHook(PanelsRenderHook::SIMPLE_PAGE_START, $hook('fall'))
+            ->renderHook(PanelsRenderHook::PAGE_START, $hook('banner', ['name' => fn (): ?string => auth()->user()?->name]), $dashboards)
+            ->renderHook(PanelsRenderHook::PAGE_START, $hook('fall'), $dashboards);
     }
 }

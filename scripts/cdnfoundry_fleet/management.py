@@ -52,12 +52,97 @@ def dns_records(state: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[
             {"name": f"telemetry.{operator}", "key": "telemetry", "node": watcher, "ips": ips(nodes[watcher]), "use": "Edges send logs and metrics here (TCP 8444)"},
         ]
     glue: list[dict[str, Any]] = []
-    dns_nodes = [n for n in sorted(nodes) if nodes[n]["role"] in {"dns", "dns-edge"} and nodes[n].get("enabled", True)]
-    for i, label in enumerate(("ns1", "ns2")):
-        if dns_nodes:
-            n = dns_nodes[i % len(dns_nodes)]
-            glue.append({"name": f"{label}.{platform}", "key": None, "node": n, "ips": ips(nodes[n]), "use": "Public nameserver of the platform"})
+    for label, n in nameserver_holders(state).items():
+        glue.append({"name": f"{label}.{platform}", "key": None, "node": n, "ips": ips(nodes[n]), "use": "Public nameserver of the platform"})
     return records, glue
+
+
+NAMESERVER_LABELS = ("ns1", "ns2")
+
+
+def nameserver_holders(state: dict[str, Any]) -> dict[str, str]:
+    """The DNS node behind each platform nameserver name.
+
+    A pinned mapping (`global.nameservers`, written by the node lifecycle before it adds or removes a DNS node) wins, so a
+    change to the set of DNS nodes never moves a name the registrar's glue points at. Without one, the first two enabled DNS
+    nodes by name hold ns1 and ns2, as at the first install.
+    """
+    nodes = state["nodes"]
+    pinned = state["global"].get("nameservers") or {}
+    if pinned:
+        return {label: pinned[label] for label in NAMESERVER_LABELS if pinned.get(label) in nodes}
+    dns_nodes = [n for n in sorted(nodes) if nodes[n]["role"] in {"dns", "dns-edge"} and nodes[n].get("enabled", True)]
+    return {label: dns_nodes[i % len(dns_nodes)] for i, label in enumerate(NAMESERVER_LABELS)} if dns_nodes else {}
+
+
+def keep_nameservers(before: dict[str, Any], candidate: dict[str, Any]) -> None:
+    """Pin ns1 and ns2 where they are when a DNS node joins a fleet that already has two, so the new node never takes a name.
+
+    Until the second DNS node exists the names follow the node order, as at the first install.
+    """
+    if before["global"].get("nameservers"):
+        return
+    holders = nameserver_holders(before)
+    if len(set(holders.values())) == len(NAMESERVER_LABELS):
+        candidate["global"]["nameservers"] = dict(holders)
+
+
+def validate_nameservers(state: dict[str, Any]) -> None:
+    pinned = state["global"].get("nameservers")
+    if pinned is None:
+        return
+    if not isinstance(pinned, dict) or set(pinned) != set(NAMESERVER_LABELS):
+        raise ValidationError("global.nameservers must name the node of ns1 and of ns2")
+    for label in NAMESERVER_LABELS:
+        node = state["nodes"].get(pinned[label])
+        if node is None or node["role"] not in {"dns", "dns-edge"} or not node.get("enabled", True):
+            raise ValidationError(f"{label} points at {pinned[label]}, which is not an enabled DNS node. Point {label} at another DNS node first (node nameservers)")
+    released = state["global"].get("nameserver_released", {})
+    if not isinstance(released, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in released.items()):
+        raise ValidationError("global.nameserver_released must map node names to times")
+
+
+def shared_addresses(state: dict[str, Any]) -> dict[str, list[str]]:
+    """The DNS nodes that announce each shared nameserver address (`global.shared_addresses`), as the operator recorded them.
+
+    An address several DNS nodes announce, for example by anycast the operator routes, belongs to no single node. Fleet
+    never announces or withdraws a route; it only keeps this record so it can tell when a node is one of the last two.
+    """
+    recorded = state["global"].get("shared_addresses") or {}
+    return {address: sorted(nodes) for address, nodes in sorted(recorded.items())}
+
+
+def shared_addresses_of(state: dict[str, Any], name: str) -> list[str]:
+    return [address for address, nodes in shared_addresses(state).items() if name in nodes]
+
+
+def drop_from_shared_addresses(candidate: dict[str, Any], name: str) -> None:
+    """Forget `name` in every shared address, and an address that no node serves any more, when a node leaves the DNS role."""
+    recorded = candidate["global"].get("shared_addresses")
+    if not recorded:
+        return
+    kept = {address: [n for n in nodes if n != name] for address, nodes in recorded.items()}
+    candidate["global"]["shared_addresses"] = {address: nodes for address, nodes in kept.items() if nodes}
+
+
+def validate_shared_addresses(state: dict[str, Any]) -> None:
+    recorded = state["global"].get("shared_addresses")
+    if recorded is None:
+        return
+    if not isinstance(recorded, dict):
+        raise ValidationError("global.shared_addresses must map each shared address to the DNS nodes that serve it")
+    for address, nodes in recorded.items():
+        try:
+            ipaddress.ip_address(address)
+        except ValueError as exc:
+            raise ValidationError(f"global.shared_addresses has {address!r}, which is not an IP address") from exc
+        if not isinstance(nodes, list) or not nodes or len(set(nodes)) != len(nodes) or not all(isinstance(n, str) for n in nodes):
+            raise ValidationError(f"The shared address {address} needs a list of different DNS nodes")
+        for name in nodes:
+            node = state["nodes"].get(name)
+            if node is None or node["role"] not in {"dns", "dns-edge"} or not node.get("enabled", True):
+                raise ValidationError(f"The shared address {address} lists {name}, which is not an enabled DNS node. "
+                                      f"Record the nodes that serve it again (node nameservers --address {address} --nodes ...)")
 
 
 def ha_records(state: dict[str, Any], standby_name: str, standby_address: str) -> list[dict[str, Any]]:

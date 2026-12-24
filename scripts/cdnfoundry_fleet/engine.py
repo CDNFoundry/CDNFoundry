@@ -10,14 +10,23 @@ import copy
 import hashlib
 import json
 import shlex
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
 from . import actions, databases, impact, manifest as mf, provision as tmpfs_material, release_trust as trust, rollout as ro
 from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
+from .actions import sync_script
 from .control_cli import Runner, bundle_digest
+from . import network
+from .database_ops import DatabaseOps
+from .network_ops import NetworkOps, last_status
 from .object_store_ops import ObjectStoreOps
+from .clickhouse_cluster_ops import ClickHouseOps
+from .monitoring_cluster_ops import MonitoringOps
+from .node_lifecycle_ops import NodeLifecycleOps
 from .inventory import collect as collect_inventory, redact
 from .progress import Tracker, plan_steps
 from .render import Renderer
@@ -55,7 +64,9 @@ class FleetEngine:
         self.events: list[dict[str, Any]] = []
         self._prepared: set[str] = set()
         self._geo: tuple[str | None, str | None] = (None, None)
+        self._enroll_withdrawn = False
         self.release_verifier: Callable[..., trust.PublishedRelease] = _verify_release_online
+        self.changing_network = False
 
     # -- state ------------------------------------------------------------------------------------------
     def state(self) -> dict[str, Any]:
@@ -128,6 +139,9 @@ class FleetEngine:
 
     def mark_installed(self, name: str) -> None:
         atomic_json(self.work / "deploy" / "installed.json", sorted(self.installed() | {name}))
+
+    def forget_installed(self, name: str) -> None:
+        atomic_json(self.work / "deploy" / "installed.json", sorted(self.installed() - {name}))
 
     def deploy_session(self) -> dict[str, Any] | None:
         """What the last install was asked to do, kept until it succeeds so an interrupted install can continue."""
@@ -244,6 +258,8 @@ class FleetEngine:
         blockers = self.deploy_blockers(pending)
         if blockers:
             raise ValidationError("Cannot deploy yet: " + "; ".join(blockers))
+        self.sync_network(say)
+        state = self.state()
         waiting = mg.unready(state, self.work, self.check_dns())
         if waiting:
             for _key, reason in waiting:
@@ -474,7 +490,10 @@ class FleetEngine:
         return actions.plan_bootstrap(name, state["global"]["release"], enroll=self._needs_enrollment(state, name), prepull=self.release_manifest() is not None,
                                       provision=tmpfs_material.needs_material(state["nodes"][name]["role"]))
 
-    def bootstrap(self, name: str, *, country: str | None = None, continent: str | None = None, log: Callable[[str], None] | None = None) -> actions.Outcome:
+    def bootstrap(self, name: str, *, country: str | None = None, continent: str | None = None, log: Callable[[str], None] | None = None,
+                  withdrawn: bool = False) -> actions.Outcome:
+        """Install one host. With `withdrawn`, a PoP is enrolled with its service endpoint withdrawn: the node lifecycle releases it."""
+        self.sync_network(log)
         plan = self.bootstrap_plan(name)
         state = self.state()
         if any(s.kind == "enroll" for s in plan.steps) and not (country and continent):
@@ -483,6 +502,7 @@ class FleetEngine:
         if release is None:
             raise ValidationError("No signed release is set. Run `cdnfoundry-fleet set-release --manifest release.json` first: Fleet installs only signed releases.")
         self._geo = (country, continent)
+        self._enroll_withdrawn = withdrawn
         self._render(state)
         engine = self._engine(state)
         engine.enroll = self._enroll
@@ -544,10 +564,15 @@ class FleetEngine:
             return False, "no control node with stored SSH access to enroll against"
         country, continent = self._geo
         command = (f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:edges:enroll {shlex.quote(name)} --country={shlex.quote(country or '')} --continent={shlex.quote(continent or '')}")
+        if state["nodes"][name].get("region"):
+            # The same region label decides which hubs Fleet offers the PoP, so the panel can count a hub's region.
+            command += f" --region={shlex.quote(state['nodes'][name]['region'])}"
         if state["nodes"][name]["role"] == "hub":
             # A hub relays the change log. It has no cells, no pool, and no service address.
             command += " --hub"
         else:
+            if self._enroll_withdrawn:
+                command += " --withdrawn"
             command += f" --ipv4={shlex.quote(state['nodes'][name]['public_ipv4'])}" + (f" --ipv6={shlex.quote(state['nodes'][name]['public_ipv6'])}" if state['nodes'][name].get('public_ipv6') else "")
         r = self.transport.run(targets[control], command)
         if not r.ok:
@@ -592,11 +617,74 @@ class FleetEngine:
     def apply_config(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
         if self.held_rollout():
             raise ValidationError("A rollout in waves is held; resume it with `rollout resume`, or return its hosts with `rollout rollback`, before a config change")
+        self.sync_network(log)
         plan, _ = self.config_plan()
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
         current = self.release_manifest() or {"release": state["global"]["release"], "roles": {}, "images": {}}
         return self._engine(state).apply(plan, current, log=log or self.say)
+
+    def enroll(self, name: str, *, country: str, continent: str, withdrawn: bool = False) -> tuple[bool, str]:
+        """Enroll an installed host that becomes a PoP (a DNS node that gets the edge role), and render its bundle."""
+        self._geo, self._enroll_withdrawn = (country, continent), withdrawn
+        return self._enroll(name)
+
+    def _control_node(self, state: dict[str, Any]) -> str:
+        control = next((n for n, v in sorted(state["nodes"].items()) if v["role"] == "control" and v.get("enabled", True)
+                        and (state.get("ha") or {}).get("standby") != n), None)
+        if control is None or control not in self.targets(state):
+            raise FleetError("No enabled control node with stored SSH access")
+        return control
+
+    def edge_lifecycle(self, action: str, name: str) -> dict[str, Any]:
+        """Run `cdnf:edges:lifecycle` on the active control node and return the JSON line it printed."""
+        state = self.state()
+        target = self.targets(state)[self._control_node(state)]
+        r = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:edges:lifecycle {shlex.quote(action)} {shlex.quote(name)}", timeout=120)
+        try:
+            return json.loads((r.stdout or "").strip().splitlines()[-1])
+        except (ValueError, IndexError) as exc:
+            raise FleetError(f"The control plane did not answer {action} {name}: {(r.stderr or r.stdout).strip()[-200:]}") from exc
+
+    def nameserver_addresses(self) -> dict[str, Any]:
+        """Run `cdnf:dns:nameserver-addresses` on the active control node: every platform and customer pair nameserver."""
+        state = self.state()
+        target = self.targets(state)[self._control_node(state)]
+        r = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && docker compose --env-file .env.prod exec -T core php artisan cdnf:dns:nameserver-addresses", timeout=120)
+        try:
+            return json.loads((r.stdout or "").strip().splitlines()[-1])
+        except (ValueError, IndexError) as exc:
+            raise FleetError(f"The control plane did not list the nameserver addresses: {(r.stderr or r.stdout).strip()[-200:]}") from exc
+
+    def topology_review(self, *, control_plane: bool = True) -> dict[str, Any]:
+        """The topology review of the inventory, the hardware Fleet last read, and the nameserver addresses of the control plane.
+
+        Reads only. When the control plane cannot be read, or `control_plane` is False, the rules that need it are skipped and say so.
+        """
+        from . import topology
+
+        answer: dict[str, Any] | None = None
+        problem = "not read, as asked" if not control_plane else ""
+        if control_plane:
+            try:
+                answer = self.nameserver_addresses()
+            except (FleetError, KeyError, OSError) as exc:
+                problem = str(exc)[:200]
+        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem, links=last_status(self.work))
+
+    def run_on(self, name: str, command: str) -> str:
+        """Run a command in a node's deploy directory; raise FleetError on a non-zero exit."""
+        target = self.targets().get(name)
+        if target is None:
+            raise FleetError(f"No SSH login saved for {name}")
+        r = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && {command}", timeout=900)
+        if not r.ok:
+            raise FleetError(f"{name}: `{command[:80]}` failed ({r.code}): {(r.stderr or r.stdout).strip()[-300:]}")
+        return r.stdout
+
+    def node_lifecycle_ops(self) -> "NodeLifecycleOps":
+        """Add, remove and re-role nodes without interrupting traffic, wired to this engine."""
+        return NodeLifecycleOps(self, say=self.say)
 
     def object_store_ops(self) -> "ObjectStoreOps":
         """The node lifecycle of the distributed object store, wired to this engine's deploys and SSH logins."""
@@ -610,6 +698,62 @@ class FleetEngine:
             return result.stdout
 
         return ObjectStoreOps(self.store, self.work, run, self.apply_config, say=self.say)
+
+    def push_bundle(self, name: str) -> None:
+        """Replace one installed node's deployment directory with its current bundle, in place, without starting anything."""
+        state = self.state()
+        target = self.targets(state)[name]
+        self._render(state)
+        release = (self.release_manifest() or {}).get("release") or state["global"]["release"]
+        with tempfile.TemporaryDirectory(prefix="cdnf-push-") as staged:
+            bundle = Path(staged) / "bundle"
+            shutil.copytree(self.output_dir / name, bundle)
+            (bundle / "RELEASE").write_text(f"{release}\n", encoding="utf-8")
+            self.transport.upload_tree(target, bundle, f"{actions.REMOTE_ROOT}.next", keep_previous=False)
+        r = self.transport.run(target, sync_script(f"{actions.REMOTE_ROOT}.next", actions.REMOTE_ROOT, keep_good_copy=True)
+                               + f"; rm -rf {actions.REMOTE_ROOT}.next")
+        if not r.ok:
+            raise FleetError(f"{name}: updating the bundle failed: {(r.stderr or r.stdout).strip()[-300:]}")
+
+    def network_ops(self) -> NetworkOps:
+        """The private network between nodes: plan, apply, status, rotate, rollback, and disable."""
+        return NetworkOps(self, say=self.say)
+
+    def sync_network(self, log: Callable[[str], None] | None = None) -> None:
+        """Once the network is on, a node or a role that was added or removed gets its paths before anything is rendered."""
+        if self.changing_network:
+            return
+        reasons = network.pending(self.state())
+        if reasons:
+            (log or self.say)("private network: " + "; ".join(reasons[:5]) + (" and more" if len(reasons) > 5 else ""))
+            NetworkOps(self, say=log or self.say).apply(redeploy=False)
+
+    def monitoring_ops(self) -> "MonitoringOps":
+        """The members of the monitoring cluster, wired to this engine's deploys and SSH logins."""
+        return MonitoringOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed, say=self.say)
+
+    def clickhouse_ops(self) -> "ClickHouseOps":
+        """The ClickHouse cluster, wired to this engine's deploys and SSH logins."""
+        return ClickHouseOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed, say=self.say,
+                             sync_network=self.sync_network)
+
+    def database_ops(self) -> "DatabaseOps":
+        """Automatic database failover, wired to this engine's deploys and SSH logins."""
+        def run(node: dict[str, Any], command: str, stdin: str | None) -> str:
+            target = self.targets().get(node["name"])
+            if target is None:
+                raise FleetError(f"No SSH login saved for {node['name']}")
+            result = self.transport.run(target, f"cd {actions.REMOTE_ROOT} && {command}", stdin=stdin.encode() if stdin is not None else None, timeout=3600)
+            if not result.ok:
+                raise FleetError(f"{node['name']}: a database step failed ({result.code}): {(result.stderr or result.stdout).strip()[-300:]}")
+            return result.stdout
+
+        def install(name: str) -> None:
+            outcome = self.bootstrap(name, log=self.say)
+            if not outcome.ok:
+                raise FleetError(f"Installing {name} stopped at {outcome.failed}: {outcome.detail}")
+
+        return DatabaseOps(self.store, self.work, run=run, push=self.push_bundle, install=install, apply_config=self.apply_config, say=self.say)
 
     def reconcile_origin_probe(self) -> actions.Outcome:
         """Apply changes to the optional worker using the installed release and recorded service hashes."""
@@ -1098,7 +1242,7 @@ class FleetEngine:
         roles = {n: v["role"] for n, v in state["nodes"].items()}
         mon = state["features"]["monitoring"]
         hosts = {n for n, v in state["nodes"].items() if v["role"] == "monitoring"} | ({n for n, v in state["nodes"].items() if v["role"] == "control"} if mon["mode"] == "colocated" else set())
-        checks = run_checks(self.transport, targets, state["global"]["release"], roles, hosts, self.progress)
+        checks = run_checks(self.transport, targets, state["global"]["release"], roles, hosts, self.progress, state=state)
         missing = [n for n in state["nodes"] if n not in targets and (only is None or n in only)]
         extra = [Check(n, "SSH access stored", False, "run node-ssh") for n in missing]
         ingress = self.work / "ha" / "ingress.crt"
@@ -1114,6 +1258,9 @@ class FleetEngine:
                 verified = -1
             if verified == 0:
                 extra.append(Check("fleet", "A verified backup exists", False, "the recovery point is nothing; run `backup-now`"))
+        if network.enabled(state):
+            for link in NetworkOps(self).status()["links"]:
+                extra.append(Check(" <-> ".join(link["nodes"]), f"Private network link ({link['path'] or 'missing'})", not link["problem"], link["problem"]))
         return checks + extra
 
     def security_status(self) -> list[dict[str, Any]]:
@@ -1496,6 +1643,16 @@ class StandbySetup:
             )
         return found[0]
 
+    def network_addresses(self, active: str, name: str, target: Target, host: str, options: dict[str, Any]) -> tuple[str, str]:
+        """Give the pair a path before the standby is added: (standby address, active address). A proven private path, else a tunnel."""
+        candidate = self.e.state()
+        candidate["nodes"][name] = {"name": name, "role": "control", "public_ipv4": host, "public_ipv6": options.get("public_ipv6"),
+                                    "enabled": True, "region": options.get("region") or "global"}
+        candidate["ha"] = {"mode": "two-node", "active": active, "standby": name, "replication_address": {}}
+        NetworkOps(self.e, targets={name: target}).apply(state=candidate, redeploy=False)
+        state = self.e.state()
+        return network.reach(state, active, name) or "", network.reach(state, name, active) or ""
+
     def ingress_certificate(self, state: dict[str, Any], active: Target) -> tuple[str, str]:
         """The certificate Caddy on the active node already holds for the control hostname, so nobody supplies one."""
         host = f"control.{state['global']['operator_domain']}"
@@ -1538,8 +1695,11 @@ class StandbySetup:
         e.say(f"{name}: installing prerequisites")
         e.transport.run(target, 'sh -s', stdin=actions.PREREQUISITES, check=True, timeout=actions.LONG_STEP_SECONDS)
         e.say("reading the private replication addresses and the control certificate from the nodes")
-        standby_address = replication_address or self.private_address(target)
-        active_address = active_replication_address or self.private_address(targets[active_name])
+        if network.enabled(e.state()) and not replication_address and not active_replication_address:
+            standby_address, active_address = self.network_addresses(active_name, name, target, host, options)
+        else:
+            standby_address = replication_address or self.private_address(target)
+            active_address = active_replication_address or self.private_address(targets[active_name])
         if certificate and key:
             cert_text, key_text = certificate.read_text(encoding="utf-8"), key.read_text(encoding="utf-8")
         else:

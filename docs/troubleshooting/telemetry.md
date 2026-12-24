@@ -20,6 +20,14 @@ The error code `analytics_unavailable` means the bounded ClickHouse request fail
 Check ClickHouse health, credentials, URL and TLS settings, the query timeout, and
 the network. Serving traffic should stay healthy.
 
+## Analytics stop after a change to the ClickHouse cluster
+
+A Fleet change that did not finish leaves the message `Run clickhouse rollback first`. Run `scripts/cdnfoundry-fleet clickhouse rollback`. While a server is closed for the conversion, 503 `analytics_unavailable` is expected. `TOO_MANY_PARTS` or `TABLE_IS_READ_ONLY` in the collector log mean a replica cannot reach Keeper: check `scripts/cdnfoundry-fleet clickhouse status` and the private network between the Keeper members (ports 9181 and 9234).
+
+## Telemetry through hubs delivers nothing
+
+Check that the edge reaches the hub's private address on ports 6441 to 6445 (with the private network on, `network status` shows the path), and that the edge and hub bundles come from the same `apply-config`. See [the runbook](../operations/runbooks.md#hub-telemetry).
+
 ## Events are missing
 
 Follow the path the event takes:
@@ -53,6 +61,13 @@ lines a transform refuses because the telemetry proof or the format is wrong. Re
 lines are counted on the
 [Telemetry integrity dashboard](../reference/grafana/telemetry-integrity.md).
 When the collector is available, the page shows zeros instead of an empty panel.
+
+A [sampled domain](../guides/logs.md#which-requests-are-kept) is counted by the
+cells. While the collector is away, a cell keeps those counts and sends them
+when it answers again. A cell that cannot deliver logs `request counts` warnings;
+`docker compose logs` of the cell shows them, with the number of requests dropped
+when its queue is full. The Prometheus request duration histogram is built from
+rows, so for a sampled domain it covers only the kept rows.
 
 ## A Grafana panel says it has nothing to show
 

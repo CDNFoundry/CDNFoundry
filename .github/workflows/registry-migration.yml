@@ -50,7 +50,7 @@ jobs:
           [[ "${SOURCE_NAMESPACE}" != "ghcr.io/cdnfoundry" ]] || { echo "the source is the project registry itself" >&2; exit 1; }
           SOURCE="${SOURCE_NAMESPACE}/cdnfoundry-"
           mkdir -p evidence
-          for component in core web edge-control edge-runtime edge-agent edge-gateway mmdb-updater lightning-stream; do
+          for component in core web edge-control edge-runtime edge-agent edge-gateway mmdb-updater lightning-stream control-db; do
             source="${SOURCE}${component}"
             target="${TARGET}${component}"
             "${crane}" ls "${source}" | LC_ALL=C sort > "evidence/${component}.source-tags"

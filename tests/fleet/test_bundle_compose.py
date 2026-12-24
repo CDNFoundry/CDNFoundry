@@ -256,7 +256,7 @@ def test_the_runtime_store_is_rendered_off_and_one_node_can_turn_it_on(tmp_path:
     state = store.init({"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v2.0.0", "acme_email": "acme@example.test"})
     state = store.add_node(state, {"name": "control-1", "role": "control", "public_ipv4": "93.184.216.10", "extra_env": images()})
     state = store.add_node(state, {"name": "pop-1", "role": "edge", "public_ipv4": "93.184.216.13", "extra_env": images()})
-    state = store.add_node(state, {"name": "pop-2", "role": "edge", "public_ipv4": "93.184.216.14", "extra_env": {**images(), "EDGE_RUNTIME_STORE": "true", "EDGE_STORE_SIZE": "8g", "EDGE_STORE_FROM_CHANGE_LOG": "true"}})
+    state = store.add_node(state, {"name": "pop-2", "role": "edge", "public_ipv4": "93.184.216.14", "extra_env": {**images(), "EDGE_RUNTIME_STORE": "true", "EDGE_STORE_SIZE": "8g", "EDGE_STORE_FROM_CHANGE_LOG": "true", "EDGE_PURGE_MARKERS": "true"}})
     out = tmp_path / "bundles"
     Renderer(ROOT, store, out).render(store.load())
 
@@ -266,6 +266,7 @@ def test_the_runtime_store_is_rendered_off_and_one_node_can_turn_it_on(tmp_path:
     assert (env("pop-1")["EDGE_RUNTIME_STORE"], env("pop-1")["EDGE_STORE_SIZE"]) == ("false", "2g"), "off by default"
     assert (env("pop-2")["EDGE_RUNTIME_STORE"], env("pop-2")["EDGE_STORE_SIZE"]) == ("true", "8g"), "the node's own setting wins and survives a re-render"
     assert (env("pop-1")["EDGE_STORE_FROM_CHANGE_LOG"], env("pop-2")["EDGE_STORE_FROM_CHANGE_LOG"]) == ("false", "true"), "filling the store from the change log is off unless a node turns it on"
+    assert (env("pop-1")["EDGE_PURGE_MARKERS"], env("pop-2")["EDGE_PURGE_MARKERS"]) == ("false", "true"), "the purge log is off unless a node turns it on"
     for name in ("pop-1", "pop-2"):
         done = subprocess.run(["docker", "compose", "--env-file", ".env.prod", "--profile", "*", "config", "--quiet"], cwd=out / name, capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stderr[-400:]

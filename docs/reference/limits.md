@@ -11,6 +11,8 @@ recommendations. Do not remove them to solve load; measure the constrained
 resource and add bounded capacity instead.
 :::
 
+For example, one upload or one very large purge request must not use all the memory of a host, so each has a ceiling. Look here when a request is refused for its size or count.
+
 These limits are enforced by application validation or the shipped runtime.
 [Platform settings](platform-settings.md) can make some limits stricter within
 their documented bounds. The per-user and per-domain caps are under
@@ -33,7 +35,10 @@ their documented bounds. The per-user and per-domain caps are under
 | URL purge | 100 URLs, 2,048 characters each, 128 KiB payload |
 | Cache key | 128 query arguments; none is cached beyond that |
 | Request rules | 50 per type per domain (lower with `request_rules_per_type`), 5 conditions per rule, 10 header changes per rule, 50 header changes per request; ignored cookie names 32 |
-| Persisted URL purges per PoP | 50,000 keys, kept one year |
+| Persisted URL purges per PoP (purge tasks) | 50,000 keys, kept one year |
+| URL purge markers per PoP ([purge log](../architecture/change-log.md#the-purge-log)) | 4,000,000, kept 367 days; beyond it the oldest quarter becomes a floor that makes older cached objects misses |
+| Purge log batch | 1,000 purges by default (**Purges per response**) and 2 MiB; 12,000 requests a minute per client certificate; a request waits at most 20 s |
+| Purge log cache on a hub | 64 MiB in memory |
 | Outstanding purges (pending or running) | 1,000 per domain |
 | Platform rulesets | 10 rulesets, 100 rules per ruleset, 500 listed domains per ruleset |
 | Rule presets | 50 user agents, 50 file extensions, and 48 allowed referer hosts per domain |
@@ -114,6 +119,8 @@ These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
 | Concurrent reads from the control plane by one hub | 8, with 4 background object fetches |
 | Attempt timeout | 4 seconds for a hub, 10 seconds for the control region |
 | Retry of a failed source | After 30 seconds, doubling to 5 minutes |
+| A hub reported as behind | After a segment has been published for 2 minutes and the hub has not verified it |
+| Source value in a heartbeat | 64 characters; `control`, an enrolled hub's edge ID, or stored as `unknown` |
 
 See [Regional hubs](../architecture/regional-hubs.md).
 
@@ -156,7 +163,7 @@ Measured on a staging fleet from one client address:
 | More than 256 TLS connections from one address to the gateway | The connection is refused. Idle connections that send no request are closed after the header timeout (10 seconds in the standard profile). |
 | 20 escalating events (for example blocked attack requests) in a minute | `429` with `client_temporarily_blocked` for five minutes on that cell and domain, then it clears by itself. |
 | A request body above the domain's body limit | `413`. |
-| A flood of refused or served requests faster than the log pipeline reads them | Serving is unaffected, but some events are lost, so analytics and security views undercount. See the [10 December record](../operations/staging-qualification-2026-12-10.md#findings). |
+| A flood of refused or served requests faster than the log pipeline reads them | Serving is unaffected, but some events are lost, so analytics and security views undercount. This was measured on staging on 10 December 2026. |
 | A request whose body is not complete within the maximum request seconds, for example one sent a byte at a time | `408` with the reason `request_duration_exceeded`. |
 | One header field above 8 KB on HTTP/1.1, or about 16 KB on HTTP/2, or more than about 32 KB of headers in total | HTTP/1.1: `400`. HTTP/2: the connection is closed without a status. A request line above 8 KB answers `414`. |
 | Many concurrent uncached requests to a slow origin | `504` after the origin timeout; the cell stays up and cached objects keep answering. |
@@ -171,6 +178,7 @@ These bounds apply when the optional [runtime store](../architecture/runtime-sto
 | Cells in one store | 32 |
 | Decoded host records one worker keeps | 4,096 (`EDGE_STORE_CACHE_ENTRIES`) |
 | Decoded certificate records one worker keeps | 512 |
+| Parsed certificates and keys one worker keeps, with the store on or off | 8 MiB, about 500 certificates |
 | Largest size of the store | 64 GiB of address space (`EDGE_STORE_MAP_BYTES`); the memory-backed volume is capped by `EDGE_STORE_SIZE` (default 2g) |
 | Runtime file a cell loads when the store is off | 64 MiB, about 10,900 TLS hostnames |
 
@@ -237,8 +245,15 @@ objects until it fits.
 | Vector disk buffer, request sink | 1 GiB |
 | Vector disk buffer, security and DNS sinks | 256 MiB each |
 | Vector buffer when full | Drops the newest events; serving never stops |
+| Request row sample, per domain | 1, 2, 4, 5 (default), 10, 20, 25 or 50 percent of requests that are neither errors nor security events |
+| Count keys held by one cell worker | 1,000 between two flushes (every 2 seconds) |
+| Counts waiting for the collector, per cell | 8 MiB of shared memory; a full queue drops new counts and logs how many |
+| Count records per request to the collector | 100, at most 20 requests each second |
 | Vector dnstap frame | 102,400 bytes |
 | Vector dnstap connections | 32 |
+| Domains with their own [usage counters](../guides/edges.md#usage-counters) in one cell, until it restarts | 20,000; further domains are counted as unattributed |
+| Usage counter memory of one cell | 24 MiB for counters and 16 MiB for closed buckets, fixed |
+| Usage report request from an edge | At most 24 reports, and about 1 MiB unless one report alone is larger; the control plane accepts 4 MiB |
 | Raw event TTL | 7 days |
 | Hourly aggregate TTL | 400 days |
 | Daily aggregate TTL | 3 years |

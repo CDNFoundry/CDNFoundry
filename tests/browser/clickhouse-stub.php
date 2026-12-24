@@ -82,9 +82,35 @@ if (str_contains($sql, 'AS cache_requests') || str_contains($sql, 'waf_engine, u
     return;
 }
 
-// Response time: one overall row, or a few awkward groups (a very long hostname and path, punycode, a group with no origin time).
-if (str_contains($sql, 'AS total_quantiles')) {
-    $timing = fn (int $total, array $totalQuantiles, int $origin, array $originQuantiles): array => ['total_requests' => (string) $total, 'total_quantiles' => $totalQuantiles, 'origin_requests' => (string) $origin, 'origin_quantiles' => $originQuantiles];
+// Response time: one overall row, or a few awkward groups (a very long hostname and path, punycode, a group with no sample of the
+// measure that ranks them). Each measure the query asks for answers with its own fixed numbers; the filter on HIT or MISS halves them.
+if (str_contains($sql, '_quantiles')) {
+    // measure => [requests, [P50, P95, P99] in the unit its state stores]. WAF is stored in microseconds, so 420 is under 1 ms.
+    $fixtures = [
+        'total' => [1284903, [38, 412, 2210]], 'ttfb' => [1284903, [21, 190, 840]], 'processing' => [1284903, [9, 64, 310]],
+        'waf' => [96120, [420, 2600, 14800]], 'connect' => [4310, [31, 88, 260]], 'origin_ttfb' => [98211, [72, 540, 2800]],
+        'origin' => [98211, [91, 640, 3105]], 'transfer' => [1284903, [14, 160, 1380]],
+    ];
+    $second = ['total' => [312, [4, 9, 31]], 'ttfb' => [312, [2, 5, 20]], 'processing' => [312, [1, 3, 9]]];
+    preg_match_all('/AS (\w+?)_quantiles/', $sql, $asked);
+    $cache = isset($_GET['param_cache_result']);
+    $hit = ($_GET['param_cache_result'] ?? '') === 'HIT';
+    $timing = function (bool $first) use ($asked, $fixtures, $second, $cache, $hit): array {
+        $row = [];
+        foreach ($asked[1] as $measure) {
+            [$requests, $quantiles] = $first ? $fixtures[$measure] : ($second[$measure] ?? [0, [null, null, null]]);
+            if ($cache && $first) {
+                // A cache HIT never reaches the origin, so only the CDN's own measures have a sample.
+                $answered = ! $hit || in_array($measure, ['total', 'ttfb', 'processing', 'waf', 'transfer'], true);
+                $requests = $answered ? intdiv($requests, 2) : 0;
+                $quantiles = $answered ? array_map(fn (int $value): int => max(0, intdiv($value, $hit ? 4 : 1)), $quantiles) : [null, null, null];
+            }
+            $row["{$measure}_requests"] = (string) $requests;
+            $row["{$measure}_quantiles"] = $quantiles;
+        }
+
+        return $row;
+    };
     $groups = match (true) {
         str_contains($sql, 'GROUP BY hostname, path') => [['hostname' => 'alpha-browser.example', 'path' => '/downloads/releases/2026/an-exceptionally-long-file-name-that-keeps-going-past-the-column-width.tar.zst']],
         str_contains($sql, 'GROUP BY hostname') => [['hostname' => 'alpha-browser.example'], ['hostname' => 'a-very-long-subdomain-label-for-layout-checks.xn--bcher-kva.alpha-browser.example']],
@@ -92,14 +118,12 @@ if (str_contains($sql, 'AS total_quantiles')) {
         str_contains($sql, 'GROUP BY edge_id') => [['edge_id' => 'edge-without-a-registration']],
         default => [[]],
     };
-    // Like the real query, a breakdown ranked by origin time lists no group without one.
-    if (str_contains($sql, 'HAVING origin_requests > 0')) {
+    // Like the real query, a breakdown ranked by a measure lists no group without a sample of it.
+    if (preg_match('/HAVING (\w+)_requests > 0/', $sql, $ranked) && ! in_array($ranked[1], ['total', 'ttfb', 'processing'], true)) {
         $groups = array_slice($groups, 0, 1);
     }
     foreach ($groups as $index => $group) {
-        echo json_encode($group + ($index === 0
-            ? $timing(1284903, [38, 412, 2210], 98211, [91, 640, 3105])
-            : $timing(312, [4, 9, 31], 0, [null, null, null])), JSON_UNESCAPED_SLASHES)."\n";
+        echo json_encode($group + $timing($index === 0), JSON_UNESCAPED_SLASHES)."\n";
     }
 
     return;

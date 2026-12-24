@@ -10,6 +10,10 @@ are bounded: hourly rows become daily rows after the hourly retention window and
 daily window. For a large fleet you can move them to a separate PostgreSQL server so that reporting history never competes
 with desired state.
 
+For example, a month-end report over thousands of domains reads a lot of history. On its own server, that read does not slow the database that records your next DNS change.
+
+**When the usage server is down:** usage pages and reports say the data is unavailable. Serving and configuration keep working. **Who needs it:** large fleets whose usage history competes with control work. A small fleet leaves it where it is.
+
 To use a server you operate for usage, the control database or both, see [Remote PostgreSQL](remote-databases.md).
 
 Nothing changes unless you set `USAGE_DB_HOST`. A single-node install keeps usage on the control database.
@@ -31,6 +35,8 @@ carries its own domain name and owner IDs. The ledger rows of a deleted edge are
 run instead of by a cascade, on every install.
 
 ## Configure it
+
+For a usage node of the fleet with the [private network](node-connections.md) on, Fleet connects the control and monitoring hosts to it and sets the address. The steps below are for a server you run.
 
 Create an empty PostgreSQL database and a role that owns it, reachable from the control node over a private network with TLS.
 Then set these values on the control node.
@@ -152,4 +158,4 @@ described above on two real PostgreSQL servers.
 `tests/Feature/DedicatedUsageDatabaseTest.php` runs the usage tables on a second database connection and checks routing, both
 panel states, the API code, health, metrics, the ledger prune and the copy. The Fleet bundle is covered in `tests/fleet`.
 The PHP tests run on SQLite. The role and the backup drill ran on one development host. A run on separate staging hosts, with the
-copy of real history and the measured downtime, is still open; see the [findings backlog](validation/findings.md).
+copy of real history and the measured downtime, is still open.

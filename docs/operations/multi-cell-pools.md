@@ -9,6 +9,10 @@ description: Assign cells to a service pool, move a domain between pools safely,
 
 A **cell** is one bounded OpenResty runtime on an edge host. A **service pool** groups cells across edges. A domain is placed in one pool, and the pool decides which cell serves it on each edge. This page shows how to prepare a pool, move a domain into it, and fix a move that stalls.
 
+For example, `shop.example.com` gets an attack and shares a pool with your other domains. You move it to the quarantine pool. The new cells load the domain first, and only then do the old ones stop serving it, so visitors keep being answered.
+
+**When a move cannot finish:** the domain stays on its old cells and the operation says why. **Who needs it:** administrators who separate domains. If one shared pool is enough for you, you never move anything.
+
 **You need:** administrator access, edges that have unassigned cell slots (see [cell inventory](cell-inventory.md)), and a proxied domain to move.
 
 ::: warning Activate before draining

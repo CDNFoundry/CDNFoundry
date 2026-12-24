@@ -2,7 +2,7 @@
     "openapi": "3.1.0",
     "info": {
         "title": "CDNFoundry Control Plane API",
-        "version": "2.10.0",
+        "version": "2.11.0",
         "description": "The control-plane API of a CDNFoundry installation. Every domain and platform task in the panels is available here, under the same policies.\n\nAuthenticate with a bearer token created on the **API tokens** page of either panel. A domain user's token reaches only the domains assigned to that account; an administrator's token also reaches the `/admin` endpoints.\n\nMutations accept an `Idempotency-Key` header. Work that changes DNS, edges, certificates, or the cache answers `202 Accepted` with an operation to follow. Lists use cursor pagination. Errors carry a stable `code`.\n\nRequest fields come from the validation rules in the code and response fields from its API resources. A field that is computed at run time is not listed; the conventions page explains the shared rules.",
         "license": {
             "name": "Apache-2.0",
@@ -137,6 +137,10 @@
         {
             "name": "Platform notifications",
             "description": "Where platform alerts are sent."
+        },
+        {
+            "name": "Account protection",
+            "description": "The freeze that stops every change to desired state."
         }
     ],
     "x-tagGroups": [
@@ -175,7 +179,8 @@
                 "Security updates",
                 "Platform rulesets",
                 "Platform security",
-                "Platform notifications"
+                "Platform notifications",
+                "Account protection"
             ]
         }
     ],
@@ -266,7 +271,28 @@
                         "schema": {
                             "enum": [
                                 "total",
+                                "ttfb",
+                                "processing",
+                                "waf",
+                                "connect",
+                                "origin_ttfb",
                                 "origin",
+                                "transfer",
+                                null
+                            ],
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "cache",
+                        "in": "query",
+                        "schema": {
+                            "enum": [
+                                "HIT",
+                                "MISS",
                                 null
                             ],
                             "type": [
@@ -443,6 +469,32 @@
             "get": {
                 "operationId": "get.admin.audit-logs",
                 "summary": "Get audit logs",
+                "tags": [
+                    "Audit log"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    }
+                }
+            }
+        },
+        "/admin/audit-logs/chain": {
+            "get": {
+                "operationId": "get.admin.audit-logs.chain",
+                "summary": "Get the state of the audit chain",
+                "description": "Where the audit chain stands: its head, the last full check, and the broken place when there is one.",
                 "tags": [
                     "Audit log"
                 ],
@@ -1577,7 +1629,15 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
                                 "additionalProperties": true
                             }
                         }
@@ -2850,6 +2910,155 @@
                 }
             }
         },
+        "/admin/domains/{domain}/raw-request-rows": {
+            "patch": {
+                "operationId": "patch.admin.domains.domain.raw-request-rows",
+                "summary": "Update domain raw request rows",
+                "description": "Administrators only, by the route and here for the panel action that calls it.",
+                "tags": [
+                    "All domains"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "domain",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "mode": {
+                                        "enum": [
+                                            "all",
+                                            "sampled"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "sample_percent": {
+                                        "enum": [
+                                            1,
+                                            2,
+                                            4,
+                                            5,
+                                            10,
+                                            20,
+                                            25,
+                                            50,
+                                            null
+                                        ],
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "mode"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful response.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "operation_id": {},
+                                                "status": {}
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "A desired-state resource was created.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "operation_id": {},
+                                                "status": {}
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
         "/admin/domains/{domain}/return-to-normal": {
             "post": {
                 "operationId": "post.admin.domains.domain.return-to-normal",
@@ -3238,6 +3447,186 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/admin/earlier-values/{earlierValue}/restore": {
+            "post": {
+                "operationId": "post.admin.earlier-values.earlierValue.restore",
+                "summary": "Return to earlier values",
+                "tags": [
+                    "System"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "earlierValue",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful response.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "restored": {
+                                                    "type": "boolean"
+                                                },
+                                                "operation_id": {}
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "A desired-state resource was created.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "restored": {
+                                                    "type": "boolean"
+                                                },
+                                                "operation_id": {}
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/admin/earlier-values/{subject}/{id}": {
+            "get": {
+                "operationId": "get.admin.earlier-values.subject.id",
+                "summary": "List earlier values",
+                "tags": [
+                    "System"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "subject",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/Cursor"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
                     }
                 }
             }
@@ -4030,6 +4419,13 @@
                                             "string",
                                             "null"
                                         ]
+                                    },
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
                                     }
                                 },
                                 "additionalProperties": true
@@ -4156,6 +4552,26 @@
                         "$ref": "#/components/parameters/IdempotencyKey"
                     }
                 ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "$ref": "#/components/responses/Success"
@@ -4642,6 +5058,13 @@
                                     },
                                     "withdrawn": {
                                         "type": "boolean"
+                                    },
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
                                     }
                                 },
                                 "additionalProperties": true
@@ -4816,6 +5239,13 @@
                                 "properties": {
                                     "duration_minutes": {
                                         "type": "integer"
+                                    },
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
                                     }
                                 },
                                 "required": [
@@ -5068,7 +5498,15 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
                                 "additionalProperties": true
                             }
                         }
@@ -8603,6 +9041,141 @@
                 }
             }
         },
+        "/admin/platform-rulesets/{ruleset}/rules/estimate": {
+            "post": {
+                "operationId": "post.admin.platform-rulesets.ruleset.rules.estimate",
+                "summary": "Estimate a platform rule",
+                "description": "What a rule would have matched in the last 24 hours on the domains the ruleset reaches; always labeled partial.",
+                "tags": [
+                    "Platform rulesets"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "ruleset",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 100
+                                    },
+                                    "rate_limit": {
+                                        "type": [
+                                            "array",
+                                            "object",
+                                            "null"
+                                        ]
+                                    },
+                                    "conditions": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": [
+                                                "array",
+                                                "object"
+                                            ]
+                                        }
+                                    },
+                                    "action": {
+                                        "enum": [
+                                            "block",
+                                            "challenge",
+                                            "log",
+                                            "allow",
+                                            "skip_managed"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "priority": {
+                                        "type": "integer",
+                                        "minimum": -1000000,
+                                        "maximum": 1000000
+                                    },
+                                    "enabled": {
+                                        "type": "boolean"
+                                    },
+                                    "mode": {
+                                        "enum": [
+                                            "enforce",
+                                            "shadow",
+                                            null
+                                        ],
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "expires_at": {
+                                        "format": "date-time",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "note": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 250
+                                    }
+                                },
+                                "required": [
+                                    "action",
+                                    "priority"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
         "/admin/platform-rulesets/{ruleset}/rules/{rule}": {
             "delete": {
                 "operationId": "delete.admin.platform-rulesets.ruleset.rules.rule",
@@ -8825,6 +9398,137 @@
                                 }
                             }
                         }
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/admin/protection/freeze": {
+            "delete": {
+                "operationId": "delete.admin.protection.freeze",
+                "summary": "Lift the freeze",
+                "tags": [
+                    "Account protection"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            },
+            "get": {
+                "operationId": "get.admin.protection.freeze",
+                "summary": "Get the freeze",
+                "tags": [
+                    "Account protection"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    }
+                }
+            },
+            "post": {
+                "operationId": "post.admin.protection.freeze",
+                "summary": "Freeze every change",
+                "tags": [
+                    "Account protection"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "reason": {
+                                        "type": "string",
+                                        "maxLength": 500
+                                    }
+                                },
+                                "required": [
+                                    "reason"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
                     },
                     "202": {
                         "$ref": "#/components/responses/Accepted"
@@ -9297,7 +10001,15 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "confirm_name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 253
+                                    }
+                                },
                                 "additionalProperties": true
                             }
                         }
@@ -9378,6 +10090,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "settings": {},
+                                                "unanswered": {},
                                                 "confirmation_token": {},
                                                 "confirmation_expires_in_seconds": {}
                                             }
@@ -9412,6 +10125,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "settings": {},
+                                                "unanswered": {},
                                                 "confirmation_token": {},
                                                 "confirmation_expires_in_seconds": {}
                                             }
@@ -9482,9 +10196,11 @@
                                 "request_logs",
                                 "log_push",
                                 "account_limits",
+                                "protection",
                                 "rate_limits",
                                 "edge_runtime",
                                 "change_log",
+                                "purge_log",
                                 "origin_safety",
                                 "origin_monitoring",
                                 "public_headers",
@@ -9536,9 +10252,11 @@
                                 "request_logs",
                                 "log_push",
                                 "account_limits",
+                                "protection",
                                 "rate_limits",
                                 "edge_runtime",
                                 "change_log",
+                                "purge_log",
                                 "origin_safety",
                                 "origin_monitoring",
                                 "public_headers",
@@ -13059,7 +13777,28 @@
                         "schema": {
                             "enum": [
                                 "total",
+                                "ttfb",
+                                "processing",
+                                "waf",
+                                "connect",
+                                "origin_ttfb",
                                 "origin",
+                                "transfer",
+                                null
+                            ],
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "cache",
+                        "in": "query",
+                        "schema": {
+                            "enum": [
+                                "HIT",
+                                "MISS",
                                 null
                             ],
                             "type": [
@@ -17999,6 +18738,42 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/domains/{domain}/raw-request-rows": {
+            "get": {
+                "operationId": "get.domains.domain.raw-request-rows",
+                "summary": "Get domain raw request rows",
+                "tags": [
+                    "Domains"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "domain",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
                     }
                 }
             }
@@ -24152,6 +24927,129 @@
                 }
             }
         },
+        "/me/confirm": {
+            "post": {
+                "operationId": "post.me.confirm",
+                "summary": "Confirm it is you before a dangerous action",
+                "tags": [
+                    "Authentication"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "secret": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                    }
+                                },
+                                "required": [
+                                    "secret"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful response.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "confirmed_until": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                }
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "A desired-state resource was created.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "confirmed_until": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                }
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
         "/me/password": {
             "put": {
                 "operationId": "put.me.password",
@@ -24359,6 +25257,15 @@
                                             "type": "integer"
                                         },
                                         "uniqueItems": true
+                                    },
+                                    "allowed_networks": {
+                                        "type": "array",
+                                        "maxItems": 16,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 49
+                                        },
+                                        "uniqueItems": true
                                     }
                                 },
                                 "required": [
@@ -24387,6 +25294,7 @@
                                                 "name": {},
                                                 "abilities": {},
                                                 "domain_ids": {},
+                                                "allowed_networks": {},
                                                 "expires_at": {
                                                     "type": "string",
                                                     "format": "date-time"
@@ -24424,6 +25332,7 @@
                                                 "name": {},
                                                 "abilities": {},
                                                 "domain_ids": {},
+                                                "allowed_networks": {},
                                                 "expires_at": {
                                                     "type": "string",
                                                     "format": "date-time"

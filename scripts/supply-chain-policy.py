@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import pathlib
 import re
@@ -16,6 +17,7 @@ DOCKERFILES = [
     ROOT / "core/Dockerfile", ROOT / "edge-agent/Dockerfile", ROOT / "edge-gateway/Dockerfile",
     ROOT / "docker/nginx/Dockerfile.production", ROOT / "docker/openresty/Dockerfile",
     ROOT / "docker/mmdb-updater/Dockerfile", ROOT / "docker/lightning-stream/Dockerfile",
+    ROOT / "docker/control-db/Dockerfile",
 ]
 REQUIRED_LABELS = ["image.source", "image.revision", "image.version", "image.created", "image.description", "image.licenses"]
 
@@ -123,7 +125,7 @@ def validate_git_dependencies(source: str) -> None:
 
 
 def validate_compose_images(document: dict) -> None:
-    components = {'CORE', 'WEB', 'EDGE_CONTROL', 'EDGE_RUNTIME', 'EDGE_AGENT', 'EDGE_GATEWAY', 'MMDB_UPDATER', 'LIGHTNING_STREAM', 'GRAFANA', 'LOKI', 'POSTGRES', 'VECTOR', 'NODE_EXPORTER', 'ALERTMANAGER', 'PROMETHEUS', 'PDNS', 'DNSDIST', 'CADDY'}
+    components = {'CORE', 'WEB', 'EDGE_CONTROL', 'EDGE_RUNTIME', 'EDGE_AGENT', 'EDGE_GATEWAY', 'MMDB_UPDATER', 'LIGHTNING_STREAM', 'CONTROL_DB', 'GRAFANA', 'LOKI', 'POSTGRES', 'VECTOR', 'NODE_EXPORTER', 'ALERTMANAGER', 'PROMETHEUS', 'PDNS', 'DNSDIST', 'CADDY'}
     for name, service in document.get('services', {}).items():
         reference = service.get('image')
         if reference is None:
@@ -157,6 +159,36 @@ def production_release_images(root: pathlib.Path, release: str) -> list[str]:
     return [f'ghcr.io/cdnfoundry/cdnfoundry-{component}:{release}' for component in sorted(components)]
 
 
+def installable(finding: dict, os_package: bool) -> bool:
+    """Whether a release without this finding can be installed: any fixed operating system package, or a fixed version of
+    a language package in the installed major version."""
+    fixed = [v.strip().lstrip('v') for v in str(finding.get('FixedVersion') or '').split(',') if v.strip()]
+    major = str(finding.get('InstalledVersion', '')).lstrip('v').split('.')[0]
+    return bool(fixed) and (os_package or any(v.split('.')[0] == major for v in fixed))
+
+
+def blocking_findings(report: pathlib.Path, image: str) -> int:
+    """Print every HIGH and CRITICAL finding that no classification covers, and count those with an installable fix.
+    One without a fix stays visible and passes. In report-only mode (security patch revisions) nothing counts."""
+    report_only = bool(os.environ.get('CDNF_SECURITY_REPORT_ONLY'))
+    blocking, rows = 0, []
+    for target in json.loads(report.read_text()).get('Results') or []:
+        for item in target.get('Vulnerabilities') or []:
+            if item.get('Severity') not in ('HIGH', 'CRITICAL'):
+                continue
+            fails = installable(item, target.get('Class') == 'os-pkgs') and not report_only
+            blocking += fails
+            text = (f"{image}: {item.get('VulnerabilityID')} {item.get('PkgName')} {item.get('InstalledVersion')} "
+                    f"({item.get('Severity')}), fixed in {item.get('FixedVersion') or 'no release yet'}")
+            print(f"::{'error' if fails else 'warning'} title=Release image finding::"
+                  + text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'), flush=True)
+            rows.append(f"- {'FAILS' if fails else 'reported'}: {' '.join(text.split()).replace('<', '&lt;')}")
+    if rows and (summary := os.environ.get('GITHUB_STEP_SUMMARY')):
+        with open(summary, 'a', encoding='utf-8') as handle:
+            handle.write('\n'.join(['### Release image findings', '', *rows]) + '\n')
+    return blocking
+
+
 def scan_release_images(output: pathlib.Path, release: str) -> None:
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -169,6 +201,7 @@ def scan_release_images(output: pathlib.Path, release: str) -> None:
             '-v', f'{cache}:/root/.cache', scanner]
     results = []
     references = production_release_images(ROOT, release)
+    end_of_life_code = '0' if os.environ.get('CDNF_SECURITY_REPORT_ONLY') else '1'
     for reference in references:
         name = re.fullmatch(r'ghcr\.io/cdnfoundry/cdnfoundry-([a-z0-9-]+):.+', reference)[1]
         # Locally built release images must exist; pulling a similarly named
@@ -179,7 +212,8 @@ def scan_release_images(output: pathlib.Path, release: str) -> None:
             [*base, 'convert', '--ignorefile', '/dev/null', '--format', 'table', '--output', f'/out/{name}.txt', f'/out/{name}.json'],
             [*base, 'convert', '--ignorefile', '/work/supply-chain/trivy-classifications.yaml', '--show-suppressed',
              '--format', 'json', '--output', f'/out/{name}.classified.json', f'/out/{name}.json'],
-            [*base, 'convert', '--exit-code', '1', '--exit-on-eol', '1', '--severity', 'HIGH,CRITICAL',
+            # The table for the log. It fails only on an end-of-life base system; findings are judged from the JSON below.
+            [*base, 'convert', '--exit-code', '0', '--exit-on-eol', end_of_life_code, '--severity', 'HIGH,CRITICAL',
              '--ignorefile', '/work/supply-chain/trivy-classifications.yaml', '--show-suppressed', f'/out/{name}.json'],
         ]
         result = {'image': reference, 'report': f'{name}.json', 'commands': [], 'status': 'passed'}
@@ -192,6 +226,13 @@ def scan_release_images(output: pathlib.Path, release: str) -> None:
             if code:
                 result['status'] = 'failed'
                 break
+        if result['status'] == 'passed':
+            try:
+                if blocking_findings(output / f'{name}.classified.json', reference):
+                    result['status'] = 'failed'
+            except (OSError, ValueError) as exc:
+                print(f'::error title=Release image scan not readable::{reference}: {type(exc).__name__}', flush=True)
+                result['status'] = 'failed'
         results.append(result)
         (output / 'summary.json').write_text(json.dumps({'schema_version': 1, 'results': results}, indent=2)+'\n')
         print(f"release_image_scan={result['status']} image={reference}", flush=True)
@@ -263,7 +304,7 @@ def main() -> None:
     if 'scripts/supply-chain-policy.py --scan-release-images ci' not in release:
         fail('release workflow lacks the image gate before publication')
     scanner_source = pathlib.Path(__file__).read_text()
-    for evidence in ["'--exit-on-eol', '1', '--severity', 'HIGH,CRITICAL'", "'--format', 'table'", "'--exit-code', '0'",
+    for evidence in ["'--exit-on-eol', end_of_life_code, '--severity', 'HIGH,CRITICAL'", "'--format', 'table'", "if blocking_findings(",
                      "'--ignorefile', '/work/supply-chain/trivy-classifications.yaml', '--show-suppressed'"]:
         if evidence not in scanner_source:
             fail(f"release scan lacks complete reporting and enforcement: {evidence}")

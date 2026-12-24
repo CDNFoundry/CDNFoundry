@@ -48,3 +48,31 @@ test('attention rows wrap instead of running past the card', async ({ page }) =>
     });
     expect(overflow, 'attention links wider than their card').toBe(0);
 });
+
+test('the domain page summary shows serving, DNS, certificate, protection, cache, and the last day of traffic', async ({ page }) => {
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/domains');
+    await settle(page);
+    await page.getByText('alpha-browser.example').first().click();
+    await settle(page);
+    const summary = page.getByTestId('domain-summary');
+    await expect(summary).toBeVisible();
+    for (const key of ['serving', 'nameservers', 'records', 'certificate', 'protection', 'cache']) {
+        await expect(summary.getByTestId(`domain-summary-${key}`)).toBeVisible();
+    }
+    // Every cell names its state in words, never by color alone.
+    for (const value of await summary.locator('dd').allInnerTexts()) {
+        expect(value.trim().length).toBeGreaterThan(0);
+    }
+    const traffic = summary.getByTestId('domain-summary-traffic');
+    await expect(traffic).toHaveAttribute('data-state', /^(ready|empty|unavailable)$/);
+    // No cell or note is wider than its column.
+    const overflow = await summary.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return Array.from(node.querySelectorAll('*')).filter((child) => child.getBoundingClientRect().right > box.right + 1).length;
+    });
+    expect(overflow, 'summary content wider than its card').toBe(0);
+    await expectAccessible(page);
+    // Traffic and relative times change between runs, so the bars, totals, and notes are masked.
+    await expect(summary).toHaveScreenshot('domain-summary.png', { mask: [traffic, summary.locator('.cdn-domain-summary-note')] });
+});

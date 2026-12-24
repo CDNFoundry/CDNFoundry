@@ -4,6 +4,8 @@ return [
     'clickhouse' => [
         'url' => env('CLICKHOUSE_URL', 'http://clickhouse:8123'),
         'database' => env('CLICKHOUSE_DATABASE', 'cdnf'),
+        // The cluster name when Fleet runs ClickHouse as a cluster; empty for one server.
+        'cluster' => env('CLICKHOUSE_CLUSTER'),
         'username' => env('CLICKHOUSE_USER', 'cdnf'),
         'password' => env('CLICKHOUSE_PASSWORD', ''),
         // The control-plane writer for served zones and platform-wide assistant usage.

@@ -38,8 +38,7 @@ const llmsSections: Array<[string, string]> = [
   ['security', 'Security model'],
   ['troubleshooting', 'Troubleshooting'],
   ['development', 'Development'],
-  ['contributing', 'Contributing'],
-  ['audit', 'Audit records']
+  ['contributing', 'Contributing']
 ]
 
 function frontMatter(source: string): { fields: (name: string) => string | undefined; body: string } {
@@ -171,6 +170,7 @@ const guides = [
     items: [
       { text: 'All guides', link: '/guides/' },
       { text: 'Users and access', link: '/guides/users-and-access' },
+      { text: 'Account protection', link: '/guides/account-protection' },
       { text: 'Domains', link: '/guides/domains' },
       { text: 'Authoritative DNS', link: '/guides/dns' },
       { text: 'Geo-DNS', link: '/guides/geo-dns' },
@@ -208,6 +208,11 @@ const operate = [
       { text: 'Fleet configuration', link: '/deployment/production-fleet-config-reference' },
       { text: 'Fleet architecture', link: '/deployment/production-fleet' },
       { text: 'Manual Docker Compose deployment', link: '/deployment/manual-compose' },
+      { text: 'Manual: small installation', link: '/deployment/manual/small-installation' },
+      { text: 'Manual: prepare hosts', link: '/deployment/manual/prepare-hosts' },
+      { text: 'Manual: node types', link: '/deployment/manual/node-types' },
+      { text: 'Manual: optional features', link: '/deployment/manual/optional-features' },
+      { text: 'Manual: upgrade and removal', link: '/deployment/manual/maintain' },
       { text: 'Verify and hand over', link: '/deployment/verify-and-handoff' },
       { text: 'Topology', link: '/deployment/topology' },
       { text: 'Certificates', link: '/deployment/certificates' },
@@ -222,11 +227,19 @@ const operate = [
       { text: 'Backup and recovery', link: '/operations/backup-and-recovery' },
       { text: 'Control-plane high availability', link: '/operations/control-plane-high-availability' },
       { text: 'Set up HA step by step', link: '/operations/set-up-control-plane-ha' },
+      { text: 'How nodes connect', link: '/operations/node-connections' },
+      { text: 'Application nodes', link: '/operations/application-nodes' },
+      { text: 'Octane mode', link: '/operations/octane' },
+      { text: 'Database failover and pooling', link: '/operations/database-failover' },
       { text: 'Scaling', link: '/operations/scaling' },
+      { text: 'One cache per PoP', link: '/operations/peer-cache' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
+      { text: 'Protection from mistakes', link: '/operations/safeguards' },
       { text: 'Incident runbooks', link: '/operations/runbooks' },
       { text: 'Monitoring', link: '/operations/monitoring' },
+      { text: 'Monitoring across regions', link: '/operations/monitoring-cluster' },
+      { text: 'Telemetry hubs and ClickHouse cluster', link: '/operations/clickhouse-cluster' },
       { text: 'How health is checked', link: '/operations/health-probes' },
       { text: 'Usage and operations reports', link: '/operations/reports' },
       { text: 'Grafana dashboards', link: '/operations/grafana' },
@@ -242,6 +255,7 @@ const operate = [
       { text: 'Automated security patches', link: '/operations/security-patches' },
       { text: 'DNS nodes and the hidden primary', link: '/operations/dns-nodes' },
       { text: 'Edge gateway ingress', link: '/operations/gateway-ingress' },
+      { text: 'Edge host network mode', link: '/operations/edge-host-network' },
       { text: 'Bounded cell inventory', link: '/operations/cell-inventory' },
       { text: 'Multi-cell pools', link: '/operations/multi-cell-pools' },
       { text: 'Pool service endpoints', link: '/operations/pool-service-endpoints' },
@@ -250,11 +264,13 @@ const operate = [
       { text: 'Signing-key rotation', link: '/operations/signing-key-rotation' },
       { text: 'The object store', link: '/operations/object-store' },
       { text: 'Run a regional hub', link: '/operations/regional-hubs' },
+      { text: 'Add, remove, or re-role a node', link: '/operations/node-changes' },
+      { text: 'Review your topology', link: '/operations/review-your-topology' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
-      { text: 'Security acceptance thresholds', link: '/operations/security-acceptance-thresholds' },
       { text: 'Security limitations', link: '/operations/security-limitations' },
-      { text: 'Hardware requirements', link: '/operations/hardware-requirements' }
+      { text: 'Hardware requirements', link: '/operations/hardware-requirements' },
+      { text: 'WAF verification baseline', link: '/operations/waf-verification-baseline' }
     ]
   },
   {
@@ -263,33 +279,6 @@ const operate = [
     items: [
       { text: 'All release notes', link: '/operations/releases/' },
       ...releaseNotes.map((name) => ({ text: `Release notes ${name}`, link: `/operations/releases/${name}` }))
-    ]
-  },
-  {
-    // Evidence from a given day. Current instructions are in the groups above.
-    text: 'Dated records and evidence',
-    collapsed: true,
-    items: [
-      { text: 'Performance audit, 10 December 2026', link: '/operations/performance-audit-2026-12-10' },
-      { text: 'Assistant, 7 December 2026', link: '/operations/assistant-development-qualification' },
-      { text: 'Security, 8 December 2026', link: '/operations/security-qualification-2026-12-08' },
-      { text: 'Staging, 10 December 2026', link: '/operations/staging-qualification-2026-12-10' },
-      { text: 'Staging observation, 5 December 2026', link: '/operations/staging-observation-2026-12-05b' },
-      { text: 'Staging, 5 December 2026', link: '/operations/staging-qualification-2026-12-05' },
-      { text: 'Staging, 4 December 2026', link: '/operations/staging-qualification-2026-12-04' },
-      { text: 'Session, 30 November 2026', link: '/operations/qualification-session-2026-11-30' },
-      { text: 'Closeout, 29 November 2026', link: '/operations/implementation-closeout-2026-11-29' },
-      { text: 'Panels, 28 November 2026', link: '/operations/panel-qualification-2026-11-28' },
-      { text: 'Request rules, 21 November 2026', link: '/operations/request-rules-qualification-2026-11-21' },
-      { text: 'Performance audit, 21 November 2026', link: '/operations/performance-audit-2026-11-21' },
-      { text: 'Staging, 15 November 2026', link: '/operations/staging-qualification-2026-11-15' },
-      { text: 'Fleet host and backup qualification', link: '/operations/fleet-bootstrap-qualification' },
-      { text: 'Anycast qualification', link: '/operations/simple-anycast-qualification' },
-      { text: 'WAF verification baseline', link: '/operations/waf-verification-baseline' },
-      { text: 'Machine learning WAF feasibility', link: '/operations/ml-waf-feasibility' },
-      { text: 'Security and analytics programme record', link: '/operations/security-and-analytics-programme-record' },
-      { text: 'Validation findings', link: '/operations/validation/findings' },
-      { text: 'Feature matrix', link: '/operations/validation/feature-matrix' }
     ]
   },
   {
@@ -351,7 +340,8 @@ const architecture = [
       { text: 'The change log', link: '/architecture/change-log' },
       { text: 'Regional hubs', link: '/architecture/regional-hubs' },
       { text: 'The runtime store', link: '/architecture/runtime-store' },
-      { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' }
+      { text: 'Production reference architectures', link: '/architecture/production-reference-architectures' },
+      { text: 'Plan nameservers and DNS nodes', link: '/architecture/plan-nameservers-and-dns-nodes' }
     ]
   },
   {
@@ -427,8 +417,11 @@ export default defineConfig({
       const defaultFence = markdown.renderer.rules.fence
       markdown.renderer.rules.fence = (tokens, index, options, environment, self) => {
         const token = tokens[index]
-        if (token.info.trim() === 'mermaid') {
-          return `<MermaidDiagram graph="${encodeURIComponent(token.content)}" />`
+        // "mermaid" draws a diagram. "mermaid steps" also offers Play, Pause, and Step controls.
+        const info = token.info.trim()
+        if (info === 'mermaid' || info === 'mermaid steps') {
+          const steps = info === 'mermaid steps' ? ' steps' : ''
+          return `<MermaidDiagram graph="${encodeURIComponent(token.content)}"${steps} />`
         }
         return defaultFence?.(tokens, index, options, environment, self) ?? ''
       }

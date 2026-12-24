@@ -9,6 +9,10 @@ description: Read CDNFoundry health endpoints, component states, Prometheus metr
 
 This page explains how to tell whether the platform is healthy. You need administrator access, and for the metrics sections you need access to Prometheus and Alertmanager.
 
+For example, a PoP stops answering at night. An alert reaches your channel, and this page tells you where to look first. Everyone who runs a production fleet needs it. If monitoring itself stops, visitors are still served, but nothing warns you.
+
+This page describes one monitoring host. For a Prometheus pair per region, an Alertmanager cluster, and copies of Loki and Grafana, see [Monitoring across regions](monitoring-cluster.md). For more than one ClickHouse server, see [Telemetry through hubs and a ClickHouse cluster](clickhouse-cluster.md).
+
 ::: info Metrics are evidence, not control state
 Use metrics to find and investigate symptoms. PostgreSQL holds the desired state. Revision acknowledgements and the last valid runtime state stay authoritative. Never repair a deployment by editing a dashboard or a derived metric.
 :::
@@ -215,7 +219,7 @@ Compose restarts a hung process when its health check fails.
 | Container | Check |
 | --- | --- |
 | `edge-control` | `/healthz` answers |
-| `horizon` | `horizon:status` reports running |
+| `horizon` | `cdnf:horizon:check`: the Horizon master of this container is running and not paused |
 | `scheduler` | `cdnf:scheduler:check`, which needs a heartbeat from the last 150 seconds |
 | `edge-agent` | `edge-agent --healthcheck`, which needs a loop run in the last 3 minutes |
 | edge gateway | `/healthz` answers |

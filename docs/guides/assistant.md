@@ -10,11 +10,21 @@ from the installed documentation and from current figures that your account may
 already see. It uses one OpenAI-compatible endpoint that an administrator
 configures. CDNFoundry ships no model and has no default endpoint.
 
+**The problem it solves:** a user wonders why `www.example.com` is slow. Instead
+of searching the documentation and three screens, they ask the assistant, which
+answers from the documentation and from figures that account may already see.
+
+**When it fails:** the reply says why, and you can ask again. The panels, DNS,
+and your websites do not depend on it.
+
+**Who needs it:** turn it on if you have a model endpoint you trust and want
+help inside the panel. Leave it off, which is the default, if you have none or
+nothing may leave your network.
+
 The assistant arrived in 2.4.0 and is visible on deployed platforms from 2.4.1.
 It was qualified on a development stack. Production fleet qualification is still
-open, so read the
-[development qualification results](../operations/assistant-development-qualification.md)
-before you rely on it.
+open, so test it on your own
+staging fleet before you rely on it.
 
 ## Turn it on {#turn-it-on}
 

@@ -7,6 +7,8 @@ description: Reference every PostgreSQL-backed CDNFoundry platform policy field,
 
 <Screenshot name="admin-platform-settings" alt="The Platform settings page in the admin panel." />
 
+A platform setting is a rule for the whole platform that an administrator can change without a restart. For example, **New orders per hour** limits how many certificates the platform orders.
+
 ::: warning Settings are durable product policy
 These values live in PostgreSQL, are audited, and may queue global runtime
 reconciliation. An environment variable does not replace a setting, and a
@@ -31,7 +33,7 @@ requests or scheduled work. They do not rewrite every domain.
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
 `operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
-`account_limits`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
+`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -305,7 +307,7 @@ serving traffic.
 | `deprovision_delay_days` | 7 | 1–365 |
 | `domain_reclaim_cooldown_days` | 7 | 1–365 |
 
-- `deprovision_delay_days`: a disabled domain keeps serving its last valid DNS and edge state for this long. Removal then starts asynchronously.
+- `deprovision_delay_days`: a deleted domain keeps serving its last valid DNS and edge state for this long. Removal then starts asynchronously.
 - `domain_reclaim_cooldown_days`: a fully removed domain name stays reserved for this long before another account can claim it.
 
 ## Domain monitoring
@@ -408,6 +410,19 @@ or delete them, but cannot add more.
 | `request_rules_per_type` | 50 | 1–50 | Redirects, URL rewrites, header rules, or cache rules in one domain, per type |
 | `domain_changes_per_minute` | 120 | 1–5,000 | API write requests to one domain each minute, across every user and token. Over the limit the API answers `429` with `Retry-After`. Reads and administrators are not counted |
 
+## Account protection
+
+API group `protection`. All off by default. What each does: [Account protection](../guides/account-protection.md).
+
+| Field | Label | Default | Allowed |
+| --- | --- | --- | --- |
+| `require_two_factor` | Require two-factor sign-in for administrators | `false` | `true` or `false`. Refused while you have no second factor |
+| `confirm_dangerous_actions` | Ask again before dangerous actions | `false` | `true` or `false` |
+| `confirmation_minutes` | A confirmation lasts (minutes) | `10` | 1 to 60 |
+| `tokens_run_dangerous_actions` | API tokens may run dangerous actions | `true` | `true` or `false` |
+| `backup_protection_days` | Backup protection (days) | `0` | 0 to 3650. 0 protects nothing |
+| `export_audit_entries` | Copy audit entries to the operational logs | `false` | `true` or `false` |
+
 ## API rate limits
 
 Each limit applies per identity, counted over one minute unless the name says
@@ -433,6 +448,8 @@ source IP address.
 | `placement_drain_seconds` | 300 | 30–86,400 |
 | `promotion_quorum_percent` | 100 | 1–100 |
 | `promotion_grace_seconds` | 120 | 30–3,600 |
+| `publish_placement` | Off | On or off |
+| `acknowledge_by_sequence` | Off | On or off |
 | `probe_min_vantage_points` | 2 | 2–20 |
 | `probe_result_max_age_seconds` | 180 | 30–3,600 |
 | `max_domain_artifact_bytes` | 2,097,152 | 65,536–16,777,216 |
@@ -441,6 +458,8 @@ source IP address.
 - `placement_drain_seconds`: the minimum overlap after a new placement is active before the old one may drain.
 - `promotion_quorum_percent`: the share of healthy PoPs that must acknowledge a placement before it is promoted. At least one must always acknowledge.
 - `promotion_grace_seconds`: a PoP that has not acknowledged after this long in deploying counts as lagging. It stops counting toward the quorum and catches up on its own.
+- `publish_placement`: **Publish placement to the change log**. Writes where each domain is placed, and each host's country and cells, as [change log objects](../architecture/change-log.md#placement-in-the-log). Turn it on only after every edge agent runs this release: an older agent skips objects it does not know.
+- `acknowledge_by_sequence`: **Acknowledge by change log sequence**. Counts a host as having a domain revision when its cells serve the change log up to that revision and it withheld nothing that could affect the domain. It needs `publish_placement`. A host that does not apply the log is still judged by its artifact.
 - `probe_min_vantage_points`: how many other PoPs must report on a PoP before failed probes can withdraw it from DNS. A fleet with fewer never withdraws a PoP on probes.
 - `probe_result_max_age_seconds`: a probe result older than this no longer counts.
 - `max_domain_artifact_bytes`: the hard size limit for one per-domain edge artifact before signing.
@@ -457,6 +476,16 @@ new input. Other unknown stored fields still fail validation.
 | `recompile_chunk_domains` | 1,000 | 500–2,000 |
 
 - `recompile_chunk_domains`: how many domains one job compiles and writes to the [change log](../architecture/change-log.md) in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer. A smaller chunk spreads the work over more workers. A change applies to the next recompile plan, not to one in flight. Saving it changes no runtime state.
+
+## Purge log
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | false | true or false |
+| `entries_per_response` | 1,000 | 100–5,000 |
+
+- `enabled`: **Deliver purges on the log**. Edges whose agent has `EDGE_PURGE_MARKERS` on read purges from the signed [purge log](../architecture/change-log.md#the-purge-log) and get no task. Every other edge keeps receiving tasks. Turning it off returns every edge to tasks.
+- `entries_per_response`: **Purges per response**. The most purges one response holds. An agent asks for at most 1,000 at a time, so a higher value has no effect on the shipped agent.
 
 ## Origin safety
 

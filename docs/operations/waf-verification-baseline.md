@@ -5,7 +5,7 @@ description: How the managed WAF's detection, false positives, evasion handling,
 
 # WAF verification baseline
 
-This page describes the harness that measures the managed WAF and records the baseline every later WAF change is compared against. The raw record is in [`evidence/waf-baseline-2026-11-26`](https://github.com/CDNFoundry/CDNFoundry/tree/dev/docs/operations/evidence/waf-baseline-2026-11-26).
+This page describes the harness that measures the managed WAF and records the baseline every later WAF change is compared against. The raw record is kept in the repository under `maintainers/records/evidence/waf-baseline-2026-11-26`.
 
 | Gate | Status |
 | --- | --- |
@@ -41,7 +41,7 @@ The harness is a Python tool, `tests/e2e/waf_baseline.py`. It needs no hook in t
 
 ```sh
 python3 tests/e2e/waf_baseline.py run --output record.json
-python3 tests/e2e/waf_baseline.py compare docs/operations/evidence/waf-baseline-2026-11-26/waf-baseline.json record.json
+python3 tests/e2e/waf_baseline.py compare maintainers/records/evidence/waf-baseline-2026-11-26/waf-baseline.json record.json
 ```
 
 `compare` exits with status 1 when in-scope detection falls, the clean false positive rate rises, or clean requests go unanswered, beyond a tolerance of 0.5 percentage points. Each later phase runs it before it closes. `make dev-waf-baseline` builds the image and writes both records to `storage/qualification/`.
@@ -155,14 +155,14 @@ What the matrix shows:
 - **The WAF costs 3,361 µs of CPU for a cached GET at Recommended, against 436 µs with it Off**, consistent with the 2,839 and 402 µs of the 2026-11-21 audit (same method, a different image and run). That is a workload-specific observation, not an SLO, and not a reason to turn protection off.
 - **Inspection cost grows faster than body size.** A 4 KiB body costs about 10 ms of CPU at Recommended, a 64 KiB body 81 ms, and a 1 MiB body did not complete a single request inside the generator's 5-second timeout in any of the three runs (the cell's memory peaked near 380 MiB). With the WAF Off the same bodies cost 1.3, 2.1 and 11.5 ms. At 1 CPU, Recommended inspects about 13 requests a second of 64 KiB.
 - **High refuses 1 MiB bodies at once** because its limit is 256 KiB: 23,678 refusals in a run at about 1.3 ms each, recorded as status errors. At 64 KiB High is slower than Recommended (202 ms against 81 ms of CPU) and 198 requests timed out.
-- **Log-only rules double the cost.** Ten log-only CRS rules take a cached GET from 3,361 to 6,400 µs, because the cell scores the request twice to tell whether a log-only rule matched. The roadmap's inspection-cost phase evaluates removing that duplicate pass.
+- **Log-only rules double the cost.** Ten log-only CRS rules take a cached GET from 3,361 to 6,400 µs, because the cell scores the request twice to tell whether a log-only rule matched.
 - **Custom firewall rules are cheap**: 100 never-matching rules cost nothing measurable (3,061 µs, inside the noise of the control), and 1,000 cost about 200 µs. Twenty rate-limit rules that count every request cost about 110 µs with the WAF Off. The leaked-password check and the AI prompt signals cost under 100 µs over a plain POST. The sensitive-data scan of an uncached 10 KB page has no uncached control in this matrix, so its cost is not isolated.
 - Peak memory stayed under 105 MiB except while a 1 MiB body was being inspected.
 
 ## Rerun on 8 December 2026 {#rerun-2026-12-08}
 
 Both harnesses ran again on the same development host after upload scanning was added to the runtime (no domain in the
-test has it on). The record is in [`evidence/waf-baseline-2026-12-08`](https://github.com/CDNFoundry/CDNFoundry/tree/dev/docs/operations/evidence/waf-baseline-2026-12-08).
+test has it on). The record is kept in the repository under `maintainers/records/evidence/waf-baseline-2026-12-08`.
 
 **Detection and false positives:** `compare` against the 26 November record reports no regression.
 
@@ -246,7 +246,7 @@ scanning, at 100 requests per second. Medians of nine 20-second runs each, alter
 | Cache miss | 3,442 µs | 3,330 µs | -3.3% | 10.8 / 10.3 ms |
 | 4 KiB POST | 3,340 µs | 3,335 µs | -0.1% | 10.1 / 10.8 ms |
 
-No request failed. No case costs more than the [threshold](security-acceptance-thresholds.md#cost) of 3% over the release
+No request failed. No case costs more than the threshold of 3% over the release
 before the features.
 
 ## Build and decision audit {#audit}

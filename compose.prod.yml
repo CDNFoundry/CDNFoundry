@@ -96,6 +96,10 @@ x-core-env: &core-env
   CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-enforce}
   CONTROL_NODE_NAME: ${CONTROL_NODE_NAME}
   CONTROL_PEER_ADDRESSES: ${CONTROL_PEER_ADDRESSES}
+  # Several application nodes. The name is empty on a single node; Fleet names every node once an application node exists, which
+  # turns on the scheduler election. The kind is `control` or `application`.
+  APPLICATION_NODE_NAME: ${APPLICATION_NODE_NAME}
+  APPLICATION_NODE_KIND: ${APPLICATION_NODE_KIND}
   # The optional private object store that receives the signed change log segments and their objects. Fleet renders
   # OBJECT_STORE_ENABLED=false and empty values while it is off, and the change log is then served from PostgreSQL.
   OBJECT_STORE_ENABLED: ${OBJECT_STORE_ENABLED}
@@ -237,10 +241,34 @@ services:
     tmpfs: [/tmp]
     healthcheck: { test: [CMD, wget, -qO-, http://127.0.0.1:2019/healthz], interval: 10s, timeout: 3s, retries: 10 }
 
+  # The listeners an application node reaches on the control node: the databases, both Valkey instances, the PowerDNS API and
+  # the other private services. It runs only while an application node exists. Fleet renders the configuration and publishes the
+  # ports on the control node's private address alone, and its firewall admits the application nodes only. Adding it restarts
+  # nothing else.
+  application-listeners:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, SETGID, SETUID]
+    mem_limit: 128m
+    pids_limit: 128
+    image: ${CDNF_WEB_IMAGE:?CDNF_WEB_IMAGE must be an immutable image reference}
+    profiles: [application-listeners]
+    entrypoint: [nginx, -c, /etc/nginx/application-listeners.conf, -g, "daemon off;"]
+    volumes: [./generated/application/listeners.conf:/etc/nginx/application-listeners.conf:ro]
+    networks: [control, telemetry, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run, /var/log/nginx]
+    healthcheck:
+      test: [CMD, pgrep, nginx]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
   core:
     logging: *bounded-logging
     <<: *core
-    profiles: [control]
+    profiles: [control, application]
     networks:
       control: {}
       telemetry: {}
@@ -252,13 +280,42 @@ services:
       timeout: 3s
       retries: 10
 
+  # The optional Octane mode: Laravel Octane on Swoole serves the panels and the API instead of PHP-FPM, behind the same web
+  # server (compose.octane.yml). `core` keeps running PHP-FPM for edge-control. Off by default: the profile is not selected.
+  octane:
+    logging: *bounded-logging
+    <<: *core
+    profiles: [octane]
+    command: [cdnf-octane]
+    environment:
+      <<: *core-env
+      CDNF_APPLICATION_SERVER: octane
+      OCTANE_LISTEN_ALIAS: octane-app
+    # php-fpm images stop with SIGQUIT; cdnf-octane drains on SIGTERM.
+    stop_signal: SIGTERM
+    stop_grace_period: 75s
+    # Five workers of at most 128 MiB each (PHP's memory_limit) plus the server: see the Octane guide.
+    mem_limit: 1g
+    pids_limit: 128
+    networks:
+      control: {}
+      telemetry: {}
+      egress: {}
+      fpm: { aliases: [octane-app] }
+    healthcheck:
+      test: [CMD, php, -r, "exit(@file_get_contents('http://octane-app:8000/up', false, stream_context_create(['http' => ['timeout' => 3]])) === false ? 1 : 0);"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+
   web:
     logging: *bounded-logging
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 256m
     image: ${CDNF_WEB_IMAGE:?CDNF_WEB_IMAGE must be an immutable image reference}
-    profiles: [control]
+    profiles: [control, application]
     ports: ["${CONTROL_BIND}:8080"]
     depends_on:
       core: { condition: service_healthy }
@@ -303,14 +360,15 @@ services:
   horizon:
     logging: *bounded-logging
     <<: *core
-    profiles: [control]
+    profiles: [control, application]
     # The start guard refuses a standby, a replica, and a node that a higher epoch replaced.
     command: [sh, -c, "php artisan cdnf:control:guard && exec php artisan horizon"]
     # Every lane's workers, their supervisors, and the restic runs of bulk maintenance share this limit.
     mem_limit: ${HORIZON_MEMORY:-1536m}
     stop_grace_period: 120s
     healthcheck:
-      test: [CMD-SHELL, "php artisan horizon:status | grep -q running"]
+      # This host's own Horizon: `horizon:status` is satisfied by the Horizon of any application node.
+      test: [CMD, php, artisan, cdnf:horizon:check]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -357,7 +415,7 @@ services:
   scheduler:
     logging: *bounded-logging
     <<: *core
-    profiles: [control]
+    profiles: [control, application]
     command: [sh, -c, "php artisan cdnf:control:guard && exec php artisan schedule:work"]
     stop_grace_period: 30s
     healthcheck:
@@ -398,6 +456,86 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # Optional automatic failover of the control database (Fleet `database` commands), off unless Fleet turns it on: Patroni
+  # members that replicate synchronously, a three-member etcd that decides which one is primary, and a router that sends
+  # every connection for `control-db` to it. Fleet renders the configuration and the per-node environment.
+  database-member:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 2g
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [database-member]
+    command: [/opt/patroni/bin/patroni, /etc/patroni.yml]
+    environment:
+      PATRONI_SUPERUSER_USERNAME: cdnf
+      PATRONI_SUPERUSER_PASSWORD: ${CONTROL_DB_PASSWORD}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${CONTROL_REPLICATION_PASSWORD}
+      PATRONI_RESTAPI_USERNAME: patroni
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD}
+    volumes: [control-db:/var/lib/postgresql, ./generated/database/patroni.yml:/etc/patroni.yml:ro]
+    networks: [control, egress]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      # The primary, or a standby that streams from it.
+      test: [CMD, wget, -qO-, http://127.0.0.1:8008/readiness]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+  etcd:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 512m
+    image: quay.io/coreos/etcd:v3.6.11@sha256:6ae247c7666ceec554c51ba1f9bc8dd2212f975370dbd65710c9ca0e36ae1fff
+    profiles: [database-etcd]
+    command: [/usr/local/bin/etcd]
+    volumes: [etcd-data:/var/lib/etcd-data]
+    networks: [control, egress]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/etcdctl, endpoint, health]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+  database-router:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 256m
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [database-router]
+    command: [haproxy, -W, -db, -f, /etc/haproxy.cfg]
+    volumes: [./generated/database/haproxy.cfg:/etc/haproxy.cfg:ro]
+    networks: [control, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -p, "5432", -U, cdnf]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+  # Optional connection pooling in transaction mode on a control or application node, off unless Fleet turns it on.
+  db-pooler:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 256m
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [db-pooler]
+    command: [pgbouncer, /etc/pgbouncer/pgbouncer.ini]
+    volumes:
+      - ./generated/database/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./secrets/pgbouncer-users.txt:/etc/pgbouncer/users.txt:ro
+    networks: [control, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -p, "5432"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 
   # The dedicated usage database of the `usage` role. TLS, the access rules and the published listener are added by the
   # Fleet renderer, which knows the node's certificate and the addresses of the control nodes.
@@ -1053,7 +1191,7 @@ services:
   grafana:
     logging: *bounded-logging
     <<: *hardened
-    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
+    image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
     profiles: [telemetry]
     ports: ["${GRAFANA_BIND}:3000"]
     environment:
@@ -1153,7 +1291,7 @@ services:
     <<: *hardened
     mem_limit: 128m
     image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
-    profiles: [control, dns, edge, telemetry]
+    profiles: [control, dns, edge, telemetry, application]
     command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --path.rootfs=/host/root, --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)]
     pid: host
     volumes:
@@ -1305,6 +1443,8 @@ services:
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:?EDGE_RUNTIME_STORE is required}
       # Fill the store from the verified change log instead of only from the artifacts (needs the store and EDGE_HUBS). Off by default.
       EDGE_STORE_FROM_CHANGE_LOG: ${EDGE_STORE_FROM_CHANGE_LOG:?EDGE_STORE_FROM_CHANGE_LOG is required}
+      # Read the signed purge log and keep purge markers in the store (needs the store). Off by default.
+      EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:?EDGE_PURGE_MARKERS is required}
       EDGE_STATE_ENCRYPTION_KEY_FILE: /run/secrets/edge-state-encryption.key
       EDGE_GATEWAY_STATUS_URL: ${EDGE_GATEWAY_STATUS_URL}
       EDGE_TELEMETRY_URL: http://vector:8686
@@ -1319,9 +1459,21 @@ services:
       EDGE_DNS_API_KEY: ${EDGE_DNS_API_KEY}
       # Keep the socket path stable while Fleet starts and stops the optional probe worker.
       EDGE_PROBE_SOCKET: ${EDGE_PROBE_SOCKET}
+      # Signed serve or withdraw statement for the operator's route speaker (docs/operations/simple-anycast.md). Off by default.
+      EDGE_ANYCAST_HEALTH: ${EDGE_ANYCAST_HEALTH}
+      EDGE_ANYCAST_ADDRESSES: ${EDGE_ANYCAST_ADDRESSES}
+      EDGE_ANYCAST_STORE_LAG_SECONDS: ${EDGE_ANYCAST_STORE_LAG_SECONDS}
+      EDGE_ANYCAST_HOLD_SECONDS: ${EDGE_ANYCAST_HOLD_SECONDS}
+      EDGE_ANYCAST_DISK_MIN_FREE_PERCENT: ${EDGE_ANYCAST_DISK_MIN_FREE_PERCENT}
+      EDGE_ANYCAST_UPLINK_MBPS: ${EDGE_ANYCAST_UPLINK_MBPS}
+      EDGE_ANYCAST_UPLINK_SATURATED_PERCENT: ${EDGE_ANYCAST_UPLINK_SATURATED_PERCENT}
     volumes:
       - origin-probe-socket:/run/probe
       - edge-agent-state:/var/lib/cdnfoundry/agent
+      # The route speaker on the host reads the statement from this volume's directory.
+      - edge-route-health:/var/lib/cdnfoundry/route-health
+      # The host's uplink byte counters (/sys/class/net/<interface>/statistics), or /dev/null when saturation is not watched.
+      - ${EDGE_ANYCAST_UPLINK_SOURCE:?EDGE_ANYCAST_UPLINK_SOURCE is required}:/run/uplink:ro
       - edge-runtime-memory:/var/lib/cdnfoundry/runtime
       - edge-store-memory:/var/lib/cdnfoundry/store
       - ${EDGE_STATE_ENCRYPTION_KEY_FILE:?EDGE_STATE_ENCRYPTION_KEY_FILE is required}:/run/secrets/edge-state-encryption.key:ro
@@ -1526,6 +1678,34 @@ services:
           cpus: "${EDGE_GATEWAY_CPUS:-2}"
           pids: 128
 
+  # The optional XDP packet filter of edge and DNS hosts, off unless `packet-filter enable` names the host. Stopping it, or
+  # its process ending for any reason, detaches the program.
+  packet-filter:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [BPF, NET_ADMIN, PERFMON]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 32
+    image: ${CDNF_EDGE_GATEWAY_IMAGE:?CDNF_EDGE_GATEWAY_IMAGE must be an immutable image reference}
+    profiles: [packet-filter]
+    user: "0:0"
+    entrypoint: [/usr/local/bin/packet-filter]
+    command: [run]
+    network_mode: host
+    volumes:
+      - packet-filter-state:/var/lib/cdnfoundry/packet-filter
+      - packet-filter-metrics:/var/lib/cdnfoundry/packet-filter-metrics
+    read_only: true
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, packet-filter, health]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 10s
+
   edge-gateway-state-init:
     logging: *bounded-logging
     <<: *hardened
@@ -1544,7 +1724,7 @@ services:
     mem_limit: 1g
     cpus: 1
     image: ${CDNF_MMDB_UPDATER_IMAGE:?CDNF_MMDB_UPDATER_IMAGE must be an immutable image reference}
-    profiles: [control, dns, edge]
+    profiles: [control, dns, edge, application]
     environment:
       MMDB_PROVIDER: ${MMDB_PROVIDER}
       MMDB_IPFIRE_DOWNLOAD_URL: ${MMDB_IPFIRE_DOWNLOAD_URL}
@@ -1598,6 +1778,7 @@ volumes:
   telemetry-caddy-config: {}
   core-storage: {}
   control-db: {}
+  etcd-data: {}
   usage-db: {}
   object-store: {}
   object-store-node: {}
@@ -1613,6 +1794,8 @@ volumes:
   prometheus: {}
   grafana-data: {}
   grafana-plugins:
+  packet-filter-state:
+  packet-filter-metrics:
   edge-runtime-memory:
     driver_opts:
       type: tmpfs
@@ -1625,6 +1808,12 @@ volumes:
       device: tmpfs
       o: size=${EDGE_STORE_SIZE:?EDGE_STORE_SIZE is required},uid=10101,gid=10101,mode=0700,nosuid,nodev,noexec
   edge-agent-state: {}
+  # Rewritten every second, so it is memory: no disk stall can delay the statement past its expiry.
+  edge-route-health:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=10101,gid=10101,mode=0755,nosuid,nodev,noexec
   hub-state: {}
   hub-cache: {}
   origin-probe-socket: {}

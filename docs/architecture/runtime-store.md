@@ -7,6 +7,18 @@ description: A memory-mapped store on each edge host that cells read on demand, 
 
 The runtime store is an optional, memory-mapped database on each edge host. The edge agent writes every cell's hostnames, certificates, and IP lists into it. OpenResty cells read the one record a request needs, when it needs it. It is off by default. With it off, every cell loads its whole JSON runtime file exactly as before.
 
+**The problem it solves:** a host that serves 10,000 hostnames keeps a copy of all
+of them in the memory of every worker process, even if visitors ask for only a
+few. With the store, a worker reads the record of `www.example.com` when the
+first request for it arrives.
+
+**When it fails:** a cell keeps the last state that was good. A cell that never
+had one answers `421` for every hostname and stays up.
+
+**Who needs it:** hosts whose cells carry thousands of hostnames or run short of
+memory. With a few hundred hostnames, leave it off. It is also required before
+[host network mode](../operations/edge-host-network.md).
+
 ## What it changes
 
 Without the store, each worker of a cell decodes the whole runtime file into memory. One worker spends about 1.2 CPU-seconds and 112 MiB on 10,000 hostnames, and the 64 MiB file limit holds about 10,900 TLS hostnames per cell. With the store, a worker holds only the records it recently served, so a cell can carry many more hostnames. The records stay in the operating system page cache, which every worker and cell on the host shares.
@@ -24,8 +36,13 @@ The store is one [LMDB](https://www.symas.com/lmdb) environment per host (`data.
 | `lists` | domain ID | The IP lists of the domain |
 | `index:<cell>` | hostname | The digest of the host record. The names a cell serves are exactly the keys of its index |
 | `meta` | `store`, `cell:<cell>` | The identity of the store, and for each cell the content identity, sequence, and host count it should be serving |
+| `purge_urls` | MD5 of the cache key | With [purge markers](change-log.md#the-purge-log) on: the purge sequence and time of the newest purge of that URL |
+| `purge_epochs` | domain name | The cache epoch of the newest full purge |
+| `meta` | `purge_state`, `purge_count` | Whether the log has been read once, the applied purge sequence, the floor, and the number of URL markers |
 
 Every record starts with a 16-byte digest of its kind, key, and body. A cell checks the digest on every read, so a record moved under another key, a torn page, or a flipped bit is refused instead of served. A cell checks the digest in the index against the record as well.
+
+The purge records are not digested. They only ever add a number to a cache key, so a wrong one costs a cache miss.
 
 A cell reads only the keys of its own index. A hostname that is not in its index is unknown to that cell, even when another cell serves it.
 
@@ -47,7 +64,8 @@ A change to one domain writes that domain's record and its index entries, not th
 1. A worker reads the pointer file when its stamp changes, as it reads a runtime file today. It opens the store read-only, reads the cell's meta entry, and checks that the store identity and the content identity match the pointer.
 2. `state.hosts`, `state.certificates`, and `state.ip_lists` become lookups into the store. A request opens a short read transaction, copies one record, and closes it. A reader never blocks the agent's write transaction.
 3. The worker keeps decoded records in bounded least-recently-used caches: `EDGE_STORE_CACHE_ENTRIES` host records (default 4,096) and 512 certificate records. When the pointer names new content, every cached record is treated as stale and is read again on its next use.
-4. Certificate selection (`select_certificate`) reads the host record and its certificate through the same lookups. The converted certificate (DER) cache stays bounded at 512 entries.
+4. Certificate selection (`select_certificate`) reads the host record and its certificate through the same lookups. Each worker also keeps the parsed certificate and key objects it has used, least recently used and within 8 MiB (about 500 certificates). An entry is used only while the certificate, chain, and key in the record are exactly the ones it was parsed from, so a renewed certificate is parsed again on its next handshake, and a removed or expired one is refused. This applies with the store on or off.
+5. With purge markers in the store, each cacheable lookup also reads the URL marker, the domain's epoch, and the floor in one short transaction, and puts them into the cache key. While the log has not been read once, or the read fails, the request is neither served from nor stored in the cache, with the reason `purge_state_unavailable`.
 
 ## Failure behavior
 

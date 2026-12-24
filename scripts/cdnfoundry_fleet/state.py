@@ -8,7 +8,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import databases, ha, rollout
+from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, octane
+from . import databases, ha, host_network, network, packet_filter, peer_cache, rollout
+from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
 from .common import (
@@ -33,7 +35,7 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application", "database", "observability", "clickhouse", "clickhouse-keeper"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
@@ -65,8 +67,9 @@ GLOBAL_SECRET_NAMES = {
 # Created only when a standby control node is added; a single-node fleet does not hold them.
 # `usage-db-password` is the password of a remote usage database the operator supplies.
 # `object-store-*` are created only while the optional object store is on.
+# `alert-fallback-url` is the operator's own address for alerts while the control plane is lost.
 # `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
-OPTIONAL_GLOBAL_SECRET_NAMES = {"control-replication-password", "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
+OPTIONAL_GLOBAL_SECRET_NAMES = {monitoring_cluster.FALLBACK_SECRET, *database_cluster.PASSWORD_SECRETS, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS, *clickhouse_cluster.SECRET_NAMES, *clickhouse_cluster.COLD_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -269,6 +272,10 @@ class FleetState:
         if features.get("upload_scanner", {"mode": "disabled"}).get("mode") not in UPLOAD_SCANNER_MODES:
             raise ValidationError("Invalid upload scanner mode")
         rollout.normalize_settings(features.get("rollout"))
+        host_network.validate(features)
+        network.validate(state)
+        packet_filter.validate(features)
+        peer_cache.validate(features)
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -288,6 +295,8 @@ class FleetState:
             validate_region(node.get("region", ""))
             validate_region(node.get("location", ""), "location")
             validate_region(node.get("pop") or name, "pop")
+            if node.get("provider") not in (None, ""):
+                validate_region(node["provider"], "provider")
             hostname = validate_hostname(node.get("hostname", ""))
             if hostname in hostnames:
                 raise ValidationError(f"Duplicate hostname: {hostname}")
@@ -312,7 +321,15 @@ class FleetState:
         ha.validate(state)
         databases.validate(state)
         validate_object_store(state)
+        application.validate(state)
+        octane.validate(state)
+        database_cluster.validate(state)
+        monitoring_cluster.validate(state)
+        clickhouse_cluster.validate(state)
+        hub_telemetry.validate(state)
         validate_dns_distribution(state)
+        validate_nameservers(state)
+        validate_shared_addresses(state)
         if sum(1 for node in state.get("nodes", {}).values() if node.get("role") == "usage") > 1:
             raise ValidationError("At most one usage-role node is supported")
         if monitoring.get("mode") == "dedicated":
@@ -361,9 +378,17 @@ class FleetState:
         if node.get("role") == "object-store" and object_store_kind(state) == "distributed":
             # A node of a running cluster receives no request until it holds its share: `object-store add` activates it.
             node = {**node, "draining": node.get("draining", True)}
+        if node.get("role") == application.ROLE:
+            # The gateway sends nothing to a new application node: `node add` puts it in once it answers its health check.
+            node = {**node, "draining": node.get("draining", True)}
+        if node.get("role") == database_cluster.ROLE:
+            # A database node holds no copy and casts no vote until `database enable` or `database add-replica` puts it in.
+            node = {**node, "draining": node.get("draining", True)}
         clean = self._normalize_node(state, node)
         candidate = copy.deepcopy(state)
         candidate.update(copy.deepcopy(top_level or {}))
+        if clean["role"] in {"dns", "dns-edge"}:
+            keep_nameservers(state, candidate)
         candidate["nodes"][name] = clean
         self.validate(candidate, require_secrets=False)
         if not self.dry_run:
@@ -380,6 +405,10 @@ class FleetState:
         merged["name"] = name
         clean = self._normalize_node(state, merged)
         candidate = copy.deepcopy(state)
+        if clean["role"] in {"dns", "dns-edge"} and state["nodes"][name]["role"] not in {"dns", "dns-edge"}:
+            keep_nameservers(state, candidate)
+        if state["nodes"][name]["role"] in {"dns", "dns-edge"} and (clean["role"] not in {"dns", "dns-edge"} or not clean.get("enabled", True)):
+            drop_from_shared_addresses(candidate, name)
         candidate["nodes"][name] = clean
         self.validate(candidate, require_secrets=False)
         if not self.dry_run:
@@ -393,6 +422,12 @@ class FleetState:
             raise ValidationError(f"Unknown node: {name}")
         candidate = copy.deepcopy(state)
         candidate["nodes"].pop(name)
+        drop_from_shared_addresses(candidate, name)
+        if duties := monitoring_cluster.duties(state, name):
+            raise ValidationError(f"{name} is a monitoring member ({', '.join(duties)}). Remove it first with `monitoring remove --service {duties[0]} --member {name}`")
+        candidate["features"].get("packet_filter", {}).get("hosts", {}).pop(name, None)
+        candidate["features"].get("peer_cache", {}).get("addresses", {}).pop(name, None)
+        candidate["features"].get("host_network", {}).get("hosts", {}).pop(name, None)
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:
                 raise ValidationError(f"Node {name} is configured as the {feature} host")
@@ -418,6 +453,7 @@ class FleetState:
             if (role not in {"edge", "dns-edge"} or not gateway.is_private or gateway.is_loopback
                     or gateway.is_link_local or gateway.is_unspecified or gateway.is_multicast or gateway.is_reserved):
                 raise ValidationError("EDGE_HOST_GATEWAY_IPV4 requires a private edge-host IPv4 address")
+        provider = node.get("provider")
         return {
             "name": name,
             "role": role,
@@ -425,6 +461,8 @@ class FleetState:
             "location": validate_region(node.get("location", node.get("region", "global")), "location"),
             # The site that holds the host. An inventory written before PoPs were recorded has none: each host is then its own PoP.
             "pop": validate_region(node.get("pop") or name, "pop"),
+            # The company that owns the host or its network, for example the cloud or the data centre. Optional: the topology review compares it.
+            **({"provider": validate_region(provider, "provider")} if provider not in (None, "") else {}),
             "hostname": validate_hostname(hostname),
             "public_ipv4": validate_ip(node.get("public_ipv4"), required=True),
             "public_ipv6": validate_ip(node.get("public_ipv6")),
@@ -434,6 +472,11 @@ class FleetState:
             "monitor_ipv6": validate_ip(node.get("monitor_ipv6")),
             "log_ipv4": validate_ip(node.get("log_ipv4")),
             "log_ipv6": validate_ip(node.get("log_ipv6")),
+            # The private address the databases and an application node use to reach each other. Kept only when set.
+            **({"private_address": application.validate_private_address(node["private_address"])} if node.get("private_address") else {}),
+            **({"database_member": str(node["database_member"])} if node.get("database_member") else {}),
+            # The optional Octane mode of a control or application node. Kept only when it was ever chosen.
+            **({"application_server": str(node["application_server"])} if node.get("application_server") else {}),
             "release": validate_release(node.get("release") or state["global"]["release"]),
             "extra_env": extra_env,
             "enabled": validate_bool(node.get("enabled", True), "node.enabled"),
@@ -472,6 +515,8 @@ class FleetState:
                 "repository": config.get("repository"),
                 "region": config.get("region") or "us-east-1",
             }
+        elif feature == "network":
+            candidate["features"][feature] = config
         elif feature == "rollout":
             candidate["features"][feature] = rollout.normalize_settings(config)
         elif feature == "databases":
@@ -505,7 +550,32 @@ class FleetState:
                 section.update(normalize_external(config, previous))
             if mode == "distributed":
                 section["masters"] = list(config.get("masters") or previous.get("masters") or choose_masters(candidate))
+                # A cluster's members know each other by address, so the choice is made once, when the cluster is formed.
+                if previous.get("network") or (previous.get("mode") != "distributed" and network.enabled(candidate)):
+                    section["network"] = True
             candidate["features"][feature] = section
+        elif feature == clickhouse_cluster.FEATURE:
+            clean = clickhouse_cluster.normalize(config)
+            if clean:
+                candidate["features"][feature] = clean
+            else:
+                candidate["features"].pop(feature, None)
+            if clean.get("replicas") and not self.dry_run:
+                for name in clickhouse_cluster.SECRET_NAMES:
+                    self.ensure_secret(name)
+        elif feature == hub_telemetry.FEATURE:
+            if reason := hub_telemetry.change_refusal(state, str(config.get("mode"))):
+                raise ValidationError(reason)
+            if config.get("mode") in {"enabled", "draining"}:
+                candidate["features"][feature] = {"mode": config["mode"]}
+            else:
+                candidate["features"].pop(feature, None)
+        elif feature == monitoring_cluster.FEATURE:
+            clean = monitoring_cluster.normalize(config)
+            if clean:
+                candidate["features"][feature] = clean
+            else:
+                candidate["features"].pop(feature, None)
         elif feature == "dns_distribution":
             candidate["features"][feature] = normalize_dns_distribution(config, candidate["features"].get("dns_distribution", {}))
         else:

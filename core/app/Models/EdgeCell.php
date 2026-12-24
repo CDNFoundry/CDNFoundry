@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\AppendEdgeLocationEntries;
 use App\Models\Concerns\BindsIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,6 +33,13 @@ class EdgeCell extends Model
             $cell->temporary_path ??= "/var/lib/cdnfoundry/tmp/{$cell->name}";
             $cell->resource_limits ??= ['memory_bytes' => 536870912, 'cpu_millis' => 500, 'pids' => 128, 'cache_bytes' => 268435456, 'temporary_bytes' => 67108864, 'log_bytes' => 16777216];
             $cell->status = $cell->status ?: ($cell->edge_pool_id === null ? 'unassigned' : 'assigned');
+        });
+        // A host that follows the change log works out its placement from the cells each pool has on it.
+        static::saved(function (EdgeCell $cell): void {
+            $edge = $cell->wasChanged('edge_pool_id') ? $cell->edge : null;
+            if ($edge instanceof Edge) {
+                AppendEdgeLocationEntries::changed($edge);
+            }
         });
     }
 

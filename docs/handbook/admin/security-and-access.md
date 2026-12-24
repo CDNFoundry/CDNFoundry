@@ -10,6 +10,8 @@ The **Security and access** group of the admin menu: who can sign in, rules
 that apply across domains, security component updates, your tokens, and the
 record of every change.
 
+For example, a colleague joins and needs an account, or you want to know who turned a domain off last week.
+
 ## Users
 
 **Where:** **Security and access → Users**, at `/admin/users`.
@@ -39,6 +41,17 @@ sign in, every API token is revoked, and any open session stops working at its
 next request. **Enable access** lets them back in; their old tokens stay revoked.
 Details: [Users and access](../../guides/users-and-access.md).
 
+**Delete an account:** revoke its tokens, open it, and choose **Delete**. With
+[account protection](../../guides/account-protection.md#confirm-it-is-you) on,
+the panel may answer **Confirm it is you**: choose **Confirm**, enter your
+password or a two-factor code on the **Confirm it is you** page
+(`/admin/confirm`, administrators, not in the menu), then delete
+again. The same message can appear for any other dangerous action.
+
+While changes are [frozen](../../guides/account-protection.md#freeze-every-change),
+you can still disable an account. Enabling, editing, and deleting are refused
+with **Change refused**.
+
 ## Platform rulesets
 
 **Where:** **Security and access → Platform rulesets**, at
@@ -54,7 +67,21 @@ to every domain or to chosen domains, and runs before the domains' own rules.
 2. Pick the **Rollout**: *Shadow* (blocking and challenge rules only record what
    they would do), *Chosen domains* (they act on the domains you list and record
    on the rest), or *All*.
-3. Save, then add rules on the ruleset's page with **Add rule**.
+3. Save, then add rules on the ruleset's page with **Add rule**. A rule that
+   blocks or challenges starts with **Mode** set to **Shadow**, so it only
+   records. The form's estimate button counts what it would have matched in the
+   last 24 hours.
+4. Watch the domains' **Security events**, then choose **Enforce** on the rule's
+   row. The window shows how many domains it acts on.
+
+To enforce at once during an attack, set **Mode** to **Enforce** in the form and
+type the ruleset's name in the field under it that asks for it. A ruleset whose
+**Rollout** is *Shadow* records every rule, so a new rule there starts with
+**Mode** *Enforce* and acts once you change the rollout.
+
+**Earlier values** at the top of the ruleset's page returns the ruleset and its
+rules to how they were before a change. If that would block requests that are
+not blocked now, type the ruleset's name in **Name**.
 
 Each change starts an operation that rebuilds the edge configuration of every
 domain it reaches, in batches on the bulk lane. Watch it under **Operations**,
@@ -104,7 +131,10 @@ The page works like the [domain user's](../domain-user/account.md#api-tokens).
 An administrator's full-access token can call the administrator API
 (`/api/admin/...`). A token limited to some domains cannot, even for an
 administrator. Tokens last 90 days by default and at most 365; give each
-integration its own token with the narrowest access that works. Details: [API tokens](../../guides/users-and-access.md#api-tokens).
+integration its own token with the narrowest access that works. Under
+**Allowed networks** you can limit a token to addresses or networks; the list
+then shows **From** with them. A full-access token may ask you to confirm it is
+you. No token can be created while changes are frozen. Details: [API tokens](../../guides/users-and-access.md#api-tokens).
 **API reference**, at the top of the page, opens the
 [API reference](../../reference/api/explorer.md), where the administrator
 operations are grouped under **Administrator**.
@@ -130,7 +160,11 @@ Choose a row, or its **Details** button, to open the details sheet:
   reason, or what changed, with domain and user IDs replaced by their names.
   Values that look like credentials show *Hidden*. A change made while logged in
   as another user names the **Acting administrator**.
-- **Record**: the audit record's ID.
+- **Record**: the audit record's ID and its **Chain position**, or *Waiting to
+  be chained* for a moment after it is written.
+
+The line under the title says how many entries are chained. If it says the chain
+is broken, follow [Audit chain broken](../../operations/runbooks.md#audit-chain-broken).
 
 Search by actor, or by event words such as `rule created`, to answer "who
 changed this, and when?". The audit log is read-only. Grafana's

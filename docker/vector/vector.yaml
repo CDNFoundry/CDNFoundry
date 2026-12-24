@@ -289,6 +289,12 @@ transforms:
       header_seconds = parse_float(to_string(header.seconds)) ?? -1.0
       .upstream_header_ms = null
       if header_seconds >= 0.0 && header_seconds <= 3600.0 { .upstream_header_ms = to_int(header_seconds * 1000.0) }
+      # The edge time to first byte is whole milliseconds from the cell. Anything missing, negative, or implausible stays null and is
+      # never a zero sample; one that exceeds the total request time (the cell's clock is cached per event loop turn) is capped to it.
+      ttfb = to_int(.edge_ttfb_ms) ?? -1
+      .edge_ttfb_ms = null
+      if ttfb >= 0 && ttfb <= 3600000 { .edge_ttfb_ms = ttfb }
+      if .edge_ttfb_ms != null && to_int!(.edge_ttfb_ms) > .request_time_ms { .edge_ttfb_ms = .request_time_ms }
       del(.request_time); del(.upstream_connect_time); del(.upstream_header_time)
       protocol = downcase(to_string(.server_protocol) ?? "")
       .server_protocol = ""
@@ -323,15 +329,32 @@ transforms:
         .hostname = slice!(downcase(.hostname), 0, 253)
         .status = 0
       }
+      # A domain that keeps sampled raw rows: how many requests a row stands for, and whether a count record already counts it.
+      .sample_weight = to_int(.sample_weight) ?? 1
+      if .sample_weight < 1 || .sample_weight > 100 { .sample_weight = 1 }
+      .counted = to_int(.counted) ?? 0
+      if .counted != 1 { .counted = 0 }
+      # A count record stands for many requests of one combination of dimensions and is never a raw row.
+      if .event_type == "request_count" {
+        .requests = to_int(.requests) ?? 0
+        if .requests < 0 { .requests = 0 }
+        .origin_latency_sum = to_int(.origin_latency_sum) ?? 0
+        .origin_latency_samples = to_int(.origin_latency_samples) ?? 0
+        .uncompressed_bytes = to_float(.uncompressed_bytes) ?? 0.0
+      }
       del(.authorization); del(.cookie); del(.cookies); del(.request_body); del(.body); del(.query)
   billing_edge_events:
     type: filter
     inputs: [safe_edge_events]
-    condition: .security_action == "allow" && .event_type != "security"
+    condition: .security_action == "allow" && .event_type != "security" && .event_type != "request_count"
   security_edge_events:
     type: filter
     inputs: [safe_edge_events]
-    condition: .security_action != "allow" || .event_type == "security"
+    condition: (.security_action != "allow" || .event_type == "security") && .event_type != "request_count"
+  request_count_events:
+    type: filter
+    inputs: [safe_edge_events]
+    condition: .event_type == "request_count"
   safe_dns_events:
     type: remap
     inputs: [dns_events, decoded_dns_dnstap]
@@ -418,24 +441,37 @@ transforms:
         "bytes_received": to_int(.bytes_in) ?? 0,
         "request_seconds": seconds / 1000.0,
         "origin_seconds": origin_seconds,
-        "origin_failed": .origin_error != ""
+        "origin_failed": .origin_error != "",
+        "counted": to_int(.counted) ?? 0,
+        "requests": to_int(.requests) ?? 1
+      }
+      # Counters follow the count records of a sampled domain, never its raw rows as well.
+      if .kind == "request_count" {
+        .counted = 0
+      } else if .counted == 1 {
+        .requests = 0
       }
   edge_request_events:
     type: filter
     inputs: [edge_metric_events]
-    condition: .kind != "tls"
+    condition: .kind != "tls" && .counted != 1
+  # Latency histograms read raw rows only: a count record has no single request time.
+  edge_latency_events:
+    type: filter
+    inputs: [edge_metric_events]
+    condition: .kind != "tls" && .kind != "request_count"
   edge_origin_events:
     type: filter
     inputs: [edge_metric_events]
-    condition: .kind != "tls" && .origin_seconds != null
+    condition: .kind != "tls" && .kind != "request_count" && .origin_seconds != null
   edge_origin_failure_events:
     type: filter
     inputs: [edge_metric_events]
-    condition: .kind != "tls" && .origin_failed == true
+    condition: .kind != "tls" && .counted != 1 && .origin_failed == true
   edge_security_events:
     type: filter
     inputs: [edge_metric_events]
-    condition: .kind != "tls" && .security_class != ""
+    condition: .kind != "tls" && .counted != 1 && .security_class != ""
   edge_tls_events:
     type: filter
     inputs: [edge_metric_events]
@@ -444,9 +480,13 @@ transforms:
     type: log_to_metric
     inputs: [edge_request_events]
     metrics:
-      - { type: counter, field: kind, name: cdnf_edge_requests_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", status_class: "{{status_class}}", cache_status: "{{cache_status}}" } }
+      - { type: counter, field: requests, increment_by_value: true, name: cdnf_edge_requests_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", status_class: "{{status_class}}", cache_status: "{{cache_status}}" } }
       - { type: counter, field: bytes_sent, increment_by_value: true, name: cdnf_edge_bytes_sent_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
       - { type: counter, field: bytes_received, increment_by_value: true, name: cdnf_edge_bytes_received_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
+  edge_duration_metrics:
+    type: log_to_metric
+    inputs: [edge_latency_events]
+    metrics:
       - { type: histogram, field: request_seconds, name: cdnf_edge_request_duration_seconds, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
   edge_origin_metrics:
     type: log_to_metric
@@ -457,12 +497,12 @@ transforms:
     type: log_to_metric
     inputs: [edge_origin_failure_events]
     metrics:
-      - { type: counter, field: kind, name: cdnf_edge_origin_failures_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
+      - { type: counter, field: requests, increment_by_value: true, name: cdnf_edge_origin_failures_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
   edge_security_metrics:
     type: log_to_metric
     inputs: [edge_security_events]
     metrics:
-      - { type: counter, field: kind, name: cdnf_edge_security_events_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", class: "{{security_class}}" } }
+      - { type: counter, field: requests, increment_by_value: true, name: cdnf_edge_security_events_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", class: "{{security_class}}" } }
   edge_tls_metrics:
     type: log_to_metric
     inputs: [edge_tls_events]
@@ -507,6 +547,18 @@ sinks:
     batch: { max_events: 1000, timeout_secs: 2 }
     buffer: { type: disk, max_size: 1073741824, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
+  clickhouse_edge_counts:
+    type: clickhouse
+    inputs: [request_count_events]
+    endpoint: "${CLICKHOUSE_ENDPOINT}"
+    database: cdnf
+    table: edge_count_events
+    skip_unknown_fields: true
+    auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
+    compression: gzip
+    batch: { max_events: 1000, timeout_secs: 2 }
+    buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
+    request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_security:
     type: clickhouse
     inputs: [security_edge_events]
@@ -531,7 +583,7 @@ sinks:
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   prometheus:
     type: prometheus_exporter
-    inputs: [internal_metrics, edge_request_metrics, edge_origin_metrics, edge_origin_failure_metrics, edge_security_metrics, edge_tls_metrics, dns_metrics, udp_receive_drop_metrics]
+    inputs: [internal_metrics, edge_request_metrics, edge_duration_metrics, edge_origin_metrics, edge_origin_failure_metrics, edge_security_metrics, edge_tls_metrics, dns_metrics, udp_receive_drop_metrics]
     address: 0.0.0.0:9598
     # Counters of a quiet PoP stay exported; they are bounded by the label sets above.
     flush_period_secs: 3600
@@ -826,6 +878,81 @@ tests:
               assert_eq!(.bytes_sent, 1234)
               assert_eq!(.cell, "cell-07")
               assert!(.pop != "forged-pop")
+  - name: keep_edge_time_to_first_byte_only_when_measured
+    inputs:
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /measured
+          request_time: "0.250"
+          edge_ttfb_ms: 120
+          upstream_connect_time: "0.001, 0.004"
+          upstream_header_time: "0.010, 0.080"
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /absent
+          request_time: "0.250"
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /null
+          request_time: "0.250"
+          edge_ttfb_ms: null
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /negative
+          request_time: "0.250"
+          edge_ttfb_ms: -5
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /garbage
+          request_time: "0.250"
+          edge_ttfb_ms: "soon"
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /late
+          request_time: "0.250"
+          edge_ttfb_ms: 400
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          client_ip: 2001:db8::1
+          security_action: allow
+          path: /instant
+          request_time: "0.000"
+          edge_ttfb_ms: 0
+    outputs:
+      - extract_from: billing_edge_events
+        conditions:
+          - type: vrl
+            source: |-
+              if .path == "/measured" { assert_eq!(.edge_ttfb_ms, 120); assert_eq!(.upstream_header_ms, 80); assert_eq!(.upstream_connect_ms, 4) }
+              else if .path == "/late" { assert_eq!(.edge_ttfb_ms, 250) }
+              else if .path == "/instant" { assert_eq!(.edge_ttfb_ms, 0) }
+              else { assert_eq!(.edge_ttfb_ms, null) }
   - name: derive_bounded_live_metrics_from_an_edge_request
     inputs:
       - insert_at: edge_metric_events
@@ -851,3 +978,39 @@ tests:
               assert_eq!(.status_class, "5xx")
               assert_eq!(.cache_status, "MISS")
               assert_eq!(.origin_failed, true)
+  - name: keep_count_records_out_of_the_raw_tables
+    inputs:
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 1
+          event_type: request_count
+          security_action: block
+          requests: 7
+    outputs:
+      - extract_from: request_count_events
+        conditions:
+          - type: vrl
+            source: |-
+              assert_eq!(.requests, 7)
+              assert_eq!(.sample_weight, 1)
+  - name: count_a_sampled_row_once
+    inputs:
+      - insert_at: edge_metric_events
+        type: log
+        log_fields:
+          event_type: request
+          pop: pop-a
+          edge_id: edge-1
+          status: 200
+          cache_status: HIT
+          counted: 1
+          security_class: ""
+          origin_error: ""
+          tls_error: ""
+    outputs:
+      - extract_from: edge_metric_events
+        conditions:
+          - type: vrl
+            source: |-
+              assert_eq!(.requests, 0)

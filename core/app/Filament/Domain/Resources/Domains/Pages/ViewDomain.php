@@ -9,8 +9,8 @@ use App\Actions\StartIncidentProfile;
 use App\Enums\DomainLifecycleState;
 use App\Filament\Domain\Resources\Domains\DomainResource;
 use App\Filament\Domain\Resources\Domains\Widgets\DomainIncidentBanner;
-use App\Filament\Domain\Resources\Domains\Widgets\DomainKpiStrip;
 use App\Filament\Domain\Resources\Domains\Widgets\DomainNeedsAttention;
+use App\Filament\Domain\Resources\Domains\Widgets\DomainSummary;
 use App\Filament\Shared\Pages\Assistant;
 use App\Http\Controllers\AiProtectionController;
 use App\Http\Controllers\ApiSchemaController;
@@ -21,6 +21,7 @@ use App\Http\Controllers\DetectionSettingsController;
 use App\Http\Controllers\DnsDeploymentController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\JwtValidationController;
+use App\Http\Controllers\RawRequestRowsController;
 use App\Http\Controllers\SafeUploadController;
 use App\Http\Controllers\SecurityAlertController;
 use App\Http\Controllers\SensitiveDataController;
@@ -51,6 +52,7 @@ use App\Support\JwtValidationData;
 use App\Support\ManagedWafTuning;
 use App\Support\PlatformSettings;
 use App\Support\ProxyRevisionRollback;
+use App\Support\RawRequestRows;
 use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
@@ -202,7 +204,7 @@ class ViewDomain extends ViewRecord
     protected function getHeaderWidgets(): array
     {
         // An unverified domain has no traffic and no incident to show; only what still needs doing.
-        return $this->domain()->isVerified() ? [DomainKpiStrip::class, DomainIncidentBanner::class, DomainNeedsAttention::class] : [DomainNeedsAttention::class];
+        return $this->domain()->isVerified() ? [DomainSummary::class, DomainIncidentBanner::class, DomainNeedsAttention::class] : [DomainNeedsAttention::class];
     }
 
     public function getHeaderWidgetsColumns(): int|array
@@ -765,6 +767,24 @@ class ViewDomain extends ViewRecord
                     $this->refreshDomain();
                     Notification::make()->success()->title($this->domain()->reputation_sharing ? 'Platform reputation is on' : 'Platform reputation is off')->send();
                 }),
+            Action::make('rawRequestRows')->label('Request rows')->icon('phosphor-list-magnifying-glass')->extraAttributes(['data-testid' => 'raw-request-rows-action'])
+                ->visible(fn (): bool => auth()->user()?->isAdmin() === true)
+                ->modalHeading('Which request rows are kept')
+                ->modalDescription('Totals, traffic charts and usage stay exact either way. With a sample, the request log, log push, exports and the lists by path or user agent hold only part of the successful requests.')
+                ->schema([
+                    Select::make('mode')->label(FilamentHelp::label('Keep', 'Every error (4xx and 5xx) and every security event is always kept.'))
+                        ->options(['all' => 'Every request', 'sampled' => 'Errors, security events and a sample'])->required()->selectablePlaceholder(false)->live(),
+                    Select::make('sample_percent')->label(FilamentHelp::label('Sample of the other requests', 'The share of successful requests that also keep a row, chosen at random on each edge.'))
+                        ->options(array_combine(RawRequestRows::PERCENTAGES, array_map(fn (int $percent): string => $percent.'%', RawRequestRows::PERCENTAGES)))
+                        ->selectablePlaceholder(false)->required()->visible(fn (Get $get): bool => $get('mode') === 'sampled'),
+                ])->fillForm(fn (): array => ['mode' => RawRequestRows::sampled($this->domain()) ? 'sampled' : 'all', 'sample_percent' => $this->domain()->raw_log_sample_percent ?? RawRequestRows::DEFAULT_PERCENT])
+                ->action(function (array $data): void {
+                    $response = app(RawRequestRowsController::class)->update(request()->merge(['mode' => $data['mode'], 'sample_percent' => $data['sample_percent'] ?? null]), $this->domain());
+                    $this->refreshDomain();
+                    if ($response->getStatusCode() === 202) {
+                        Notification::make()->success()->title('Request row change queued')->body('It applies to new requests once the edges have this revision.')->send();
+                    }
+                }),
             Action::make('startIncident')->icon('phosphor-shield-warning')->label('Under attack mode')->color('danger')->extraAttributes(['data-testid' => 'incident-start-action'])
                 ->modalHeading('Turn on under attack mode?')
                 ->modalDescription('For the time you choose, the domain gets tighter request limits, the web application firewall in blocking mode, restricted methods and body size, and a browser challenge. It protects your origin and the cells from request floods; it cannot absorb traffic that saturates a host or link.')
@@ -958,12 +978,12 @@ class ViewDomain extends ViewRecord
         ];
         // Long forms open as a right-side sheet; a form of one or two fields opens as a small centered dialog.
         $sheets = ['explainCache', 'importZone', 'proxyDefaults', 'cacheSettings', 'uploadCertificate', 'securitySettings', 'wafProfile', 'safeUpload', 'credentialCheck', 'sensitiveDataCheck', 'aiProtection', 'apiSchema', 'jwtValidation', 'clientSecurity'];
-        $dialogs = ['moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'startIncident', 'startMaintenance', 'rollbackProxy'];
+        $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'startIncident', 'startMaintenance', 'rollbackProxy'];
 
         // Every form names what its button does; a generic "Submit" never shows.
         $submit = ['importZone' => 'Import', 'uploadCertificate' => 'Upload', 'tlsMode' => 'Save', 'developmentMode' => 'Turn on', 'startMaintenance' => 'Start maintenance',
             'moveEdgePool' => 'Move', 'rollbackProxy' => 'Roll back', 'proxyDefaults' => 'Save', 'cacheSettings' => 'Save', 'securitySettings' => 'Save', 'wafProfile' => 'Save', 'safeUpload' => 'Save',
-            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save'];
+            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'rawRequestRows' => 'Save'];
 
         // Before the nameservers are verified only the delegation, the DNS records, and the domain itself can be changed.
         $beforeVerification = ['verifyNameservers', 'forceVerifyNameservers', 'importZone', 'exportZone', 'activate', 'disable', 'deleteDomain'];

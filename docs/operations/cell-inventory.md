@@ -13,6 +13,14 @@ A cell is one OpenResty process that serves traffic for the domains assigned to 
 A slot exists because the host runs a matching container with its own ports and volumes. Creating a pool or a domain never creates a process, container, cache directory, or timer.
 :::
 
+## Why an edge is split into cells
+
+One edge host runs several cells so that trouble stays in one of them. Say `cell-01` serves the shared pool and `cell-02` the quarantine pool. Your domain `shop.example.com` receives an attack, so you move it to the quarantine pool. The other domains in `cell-01` no longer share a process, memory, or cache with it.
+
+**When a cell stops:** only the domains routed to that cell are affected. The other cells and the gateway keep working.
+
+**Who needs this page:** administrators who put a pool on a slot or do maintenance on one. Every edge has the slots already, and a slot with no pool needs nothing from you.
+
 ## The eight slots
 
 Every production edge runs exactly eight generic OpenResty slots, `cell-01` to `cell-08`. PostgreSQL records each slot's identity, assignment, ports, paths, state, capacity, and resource limits. A slot is never created for a domain, and its identity does not change when work moves.

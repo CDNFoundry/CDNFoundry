@@ -1,4 +1,4 @@
-FROM openresty/openresty:1.31.1.1-2-alpine@sha256:5f621903212ed7194a6bd31de7a76c1cfbe92e7b7a6fdb0f2b38626e97bd38c4 AS brotli-builder
+FROM openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637 AS brotli-builder
 
 ARG NGX_BROTLI_COMMIT=a71f9312c2deb28875acc7bacfdd5695a111aa53
 ARG MODSECURITY_COMMIT=1925753989ccce977cdaae417b55c9726c7cf02c
@@ -22,17 +22,17 @@ RUN git clone https://github.com/owasp-modsecurity/ModSecurity.git /tmp/ModSecur
 FROM brotli-builder AS module-builder
 ARG MODSECURITY_NGINX_COMMIT=3f4b57df10ce43b1f1c722141f7621dc64838be8
 ARG OWASP_CRS_COMMIT=e03a4f6dabc7a30ebd8c52c97d28a154f590a48f
-ARG OPENRESTY_SHA256=65b78baadd3f0984055de89bf13f4a1932e5bfe9c31932037a134ea2b1a0ce42
+ARG OPENRESTY_SHA256=71d49935bdc186dafc1f4b0a8ba44dba1bf4abc8ca52d4621f2039ec8fdcc95f
 RUN git clone https://github.com/owasp-modsecurity/ModSecurity-nginx.git /tmp/ModSecurity-nginx \
     && git -C /tmp/ModSecurity-nginx checkout "${MODSECURITY_NGINX_COMMIT}" \
     && git clone https://github.com/coreruleset/coreruleset.git /tmp/coreruleset \
     && git -C /tmp/coreruleset checkout "${OWASP_CRS_COMMIT}" \
     && curl --fail --location --silent --show-error \
        --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 20 \
-       "https://openresty.org/download/openresty-1.31.1.1.tar.gz" -o /tmp/openresty.tar.gz \
+       "https://openresty.org/download/openresty-1.31.9.1.tar.gz" -o /tmp/openresty.tar.gz \
     && echo "${OPENRESTY_SHA256}  /tmp/openresty.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/openresty.tar.gz -C /tmp \
-    && cd /tmp/openresty-1.31.1.1/bundle/nginx-1.31.1 \
+    && cd /tmp/openresty-1.31.9.1/bundle/nginx-1.31.9 \
     && LD_LIBRARY_PATH=/usr/local/modsecurity/lib MODSECURITY_INC=/usr/local/modsecurity/include MODSECURITY_LIB=/usr/local/modsecurity/lib \
        ./configure --with-compat --add-dynamic-module=/tmp/ngx_brotli --add-dynamic-module=/tmp/ModSecurity-nginx \
     && make modules
@@ -48,7 +48,7 @@ RUN mkdir /tmp/licenses && cd /tmp \
     && cp ModSecurity-nginx/LICENSE licenses/ModSecurity-nginx.LICENSE \
     && cp coreruleset/LICENSE licenses/coreruleset.LICENSE
 
-FROM openresty/openresty:1.31.1.1-2-alpine@sha256:5f621903212ed7194a6bd31de7a76c1cfbe92e7b7a6fdb0f2b38626e97bd38c4
+FROM openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637
 ARG SOURCE_REVISION=development RELEASE_VERSION=development BUILD_DATE=1970-01-01T00:00:00Z
 LABEL org.opencontainers.image.source="https://github.com/CDNFoundry/CDNFoundry" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" org.opencontainers.image.version="${RELEASE_VERSION}" \
@@ -62,9 +62,9 @@ RUN apk add --no-cache --upgrade 'busybox>=1.37.0-r31' 'libcrypto3>=3.5.8-r0' 'l
     && chown -R cdnf:cdnf /var/cache/nginx /var/lib/cdnfoundry/runtime /var/lib/nginx/tmp
 
 COPY docker/nginx/openresty.conf /usr/local/openresty/nginx/conf/nginx.conf
-COPY --from=module-builder /tmp/openresty-1.31.1.1/bundle/nginx-1.31.1/objs/ngx_http_brotli_filter_module.so /usr/local/openresty/nginx/modules/
-COPY --from=module-builder /tmp/openresty-1.31.1.1/bundle/nginx-1.31.1/objs/ngx_http_brotli_static_module.so /usr/local/openresty/nginx/modules/
-COPY --from=module-builder /tmp/openresty-1.31.1.1/bundle/nginx-1.31.1/objs/ngx_http_modsecurity_module.so /usr/local/openresty/nginx/modules/
+COPY --from=module-builder /tmp/openresty-1.31.9.1/bundle/nginx-1.31.9/objs/ngx_http_brotli_filter_module.so /usr/local/openresty/nginx/modules/
+COPY --from=module-builder /tmp/openresty-1.31.9.1/bundle/nginx-1.31.9/objs/ngx_http_brotli_static_module.so /usr/local/openresty/nginx/modules/
+COPY --from=module-builder /tmp/openresty-1.31.9.1/bundle/nginx-1.31.9/objs/ngx_http_modsecurity_module.so /usr/local/openresty/nginx/modules/
 COPY --from=module-builder /usr/local/modsecurity/lib/libmodsecurity.so* /usr/lib/
 COPY --from=module-builder /tmp/ModSecurity/modsecurity.conf-recommended /etc/cdnfoundry/modsecurity.conf
 COPY --from=module-builder /tmp/ModSecurity/unicode.mapping /etc/cdnfoundry/unicode.mapping
@@ -116,9 +116,17 @@ COPY docker/openresty/safe_upload.lua /etc/cdnfoundry/safe_upload.lua
 COPY docker/openresty/domain_budget.lua /etc/cdnfoundry/domain_budget.lua
 COPY docker/openresty/client_key.lua /etc/cdnfoundry/client_key.lua
 COPY docker/openresty/ip_list.lua /etc/cdnfoundry/ip_list.lua
+COPY docker/openresty/request_counts.lua /etc/cdnfoundry/request_counts.lua
+COPY docker/openresty/tls_cache.lua /etc/cdnfoundry/tls_cache.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
+COPY docker/openresty/peer_cache.lua /etc/cdnfoundry/peer_cache.lua
+COPY docker/openresty/peer_ring.lua /etc/cdnfoundry/peer_ring.lua
+COPY docker/nginx/peer-http.conf /etc/nginx/peer/peer-http.conf
+COPY docker/nginx/peer-hop.conf /etc/nginx/peer/peer-hop.conf
+COPY docker/nginx/peer-cache.conf /etc/nginx/peer/peer-cache.conf
 COPY docker/openresty/challenge_solver.js /etc/cdnfoundry/challenge_solver.js
 COPY --chmod=755 docker/openresty/entrypoint.sh /usr/local/bin/cdnfoundry-edge-entrypoint
+COPY --chmod=755 docker/openresty/host-network.sh /usr/local/bin/cdnfoundry-edge-host-network
 
 ENTRYPOINT ["/usr/local/bin/cdnfoundry-edge-entrypoint"]
 CMD ["/usr/local/openresty/bin/openresty", "-g", "daemon off;"]

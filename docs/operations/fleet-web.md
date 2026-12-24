@@ -10,6 +10,8 @@ as the Fleet command line: install hosts, check them, upgrade, back up, and roll
 back. It never changes domains, DNS records, or users. Those stay in the
 [admin and domain panels](../handbook/index.md).
 
+For example, you want to upgrade five servers. You open the page, read the plan, and start it, without signing in to each server. If you prefer a terminal, the [command line](fleet-engine.md) does the same jobs.
+
 **You need:** a browser on the same workstation, and the Fleet vault passphrase.
 With no vault yet, the page creates one.
 
@@ -63,6 +65,20 @@ held); try again when it has finished".
 
 ## The pages
 
+The menu has four groups: **Set up**, **Nodes**, **Operate**, and **Security**. The icon button next to the
+**CDNFoundry Fleet** name sets the theme. Each click moves from **System** (a monitor) to **Light** (a sun) to **Dark** (a moon),
+and hovering shows the current choice. **System** follows your operating system, and the choice you make stays in this browser. On a phone the menu runs along the top and every page fits the width.
+
+| Group | Pages |
+| --- | --- |
+| **Set up** | Overview, Deploy, DNS names, Certificates |
+| **Nodes** | Nodes, Inventory, Topology |
+| **Operate** | Upgrade, Rollout, Config, Backups, HA, Rollback, History |
+| **Security** | Security, Secrets |
+
+Every action that changes a host follows the same three marks, shown above its page: **Plan**, **Confirm**, **Progress**.
+The page that lists what will happen is **Confirm**, and the page that follows the steps is **Progress**.
+
 | Page | Use it to |
 | --- | --- |
 | [Overview](#overview) | See the fleet at a glance and run a health check |
@@ -71,6 +87,8 @@ held); try again when it has finished".
 | [Certificates](#certificates) | Use your own certificates, or a local one, for the control, Grafana, and telemetry names |
 | [Nodes](#nodes) | List hosts with their live state and hardware, add one, and install it |
 | [Inventory](#inventory) | See the processor, memory, disks, kernel, Docker, and containers of every host, and what needs attention |
+| [Fleet map](#fleet-map) | See every host by region and role, and which relations are current |
+| [Topology](#topology) | See which placement rules the design breaks, the change that fixes each, and the next node to add |
 | [Upgrade](#upgrade) | Trust a release key, review a plan, and upgrade |
 | [Rollout](#rollout) | Choose one host at a time or waves, and set the limits that halt a rollout |
 | [Security](#security) | Check for a security patch of the running release, install it, turn on automatic installs, and see known vulnerabilities |
@@ -85,6 +103,10 @@ held); try again when it has finished".
 
 Deploy is the road from an empty plan to installed hosts, in two steps. Nothing is
 installed until you confirm in step 2. Every page also has a **What is this page?** box.
+
+Deploy lists its steps as **Step 1 of 2, a: Connect your hosts**, **b: DNS names and certificates**, **d: Release**, and
+**Step 2: Review and confirm**. A step that is done collapses to its title and its result. The first step still to do is
+marked **Next**; open any collapsed step to see it again.
 
 **Step 1: prepare.**
 
@@ -166,11 +188,11 @@ log tail, stays in [History](#history).
 
 ## Overview
 
-<Screenshot name="fleet-overview" alt="The Fleet web Overview page with four counters, a topology diagram, a Needs attention box, and a Run check button." />
+<Screenshot name="fleet-overview" alt="The Fleet web Overview page with four counters, the fleet map, a Needs attention box, and a Run check button." />
 
 The page shows four counters: the number of nodes, the release, how many nodes
-were healthy at the last check, and the backup mode. Below them, a diagram
-groups the nodes by role: Control, DNS, Edge, and Telemetry.
+were healthy at the last check, and the backup mode. Below them is the [fleet map](#fleet-map).
+When every step of the road to a running CDN is done, the road collapses to one line.
 
 **Run a check:**
 
@@ -178,7 +200,7 @@ groups the nodes by role: Control, DNS, Edge, and Telemetry.
 2. Wait for the action page to finish.
 3. Return to **Overview**.
 
-**Expected result:** every dot in the diagram turns green, and **Needs attention**
+**Expected result:** every dot on the map turns green, and **Needs attention**
 says "Every check passed." A failed check appears there as a line such as
 `pop-singapore-a: <check name>`.
 
@@ -248,7 +270,15 @@ encrypted credential requirement for edge hosts.
 2. On the new host, add that line to `/root/.ssh/authorized_keys`. Do this
    **before** the next step. Fleet signs in with the key only.
 3. Under **Add a node**, enter the name (lowercase letters, digits, and
-   dashes), the role, the public IPv4 address, the SSH port, and the SSH user.
+   dashes), the role, the region, the location, the optional provider, the
+   public IPv4 address, the SSH port, and the SSH user. An `application` node
+   also needs its **Private address**, and it is always held out of service
+   until added. A `database` node also needs its **Private address** and its
+   **Database member**; its page does not install it, because
+   [`database enable`](database-failover.md) does. The
+   [Topology](#topology) page compares the region, location, and provider, so
+   fill them in. Without a region the node is in `global`, and without a
+   location it takes the region.
 4. Choose **Add node and show plan**.
 5. Read the plan on the node page. It lists every step Fleet will do.
 6. For an edge node, enter the two-letter country and continent codes. They place
@@ -261,6 +291,46 @@ encrypted credential requirement for edge hosts.
 
 **If it fails:** the action page names the step that failed. Fleet stops at the failing step. Fix the cause and run the install
 again.
+
+### Change a node without interrupting traffic
+
+**Where:** **Nodes**, then a node's name, under **Change without interrupting traffic**. The section is not shown for a
+control node: the **HA** page changes those.
+
+Each change shows its plan as numbered steps. When Fleet would refuse the change, the plan is replaced by
+"Not possible now:" and the reason, and the button is not shown.
+
+| Shown | When |
+| --- | --- |
+| **Add to the fleet** and **Add this node** | The node is in the plan and not installed yet, or it is an `application` node still held out of the gateway. Edge roles also ask for the country and continent codes |
+| **Remove from the fleet** and **Remove this node** | The node is installed. Edge roles have a **Minimum drain (seconds)** field |
+| **Change the role to** a role | The node is installed with `edge`, `dns`, or `dns-edge`, one entry for each role it can change to |
+| **Roll back the last change** | The last node change is running or failed |
+
+<div class="steps">
+
+1. Open the node and read the plan of the change.
+2. For an add, enter the codes and choose **Add this node**. For a remove or a role change, type the confirmation the
+   form asks for (for example `REMOVE edge-tokyo`) and choose the button.
+3. Watch the action page. Waits for readiness and for DNS are the longest steps.
+
+</div>
+
+**Expected result:** the action page shows "Finished". After an add or a role change, the node page shows the remove
+and role entries. After a remove, the node is gone from **Nodes**.
+
+**If it fails:** Fleet rolls back and the action page names the step and the cause. If the page shows **Roll back the
+last change**, type `ROLLBACK` and choose it. The procedures and the order of each change are in
+[Add, remove, or re-role a node](node-changes.md).
+
+To add a hub, tick **Hold out of service until added** in the **Add a node** form. Fleet keeps it out of the edges' hub
+lists until **Add this node** finishes.
+
+On the page of a control, application, or database node, **Private network** has the **Private address** field. **Save private
+address** records it in the plan. Deploy the changes to apply it. See [Application nodes](application-nodes.md) and [Database failover](database-failover.md).
+
+On the page of a control or application node, **Application server** chooses **PHP-FPM (default)** or **Octane (Swoole)**. **Save
+application server** records it in the plan, and **Deploy changed configs** applies it. See [Octane mode](octane.md).
 
 ## Upgrade
 
@@ -359,7 +429,7 @@ install again.
 
 | Message | What to do |
 | --- | --- |
-| The daily patch check has not run since a date, or the status feed cannot be read | Nothing in Fleet. Ask the project owner to look at the **Security patches** workflow. Fleet still checks every patch itself. |
+| The daily patch check has not run since a date, or the status feed cannot be read | Nothing in Fleet. The project's patch automation is late or its feed is unreachable; the next run catches up. Fleet still checks every patch itself. |
 | Security patches for this release are blocked | The project must publish a newer release that carries the fixes. |
 | vX.Y.Z is out | A newer normal release exists. Upgrade on [Upgrade](#upgrade); the running series gets no more patches. |
 | Fleet refused vX.Y.Z | The patch failed a check. Do not install it; report it to the project. |
@@ -407,6 +477,10 @@ Each row has a severity, the finding, the image, and a state.
 The section says the release "has no known vulnerabilities in its scan", or lists
 rows. Before the first release is recorded, it says so. A finding with no patch
 is fixed by upgrading to a newer release on [Upgrade](#upgrade).
+
+## Private network links
+
+While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it with the command line. This section has no screenshot yet.
 
 ## Config
 
@@ -476,7 +550,7 @@ With one control node, the page is a road in three steps. Deploy the control nod
    seconds (so moving them after a failure is quick), and `<standby name>.<operator domain>`
    points at the standby.
 2. **Prepare the standby host.** A fixed public IPv4, a private network or VPN between
-   the two control nodes (a local network or a WireGuard tunnel, see [Set up control-plane HA step by step](set-up-control-plane-ha.md)), TCP 5432, 5433, and 6379 open between their private addresses only,
+   the two control nodes (your own, or the [private network](node-connections.md) that Fleet sets up), TCP 5432, 5433, and 6379 open between their private addresses only,
    and the Fleet SSH key on the host.
 3. **Deploy the standby.** Type `ADD STANDBY`. Fleet installs the prerequisites, copies the
    secrets and the control certificate, sets up replication, and starts the standby. The step
@@ -508,6 +582,8 @@ network interfaces and speed, and every container with its status. Press **Read 
 every host**; Fleet runs one read-only command per host over SSH and records the result in
 the vault. It changes nothing on a host.
 
+**Hosts** shows each host's location and provider next to its role, the labels the [Topology](#topology) page compares.
+
 **Regions and PoPs** lists the enabled hosts by region and PoP, one row per PoP. A rollout in waves uses the PoP to keep
 hosts of one site from changing together. Record a host's PoP with `--pop` on `add-node` or `update-node`; a host with no
 PoP is its own PoP.
@@ -523,12 +599,73 @@ with a **Logs** link, **Check this host**, and **Read hardware again**. The log 
 last 300 lines of one container and can follow it every 5 seconds. Values after names such
 as token, secret, and password are hidden, and only containers the host reported can be read.
 
+## Topology
+
+**Where:** **Nodes**, **Topology**. **Who:** whoever runs Fleet web on the workstation.
+
+**Topology** starts with the [fleet map](#fleet-map) and then checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation. It lists each rule the design breaks with the change that fixes it. It changes nothing on a host or in the plan.
+
+<Screenshot name="fleet-topology" alt="The Topology page with one error, the finding that ns1 and ns2 share a location, the next node to add with its commands, the rules that were not checked, and the table of how each role is installed." />
+
+1. Open **Topology**. The numbers at the top count findings, errors, warnings, and rules that were not checked.
+2. Read **Findings**. Each card names the problem and its rule, the nodes (each a link to its page), what is wrong, the fix, and a command to run.
+3. Read **Next node**. It names the role, region, and location that closes the most gaps, with the `add-node` and `node add` commands. It is shown only while a finding has a node that fixes it.
+4. Press **Read the nameserver pairs** to add the customer pair rule. Fleet reads the pairs from the active control node, the same read-only command it runs before a DNS node leaves. Opening the page never does this by itself.
+5. Press **Open Inventory to read hardware** to read the hosts, so the hardware rule can run.
+
+**Expected result:** when every rule that ran passes, the findings are replaced by "Every rule that ran passes", and the rules that did not run stay under **Not checked**. **Shared nameserver addresses** lists each shared address with its nodes and locations when you recorded any. **How each role is installed** lists the commands for all eight roles.
+
+**If it fails:** a failed **Read the nameserver pairs** keeps the other rules and shows the reason under **Not checked**. See [Review your topology](review-your-topology.md) for each rule and its source.
+
+## Fleet map
+
+**Where:** **Overview** and **Nodes**, **Topology**. **Who:** whoever runs Fleet web on the workstation.
+
+<Screenshot name="fleet-map" alt="The fleet map for a fleet with every role: region rows, role columns, a host with a stale probe, a host that is unreachable, and a counted box for hosts over the bound, with the line legend under the map." />
+
+The map draws every host you recorded. Rows are regions, and columns are roles: **Control** (the standby sits beside it),
+**DNS** (the `dns` and `dns-edge` roles), **Hubs**, **Edges**, and **Services** (object store, usage, and monitoring).
+Each box shows the host name, its role and PoP, and a dot with its health. A line is drawn only for a relation Fleet
+already knows from your plan:
+
+| Line | Drawn between | When |
+| --- | --- | --- |
+| Heartbeat to control | Each edge, DNS, hub, usage, and object store host and the active control node | Always, while both exist |
+| Reads the change log from its hub | An edge or DNS-edge host and the first hub of its region | Only when its region has a hub |
+| Zone transfer from the primary | Each DNS host and the active control node | Always, while both exist |
+| Control replication to the standby | The active control node and the standby | Only with a standby |
+| Telemetry to the monitoring host | Every other host and the monitoring host | Only when monitoring runs on its own host |
+
+**Current** means both hosts answered the last probe and the probe is no older
+than two probe rounds (at least 90 seconds). **Fleet is working on it** means an action is running a step on one of them.
+**Stale** means a probe is older than that, **Failed** means a host was unreachable, and **Not probed** means Fleet has not
+probed it yet. The state is also in the line's name, the legend under the map, and the host's details, so nothing depends on
+color. No line moves. Fleet never measures traffic, so a line has no volume.
+
+Heartbeat and telemetry lines start hidden, because they join every host to one other and would cover the map. Select a host
+to see all of its own lines, or select the box of that kind under the map to show them all. The name of a region is followed
+by its number of hosts and how many are unreachable.
+
+1. Select a host, or focus it and press **Enter**. The side panel shows its role, health, version, hardware
+   (cores, memory, system disk) when Fleet has read it, region, location, PoP, and every line it has, with a link to its
+   node page. Select the host again, select an empty part of the map, or press **Close** or **Escape** to close it.
+2. Use **Zoom in**, **Zoom out**, and **Reset view**, or press `+`, `-`, and `0` while the map has focus. Drag the map or press
+   the arrow keys to pan. Hold Ctrl and scroll to zoom with the wheel.
+3. Press **Full screen**, or press `f` with the map focused. **Escape** leaves full screen.
+4. Select or clear a box under the map to show or hide one kind of line. The selected host shows its own lines either way.
+
+**Expected result:** the dots and lines change by themselves every 10 seconds while the tab is visible, with no page reload.
+A cell with more than 6 hosts shows the first 6 and one dashed box such as **+5 more edges** that links to **Inventory**.
+The map never draws more than 60 hosts.
+
+**If it fails:** a map with every line **Not probed** has not been probed yet. Press **Probe now** on **Overview**.
+
 ## Live view
 
 While Fleet web is open it probes every host every 60 seconds with the same read-only
 command, so the **Overview**, **Nodes**, and **Inventory** pages show whether each host is
 online, has containers that need attention, or is unreachable, with memory and disk gauges.
-The topology diagram colors each host by that state and links to its page. The numbers
+The [fleet map](#fleet-map) colors each host by that state and its lines by the age of the probe. The numbers
 refresh by themselves while the tab is visible, and **Probe now** reads once on demand.
 
 - Probing is read-only, runs at most 6 hosts at a time, and is skipped while an action runs.
@@ -553,6 +690,7 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 | Save a login for hosts without one | `ssh-defaults --ssh-user root --ssh-port 22`, or `node-ssh` per host |
 | Test connections | `test-connection` |
 | Inventory and **Read hardware** | `inventory` (add `--refresh` to read the hosts first, `--json` for scripts) |
+| **Topology** and **Read the nameserver pairs** | `topology review` (add `--json` for scripts, `--offline` to skip the control plane; exit code 7 when a rule finds something) |
 | The live view | `watch` (a table that refreshes; `--once` prints once) |
 | **Stop after this step** | Ctrl+C once; a second Ctrl+C interrupts at once |
 | DNS names and **Check DNS now** | `dns-names --check` (and `--standby-address` for HA) |
@@ -563,3 +701,4 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 | Security patches: check, install, automatic | `patches check`, `patches install`, `patches auto on --window 02:00-04:00 --passphrase-file FILE`, `patches auto off`, `patches auto resume`, `patches auto status` |
 | Review and **Deploy to servers** | `deploy --plan-only`, then `deploy --location pop-1=DE:EU` |
 | HA: check DNS, deploy the standby | `dns-names --standby-address`, `control add-standby` |
+| **Change without interrupting traffic** on a node | `node plan`, `node add`, `node remove`, `node change-role`, `node rollback` (and `node status`, `node nameservers`) |

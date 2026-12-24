@@ -9,6 +9,10 @@ A rollout in waves moves a release to many hosts without putting a bad release o
 host first, then the rest of its PoP, then more hosts in steps, and checks the hosts it changed before it goes on. When a
 step fails or a limit is passed, Fleet stops and every later host keeps the release it runs.
 
+For example, you have 50 edge hosts and the new release answers errors on real traffic. With monitoring on, Fleet upgrades one host, waits, and reads its error rate. The rate is above the limit, so Fleet returns that host to the old release and leaves the other 49 as they were.
+
+**Who needs it:** fleets with many hosts, where upgrading one host at a time takes too long. A small fleet can keep the default, `serial`, which changes one host at a time.
+
 This is a Fleet feature. It never edits CDN state. Domains, DNS records, pools, and TLS stay in the panels.
 
 **You need:** a running fleet, a signed release as for any [upgrade](../deployment/upgrade.md), and the Fleet tool on your
@@ -126,5 +130,5 @@ at least one hub while another hub of that region changes.
 seven hosts that hold state). Each fake step sleeps for the time it takes on a real host, scaled down 50 times. With the
 defaults the release reached all 330 hosts in 89 minutes, against 87 minutes from the model. A failing canary, a failing
 host in the first PoP, and an error rate over the limit each halted with no host changed beyond the canary and its PoP.
-The step times are assumptions, so this shows the scheduling, not the speed of real hosts. See the
-[roadmap](../roadmap.md) for the numbers and the open gate on real hardware.
+The step times are assumptions, so this shows the scheduling, not the speed of real hosts. Timing on real
+hardware is not measured yet.

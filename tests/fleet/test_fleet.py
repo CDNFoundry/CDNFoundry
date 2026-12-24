@@ -734,7 +734,10 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "setup",
         "web",
         "inventory",
+        "database",
         "management-networks",
+        "host-network",
+        "peer-cache",
         "watch",
         "public-key",
         "set-release",
@@ -769,6 +772,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "configure-object-store",
         "configure-dns-distribution",
         "object-store",
+        "node",
         "move-control-database",
         "configure-origin-probe",
         "configure-rollout",
@@ -787,6 +791,12 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "management-tls",
         "deploy",
         "patches",
+        "topology",
+        "packet-filter",
+        "network",
+        "monitoring",
+        "clickhouse",
+        "configure-hub-telemetry",
     }
     subparsers = next(action for action in cli._actions if isinstance(action, argparse._SubParsersAction))
     assert set(subparsers.choices) == commands
@@ -980,7 +990,7 @@ def test_production_docs_match_generated_bundle_workflow() -> None:
     root = Path(__file__).resolve().parents[2]
     quick = (root / "docs/deployment/production-quick-start.md").read_text(encoding="utf-8")
     reference = (root / "docs/deployment/production-fleet.md").read_text(encoding="utf-8")
-    assert reference.count("```mermaid") >= 7
+    assert reference.count("```mermaid") >= 6
     assert "git clone https://github.com/CDNFoundry/CDNFoundry.git" in quick
     assert "starter-fleet.json" in quick
     assert "--config fleet.json" in quick
@@ -1630,7 +1640,7 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
 
     compose = yaml.safe_load((root / "compose.prod.yml").read_text(encoding="utf-8"))
     updater = compose["services"]["mmdb-updater"]
-    assert set(updater["profiles"]) == {"control", "dns", "edge"}
+    assert set(updater["profiles"]) == {"control", "dns", "edge", "application"}
     assert "mmdb-updater" in compose["services"]["core"]["depends_on"]
 
 

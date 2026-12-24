@@ -7,6 +7,16 @@ description: Return different DNS answers by country or continent, preview the r
 
 Geo-DNS is a DNS record mode. It returns answers that you supply, chosen by the country or continent of the client. PowerDNS (the DNS server) picks the answer locally from the active zone and a GeoIP database on disk. A DNS query never calls the control plane or an outside GeoIP service.
 
+**The problem it solves:** visitors in Germany should get `192.0.2.10` and
+visitors in Singapore `198.51.100.10` for the same name.
+
+**When it fails:** a client whose location is unknown gets the default answer. A
+change that does not pass the checks leaves the previous answers in place.
+
+**Who needs it:** those who run different servers per region without the CDN
+proxy. To send proxied visitors to nearby edge hosts you do not need it:
+[service pools](../architecture/data-flows.md#pool-routing) do that.
+
 **You need:** a domain with an active zone, and the answers you want per region.
 
 ::: danger Geo-DNS is not CDN edge routing
@@ -19,6 +29,8 @@ Every Geo-DNS record has a required default answer set. It can also have country
 
 ```mermaid
 flowchart TD
+    accTitle: Geo-DNS answer selection
+    accDescr: PowerDNS reads the client subnet or resolver address, looks it up in the local MMDB, and answers with the country set, else the continent set, else the default set.
     subgraph Identify["Identify client location"]
       Query["DNS query"] --> Address["ECS or resolver address"] --> Lookup["Local MMDB"]
     end
@@ -30,6 +42,8 @@ flowchart TD
       Continent -->|No| DefaultSet["Default answers"]
     end
 ```
+
+Code path: `core/app/Support/GeoDnsCompiler.php` compiles the record into the PowerDNS script that tests the country, then the continent, then returns the default. `docker/pdns/pdns.conf` turns on the GeoIP backend and EDNS Client Subnet handling.
 
 For example, with country `SG`, continent `EU`, and default answer sets:
 

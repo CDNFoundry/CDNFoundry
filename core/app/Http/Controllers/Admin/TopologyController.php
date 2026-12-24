@@ -4,13 +4,14 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Support\SystemHealth;
+use App\Support\TelemetryMetrics;
 use App\Support\TopologyGraph;
 use Illuminate\Http\JsonResponse;
 
 class TopologyController extends Controller
 {
-    public function show(SystemHealth $health, TopologyGraph $graph): JsonResponse
+    public function show(SystemHealth $health, TelemetryMetrics $telemetry, TopologyGraph $graph): JsonResponse
     {
-        return response()->json(['data' => $graph->build($health->components())]);
+        return response()->json(['data' => $graph->build($health->components(), $telemetry->read())]);
     }
 }

@@ -2,7 +2,12 @@
 
 use Illuminate\Support\Str;
 
-return [
+// With several application nodes, one more lane runs the scheduled commands, and the lanes that need the control host's local
+// files and backup repository run there only.
+$clustered = (string) env('APPLICATION_NODE_NAME', '') !== '';
+$controlOnly = $clustered && env('APPLICATION_NODE_KIND') === 'application' ? ['bulk-maintenance', 'log-exports'] : [];
+
+$config = [
 
     /*
     |--------------------------------------------------------------------------
@@ -107,6 +112,7 @@ return [
         'redis:log_exports' => 300,
         'redis:change_log_recompile' => 900,
         'redis:assistant' => 60,
+        'redis:scheduled' => 120,
     ],
 
     /*
@@ -284,3 +290,19 @@ return [
         '.env',
     ],
 ];
+
+if ($clustered) {
+    $config['defaults']['scheduled'] = ['connection' => 'redis', 'queue' => ['scheduled'], 'balance' => 'simple', 'maxProcesses' => 1, 'memory' => 192, 'tries' => 1, 'timeout' => 240, 'nice' => 5];
+    foreach (array_keys($config['environments']) as $environment) {
+        $config['environments'][$environment]['scheduled'] = ['maxProcesses' => $environment === 'production' ? 2 : 1];
+    }
+}
+
+foreach ($controlOnly as $supervisor) {
+    unset($config['defaults'][$supervisor]);
+    foreach (array_keys($config['environments']) as $environment) {
+        unset($config['environments'][$environment][$supervisor]);
+    }
+}
+
+return $config;

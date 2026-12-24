@@ -9,6 +9,12 @@ CDNFoundry runs two PostgreSQL databases. The **control database** holds desired
 database** holds usage and reporting history; by default it is stored in the control database. You choose where each one runs with
 `configure-database`, and the choice is one fleet setting, not a per-host edit.
 
+For example, your company already runs a PostgreSQL service with its own backups and on-call staff, and you want desired state to live there.
+
+**When that server is down:** DNS and HTTP keep serving. Without the control database you cannot make changes until it returns. Without the usage database, only [usage reporting](usage-database.md#when-the-usage-database-is-down) is affected.
+
+**Who needs it:** teams that want to run PostgreSQL themselves. Everyone else keeps the default, `embedded`, and configures nothing.
+
 `configure-database` and `move-control-database` are Fleet CLI commands. Fleet web has no form for them; it can only add a
 `usage`-role node.
 

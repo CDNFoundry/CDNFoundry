@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class BrowserSecurityHeadersTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_panels_send_an_enforced_policy_without_wildcards(): void
     {
         $response = $this->get('/admin/login');

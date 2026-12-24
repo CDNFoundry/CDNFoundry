@@ -230,7 +230,7 @@ def test_cli_inventory_and_watch_before_any_host_was_read(vault, capsys):
     out = capsys.readouterr().out
     assert "HOST" in out and "Needs attention: nothing" in out and "2 host(s) have not been read" in out
     assert main(["inventory", *base, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"control-1": {"findings": []}, "pop-1": {"findings": []}}
+    assert json.loads(capsys.readouterr().out) == {"control-1": {"location": "global", "provider": None, "findings": []}, "pop-1": {"location": "global", "provider": None, "findings": []}}
     assert main(["inventory", *base, "--node", "ghost"]) == 3
     assert main(["watch", *base, "--once"]) == 6  # the saved logins reach no sshd that knows the Fleet key
     assert "LOAD/CORE" in capsys.readouterr().out

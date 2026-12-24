@@ -15,71 +15,92 @@ reach DNS and edges through the control plane, never by hand.
 
 ## Authoritative DNS
 
-```mermaid
+```mermaid steps
 sequenceDiagram
+    accTitle: Authoritative DNS query
+    accDescr: A resolver asks DNSdist. DNSdist answers from its optional packet cache or asks the first available private PowerDNS backend, which looks up the client location for a Geo-DNS record. DNSdist then sends a best-effort dnstap event to Vector.
     box Internet
       participant R as Recursive resolver
     end
-    box DNS host
+    box DNS node
       participant D as DNSdist
       participant P as PowerDNS secondary
       participant M as Local MMDB
       participant V as Vector
     end
-    R->>D: UDP/TCP query
-    D->>P: Private backend query
-    opt Geo-DNS record
-      P->>M: Local country/continent lookup
-      M-->>P: Classification
+    R->>D: UDP or TCP query
+    alt Packet cache hit (cache is optional)
+      D-->>R: Cached answer, PowerDNS is not asked
+    else Cache off or miss
+      D->>P: Query to the first available backend, client subnet added when missing
+      opt Geo-DNS record
+        P->>M: Country and continent lookup for the client subnet
+        M-->>P: Classification
+      end
+      P-->>D: Authoritative answer
+      D-->>R: Answer
+      D-->>V: dnstap event, best effort
     end
-    P-->>D: Authoritative response
-    D-->>R: Response
-    D-->>V: Best-effort dnstap
 ```
 
+Code path: `docker/dnsdist/dnsdist.conf` (backend policy, client subnet, packet cache, dnstap), `docker/pdns/pdns.conf` (secondary, GeoIP backend), and `core/app/Support/GeoDnsCompiler.php` (the Geo-DNS selection).
+
 1. A resolver (the DNS server that answers for end users) sends a UDP or TCP query to DNSdist.
-2. DNSdist picks the first available private PowerDNS backend.
+2. If the optional packet cache holds a fresh answer, DNSdist returns it. Otherwise DNSdist picks the first available private PowerDNS backend. When the query carries no EDNS Client Subnet, DNSdist adds the client network first.
 3. PowerDNS answers from its own local zone data. That node is a secondary: it pulled the
    zone from the hidden primary on the control host over a TSIG-signed transfer. It does not
    query the control plane, the primary, or any other node while it answers.
 4. For a Geo-DNS record, PowerDNS looks up the client in a local GeoIP file (MMDB). It also uses the EDNS Client Subnet when the resolver sends one.
-5. After answering, DNSdist sends a best-effort dnstap event (a DNS query log record) to Vector.
+5. After a PowerDNS answer, DNSdist sends a best-effort dnstap event (a DNS query log record) to Vector.
 
 Laravel is not in this path. Only DNSdist is public. PowerDNS stays on a private network.
 
 ## Customer HTTP and HTTPS
 
-```mermaid
+```mermaid steps
 sequenceDiagram
+    accTitle: Customer HTTP and HTTPS request
+    accDescr: A client connects to the edge gateway, which routes the connection to a cell by address and SNI or Host. The cell selects a certificate, applies security checks and request rules, answers locally when it can, and asks the validated origin only on a cache miss or bypass.
     box Internet
       participant C as Client
       participant O as Validated origin
+    end
+    box Edge host
+      participant G as Edge gateway
     end
     box Edge cell
       participant E as OpenResty
       participant Cache as Bounded cache
       participant V as Vector
     end
-    participant G as Edge gateway
-    C->>G: HTTP/HTTPS connection
-    G->>E: Route by SNI or Host, send trusted PROXY metadata
-    E->>E: Select domain, certificate, client IP, security policy
-    E->>E: Enforce security, then evaluate request rules
-    alt Redirect rule matches
-      E-->>C: Redirect response without origin access
-    else Continue serving
-      E->>Cache: Deterministic cache-key lookup
-      alt Cache hit
-        Cache-->>E: Cached response
-      else Miss or bypass
-        E->>O: Bounded upstream request
-        O-->>E: Origin response
-        E->>Cache: Admit only when policy permits
+    C->>G: TCP connection with a TLS hello or an HTTP request
+    G->>E: Route by listener address and SNI or Host, add PROXY header
+    E->>E: Select the certificate by SNI
+    E->>E: Check host, method and size limits, client containment
+    E->>E: Firewall rules, rate limits, managed WAF, challenge
+    alt Refused or challenged
+      E-->>C: Refusal with a reason, or the challenge page
+    else Allowed
+      E->>E: Request and connection limits
+      E->>E: HTTPS redirect, maintenance, redirect rules, rewrites
+      alt Local answer
+        E-->>C: Redirect or maintenance response without origin access
+      else Continue serving
+        E->>Cache: Lookup with the deterministic cache key
+        alt Cache hit
+          Cache-->>E: Cached response
+        else Miss or bypass
+          E->>O: Bounded request to the primary or backup origin
+          O-->>E: Origin response
+          E->>Cache: Store only when policy allows
+        end
+        E-->>C: Response after header rules and compression
       end
-      E-->>C: Normalized response
     end
-    E-->>V: Redacted best-effort event
+    E-->>V: Redacted access event, best effort
 ```
+
+Code path: `edge-gateway/main.go` (`handle`), `docker/openresty/runtime.lua` (`select_certificate`, `access`, `origin_access`), and `docker/nginx/edge-runtime.conf` (the cache locations and the loopback origin server).
 
 1. DNS returns the address of a pool endpoint that is ready to accept traffic.
 2. The gateway selects an assigned cell using TLS SNI or the HTTP Host header.
@@ -109,6 +130,8 @@ for the individual rule stages.
 
 ```mermaid
 flowchart LR
+    accTitle: Runtime mutation
+    accDescr: A mutation is validated and committed with a new revision, one unique job builds a candidate, and the candidate is activated atomically. An obsolete job, an invalid candidate, or a failed activation keeps the active state.
     subgraph Commit["Commit desired state"]
       Request["Authorized mutation"] --> Validate["Typed validation"] --> Tx["State + revision + audit"]
       Tx --> Job["Unique job"]
@@ -124,6 +147,8 @@ flowchart LR
       Activate -- Failed --> Preserve
     end
 ```
+
+Code path: `core/app/Jobs/ReconcileDnsZone.php` and `core/app/Jobs/ReconcileEdgeDomain.php`. Both are unique per domain and skip a revision that a newer one has replaced.
 
 1. The API or an admin or domain panel action checks permission, validates the input, and saves the new desired state.
 2. In the same database transaction, CDNFoundry raises the revision number and writes an audit event.
@@ -149,7 +174,7 @@ See [Desired state](../concepts/desired-state.md) for failure behaviour.
 7. The agent acknowledges only after the readers report the committed generation.
 8. Heartbeats report the sequence, the generation, listener readiness, cell capacity, origin health, and bounded security summaries.
 
-Laravel and its workers never start a connection to an edge host. They commit desired state, artifacts, and durable tasks. The agent pulls these over its outbound control connection and posts the results. An edge therefore needs no inbound address for control traffic.
+Laravel and its workers never start a connection to an edge host. They commit desired state, artifacts, and durable tasks. [How the change log reaches a host](regional-hubs.md#how-the-log-reaches-a-host) shows the log path through regional hubs, and [Cache purge](../guides/cache.md#how-a-purge-reaches-every-cell) shows how a purge task travels. The agent pulls these over its outbound control connection and posts the results. An edge therefore needs no inbound address for control traffic.
 
 ## Pool routing
 
@@ -162,8 +187,10 @@ For Anycast, the operator or network provider alone advertises and withdraws the
 
 ## Managed TLS
 
-```mermaid
+```mermaid steps
 sequenceDiagram
+    accTitle: Managed certificate issuance
+    accDescr: The control worker publishes a DNS-01 challenge through the normal DNS flow, tells the certificate authority to validate after the primary acknowledges, stores the encrypted certificate, then publishes an edge revision and removes the challenge in a DNS revision of its own.
     box Control plane
       participant CP as Control worker
       participant DNS as Desired DNS
@@ -173,29 +200,62 @@ sequenceDiagram
       participant CA as ACME CA
       participant Edge as Edge agents
     end
-    CP->>DNS: Add bounded DNS-01 TXT
+    CP->>DNS: Add bounded DNS-01 TXT record
     DNS->>PDNS: Reconcile revision
     PDNS-->>CP: Required acknowledgements
-    CP->>CA: Validate and finalize
+    CP->>CA: Acknowledge the challenge
+    CA-->>CP: Authorization valid
+    CP->>CA: Finalize with a signing request
     CA-->>CP: Certificate chain
-    CP->>CP: Validate and encrypt private key
-    CP->>Edge: Publish signed edge revision
-    Edge-->>CP: Activate and acknowledge
-    CP->>DNS: Remove challenge in later revision
+    CP->>CP: Validate the chain and encrypt the private key
+    par After success
+      CP->>Edge: Publish signed edge revision
+      Edge-->>CP: Activate and acknowledge
+    and
+      CP->>DNS: Remove the challenge in a new DNS revision
+    end
 ```
+
+Code path: `core/app/Jobs/IssueManagedCertificate.php` (an order moves through `pending`, `publishing`, `validating`, and `finalizing`, then ends `succeeded`, `failed`, or `obsolete`) and `core/app/Support/AcmeClient.php`.
 
 1. An active domain with verified nameservers gains its first proxied hostname.
 2. A bounded certificate job creates or reuses the ACME account. ACME is the protocol certificate authorities (CAs) use to issue certificates automatically.
 3. The job adds DNS-01 challenge TXT records to the desired DNS state, and the normal DNS flow publishes them.
 4. The job tells the CA to validate only after the primary acknowledges the revision, so the DNS nodes can transfer the challenge record before the CA looks for it.
 5. CDNFoundry validates the returned key and chain, encrypts and stores the private key, and includes the certificate in a new edge revision.
-6. A later DNS revision removes the challenge records.
+6. When the order succeeds, the job dispatches two independent reconciliations. One DNS revision removes the challenge records, and one edge revision carries the new certificate.
 
 DNS-only domains never create certificate orders.
 
+### How a cell picks the certificate
+
+A cell chooses the certificate while the TLS handshake is still open. It reads only its local runtime data.
+
+```mermaid steps
+flowchart LR
+    accTitle: Certificate selection in a cell
+    accDescr: The cell looks up the server name from the TLS hello, checks the domain handshake budget, finds a certificate that is not expired, and finishes the handshake. Any failed check closes the handshake and records a reason.
+    Hello(["TLS hello with SNI"]):::outside e1@--> Known{"Host assigned to this cell?"}:::decision
+    Known -- No --> Unknown["Refuse: unknown_sni"]:::fault
+    Known e2@-->|Yes| Budget{"Handshake budget left?"}:::decision
+    Budget -- No --> Rate["Refuse: handshake_rate_exceeded"]:::fault
+    Budget e3@-->|Yes| Mode{"Certificate assigned, TLS not disabled?"}:::decision
+    Mode -- No --> Off["Refuse: tls_disabled"]:::fault
+    Mode e4@-->|Yes| Valid{"Certificate present and not expired?"}:::decision
+    Valid -- No --> Bad["Refuse: certificate_unavailable, certificate_expired, or certificate_invalid"]:::fault
+    Valid e5@-->|Yes| Serve["Complete the handshake"]:::healthy
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
+    e4@{ animate: true }
+    e5@{ animate: true }
+```
+
+Code path: `docker/openresty/runtime.lua` (`select_certificate`). A refused handshake sends a TLS event to Vector with the reason, within a per-second budget.
+
 ## Telemetry
 
-OpenResty sends JSON access logs to Vector. DNSdist sends dnstap events. Vector removes authorization headers, cookies, request bodies, and query strings, limits field length, and writes to ClickHouse.
+[Analytics and logs](../guides/analytics.md#how-events-reach-clickhouse) draws this path in full. OpenResty sends JSON access logs to Vector. DNSdist sends dnstap events. Vector removes authorization headers, cookies, request bodies, and query strings, limits field length, and writes to ClickHouse.
 
 The analytics API accepts a raw-log range of at most 24 hours and an aggregate range of at most 90 days. Raw events stay in ClickHouse for 7 days by default (an administrator can set 1 to 30 days). Usage rollups are finalized into compact PostgreSQL rows.
 
@@ -242,6 +302,8 @@ Domain events (for example an origin failure) use the same `notifier` lane, addr
 
 ```mermaid
 flowchart LR
+    accTitle: Operator observability
+    accDescr: Vector writes traffic events to ClickHouse, host collectors write logs to Loki, and Prometheus scrapes exporters and feeds Alertmanager. Grafana reads from Prometheus, ClickHouse, a sanitized PostgreSQL view, and Loki.
     subgraph Collect["Collect"]
       Vector["Traffic Vector"] -->|"local, or HTTPS through the telemetry gateway"| ClickHouse[("ClickHouse")]
       HostCollectors["Host log collectors"] -->|"local, or HTTPS through the telemetry gateway"| Loki[("Loki")]
@@ -267,3 +329,5 @@ Grafana shows the operator what the platform is doing. Its dashboards are provis
 - **Loki** gives normalized, redacted operational logs and live tail. HTTP access logs and DNS queries stay only in ClickHouse.
 
 Each data source account is read-only and bounded on its own. Grafana does not carry telemetry in, does not call Laravel for a panel, and takes no part in a customer request.
+
+Code path: `docker/grafana/provisioning/datasources/datasources.yml` (the four data sources) and `docker/alertmanager/alertmanager.yml` (the control receiver).

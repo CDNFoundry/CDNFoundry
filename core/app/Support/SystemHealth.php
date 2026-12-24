@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\UserType;
 use App\Models\Backup;
 use App\Models\CachePurge;
 use App\Models\DnsCluster;
@@ -18,6 +19,10 @@ use App\Models\Operation;
 use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
 use App\Models\UsageRollup;
+use App\Models\User;
+use App\Support\Audit\AuditChain;
+use App\Support\Protection\Freeze;
+use App\Support\Protection\Protection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -37,6 +42,16 @@ final class SystemHealth
      * @var array<string, array{depth: ?int, age: int}>
      */
     private const QUEUE_LIMITS = ['change_log_recompile' => ['depth' => null, 'age' => 3600]];
+
+    /**
+     * The lanes that have workers here: with several application nodes, scheduled commands have their own.
+     *
+     * @return list<string>
+     */
+    public static function lanes(): array
+    {
+        return Cluster::enabled() ? [...self::QUEUES, 'scheduled'] : self::QUEUES;
+    }
 
     public const PUBLIC_CACHE_KEY = 'service_health:public_snapshot';
 
@@ -63,7 +78,7 @@ final class SystemHealth
                 $checks[] = ['name' => $label, 'status' => $this->publicState($components[$component]['status'] ?? null)];
             }
             if ($key === 'control') {
-                foreach (self::QUEUES as $queue) {
+                foreach (self::lanes() as $queue) {
                     $checks[] = ['name' => str($queue)->replace('_', ' ')->headline().' queue', 'status' => $this->publicState($queues[$queue]['status'] ?? null)];
                 }
             }
@@ -252,6 +267,18 @@ final class SystemHealth
         // The newest weekly integrity check decides too: a repository that fails `restic check` cannot be trusted to restore.
         $lastCheck = Operation::query()->where('type', 'backup.check')->whereIn('status', ['succeeded', 'failed'])->latest('finished_at')->value('status');
         $components['backups'] = $this->state($backupStale || $lastCheck === 'failed' ? 'degraded' : 'healthy', ['last_verified_at' => $lastBackup, 'last_integrity_check' => $lastCheck]);
+        $withoutSecondFactor = User::query()->where('type', UserType::Admin)->whereNull('disabled_at')->whereNull('app_authentication_secret')->count();
+        $twoFactorRequired = Protection::requiresTwoFactor();
+        $frozen = Freeze::active();
+        // Off by default, so an administrator without a second factor is a warning until the platform requires one.
+        $components['account_protection'] = $this->state($frozen || ($twoFactorRequired && $withoutSecondFactor > 0) ? 'degraded' : 'healthy', [
+            'administrators_without_two_factor' => $withoutSecondFactor, 'two_factor_required' => $twoFactorRequired,
+            'warning' => $withoutSecondFactor > 0, 'frozen' => $frozen,
+        ]);
+        $chain = AuditChain::status();
+        $components['audit_chain'] = $this->state($chain['broken_sequence'] === null ? 'healthy' : 'degraded', [
+            'head_sequence' => $chain['head_sequence'], 'broken_sequence' => $chain['broken_sequence'], 'unsealed' => $chain['unsealed'], 'last_full_check_at' => $chain['verified_at'],
+        ]);
 
         return $components;
     }
@@ -301,7 +328,7 @@ final class SystemHealth
      */
     public const DIMENSIONS = [
         'serving' => ['authoritative_dns', 'edges', 'edge_listeners', 'edge_cells', 'service_pools', 'edge_capacity', 'edge_placements', 'edge_configuration'],
-        'management' => ['control_database', 'queue_backend', 'queue_workers', 'scheduler', 'host_clock', 'control_ha', 'operations', 'fleet_rollouts', 'backups', 'edge_control', 'dns_deployments', 'tls', 'purges', 'runtime_tasks', 'emergency_modes', 'mmdb'],
+        'management' => ['control_database', 'queue_backend', 'queue_workers', 'scheduler', 'host_clock', 'control_ha', 'operations', 'fleet_rollouts', 'backups', 'account_protection', 'audit_chain', 'edge_control', 'dns_deployments', 'tls', 'purges', 'runtime_tasks', 'emergency_modes', 'mmdb'],
         'observability' => ['clickhouse', 'vector', 'prometheus', 'loki', 'alert_receiver', 'usage'],
     ];
 
@@ -326,7 +353,7 @@ final class SystemHealth
 
     public function queues(): array
     {
-        return collect(self::QUEUES)->mapWithKeys(function (string $queue): array {
+        return collect(self::lanes())->mapWithKeys(function (string $queue): array {
             try {
                 $redis = Redis::connection();
                 $ready = (int) $redis->llen("queues:{$queue}");

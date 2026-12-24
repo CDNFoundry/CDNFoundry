@@ -90,3 +90,11 @@ Do not create many new purges. **Expected result:** the task completes on every 
 
 See [ACME failure](../operations/runbooks.md#acme-failure) and
 [Cache purge failure](../operations/runbooks.md#cache-purge-failure).
+
+### A purge stays running and has no task
+
+The edge reads purges from the [purge log](../architecture/change-log.md#the-purge-log) and has not applied this one. Compare `edges.purge_log_applied_sequence` with the purge sequence. In the edge agent log, `purge_log_failed` names the source and the reason. A `purge batch signature mismatch` means the source sent bytes the platform did not sign; the agent moves to its next source. Restore the edge's connection to a hub or the control plane, and the purge completes by itself. An edge that is disabled or removed no longer holds it.
+
+### Nothing is cached after turning purge markers on
+
+Cells answer with cache bypass and the reason `purge_state_unavailable` until the agent has read the purge log once. Check `purge_log_failed` in the agent log: the agent cannot reach a hub or the control plane, or cannot write the runtime store.

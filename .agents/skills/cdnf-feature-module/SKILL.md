@@ -12,7 +12,7 @@ Turn one admitted requirement into the smallest complete Laravel slice that keep
 At the start of any feature or behavior change, before choosing files. Then load the area skill (`cdnf-api-endpoint`, `cdnf-dns-runtime`, `cdnf-edge-runtime`, `cdnf-tls-lifecycle`, `cdnf-telemetry-analytics`, `cdnf-filament-ui`).
 
 ## Required inputs
-The requirement and its roadmap finding id (`docs/roadmap.md`), durable state, external effects, bounds, permissions, rollback, and the user-visible docs page.
+The requirement and its roadmap finding id (`maintainers/roadmap.md`), durable state, external effects, bounds, permissions, rollback, and the user-visible docs page.
 
 ## Files normally touched
 Use `cdnf-codebase-map` to locate them. Typically: a migration in `core/database/migrations`, a model in `core/app/Models`, a controller under `core/app/Http/Controllers`, a job under `core/app/Jobs`, a Filament resource or page, `core/tests/Feature/*Test.php`, one `tests/e2e/*.py`, and the matching `docs/guides` or `docs/reference` page.

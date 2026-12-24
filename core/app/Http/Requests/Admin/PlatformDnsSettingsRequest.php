@@ -2,8 +2,6 @@
 
 namespace App\Http\Requests\Admin;
 
-use App\Models\NameserverAddressProbe;
-use App\Models\PlatformDnsSetting;
 use App\Support\NetworkAddress;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Validator;
@@ -22,11 +20,13 @@ class PlatformDnsSettingsRequest extends FormRequest
             'nameservers.*.hostname' => ['required', 'distinct', 'string', 'max:253', self::HOSTNAME],
             'nameservers.*.ipv4' => ['required', 'ipv4'],
             'nameservers.*.ipv6' => ['nullable', 'ipv6'],
+            'nameservers.*.shared' => ['boolean'],
             'customer_nameserver_pairs' => ['required', 'array', 'min:1', 'max:8'],
             'customer_nameserver_pairs.*' => ['required', 'array', 'size:2'],
             'customer_nameserver_pairs.*.*.hostname' => ['required', 'string', 'max:253', self::HOSTNAME],
             'customer_nameserver_pairs.*.*.ipv4' => ['required', 'ipv4'],
             'customer_nameserver_pairs.*.*.ipv6' => ['nullable', 'ipv6'],
+            'customer_nameserver_pairs.*.*.shared' => ['boolean'],
             'soa_primary' => ['required', 'string', 'max:253', self::HOSTNAME],
             'soa_mailbox' => ['required', 'string', 'max:253', self::HOSTNAME],
             'soa_refresh' => ['required', 'integer', 'between:300,86400'],
@@ -112,7 +112,6 @@ class PlatformDnsSettingsRequest extends FormRequest
                     }
                 }
             }
-            self::requireAnsweringIpv6($validator, $data, $platform);
             if (isset($data['soa_primary']) && ! $insidePlatform($data['soa_primary'])) {
                 $validator->errors()->add('soa_primary', 'The SOA primary must be inside the platform domain.');
             }
@@ -123,36 +122,10 @@ class PlatformDnsSettingsRequest extends FormRequest
         });
     }
 
-    /**
-     * Glue that nothing answers on makes resolvers wait for a timeout before trying another address, so a
-     * new IPv6 nameserver address is saved only after an edge outside the control plane saw it answer.
-     * Asking is a side effect of the check: save again once the probe has answered. Addresses already saved
-     * are not asked again; they were accepted before.
-     */
-    private static function requireAnsweringIpv6(LaravelValidator $validator, array $data, string $platform): void
+    /** An omitted flag means the address belongs to one DNS node; anything that is not a boolean stays as sent so validation can refuse it. */
+    private static function sharedFlag(mixed $value): mixed
     {
-        $current = PlatformDnsSetting::query()->find(1);
-        $saved = collect([...($current?->nameservers ?? []), ...collect($current?->customer_nameserver_pairs ?? [])->flatten(1)->all()])
-            ->pluck('ipv6')->filter()->map(fn (string $address): string => NameserverAddressProbe::canonical($address))->all();
-        $addresses = [];
-        foreach ($data['nameservers'] ?? [] as $index => $nameserver) {
-            $addresses["nameservers.$index.ipv6"] = $nameserver['ipv6'] ?? null;
-        }
-        foreach ($data['customer_nameserver_pairs'] ?? [] as $pairIndex => $pair) {
-            foreach (is_array($pair) ? $pair : [] as $index => $nameserver) {
-                $addresses["customer_nameserver_pairs.$pairIndex.$index.ipv6"] = $nameserver['ipv6'] ?? null;
-            }
-        }
-        foreach ($addresses as $field => $address) {
-            if (! is_string($address) || $validator->errors()->has($field) || in_array(NameserverAddressProbe::canonical($address), $saved, true)
-                || NameserverAddressProbe::isAnswering($address)) {
-                continue;
-            }
-            $asked = $platform !== '' && NameserverAddressProbe::request($address, $platform);
-            $validator->errors()->add($field, $asked
-                ? 'This IPv6 address has not been seen answering DNS from outside the control plane. A probe was requested; save again once it answers.'
-                : 'This IPv6 address cannot be verified because no registered edge is available to probe it.');
-        }
+        return $value === null || $value === '' ? false : $value;
     }
 
     private static function normalize(array $input): array
@@ -174,6 +147,7 @@ class PlatformDnsSettingsRequest extends FormRequest
                 $input['nameservers'][$index]['hostname'] = mb_strtolower(rtrim(trim($nameserver['hostname']), '.'));
             }
             $input['nameservers'][$index]['ipv6'] = filled($nameserver['ipv6'] ?? null) ? $nameserver['ipv6'] : null;
+            $input['nameservers'][$index]['shared'] = self::sharedFlag($nameserver['shared'] ?? false);
         }
         if (! isset($input['customer_nameserver_pairs']) && is_array($input['nameservers'] ?? null)) {
             // Omitted: offer the platform nameservers two at a time, as the stored default.
@@ -185,6 +159,7 @@ class PlatformDnsSettingsRequest extends FormRequest
                     $input['customer_nameserver_pairs'][$pairIndex][$index]['hostname'] = mb_strtolower(rtrim(trim($nameserver['hostname']), '.'));
                 }
                 $input['customer_nameserver_pairs'][$pairIndex][$index]['ipv6'] = filled($nameserver['ipv6'] ?? null) ? $nameserver['ipv6'] : null;
+                $input['customer_nameserver_pairs'][$pairIndex][$index]['shared'] = self::sharedFlag($nameserver['shared'] ?? false);
             }
             $input['customer_nameserver_pairs'][$pairIndex] = array_values((array) $input['customer_nameserver_pairs'][$pairIndex]);
         }

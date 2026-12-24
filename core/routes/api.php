@@ -9,11 +9,13 @@ use App\Http\Controllers\Admin\DnsClusterController;
 use App\Http\Controllers\Admin\DnsOperationController;
 use App\Http\Controllers\Admin\DomainUserController;
 use App\Http\Controllers\Admin\DomainVerificationController;
+use App\Http\Controllers\Admin\EarlierValueController;
 use App\Http\Controllers\Admin\EdgeController;
 use App\Http\Controllers\Admin\EdgeOperationsController;
 use App\Http\Controllers\Admin\EdgePoolController;
 use App\Http\Controllers\Admin\FailedJobController;
 use App\Http\Controllers\Admin\FleetRolloutController;
+use App\Http\Controllers\Admin\FreezeController;
 use App\Http\Controllers\Admin\LogController as AdminLogController;
 use App\Http\Controllers\Admin\PlatformDnsSettingsController;
 use App\Http\Controllers\Admin\PlatformRulesetController;
@@ -33,6 +35,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CacheController;
 use App\Http\Controllers\ClientReputationSharingController;
 use App\Http\Controllers\ClientSecurityController;
+use App\Http\Controllers\ConfirmationController;
 use App\Http\Controllers\CredentialCheckController;
 use App\Http\Controllers\DnsDeploymentController;
 use App\Http\Controllers\DnsRecordController;
@@ -51,6 +54,7 @@ use App\Http\Controllers\NameserverController;
 use App\Http\Controllers\NotificationChannelController;
 use App\Http\Controllers\OperationController;
 use App\Http\Controllers\ProxyController;
+use App\Http\Controllers\RawRequestRowsController;
 use App\Http\Controllers\RequestRuleController;
 use App\Http\Controllers\SafeUploadController;
 use App\Http\Controllers\SecurityAlertController;
@@ -70,10 +74,11 @@ Route::get('/ready', [HealthController::class, 'ready']);
 Route::get('/nameservers', NameserverController::class);
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
-Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:account', 'throttle:domain-changes', 'domain.verified'])->group(function (): void {
+Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'freeze', 'throttle:account', 'throttle:domain-changes', 'domain.verified'])->group(function (): void {
     Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('idempotent');
     Route::get('/me', [AuthController::class, 'me']);
     Route::patch('/me', [AuthController::class, 'update'])->middleware('idempotent');
+    Route::post('/me/confirm', ConfirmationController::class)->middleware('idempotent');
     Route::put('/me/password', [AuthController::class, 'password'])->middleware('idempotent');
     Route::get('/me/tokens', [TokenController::class, 'index']);
     Route::post('/me/tokens', [TokenController::class, 'store'])->middleware('idempotent');
@@ -205,6 +210,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
     Route::get('/domains/{domain}/security/events', [SecurityController::class, 'events']);
     Route::get('/domains/{domain}/safe-upload', [SafeUploadController::class, 'show']);
     Route::patch('/domains/{domain}/safe-upload', [SafeUploadController::class, 'update'])->middleware('idempotent');
+    Route::get('/domains/{domain}/raw-request-rows', [RawRequestRowsController::class, 'show']);
     Route::get('/domains/{domain}/waf', [WafController::class, 'show']);
     Route::patch('/domains/{domain}/waf', [WafController::class, 'update'])->middleware('idempotent');
     Route::get('/domains/{domain}/waf/rules', [WafController::class, 'rules']);
@@ -241,6 +247,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
 
     Route::prefix('admin')->middleware('admin')->group(function (): void {
         Route::get('/client-reputation', [ClientReputationController::class, 'index'])->name('admin.client-reputation.index');
+        Route::patch('/domains/{domain}/raw-request-rows', [RawRequestRowsController::class, 'update'])->middleware('idempotent')->name('admin.domains.raw-request-rows.update');
         Route::get('/challenge-keys', [ChallengeKeyController::class, 'index'])->name('admin.challenge-keys.index');
         Route::post('/challenge-keys/rotate', [ChallengeKeyController::class, 'rotate'])->middleware('idempotent')->name('admin.challenge-keys.rotate');
         Route::post('/challenge-keys/{keyId}/revoke', [ChallengeKeyController::class, 'revoke'])->middleware('idempotent')->where('keyId', '[0-9a-f]{16}')->name('admin.challenge-keys.revoke');
@@ -256,6 +263,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
         Route::delete('/platform-rulesets/{ruleset}', [PlatformRulesetController::class, 'destroy'])->middleware('idempotent');
         Route::get('/platform-rulesets/{ruleset}/rules', [PlatformRulesetController::class, 'rules']);
         Route::post('/platform-rulesets/{ruleset}/rules', [PlatformRulesetController::class, 'storeRule'])->middleware('idempotent');
+        Route::post('/platform-rulesets/{ruleset}/rules/estimate', [PlatformRulesetController::class, 'estimateRule']);
+        Route::get('/earlier-values/{subject}/{id}', [EarlierValueController::class, 'index']);
+        Route::post('/earlier-values/{earlierValue}/restore', [EarlierValueController::class, 'restore'])->middleware('idempotent');
         Route::patch('/platform-rulesets/{ruleset}/rules/{rule}', [PlatformRulesetController::class, 'updateRule'])->middleware('idempotent');
         Route::delete('/platform-rulesets/{ruleset}/rules/{rule}', [PlatformRulesetController::class, 'destroyRule'])->middleware('idempotent');
         Route::get('/analytics/summary', [AdminAnalyticsController::class, 'summary']);
@@ -286,6 +296,10 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
         Route::post('/users/{user}/enable', [UserController::class, 'enable'])->middleware('idempotent');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->middleware('idempotent');
         Route::get('/audit-logs', AuditLogController::class);
+        Route::get('/audit-logs/chain', [AuditLogController::class, 'chain']);
+        Route::get('/protection/freeze', [FreezeController::class, 'show']);
+        Route::post('/protection/freeze', [FreezeController::class, 'store'])->middleware('idempotent');
+        Route::delete('/protection/freeze', [FreezeController::class, 'destroy'])->middleware('idempotent');
         Route::get('/domains/{domain}/users', [DomainUserController::class, 'index']);
         Route::post('/domains/{domain}/users', [DomainUserController::class, 'store'])->middleware('idempotent');
         Route::delete('/domains/{domain}/users/{user}', [DomainUserController::class, 'destroy'])->middleware('idempotent');

@@ -7,6 +7,152 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-24
+
+### Added
+
+- **Fleet adds, removes and changes nodes without an interruption**: PoPs, DNS nodes and hubs, from `cdnfoundry-fleet node`
+  or the node's page in Fleet web. Fleet shows the plan, starts the new service first, takes the old one out of DNS, waits
+  until clients have left it, and refuses a change that would leave too few nodes. See
+  [Add, remove, or re-role a node](docs/operations/node-changes.md).
+- **A topology review.** `cdnfoundry-fleet topology review` and the **Topology** page of Fleet web say which hosts share a
+  location or a provider, what stops working when one is lost, and which node to add next. Nodes can carry a provider
+  label. It changes nothing. See [Review your topology](docs/operations/review-your-topology.md).
+- **A map of the platform.** The **Topology** page of the admin panel shows edges, hubs, DNS and telemetry, and which
+  connections are active, with zoom and details. Fleet web has a map of its hosts. See
+  [Infrastructure](docs/handbook/admin/infrastructure.md) and [Fleet web](docs/operations/fleet-web.md).
+- **Shared nameserver addresses.** Mark a nameserver address that several DNS nodes announce as shared, and Fleet keeps two
+  nodes behind it when one leaves. See
+  [Shared nameserver addresses](docs/operations/node-changes.md#shared-nameserver-addresses).
+- **More detail in Response time.** The card shows eight timings instead of two, now including the edge's time to first byte and the WAF's
+  time, in four groups, and can be filtered by cache result. New timings have no history from before the upgrade. See
+  [Response time](docs/guides/analytics.md#response-time).
+- **Hubs in the Edges list.** The admin panel lists the regional hubs, the edges that read from each, and whether a hub is
+  behind. See [Regional hubs](docs/architecture/regional-hubs.md).
+- **Two optional edge runtime settings**, off by default: publish domain placement to the change log, and accept the
+  position an edge serves as its acknowledgement, for fleets with very many domains. See
+  [Platform settings](docs/reference/platform-settings.md).
+- **Optional telemetry through regional hubs**, off by default. Edges send their request records to a hub nearby, which keeps
+  them on disk and writes larger batches. When a hub stops, its edges use the other one. See
+  [Telemetry through hubs and a ClickHouse cluster](docs/operations/clickhouse-cluster.md).
+- **An optional ClickHouse cluster**, off by default: shards, replicas and three Keeper members, managed from the Fleet
+  command line. One server is converted in place, and members are added, replaced and removed while records are kept. One
+  added database column is applied to every installation; nothing else changes until you turn it on.
+- **A shared cache without entered addresses.** With the private network on, the hosts of a PoP that share a cache are
+  joined by Fleet over a proven private network or the WireGuard tunnel, and TCP 18601 to 18608 opens between them only.
+  Addresses you entered are kept. See [One cache per PoP](docs/operations/peer-cache.md).
+- **Protection against a stolen administrator account**, off until an administrator turns it on: required two-factor
+  sign-in for administrators, confirming again before dangerous actions, API tokens limited to networks or closed to
+  dangerous actions, and a protected period for backups. A freeze stops every change while traffic, DNS and certificate
+  renewal continue; set it from the panel, the API or the control host. Audit entries are always chained, so a changed or
+  removed entry is found, and `cdnf:admin:recover` recovers or shuts an account from the control host. New alerts cover
+  many deletions, weakened protection and a broken audit chain. Run the database migrations and upgrade every node: older
+  nodes do not enforce the freeze, and their audit pruning fails once entries are chained. See
+  [Account protection](docs/guides/account-protection.md).
+- **Safeguards against a mistake that stops the platform.** The panel and the API refuse a change that would leave domains
+  with nothing serving them, or disable the only DNS primary, unless you type the name of what you are changing. This
+  includes removing an Anycast address and taking the last working cell out of a pool. Confirmations show how many
+  domains a change reaches. New nameserver addresses are asked for the platform zone before they are saved. New platform
+  rules that block or challenge record first and are enforced in a second step. Platform settings, the DNS identity,
+  pools and platform rulesets keep earlier values that you can return to. These checks are always on. Run the database
+  migrations. See [Safeguards](docs/operations/safeguards.md).
+- **An optional Octane mode**, off by default: `cdnfoundry-fleet update-node --node NAME --application-server octane`
+  serves the panels and the API of a control or application node from a loaded application, using more memory. See
+  [Octane mode](docs/operations/octane.md).
+- **An optional XDP packet filter for edge and DNS hosts**, off by default: `cdnfoundry-fleet packet-filter`. It drops
+  malformed packets and limits new connections and UDP packets per source. It does not absorb a flood larger than the
+  uplink. See [Packet filter](docs/operations/fleet-engine.md#packet-filter).
+- **An optional purge log**, off by default. Edges can read URL and domain purges from one signed log and keep them in
+  their runtime store, instead of receiving one task for each purge. See [Cache](docs/guides/cache.md).
+- **Optional application nodes**, off by default. Run the panels, the API and the workers on more hosts behind the control
+  node's gateway, with one elected scheduler. Add and remove them from the Fleet CLI or Fleet web. See
+  [Application nodes](docs/operations/application-nodes.md).
+- **An optional host network mode for edge hosts**, off by default: `cdnfoundry-fleet host-network enable NODE`. Cells
+  serve their pool's addresses directly, without the gateway relay, which lowers the CPU cost of each request. See
+  [Edge host network mode](docs/operations/edge-host-network.md).
+- **Optional automatic database failover and connection pooling**, off by default: `cdnfoundry-fleet database`. A
+  synchronous standby takes over when the primary PostgreSQL fails (Patroni and etcd, with PgBouncer for pooling), with three voting members so two hosts never both
+  accept writes. See [Database failover](docs/operations/database-failover.md).
+- **Optional request row sampling per domain**, off by default. An administrator can keep every error and security event
+  and only a share of the other request rows. Totals, analytics and usage still count every request; log push and exports
+  hold only the kept rows. See [Logs](docs/guides/logs.md).
+- **An optional health signal for anycast**, off by default. Each edge host can publish a signed, short-lived serve or
+  withdraw statement that your own route speaker reads. CDNFoundry never runs BGP or changes routes. Manual Compose
+  installs must add the `EDGE_ANYCAST_*` values from `.env.prod.example`. See
+  [Simple anycast](docs/operations/simple-anycast.md).
+- **Optional monitoring across regions**, off by default: `cdnfoundry-fleet monitoring`. A Prometheus pair for each region,
+  an Alertmanager cluster, and copies of Loki and Grafana, so alerts still arrive while the control region is down. See
+  [Monitoring across regions](docs/operations/monitoring-cluster.md).
+- **An optional shared cache for the edge hosts of one PoP**, off by default: `cdnfoundry-fleet peer-cache`. Each object has
+  one owner host in the PoP, so the PoP stores and fetches it once instead of once per host. See
+  [One cache per PoP](docs/operations/peer-cache.md).
+- **Optional private links between nodes**, off by default: `cdnfoundry-fleet network`. Fleet finds a private path between the
+  nodes that talk to each other, and sets up a WireGuard tunnel where there is none. Nobody copies a key or edits a network
+  file. See [How nodes connect](docs/operations/node-connections.md).
+- **Optional HTTP/3 on edge hosts in host network mode**, off by default: `cdnfoundry-fleet host-network enable-http3 NODE`.
+  The same certificates, WAF, rules and limits apply as over HTTP/2. Open UDP 443 in your provider's firewall first. See
+  [Edge host network mode](docs/operations/edge-host-network.md).
+- **Origin down time.** Origin health shows how long a failing origin has been down, when that started, and its last 10
+  finished down times, in the panel and the API. The domain's Needs attention box shows the length too. See
+  [Proxy and origins](docs/guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
+
+### Changed
+
+- **A manual Docker Compose guide in six pages**: a small installation on three hosts, host preparation, every node type,
+  optional features, and upgrade, backup and removal. See [Manual deployment](docs/deployment/manual-compose.md).
+- The documentation explains each feature in plain words first: the problem it solves, a small example, what happens when it
+  fails, and who needs it. Its diagrams can be enlarged and followed step by step.
+- **Security checks no longer need a hand-written ignore list.** CI fails on a known vulnerability only when a fixed
+  release can be installed. A finding without a fix is reported as a warning, whatever its severity, and does not stop a
+  release. A check that could not run still fails. The daily security run makes a patch when it can and stays green when
+  it cannot. See [Security patches](docs/operations/security-patches.md).
+- **Fleet web has a new layout**: grouped navigation, setup steps that fold away when done, and a button beside the name that
+  switches between the System, Light and Dark themes.
+- **A domain page summary.** The three values above a domain's cards became a summary: serving, nameservers, DNS
+  records, certificate, protection, and cache, each as a word with a note, and requests per hour for the last 24 hours
+  with the day's requests, bandwidth, and share from cache. See
+  [A domain page](docs/handbook/domain-user/domain-page.md#summary).
+- **The edge runtime is built on OpenResty 1.31.9.1**, with NGINX security fixes for HTTP/2 and HTTP/3.
+- **Less CPU per TLS handshake.** Edge workers keep parsed certificates and keys in a bounded cache, and never use one
+  after its certificate changed, expired or was removed.
+- **Panel search has indexes** for domains, users, and operations, busy control tables are vacuumed sooner, and the stored
+  exception of a failed job is cut to 8 KiB.
+
+### Fixed
+
+- **Backups no longer stop after an interrupted run.** A backup that was killed left a lock in the repository, and every
+  later backup and prune failed. A stale lock is now removed once and the run tried again. See
+  [Backup and recovery](docs/operations/backup-and-recovery.md).
+- **Adding a DNS node no longer moves `ns1` or `ns2`** to a host your registrar does not point at. Fleet keeps both names on
+  the nodes that hold them.
+- **Fleet no longer suggests or adds a DNS node that would get no zones.** With the default zone transfers, a host with the
+  `dns` role runs no edge agent, which sets up its zones. Fleet now refuses to add one and suggests `dns-edge`. The role
+  works with the Lightning Stream distribution. See [Add a DNS node](docs/operations/node-changes.md#add-a-dns-node).
+- The count of matches in the last 24 hours on the security rules screen was refused by ClickHouse and never shown. The
+  upgrade restarts ClickHouse once to allow it.
+- **Counted usage no longer stops arriving from busy edges.** The control listener refused usage reports over 32 KB, so an
+  edge with a few hundred active domains could send the same report forever. It now accepts up to 4 MiB from a verified
+  edge, and the agent sends about 1 MiB at a time. Upgrade the control plane and the edge agents.
+- A cell whose counter memory is full no longer loses other domains' usage. Domains that do not fit, and domains past
+  20,000 in one cell, are counted as unattributed, and the cell logs `usage memory is full`. See
+  [Usage counters](docs/guides/edges.md#usage-counters).
+- **A request body sent over HTTP/2 without a Content-Length** is now held to the body size limit, the emergency switch for
+  request bodies, and the longest request time. It used to pass all three.
+- **An origin that fails from two regions is shown as unhealthy.** It stayed degraded for the whole outage when no other
+  edge was left to repeat the check.
+- **The Fleet map on a phone opens with its first hosts in view.** A short, wide map used to open on empty space.
+- **Fleet web on a phone** no longer leaves an empty area under the menu on short pages, and tables no longer break a word
+  in the middle.
+- **The Hold out of service checkbox** on the Fleet web Nodes page sits next to its label again.
+- **The WAF reads every request header.** It scored only the first 100 headers of a request, so an attack behind more
+  headers than that was not seen. Request rules, API schema checks, and upload scanning had the same limit. A request with
+  more than 1,000 headers is answered with `400`. See [Managed WAF](docs/guides/managed-waf.md).
+
+### Security
+
+- Grafana 12.4.18, OpenResty 1.31.9.1, league/commonmark 2.11.1, and es-toolkit 1.54.0 in the documentation site, each for
+  published security advisories.
+
 ## [2.10.0] - 2026-12-20
 
 See the [release notes](docs/operations/releases/v2.10.0.md).
@@ -200,8 +346,8 @@ See the [release notes](docs/operations/releases/v2.8.5.md).
 - **Automatic security patch branches start with `autopatch/`.** Series branches are `autopatch/X.Y`, forward pull
   requests use `autopatch/forward/vX.Y.Z-YYYYMMDD`, and the status feed is `autopatch/status`. The feed is still
   published to `security-status` for Fleet 2.8.4 and earlier, and patches already tagged on `security/X.Y` stay valid.
-  The owner adds the `autopatch/` rulesets once; see
-  [Security patches](docs/operations/security-patches.md#branches).
+  See
+  [Security patch pipeline](maintainers/security-patch-pipeline.md#branches).
 - **Patch numbers belong to security patches.** From 2.9.0 on, a normal release from `main` is always a new minor or
   major (`vX.Y.0`), and the release tag check refuses a normal release with a patch number. A security patch
   `vX.Y.(Z+1)` can then never collide with a normal release, as one nearly did with 2.8.5.
@@ -531,7 +677,7 @@ See the [release notes](docs/operations/releases/v2.7.0.md).
 ### Changed
 
 - The roadmap is reset to an empty, admission-ready template. The closed security and analytics programme moved to
-  `docs/operations/security-and-analytics-programme-record.md`.
+  `maintainers/security/security-and-analytics-programme-record.md`.
 - The domain log API no longer returns edge or DNS cluster names to domain users. Administrators still receive them.
 - A service pool WAF change re-reconciles only that pool's domains, reports success after edges acknowledge it, and is
   refused when a domain would be left without a capable pool.
@@ -1254,7 +1400,7 @@ v2.0.0 is a breaking release with no upgrade from 1.x. See the
   one domain only; placements promote by quorum; Alertmanager sends to a
   required webhook with an always-firing `Watchdog`; every long-running
   service has a health check; origins see the real client address. See the
-  [roadmap](docs/roadmap.md) completion gate.
+  [roadmap](maintainers/roadmap.md) completion gate.
 - Coding-agent tooling: rewritten project skills with front matter, real file
   paths, commands, tests, and known traps, plus a new `cdnf-codebase-map`
   skill; `.claude/skills` links to `.agents/skills`; `.mcp.json` registers the
@@ -1277,10 +1423,10 @@ v2.0.0 is a breaking release with no upgrade from 1.x. See the
 - The documentation site footer and the archived README and CONTRIBUTING
   pages state the Apache License 2.0; CONTRIBUTING records that contributions
   are licensed under the same terms.
-- `docs/roadmap.md` is now the active platform rebuild roadmap: audit finding
+- `maintainers/roadmap.md` is now the active platform rebuild roadmap: audit finding
   register from a code audit, and risk-ordered phases toward a breaking 2.0.
-- `docs/roadmap.md` merges the 2026-10-30 codebase audit
-  (`docs/audit/2026-10-30-codebase-audit.md`): findings A1–A46 join the
+- `maintainers/roadmap.md` merges the 2026-10-30 codebase audit
+  (`maintainers/audit/2026-10-30-codebase-audit.md`): findings A1–A46 join the
   register, every A item is assigned to a phase with updated exit criteria,
   a "Before Phase 1" list holds date-bound and disclosure work, stale code
   references are corrected, and M11 moves to Phase 2.

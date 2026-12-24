@@ -45,6 +45,31 @@ test('origin details show regional health, stale and missing readings without wi
     await expect(row.getByRole('button', { name: 'Degraded', exact: true })).toBeFocused();
 });
 
+test('a failing origin shows how long it has been down and its recent down times', async ({ page }) => {
+    await openRecords(page);
+    const row = page.locator('table tbody tr').filter({ has: page.getByText('down', { exact: true }) });
+    await row.getByText('Unhealthy', { exact: true }).click();
+    const sheet = page.locator('.fi-modal-window:visible');
+    const downTime = sheet.getByTestId('origin-health-down-time-primary');
+    await expect(downTime).toContainText('Down for');
+    await expect(downTime).toContainText(/3 hours \d+ minutes/);
+    const outages = sheet.getByTestId('origin-health-outages-primary');
+    await expect(outages.locator('tbody tr')).toHaveCount(2);
+    await expect(outages.locator('tbody tr').nth(0)).toContainText('45 minutes');
+    await expect(outages.locator('tbody tr').nth(1)).toContainText('2 hours');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect(await outages.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await expectAccessible(page);
+    await sheet.getByRole('heading', { name: 'Primary origin', exact: true }).scrollIntoViewIfNeeded();
+    await sheet.evaluate((element) => {
+        for (const time of element.querySelectorAll('time')) {
+            time.textContent = /ago$/.test(time.textContent ?? '') ? '5 minutes ago' : '2026-01-02 03:04';
+        }
+        element.querySelector('[data-testid="origin-health-down-time-primary"] dd span')!.textContent = '3 hours 12 minutes';
+    });
+    await expect(page).toHaveScreenshot('origin-health-down-time.png');
+});
+
 test('pending and disabled checks keep their empty evidence explicit', async ({ page }) => {
     await openRecords(page);
     for (const [record, state] of [['pending', 'Pending'], ['disabled', 'Health check disabled']]) {

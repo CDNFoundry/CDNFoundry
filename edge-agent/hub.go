@@ -45,6 +45,8 @@ type hub struct {
 	roots    *x509.CertPool
 	listen   string
 
+	purges *hubPurgeLog
+
 	mu          sync.Mutex
 	index       []segmentRange // verified segments, oldest first, bounded
 	indexKeep   int
@@ -81,7 +83,7 @@ func newHub(c *client, upstream relaySource) (*hub, error) {
 		}
 	}
 	h := &hub{c: c, cache: cache, upstream: upstream, listen: env("EDGE_HUB_LISTEN", hubDefaultListen), indexKeep: keep,
-		changed: make(chan struct{}), fetchSlots: make(chan struct{}, hubUpstreamFetches), prefetch: make(chan []string, 64)}
+		changed: make(chan struct{}), purges: newHubPurgeLog(), fetchSlots: make(chan struct{}, hubUpstreamFetches), prefetch: make(chan []string, 64)}
 	h.loadIndex()
 	if len(h.index) > 0 {
 		cache.pin(segmentName(h.index[len(h.index)-1].First))
@@ -423,6 +425,7 @@ func (h *hub) handler() http.Handler {
 	mux.HandleFunc("GET /edge/v1/change-log/segments", h.serveList)
 	mux.HandleFunc("GET /edge/v1/change-log/segments/{first}", h.serveSegment)
 	mux.HandleFunc("GET /edge/v1/change-log/objects/{digest}", h.serveObject)
+	mux.HandleFunc("GET /edge/v1/purge-log", h.servePurges)
 	return http.MaxBytesHandler(mux, 4096)
 }
 
@@ -577,6 +580,7 @@ func (c *client) runHub(ctx context.Context) error {
 		}
 	}()
 	go h.followUpstream(ctx)
+	go h.followPurges(ctx)
 	h.runPrefetch(ctx)
 	logger.Info("hub started", "event", "hub_started", "edge_id", c.id.EdgeID, "listen", h.listen, "cache_max_bytes", h.cache.maxBytes, "verified_sequence", h.position().Sequence)
 	for {

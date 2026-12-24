@@ -33,6 +33,14 @@ groups:
           summary: An upload scanner has used the same virus signatures for over three days, so its updates are failing
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#upload-signatures-stale
           dashboard_url: /d/cdnf-security-overview
+      - alert: PacketFilterNotAttached
+        expr: cdnf_packet_filter_attached == 0 or (time() - node_textfile_mtime_seconds{file=~".*cdnfoundry_packet_filter.prom"}) > 300
+        for: 10m
+        labels: { team: noc, severity: warning, dashboard: cdnf-hosts-containers }
+        annotations:
+          summary: A host that should run the packet filter has none attached, or its loader stopped reporting
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#packet-filter-not-attached
+          dashboard_url: /d/cdnf-hosts-containers
       - alert: UpdateDeploymentFailed
         expr: cdnfoundry_update_requests_failed > 0
         for: 5m
@@ -112,6 +120,30 @@ groups:
         annotations:
           summary: An administrator signed in from a network they have not used in 30 days
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#admin-login-from-new-network
+          dashboard_url: /d/cdnf-access-audit
+      - alert: ManyDestructiveActions
+        expr: cdnfoundry_destructive_actions_recent{kind="deletion"} > 25 or cdnfoundry_destructive_actions_recent{kind="override"} > 3
+        for: 1m
+        labels: { team: soc, severity: critical, dashboard: cdnf-access-audit }
+        annotations:
+          summary: Administrators deleted many things or overrode several safeguards within ten minutes
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#many-destructive-actions
+          dashboard_url: /d/cdnf-access-audit
+      - alert: AccountProtectionWeakened
+        expr: cdnfoundry_protection_weakened_recent > 0
+        for: 1m
+        labels: { team: soc, severity: warning, dashboard: cdnf-access-audit }
+        annotations:
+          summary: A setting that protects administrator accounts or backups was weakened
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#account-protection-weakened
+          dashboard_url: /d/cdnf-access-audit
+      - alert: AuditChainBroken
+        expr: cdnfoundry_audit_chain_broken > 0
+        for: 1m
+        labels: { team: soc, severity: critical, dashboard: cdnf-access-audit }
+        annotations:
+          summary: An audit entry was removed or changed
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#audit-chain-broken
           dashboard_url: /d/cdnf-access-audit
       - alert: TelemetryEventsRejected
         expr: sum(increase(vector_component_discarded_events_total{component_id=~"safe_.*|decoded_.*"}[10m])) > 100

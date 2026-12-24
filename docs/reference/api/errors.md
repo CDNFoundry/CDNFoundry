@@ -10,6 +10,8 @@ Clients should branch on HTTP status and stable machine-readable error codes.
 Human messages may gain clarification and must not be parsed as a protocol.
 :::
 
+For example, a script that sends a record with a bad address gets an answer with a fixed `code`, so it can tell that mistake from a server fault.
+
 Every route under `/api` and `/edge` answers errors as JSON.
 
 ## Stable error
@@ -60,6 +62,16 @@ Some errors have a more specific code:
 | 401 | `otp_required` | The account uses two-factor login and the login request had no authenticator code |
 | 403 | `account_disabled` | The account is disabled |
 | 403 | `token_scope_exceeded` | The API token is not allowed to do this |
+| 403 | `confirmation_required` | A [dangerous action](../../guides/account-protection.md#confirm-it-is-you) needs your password or code again; `details.action` names it. Send it to `POST /api/me/confirm`, then repeat the request |
+| 403 | `token_action_closed` | API tokens may not run dangerous actions on this platform; do it in the panel |
+| 403 | `two_factor_setup_required` | The platform requires two-factor sign-in and this administrator has not set it up |
+| 409 | `backup_protected` | The backup is inside its protected period and cannot be deleted |
+| 409 | `freeze_set_on_host` | The freeze was set on the control host and is lifted there |
+| 423 | `platform_frozen` | Changes are [frozen](../../guides/account-protection.md#freeze-every-change) while an incident is examined |
+| 409 | `last_serving_path` | The change would leave a pool that serves domains with nothing serving it; `details.pools` names each pool and the families, `details.domains` counts them. Send `confirm_name` to do it anyway. See [safeguards](../../operations/safeguards.md) |
+| 409 | `last_dns_primary` | The change would disable the last enabled DNS primary. Send `confirm_name` to do it anyway |
+| 409 | `nameserver_not_answering` | A new nameserver address has not answered for the platform zone; `details.addresses` lists it. Send the platform domain as `confirm_name` to save anyway |
+| 409 | `rule_starts_in_recording` | A platform rule would block or challenge without having recorded first. Save it with mode `shadow`, or send the ruleset name as `confirm_name` |
 | 409 | `account_limit_reached` | The change would go past an [account limit](../platform-settings.md#account-limits); `details.limit` names it and `details.maximum` gives its value |
 | 409 | `idempotency_conflict` | The `Idempotency-Key` was used earlier with different input |
 | 409 | `idempotency_busy` | A request with the same key is still running |

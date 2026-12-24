@@ -118,6 +118,7 @@ class EdgeRevisionHistoryTest extends TestCase
 
     public function test_pruning_reaches_every_domain_even_when_earlier_domains_keep_old_protected_revisions(): void
     {
+        $this->freezeSecond(); // the sweep's length is compared with zero seconds below
         SystemSetting::query()->findOrFail('revision_history')->update(['values' => ['retention_days' => 1, 'minimum_revisions_per_domain' => 2]]);
         // Twenty domains whose old revisions are all protected come first by id. A scan that always started at the
         // lowest ids filled its whole limit with them and never reached the last domain.

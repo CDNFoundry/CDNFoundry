@@ -40,6 +40,7 @@ Use [Fleet rollouts](fleet-rollouts.md) for the supported canary workflow.
 - Allow edge agents to initiate outbound mTLS; do not require inbound control
   access to every edge.
 - Separate management inventory addresses from customer service addresses.
+- Where nodes must talk and share no private network, turn on the [private network](node-connections.md) instead of configuring tunnels by hand.
 - Bind shared listeners to the exact public address when it is assigned
   directly to the host, or to a distinct private address behind one-to-one NAT.
   Never use a wildcard as a service-address mapping.
@@ -67,6 +68,11 @@ TLS, origin reachability, telemetry, and failure behavior over IPv6 first.
   ownership changes.
 - Rotate identity through the documented workflow and prove both new success
   and old credential rejection.
+
+- Turn on [account protection](../guides/account-protection.md#turn-it-on): required two-factor sign-in, confirming
+  again, protected backups, and the audit copy in the logs. Use [object lock](backup-and-recovery.md#object-lock) for
+  the backup bucket.
+- Give each API token an end date and, where the caller has fixed addresses, allowed networks.
 
 ## Desired state and changes
 
@@ -261,7 +267,7 @@ Accept a production release only when all four conditions hold, each checked on 
 1. The code for the exact revision is in the release.
 2. The operator and user documentation matches it.
 3. The automated tests and the real-runtime qualification pass.
-4. The browser suite passes, and the owner completes the external-network checklist.
+4. The browser suite passes, and the external-network checklist is complete.
 
 Use [Production qualification](production-qualification.md) for evidence,
 [Incident runbooks](runbooks.md) for failures, and

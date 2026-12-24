@@ -11,6 +11,8 @@ environment file, host role, and database endpoint. Never paste secrets into
 command arguments or run maintenance commands against an assumed context.
 :::
 
+For example, nobody can sign in to the panel because there is no administrator yet. You run one command on the control host and create one. You need this page for jobs that have no screen, and to see what runs on a schedule. Most days you use the panel instead.
+
 These are the Artisan commands CDNFoundry adds. Most run by themselves on the scheduler. You run the others by hand. Run commands from the Laravel application directory, or through the repository's `core` Docker Compose service. List only CDNFoundry commands with:
 
 ```sh
@@ -63,7 +65,19 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:api:openapi --c
 | `cdnf:updates {action} {id?} {--status=} {--release=} {--manifest=} {--detail=} {--ruleset=} {--image=} {--hosts=} {--data=}` | Used by Fleet. `list` prints the unfinished security update requests as JSON; `report` records what Fleet did with one; `available` records the newest upstream releases Fleet read; `patched` records a security patch install Fleet reported (`--data` holds the release, result, mode, detail, and time; the last 50 are kept). It never deploys anything. | No |
 | `cdnf:usage:migrate` | Migrates the dedicated usage database when `USAGE_DB_HOST` is set; with usage on the control database it reports that there is nothing to migrate. | No |
 | `cdnf:security-events:prune {--batch=5000}` | Permanently deletes one bounded batch of security events older than `security_event_retention_days`. | Daily at 03:20 |
-| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. It checks each entry against the audit chain first and deletes nothing while the chain is broken. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:audit:seal` | Chains the audit entries that have no link yet. The platform does this by itself every minute. | No |
+| `cdnf:audit:verify {--accept-break=}` | Checks every audit entry against the chain and prints the head hash to compare with a copy kept outside. Fails when an entry was removed or changed. `--accept-break="reason"`, after you examined the break, chains what is left again and records that in the audit log. | No |
+
+## Account protection
+
+Run these on the control host. They work when the panel is not trusted. See [Account protection](../guides/account-protection.md).
+
+| Command and syntax | Purpose and effects | Scheduled |
+| --- | --- | --- |
+| `cdnf:platform:freeze {--reason=}` | Stops every change to desired state. A freeze set here, or set again here, can only be lifted here. | No |
+| `cdnf:platform:unfreeze` | Lifts the freeze, wherever it was set. | No |
+| `cdnf:admin:recover {email} {--password} {--reset-two-factor} {--enable} {--disable} {--allow-password-only}` | Recovers or shuts an administrator account. It always revokes every API token of the account. `--password` asks for a new password without echo and ends the account's browser sessions. `--reset-two-factor` removes the second factor and its recovery codes. `--allow-password-only` stops requiring two-factor sign-in for every administrator. | No |
 
 ## Backups
 
@@ -91,7 +105,9 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:control:enforce` | Asks Horizon to terminate when this node has been replaced, so the restart fails the start guard. | Every minute |
 | `cdnf:control:observe` | On the active node, records whether the standby is streaming PostgreSQL, its replay lag, and whether the Valkey replica is linked. Skips on a single node. | Every minute |
 | `cdnf:control:status` | Prints `ha` (`none`, `ready`, or `degraded`), the reasons, the epoch, the address list, and the fencing state as JSON. | No |
-| `cdnf:edges:enroll {name} {--country=} {--continent=} {--ipv4=} {--ipv6=} {--hub}` | Registers a PoP (or, with `--hub`, a [regional hub](regional-hubs.md) with no cells and no pool), assigns every cell slot to the default shared pool, optionally adds its public service addresses, and prints its edge ID, pool ID, endpoint ID, and one-time bootstrap token as JSON. Needs valid country and continent codes and an enabled shared pool. Fleet runs it when a PoP is added. | On PoP setup |
+| `cdnf:edges:enroll {name} {--country=} {--continent=} {--ipv4=} {--ipv6=} {--hub} {--withdrawn} {--region=}` | Registers a PoP (or, with `--hub`, a [regional hub](regional-hubs.md) with no cells and no pool), assigns every cell slot to the default shared pool, optionally adds its public service addresses, and prints its edge ID, pool ID, endpoint ID, and one-time bootstrap token as JSON. `--withdrawn` creates the service endpoint withdrawn, so DNS does not publish the PoP until it is released. `--region` stores the Fleet region, which the hub pages use to match a hub with its PoPs. Needs valid country and continent codes and an enabled shared pool. Fleet runs it when a PoP is added. | On PoP setup |
+| `cdnf:dns:nameserver-addresses` | Prints the hostname, use (`platform` or `pair N`), and IPv4 and IPv6 addresses of every platform nameserver and customer nameserver pair as one JSON line. Reads only. Fleet runs it before a DNS node leaves. | On node changes |
+| `cdnf:edges:lifecycle {action} {name}` | Reads or changes one edge for a [node change](node-changes.md). `status` prints heartbeat, cell, domain, endpoint, routing, and change log state. `release` publishes a withdrawn endpoint. `drain` and `undrain` take the PoP out of DNS and put it back; `drain` refuses the last published PoP of a pool. `retire` deletes a drained edge. Prints one JSON line with `ok`. Fleet runs it. | On node changes |
 | `cdnf:control:fingerprints` | Prints a keyed fingerprint of each shared control secret as JSON. Never prints a value. | No |
 | `cdnf:control:manage {action}` | Changes high availability state in one transaction. `addresses --addresses=A,B` sets the ordered control addresses every edge dials (at most two); `record --name --role --address [--fingerprints --lag --valkey-linked]` records a node report (`--role` is `active` or `standby`); `promote --name` increments the epoch and records the node as active; `remove-standby` drops the standby and its address. | No |
 
@@ -99,6 +115,7 @@ runs them through `cdnfoundry-fleet control ...` (see
 
 | Command | What it does | Schedule |
 | --- | --- | --- |
+| `cdnf:development:demo {--domains=150} {--user-id=} {--heartbeat} {--list} {--remove}` | Fills a local stack with many labelled demo items that never serve traffic. Use [the demo script](../development/review-fixtures.md#many-demo-items), which handles their telemetry too. | `--heartbeat` every 15 seconds, on a local stack only |
 | `cdnf:development:review {--user-id=} {--inspect} {--remove}` | Manages two labelled local-only review domains without DNS, routing or certificates. Use [the review fixture script](../development/review-fixtures.md) to refresh and clean synthetic telemetry too. Refuses environments other than local. | Manual, development only |
 
 ## DNS and domains
@@ -135,6 +152,7 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:change-log:recompile {--force} {--retry-failed} {--status}` | Writes every domain record to the change log again, in chunks on the `change_log_recompile` queue, when the record format is newer than the last completed run. Plans nothing when the log is current, continues a run whose chunks stopped moving, and refuses to plan again after a failed run. `--force` writes every domain again at the current format (appends nothing for a domain that did not change), `--retry-failed` runs the chunks of a failed run again, and `--status` prints the latest run: domains compiled, entries appended, skipped, rejected, chunks by state, and the average compile and append time of a finished chunk. | Every five minutes |
 | `cdnf:edge:prune-revisions {--limit=100000} {--seconds=600}` | Permanently removes expired derived edge revisions and artifacts while retaining active and rollback-protected state. One run deletes at most `--limit` revisions (1 to 1,000,000) and stops after `--seconds` (1 to 3,600). It visits domains in order and the next run starts after the last domain it reached, so every domain is reached in turn. The time one full pass takes is `cdnfoundry_sweep_cycle_seconds{sweep="revision_prune"}`. | Daily at 02:30 |
 | `cdnf:scheduler:check {--max-age=150}` | Exits non-zero unless the scheduler recorded its heartbeat within the allowed seconds. Used as the scheduler container health check. | Every 30 seconds by Compose |
+| `cdnf:horizon:check` | Exits non-zero unless the Horizon master of this host is running and not paused. Used as the Horizon container health check, so one node's Horizon does not answer for another's. | Every 30 seconds by Compose |
 | `cdnf:edge:promote-placements {--chunk=100} {--chunks=50}` | Promotes deploying placements whose healthy PoPs have acknowledged (the quorum), paging through every deploying placement in chunks. A PoP that has not acknowledged within the promotion grace window stops counting and catches up on its own. | Every minute |
 | `cdnf:edge:reconcile-stale-placements {--limit=100}` | Requeues interrupted stale placement deployments so they converge. Limit is clamped to 1–1,000. | Every minute |
 
@@ -186,7 +204,7 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:platform:settin
 
 ## Scheduler
 
-All command schedules use overlap prevention. Every scheduled task also runs only on the writable active control node (`onOneServer` plus the fence check), so a standby or a returning old node repeats nothing. The scheduler also runs framework
+All command schedules use overlap prevention. Every scheduled task also runs only on the writable active control node (`onOneServer` plus the fence check), so a standby or a returning old node repeats nothing. With [application nodes](application-nodes.md#one-scheduler), one elected scheduler starts the tasks and the minute commands run as queued jobs. The scheduler also runs framework
 or internal non-command work, which is intentionally not renamed here.
 
 | Scheduled command | Frequency | Purpose |
@@ -225,6 +243,7 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:reports:build usage` | Monthly on the 2nd at 03:40 | Build last month's usage report |
 | `cdnf:reports:build operations` | Mondays at 06:00 | Build last week's operations report |
 | `cdnf:audit:prune` | Daily at 03:10 | Delete one expired audit batch |
+| `SealAuditChain` (a job, not a command) | Every minute | Chain new audit entries, copy them to the logs when asked, and check the next part of the chain |
 | `cdnf:security-events:prune` | Daily at 03:20 | Delete one expired security event batch |
 | `cdnf:operations:prune` | Daily at 03:30 | Close stale operations and delete one batch of expired ones |
 | `cdnf:backups:create` | Daily at 01:30 when configured | Queue the control-plane backup |

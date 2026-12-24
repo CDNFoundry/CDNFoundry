@@ -11,6 +11,13 @@ A domain is the unit you own and manage: its DNS records, proxied hostnames,
 certificates, and settings all belong to it. This page shows how to add one,
 prove you control it, turn it on, and remove it.
 
+**The problem it solves:** anyone could type `example.com` into a panel. You
+prove it is yours by setting its nameservers at your registrar, and only then
+can it be activated.
+
+**When it fails:** the domain stays in pending verification and nothing changes
+for your current website. An unverified claim expires after seven days.
+
 **Role:** domain owner or administrator.
 
 **You need:** a domain name, and access to the registrar (or the parent zone, for
@@ -23,10 +30,14 @@ nameservers at the registrar back first if the site must stay online.
 
 ```mermaid
 flowchart LR
+    accTitle: Steps to add and retire a domain
+    accDescr: Create the domain, set the two nameservers at your registrar so it is verified, and activate it. You can disable and re-enable it. Delete starts retirement, after which the name is free to reclaim.
     A["Create"] --> B["Pending verification"]
     B -->|"Set the two nameservers at your registrar"| D["Verified and Active"]
     D -->|"Disable"| E["Disabled"]
-    E -->|"Delete"| F["Retiring, then free to reclaim"]
+    E -->|"Activate"| D
+    D -->|"Delete"| F["Retiring, then free to reclaim"]
+    E -->|"Delete"| F
 ```
 
 Saving a change is not the same as the change being live. After each step, open
@@ -194,13 +205,14 @@ service. The panel then shows **Unknown** and nothing else changes.
 
 ## Disable and delete
 
-**Disable** keeps the last valid DNS and edge state for the window set by
-`dns_lifecycle.deprovision_delay_days`. After that, the scheduler removes the
-zone in bounded steps and retires the domain.
+**Disable** keeps the last valid DNS and edge state and stops new DNS changes
+from being published. You can activate the domain again at any time.
 
 **Delete** is in the **More actions** menu on the domain page, and in the API as
 `DELETE /api/domains/{domain}`. It asks for confirmation and states the delay before
-the zone is removed. It starts retirement in the background. It does not remove the row at
+the zone is removed. The delay is `dns_lifecycle.deprovision_delay_days`. After it,
+the scheduler removes the zone in bounded steps and retires the domain. Delete
+starts retirement in the background. It does not remove the row at
 once. Each PoP must acknowledge its tombstone first, and the name then stays
 reserved for `domain_reclaim_cooldown_days` before anyone can reclaim it.
 
@@ -240,7 +252,9 @@ domain, with a public IPv4 address and optionally an IPv6 address. Offer at
 least two pairs, because every competing claim needs a pair different from the
 current delegation. A pair is reserved only when it is not the current
 delegation, no other live claim holds it, and every enabled DNS cluster already
-publishes it.
+publishes it. Turn on **Shared address** for an address that several DNS nodes
+announce; the pair works the same, and Fleet then keeps two of those nodes when
+one leaves (see [Shared nameserver addresses](../operations/node-changes.md#shared-nameserver-addresses)).
 
 ### Disputes
 

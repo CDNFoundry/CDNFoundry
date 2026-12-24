@@ -9,12 +9,41 @@ A regional hub is a host that runs the edge agent binary in relay mode. It reads
 
 A hub is a cache, not a source of truth. It holds no signing key, runs no cell, serves no domain traffic, and holds no domain secret. Everything it stores is immutable, signed content that the reader verifies again.
 
+**An example:** you have 40 edge hosts in Europe and control runs far away. Without
+a hub each host asks control for the list of changes. With two hubs in Europe,
+the hubs ask control, and the 40 hosts ask the hubs.
+
+**Who needs it:** fleets with many edge hosts in a region far from control. With a
+few hosts, leave hubs out. If a hub stops, hosts read from the next one or from
+control, and visitors see no change ([details](#failure-behavior)).
+
 ## How the log reaches a host
 
-```text
-control plane  ->  hub (2 per region)  ->  edge agent
-   (signs)        (verifies, caches)       (verifies, records)
+```mermaid steps
+sequenceDiagram
+    accTitle: How the change log reaches an edge host
+    accDescr: The control plane signs log segments. A hub long-polls the control plane, verifies each segment, and caches it. An edge agent asks its first hub, then the second hub, then the control region, and verifies every segment itself before recording the sequence in its heartbeat.
+    box Control region
+      participant C as Control plane
+    end
+    box Region
+      participant H as Hub
+    end
+    box PoP host
+      participant A as Edge agent
+    end
+    C->>C: Cut and sign a segment of the log
+    H->>C: Ask for segments after the last verified one
+    C-->>H: Wait up to 20 seconds, then 304 or the new segments
+    H->>H: Verify digest, signature, and the chain to the previous segment
+    H->>C: Fetch the objects the segment names, check each digest
+    A->>H: Ask for segments after the last one verified
+    H-->>A: Signed segments and objects
+    A->>A: Verify every segment again, whichever source answered
+    A-->>C: Heartbeat with the verified sequence
 ```
+
+Code path: `core/app/Jobs/PublishChangeLogSegments.php` and `core/app/Http/Controllers/ChangeLogDeliveryController.php` (the control plane side), `edge-agent/hub.go` (the hub), and `edge-agent/change_log_follow.go` and `edge-agent/change_log_source.go` (the agent: source order, fallback, and backoff).
 
 1. The control plane cuts and signs segments of the log. It serves them from PostgreSQL, or from the [object store](../operations/object-store.md) when that is on.
 2. Each hub asks the control plane for segments after the last one it verified. When none are new, the control plane holds the request for up to 20 seconds and answers `304`. This is a long poll. A new segment ends the wait at once.
@@ -22,7 +51,9 @@ control plane  ->  hub (2 per region)  ->  edge agent
 4. The hub fetches the objects the segment names and checks each against its digest. It does this in the background, a few at a time. An object nobody has asked for yet is read through from the control plane when an agent asks for it.
 5. An agent asks its first hub for segments after the last one it verified. If that hub does not answer, it asks the second hub, then the control region. It verifies every segment itself, whichever source answered.
 
-The agent records the last sequence it verified and reports it in its heartbeat. By default the agent does not apply the log to serving: the per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host. A node can opt in to [applying the log](change-log.md#how-an-agent-applies-the-log) with `EDGE_STORE_FROM_CHANGE_LOG=true`; it then also reports the last sequence it applied.
+The agent records the last sequence it verified and reports it in its heartbeat. By default the agent does not apply the log to serving: the per-edge artifacts keep serving exactly as before, and the verified sequence is evidence that the log reaches the host. A node can opt in to [applying the log](change-log.md#how-an-agent-applies-the-log) with `EDGE_STORE_FROM_CHANGE_LOG=true`; it then also reports the last sequence it applied. An agent that follows the log also reports where it read from, a hub's edge ID or `control`, so the admin panel can show which edges read from which hub; see [Infrastructure screens](../handbook/admin/infrastructure.md#hubs).
+
+A hub also relays the [purge log](change-log.md#the-purge-log). It keeps the newest 64 MiB of batches in memory only, so a restarted hub starts at the end of the log, and a host that is behind reads the older part from its next source.
 
 ## Why a hub reads through the control plane
 

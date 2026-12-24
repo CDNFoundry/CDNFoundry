@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -27,6 +28,10 @@ def run_checked(args: Sequence[str], *, cwd: Path | None = None) -> None:
     except subprocess.CalledProcessError as exc:
         message = exc.stderr.strip() or exc.stdout.strip() or "unknown error"
         raise RenderError(f"Command failed ({args[0]}): {message}") from exc
+
+
+# The one name every peer certificate carries: a host is admitted by its PoP authority, not by its name.
+PEER_NAME = "peer.cdnfoundry.internal"
 
 
 class PKI:
@@ -122,13 +127,15 @@ class PKI:
             "additional_dns_names": additional_dns_names,
             "public_ipv4": node.get("public_ipv4"),
             "public_ipv6": node.get("public_ipv6"),
+            # Addresses of the private network that peers verify. Absent keeps certificates from before it unchanged.
+            **({"additional_ips": node["additional_ips"]} if node.get("additional_ips") else {}),
         }
         if key.exists() and cert.exists() and meta.exists():
             try:
                 current = json.loads(meta.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 current = {}
-            if all(current.get(k) == v for k, v in expected.items()):
+            if all(current.get(k) == v for k, v in expected.items()) and current.get("additional_ips") == expected.get("additional_ips"):
                 self._validate_pair(key, cert, ca=ca)
                 ensure_mode(key, 0o600)
                 ensure_mode(cert, 0o644)
@@ -148,6 +155,7 @@ class PKI:
                 sans.append(f"IP:{node['public_ipv4']}")
             if node.get("public_ipv6"):
                 sans.append(f"IP:{node['public_ipv6']}")
+            sans += [f"IP:{value}" for value in node.get("additional_ips") or []]
             ext.write_text(
                 "basicConstraints=critical,CA:FALSE\n"
                 "keyUsage=critical,digitalSignature,keyEncipherment\n"
@@ -188,6 +196,88 @@ class PKI:
             atomic_json(meta, expected, 0o600)
         return ca, cert, key
 
+    def ensure_telemetry_certificate(self, name: str, *, server_name: str | None = None) -> tuple[Path, Path, Path]:
+        """A certificate of the telemetry CA: the hub listener (with its shared name), or a collector that sends to it.
+
+        The CA signs nothing else, so no other certificate of the fleet opens the hub listeners.
+        """
+        directory = self.root / "telemetry" / (f"{name}.server" if server_name else name)
+        ca, key, certificate = self.root / "telemetry-ca.crt", directory / "node.key", directory / "node.crt"
+        if self.dry_run:
+            return ca, certificate, key
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._ensure_ca("telemetry-ca", "CDNFoundry Telemetry CA")
+        if key.exists() and certificate.exists():
+            self._validate_pair(key, certificate, ca=ca)
+            return ca, certificate, key
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryDirectory(dir=directory) as tmp_dir:
+            tmp = Path(tmp_dir)
+            extensions = tmp / "ext.cnf"
+            extensions.write_text(
+                "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                + (f"extendedKeyUsage=serverAuth\nsubjectAltName=DNS:{server_name}\n" if server_name else "extendedKeyUsage=clientAuth\n"),
+                encoding="utf-8")
+            run_checked(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(tmp / "node.key")])
+            run_checked(["openssl", "req", "-new", "-sha256", "-key", str(tmp / "node.key"), "-out", str(tmp / "node.csr"), "-subj", f"/CN={name}"])
+            run_checked(["openssl", "x509", "-req", "-sha256", "-in", str(tmp / "node.csr"), "-CA", str(ca), "-CAkey", str(self.root / "telemetry-ca.key"),
+                         "-CAcreateserial", "-out", str(tmp / "node.crt"), "-days", "825", "-extfile", str(extensions)])
+            os.chmod(tmp / "node.key", 0o600)
+            os.chmod(tmp / "node.crt", 0o644)
+            os.replace(tmp / "node.key", key)
+            os.replace(tmp / "node.crt", certificate)
+        return ca, certificate, key
+
+    def ensure_peer_certificate(self, pop: str, name: str, members: list[str]) -> tuple[Path, Path, Path]:
+        """The authority of one PoP's peer hop and this host's certificate from it.
+
+        Each PoP has its own authority, so a host of another PoP is refused. It is replaced when a host leaves the PoP,
+        so a certificate that host still holds is refused once the others are redeployed.
+        """
+        root = self.root / "peer" / re.sub(r"[^A-Za-z0-9_.-]", "_", pop)
+        ca, ca_key, record = root / "ca.crt", root / "ca.key", root / "members.json"
+        certificate, key = root / f"{name}.crt", root / f"{name}.key"
+        if self.dry_run:
+            return ca, certificate, key
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            known = set(json.loads(record.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            known = set()
+        if not ca.exists() or not ca_key.exists() or known - set(members) or not self._lasts(ca):
+            for stale in root.glob("*.crt"):
+                stale.unlink()
+            with tempfile.TemporaryDirectory(dir=root) as tmp_dir:
+                tmp = Path(tmp_dir)
+                run_checked(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(tmp / "ca.key")])
+                run_checked(["openssl", "req", "-x509", "-new", "-sha256", "-key", str(tmp / "ca.key"), "-out", str(tmp / "ca.crt"),
+                             "-days", "3650", "-subj", "/CN=CDNFoundry peer authority",
+                             "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                             "-addext", "subjectKeyIdentifier=hash"])
+                os.chmod(tmp / "ca.key", 0o600)
+                os.replace(tmp / "ca.key", ca_key)
+                os.replace(tmp / "ca.crt", ca)
+        atomic_json(record, sorted(members), 0o600)
+        if not certificate.exists() or not key.exists() or not self._lasts(certificate):
+            with tempfile.TemporaryDirectory(dir=root) as tmp_dir:
+                tmp = Path(tmp_dir)
+                (tmp / "ext.cnf").write_text(
+                    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                    f"extendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:{PEER_NAME}\n", encoding="utf-8")
+                run_checked(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(tmp / "node.key")])
+                run_checked(["openssl", "req", "-new", "-sha256", "-key", str(tmp / "node.key"), "-out", str(tmp / "node.csr"), "-subj", f"/CN={PEER_NAME}"])
+                run_checked(["openssl", "x509", "-req", "-sha256", "-in", str(tmp / "node.csr"), "-CA", str(ca), "-CAkey", str(ca_key),
+                             "-CAcreateserial", "-out", str(tmp / "node.crt"), "-days", "825", "-extfile", str(tmp / "ext.cnf")])
+                os.chmod(tmp / "node.key", 0o600)
+                os.replace(tmp / "node.key", key)
+                os.replace(tmp / "node.crt", certificate)
+        return ca, certificate, key
+
+    @staticmethod
+    def _lasts(certificate: Path) -> bool:
+        """Whether a certificate is still valid in thirty days."""
+        return subprocess.run(["openssl", "x509", "-in", str(certificate), "-checkend", str(30 * 86400), "-noout"], capture_output=True).returncode == 0
+
     def copy_node_material(self, node: dict[str, object], destination: Path, *, include_private_key: bool = True) -> None:
         server_ca, cert, key = self.ensure_node_certificate(node)
         destination.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -201,7 +291,7 @@ class PKI:
         if include_private_key:
             shutil.copy2(key, destination / "node.key")
 
-        if str(node.get("role")) == "control":
+        if str(node.get("role")) in {"control", "application"}:
             shutil.copy2(self.root / "edge-identity-ca.crt", destination / "edge-identity-ca.crt")
             shutil.copy2(self.root / "edge-identity-ca.key", destination / "edge-identity-ca.key")
         elif str(node.get("role")) in {"edge", "dns-edge", "hub"}:

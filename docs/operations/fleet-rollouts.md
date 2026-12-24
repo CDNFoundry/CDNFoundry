@@ -5,7 +5,11 @@ description: Upgrade the edge runtime image set in canary waves through the API,
 
 # Bounded fleet rollouts
 
-A fleet rollout upgrades the edge runtime on many PoPs in small, checked waves. A PoP (point of presence) is one edge host. You start with a few canary edges, and later waves start only when the earlier ones are healthy.
+A fleet rollout upgrades the edge runtime on many PoPs in small, checked waves. Here a PoP (point of presence) means one edge host. You start with a few canary edges, and later waves start only when the earlier ones are healthy.
+
+For example, you have 20 edge hosts and a new cell image that fails to start. A rollout sends it to the canary edge first. That edge does not report success, the rollout pauses, and the other 19 keep the image they run.
+
+**Who needs it:** teams that drive edge image updates through the API and run their own installer on each edge. To upgrade hosts with Fleet, use [Fleet rollouts in waves](fleet-waves.md) instead.
 
 **You need:** an administrator account or API token, four image references that each end in a registry digest, and the IDs of the edges you want to upgrade.
 
@@ -39,6 +43,28 @@ Rollouts have no panel screen. Use the API. Both calls need administrator access
 </div>
 
 Canary edges always form wave 1. Later edges follow in deterministic waves.
+
+## Waves and gates
+
+```mermaid
+flowchart TD
+    accTitle: Fleet rollout waves
+    accDescr: A rollout dispatches one wave at a time, at most the parallel limit at once. An edge must have a recent heartbeat, a ready listener, and not be drained, or the rollout pauses. A failed edge or an exceeded mixed-version window also pauses it. The next wave starts only when every earlier edge has succeeded, and the rollout succeeds when every edge has.
+    Start["Rollout created: pending"] --> Wave["Take the lowest wave with pending edges"]
+    Wave --> Earlier{"Every earlier wave succeeded?"}:::decision
+    Earlier -- No --> Wait["Wait for the running edges"]
+    Earlier -- Yes --> Ready{"Edge heartbeat under 30 s, listener ready, not drained?"}:::decision
+    Ready -- No --> Pause1["Paused: edge_not_ready"]:::fault
+    Ready -- Yes --> Dispatch["Dispatch one runtime_upgrade task, up to maximum_parallel"]
+    Dispatch --> Report["Edge reports its digests: succeeded"]
+    Report --> Done{"Every edge succeeded?"}:::decision
+    Done -- Yes --> Success["Rollout succeeded"]:::healthy
+    Done -- No --> Wave
+    Dispatch -. "an edge fails" .-> Pause2["Paused: edge_upgrade_failed"]:::fault
+    Dispatch -. "window exceeded" .-> Pause3["Paused: mixed_version_window_exceeded"]:::fault
+```
+
+Code path: `core/app/Jobs/AdvanceFleetRollout.php` (wave order, the readiness check, and the pause reasons) and `core/app/Http/Controllers/Admin/FleetRolloutController.php` (the start, resume, and rollback calls).
 
 ## What happens on each edge
 

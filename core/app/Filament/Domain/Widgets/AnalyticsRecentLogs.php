@@ -5,6 +5,7 @@ namespace App\Filament\Domain\Widgets;
 use App\Filament\Domain\Widgets\Concerns\UsesAnalyticsFilters;
 use App\Support\AnalyticsStore;
 use App\Support\EdgeLogRow;
+use App\Support\RawRequestRows;
 use Filament\Widgets\Widget;
 use Throwable;
 
@@ -43,7 +44,7 @@ class AnalyticsRecentLogs extends Widget
     protected function getViewData(): array
     {
         $stream = array_key_exists($this->stream, self::STREAMS) ? $this->stream : 'requests';
-        $base = ['streams' => self::STREAMS, 'active' => $stream, 'rows' => [], 'hasMore' => false];
+        $base = ['streams' => self::STREAMS, 'active' => $stream, 'rows' => [], 'hasMore' => false, 'sampled' => false];
         $scope = $this->analyticsScope();
         $raw = $this->analyticsRawRange();
         if ($scope['domains'] === []) {
@@ -52,6 +53,7 @@ class AnalyticsRecentLogs extends Widget
         if ($raw === null) {
             return [...$base, 'state' => 'expired'];
         }
+        $base['sampled'] = $stream !== 'dns' && RawRequestRows::anyPartial($scope['domains']);
         try {
             $result = app(AnalyticsStore::class)->withinWidgetBudget()->logs($scope['domains'], $raw, $stream, null);
         } catch (Throwable) {

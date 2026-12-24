@@ -9,6 +9,17 @@ A proxied hostname sends visitors to a CDNFoundry edge. The edge fetches content
 from your origin server, the machine that holds the real site. This page shows
 how to set an origin, add a backup, test both, and roll back.
 
+**The problem it solves:** your server at `192.0.2.10` answers every visitor
+itself and its address is public. Proxy `www.example.com` and visitors reach an
+edge host instead, which adds HTTPS, caching, and security checks.
+
+**When it fails:** if the primary origin fails repeatedly and you set a backup,
+the cell uses the backup. Without one, visitors get stored copies where allowed,
+else an error page.
+
+**Who needs it:** websites and HTTP APIs. Keep a record DNS only for anything
+that is not web traffic, such as mail.
+
 **Role:** domain owner or administrator.
 
 **You need:** an active domain with verified nameservers, and an `A`, `AAAA`, or
@@ -19,26 +30,32 @@ A hostname has one required primary origin and at most one optional backup. It
 never has a weighted, percentage, geographic, or arbitrary origin pool. All cells
 run the same shared, data-driven OpenResty runtime.
 
-```mermaid
+A request reaches the origin only after the cell has refused unknown hosts, applied the security policy, and missed the cache. The full order is in [Customer HTTP and HTTPS](../architecture/data-flows.md#customer-http-and-https). This is what the cell does for the origin hop:
+
+```mermaid steps
 flowchart LR
-    subgraph Admit["Request admission"]
-      Request["Client request"] --> Host{"Known host?"}
-      Host -- No --> Reject["Reject"]
-      Host -- Yes --> Security["Security policy"] --> Cache{"Cache hit?"}
-      Cache -- Yes --> Return["Return response"]
-    end
-    subgraph Protect["Origin protection"]
-      Cache -- No --> Resolve["Resolve origin"] --> Safe{"Safe public target?"}
-      Safe -- No --> Fail["Fail closed"]
-    end
-    subgraph Fetch["Bounded fetch"]
-      Safe -- Yes --> Origin{"Active origin"}
-      Origin --> Primary["Primary"]
-      Origin --> Backup["Backup"]
-      Primary --> Return
-      Backup --> Return
-    end
+    accTitle: Origin selection and destination safety
+    accDescr: On a cache miss the cell checks the cache-only modes, picks the primary or backup origin, takes a connection slot, resolves the origin name, refuses any destination that is not allowed, and checks the numeric address again at connect time.
+    Miss["Cache miss or bypass"] e1@--> Mode{"Cache-only or stale-only mode?"}:::decision
+    Mode -- Yes --> Closed["503 without an origin request"]:::fault
+    Mode e2@-->|No| Role["Pick the primary or backup origin"]
+    Role e3@--> Slot{"Circuit open or no connection slot?"}:::decision
+    Slot -- Yes --> Busy["503 origin_circuit_open or origin_capacity_exceeded"]:::fault
+    Slot e4@-->|No| Resolve["Resolve the origin name"]
+    Resolve e5@--> Safe{"Public address, allowed port, not blocked?"}:::decision
+    Safe -- No --> Fail["502 blocked_destination, nothing is sent"]:::fault
+    Safe e6@-->|Yes| Peer["Connect to the numeric address, check it again"]
+    Peer e7@--> Origin(["Origin"]):::outside
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
+    e4@{ animate: true }
+    e5@{ animate: true }
+    e6@{ animate: true }
+    e7@{ animate: true }
 ```
+
+Code path: `docker/openresty/runtime.lua` (`origin_access` and `balance`) and `docker/openresty/origin_resolver.lua`.
 
 ::: warning Private origins are not supported
 Origins on private networks (RFC1918), loopback, link-local, metadata, platform
@@ -174,6 +191,33 @@ leaves passive detection and runtime failover unchanged: health state is
 reporting only and never decides where a request goes. Absent evidence is never
 shown as unhealthy. Passive failures are attributed to the primary origin.
 
+#### How long an origin has been down
+
+For an origin that is `unhealthy` or `degraded`, **Origin health** in the
+record's row menu shows the length of the current failure and when it started:
+
+- **Down for** means every fresh signal fails.
+- **Failing for** means only some do, for example one region.
+
+**Recent down times** lists the last 10 finished down times with their start,
+end, and duration. The domain's **Needs attention** box shows the length of the
+current failure too.
+
+- The times come from the scheduled check, so they are as exact as its interval.
+  A failing origin is checked less often, up to five times its interval, so the
+  end of a down time can be recorded that much later than the real recovery.
+- Without a scheduled check that fails, the start is the first of the failures
+  seen in traffic, with no gap longer than 15 minutes. Those failures are not
+  added to the list.
+- A failure from some regions only is not a down time and is not listed.
+- A pause in the checks is not counted. The down time ends at the last check
+  before the pause.
+- Editing the origin does not restart the clock. Changing the record's proxy
+  mode removes the history.
+
+`GET .../origin/health` returns `failing_since` and `failing_seconds` (`null`
+when nothing fails) and `outages` (`from`, `to`, `seconds`) for each role.
+
 How a test works:
 
 - Recipients are edges in the domain's placement. Naming any other edge returns
@@ -200,6 +244,8 @@ How a test works:
   missing worker never polls again. Unavailable workers do not establish an
   origin failure: without an origin observation the active state is unknown;
   a failed origin observation with unavailable confirmation stays degraded.
+  Two probe groups that both fail confirm each other, so that origin is
+  unhealthy even when no other worker is left to ask.
 - The agent pauses probe delivery when a cell reaches 80% of its CPU quota
   or connection limit. Every configured cell must report available capacity
   within 15 seconds. The worker has a lower CPU scheduling weight than the
@@ -294,6 +340,33 @@ serving. A cell normally uses the primary.
 3. After `recovery_threshold` successful primary requests, it returns to the
    primary.
 
+```mermaid steps
+sequenceDiagram
+    accTitle: Active-passive origin failover
+    accDescr: Primary failures reach the threshold and the cell switches to the backup. After the hold-down and failback delay the cell tries the primary again, and returns to it after the recovery threshold of successes.
+    participant C as Client
+    participant E as Cell
+    participant P as Primary origin
+    participant B as Backup origin
+    C->>E: Request
+    E->>P: Request to the primary
+    P-->>E: DNS, connection, timeout, or 5xx failure
+    Note over E: Count consecutive primary failures
+    E->>P: Later requests also fail
+    Note over E: The count reaches failure_threshold, the cell switches to the backup
+    C->>E: Next request
+    E->>B: Request to the backup
+    B-->>E: Response
+    E-->>C: Response, with the role and reason in the cell status
+    Note over E: Stay on the backup for the longer of hold_down_seconds and failback_delay_seconds
+    C->>E: Request after the delay
+    E->>P: Try the primary again
+    P-->>E: Success
+    Note over E: recovery_threshold successes in a row return the cell to the primary
+```
+
+Code path: `docker/openresty/runtime.lua` (`origin_access` chooses the role, `origin_done` counts failures and recoveries). The state lives in the cell, so cells can switch at slightly different times.
+
 Cells may switch at slightly different times, because each uses its own bounded
 evidence.
 
@@ -333,12 +406,14 @@ headers. It bounds request and response buffering, temporary storage, and origin
 connections. See [Cache and purge](cache.md) for cache admission and stale
 behavior.
 
-The cells serve HTTP/1.1 and HTTP/2 over TCP. They have no HTTP/3 listener, so an
+The cells serve HTTP/1.1 and HTTP/2 over TCP, and HTTP/3 only on a host where an
+operator turned it on ([HTTP/3](../operations/edge-host-network.md#http3)). An
 `Alt-Svc` header from the origin is removed before the response is cached or sent
 on: it advertises the origin's own protocols, and a visitor that believed it would
-spend a failed QUIC attempt on every request for the advertised lifetime. Set
-`Alt-Svc` with a [response header rule](request-rules.md) if you front the edge
-with something that does answer on UDP.
+spend a failed QUIC attempt on every request for the advertised lifetime. A host
+that serves HTTP/3 adds its own. Set `Alt-Svc` with a
+[response header rule](request-rules.md) if you front the edge with something that
+does answer on UDP.
 
 ## Pages the edge writes itself
 

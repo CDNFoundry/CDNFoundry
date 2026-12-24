@@ -11,8 +11,11 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
+from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, network, peer_cache
 from .dns_distribution import lightning_enabled
+from .host_network import serves_http3, stage_of
 from .object_store import NODE_PORTS
+from .common import ValidationError
 
 # Internal listeners and the roles that publish them. Ports are published by Docker (forwarded path)
 # unless listed in HOST_NETWORK_PORTS, which belong to a host-network service.
@@ -47,9 +50,68 @@ def fleet_addresses(state: dict[str, Any]) -> tuple[list[str], list[str]]:
     return sorted(v4, key=ipaddress.ip_address), sorted(v6, key=ipaddress.ip_address)
 
 
+def _restricted_rules(rules: list[tuple[int, str] | tuple[int, str, str]]) -> str:
+    """Published ports admitted for named sources only, not for the whole fleet: the listeners between application and control nodes."""
+    if not rules:
+        return ""
+    by_family: dict[int, dict[tuple[int, str], list[str]]] = {4: {}, 6: {}}
+    triples = [(rule[0], rule[1], rule[2] if len(rule) > 2 else "tcp") for rule in rules]
+    keys = sorted({(port, protocol) for port, _, protocol in triples})
+    for port, source, protocol in triples:
+        sources = by_family[ipaddress.ip_address(source).version].setdefault((port, protocol), [])
+        if source not in sources:
+            sources.append(source)
+    lines = ["    # Listeners admitted for named hosts only."]
+    for version, command in ((4, "iptables"), (6, "ip6tables")):
+        lines.append(f'    if [ "$ipt" = "{command}" ]; then')
+        for port, protocol in keys:
+            for source in by_family[version].get((port, protocol), []):
+                lines.append(f'        "$ipt" -w -A "$forward" -p {protocol} -m conntrack --ctorigdstport "{port}" --ctdir ORIGINAL -s "{source}" -j RETURN')
+            lines.append(f'        "$ipt" -w -A "$forward" -p {protocol} -m conntrack --ctorigdstport "{port}" --ctdir ORIGINAL -j DROP')
+        lines.append("    fi")
+    return "\n".join(lines) + "\n"
+
+
+def _admitted_rules(rules: list[tuple[int, str, str]]) -> str:
+    """Sources admitted to a port over a private path of the network, ahead of the default-deny of that port."""
+    if not rules:
+        return ""
+    lines = ["    # Peers on a private path."]
+    for version, command in ((4, "iptables"), (6, "ip6tables")):
+        chosen = [rule for rule in rules if ipaddress.ip_address(rule[2]).version == version]
+        if not chosen:
+            continue
+        lines.append(f'    if [ "$ipt" = "{command}" ]; then')
+        for port, proto, source in chosen:
+            lines.append(f'        "$ipt" -w -A "$forward" -p {proto} -m conntrack --ctorigdstport "{port}" --ctdir ORIGINAL -s "{source}" -j RETURN')
+            lines.append(f'        "$ipt" -w -A "$input" -p {proto} --dport "{port}" -s "{source}" -j RETURN')
+        lines.append("    fi")
+    return "\n".join(lines) + "\n"
+
+
+def _restricted_input_rules(rules: list[tuple[int, str]]) -> str:
+    """The same admission for a listener a host network container binds itself, so it is judged on the input path."""
+    if not rules:
+        return ""
+    lines = ["    # Listeners on the host admitted for named hosts only."]
+    for version, command in ((4, "iptables"), (6, "ip6tables")):
+        lines.append(f'    if [ "$ipt" = "{command}" ]; then')
+        for port in sorted({port for port, _ in rules}):
+            for _, source in (r for r in rules if r[0] == port and ipaddress.ip_address(r[1]).version == version):
+                lines.append(f'        "$ipt" -w -A "$input" -p tcp --dport "{port}" -s "{source}" -j RETURN')
+            lines.append(f'        "$ipt" -w -A "$input" -p tcp --dport "{port}" -j DROP')
+        lines.append("    fi")
+    return "\n".join(lines) + "\n"
+
+
 def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
     """An idempotent root script that applies the default-deny rules for this node and reapplies them after a reboot."""
     v4, v6 = fleet_addresses(state)
+    if monitoring_cluster.enabled(state):
+        # A member scrapes exporters from its private address when the hosts share a private network.
+        private = [monitoring_cluster.address(state, name) for name in sorted(state["nodes"]) if monitoring_cluster.duties(state, name)]
+        v4 = [*v4, *(a for a in private if a and ":" not in a and a not in v4)]
+        v6 = [*v6, *(a for a in private if ":" in a and a not in v6)]
     published = dict(FORWARDED_PORTS)
     if lightning_enabled(state):
         # Zones travel through the object store; the primary publishes no transfer port.
@@ -62,8 +124,37 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
         published["hub_relay"] = ((HUB_PORT, "tcp"),)
     if node["role"] == "object-store":
         published["object_store_node"] = NODE_PORTS
+    if node["name"] in monitoring_cluster.members(state, "loki"):
+        published["loki_gateway"] = ((monitoring_cluster.LOKI_GATEWAY_PORT, "tcp"),)
     forwarded = [f"{port}/{proto}" for ports in published.values() for port, proto in ports]
     host = [f"{port}/{proto}" for ports in HOST_NETWORK_PORTS.values() for port, proto in ports]
+    # The gateway limits connections per source address. A host whose cells listen on the host network needs the same
+    # limit from the kernel; loopback and container traffic left this chain before it.
+    # A shared cache publishes its listeners through Docker, or binds them on the host in host network mode.
+    peer_rules = peer_cache.firewall_rules(state, node)
+    on_host = bool(stage_of(state, node))
+    peer_published = [] if on_host else peer_rules
+    peer_host = _restricted_input_rules(peer_rules) if on_host else ""
+    limit = ""
+    if stage_of(state, node):
+        per_source = node.get("extra_env", {}).get("EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS", "256")
+        if not per_source.isdigit() or not 1 <= int(per_source) <= 65535:
+            raise ValidationError(f"{node['name']}: EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS must be a number from 1 to 65535")
+        limit = f'''    mask=32
+    case "$ipt" in ip6tables) mask=64 ;; esac
+    "$ipt" -w -A "$input" -p tcp -m multiport --dports 80,443 --syn -m connlimit --connlimit-above {per_source} --connlimit-mask "$mask" -j REJECT --reject-with tcp-reset
+'''
+        if serves_http3(state, node):
+            # QUIC has no SYN: the same number bounds the UDP flows one source may hold, judged when a flow starts.
+            limit += f'''    "$ipt" -w -A "$input" -p udp --dport 443 -m conntrack --ctstate NEW -m connlimit --connlimit-above {per_source} --connlimit-mask "$mask" -j DROP
+'''
+    admitted = _admitted_rules(network.private_firewall(state, node))
+    # The tunnel's own filter must stay ahead of these chains, so it is applied again after them.
+    tunnel = "\n# The private network tunnel.\nif [ -f /etc/cdnfoundry/network/rules.sh ]; then sh /etc/cdnfoundry/network/rules.sh; fi" if network.enabled(state) else ""
+    restricted = _restricted_rules(application.firewall_rules(state, node) + database_cluster.firewall_rules(state, node)
+                                   + monitoring_cluster.firewall_rules(state, node["name"])
+                                   + clickhouse_cluster.firewall_rules(state, node["name"], monitoring_cluster.monitoring_host(state))
+                                   + hub_telemetry.firewall_rules(state, node) + peer_published)
     return f"""#!/usr/bin/env sh
 # Generated by the Fleet tool for node {node['name']}. Do not edit; rerun start.sh after changing the fleet.
 set -eu
@@ -106,7 +197,7 @@ apply_family() {{
     # Traffic between containers on this host arrives on a Docker bridge and is not judged here.
     "$ipt" -w -A "$forward" -i docker0 -j RETURN
     "$ipt" -w -A "$forward" -i 'br-+' -j RETURN
-    # Forwarded (Docker-published) ports: judge the connection's original destination port.
+{admitted}    # Forwarded (Docker-published) ports: judge the connection's original destination port.
     for entry in $FORWARDED_PORTS; do
         port="${{entry%/*}}"; proto="${{entry#*/}}"
         for source in $fleet; do
@@ -114,7 +205,7 @@ apply_family() {{
         done
         "$ipt" -w -A "$forward" -p "$proto" -m conntrack --ctorigdstport "$port" --ctdir ORIGINAL -j DROP
     done
-    "$ipt" -w -A "$forward" -j RETURN
+{restricted}    "$ipt" -w -A "$forward" -j RETURN
     # Host-network services: loopback, container bridges, and the fleet only.
     "$ipt" -w -A "$input" -i lo -j RETURN
     "$ipt" -w -A "$input" -i docker0 -j RETURN
@@ -126,13 +217,13 @@ apply_family() {{
         done
         "$ipt" -w -A "$input" -p "$proto" --dport "$port" -j DROP
     done
-    "$ipt" -w -A "$input" -j RETURN
+{peer_host}{limit}    "$ipt" -w -A "$input" -j RETURN
     swap_chain "$ipt" DOCKER-USER CDNF-INTERNAL-FORWARD "$forward"
     swap_chain "$ipt" INPUT CDNF-INTERNAL-INPUT "$input"
 }}
 
 apply_family iptables "$FLEET_V4"
-apply_family ip6tables "$FLEET_V6"
+apply_family ip6tables "$FLEET_V6"{tunnel}
 
 # Docker's own chains are rebuilt on boot, so the rules are applied again before containers return.
 if [ -d /run/systemd/system ] && [ "${{1:-}}" != "--no-boot-unit" ]; then

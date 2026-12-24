@@ -1,0 +1,79 @@
+/*
+ * The seasonal decoration, shared by the panels, Fleet web, the documentation and the website. Colors follow the color
+ * scheme of the page. Everything here is decoration: it takes no clicks, covers no data, and stops under reduced motion.
+ */
+.cdn-season {
+    --season-snow: light-dark(oklch(91% 0.028 240), oklch(94% 0.012 240));
+    --season-shade: light-dark(oklch(82% 0.045 245), oklch(82% 0.03 245));
+    --season-pine: light-dark(oklch(52% 0.1 160), oklch(56% 0.1 160));
+    --season-leaf: light-dark(oklch(60% 0.14 142), oklch(68% 0.14 142));
+    --season-wood: light-dark(oklch(45% 0.06 55), oklch(58% 0.06 55));
+    --season-ink: light-dark(oklch(30% 0.01 286), oklch(34% 0.01 286));
+    --season-red: light-dark(oklch(57% 0.21 27), oklch(62% 0.21 27));
+    --season-gold: light-dark(oklch(76% 0.14 80), oklch(80% 0.14 82));
+    --season-blossom: light-dark(oklch(76% 0.13 5), oklch(80% 0.11 5));
+    --season-violet: light-dark(oklch(58% 0.17 295), oklch(70% 0.15 295));
+    --season-water: light-dark(oklch(80% 0.07 225 / 0.6), oklch(62% 0.08 225 / 0.6));
+    --season-line: light-dark(oklch(70% 0.02 240), oklch(72% 0.02 240));
+}
+html[data-season-off] .cdn-season { display: none; }
+
+.cdn-season-banner { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; pointer-events: none; }
+.cdn-season-greeting { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.75rem; margin: 0; padding-bottom: 0.75rem; font-size: 1.125rem; line-height: 1.5; font-weight: 600; text-wrap: balance; }
+.cdn-season-native { font-weight: 500; }
+.cdn-season-scene { flex: none; width: 16.25rem; max-width: 60%; }
+.cdn-season-scene svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+.season-snow { fill: var(--season-snow); }
+.season-shade { fill: var(--season-shade); }
+.season-pine { fill: var(--season-pine); }
+.season-leaf { fill: var(--season-leaf); }
+.season-wood { fill: var(--season-wood); }
+.season-ink { fill: var(--season-ink); }
+.season-red { fill: var(--season-red); }
+.season-gold { fill: var(--season-gold); }
+.season-blossom { fill: var(--season-blossom); }
+.season-hyacinth, .season-pot { fill: var(--season-violet); }
+.season-pot { fill: var(--season-red); }
+.season-water, .season-water-solid { fill: var(--season-water); }
+.season-candle { fill: var(--season-snow); }
+.season-flame { fill: var(--season-gold); transform-box: fill-box; transform-origin: 50% 100%; animation: cdn-season-flicker 2.6s ease-in-out infinite; }
+.season-wood-line, .season-branch, .season-leaf-line, .season-cord, .season-rib, .season-tassel, .season-glass, .season-egg, .season-firework { stroke-linecap: round; stroke-linejoin: round; }
+.season-wood-line { stroke: var(--season-wood); stroke-width: 1.6; }
+.season-branch { stroke: var(--season-wood); stroke-width: 2.4; }
+.season-leaf-line { stroke: var(--season-leaf); stroke-width: 1.8; }
+.season-cord { stroke: var(--season-line); stroke-width: 1.2; }
+.season-rib { stroke: var(--season-gold); stroke-width: 0.8; opacity: 0.7; }
+.season-tassel { stroke: var(--season-gold); stroke-width: 1.2; }
+.season-glass { stroke: var(--season-line); stroke-width: 1.4; }
+.season-egg { stroke: var(--season-gold); stroke-width: 1.4; }
+.season-lantern { transform-origin: 0 0; animation: cdn-season-sway 6s ease-in-out infinite; }
+.season-fish { animation: cdn-season-swim 7s ease-in-out infinite; }
+.season-firework path { stroke: var(--season-gold); stroke-width: 1.8; transform-origin: 0 0; animation: cdn-season-burst 4.2s ease-out infinite; }
+.season-alt path { stroke: var(--season-red); }
+.season-wait-2, .season-wait-2 path { animation-delay: -1.6s; }
+.season-wait-3, .season-wait-3 path { animation-delay: -2.9s; }
+
+/* A few flakes or petals that fade out before the lower half of the screen, where the data is. */
+.cdn-season-fall { position: fixed; inset: 0 0 auto; height: 70vh; z-index: 30; overflow: hidden; pointer-events: none; mask-image: linear-gradient(#000 35%, transparent); }
+.cdn-season-fall i { position: absolute; top: -1rem; left: calc(var(--x) * 1%); width: calc(var(--size) * 1px); aspect-ratio: 1; border-radius: 50%; background: var(--season-snow); opacity: 0.9; animation: cdn-season-fall var(--time) linear var(--wait) infinite; }
+.cdn-season-fall:not([data-season="new-year"]) i { width: calc(var(--size) * 1.5px); border-radius: 80% 10% 80% 10%; background: var(--season-blossom); }
+
+.cdn-season-toggle { display: inline-flex; align-items: center; justify-content: center; }
+.cdn-season-toggle[aria-pressed="false"] svg { opacity: 0.45; }
+
+@keyframes cdn-season-fall { to { transform: translate(calc(var(--drift) * 1rem), 75vh) rotate(420deg); } }
+@keyframes cdn-season-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes cdn-season-swim { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(4px); } }
+@keyframes cdn-season-flicker { 0%, 100% { transform: scaleY(1); } 40% { transform: scaleY(0.88); } 70% { transform: scaleY(1.06); } }
+@keyframes cdn-season-burst { 0% { transform: scale(0.2); opacity: 0; } 20% { opacity: 1; } 55%, 100% { transform: scale(1.1); opacity: 0; } }
+
+@media (max-width: 47.9375rem) {
+    .cdn-season-scene { width: 10.5rem; }
+    .cdn-season-greeting { font-size: 1rem; }
+    .cdn-season-fall i:nth-child(n + 13) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cdn-season-fall { display: none; }
+    .cdn-season * { animation: none !important; }
+}

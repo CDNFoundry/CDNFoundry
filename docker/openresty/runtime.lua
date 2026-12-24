@@ -7,6 +7,7 @@ local waf_body = require "waf_body"
 local domain_budget = require "domain_budget"
 local client_keys = require "client_key"
 local ip_list = require "ip_list"
+local request_counts = require "request_counts"
 
 -- The commits of the rule engine and the rule set this image was built from, written at build time. A cell reports them in its
 -- status so the control plane can compare them with the pinned versions. Anything that is not a full commit id is dropped.
@@ -106,9 +107,8 @@ local telemetry_proof
 local state = { hosts = {}, certificates = {}, sequence = 0, generation_id = "bootstrap" }
 local path = os.getenv("EDGE_RUNTIME_FILE") or "/var/lib/cdnfoundry/runtime/active.json"
 local restart_generation = 0
-local certificate_cache = {}
-local certificate_cache_order = {}
-local certificate_cache_limit = 512
+-- Parsed certificates and keys of one worker. Workers are bounded to eight per cell, so a cell holds 64 MiB at most.
+local parsed_certificates = require("tls_cache").new(8 * 1024 * 1024)
 local cache_control_directives
 local geoip = require "geoip"
 -- The hostnames a cell serves, counted once per loaded state: the divisor of every per-domain budget.
@@ -148,6 +148,14 @@ end
 function M.early_domain_id()
     local host = M.request_host()
     local config = state.hosts[host]
+    -- A domain that keeps only some raw rows: its requests are counted here, and this request is drawn into the sample or not.
+    -- The log map still writes the row of an error or a security event, whatever was drawn.
+    local percent = config and type(config.raw_log) == "table" and tonumber(config.raw_log.sample_percent)
+    if percent and percent >= 1 and percent <= 100 then
+        local weight = math.floor(100 / percent)
+        ngx.var.cdn_log_counted = "1"
+        ngx.var.cdn_log_sample = math.random(weight) == 1 and tostring(weight) or "0"
+    end
     return tostring(config and config.domain_id or 0)
 end
 
@@ -967,6 +975,21 @@ function M.store_error(message)
     end
 end
 
+-- The purge markers of the store, when the agent keeps them there. A store without them is looked at again after a
+-- second, so a cell that never gets markers pays almost nothing and one that does sees them within that second.
+function M.store_purge(base, domain)
+    local S = M.STORE
+    if not S.handle then return nil end
+    if not S.purging and S.purge_checked and ngx.now() - S.purge_checked < 1 then return nil end
+    local found, err = S.handle:purge(ngx.md5_bin(base), domain)
+    if err then
+        M.store_error(err)
+        return nil, err
+    end
+    S.purging, S.purge_checked = found ~= nil, ngx.now()
+    return found
+end
+
 function M.store_attach(decoded)
     local S = M.STORE
     local info = decoded.store
@@ -1060,10 +1083,9 @@ local function load()
     else
         M.store_detach()
     end
-    if decoded.sequence ~= state.sequence or decoded.generation_id ~= state.generation_id then
-        certificate_cache = {}
-        certificate_cache_order = {}
-    end
+    -- A parsed certificate is checked against its record on every use. A runtime file that carries its certificates
+    -- also frees the keys of those it no longer has; a store keeps certificates one by one and is not scanned here.
+    if not from_store then parsed_certificates:retain(decoded.certificates) end
     state = decoded
     return true
 end
@@ -1117,13 +1139,16 @@ end
 
 -- Counter-backed usage (accounting path B). Each request adds to a fixed key per domain and measure in a shared dictionary; a timer closes
 -- UTC-aligned five-minute buckets into a small ring the agent reads. A key is never built per bucket. Memory is bounded by the domains
--- this cell counts times seven measures: a domain that no longer fits, and a request without a domain, adds to one unattributed key set
--- and never evicts another domain's count. The request path makes no network call and a failure here never changes a response.
+-- this cell counts times seven measures. A domain's seven counters are reserved before its first count and no write here ever evicts an
+-- entry: a domain that no longer fits, and a request without a domain, adds to one unattributed key set reserved at start. The request
+-- path makes no network call and a failure here never changes a response.
 -- Definitions match the analytics path: requests are allowed requests, bytes in are the request length, bytes out are the bytes sent
 -- (headers included), cache-served requests are cache hits, and a mitigation is a request the cell refused.
 do
     local USAGE = {BUCKET = 300, -- the production width; EDGE_USAGE_BUCKET_SECONDS (10 to 300) exists only so the cell test does not wait five minutes
-         KEEP = 6, MAXIMUM_DOMAINS = 50000, NAMES = {"r", "bi", "bo", "ch", "cb", "or", "m"}, KEYS = {}, SEEN = {}, SEEN_COUNT = 0}
+         -- The control plane refuses a report with more domains than this (UsageCounterLedger::MAXIMUM_DOMAINS).
+         KEEP = 6, MAXIMUM_DOMAINS = 20000, PENDING_SECONDS = 5, NAMES = {"r", "bi", "bo", "ch", "cb", "or", "m"}, KEYS = {}, SEEN = {},
+         REFUSED = {}, REFUSED_COUNT = 0, REFUSED_SECONDS = 60, logged_at = 0}
     for index, name in ipairs(USAGE.NAMES) do USAGE.KEYS[index] = "u:0:" .. name end
     -- EDGE_USAGE_COUNTERS_DISABLED=true stops counting and rotating on this cell; the listing then reports no generation, so the agent sends nothing.
     USAGE.DISABLED = (os.getenv("EDGE_USAGE_COUNTERS_DISABLED") or "") == "true"
@@ -1143,25 +1168,83 @@ do
         return keys
     end
 
+    -- Every counter exists before it is added to, so adding never allocates and never evicts.
     local function usage_add(dictionary, keys, index, amount)
-        if amount > 0 and not dictionary:incr(keys[index], amount, 0) then dictionary:incr(USAGE.KEYS[index], amount, 0) end
+        if amount > 0 and not dictionary:incr(keys[index], amount) then dictionary:incr(USAGE.KEYS[index], amount) end
     end
 
-    -- A domain joins the list the rotation walks the first time any worker counts it. Past the bound it is counted as unattributed.
-    -- Entries are numbered, never appended to one string, so two workers registering at once cannot lose a domain.
+    local function usage_full(what)
+        if ngx.now() - USAGE.logged_at < 60 then return end
+        USAGE.logged_at = ngx.now()
+        ngx.log(ngx.ERR, "usage memory is full: ", what)
+    end
+
+    -- Writes to usage_buckets without evicting anything. When there is no room the oldest closed bucket gives way, which the
+    -- agent sees as a lost sequence; the numbering and the list of counted domains are never dropped.
+    local function usage_keep(buckets, method, key, value, ttl)
+        while true do
+            local ok, err = buckets[method](buckets, key, value, ttl)
+            if ok or err ~= "no memory" then return ok, err end
+            local highest = buckets:get("highest") or 0
+            local oldest
+            for sequence = math.max(1, highest - USAGE.KEEP + 1), highest - 1 do
+                if buckets:get("b:" .. sequence) then oldest = sequence; break end
+            end
+            if not oldest then return false, err end
+            buckets:delete("b:" .. oldest)
+            usage_full("dropped closed bucket " .. oldest)
+        end
+    end
+
+    -- Reserves a domain's counters and lists it for the rotation. Returns true when both are done, false when they do not fit,
+    -- and nil while another worker is still listing it.
+    local function usage_reserve(dictionary, domain)
+        for _, key in ipairs(usage_keys(domain)) do
+            local ok, err = dictionary:safe_add(key, 0)
+            if not ok and err ~= "exists" then return false end
+        end
+        local buckets = ngx.shared.usage_buckets
+        local seen = "seen:" .. domain
+        -- False while one worker lists the domain; it expires, so a worker that dies here does not block the domain.
+        local claimed, err = usage_keep(buckets, "safe_add", seen, false, USAGE.PENDING_SECONDS)
+        if not claimed then
+            if err ~= "exists" then return false end
+            if buckets:get(seen) then return true end
+            return nil
+        end
+        -- Entries are numbered without gaps and never removed. Taking a number and storing the name is one atomic add, so
+        -- two workers cannot lose each other's domain; the count is only where the search for a free number starts.
+        for index = (buckets:get("domain_count") or 0) + 1, USAGE.MAXIMUM_DOMAINS do
+            local stored, refused = usage_keep(buckets, "safe_add", "d:" .. index, domain)
+            if stored then
+                buckets:incr("domain_count", 1)
+                buckets:safe_set(seen, true)
+                return true
+            end
+            if refused ~= "exists" then break end
+        end
+        buckets:delete(seen)
+        return false
+    end
+
+    -- A domain joins the list the rotation walks the first time any worker counts it. Past the bound, or when memory is full,
+    -- it is counted as unattributed, and the worker tries again a minute later.
     local function usage_domain(dictionary, domain)
         if USAGE.SEEN[domain] then return true end
-        local buckets = ngx.shared.usage_buckets
-        if buckets:add("seen:" .. domain, true) then
-            local index = buckets:incr("domain_count", 1, 0)
-            if not index or index > USAGE.MAXIMUM_DOMAINS or not buckets:set("d:" .. index, domain) then
-                buckets:delete("seen:" .. domain)
-                if index then buckets:incr("domain_count", -1) end
-                return false
-            end
+        local refused = USAGE.REFUSED[domain]
+        if refused and refused > ngx.now() then return false end
+        local reserved = usage_reserve(dictionary, domain)
+        if reserved then
+            USAGE.SEEN[domain] = true
+            return true
         end
-        USAGE.SEEN[domain] = true
-        return true
+        if reserved == nil then return false end
+        if USAGE.REFUSED_COUNT >= 4096 then USAGE.REFUSED, USAGE.REFUSED_COUNT = {}, 0; refused = nil end
+        if not refused then USAGE.REFUSED_COUNT = USAGE.REFUSED_COUNT + 1 end
+        USAGE.REFUSED[domain] = ngx.now() + USAGE.REFUSED_SECONDS
+        -- Only counted here: a request ends in a location that discards its error log, so the rotation timer reports it.
+        ngx.shared.usage_buckets:incr("refused", 1)
+        return false
     end
 
     function M.usage_count()
@@ -1183,12 +1266,16 @@ do
         usage_add(dictionary, keys, 2, tonumber(ngx.var.request_length) or 0)
         local sent = tonumber(ngx.var.bytes_sent) or 0
         usage_add(dictionary, keys, 3, sent)
-        if ngx.var.upstream_cache_status == "HIT" then
+        if M.cache_outcome() == "HIT" then
             usage_add(dictionary, keys, 4, 1)
             usage_add(dictionary, keys, 5, sent)
         end
         local upstream = ngx.var.upstream_addr
-        if upstream and upstream ~= "" then usage_add(dictionary, keys, 6, 1) end
+        local peer = ngx.var.upstream_http_x_cdnf_peer_cache
+        -- An answer the owning host of the PoP had in its cache did not reach the origin.
+        if upstream and upstream ~= "" and not (peer and (peer == "HIT" or peer == "STALE" or peer == "UPDATING")) then
+            usage_add(dictionary, keys, 6, 1)
+        end
     end
 
     -- Takes and clears the counts of one bucket. Subtracting what was read keeps every request that arrives meanwhile for the next bucket.
@@ -1213,7 +1300,7 @@ do
         local boundary = buckets:get("next_boundary")
         if not boundary or ngx.time() < boundary then return end
         -- One worker closes the bucket; the claim expires so a worker that died holding it cannot stop the next attempt.
-        if not buckets:add("closing:" .. boundary, true, 30) then return end
+        if not usage_keep(buckets, "safe_add", "closing:" .. boundary, true, 30) then return end
         local base = buckets:get("base")
         local first = true
         while boundary <= ngx.time() do
@@ -1221,20 +1308,28 @@ do
             local report = {sequence = sequence, bucket_start = boundary - USAGE.BUCKET, domains = {}}
             if sequence == 1 and buckets:get("partial_first") then report.partial = true end
             if first then
-                for index = 1, buckets:get("domain_count") or 0 do
-                    -- An entry a worker has numbered but not stored yet is read by the next bucket; its counts stay in the dictionary.
-                    local domain = buckets:get("d:" .. index)
-                    local values = domain and usage_take(dictionary, domain)
+                local index = 1
+                local domain = buckets:get("d:1")
+                while domain do
+                    local values = usage_take(dictionary, domain)
                     if values then report.domains[domain] = values end
                     if index % 2000 == 0 then ngx.sleep(0) end
+                    index = index + 1
+                    domain = buckets:get("d:" .. index)
                 end
                 local unattributed = usage_take(dictionary, "0")
                 if unattributed then report.unattributed = unattributed end
                 first = false
+                local refused = buckets:get("refused") or 0
+                if refused > 0 then
+                    buckets:incr("refused", -refused)
+                    usage_full("the domains that do not fit are counted as unattributed")
+                end
             end
             if next(report.domains) == nil then report.domains = cjson.empty_array end
-            buckets:set("b:" .. sequence, cjson.encode(report))
             buckets:delete("b:" .. (sequence - USAGE.KEEP))
+            -- A bucket that does not fit at all is skipped: the agent sees the gap and reports it as lost, never as zero.
+            if not usage_keep(buckets, "safe_set", "b:" .. sequence, cjson.encode(report)) then usage_full("closed bucket " .. sequence .. " did not fit") end
             buckets:set("highest", sequence)
             boundary = boundary + USAGE.BUCKET
             buckets:set("next_boundary", boundary)
@@ -1246,6 +1341,10 @@ do
         if USAGE.DISABLED then return end
         local dictionary, buckets = ngx.shared.usage_counters, ngx.shared.usage_buckets
         if not dictionary or not buckets then return end
+        -- Reserved first, so there is always somewhere to count what does not fit.
+        for _, key in ipairs(USAGE.KEYS) do dictionary:safe_add(key, 0) end
+        buckets:safe_add("domain_count", 0)
+        buckets:safe_add("refused", 0)
         -- The first worker of a cell process starts a generation. A reload keeps the dictionaries and so the generation; a restart does not.
         if buckets:add("generation", ngx.md5(tostring(ngx.now()) .. ":" .. tostring(ngx.worker.pid()) .. ":" .. tostring(math.random(1, 2147483647)))) then
             local now = ngx.time()
@@ -1281,7 +1380,9 @@ end
 
 function M.start()
     refresh(false)
+    if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
     M.usage_start()
+    request_counts.start()
     load_leaked_passwords()
     geoip.refresh()
     local geo_timer_ok, geo_timer_error = ngx.timer.every(30, geoip.refresh)
@@ -1364,6 +1465,20 @@ function M.select_certificate()
     local limits = effective_limits(config, security)
     local second = ngx.time()
     local budget = tonumber(limits.tls_handshakes_per_second) or 50
+    -- The per-client budget belongs to whoever sees the client. Behind the gateway that is the gateway; on the host
+    -- network it is this cell, which alone declares handshake_limits. A loopback peer is the gateway.
+    local clients = ngx.shared.handshake_limits
+    if clients then
+        local peer, kind = ssl.raw_client_addr()
+        if peer and kind ~= "unix" and not (kind == "inet" and peer:byte(1) == 127) then
+            -- An IPv6 client is counted by its /64.
+            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. name .. ":" .. second, 1, 0, 2)
+            if seen and seen > budget then
+                report_tls_failure("handshake_rate_exceeded", name)
+                error("tls_handshake_rate_exceeded")
+            end
+        end
+    end
     local handshakes = ngx.shared.domain_limits:incr("security:tls:domain:" .. tostring(config.domain) .. ":" .. second, 1, 0, 2)
     if not handshakes or handshakes > budget * handshake_domain_multiplier then
         report_tls_failure("handshake_rate_exceeded", name)
@@ -1374,32 +1489,26 @@ function M.select_certificate()
         error("TLS disabled or certificate unavailable")
     end
     local certificate = state.certificates[config.tls.certificate_id]
-    if not certificate then report_tls_failure("certificate_unavailable", name); error("TLS certificate unavailable") end
+    if not certificate then
+        parsed_certificates:forget(config.tls.certificate_id)
+        report_tls_failure("certificate_unavailable", name)
+        error("TLS certificate unavailable")
+    end
     if tonumber(certificate.expires_at) and tonumber(certificate.expires_at) <= ngx.time() then
+        parsed_certificates:forget(config.tls.certificate_id)
         report_tls_failure("certificate_expired", name)
         error("TLS certificate expired")
     end
-    local cached = certificate_cache[certificate.id]
-    if not cached then
-        local cert_der, cert_err = ssl.cert_pem_to_der((certificate.certificate_pem or "") .. (certificate.chain_pem or ""))
-        local key_der, key_err = ssl.priv_key_pem_to_der(certificate.private_key_pem or "")
-        if not cert_der or not key_der then
-            report_tls_failure("certificate_invalid", name)
-            error("invalid TLS bundle: " .. (cert_err or key_err or "unknown"))
-        end
-        cached = {certificate = cert_der, key = key_der}
-        certificate_cache[certificate.id] = cached
-        certificate_cache_order[#certificate_cache_order + 1] = certificate.id
-        if #certificate_cache_order > certificate_cache_limit then
-            local expired_id = table.remove(certificate_cache_order, 1)
-            certificate_cache[expired_id] = nil
-        end
+    local parsed, parse_error = parsed_certificates:get(config.tls.certificate_id, certificate)
+    if not parsed then
+        report_tls_failure("certificate_invalid", name)
+        error("invalid TLS bundle: " .. parse_error)
     end
     local ok, err = ssl.clear_certs()
     if not ok then error("unable to clear bootstrap certificate: " .. (err or "unknown")) end
-    ok, err = ssl.set_der_cert(cached.certificate)
+    ok, err = ssl.set_cert(parsed.certificate)
     if not ok then error("unable to select certificate: " .. (err or "unknown")) end
-    ok, err = ssl.set_der_priv_key(cached.key)
+    ok, err = ssl.set_priv_key(parsed.key)
     if not ok then error("unable to select certificate key: " .. (err or "unknown")) end
 end
 
@@ -1542,15 +1651,23 @@ local function add_scoped_exclusions(off, waf_settings, method, uri)
     end
 end
 
+-- Every header a visitor sent. A smaller limit would hide the later ones from the WAF and the rules, so there is none here:
+-- Nginx refuses a request with more than max_headers of them (edge-runtime.conf) before any of this runs.
+local function request_headers() return (ngx.req.get_headers(0)) end
+
 local function score_request(body_limit, off_list)
     local outcome, body = waf_body.get(body_limit)
     if not waf_body.is_known(outcome) then return nil, outcome end
     local socket = ngx.socket.tcp()
     socket:settimeouts(200, 1000, 2000)
-    if not socket:connect("127.0.0.1", 9082) then return nil, "scoring_failed" end
+    local score_socket = os.getenv("EDGE_SCORE_SOCKET")
+    local connected
+    if score_socket then connected = socket:connect(score_socket) else connected = socket:connect("127.0.0.1", 9082) end
+    if not connected then return nil, "scoring_failed" end
     local lines = {ngx.req.get_method() .. " " .. (ngx.var.request_uri or "/") .. " HTTP/1.1", "Connection: close"}
     if off_list and #off_list > 0 then lines[#lines + 1] = "X-CDNF-Internal-WAF-Off: ," .. table.concat(off_list, ",") .. "," end
-    for name, value in pairs(ngx.req.get_headers(100, true)) do
+    -- Raw names, so a header sent with an underscore or in another case is scored as it was sent.
+    for name, value in pairs((ngx.req.get_headers(0, true))) do
         local lowered = name:lower()
         if not SCORE_HOP_HEADERS[lowered] and lowered ~= "x-cdnf-internal-waf-off" then
             if type(value) ~= "table" then value = {value} end
@@ -2072,7 +2189,7 @@ local function schema_violation(schema, method, uri, size, content_type)
         return "wrong_method"
     end
     local arguments = ngx.req.get_uri_args(100)
-    local headers = ngx.req.get_headers(100)
+    local headers = request_headers()
     local cookies = headers["cookie"]
     local invalid = false
     for index, parameter in ipairs(fitting_method.operation.parameters or {}) do
@@ -2940,10 +3057,16 @@ local function emergency_actions(dictionary)
     return control.actions
 end
 
+-- Whether a request can carry a body that no Content-Length announces. HTTP/1.1 says so with Transfer-Encoding; HTTP/2
+-- and HTTP/3 need no header for it, so only reading the stream tells.
+function M.unannounced_body_possible()
+    return ngx.var.http_transfer_encoding ~= nil or ngx.req.http_version() >= 2
+end
+
 local function body_size()
     local length = tonumber(ngx.var.http_content_length)
     if length then return length end
-    if not ngx.var.http_transfer_encoding then return 0 end
+    if not M.unannounced_body_possible() then return 0 end
     ngx.req.read_body()
     local data = ngx.req.get_body_data()
     if data then return #data end
@@ -2959,8 +3082,7 @@ end
 local function request_header_size()
     local ok, raw = pcall(ngx.req.raw_header)
     if ok and raw then return #raw end
-    local headers, err = ngx.req.get_headers(100, true)
-    if err == "truncated" then return math.huge end
+    local headers = ngx.req.get_headers(0, true)
     local size = #(ngx.req.get_method() or "") + #(ngx.var.request_uri or "") + 16
     for name, value in pairs(headers or {}) do
         if type(value) == "table" then
@@ -2974,6 +3096,28 @@ end
 
 local PURGE_TTL_SECONDS = 31536000
 
+-- The purge state of one resource of a domain: the epoch and the URL purge generation its cache key carries. Nil
+-- while the store cannot say what was purged.
+function M.purge_position(domain, base, cache)
+    local dictionary = ngx.shared.runtime_limits
+    local configured_epoch = tonumber(cache.epoch) or 1
+    local runtime_epoch = tonumber(dictionary:get("cache:epoch:" .. domain)) or 0
+    local epoch = math.max(configured_epoch, runtime_epoch)
+    local generation = ngx.shared.cache_purges:get("u:" .. ngx.md5(base)) or 0
+    -- With purge markers in the store they are authoritative and never evicted. The dictionary still counts, so a
+    -- purge that reached this cell as a command before or after the store had markers is never undone.
+    local marked, marker_error = M.store_purge(base, domain)
+    if marker_error or (marked and not marked.ready) then
+        -- What was purged cannot be known yet, so nothing is looked up in or admitted to the cache.
+        return nil
+    end
+    if marked then
+        epoch = math.max(epoch, marked.epoch)
+        generation = math.max(generation, marked.generation)
+    end
+    return epoch, generation
+end
+
 -- Returns the cache key, its edge TTL, and the resource base. A request whose
 -- target has no canonical form returns an unusable key with a zero TTL and a
 -- reason, so it is never cached.
@@ -2982,11 +3126,8 @@ local function request_cache_key(domain, host, cache, cache_rule)
     local target, reason = cache_target.target(ngx.var.request_uri or "", query_policy, cache.query_parameters)
     if not target then return "uncacheable|" .. tostring(reason), 0, "uncacheable", reason end
     local base = (ngx.var.scheme or "http") .. "|" .. host .. "|" .. target
-    local dictionary = ngx.shared.runtime_limits
-    local configured_epoch = tonumber(cache.epoch) or 1
-    local runtime_epoch = tonumber(dictionary:get("cache:epoch:" .. domain)) or 0
-    local epoch = math.max(configured_epoch, runtime_epoch)
-    local generation = ngx.shared.cache_purges:get("u:" .. ngx.md5(base)) or 0
+    local epoch, generation = M.purge_position(domain, base, cache)
+    if not epoch then return "uncacheable|purge_state", 0, "uncacheable", "purge_state_unavailable" end
     local rule_action = cache_rule and cache_rule.action
     -- The TTL and the policy digest depend only on the domain's cache settings and the matching rule, which a loaded snapshot
     -- never changes, so they are computed once per settings table and rule and kept while that snapshot is in use.
@@ -3199,11 +3340,13 @@ function M.receive_body_within_limit(limits)
     local duration = tonumber(limits.maximum_request_duration)
     if not duration or duration <= 0 then return true end
     local length = tonumber(ngx.var.http_content_length)
-    if (length == nil or length <= 0) and not ngx.var.http_transfer_encoding then return true end
+    if (length or 0) <= 0 and not M.unannounced_body_possible() then return true end
     if length and length > (tonumber(limits.maximum_request_body_size) or 8388608) then return true end
     local remaining = duration - (ngx.now() - ngx.req.start_time())
     if remaining <= 0 then return false end
     local reader = ngx.thread.spawn(function() ngx.req.read_body(); return true end)
+    -- A request whose body has already arrived, or that has none, needs no timer.
+    if coroutine.status(reader) == "zombie" then return ngx.thread.wait(reader) end
     local clock = ngx.thread.spawn(function() ngx.sleep(remaining); return false end)
     local _, finished = ngx.thread.wait(reader, clock)
     ngx.thread.kill(reader)
@@ -3290,7 +3433,7 @@ function M.upload_verdict(settings, endpoint, domain_id)
         if body then
             local policy = setmetatable({raw = endpoint.raw == true}, {__index = settings})
             local ok, first, second = pcall(require("safe_upload").inspect,
-                {headers = ngx.req.get_headers(100), args = ngx.req.get_uri_args(100), body = body}, policy, M.upload_scanner)
+                {headers = request_headers(), args = ngx.req.get_uri_args(100), body = body}, policy, M.upload_scanner)
             if ok then verdict, detail = first, second else verdict, detail = "failed", "scanner_error" end
         else
             verdict, detail = "failed", "body_unreadable"
@@ -3331,7 +3474,7 @@ M.REQUEST_FIELDS = {
     referer_host = function(request) return referer_host(request.referer) end,
     file_extension = function(request) return rawget(request, "path"):match("%.([%w]+)$") end,
     tls_version = function() return ngx.var.https == "on" and (ngx.var.ssl_protocol or "none") or "none" end,
-    headers = function() return ngx.req.get_headers(100) end,
+    headers = request_headers,
 }
 M.LAZY_REQUEST = {__index = function(request, field)
     local load = M.REQUEST_FIELDS[field]
@@ -3374,6 +3517,25 @@ function M.reads_headers(rules, request_rules)
         by_request_rules[key] = answer
     end
     return answer
+end
+
+-- Whether a miss on this key may be stored: the domain's admission request count and variant limit. Also returns the
+-- per-second admission budget admit_cache_store spends.
+function M.admission(cache, limits, cache_key, cache_resource)
+    local cache_dictionary = ngx.shared.cache_limits
+    local key_hash = ngx.md5(cache_key)
+    local admission_hits = cache_dictionary:incr("cache:admit:" .. key_hash, 1, 0, 60)
+    local allowed = admission_hits ~= nil and admission_hits >= (tonumber(cache.admission_requests) or 1)
+    local variant_resource = "cache:variants:" .. ngx.md5(cache_resource)
+    if cache_dictionary:add(variant_resource .. ":" .. key_hash, true, 60) then
+        cache_dictionary:incr(variant_resource, 1, 0, 60)
+    end
+    local variants = tonumber(cache_dictionary:get(variant_resource)) or 0
+    if variants > (tonumber(cache.maximum_variants_per_resource) or 32) then allowed = false end
+    -- The tighter of the pool's cache profile and the domain's security limit.
+    local profile = cache.profile or {}
+    local per_second = math.min(tonumber(profile.admissions_per_second) or math.huge, tonumber(limits.cache_admissions_per_second) or math.huge)
+    return allowed, per_second < math.huge and per_second or 50
 end
 
 function M.access()
@@ -3651,12 +3813,7 @@ function M.access()
         return ngx.redirect("https://" .. host .. ngx.var.request_uri, 308)
     end
     if config.settings and type(config.settings.http_versions) == "table" then
-        local current = tostring(ngx.req.http_version())
-        local accepted = false
-        for _, version in ipairs(config.settings.http_versions) do
-            if tostring(version) == current or tostring(version) .. ".0" == current then accepted = true; break end
-        end
-        if not accepted then return reject(505) end
+        if not M.http_version_allowed(config, ngx.req.http_version()) then return reject(505) end
     end
     if config.settings and type(config.settings.maintenance) == "table" then
         ngx.status = 503; ngx.header["Content-Type"] = "text/plain"; ngx.say(config.settings.maintenance.body or "Service unavailable"); return ngx.exit(503)
@@ -3689,7 +3846,6 @@ function M.access()
         and not cookie_bypassed(cache.ignore_cookie_names)
         and development_until <= ngx.time()
         and #cache_key <= (tonumber(limits.maximum_cache_key_length) or 4096)
-    local profile = cache.profile or {}
     local profile_name = cache.profile_name or "standard"
     if profile_name ~= "small" and profile_name ~= "standard" and profile_name ~= "large" and profile_name ~= "streaming" then
         profile_name = "standard"
@@ -3698,19 +3854,10 @@ function M.access()
     -- A bypassed request can store nothing, so it counts toward neither the key's admission requests nor the resource's variants.
     local admission_allowed = false
     if cacheable then
-        local cache_dictionary = ngx.shared.cache_limits
-        local key_hash = ngx.md5(cache_key)
-        local admission_hits = cache_dictionary:incr("cache:admit:" .. key_hash, 1, 0, 60)
-        admission_allowed = admission_hits ~= nil and admission_hits >= (tonumber(cache.admission_requests) or 1)
-        local variant_resource = "cache:variants:" .. ngx.md5(cache_resource)
-        if cache_dictionary:add(variant_resource .. ":" .. key_hash, true, 60) then
-            cache_dictionary:incr(variant_resource, 1, 0, 60)
-        end
-        local variants = tonumber(cache_dictionary:get(variant_resource)) or 0
-        if variants > (tonumber(cache.maximum_variants_per_resource) or 32) then admission_allowed = false end
-        -- The tighter of the pool's cache profile and the domain's security limit; the budget is spent in admit_cache_store.
-        local per_second = math.min(tonumber(profile.admissions_per_second) or math.huge, tonumber(limits.cache_admissions_per_second) or math.huge)
-        ngx.var.cdn_cache_admission_limit = tostring(per_second < math.huge and per_second or 50)
+        local per_second
+        admission_allowed, per_second = M.admission(cache, limits, cache_key, cache_resource)
+        ngx.var.cdn_cache_admission_limit = tostring(per_second)
+        if M.PEER then M.PEER.prepare(cache, cache_key, cache_resource) end
     end
     if #cache_key > (tonumber(limits.maximum_cache_key_length) or 4096) then ngx.var.cdn_security_reason = "cache_abuse_detected" end
     ngx.var.cdn_cache_key = cache_key
@@ -3746,6 +3893,15 @@ function M.invalid_method()
     return security_reject(405, ngx.var.cdn_security_reason ~= "" and ngx.var.cdn_security_reason or "invalid_method")
 end
 
+M.effective_limits = effective_limits
+
+function M.host_config(host) return state.hosts[host] end
+
+-- Whether this cell may answer for its peers: a runtime is loaded and the cell is not drained.
+function M.ready()
+    return state.generation_id ~= "bootstrap" and not ngx.shared.runtime_limits:get("control:drained")
+end
+
 function M.origin_access()
     local dictionary = ngx.shared.runtime_limits
     local host = (ngx.var.cdn_original_host ~= "" and ngx.var.cdn_original_host or ngx.var.host or ""):lower():gsub("%.$", "")
@@ -3763,6 +3919,8 @@ function M.origin_access()
     if emergency.serve_cache_only or emergency.serve_stale_only or cache_mode == "cache_only" or cache_mode == "stale_only" then
         return security_reject(503, cache_mode == "normal" and "edge_emergency_mode" or "cache_mode_origin_disabled")
     end
+    -- With one cache per PoP, a miss of a key another host owns goes to that host; the checks below then run there.
+    if M.PEER and M.PEER.forward() then return ngx.exec("@peer_hop") end
     local primary = config.origin
     local failover = M.present(primary.backup) and M.present(primary.failover) or nil
     local state_key = "origin:failover:" .. host
@@ -3849,6 +4007,8 @@ function M.prepare_cache_response()
     local cache = config.cache or {}
     local status = tonumber(ngx.status) or 0
     local headers = ngx.header
+    -- Only an edge host sets these; an origin's copy is discarded.
+    for _, name in ipairs({"X-CDNF-Peer-Cache", "X-CDNF-Peer-Skip", "X-CDNF-Stored-At", "X-CDNF-Edge-TTL"}) do headers[name] = nil end
     -- A request the cache bypassed (a cookie, Authorization, a range) is never
     -- stored, so its response keeps exactly the origin's cache headers. Adding
     -- "public" here would let a downstream cache keep a personal response.
@@ -3904,22 +4064,58 @@ function M.prepare_cache_response()
     headers["Cache-Control"] = "public, s-maxage=" .. edge_ttl .. ", max-age=" .. browser
         .. (stale > 0 and ", stale-if-error=" .. stale or "") .. (swr > 0 and ", stale-while-revalidate=" .. swr or "")
     headers["X-Accel-Expires"] = tostring(edge_ttl)
+    if M.PEER then
+        headers["X-CDNF-Stored-At"] = tostring(ngx.time())
+        headers["X-CDNF-Edge-TTL"] = tostring(edge_ttl)
+    end
 end
 
 -- What the cache did with this request: HIT, MISS, EXPIRED, STALE, REVALIDATED, UPDATING or BYPASS.
 function M.cache_decision()
+    local status = M.cache_outcome()
     local no_store = ngx.var.upstream_http_x_cdnf_no_store == "1"
-    local admission_bypass = ngx.var.cdn_cache_no_store == "1" and ngx.var.upstream_cache_status ~= "HIT"
+    local admission_bypass = ngx.var.cdn_cache_no_store == "1" and status ~= "HIT"
     return (ngx.var.cdn_cache_bypass == "1" or no_store or admission_bypass)
-        and "BYPASS" or (ngx.var.upstream_cache_status or "MISS")
+        and "BYPASS" or (status or "MISS")
+end
+
+-- The cache status of the request. A miss here that the owning host of the PoP answered from its cache is that
+-- cache's status ($cdn_cache_outcome in openresty.conf); without a peer it is this cell's own.
+function M.cache_outcome()
+    local outcome = ngx.var.cdn_cache_outcome
+    if outcome ~= nil then return outcome ~= "" and outcome or nil end
+    return ngx.var.upstream_cache_status
+end
+
+-- HTTP/3 follows HTTP/2: a domain that allows HTTP/2 allows it, and one limited to HTTP/1.1 refuses both.
+function M.http_version_allowed(config, current)
+    local versions = config.settings and config.settings.http_versions
+    if type(versions) ~= "table" then return true end
+    current = tostring(current == 3 and 2 or current)
+    for _, version in ipairs(versions) do
+        if tostring(version) == current or tostring(version) .. ".0" == current then return true end
+    end
+    return false
+end
+
+-- Only a listener that offers HTTP/3 declares the value (host-network.sh). A drained cell asks visitors to forget it.
+function M.alternative_service(config)
+    local value = ngx.var.cdn_alt_svc
+    if not value or value == "" or ngx.var.server_port ~= "443" or not config or not M.http_version_allowed(config, 2) then return end
+    if M.CONTROL.drained then ngx.header["Alt-Svc"] = "clear" elseif not ngx.header["Alt-Svc"] then ngx.header["Alt-Svc"] = value end
 end
 
 -- The public response headers: the request reference, the cache decision, the PoP and the mitigation marker, under the prefix
 -- the snapshot carries. It runs last, so nothing a client, an origin or a response rule set under the prefix survives, and it
 -- is built from this request only, never from a cached response. A snapshot without the field sends none.
 function M.public_headers()
+    -- The edge time to first byte: the request's first byte to the response headers leaving this hook, in whole milliseconds. It
+    -- is one subtraction and one log variable. ngx.now() is the event loop's cached time, so on a busy worker it can lag by the
+    -- time the current iteration took; that is accepted to keep the cost near zero.
+    ngx.var.cdn_edge_ttfb_ms = math.floor((ngx.now() - ngx.req.start_time()) * 1000)
     local host = M.request_host()
     local config = state.hosts[host]
+    M.alternative_service(config)
     local public = config and config.settings and config.settings.public_headers
     if type(public) ~= "table" then return end
     local prefix = public.prefix
@@ -4101,6 +4297,11 @@ end
 function M.finish()
     M.usage_count()
     record_waf_outcome()
+    -- After the WAF outcome, so the count carries the same decision as the log line. /healthz writes none and is not counted.
+    if ngx.var.cdn_log_counted == "1" and ngx.var.uri ~= "/healthz" then
+        local proof = ngx.var.cdn_telemetry_proof
+        if proof and proof ~= "" then request_counts.count(proof) end
+    end
     RATE.count_outcomes()
     REP.request()
     local client_key = ngx.var.cdn_security_client_connection_key
@@ -4296,13 +4497,29 @@ end
 -- Capacity and free space of the dictionaries that hold counters, markers and events.
 local function shared_memory_report()
     local report = {}
-    for _, name in ipairs({"rate_rules", "security_limits", "client_events", "client_reputation", "domain_limits", "traffic_limits", "runtime_limits"}) do
+    for _, name in ipairs({"rate_rules", "security_limits", "client_events", "client_reputation", "domain_limits", "traffic_limits", "runtime_limits",
+        "usage_counters", "usage_buckets"}) do
         local dictionary = ngx.shared[name]
         if dictionary and dictionary.capacity and dictionary.free_space then
             report[name] = {capacity_bytes = dictionary:capacity(), free_bytes = dictionary:free_space()}
         end
     end
     return report
+end
+
+-- The smallest answer the agent's route health needs, so it can ask every second without building the status report.
+function M.health_state()
+    local expected = os.getenv("EDGE_STATUS_TOKEN") or ""
+    local supplied = ngx.req.get_headers()["x-edge-status-token"] or ""
+    if expected == "" or supplied ~= expected then return ngx.exit(404) end
+    ngx.header["Content-Type"] = "application/json"
+    ngx.say(cjson.encode({
+        name = os.getenv("EDGE_CELL_NAME") or "unknown",
+        status = ngx.shared.runtime_limits:get("control:drained") == true and "drained" or "ready",
+        active_generation = state.generation_id,
+        -- Set only by a cell on the host network: which service addresses its running configuration holds.
+        listen_digest = ngx.var.cdn_listen_digest,
+    }))
 end
 
 function M.passive_failures()
@@ -4430,6 +4647,8 @@ function M.passive_failures()
 				security_domains_dropped = security_dropped,
 				active_revision = state.sequence,
 				active_generation = state.generation_id,
+				-- Set only by a cell on the host network: which service addresses its running configuration holds.
+				listen_digest = ngx.var.cdn_listen_digest,
                 openresty_version = ngx.config.nginx_version,
                 ruleset_versions = ruleset_versions,
                 dataset_versions = state.dataset_versions,

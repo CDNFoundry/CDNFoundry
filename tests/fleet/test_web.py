@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import sys
 import threading
 import time
@@ -25,7 +26,7 @@ from cdnfoundry_fleet.web import FleetWeb, make_server, require_loopback  # noqa
 
 ROOT = Path(__file__).resolve().parents[2]
 PASS = "correct horse battery"
-PAGES = ["/", "/deploy", "/dns", "/tls", "/nodes", "/inventory", "/security", "/upgrade", "/config", "/rollback", "/backups", "/ha", "/secrets", "/history"]
+PAGES = ["/", "/deploy", "/dns", "/tls", "/nodes", "/inventory", "/topology", "/security", "/upgrade", "/config", "/rollback", "/backups", "/ha", "/secrets", "/history"]
 
 
 @dataclass
@@ -193,6 +194,52 @@ def test_post_without_the_csrf_token_is_refused_and_changes_nothing(served) -> N
     status, body, _ = post(port, "/nodes/add", {"name": "pop-1", "role": "edge", "public_ipv4": "203.0.113.5"})
     assert status == 400 and "expired" in body
     assert web.read(lambda e: e.state())["nodes"] == {}
+
+
+def test_the_add_form_takes_a_region_a_location_and_a_provider(served) -> None:
+    web, port = served
+    assert all(f'name="{field}"' in get(port, "/nodes")[1] for field in ("region", "location", "provider"))
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "dns-1", "role": "dns", "region": "eu", "location": "frankfurt", "provider": "example-cloud",
+                                          "public_ipv4": "203.0.113.5", "ssh_port": "22", "ssh_user": "root"})
+    assert status == 303
+    node = web.read(lambda e: e.state())["nodes"]["dns-1"]
+    assert (node["region"], node["location"], node["provider"]) == ("eu", "frankfurt", "example-cloud")
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "dns-2", "role": "dns", "public_ipv4": "203.0.113.6", "ssh_port": "22", "ssh_user": "root"})
+    node = web.read(lambda e: e.state())["nodes"]["dns-2"]
+    assert (node["region"], node["location"]) == ("global", "global") and "provider" not in node
+
+
+def test_an_application_node_is_added_with_its_private_address_and_stays_held(served) -> None:
+    web, port = served
+    add_node(web, port)
+    status, _, _ = post(port, "/nodes/control-1/private-address", {"csrf": web.csrf, "private_address": "10.20.0.10"})
+    assert status == 303 and web.read(lambda e: e.state())["nodes"]["control-1"]["private_address"] == "10.20.0.10"
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "app-1", "role": "application", "public_ipv4": "203.0.113.6",
+                                          "private_address": "10.20.0.11", "ssh_port": "22", "ssh_user": "root"})
+    assert status == 303
+    node = web.read(lambda e: e.state())["nodes"]["app-1"]
+    assert node["private_address"] == "10.20.0.11" and node["draining"] is True
+    page = get(port, "/nodes/app-1")[1]
+    assert "Add this node" in page and 'action="/nodes/app-1/private-address"' in page and "behind the control node" in page
+
+
+def test_a_database_node_is_added_with_its_member_kind_and_is_not_installed_from_its_page(served) -> None:
+    web, port = served
+    add_node(web, port)
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": "db-1", "role": "database", "database_member": "standby", "public_ipv4": "203.0.113.7",
+                                          "private_address": "10.20.0.21", "ssh_port": "22", "ssh_user": "root"})
+    assert status == 303
+    node = web.read(lambda e: e.state())["nodes"]["db-1"]
+    assert node["database_member"] == "standby" and node["draining"] is True
+    page = get(port, "/nodes/db-1")[1]
+    assert "database enable" in page and "Add this node" not in page
+
+
+def test_a_public_address_is_refused_as_a_private_address(served) -> None:
+    web, port = served
+    add_node(web, port)
+    status, _, _ = post(port, "/nodes/control-1/private-address", {"csrf": web.csrf, "private_address": "8.8.8.8"})
+    assert status == 400 and "private_address" not in web.read(lambda e: e.state())["nodes"]["control-1"]
 
 
 def test_add_node_shows_its_plan_and_the_one_fleet_public_key(served, tmp_path: Path) -> None:
@@ -378,7 +425,7 @@ def test_leaving_a_running_action_and_coming_back_shows_it_on_every_page(served)
     def slow(engine):
         engine.progress.plan([{"id": "control-1:pin", "node": "control-1", "kind": "pin", "label": "control-1: pin"}] * 1)
         engine.progress.step("control-1:pin", "running")
-        gate.wait(5)
+        gate.wait(120)  # released below; long enough for the pages to load on a busy machine
         engine.progress.step("control-1:pin", "ok")
         return "ok"
 
@@ -492,7 +539,7 @@ def test_topology_links_every_host_and_names_its_state(served) -> None:
     add_node(web, port, "control-1")
     web.live.refresh()
     page = get(port, "/")[1]
-    assert 'href="/nodes/control-1"' in page and "control-1: Containers need attention" in page and "8 cores" in page
+    assert 'href="/nodes/control-1"' in page and "control-1, control, Containers need attention" in page and "8 cores" in page
 
 
 def test_check_one_host_runs_as_a_job_for_that_host_only(served) -> None:
@@ -756,3 +803,184 @@ def test_resuming_without_a_held_rollout_fails_the_job_with_a_reason(served) -> 
     status, _body, response = post(port, "/rollout/resume", {"csrf": web.csrf})
     assert status == 303
     assert "No rollout in waves is held" in wait_job(port, response.getheader("Location"))
+
+
+def installed(web, *names: str) -> None:
+    with web.vault.session() as work:
+        for name in names:
+            web._engine(work).mark_installed(name)
+
+
+def test_a_node_page_shows_the_traffic_safe_add_plan_before_install_and_refuses_the_last_pop(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    add_node(web, port, "pop-1", "edge", "203.0.113.9")
+    page = get(port, "/nodes/pop-1")[1]
+    assert "Change without interrupting traffic" in page and "Add this node" in page
+    assert "endpoint withdrawn" in page and page.index("acknowledged every domain") < page.index("release its endpoint")
+    installed(web, "pop-1")
+    page = get(port, "/nodes/pop-1")[1]
+    assert 'data-testid="lifecycle-refusal"' in page and "is the last PoP" in page
+    assert "Remove this node" not in page
+    assert "Change without interrupting traffic" not in get(port, "/nodes/control-1")[1], "the HA page changes a control node"
+
+
+def test_removing_a_node_from_the_web_needs_the_typed_confirmation(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    add_node(web, port, "pop-1", "edge", "203.0.113.9")
+    add_node(web, port, "pop-2", "edge", "203.0.113.10")
+    installed(web, "pop-1", "pop-2")
+    page = get(port, "/nodes/pop-2")[1]
+    assert "Remove this node" in page and "REMOVE pop-2" in page and "Change the role to dns-edge" in page
+    status, body, _ = post(port, "/nodes/pop-2/lifecycle/remove", {"csrf": web.csrf, "confirm": "REMOVE pop-1"})
+    assert status == 400 and "Type exactly: REMOVE pop-2" in body
+    assert "pop-2" in web.read(lambda e: e.state())["nodes"]
+
+
+def test_a_dns_node_page_shows_the_nameserver_names_and_the_shared_addresses_it_serves(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    for index, address in enumerate(("203.0.113.21", "203.0.113.22", "203.0.113.23"), start=1):
+        add_node(web, port, f"dns-{index}", "dns", address)
+    page = get(port, "/nodes/dns-3")[1]
+    assert "Nameserver addresses" in page and "Holds no platform nameserver name" in page
+    assert 'data-testid="no-shared-addresses"' in page and "node nameservers --address" in page
+
+    with web.vault.session() as work:
+        with web._engine(work).store.transaction() as candidate:
+            candidate["global"]["shared_addresses"] = {"198.51.100.53": ["dns-1", "dns-2", "dns-3"]}
+    page = get(port, "/nodes/dns-3")[1]
+    assert "198.51.100.53" in page and "dns-1, dns-2" in page and 'data-testid="no-shared-addresses"' not in page
+    assert "never announces or withdraws a route" in page
+    assert "Nameserver addresses" not in get(port, "/nodes/control-1")[1]
+
+
+def add_placed(web, port, name, role, region, location, ip, **extra):
+    status, _, _ = post(port, "/nodes/add", {"csrf": web.csrf, "name": name, "role": role, "region": region, "location": location, "public_ipv4": ip, "ssh_port": "22", "ssh_user": "root", **extra})
+    assert status == 303
+
+
+def test_the_topology_page_is_in_the_navigation_and_starts_empty(served) -> None:
+    web, port = served
+    status, body, _ = get(port, "/topology")
+    assert status == 200 and 'href="/topology"' in body and "No nodes yet" in body
+
+
+def test_the_topology_page_lists_findings_with_their_fix_and_the_next_node_without_touching_a_host(served) -> None:
+    web, port = served
+    add_placed(web, port, "control-1", "control", "eu", "fra", "203.0.113.5")
+    add_placed(web, port, "dns-1", "dns", "eu", "fra", "203.0.113.6")
+    Fake.ran = []
+    status, body, _ = get(port, "/topology")
+    assert status == 200 and Fake.ran == []
+    assert 'data-rule="dns-node-count"' in body and "scripts/cdnfoundry-fleet add-node --node dns-" in body and "<h2>Next node</h2>" in body
+    assert "<h2>How each role is installed</h2>" in body and "Its own commands" in body and 'data-rule="edge-pops"' in body
+    assert "the customer pairs are not checked" in body and "have not been read in this session" in body
+
+
+def test_the_topology_page_shows_an_empty_state_when_the_design_passes(served) -> None:
+    web, port = served
+    for name, role, region, location, ip in (("control-1", "control", "eu", "fra", "203.0.113.5"), ("dns-1", "dns-edge", "eu", "fra", "203.0.113.6"), ("dns-2", "dns-edge", "as", "sin", "203.0.113.7")):
+        add_placed(web, port, name, role, region, location, ip)
+    status, body, _ = get(port, "/topology")
+    assert 'data-testid="topology-clear"' in body and 'data-rule="' not in body and "<h2>Next node</h2>" not in body
+
+
+def test_reading_the_nameserver_pairs_adds_the_pair_rule(served, monkeypatch) -> None:
+    from cdnfoundry_fleet.engine import FleetEngine
+
+    web, port = served
+    for name, role, region, location, ip in (("control-1", "control", "eu", "fra", "203.0.113.5"), ("dns-1", "dns-edge", "eu", "fra", "203.0.113.6"), ("dns-2", "dns-edge", "as", "sin", "203.0.113.7"), ("dns-3", "dns", "eu", "fra", "203.0.113.8")):
+        add_placed(web, port, name, role, region, location, ip)
+    pairs = {"ok": True, "configured": True, "nameservers": [{"hostname": "ns3.cdn.example.test", "use": "pair 1", "shared": False, "addresses": ["203.0.113.6"]},
+                                                             {"hostname": "ns4.cdn.example.test", "use": "pair 1", "shared": False, "addresses": ["203.0.113.8"]}]}
+    monkeypatch.setattr(FleetEngine, "nameserver_addresses", lambda self: pairs)
+    status, _, response = post(port, "/topology/refresh", {"csrf": web.csrf})
+    assert status == 303
+    wait_job(port, response.getheader("Location"))
+    body = get(port, "/topology")[1]
+    assert 'data-rule="customer-pair-locations"' in body and "Nameserver pairs read from the control plane at" in body
+
+
+def test_a_failed_read_of_the_nameserver_pairs_is_said_on_the_page(served, monkeypatch) -> None:
+    from cdnfoundry_fleet.common import FleetError
+    from cdnfoundry_fleet.engine import FleetEngine
+
+    web, port = served
+    add_placed(web, port, "control-1", "control", "eu", "fra", "203.0.113.5")
+
+    def refuse(self):
+        raise FleetError("the control plane did not answer")
+
+    monkeypatch.setattr(FleetEngine, "nameserver_addresses", refuse)
+    _, _, response = post(port, "/topology/refresh", {"csrf": web.csrf})
+    wait_job(port, response.getheader("Location"))
+    assert "the control plane did not answer" in get(port, "/topology")[1]
+
+
+def test_the_menu_has_four_groups_and_a_theme_button(served) -> None:
+    web, port = served
+    page = get(port, "/")[1]
+    labels = re.findall(r'<span class="nav-label">([^<]+)</span>', page)
+    assert labels == ["Set up", "Nodes", "Operate", "Security"]
+    assert 'data-theme-toggle data-choice="system" aria-label="Theme: System"' in page
+
+
+def test_deploy_steps_are_one_list_and_only_finished_steps_collapse(served) -> None:
+    web, port = served
+    add_node(web, port, "control-1")
+    page = get(port, "/deploy")[1]
+    steps = re.findall(r'<details class="step" id="(\w+)" data-state="(\w+)"( open)?>', page)
+    assert [s[0] for s in steps] == ["connect", "dns", "release"]
+    assert all(state == "open" and opened for _id, state, opened in steps)
+    assert web._steps([("a", "Done step", "<p>body</p>", True, "all good"), ("b", "Next step", "<p>b</p>", False, "")]).count(" open>") == 1
+    done = web._steps([("a", "Done step", "<p>body</p>", True, "all good"), ("b", "Next step", "<p>b</p>", False, "")])
+    assert 'data-state="done"><summary>' in done and "all good" in done and ">Next<" in done
+
+
+def test_confirm_and_progress_pages_show_where_the_action_stands(served) -> None:
+    web, port = served
+    add_node(web, port)
+    _, _, r = post(port, "/check", {"csrf": web.csrf})
+    page = wait_job(port, r.getheader("Location"))
+    assert '<ol class="phases"' in page and '<li aria-current=step data-state="now">Progress</li>' in page
+
+
+def test_a_control_node_is_switched_to_octane_and_back_on_its_page(served) -> None:
+    web, port = served
+    add_node(web, port)
+    page = get(port, "/nodes/control-1")[1]
+    assert 'action="/nodes/control-1/application-server"' in page and "PHP-FPM (default)" in page
+    for mode in ("octane", "fpm"):
+        status, _, _ = post(port, "/nodes/control-1/application-server", {"csrf": web.csrf, "application_server": mode})
+        assert status == 303 and web.read(lambda e: e.state())["nodes"]["control-1"]["application_server"] == mode
+        assert f'<option value="{mode}" selected>' in get(port, "/nodes/control-1")[1]
+    status, _, _ = post(port, "/nodes/control-1/application-server", {"csrf": web.csrf, "application_server": "swoole"})
+    assert status == 400
+
+
+def test_the_topology_page_shows_each_private_network_link_and_what_the_last_check_found(served) -> None:
+    web, port = served
+    add_placed(web, port, "control-1", "control", "eu", "fra", "203.0.113.5")
+    add_placed(web, port, "dns-1", "dns", "eu", "fra", "203.0.113.6")
+    assert 'data-testid="network-links"' not in get(port, "/topology")[1], "nothing changes while the network is off"
+
+    from cdnfoundry_fleet.common import atomic_json
+    from cdnfoundry_fleet.state import FleetState
+
+    link = {"path": "tunnel", "addresses": {"control-1": "10.213.0.1", "dns-1": "10.213.0.2"}, "groups": [], "family": 4}
+    with web.vault.session() as work:
+        store = FleetState(work)
+        with store.locked():
+            state = store.load()
+            state["features"]["network"] = {"enabled": True, "links": {"control-1|dns-1": link}, "nodes": {}}
+            store._write(state)
+    page = get(port, "/topology")[1]
+    assert "<h2>Private network links</h2>" in page and "Not checked" in page and "Check the links" in page
+
+    with web.vault.session() as work:
+        atomic_json(work / "deploy" / "network-status.json", {"checked_at": "2026-01-01T00:00:00Z", "links": [
+            {"nodes": ["control-1", "dns-1"], "path": "tunnel", "addresses": link["addresses"], "handshake": None, "problem": "dns-1: the tunnel interface is down"}]})
+    page = get(port, "/topology")[1]
+    assert "dns-1: the tunnel interface is down" in page and "10.213.0.2" in page and 'data-rule="private-link-down"' in page

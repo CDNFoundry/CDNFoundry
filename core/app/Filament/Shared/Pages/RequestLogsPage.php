@@ -11,6 +11,7 @@ use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
 use App\Support\LogFilters;
 use App\Support\PlatformSettings;
+use App\Support\RawRequestRows;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
@@ -233,7 +234,8 @@ abstract class RequestLogsPage extends Page
         return Action::make('exportLogs')->label('Export')->icon('phosphor-download-simple')->color('gray')
             ->extraAttributes(['data-testid' => 'logs-export'])
             ->modalHeading('Export request logs')->modalWidth(Width::Medium)->modalSubmitActionLabel('Start export')
-            ->modalDescription('Exports the window and filters on this page, up to '.number_format(ExportRequestLogs::MAX_ROWS).' requests. Client addresses stay masked.')
+            ->modalDescription(fn (): string => 'Exports the window and filters on this page, up to '.number_format(ExportRequestLogs::MAX_ROWS).' requests. Client addresses stay masked.'
+                .(RawRequestRows::anyPartial($this->logScope()) ? ' Request rows are sampled, so the file holds only some of the successful requests.' : ''))
             ->schema([
                 Select::make('format')->label(FilamentHelp::label('Format', 'CSV opens in a spreadsheet. NDJSON holds one JSON object per line.'))
                     ->options(['csv' => 'CSV', 'ndjson' => 'NDJSON'])->default('csv')->selectablePlaceholder(false)->required(),
@@ -406,7 +408,7 @@ abstract class RequestLogsPage extends Page
         $fields = LogFilters::fields('requests', $this->internal());
         $data = [
             'chips' => $this->chips($fields), 'problem' => null, 'chart' => null, 'rows' => [], 'state' => 'no_data',
-            'available' => $this->availableColumns(), 'shown' => [], 'note' => null,
+            'available' => $this->availableColumns(), 'shown' => [], 'note' => null, 'sampled' => false,
         ];
         $data['shown'] = array_intersect_key($data['available'], array_flip($this->columns));
         try {
@@ -425,6 +427,7 @@ abstract class RequestLogsPage extends Page
         if (is_array($scope) && count($scope) >= AnalyticsStore::MAX_SCOPE_DOMAINS && $this->domainQuery()->count() > count($scope)) {
             $data['note'] = 'Showing your first '.AnalyticsStore::MAX_SCOPE_DOMAINS.' domains. Choose a domain to see another.';
         }
+        $data['sampled'] = RawRequestRows::anyPartial($scope);
         $store = app(AnalyticsStore::class)->withinWidgetBudget();
         try {
             $data['chart'] = $this->chart($store, $scope, $window, $filters);
@@ -571,6 +574,10 @@ abstract class RequestLogsPage extends Page
                     default => $this->words($column, (string) $value),
                 };
             }
+        }
+
+        if ((int) ($row['sample_weight'] ?? 1) > 1) {
+            $detail['Request']['Sampled row'] = 'Stands for about '.(int) $row['sample_weight'].' requests';
         }
 
         return ['detail' => $detail, 'empty' => $empty];

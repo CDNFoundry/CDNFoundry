@@ -2,20 +2,31 @@
 
 namespace App\Filament\Admin\Resources\EdgePools\Pages;
 
+use App\Exceptions\SafeguardException;
 use App\Filament\Admin\Resources\EdgePools\EdgePoolResource;
+use App\Filament\Shared\EarlierValuesAction;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\EdgePool;
 use App\Models\Operation;
 use App\Support\EdgePoolRoutingData;
+use App\Support\ServingGuard;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class EditEdgePool extends EditRecord
 {
     protected static string $resource = EdgePoolResource::class;
+
+    protected function getHeaderActions(): array
+    {
+        return [EarlierValuesAction::make('pool', fn (): string => (string) $this->record->getKey())];
+    }
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
@@ -38,6 +49,22 @@ class EditEdgePool extends EditRecord
         $data['revision'] = $this->record->revision + 1;
 
         return $data;
+    }
+
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        /** @var EdgePool $record */
+        $confirmation = $data['confirm_name'] ?? null;
+        unset($data['confirm_name']);
+        $impact = fn () => ServingGuard::impact(['pools' => [$record->id => Arr::only($data, ['anycast_ipv4', 'anycast_ipv6'])]]);
+        try {
+            ServingGuard::apply($impact, $record, $record->name, $confirmation, auth()->user(), request()->ip(), fn () => $record->update($data));
+        } catch (SafeguardException $refusal) {
+            Notification::make()->danger()->title('Change refused')->body($refusal->getMessage())->persistent()->send();
+            $this->halt();
+        }
+
+        return $record;
     }
 
     protected function afterSave(): void

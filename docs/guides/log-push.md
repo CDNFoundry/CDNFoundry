@@ -8,6 +8,17 @@ description: Send the logs of your own domains to an HTTPS endpoint or S3-compat
 Log push delivers the logs of one domain to an endpoint you control. It is separate from
 the platform's central logs, which do not change.
 
+**The problem it solves:** your security team wants the requests for
+`www.example.com` in their own system. Instead of exporting them by hand, the
+platform sends new rows to `https://logs.example.com/ingest` as they arrive.
+
+**When it fails:** delivery is retried and keeps its place; your website is not
+affected. A destination down longer than the platform keeps logs loses the
+oldest rows.
+
+**Who needs it:** those who keep or analyse logs elsewhere. If the panel's
+[request logs](logs.md) are enough, leave it off.
+
 **You need:** access to a verified domain, and an administrator who has turned on
 **Platform settings, Log push, Domain users can push logs to their own endpoint**. It is off by default.
 
@@ -29,6 +40,9 @@ and stops deliveries within a minute.
    | Security events | The requests the platform blocked or flagged, with the action, reason, rule, rule set, and upload verdict |
    | DNS queries | Questions answered for your zone: name, type, response code, client address, country, ASN |
 
+   For a domain that keeps [a sample of its request rows](logs.md#which-requests-are-kept),
+   **HTTP requests** delivers only the kept rows.
+
 4. For HTTPS, give an `https://` URL and choose how the platform authenticates. **Bearer token** sends your token in the
    `Authorization` header. **Signature** adds an `X-CDNFoundry-Signature` header (`sha256=` and the HMAC-SHA256 of the body)
    and shows you the signing secret once.
@@ -45,7 +59,7 @@ Credentials are stored encrypted and are never shown again. The same actions are
 A delivery is a plain-text body of JSON lines (NDJSON, `application/x-ndjson`, no compression), one row each, in time order. An HTTPS request also names the dataset in `X-CDNFoundry-Dataset`. Each row has a `dataset`, an `event_id`, and
 an `occurred_at` time (UTC) followed by that dataset's fields. Only rows of your own domain are ever read. Edge and cell names,
 internal addresses, platform hostnames, other domains' IDs, and raw query strings are never included; a request carries only
-its `query_hash`. Use `event_id` to drop a duplicate if a delivery is retried.
+its `query_hash`. Use `event_id` to drop a duplicate if a delivery is retried. On a single ClickHouse server, a request that was stored twice because the server stopped in the middle of a write has two different `event_id` values. With [hub telemetry or a ClickHouse cluster](../operations/clickhouse-cluster.md) both rows keep the same one.
 
 Delivery starts with the next new row after you add the destination and runs about once a minute. Each run leaves the last
 30 seconds for rows still on their way into the log store, so expect a delay of about a minute and a half.

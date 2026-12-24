@@ -35,6 +35,20 @@ before it merges, and records the result in the pull request.
    **Admin panel**, **API**, **Fleet CLI** (or **Fleet web**). Do not write
    separate pages per method.
 
+### Explain it simply first
+
+A page about a feature or a concept opens so that a reader who has never seen it
+understands it before the first setting or command:
+
+1. **What it does, in one or two sentences,** without a term that is not explained.
+2. **The problem it solves,** with one concrete example that follows a request, a
+   change, or a failure from start to end: three edge hosts in Frankfurt and one
+   photo, not "a set of nodes and an object".
+3. **What happens when it fails,** and what the visitor sees.
+4. **Who needs it and who does not.** Say when to leave an optional feature off.
+
+The details, limits, and settings come after that.
+
 ### Language
 
 1. Short sentences. One idea in each.
@@ -103,10 +117,31 @@ Use the documentation components instead of plain Markdown where they fit. The a
   Refresh relevant captures when their documented screens change. Never add or
   edit one by hand; `scripts/ci/check_no_screenshots.py` fails the build on any
   other image.
-- Diagrams: a `mermaid` fence.
+- Diagrams: a `mermaid` fence, or a `mermaid steps` fence for a flow that readers can play step by step. See [Diagrams](#diagrams).
 - Executable blocks: open a shell block with ```` ```sh test ```` and CI runs it
   from the repository root with `bash -euo pipefail`. The block must pass
   without a running stack, secrets, or the network.
+
+## Diagrams
+
+Add a diagram only when it shows something the text cannot: an order of steps, a boundary, or a state change. Draw each flow once, on one home page, and link to it from the other pages. Do not copy a diagram to a second page.
+
+**Check the code, then name it.** Before you draw or change a diagram, read the code it describes. Draw what the code does, not what you expect it to do. Put a line under the diagram that starts with `Code path:` and names the component, job, config file, or Lua module. A diagram with no code to check against does not belong in the documentation. If you find that the code is wrong, record the defect and report it. Do not draw it as intended behavior.
+
+**Style.** One shared style applies to both themes, so you never set colors in a diagram.
+
+- Mark the kind of a flowchart node with a class and keep its label: `:::outside` for something outside CDNFoundry (a client, a resolver, an origin), `:::store` for durable data, `:::decision` for a check, `:::fault` for a refusal or failure, and `:::healthy` for the good end of a path. Use the cylinder shape `[("...")]` for data and the diamond `{"..."}` for a decision.
+- Use the same words as the panels and the code for names, statuses, and error codes.
+- Arrows point from the side that starts the connection. A dotted arrow is best-effort telemetry or a read.
+- Start every diagram with `accTitle` and `accDescr` lines. They are the text alternative for a screen reader.
+- Keep labels short. A diagram with more than about 15 nodes is two diagrams.
+
+**When to animate.** A diagram never moves until the reader asks.
+
+- Use a `mermaid steps` fence for a flow where order matters, such as a request, a DNS change, a purge, or a failover. The component adds Play, Pause, Step, Back, and Reset. Steps follow the arrows of a flowchart in the order you write them, or the messages of a sequence diagram. If some flowchart edges carry the `animate` flag, only those edges are the steps.
+- Mark the main path of a flowchart with Mermaid's own edge animation: give an edge an id (`a e1@--> b`) and add `e1@{ animate: true }`. The line stays still until the reader presses **Animate main path**.
+- Under `prefers-reduced-motion`, no diagram moves, the Play and animation buttons are hidden, and Step still highlights one hop at a time. Motion also stops when the diagram scrolls out of view or the tab is hidden.
+- Do not add particles, glows, or loops in the theme. If Mermaid cannot show the order, use step mode.
 
 ## Source-of-truth order
 
@@ -183,7 +218,7 @@ DOCS_BASE=/CDNFoundry/
 
 In the repository, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. A push to `main` then publishes <https://cdnfoundry.github.io/CDNFoundry/>. The deploy job uses the protected `github-pages` environment and needs no repository secret.
 
-The default VitePress theme provides keyboard-accessible local search, responsive navigation, and a light and dark appearance switch. The local diagram component renders the full diagram source on the server as a fallback. Mermaid then replaces it with an SVG in the browser and renders again when the color theme changes. Diagrams have a compact height limit by default. Readers open the full-size view with **View larger** and close it with the button or Escape. If client rendering fails, readers see a diagnostic fallback instead of an empty box.
+The default VitePress theme provides keyboard-accessible local search, responsive navigation, and a light and dark appearance switch. The local diagram component renders the full diagram source on the server as a fallback. Mermaid then replaces it with an SVG in the browser and renders again when the color theme changes. A diagram fits the page width but never shrinks its text below three quarters of the drawn size, so a wide diagram scrolls inside its frame, and on a phone it scrolls sideways at a readable size. The zoom buttons, or `+`, `-`, and `0` while the diagram has focus, change the size. Readers open the full-size view with **View larger** and close it with the button or Escape. If client rendering fails, readers see a diagnostic fallback instead of an empty box.
 
 Before an artifact can deploy, the rendered-site validator requires navigation, search, the appearance control, a fallback for every diagram, rendered custom callouts, the Google Search Console verification meta tag, title and description lengths, and a sitemap whose image entries all exist in the build.
 

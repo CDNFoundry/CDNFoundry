@@ -20,6 +20,11 @@ profile of `compose.prod.yml`.
 | Profile | Services |
 | --- | --- |
 | `control` | `caddy`, `core`, `web`, `edge-control`, `horizon`, `notifier`, `log-pusher`, `scheduler`, `control-db`, `redis`, `cache`, `pdns-db`, `pdns-primary`, `mmdb-updater`, `node-exporter` |
+| `application` | `core`, `web`, `horizon`, `scheduler`, `mmdb-updater`, `node-exporter` on an [application node](../operations/application-nodes.md). `web` listens on TCP 8080 of the node's private address, admitted for the control node only |
+| `application-listeners` | The `application-listeners` relay on the control node, only while an application node exists. It publishes PostgreSQL (5432), Valkey (6379 queues, 6380 cache), the PowerDNS API (8081), ClickHouse (8123), Prometheus (9090), Loki (3100), Alertmanager (9093), the object store (8333), and Vector metrics (9698) on the control node's private address, for those services the control node runs. Only application nodes are admitted |
+| `database-etcd`, `database-member`, `database-router` | Optional [automatic database failover](../operations/database-failover.md): `etcd` (2379, 2380), `database-member` (PostgreSQL under Patroni, published on 5440, health on 8008), and the HAProxy router that takes the `control-db` name on the control node. Private address only |
+| `octane` | The `octane` service of the optional [Octane mode](../operations/octane.md) on a control or application node. It listens on TCP 8000 of the private network between it and `web`. No published port |
+| `db-pooler` | Optional [connection pooling](../operations/database-failover.md#connection-pooling): PgBouncer on the control and application nodes. No published port |
 | `dns` | `pdns-auth`, `dnsdist`, `vector`, `node-exporter`, `mmdb-updater` |
 | `dns-lightning-primary` | The optional `pdns-lightning-primary` (Lightning Stream `sync`) beside `pdns-primary` on the control host, only with the Lightning Stream distribution. It has no published port, joins `control` and `egress`, and shares the `pdns-lmdb` volume with the primary. See [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream) |
 | `dns-lightning-node` | The optional `pdns-lightning-node` (Lightning Stream `receive`) beside `pdns-auth` on a DNS host. It publishes TCP 8500 (metrics) to the monitoring address, joins `dns-private` and `egress`, and shares the `pdns-lmdb` volume with `pdns-auth`. It never writes to the object store |
@@ -32,12 +37,17 @@ profile of `compose.prod.yml`.
 | `logs` | `log-collector` and `docker-socket-proxy` on the current host. Combine it once with a role profile |
 | `origin-probe` | The optional `origin-probe` worker (the edge-agent image started with `--origin-probe-worker`), beside the edge profile on the same host. It has no published port, joins only `egress`, and talks to `edge-agent` over the `origin-probe-socket` volume. Fleet starts and stops it from the platform's origin monitoring policy |
 | `upload-scanner` | The optional ClamAV `upload-scanner`, beside the edge profile on the same host. It has no published port, joins only `egress` for daily signature updates, and cells reach it over the `upload-scanner-socket` volume. See [Upload scanning](../guides/upload-scanning.md) |
+| `packet-filter` | The optional `packet-filter` (the edge-gateway image started as `packet-filter`) on an edge or DNS host. It runs on the host network as root with only the `BPF`, `NET_ADMIN` and `PERFMON` capabilities, publishes no port, and has the volumes `packet-filter-state` and `packet-filter-metrics`. See [Packet filter](../operations/fleet-engine.md#packet-filter) |
 | `tools` | The one-shot `migrate`, `pdns-migrate`, and `clickhouse-migrate` services. Run them on purpose |
 
 `compose.prod.yml` is the only production Compose file. Fleet generates a
 manifest for each node. That manifest keeps only the services the node needs.
 It can also point Laravel, Valkey clients, Vector, or Grafana at external data
 endpoints.
+
+## Private network
+
+The optional [private network](../operations/node-connections.md) adds, on each node with a tunnel, the WireGuard interface `cdnf0` (or the next free name) and UDP `51830` (or the next free port), admitted from the public addresses of the node's peers only. Tunnel addresses come from `10.213.0.0/16` and `fd4e:c3f1:9a20::/64` unless you chose other ranges. A peer reaches only the ports its link needs.
 
 ## Production listeners
 
@@ -48,8 +58,10 @@ endpoints.
 | DNSdist | `${DNS_BIND_V4}:53` TCP and UDP | Dual-homed on `ingress` and `dns-private`; public authoritative DNS with a private PowerDNS backend |
 | Cell host diagnostics | loopback `18081` to `18088` (HTTP), `18444` to `18451` (HTTPS), `19081` to `19088` (status) | Never public |
 | Edge gateway | The service IPv4 and IPv6 addresses, TCP `80` and `443` | The gateway runs on the host network. Public or NAT addresses map one-to-one to local listeners. TLS passes through. A plain-HTTP request for a host that is not routed here gets a `421` from the gateway, so synthetic probes can tell a serving PoP from a dead one. An unrouted TLS name is dropped |
+| Peer cache listeners | the host's private or tunnel address, TCP `18601` to `18608`, one per cell | Only for a PoP with [one cache per PoP](../operations/peer-cache.md). Entered with `peer-cache address`, or chosen by the [private network](../operations/node-connections.md). Mutual TLS; the Fleet firewall admits the other hosts of the PoP only |
 | Gateway metrics | `${EDGE_GATEWAY_METRICS_ADDRESS}`, default `0.0.0.0:9105` | Fleet firewall admits fleet node addresses and local containers only |
 | Cell listeners inside the cell | TCP `8081` (HTTP), `8444` (HTTPS) | Private gateway-to-cell network. PROXY protocol version 2 is required |
+| Cells in [host network mode](../operations/edge-host-network.md) | The pool service addresses, TCP `80` and `443`, and UDP `443` where [HTTP/3](../operations/edge-host-network.md#http3) is on; `127.0.0.1` ports `18081`-`18088`, `18444`-`18451`, `19081`-`19088` | Only on a host where the mode is on. The gateway then holds no listener. The firewall limits connections per source on TCP `80` and `443`, and on UDP `443` with HTTP/3 |
 | DNS primary transfers | `${HOST_BIND_IPV4}:5300` (TCP and UDP) | Control host only; transfers are refused unless TSIG-signed. The Fleet firewall admits node addresses only. Not published with the Lightning Stream distribution |
 | Lightning Stream metrics | `${monitor address}:8500` (TCP) on a DNS host | Only with the Lightning Stream distribution. The Fleet firewall admits fleet node addresses only |
 | Telemetry gateway (Caddy) | `${HOST_BIND_IPV4}` ports 80, 443, and 8444 | Joins the `ingress` and `telemetry` networks. Uses an exact-source allowlist and TLS. Routes Loki push and ClickHouse ingestion privately |
@@ -75,6 +87,37 @@ Loki `3100`, ClickHouse `8123` and its exporter `9363`, Prometheus `9090`,
 Alertmanager `9093`, PostgreSQL `5432`, Valkey `6379`, and OpenResty control
 `9080`.
 
+## Monitoring members
+
+These listeners exist only with [monitoring members](../operations/monitoring-cluster.md). Each binds the private address of its host, and the Fleet firewall admits only the hosts in the last column.
+
+| Listener | On | Admitted |
+| --- | --- | --- |
+| Prometheus `9090` | A regional member | The central Prometheus and the other member of the pair |
+| Prometheus `9090` | A central Prometheus | The other central Prometheus and a Grafana copy |
+| Alertmanager `9093` | Every Alertmanager | Every Prometheus, Grafana copies, the other members |
+| Alertmanager cluster `9094`, TCP and UDP | Every Alertmanager, with two or more | The other members |
+| Loki push gateway `8444` | A Loki copy | Fleet node addresses, with TLS and the log token |
+| Loki `3100` | The log host and each copy | The central Prometheus and Grafana copies |
+| ClickHouse `9000` and `9363` | The monitoring host | `9000` Grafana copies, `9363` a second central Prometheus |
+| Grafana `3000` | The monitoring host | A second central Prometheus. A Grafana copy itself listens on `127.0.0.1:3000` only |
+
+## ClickHouse cluster and hub telemetry
+
+These listeners exist only with [hub telemetry or the ClickHouse cluster](../operations/clickhouse-cluster.md). Each binds the private address of its host, and the Fleet firewall admits only the hosts in the last column.
+
+| Listener | On | Admitted |
+| --- | --- | --- |
+| Hub telemetry `6441` request events, `6442` counts, `6443` security, `6444` DNS, `6445` origin probes | Every hub with a private address | Edge and DNS hosts, with a certificate of the telemetry CA on both sides |
+| Vector metrics `9598` | Every such hub | Fleet node addresses |
+| ClickHouse HTTP `8123` and native `9000` | Every ClickHouse server of the cluster | The other servers, control, application, hub, and monitoring hosts, and Grafana copies |
+| ClickHouse replication `9009` | Every ClickHouse server | The other servers |
+| Keeper client `9181` | Every Keeper member | The servers and the other members |
+| Keeper consensus `9234` | Every Keeper member | The other members |
+| Metrics `9363` | Every server and Keeper member | The monitoring host |
+
+`clickhouse-router` on each host that reads or writes telemetry listens on `8123` and `9000` inside its Docker network only. `telemetry-relay` on an edge or DNS host listens on the hub ports inside its Docker network only.
+
 ## Networks
 
 | Network | Property |
@@ -96,12 +139,14 @@ firewalls.
 `compose.prod.yml` defines these volumes: `core-storage`, `control-db`,
 `object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
-`grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-gateway-state`,
-`pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
+`grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-route-health`, `edge-gateway-state`,
+`packet-filter-state` and `packet-filter-metrics` (only on a host with the packet filter), `pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
 `mmdb`, `origin-probe-socket` (the Unix socket shared by `edge-agent` and the
 origin probe worker), one cache volume for each cell (`cell-01-cache` to
 `cell-08-cache`), and the data and config volumes of both Caddy services
 (`caddy-data`, `caddy-config`, `telemetry-caddy-data`, `telemetry-caddy-config`).
+
+`edge-route-health` is a 1 MB tmpfs volume that holds the [route health](../operations/simple-anycast.md#route-health) statement.
 
 `edge-runtime-memory` is a tmpfs volume of 512 MB shared by the edge agent and
 the cells. It lives in memory and is empty after a restart. The persistent
@@ -112,6 +157,8 @@ Do not remove these volumes during a routine stop, upgrade, or test. To recover,
 you need the control database, its encryption and signing keys, and your
 externally stored TLS material. The PowerDNS database and the edge snapshots
 can be rebuilt, but keeping them makes recovery faster.
+
+With the cluster, each Keeper host keeps `clickhouse-keeper-<generation>-<member id>`, and a hub that receives telemetry keeps `telemetry-hub-data`, its disk buffer.
 
 ## Container filesystems
 

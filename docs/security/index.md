@@ -16,13 +16,15 @@ credentials, backup credentials, and metrics access.
 
 ```mermaid
 flowchart LR
+    accTitle: Trust boundaries
+    accDescr: Users reach the control plane through sessions or tokens and Laravel policies. Workers call the hidden PowerDNS primary with an API key on a private network. Edge agents use short-lived mutual TLS with edge-control and a status token with cells. Prometheus uses a bearer token, Vector uses restricted HTTPS, and Grafana reads data read-only.
     subgraph Control["Control trust"]
       Human["Human/API user"] -->|"session or token"| Policy["Laravel policies"]
       Policy --> Desired[("Desired state")]
       Worker["Worker"] -->|"API key, private network"| DNSAPI["Hidden PowerDNS primary"]
     end
     subgraph Edge["Edge trust"]
-      Agent["Edge agent"] <-->|"short-lived mTLS"| EdgeControl["edge-control"]
+      Agent["Edge agent"] -->|"short-lived mTLS, agent connects out"| EdgeControl["edge-control"]
       Agent -->|"status token"| Cell["OpenResty cell"]
     end
     subgraph Operations["Operations trust"]
@@ -32,6 +34,8 @@ flowchart LR
       Grafana -->|"read only"| Data["Metrics + bounded data"]
     end
 ```
+
+Code path: `docker/nginx/edge-control.conf` (the mutual TLS listener for agents), `core/app/Support/PowerDnsClient.php` (the API key call to the primary), `docker/openresty/runtime.lua` (`control`, which checks the status token), and `docker/grafana/provisioning/datasources/datasources.yml` (read-only accounts). Arrows point from the side that opens the connection.
 
 ## Who can do what
 

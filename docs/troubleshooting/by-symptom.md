@@ -187,6 +187,22 @@ The `backup.create` and `backup.prune` operations fail in **Operations**, and th
 **Fix:** upgrade to a release that keeps the restic cache in `storage/restic-cache`. Then take a backup again with
 `POST /api/admin/backups` or `php artisan cdnf:backups:create --wait`, and acknowledge the old failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
 
+## Backups fail because the repository is locked
+
+The `backup.create` and `backup.prune` operations fail in **Operations** every night, and their error says
+`unable to create lock in backend: repository is already locked exclusively by PID ...`, with a lock created hours or
+days ago.
+
+1. Open **Operations** with **Unresolved failures** on and open the failed backup.
+2. Compare the lock's creation time with the last backup or prune that stopped without finishing, for example one the
+   out-of-memory killer ended. A killed restic run leaves its exclusive lock in the repository.
+
+**Fix:** from 2.11.0 on, a backup or prune that finds the repository locked runs `restic unlock` once and tries again.
+`restic unlock` removes only stale locks, so a run that is still working keeps its lock and the new run still fails.
+On an earlier release, run `restic unlock` once in the core container, with the same repository settings the
+application uses, then take a backup again with `php artisan cdnf:backups:create --wait` and acknowledge the old
+failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
+
 ## Fleet refuses an object store change
 
 `object-store add`, `remove`, `replace`, `configure-object-store`, `update-node` or `remove-node` stops with a message
@@ -207,6 +223,55 @@ about masters, copies, or nodes. Fleet refuses before it contacts any host, so n
 **Fix:** follow the procedure in [The object store](../operations/object-store.md#add-a-node): add the replacement or
 extra node first, then remove or replace the old one.
 
+## Fleet refuses a node change
+
+`node add`, `remove`, `change-role`, or `plan` prints `Refused:` and a reason, and exits with code 3. Fleet refuses before it changes any host, so nothing changed.
+
+1. `is the last PoP`: add and activate another PoP first, so traffic has somewhere to go.
+2. `leaves 1 DNS node(s)`: the platform needs two DNS nodes so `ns1` and `ns2` answer from different hosts. Add a DNS node first.
+3. `answers for ns1` or `ns2`: the glue at your registrar points at this node. Move the name, see [Move ns1 or ns2](../operations/node-changes.md#move-ns1-or-ns2).
+4. `answered for a platform nameserver until recently`: resolvers may still hold its glue address. Wait the time the message shows.
+5. `point(s) at` the node, naming a nameserver and `platform` or `pair N`: a nameserver or a customer nameserver pair under **System DNS identity** uses the node's address. Move that name to another DNS node in the admin panel and at the registrar, wait for the glue TTL, then remove the node. `could not read the nameserver addresses` means the control node did not answer: fix that first.
+   - `shared address`: the node is one of the DNS nodes that serve a shared nameserver address, and fewer than two others would remain. Add a DNS node, record it with `node nameservers --address <address> --nodes ...`, or take the address out of the System DNS identity and run `node nameservers --address <address> --forget`.
+   - `Fleet has no record that ... is one of the DNS nodes that serve it`: the control plane marks the node's own address shared, but Fleet was never told which nodes serve it. Record them with `node nameservers --address <address> --nodes ...`. See [Shared nameserver addresses](../operations/node-changes.md#shared-nameserver-addresses).
+6. `The last node change (...) is running` or `failed`: run `node rollback`, then the change again.
+7. `is a role change Fleet makes in place`: only `edge`, `dns`, and `dns-edge` change in place. Add a new node with the new role, then remove the old one.
+8. `is the last control node`, or `A second control node is a standby`: use the [control commands](../operations/set-up-control-plane-ha.md).
+9. `is the monitoring host`, `is the logs host`, or `holds the usage database`: move that work to another node first.
+10. `would be used by edges before it holds the change log`: add the hub with `add-node --draining`.
+11. `No enabled control node`: the control plane must publish DNS for a PoP. Enable the control node first.
+12. `has no private address`, `is not a private address`, or `have the same private address`: turn the [private network](../operations/node-connections.md) on with `network apply`, or set each node's own address with `update-node --private-address`.
+13. `Application nodes and a two-node control plane do not work together yet`: remove the standby, or the application nodes.
+14. `does not answer its health check, so ... stays`: repair the control node's `web` and `core` first, then remove the application node.
+15. `is already behind the gateway`: the node is added already.
+
+If a step failed after the change started, the message says that Fleet restored the previous inventory. Read the cause after the colon, fix it, and run the change again. `node rollback` finishes a rollback that did not complete.
+
+**Fix:** follow [Add, remove, or re-role a node](../operations/node-changes.md).
+
+## A link between two nodes is down {#private-link-down}
+
+For the [private network](../operations/node-connections.md). `network status`, `doctor`, and `topology review` name the pair.
+
+1. Run `cdnfoundry-fleet network status`. The message says which side failed and why.
+2. `no recent handshake`: allow the tunnel's UDP port between the two public addresses in the provider's firewall.
+3. `the tunnel interface is down`: on that host, run `systemctl restart cdnfoundry-network`.
+4. A private path that stopped answering: run `network apply`. A pair without a private path moves to the tunnel.
+5. `The private network cannot be set up`: the reason follows. A tunnel range in use needs `--range4` or `--range6`; two hosts behind one NAT need a private network between them.
+6. `does not carry traffic`: nothing changed. Open the UDP port named in the message and run `network apply` again.
+
+**Fix:** see [How nodes connect](../operations/node-connections.md#when-a-link-is-down).
+
+## The control database does not accept writes with failover on
+
+For [automatic database failover](../operations/database-failover.md).
+
+1. Run `cdnfoundry-fleet database status`. It shows the primary, the standby, and whether etcd is healthy.
+2. No primary and etcd unhealthy: two of the three etcd members (control node, standby, witness) must be running and must reach each other on their private addresses.
+3. No primary and etcd healthy: the standby was not synchronous when the primary was lost, so it is not promoted. Bring the old primary back. Do not force a promotion, it loses committed changes.
+4. `protected` is `false` but writes work: the standby is down or still copying. Repair it, or replace it with `database replace`.
+5. An unfinished change blocks the next one: after a failed `database enable`, run `cdnfoundry-fleet database rollback`. After a failed `database disable` or `rollback`, run it again: it resumes where it stopped.
+
 ## A rollout in waves halted {#rollout-halted}
 
 **What you see:** `upgrade --waves` ends with `"halted": true`, or **Upgrade** in Fleet web shows **Rollout in waves** with a
@@ -224,6 +289,15 @@ purpose so that no later host changes. The reason names the wave and the host or
 
 While a rollout is held, `upgrade` to another release, `apply-config`, and a whole-fleet `rollback` are refused. See
 [Roll a release out in waves](../operations/fleet-waves.md).
+
+## Some clients are cut off, or the packet filter is not attached
+
+This applies only to a host with the [packet filter](../operations/fleet-engine.md#packet-filter).
+
+1. Run `cdnfoundry-fleet packet-filter status NODE`. `"attached": false` with a `reason` means the host runs without the filter; see [the alert runbook](../operations/runbooks.md#packet-filter-not-attached).
+2. When clients lose DNS answers or new connections, read `ipv4/dropped/syn_rate`, `udp_rate` and the IPv6 counters in the status. A rising count means a source is above its rate: often many users behind one address, or a monitoring system.
+3. Raise the rate with `cdnfoundry-fleet packet-filter enable NODE --udp-per-second 50000` (or `--syn-per-second`), or add your own network to the management networks.
+4. To rule the filter out, run `cdnfoundry-fleet packet-filter disable NODE`. It detaches at once.
 
 ## A change does not show up
 
@@ -254,14 +328,26 @@ different menus. Check the condition before you suspect a fault:
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |
 | **Rollout in waves** at the top of **Upgrade** in Fleet web | A rollout in waves is held after a halt |
+| **Topology** under **Infrastructure** in the admin panel | You are an administrator. A domain user never sees it, and opening `/admin/topology` returns 403 |
+| **Theme** button in Fleet web | The menu is fully shown. On a phone it is at the end of the menu strip that runs along the top |
 | **First-run setup** in the admin panel | The install is untouched (one user, no domains, no edges, no recorded change) and setup was never finished or skipped |
+| **Earlier values** on **Platform settings**, **System DNS identity**, a service pool, or a platform ruleset | Something there has been changed since the upgrade that added it, within the last 90 days |
+| **Freeze changes** on **Platform settings** | Changes are not frozen. While they are, **Lift freeze** is shown instead, and a banner appears on every page of both panels |
+| **Confirm** on a **Confirm it is you** message | You are in the admin panel and **Ask again before dangerous actions** is on, or you are lifting a freeze |
+| **Enforce** on a platform rule | The rule is enabled, has not ended, and its **Mode** is **Shadow** |
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
+| **Request rows** row, or its **Edit** button, on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
+| **Edges reading from this hub** tab and **Hub report** on an edge page | The row is a hub. A PoP shows **Live edge status**, **Cells**, and **Pool endpoints** instead |
+| **Hub is behind the change log** or **No edge reads from this hub** under **Needs attention** | The edge is a hub, and the condition holds: more than two minutes behind a published segment, or no PoP of its region (its Fleet region, or its continent when it has none) names it as its source |
 | **Move service pool** or **Quarantine domain** | You are an administrator and the domain has a proxied record |
 | **Show the plan for vX.Y.Z** on the Fleet web **Security** page | A check found a security patch of the running release and it passed every check |
+| **Next node** on the Fleet web **Topology** page | A rule finds a gap that one more node closes. A design that passes every rule has no next node |
+| **Shared nameserver addresses** on the Fleet web **Topology** page | You recorded a shared address with `node nameservers --address` |
+| The customer pair rule on **Topology** | You pressed **Read the nameserver pairs** and the control plane answered |
 | **Turn on automatic security patches** on the Fleet web **Security** page | Fleet signs releases with its own key: you have not pinned your own release key |
 | **Resume** on the Fleet web **Security** page | Automatic security patches are on and paused after a failed install |
 

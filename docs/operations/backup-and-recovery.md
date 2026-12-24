@@ -15,6 +15,14 @@ Restic is optional at deploy time. Leave `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_F
 A snapshot listing is not proof that you can recover. Restore into an isolated environment, keep the encryption, signing, and PKI keys, rebuild the derived runtimes, and record your measured RPO (how much data you lose) and RTO (how long recovery takes).
 :::
 
+## The problem it solves
+
+The disk of your control host dies on a Tuesday afternoon. The DNS and edge hosts keep serving, but the list of domains, records, certificates, and users was on that disk. With a backup and the keys below, you restore it on a new host. Changes made after the last backup are lost and you make them again.
+
+**When a backup fails:** serving is not affected. You lose only the newer copy, so fix the cause soon.
+
+**Who needs it:** every installation with sites you care about. A test machine that you can rebuild from nothing does not.
+
 ## Recovery set
 
 A database snapshot alone is not enough. Keep all of these:
@@ -199,6 +207,12 @@ component degraded until a later check succeeds. The `ControlBackupStale` alert
 fires when the newest verified backup is older than `operations.backup_stale_hours`
 or the last integrity check failed.
 
+A backup, prune, or check that is killed before it finishes leaves its lock in the
+repository. When a later run finds the repository locked, it runs `restic unlock`
+once and tries again. `restic unlock` removes only stale locks, so a run that is still
+working keeps its lock and the new run fails. See
+[Backups fail because the repository is locked](../troubleshooting/by-symptom.md#backups-fail-because-the-repository-is-locked).
+
 `make dev-recovery-e2e` backs up to a disposable S3-compatible store and restores
 into a clean PostgreSQL on a development stack. It is not part of the CI pipeline and
 does not replace a restore rehearsal on your own infrastructure with your own
@@ -226,6 +240,28 @@ Restic also supports SFTP, REST, Azure, Google Cloud Storage, and other
 backends, but their provider variables, identity files, and mounts are not
 present in the default production Compose contract. Add and qualify that wiring
 explicitly instead of entering placeholder S3 credentials.
+
+## Object lock {#object-lock}
+
+[Backup protection](../guides/account-protection.md#protected-backups) stops the panel and the API from deleting a
+backup. Someone who takes the control host still holds the repository key. Object lock makes the storage itself keep
+every file.
+
+Use an S3-compatible store that supports versioning and object lock. It is set on the bucket, outside CDNFoundry:
+
+1. Create the bucket with **object lock** on. This also turns on versioning.
+2. Set a default retention in **compliance** mode, at least as long as **Backup protection (days)**.
+3. Give the control host a key that may only list the bucket, read objects, and write objects. It may also delete
+   without naming a version, which only hides a file behind a marker: restic needs this for its own lock files.
+   It must **not** be allowed to delete an object version, change retention, or change the bucket.
+4. Add a lifecycle rule that removes hidden (noncurrent) versions only after your recovery window, for example 30
+   days.
+
+With this key, pruning still works, and a stolen control host can hide backups but cannot remove them. To bring hidden
+files back, remove the delete markers with a second key that you keep offline, then run `restic check`.
+
+The exact policy names differ between providers. This procedure has not been tested against a real provider yet: do a
+[restore drill](#restore-preflight) after you set it up, including removing a delete marker.
 
 ## Restore preflight
 
@@ -270,6 +306,8 @@ The command enters Laravel maintenance mode and streams the selected dump throug
 Then it runs migrations, writes a restore receipt, and queues global DNS, edge, TLS, purge, and usage reconciliation. On success it leaves maintenance mode. If the restore fails, it keeps maintenance mode on so you can inspect the host.
 
 Never give a normal long-running `core` container permanent restore permission.
+
+If any edge reads the [purge log](../architecture/change-log.md#the-purge-log), a restored database can number new purges below the position those edges already applied, and they would not read them. Before you accept purges, set the sequence above every position: `SELECT setval('cache_purge_sequence', <a number above the last purge sequence before the failure>);`. Then purge everything for the domains that purged between the backup and the failure.
 
 ## Post-restore qualification
 

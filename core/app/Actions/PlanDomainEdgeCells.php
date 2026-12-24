@@ -8,6 +8,7 @@ use App\Models\DomainEdgePlacement;
 use App\Models\Edge;
 use App\Models\EdgeCell;
 use App\Models\EdgePool;
+use App\Support\ComputedPlacement;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -49,7 +50,11 @@ final class PlanDomainEdgeCells
                 if ($stable === null) {
                     $available = $available->filter(fn (EdgeCell $cell): bool => self::assignedDomains($cell) < $target->maximum_domains_per_cell);
                 }
-                $selectedId = self::selectStableCellId($stable?->id, $domain->id, $edge->id, $replica, $available->pluck('id')->all());
+                // With placement published to the change log, a new assignment follows the ranking a host computes for itself,
+                // so it needs no override when every cell has room.
+                $selectedId = $stable === null && ComputedPlacement::publishing()
+                    ? $available->pluck('id', 'name')->get(ComputedPlacement::rank($domain->name, $available->pluck('name')->all())[0] ?? '')
+                    : self::selectStableCellId($stable?->id, $domain->id, $edge->id, $replica, $available->pluck('id')->all());
                 $cell = $candidates->firstWhere('id', $selectedId);
                 if ($cell === null) {
                     throw new RuntimeException('pool_cell_domain_capacity_exhausted');

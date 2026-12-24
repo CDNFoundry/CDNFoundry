@@ -30,6 +30,8 @@ RULES: tuple[tuple[str, str, tuple[str, ...], str, str, str, str, str], ...] = (
     ("deploy/production/Caddyfile.telemetry", "telemetry gateway configuration", ("telemetry-gateway",), "reload", "The gateway configuration is validated and reloaded on SIGUSR1; the process keeps serving", "No dropped connection", "caddy validate, then reload, then the reload is read back from the gateway log", "A failed validation leaves the running configuration serving; the file is restored"),
     ("deploy/production/Caddyfile", "gateway configuration", ("caddy",), "reload", "The gateway configuration is validated and reloaded on SIGUSR1; the process keeps serving", "No dropped connection", "caddy validate, then reload, then the reload is read back from the gateway log", "A failed validation leaves the running configuration serving; the file is restored"),
     ("generated/allowlists/", "address allowlists", ("caddy", "telemetry-gateway"), "reload", "The gateways import the address lists from files; the control plane reads its list on every request", "No dropped connection", "caddy validate, then reload, then the reload is read back from the gateway log", "The previous files are restored and the gateways reloaded"),
+    ("generated/application/", "application listeners", ("application-listeners",), "restart", "The listeners are read when the service starts", "Application nodes lose their database connections for a few seconds; the control node keeps serving", "The listener health check after the restart", "The previous file is restored and the listeners restarted"),
+    ("secrets/peer-cache/", "peer cache list and certificates", tuple(f"cell-0{n}" for n in range(1, 9)), "restart", "A cell loads its peer certificate when it starts", "This host stops answering while its cells restart; the PoP's other hosts keep serving", "The cell health checks", "The previous files are restored and the cells restarted"),
     ("generated/prometheus-", "prometheus targets", ("prometheus",), "reload", "File-based scrape targets are read by Prometheus on reload", "No interruption", "Prometheus reports its last reload as successful", "The previous file is restored and reloaded"),
     ("docker/prometheus/blackbox.yml", "blackbox exporter configuration", ("blackbox",), "restart", "The exporter reads its configuration at start", "Probe results pause for a few seconds; serving is not affected", "The exporter health check after the restart", "The previous file is restored and the exporter restarted"),
     ("docker/prometheus/", "prometheus rules", ("prometheus",), "reload", "Rules and scrape settings are read by Prometheus on reload", "No interruption", "promtool check, then reload, then Prometheus reports its last reload as successful", "The previous file is restored and reloaded"),
@@ -144,6 +146,8 @@ def plan_node(host: str, before: dict[str, Any] | None, after: dict[str, Any]) -
     recreated: set[str] = set()
     if before["services"] is not None and after["services"] is not None:
         recreated = {s for s in set(before["services"]) | set(after["services"]) if before["services"].get(s) != after["services"].get(s)}
+        if "packet-filter" not in after["services"]:
+            recreated.discard("packet-filter")  # `packet-filter disable` removes its container before the bundle changes
         if ("origin-probe" in before["services"]) != ("origin-probe" in after["services"]):
             recreated.discard("origin-probe")
             rows.append(Change(host, "origin-probe", "worker profile changed", "reconcile",

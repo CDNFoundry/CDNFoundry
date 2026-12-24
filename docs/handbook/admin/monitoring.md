@@ -11,6 +11,8 @@ domain. These screens read the analytics database; when it is unavailable they
 say so and every other screen keeps working. For history, alerts, and the
 platform's own health over time, use [Grafana](../grafana.md).
 
+For example, errors rise across several domains, and you look here to see whether they share an edge or a status code.
+
 ## Traffic analytics
 
 **Where:** **Monitoring → Traffic analytics**, at `/admin/telemetry`.
@@ -35,6 +37,11 @@ platform's own health over time, use [Grafana](../grafana.md).
 domain is chosen, and the latest hours of one domain's events when you choose a domain.
 The path and event-level tables of **Cache and origin** and **Response time** read one
 domain, so with **Domain** empty they say to select one.
+
+The **Response time** card works as it does for a domain user, across every domain
+or the one chosen in **Domain**, with one more breakdown, **Edges**, and the
+**Edge** filter applied. Its bar, **Cache** filter, and eight timings are described
+in [Analytics and request logs](../domain-user/analytics-and-logs.md#response-time).
 
 Each section reports its own failure, so one failed query leaves the others on
 screen.

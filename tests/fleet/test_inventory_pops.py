@@ -39,3 +39,34 @@ def test_rollout_settings_are_stored_in_the_features_and_validated(tmp_path: Pat
         store.configure_feature(state, "rollout", {"parallel_total": 1000})
 
 
+
+
+def test_a_provider_label_is_optional_validated_and_can_be_cleared(tmp_path: Path) -> None:
+    store = FleetState(tmp_path)
+    state = store.init({"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v2.8.5"})
+    state = store.add_node(state, {"name": "dns-1", "role": "dns", "region": "eu", "location": "fra", "public_ipv4": "192.0.2.10"})
+    assert "provider" not in state["nodes"]["dns-1"]
+    state = store.add_node(state, {"name": "dns-2", "role": "dns", "region": "as", "location": "sin", "provider": "example-cloud", "public_ipv4": "192.0.2.11"})
+    assert store.load()["nodes"]["dns-2"]["provider"] == "example-cloud"
+    state = store.update_node(state, "dns-1", {"provider": "other-host"})
+    assert state["nodes"]["dns-1"]["provider"] == "other-host"
+    state = store.update_node(state, "dns-1", {"provider": ""})
+    assert "provider" not in state["nodes"]["dns-1"]
+    with pytest.raises(ValidationError):
+        store.update_node(state, "dns-2", {"provider": "bad/provider"})
+
+
+def test_the_cli_takes_a_provider_on_add_and_update_and_lists_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from cdnfoundry_fleet.cli import main
+
+    base = ["--state-dir", str(tmp_path), "--non-interactive"]
+    assert main(["init", *base, "--operator-domain", "ops.example.test", "--platform-domain", "cdn.example.test", "--release", "v2.8.5"]) == 0
+    assert main(["add-node", *base, "--node", "dns-1", "--role", "dns", "--region", "eu", "--location", "fra", "--provider", "example-cloud", "--public-ipv4", "192.0.2.10"]) == 0
+    capsys.readouterr()
+    assert main(["list-nodes", *base]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["provider"] == "example-cloud"
+    assert main(["update-node", *base, "--node", "dns-1", "--provider", ""]) == 0
+    capsys.readouterr()
+    assert main(["list-nodes", *base]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["provider"] is None
+    assert main(["update-node", *base, "--node", "dns-1", "--provider", "no/good"]) == 3

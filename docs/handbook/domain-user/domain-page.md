@@ -10,11 +10,43 @@ pageClass: cdnf-wide
 `/app/domains/<number>`.
 **Who:** every user assigned to the domain, and administrators.
 
+For example, you changed a DNS record a minute ago and want to know whether the edges have it.
+
 A domain page has the **Overview** and a row of tabs. This page covers the
 Overview and the buttons at the top. The tabs are described in
 [Domain tabs](domain-tabs.md).
 
 <Screenshot name="app-domain-overview" alt="A verified domain's Overview, with the Latest change, Delegation, DNS deployment, and Delivery cards on the left and Protection, TLS, and Cache cards on the right." caption="The Overview of an active domain. Each card's buttons sit on its title row." />
+
+## The summary {#summary}
+
+Once the nameservers are verified, a summary sits above the cards. It shows how
+the domain is doing and the last day of traffic, so you can see a problem
+before you open a card. A colored dot always comes with a word.
+
+| Cell | Shows | Note under the value |
+| --- | --- | --- |
+| **Serving** | *Live*, *Updating*, *Change failed*, *Disabled*, or *Removing* | How many edges serve the newest revision, such as "3 of 3 edges up to date" |
+| **Nameservers** | *Verified*, or *Changed* when the domain no longer points at the platform | When they were last checked, or "Fix it at your registrar" |
+| **DNS records** | The number of records | How many are proxied |
+| **Certificate** | Days until the active certificate expires, or *Expired*, *Pending*, or *None* | The expiry date, "Renewal failed", or why there is no certificate yet |
+| **Protection** | *Normal*, *Recovering*, *Suspected attack*, *Restricted*, *Quarantined*, or *Under attack* while that mode is on | The firewall mode, or when Under attack mode ends |
+| **Cache** | *On*, *Off*, or *Development mode* | When the cache was last purged, or until when it is bypassed |
+
+Red means act now: a failed change, changed nameservers, a certificate that
+has expired or expires within seven days, or protection that is restricted,
+quarantined, or under attack. Yellow means in progress or worth watching: a
+change still spreading, a certificate that is pending or failed to renew, a
+suspected attack, or development mode.
+
+**Requests per hour, last 24 hours** has one bar per hour; hover a bar to see
+its time and count. Under the bars are the day's **Requests**, **Bandwidth**
+(sent and received), and the share served **From cache**. A domain with no
+requests says so. When the analytics store is down, the summary says "Traffic
+data is unavailable right now. Serving is not affected." and the other cells
+still show. The [Analytics](analytics-and-logs.md) page has the full charts.
+
+While a change is spreading, the summary refreshes every 5 seconds.
 
 ## The cards
 
@@ -28,7 +60,7 @@ delivered, protected, or cached yet.
 | **Latest change** | Whether your newest settings are live ([below](#is-my-change-live)) | None | [Revisions and operations](../../concepts/revisions-and-operations.md) |
 | **Delegation** | Nameservers, verification, claim, checks, registration expiry | **Verify nameservers** (at the top while unverified) | [Domains list and onboarding](domains.md#verify-the-nameservers) |
 | **DNS deployment** | Each DNS cluster's desired and active zone revision | **Reconcile**, **Import zone**, **Export zone** | [DNS](../../guides/dns.md) |
-| **Delivery** | Placement, revisions, proxy settings, last failure | **Proxy settings**, **Maintenance**, and in a menu **Roll back** | [Proxy and origins](../../guides/proxy-and-origins.md) |
+| **Delivery** | Placement, revisions, proxy settings, last failure. **Request rows** appears when your administrator keeps a [sample of request rows](../../guides/logs.md#which-requests-are-kept) | **Proxy settings**, **Maintenance**, and in a menu **Roll back** | [Proxy and origins](../../guides/proxy-and-origins.md) |
 | **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
 | **TLS** | Mode, certificate status, names, expiry, fingerprint, managed order | **Mode**, **Upload certificate**, and in a menu **Renew**, **Reissue**, **Remove custom certificate** | [TLS](../../guides/tls.md) |
 | **Cache** | Cache policy, purge epoch, development mode | **Settings**, **Explain**, **Purge**, **Development mode** | [Cache](../../guides/cache.md) |

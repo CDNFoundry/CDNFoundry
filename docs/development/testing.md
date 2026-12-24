@@ -178,6 +178,8 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 
 ### Gateway ingress
 
+`python3 tests/e2e/packet_filter.py` qualifies the packet filter with real IPv4 and IPv6 packets between two network namespaces inside a disposable privileged container that has no network. It builds the edge gateway image unless `PACKET_FILTER_IMAGE` names one, and needs a kernel with XDP links (5.9 or later). Rates on real network cards are not covered.
+
 `python3 tests/e2e/gateway_ingress.py` qualifies the gateway runtime without a browser. It needs the development edge profile and the locally built `cdnfoundry/edge-gateway:qualification` image. `make dev-gateway-e2e` builds that image and runs the script.
 
 - A disposable three-backend shared-pool topology must route three Host names to three distinct cells and reject an unrelated hostname.
@@ -342,7 +344,7 @@ A test-only process seam supplies the fixture trust anchor and redirects packets
 ## Benchmarks and the benchmark gate
 
 Performance is checked on one benchmark host, never on a shared CI runner, because CPU per request is not stable on
-shared hardware. The reference profile is the one the [performance audit](../operations/performance-audit-2026-12-10.md)
+shared hardware. The reference profile is the one the December 2026 performance audit
 used: an Intel Xeon E5-2697 v4, 32 logical CPUs, Linux 6.8, Docker 29. A result names the profile it was measured on and
 is compared only with a baseline of the same profile.
 
@@ -407,7 +409,7 @@ Application CI additionally runs Composer validation and advisories, npm product
 
 ## CI image reuse and build caches
 
-CI builds the production images in three independent `images` matrix jobs: `application` (core, web, edge-control), `edge` (edge-runtime), and `agents` (edge-agent, edge-gateway, mmdb-updater). `docker-bake.hcl` owns the build targets. The application group shares its core build with web and edge-control through Bake target contexts.
+CI builds the production images in three independent `images` matrix jobs: `application` (core, web, edge-control), `edge` (edge-runtime), and `agents` (edge-agent, edge-gateway, mmdb-updater, lightning-stream, control-db). `docker-bake.hcl` owns the build targets. The application group shares its core build with web and edge-control through Bake target contexts.
 
 - Each target has a separate GitHub Actions layer-cache scope, including intermediate compiler layers. A cache miss still builds from the pinned inputs. An unavailable cache export cannot bypass a build or qualification failure.
 - Go checks cache their compiler and module data using the module declarations.

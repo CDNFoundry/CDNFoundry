@@ -37,7 +37,7 @@ import (
 	"time"
 )
 
-var version = "2.10.0"
+var version = "2.11.0"
 
 const (
 	generationMismatchGrace       = 15 * time.Second
@@ -86,6 +86,8 @@ type client struct {
 	gatewayRevision                    uint64
 	gatewayStatusURL                   string
 	derivedEnsured                     bool
+	cellHTTP                           *http.Client
+	host                               *hostNetwork
 	keyUnassigned                      map[string]time.Time
 	epochKeys                          map[int]string
 	challenge                          challengeKeySet
@@ -133,6 +135,10 @@ type client struct {
 	changeLog changeLogFollower
 	// logApply is set only when the store is filled from the change log (EDGE_STORE_FROM_CHANGE_LOG).
 	logApply *logApplyState
+	// purges is set only with EDGE_PURGE_MARKERS: the agent then follows the purge log and writes markers into the store.
+	purges *purgeFollower
+	// routes is set only with EDGE_ANYCAST_HEALTH: it publishes the signed serve or withdraw statement for the route speaker.
+	routes *routeHealth
 }
 type manifest struct {
 	Sequence                              uint64  `json:"sequence"`
@@ -164,6 +170,12 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheck(env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent")))
 	}
+	if len(os.Args) == 2 && (os.Args[1] == "--route-withdraw" || os.Args[1] == "--route-restore") {
+		if err := runRouteRequest(env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent"), os.Args[1] == "--route-withdraw"); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	hubMode := len(os.Args) == 2 && os.Args[1] == "--hub"
 	runtimeDir := env("EDGE_RUNTIME_DIR", "")
 	if !hubMode {
@@ -180,6 +192,9 @@ func main() {
 	}
 	c.gatewayBindingsConfigured = c.gatewayBindings != ""
 	if err := c.configureRuntimeStore(); err != nil {
+		fatal(err)
+	}
+	if err := c.configureHostNetwork(); err != nil {
 		fatal(err)
 	}
 	if seed := splitNonempty(env("EDGE_CONTROL_ADDRESSES", "")); len(seed) > 0 {
@@ -265,10 +280,14 @@ func main() {
 		}
 		return
 	}
+	c.restoreHostBindings()
 	if err := c.configureChangeLog(); err != nil {
 		fatal(err)
 	}
 	if err := c.configureLogApply(); err != nil {
+		fatal(err)
+	}
+	if err := c.configurePurgeLog(); err != nil {
 		fatal(err)
 	}
 	if err := c.restoreBackup(); err != nil {
@@ -279,8 +298,22 @@ func main() {
 	defer stop()
 	c.lifetime = ctx
 	once := env("EDGE_ONCE", "false") == "true"
+	if err := c.configureRouteHealth(); err != nil {
+		fatal(err)
+	}
 	if !once {
 		go c.probeLoop(ctx)
+		if c.routes != nil {
+			go c.routes.run(ctx)
+		}
+	}
+	if c.purges != nil {
+		c.refreshPurgeSources()
+		if once {
+			c.purges.step(ctx, c.id.EdgeID, time.Now())
+		} else {
+			go c.purges.run(ctx, c.id.EdgeID)
+		}
 	}
 	var lastFailure string
 	var lastFailureAt time.Time
@@ -293,10 +326,12 @@ func main() {
 			logger.Error("edge identity renewal failed", "event", "edge_identity_renewal_failed", "edge_id", c.id.EdgeID, "error_code", "edge_identity_renewal_failed", "error", err.Error())
 		}
 		failed := false
+		c.refreshPurgeSources()
 		// The DNS node is brought up to date first, so this synchronization's heartbeat reports it.
 		c.dnsReport = c.syncDNS()
 		if err := c.sync(); err != nil {
 			failed = true
+			c.routes.noteSyncFailure(err)
 			if err.Error() != lastFailure || time.Since(lastFailureAt) >= time.Minute {
 				logger.Error("edge synchronization failed", "event", "edge_sync_failed", "edge_id", c.id.EdgeID, "error_code", "edge_sync_failed", "error", err.Error())
 				lastFailure, lastFailureAt = err.Error(), time.Now()
@@ -305,8 +340,10 @@ func main() {
 			logger.Info("edge synchronization recovered", "event", "edge_sync_recovered", "edge_id", c.id.EdgeID)
 			lastFailure = ""
 		}
-		c.followChangeLog(time.Now())
+		asked := time.Now()
+		c.followChangeLog(asked)
 		c.refreshFromLog()
+		c.noteRouteLog(asked)
 		if err := c.processTasks(); err != nil {
 			failed = true
 			logger.Error("edge task polling failed", "event", "edge_task_poll_failed", "edge_id", c.id.EdgeID, "error_code", "edge_task_poll_failed", "error", err.Error())
@@ -324,7 +361,7 @@ func main() {
 		case <-ctx.Done():
 			logger.Info("edge agent stopped", "event", "service_stopped", "edge_id", c.id.EdgeID)
 			return
-		case <-time.After(nextInterval(failures, mathrand.Float64)):
+		case <-time.After(c.routes.pause(nextInterval(failures, mathrand.Float64))):
 		}
 	}
 }
@@ -513,7 +550,7 @@ func (c *client) runEmergencyMode(task edgeTask) (map[string]any, string) {
 			continue
 		}
 		cellName, _ := cell["name"].(string)
-		if cellName == "" || len(task.Payload.CellNames) > 0 && !containsString(task.Payload.CellNames, cellName) {
+		if cellName == "" || len(task.Payload.CellNames) > 0 && !containsString(c.servingCells(task.Payload.CellNames), cellName) {
 			continue
 		}
 		if err := c.control(endpoint, command); err != nil {
@@ -556,10 +593,18 @@ func (c *client) runCachePurge(task edgeTask) (map[string]any, string) {
 		"task_id": task.ID, "action": "cache_purge", "domain": task.Payload.Domain,
 		"type": task.Payload.PurgeType, "cache_epoch": task.Payload.CacheEpoch, "purge_id": task.Payload.PurgeID, "cache_keys": keys,
 	}
-	if err := c.persistPurge(persistedPurge{
+	record := persistedPurge{
 		PurgeID: task.Payload.PurgeID, Domain: task.Payload.Domain, Type: task.Payload.PurgeType,
 		Epoch: task.Payload.CacheEpoch, Keys: keys, At: time.Now().Unix(),
-	}); err != nil {
+	}
+	if c.purges != nil {
+		// The cells read the store, so this is all a purge needs; no key limit applies and no cell is told.
+		if err := c.purges.applyPurgeTask(record); err != nil {
+			return map[string]any{"status": "failed", "failure_reason": "cache_purge_persist_failed"}, "failed"
+		}
+		return map[string]any{"status": "completed", "type": task.Payload.PurgeType}, "succeeded"
+	}
+	if err := c.persistPurge(record); err != nil {
 		reason := "cache_purge_persist_failed"
 		if errors.Is(err, errPurgeCapacity) {
 			reason = "cache_purge_capacity_exceeded"
@@ -621,7 +666,7 @@ func (c *client) control(endpoint string, command map[string]any) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -1096,8 +1141,14 @@ func (c *client) sync() error {
 		}
 	}
 	if len(response.Data) == 0 {
+		c.routes.noteSync(current.Sequence, current.Sequence)
 		return c.heartbeat(current.Sequence)
 	}
+	head := current.Sequence
+	for _, item := range response.Data {
+		head = max(head, item.Sequence)
+	}
+	c.routes.noteSync(head, current.Sequence)
 	logger.Info("runtime candidate received", "event", "runtime_candidate_received", "edge_id", c.id.EdgeID, "revision_id", response.Data[len(response.Data)-1].Sequence)
 	last := current.Sequence
 	var prepared []preparedArtifact
@@ -1121,6 +1172,7 @@ func (c *client) sync() error {
 		return err
 	}
 	rejections = append(rejections, more...)
+	c.routes.noteApplied(applied.Sequence)
 	sortRejections(rejections)
 	// Rejections are queued before the applied sequence so the control plane
 	// marks those domains failed before it counts the sequence as applied.
@@ -1155,7 +1207,7 @@ func (c *client) refreshGatewayBindings() error {
 			c.derivedEnsured = false
 		}
 		c.gatewayBindings = "[]"
-		return nil
+		return c.saveHostBindings()
 	}
 	raw, err := json.Marshal(response.Data.Bindings)
 	if err != nil {
@@ -1165,7 +1217,7 @@ func (c *client) refreshGatewayBindings() error {
 		c.derivedEnsured = false
 	}
 	c.gatewayBindings = string(raw)
-	return nil
+	return c.saveHostBindings()
 }
 
 func (c *client) updateGatewayRevision(revision uint64) {
@@ -1424,8 +1476,18 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 		}); err != nil {
 			return err
 		}
+		var listeners map[string][]string
+		if c.host != nil && c.gatewayBindings != "" {
+			if listeners, err = planHostListeners(c.gatewayBindings, c.resolvedCellAssignments(pools), pools, s.Sequence); err != nil {
+				return candidateError{err}
+			}
+		}
 		if err := c.writeCellRuntimesAt(candidate, s.Sequence, pools); err != nil {
 			return err
+		}
+		if listeners != nil {
+			c.host.publish(listeners)
+			return writeHostGeneration(candidate, generationID, c.gatewayActiveRevision(s.Sequence), listeners)
 		}
 		if c.gatewayBindings != "" {
 			gateway, err := compileGateway(c.gatewayActiveRevision(s.Sequence), pools, c.gatewayBindings)
@@ -1665,6 +1727,7 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			Security      map[string]any `json:"security"`
 			WAF           map[string]any `json:"waf"`
 			SafeUpload    map[string]any `json:"safe_upload"`
+			RawLog        map[string]any `json:"raw_log"`
 			Rules         map[string]any `json:"rules"`
 			TLS           map[string]any `json:"tls"`
 			Pools         []string       `json:"pools"`
@@ -1776,6 +1839,9 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
 			if domain.SafeUpload != nil {
 				compiled["safe_upload"] = domain.SafeUpload
+			}
+			if domain.RawLog != nil {
+				compiled["raw_log"] = domain.RawLog
 			}
 			hosts[name] = compiled
 			for _, cell := range domain.Cells {
@@ -2035,6 +2101,15 @@ func (c *client) heartbeat(sequence uint64) error {
 	if c.gatewayStatusURL != "" {
 		listenerReady = gateway["ready"] == true && gateway["active_revision"] == c.gatewayActiveRevision(sequence) && (expectedGeneration == "" || gateway["active_generation"] == expectedGeneration)
 	}
+	// With no listener of its own, the gateway only says it released them; the cells say whether they hold them.
+	if c.host != nil && !c.host.serving(cells, time.Now()) {
+		listenerReady, gateway["ready"] = false, false
+	}
+	for _, cell := range cells {
+		if capacity, ok := cell["capacity"].(map[string]any); ok {
+			delete(capacity, "listen_digest")
+		}
+	}
 	payload := map[string]any{
 		"agent_version": version, "listener_ready": listenerReady, "active_sequence": sequence,
 		"active_generation": expectedGeneration, "cells": cells, "passive_origins": failures, "noisy_domains": security, "gateway": gateway,
@@ -2054,10 +2129,17 @@ func (c *client) heartbeat(sequence uint64) error {
 	}
 	if verified, following := c.changeLogVerifiedSequence(); following {
 		payload["change_log_verified_sequence"] = verified
+		if source, known := c.changeLogSource(); known {
+			payload["change_log_source"] = source
+		}
 	}
 	if applied, applying := c.logAppliedSequence(); applying {
 		payload["change_log_applied_sequence"] = applied
+		payload["change_log_served_sequence"] = c.logServedSequence()
 		payload["change_log_shadow"] = c.logStatus()
+	}
+	if c.purges != nil {
+		payload["purge_log_applied_sequence"] = c.purges.applied.Load()
 	}
 	if c.controlRoute.Checksum != "" {
 		payload["control_addresses_checksum"] = c.controlRoute.Checksum
@@ -2068,9 +2150,18 @@ func (c *client) heartbeat(sequence uint64) error {
 	if _, notAfter, err := c.identityValidity(); err == nil {
 		payload["identity_expires_at"] = notAfter.Unix()
 	}
-	if err := c.request("POST", "/edge/v1/heartbeat", payload, &map[string]any{}, true); err != nil {
+	if report := c.routes.report(); report != nil {
+		payload["route_health"] = report
+	}
+	var answer struct {
+		Data struct {
+			RouteWithdraw *bool `json:"route_withdraw"`
+		} `json:"data"`
+	}
+	if err := c.request("POST", "/edge/v1/heartbeat", payload, &answer, true); err != nil {
 		return err
 	}
+	c.routes.noteControlRequest(answer.Data.RouteWithdraw)
 	c.markSecurityReported(security)
 	return nil
 }
@@ -2291,7 +2382,7 @@ func (c *client) runtimeEndpointStatus(endpoint string) (runtimeEndpointResponse
 		return decoded, false
 	}
 	req.Header.Set("X-Edge-Status-Token", c.statusToken)
-	response, err := c.http.Do(req)
+	response, err := c.cellClient().Do(req)
 	if err != nil {
 		return decoded, false
 	}

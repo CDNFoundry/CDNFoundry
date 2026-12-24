@@ -56,10 +56,16 @@ export async function settle(page: Page): Promise<void> {
     await page.waitForTimeout(400);
 }
 
-export async function expectAccessible(page: Page): Promise<void> {
-    const results = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .analyze();
+/** Waits until dialogs, menus and messages have finished fading: half-transparent text is not what a reader gets. Endless animations are not waited for. */
+export async function animationsFinished(page: Page): Promise<void> {
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'
+        || animation.effect?.getComputedTiming().endTime === Infinity));
+}
+
+export async function expectAccessible(page: Page, scope?: string): Promise<void> {
+    await animationsFinished(page);
+    const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+    const results = await (scope ? builder.include(scope) : builder).analyze();
     const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`)).toEqual([]);
 }

@@ -7,6 +7,8 @@ description: Install CDNFoundry on one control node and two combined DNS and edg
 
 This page installs the smallest practical production fleet by hand from Fleet bundles. You use a JSON file that describes your hosts. Fleet, the infrastructure tool, turns it into one deployment bundle per host. You then start each bundle, configure DNS and edges in the admin panel (or the API), and prove that traffic works.
 
+For example, you end with one control host and two hosts that answer DNS and serve sites in two places. If one of those two stops, the other keeps answering.
+
 This is the explicit **setup, render, transfer, and start** workflow. For the
 guided SSH installation, start with [Fleet web](../operations/fleet-web.md#deploy)
 or the [Fleet engine](../operations/fleet-engine.md). Guided bootstrap prepares
@@ -21,6 +23,8 @@ The fleet has three hosts:
 
 ```mermaid
 flowchart LR
+  accTitle: Quick start topology
+  accDescr: A management host holds the control plane, edge-control, and the hidden DNS primary. Regional POPs run edge agents, DNS, and gateways with cells. Resolvers reach DNSdist and clients reach the gateways.
   MgmtDNS["External management DNS"] -. "publishes names" .-> Control
 
   subgraph Management["Management"]
@@ -31,7 +35,7 @@ flowchart LR
 
   subgraph POPs["Regional POPs"]
     Agents["Edge agents"] -->|"outbound mTLS"| EdgeControl
-    DNSAPI --> PowerDNS["Private PowerDNS"]
+    PowerDNS["Private PowerDNS"] -->|"pulls signed transfers"| DNSAPI
     DNSdist["DNSdist"] --> PowerDNS
     Edge["Gateway + bounded cells"] --> Origins["Validated origins"]
   end
@@ -41,6 +45,8 @@ flowchart LR
   DNSdist -. "telemetry" .-> Observe["Telemetry"]
   Edge -. "telemetry" .-> Observe
 ```
+
+The [reference architectures](../architecture/production-reference-architectures.md) explain each layout.
 
 Only DNSdist is public on port 53. PowerDNS and its database stay private. See the [glossary](../reference/glossary.md) for terms such as edge, origin, and PoP.
 
@@ -96,7 +102,7 @@ sudo ./scripts/install-production-prerequisites.sh
 
 Take the commit from a signed release manifest. Never deploy from a moving branch or a mutable image tag. Publishing a release alone does not qualify a staging install or prove production readiness.
 
-Then follow [release verification and Fleet image projection](../operations/software-supply-chain.md#verify-a-release). It produces `fleet.verified.json`, which carries the verified `@sha256` reference of all eight release components. You use that file in step 3. No published tag or example digest is assumed here.
+Then follow [release verification and Fleet image projection](../operations/software-supply-chain.md#verify-a-release). It produces `fleet.verified.json`, which carries the verified `@sha256` reference of all nine release components. You use that file in step 3. No published tag or example digest is assumed here.
 
 **Check:** `git rev-parse --verify HEAD` prints the commit you selected. If no signed manifest exists for that commit, stop. A source build cannot replace release evidence.
 

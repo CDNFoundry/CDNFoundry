@@ -5,8 +5,21 @@ description: How CDNFoundry saves what you asked for in PostgreSQL, then updates
 
 # Desired state and reconciliation
 
+CDNFoundry first saves what you want, then makes the servers match it. What you
+asked for is the **desired state**.
+
+For example, you add the record `www.example.com` while one DNS server is
+restarting. Your request is saved at once. The record is delivered when the
+server is back, and you do not repeat anything.
+
+If a change cannot be applied, the servers keep what they had and the change
+shows as failed. Everyone who changes settings needs this idea: "saved" is not
+"live".
+
 ```mermaid
 stateDiagram-v2
+    accTitle: Life of one change
+    accDescr: A committed revision queues one unique job. A newer revision supersedes it, or it is rendered, then rejected on validation failure or activated. An activated revision is acknowledged or fails, and a rejected or failed one leaves the previous valid state.
     [*] --> Committed: transaction commits revision
     Committed --> Queued: unique job dispatched
     Queued --> Superseded: newer revision exists
@@ -21,6 +34,8 @@ stateDiagram-v2
     Superseded --> [*]
     PreviousValid --> [*]
 ```
+
+Code path: `core/app/Jobs/ReconcileDnsZone.php` and `core/app/Jobs/ReconcileEdgeDomain.php` (a deployment ends `succeeded`, `failed`, or `obsolete`), and the `status` column of `edge_revisions` (`validated` or `rejected`).
 
 The diagram shows the life of one change. PostgreSQL is the source of truth
 (*desired state*) for domains, DNS records, platform identity, the DNS primary,

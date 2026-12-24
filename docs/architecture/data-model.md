@@ -9,6 +9,8 @@ This page lists the tables CDNFoundry keeps in PostgreSQL, grouped by purpose, a
 
 ```mermaid
 erDiagram
+    accTitle: Core PostgreSQL tables and their relations
+    accDescr: Users are assigned to domains. A domain owns its DNS records, deployments, edge revisions, placements, certificates, cache purges, rules, and usage rollups. Edges run cells, join pools through endpoints, and receive artifacts and tasks.
     USERS ||--o{ DOMAIN_USER : assigned
     DOMAINS ||--o{ DOMAIN_USER : grants
     DOMAINS ||--o{ DNS_RECORDS : owns
@@ -19,7 +21,8 @@ erDiagram
     EDGE_POOLS ||--o{ EDGE_POOL_ENDPOINTS : participates
     EDGES ||--o{ EDGE_POOL_ENDPOINTS : attaches
     EDGES ||--o{ EDGE_CELLS : runs
-    EDGE_REVISIONS ||--o{ EDGE_ARTIFACTS : renders
+    EDGES ||--o{ EDGE_ARTIFACTS : receives
+    DOMAINS ||--o{ EDGE_ARTIFACTS : renders
     EDGES ||--o{ EDGE_TASKS : executes
     DOMAINS ||--o{ TLS_CERTIFICATES : owns
     DOMAINS ||--o{ CACHE_PURGES : requests
@@ -30,10 +33,12 @@ erDiagram
     USERS ||--o{ OPERATIONS : initiates
 ```
 
+Code path: `core/database/schema/pgsql-schema.sql` for the foreign keys, plus the migrations after it (for example `request_rules`). An artifact belongs to one edge and one domain and carries the revision number it was rendered for. It has no foreign key to `edge_revisions`.
+
 | Group | Tables and purpose |
 | --- | --- |
 | Identity | `users`, `personal_access_tokens`, `personal_access_token_domains`, `domain_user` assignments |
-| Audit and request safety | `audit_logs`, `idempotency_keys`, `operations` |
+| Audit and request safety | `audit_logs`, `earlier_values` (what a change to platform settings, the DNS identity, a pool or a platform ruleset replaced), `idempotency_keys`, `operations` |
 | Domains | `domains`, `domain_name_tombstones` |
 | DNS | `dns_records`, `dns_clusters`, `dns_deployments`, `dns_zone_changes`, `platform_dns_settings`, `platform_dns_deployments`, `nameserver_address_probes` |
 | Edge | `edge_pools` (kind, routing mode, optional pool-owned Anycast pair), `edge_pool_endpoints` (explicit per-edge participation/readiness and Geo-Unicast pairs), `edges`, `edge_cells`, `domain_edge_placements`, `edge_revisions`, `edge_artifacts`, `edge_tasks`, `domain_edge_cells`, `edge_probe_results` |
@@ -54,13 +59,13 @@ stored accounting totals during a ClickHouse outage.
 | Class | Tables | Main write and read paths |
 | --- | --- | --- |
 | Authoritative configuration | `acme_accounts`, `assistant_settings`, `control_nodes`, `control_plane_state`, `dns_clusters`, `dns_records`, `domain_user`, `domains`, `edge_cells`, `edge_pool_endpoints`, `edge_pools`, `edges`, `ip_lists`, `log_push_destinations`, `notification_channels`, `platform_dns_settings`, `platform_ruleset_domains`, `platform_ruleset_enforced_domains`, `platform_ruleset_rules`, `platform_rulesets`, `request_rules`, `security_rules`, `system_settings`, `tls_certificates`, `tls_key_epochs`, `users`, `waf_exclusions` | Panel and API mutations, enrollment, certificate issuance and control-plane recovery write the current state. Authorization, planners and runtime renderers read it. |
-| Transactional state and delivery history | `acme_challenges`, `backups`, `cache_purges`, `change_log`, `change_log_heads`, `change_log_objects`, `change_log_recompile_chunks`, `change_log_recompiles`, `change_log_segments`, `dns_deployments`, `dns_zone_changes`, `domain_edge_cells`, `domain_edge_placements`, `domain_name_tombstones`, `edge_artifacts`, `edge_revisions`, `edge_tasks`, `failed_jobs`, `fleet_releases`, `fleet_rollout_edges`, `fleet_rollouts`, `job_batches`, `jobs`, `migrations`, `notifications`, `operations`, `password_reset_tokens`, `personal_access_token_domains`, `personal_access_tokens`, `platform_dns_deployments`, `security_patch_runs`, `tls_orders`, `update_requests`, `upstream_releases` | Reconciliation, delivery, Laravel authentication, notification and queue code write these records. Workers, control-plane APIs, panels and recovery tooling read them. |
+| Transactional state and delivery history | `acme_challenges`, `backups`, `cache_purges`, `change_log`, `change_log_heads`, `change_log_objects`, `change_log_recompile_chunks`, `change_log_recompiles`, `change_log_segments`, `dns_deployments`, `dns_zone_changes`, `domain_edge_cells`, `domain_edge_placements`, `domain_name_tombstones`, `edge_artifacts`, `edge_revisions`, `edge_tasks`, `failed_jobs`, `fleet_releases`, `fleet_rollout_edges`, `fleet_rollouts`, `job_batches`, `jobs`, `migrations`, `notifications`, `operations`, `password_reset_tokens`, `personal_access_token_domains`, `personal_access_tokens`, `platform_dns_deployments`, `purge_log_state`, `security_patch_runs`, `tls_orders`, `update_requests`, `upstream_releases` | Reconciliation, delivery, Laravel authentication, notification and queue code write these records. Workers, control-plane APIs, panels and recovery tooling read them. |
 | Assistant conversation history | `assistant_conversations`, `assistant_turns` | The panel and reply worker write encrypted conversation content. Access is scoped to the current account and assigned domain. |
 | Live security state | `challenge_keys`, `client_reputation`, `emergency_modes`, `rate_mitigations` | Challenge rotation, reputation and rate aggregation, and authorized emergency actions write the latest evidence or decision. Edge agents read the bounded dataset for serving. |
 | Accounting summary | `usage_counter_producers`, `usage_counter_unattributed`, `usage_rollups` | The usage builder writes interval aggregates, and counter reports from cells add the counted totals and move each producer's sequence ledger. Usage APIs, exports and both panels read them. |
 | Dashboard fallback and export summaries | `generated_reports`, `usage_coverage` | Usage and report jobs record build results and interval coverage. Reports and panel usage cards read them. |
 | Temporary coordination | `cache`, `cache_locks`, `client_reputation_reports`, `edge_probe_results`, `idempotency_keys`, `nameserver_address_probes`, `rate_window_reports`, `sessions` | Authenticated edge reports, request idempotency, and Laravel's configured stores write temporary values. Placement, security aggregation and request retries read them. |
-| Historical evidence | `audit_logs`, `client_script_sightings`, `security_events` | Authorized mutations, the client-report synchronizer, and edge summaries record evidence. Operators, domain investigations and notifications read it. Script sightings also retain approval state. |
+| Historical evidence | `audit_chain_state`, `audit_logs`, `client_script_sightings`, `earlier_values`, `platform_freezes`, `security_events` | Authorized mutations, the client-report synchronizer, and edge summaries record evidence. Operators, domain investigations and notifications read it. Script sightings also retain approval state. A change to platform settings, the DNS identity, a pool or a platform ruleset keeps what it replaced, and an administrator can return to it. The audit sealer keeps the position and head of the [audit chain](../guides/account-protection.md), and each freeze of the platform is kept with who set and lifted it. |
 
 ## Growth and retention
 
@@ -80,6 +85,7 @@ amount of bounded history. Every table that grows with activity has a retention 
 | `usage_rollups` | one row per domain and hour in which it had traffic | sparse: a domain with no traffic has no row, and `usage_coverage` records each hour as final or incomplete. Hours sum into days after 35 days, days into months after a year; about 12 rows per domain and year afterwards |
 | `security_events` | edge reports | one row per domain, edge, reason, and hour; deleted after 30 days |
 | `audit_logs`, `operations` | actions and jobs | deleted after 365 and 90 days; failed operations 14 days after they finish; operations unfinished after 3 days are closed as failed |
+| `earlier_values` | changes to platform settings, the DNS identity, pools and platform rulesets | 20 versions for each object and 90 days, both pruned when a new one is written |
 | `edge_tasks`, `cache_purges` | purges, tests, rollouts | finished rows deleted after 30 and 90 days |
 | `tls_orders`, `acme_challenges` | issuance and renewal | finished orders deleted after 180 days, newest per domain kept |
 | `failed_jobs`, `personal_access_tokens`, `idempotency_keys` | failures, tokens, retries | deleted after 90 days, expiry, and one day |

@@ -2,9 +2,12 @@
 
 namespace App\Models;
 
+use App\Actions\AppendEdgeLocationEntries;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Models\Scopes\ServingEdgesScope;
 use App\Support\PlatformSettings;
+use App\Support\Protection\ProtectedAction;
+use App\Support\Protection\Protection;
 use App\Support\SharedKeyEpochs;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,9 +40,19 @@ class Edge extends Model
     /** A regional hub: it relays the change log and holds no cells, so no serving query includes it. */
     public const KIND_HUB = 'hub';
 
+    /** The value of `change_log_source` for an agent that reads the log from the control plane. */
+    public const CHANGE_LOG_SOURCE_CONTROL = 'control';
+
+    /** A Fleet region label: the same rule Fleet applies to its inventory. */
+    public const REGION_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_. -]{0,63}$/';
+
+    /** The value of `change_log_source` for a report that names no known hub. */
+    public const CHANGE_LOG_SOURCE_UNKNOWN = 'unknown';
+
     protected static function booted(): void
     {
         static::addGlobalScope(new ServingEdgesScope);
+        static::deleting(fn () => Protection::authorize(ProtectedAction::DeleteEdge));
         // A host that loses its identity or is removed must open no key sealed from now on: rotate the shared sealing key.
         static::updated(function (Edge $edge): void {
             if ($edge->wasChanged('identity_revoked_at') && $edge->identity_revoked_at !== null) {
@@ -47,6 +60,13 @@ class Edge extends Model
             }
         });
         static::deleted(fn () => SharedKeyEpochs::rotateAfterHostLoss());
+        // Where a host serves from the change log: its country and whether it serves are log objects, one entry each.
+        static::saved(function (Edge $edge): void {
+            if ($edge->wasRecentlyCreated || $edge->wasChanged(['country_code', 'enabled', 'drained', 'identity_revoked_at'])) {
+                AppendEdgeLocationEntries::changed($edge);
+            }
+        });
+        static::deleted(fn (Edge $edge) => AppendEdgeLocationEntries::changed($edge, removed: true));
         static::updated(function (Edge $edge): void {
             if (! $edge->wasChanged('country_code')) {
                 return;
@@ -77,6 +97,12 @@ class Edge extends Model
     public function cells(): HasMany
     {
         return $this->hasMany(EdgeCell::class);
+    }
+
+    /** The PoPs whose agent last reported this host as its change log source. Meaningful for a hub only. */
+    public function readers(): HasMany
+    {
+        return $this->hasMany(self::class, 'change_log_source');
     }
 
     public function poolEndpoints(): HasMany
@@ -196,6 +222,6 @@ class Edge extends Model
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'drained' => 'boolean', 'capacity' => 'array', 'origin_probe_worker_ready' => 'boolean', 'origin_probe_ipv4' => 'boolean', 'origin_probe_ipv6' => 'boolean', 'origin_probe_reported_at' => 'immutable_datetime', 'runtime_versions' => 'array', 'desired_runtime_versions' => 'array', 'runtime_versions_reported_at' => 'immutable_datetime', 'cell_slot_count' => 'integer', 'bootstrap_consumed_at' => 'immutable_datetime', 'bootstrap_expires_at' => 'immutable_datetime', 'identity_revoked_at' => 'immutable_datetime', 'identity_certificate_expires_at' => 'immutable_datetime', 'pending_identity_certificate_expires_at' => 'immutable_datetime', 'reported_identity_expires_at' => 'immutable_datetime', 'registered_at' => 'immutable_datetime', 'last_heartbeat_at' => 'immutable_datetime'];
+        return ['enabled' => 'boolean', 'drained' => 'boolean', 'capacity' => 'array', 'origin_probe_worker_ready' => 'boolean', 'origin_probe_ipv4' => 'boolean', 'origin_probe_ipv6' => 'boolean', 'origin_probe_reported_at' => 'immutable_datetime', 'runtime_versions' => 'array', 'desired_runtime_versions' => 'array', 'runtime_versions_reported_at' => 'immutable_datetime', 'cell_slot_count' => 'integer', 'bootstrap_consumed_at' => 'immutable_datetime', 'bootstrap_expires_at' => 'immutable_datetime', 'identity_revoked_at' => 'immutable_datetime', 'identity_certificate_expires_at' => 'immutable_datetime', 'pending_identity_certificate_expires_at' => 'immutable_datetime', 'reported_identity_expires_at' => 'immutable_datetime', 'registered_at' => 'immutable_datetime', 'last_heartbeat_at' => 'immutable_datetime', 'change_log_source_reported_at' => 'immutable_datetime', 'purge_log_polled_at' => 'immutable_datetime'];
     }
 }

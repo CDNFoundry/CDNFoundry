@@ -12,6 +12,17 @@ and recover when issuance fails.
 **You need:** a domain with verified nameservers. Managed certificates also need
 at least one proxied hostname.
 
+**The problem it solves:** browsers warn visitors without a valid certificate.
+When `www.example.com` becomes proxied, managed mode gets one and renews it, so
+you do not.
+
+**When it fails:** a failed renewal keeps the current certificate until it
+expires and records the reason. Fix the cause well before that date.
+
+**Who needs it:** every proxied site that serves HTTPS. Use **custom** if you
+must use your own certificate authority. A DNS-only hostname gets no
+certificate.
+
 | Mode | Private-key owner | How it is validated |
 | --- | --- | --- |
 | `managed` | The control plane, encrypted | ACME DNS-01 (see below) after a hostname becomes proxied |
@@ -20,16 +31,23 @@ at least one proxied hostname.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Ineligible: DNS-only or unverified
-    Ineligible --> Pending: first eligible proxied hostname
-    Pending --> Challenge: publish DNS-01
-    Challenge --> Issued: DNS acknowledged and CA finalized
-    Issued --> Published: edge revision acknowledged
-    Published --> Renewing: jittered renewal window
-    Renewing --> Published: valid replacement
-    Renewing --> LastValid: issuance failure
-    LastValid --> Renewing: bounded retry
+    accTitle: Managed certificate order
+    accDescr: An order starts when an active, verified domain needs a certificate for a proxied hostname. It creates the ACME order, publishes the DNS-01 challenge, validates, finalizes, and succeeds. An order that cannot finish fails, and the last valid certificate keeps serving. A renewal starts a new order in a jittered window.
+    [*] --> Pending: active, verified domain with a proxied hostname
+    Pending --> Publishing: ACME order created, DNS-01 challenge published
+    Pending --> Validating: ACME order created, authorization already valid
+    Publishing --> Validating: primary acknowledged, CA asked to validate
+    Validating --> Finalizing: authorizations valid
+    Finalizing --> Succeeded: certificate stored, edge revision dispatched
+    Pending --> Failed: retries exhausted
+    Publishing --> Failed: retries exhausted
+    Validating --> Failed: validation invalid or retries exhausted
+    Finalizing --> Failed: retries exhausted
+    Failed --> [*]: last valid certificate keeps serving
+    Succeeded --> Pending: renewal order in a jittered window
 ```
+
+Code path: `core/app/Jobs/EnsureManagedCertificates.php` (creates orders, skips a domain that is not active and verified) and `core/app/Jobs/IssueManagedCertificate.php` (moves an order through its states). An order can also end `obsolete` when a newer order replaces it. [Managed TLS](../architecture/data-flows.md#managed-tls) draws the exchange with the DNS and the certificate authority.
 
 ACME is the protocol certificate authorities (CAs) use to issue certificates
 automatically. DNS-01 proves control of a name with a temporary DNS TXT record.

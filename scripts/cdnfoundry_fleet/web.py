@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import manifest as mf
+from . import octane
 from .actions import Outcome, order_nodes
 from .checks import Check
 from .common import FleetError, ValidationError
@@ -35,19 +36,28 @@ from .ssh import Target
 from . import inventory as inv
 from . import web_inventory as wv
 from . import web_patches as wp
+from . import web_topology as wt
+from . import web_map as wm
+from . import topology as tp
+from . import network
 from .monitor import LiveHealth
+from .network_ops import last_status
 from .progress import Tracker
 from .state import FleetState
 from .vault import Vault
 
 ASSETS = Path(__file__).parent / "web_assets"
+# The seasonal decoration, drawn once for every CDNFoundry page. A Fleet tool copied without the checkout goes without it.
+SEASON_ASSETS = Path(__file__).resolve().parents[2] / "core/resources/season"
+SEASON_FILES = {"season.css": "text/css", "season.js": "text/javascript", "new-year.svg": "image/svg+xml", "lunar-new-year.svg": "image/svg+xml", "nowruz.svg": "image/svg+xml"}
 LOOPBACK = "127.0.0.1"
-PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
+PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
          ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
-    ("Set up", ["/", "/deploy", "/dns", "/tls", "/nodes"]),
-    ("Operate", ["/inventory", "/upgrade", "/rollout", "/security", "/config", "/backups", "/ha"]),
-    ("Protect", ["/rollback", "/secrets", "/history"]),
+    ("Set up", ["/", "/deploy", "/dns", "/tls"]),
+    ("Nodes", ["/nodes", "/inventory", "/topology"]),
+    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history"]),
+    ("Security", ["/security", "/secrets"]),
 ]
 MAX_KEPT_JOBS = 20
 HISTORY_LOG_LINES = 200
@@ -60,6 +70,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/tls": ("Certificates for the control, Grafana, and telemetry names.", "By default Caddy asks Let's Encrypt for them when the control node starts. That fails if the names do not point at the host or ports 80 and 443 are closed. Upload your own certificate to skip that."),
     "/nodes": ("Your hosts and how Fleet logs in to them.", "Add a host here, or open one to change its SSH login or install it alone. Every host must accept the Fleet SSH key shown on the Deploy page."),
     "/inventory": ("The hardware and system of every host.", "Fleet reads each host over SSH: processor, memory, disks, kernel, Docker, time sync, and containers. Findings list what needs attention. Reading is read-only."),
+    "/topology": ("Whether the design survives the loss of a host, a location, or a provider.", "Fleet checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation, lists each rule the design breaks with the change that fixes it, and names the next node to add. It changes nothing."),
     "/security": ("Security patches and known vulnerabilities of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look. A vulnerability without a patch is fixed by upgrading to a newer signed release."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
     "/rollout": ("How an upgrade moves through the fleet.", "One host at a time is the default. In waves, Fleet changes several hosts together, waits after each wave, and halts when the changed hosts pass a limit."),
@@ -131,43 +142,29 @@ def table(headers: list[str], rows: list[list[str]], numeric: set[int] | None = 
     return f'<div class="tablewrap" role="region" tabindex="0" aria-label="{esc(label)}"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
-TOPOLOGY_DOT = {"online": "var(--success-dot)", "degraded": "var(--warning-dot)", "offline": "var(--danger-dot)", "unknown": "var(--subtle)"}
+# Phosphor Icons, regular weight (MIT): the monitor, sun, and moon of the theme button.
+THEME_ICONS = {
+    "system": "M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Z",
+    "light": "M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z",
+    "dark": "M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z",
+}
 
 
-def topology_svg(state: dict[str, Any], results: dict[str, bool], live: dict[str, str] | None = None, detail: dict[str, str] | None = None) -> str:
-    """Hosts by role, each a link to its page, with a dot for its live state (or the last check when nothing has been probed)."""
-    nodes = state["nodes"]
-    live, detail = live or {}, detail or {}
-    columns = [("Control", ["control"]), ("DNS", ["dns", "dns-edge"]), ("Edge", ["edge"]), ("Usage", ["usage"]), ("Telemetry", ["monitoring"])]
-    parts: list[str] = []
-    height = 80
-    placed: dict[str, tuple[int, int]] = {}
-    for col, (title, roles) in enumerate(columns):
-        x = 10 + col * 190
-        parts.append(f'<text x="{x}" y="18" font-weight="600">{esc(title)}</text>')
-        names = sorted(n for n, v in nodes.items() if v["role"] in roles)
-        for row, name in enumerate(names):
-            y = 30 + row * 46
-            placed[name] = (x, y)
-            kind = live.get(name) or ("unknown" if name not in results else ("online" if results[name] else "offline"))
-            word = wv.STATE_LABELS[kind][1]
-            parts.append(f'<a href="/nodes/{esc(name)}" aria-label="{esc(name)}, {esc(word)}"><title>{esc(name)}: {esc(word)}. {esc(detail.get(name, ""))}</title>'
-                         f'<rect class="box" x="{x}" y="{y}" width="170" height="36" rx="6"/><circle cx="{x + 14}" cy="{y + 18}" r="5" fill="{TOPOLOGY_DOT[kind]}" data-live-node="{esc(name)}" data-live-field="dot"/>'
-                         f'<text x="{x + 28}" y="{y + 22}">{esc(name[:20])}</text></a>')
-        height = max(height, 40 + len(names) * 46)
-    control = next((p for n, p in placed.items() if nodes[n]["role"] == "control"), None)
-    for name, (x, y) in placed.items():
-        if control and nodes[name]["role"] in {"edge", "dns", "dns-edge"}:
-            parts.insert(0, f'<line x1="{control[0] + 170}" y1="{control[1] + 18}" x2="{x}" y2="{y + 18}"/>')
-    width = 10 + len(columns) * 190
-    label = "Fleet topology: " + (", ".join(f"{n} ({v['role']})" for n, v in sorted(nodes.items())) or "no nodes")
-    return f'<svg role="group" aria-label="{esc(label)}" viewBox="0 0 {width} {height}" width="{width}" height="{height}">{"".join(parts)}</svg>'
+def theme_button() -> str:
+    """The icon button that cycles System, Light, and Dark; the style sheet shows the icon of the current choice."""
+    icons = "".join(f'<svg data-icon="{choice}" viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="{path}"/></svg>'
+                    for choice, path in THEME_ICONS.items())
+    return f'<button type="button" class="theme-toggle" data-theme-toggle data-choice="system" aria-label="Theme: System" title="Theme: System">{icons}</button>'
 
 
 class Job(Tracker):
     def __init__(self, job_id: str, title: str) -> None:
         super().__init__()
         self.id, self.title = job_id, title
+
+
+def season_head() -> str:
+    return '<script type="module" src="/assets/season.js"></script>' if (SEASON_ASSETS / "season.js").is_file() else ""
 
 
 class FleetWeb:
@@ -192,6 +189,9 @@ class FleetWeb:
         self.backup_history_error = ''
         self.patch_found: sp.PatchCheck | None = None
         self.patch_error = ""
+        self.topology_pairs: dict[str, Any] | None = None
+        self.topology_pairs_error = ""
+        self.topology_pairs_read = ""
 
     # -- engine access -----------------------------------------------------------------------------------
     def _engine(self, work: Path, log: Callable[[str], None] = lambda _m: None, progress: Tracker | None = None) -> FleetEngine:
@@ -253,7 +253,7 @@ class FleetWeb:
         return job
 
     # -- pages -------------------------------------------------------------------------------------------
-    def layout(self, path: str, title: str, body: str, flash: str = "", refresh: bool = False) -> str:
+    def layout(self, path: str, title: str, body: str, flash: str = "", refresh: bool = False, phase: str = "") -> str:
         titles = dict(PAGES)
         nav = "".join(
             f'<div class="nav-group"><span class="nav-label">{esc(label)}</span>'
@@ -264,11 +264,16 @@ class FleetWeb:
         meta = '<noscript><meta http-equiv="refresh" content="2"></noscript>' if refresh else ""
         what, how = HELP.get(path, ("", ""))
         lede = f'<p class="lede">{esc(what)}</p>' if what else ""
+        if phase:
+            marks = [("plan", "Plan"), ("confirm", "Confirm"), ("progress", "Progress")]
+            at = [k for k, _w in marks].index(phase)
+            notice += ('<ol class="phases" aria-label="Where this action stands">' + "".join(
+                f'<li{" aria-current=step" if i == at else ""} data-state="{"done" if i < at else ("now" if i == at else "next")}">{w}</li>' for i, (_k, w) in enumerate(marks)) + "</ol>")
         guide = f'<details class="help"><summary>About this page</summary><p>{esc(how)}</p></details>' if how else ""
         return (
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'{meta}<title>{esc(title)} - CDNFoundry Fleet</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/fleet.css"><script src="/assets/fleet.js" defer></script></head>'
-            f'<body><div class="shell"><aside class="side"><div class="brand">CDNFoundry Fleet</div><nav aria-label="Fleet">{nav}</nav></aside>'
+            f'{meta}<title>{esc(title)} - CDNFoundry Fleet</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/fleet.css"><script src="/assets/fleet.js" defer></script>{season_head()}</head>'
+            f'<body><div class="shell"><aside class="side"><div class="brand"><span>CDNFoundry Fleet</span>{theme_button()}</div><nav aria-label="Fleet">{nav}</nav></aside>'
             f'<main><header class="page-head"><h1>{esc(title)}</h1>{lede}</header>{notice}{guide}{body}</main></div></body></html>'
         )
 
@@ -288,19 +293,20 @@ class FleetWeb:
         snap = self.live.snapshot()
         running = next((j for j in self.jobs.values() if j.state == "running"), None)
         snap["job"] = {"id": running.id, "title": running.title, **running.snapshot()} if running else None
+        snap["map"] = wm.live_view(self.fleet_map(self.read(lambda e: e.state())))
         return json.dumps(snap)
 
     def logs_text(self, node: str, container: str) -> str:
         return self.read(lambda e: e.container_log(node, container))
 
-    def _topology(self, state: dict[str, Any]) -> str:
+    def fleet_map(self, state: dict[str, Any]) -> dict[str, Any]:
+        """The map model: states from the live probe and the last check, hardware from the last read, busy hosts from running actions."""
         results = self.results()
-        live = {n: wv.live_state(self.live.latest.get(n), results.get(n)) for n in state["nodes"]}
-        return topology_svg(state, results, live, self.live_detail(state))
+        busy = {st["node"] for job in self.jobs.values() if job.state == "running" for st in job.view()[0] if st["node"] and st["state"] == "running"}
+        return wm.build(state, live=self.live.latest, results=results, hardware=self.hardware(), installed=self.installed(), busy=busy, now=time.time(), interval=self.live.interval)
 
-    def live_detail(self, state: dict[str, Any]) -> dict[str, str]:
-        hw = self.live.inventory
-        return {n: " · ".join(x for x in (state["nodes"][n]["role"], state["nodes"][n]["public_ipv4"], f"{hw[n]['cpu_cores']} cores" if n in hw and hw[n].get("cpu_cores") else "", wv.memory(hw[n].get("mem_total_mb")) if n in hw and hw[n].get("mem_total_mb") else "") if x) for n in state["nodes"]}
+    def _topology(self, state: dict[str, Any]) -> str:
+        return wm.render(self.fleet_map(state))
 
     def _node_hardware(self, name: str, node: dict[str, Any]) -> str:
         i = self.hardware().get(name, {})
@@ -324,7 +330,7 @@ class FleetWeb:
             return '<p class="empty">No nodes yet. Add the control node on the Nodes page.</p>'
         results = self.results()
         groups = "<h2>Regions and PoPs</h2>" + wv.groups_table(nodes, table)
-        data = [{"name": n, "role": nodes[n]["role"], "inventory": hardware.get(n), "live": self.live.latest.get(n), "check": results.get(n)} for n in sorted(nodes)]
+        data = [{"name": n, "role": nodes[n]["role"], "location": nodes[n].get("location"), "provider": nodes[n].get("provider"), "inventory": hardware.get(n), "live": self.live.latest.get(n), "check": results.get(n)} for n in sorted(nodes)]
         online = sum(1 for d in data if wv.live_state(d["live"], d["check"]) in {"online", "degraded"})
         found = [{"level": f["level"], "text": f"{n}: {f['text']}"} for n in sorted(nodes) for f in inv.findings(nodes[n], hardware.get(n, {}))] + inv.fleet_findings(hardware)
         head = (wv.summary_strip(inv.totals(hardware), online, len(nodes)) if hardware else "")
@@ -332,6 +338,31 @@ class FleetWeb:
         if not hardware:
             return '<p class="empty">Fleet has not read any host yet. Reading is read-only and takes a few seconds per host.</p>' + groups + refresh
         return head + groups + "<h2>Needs attention</h2>" + wv.findings_list(found, "Nothing needs attention across the fleet.") + "<h2>Hosts</h2>" + wv.inventory_table(data, table) + refresh
+
+    def _topology_page(self, state: dict[str, Any]) -> str:
+        if not state["nodes"]:
+            return '<p class="empty">No nodes yet. Add the control node on the Nodes page, then the roles you plan to run, and this page reviews the design.</p>'
+        links = self.read(lambda e: last_status(e.work)) if network.enabled(state) else None
+        result = tp.review(state, self.hardware(), self.topology_pairs, nameservers_error=self.topology_pairs_error, links=links)
+        parts = [self._topology(state), wt.summary(result)]
+        if result["findings"]:
+            parts.append("<h2>Findings</h2>" + wt.findings_list(result["findings"]))
+        else:
+            parts.append('<p class="empty" data-testid="topology-clear">Every rule that ran passes. Nothing in the recorded design needs a change. The rules that did not run are listed below.</p>')
+        if result["next_node"]:
+            parts.append("<h2>Next node</h2>" + wt.next_node(result["next_node"]))
+        if result["skipped"]:
+            parts.append("<h2>Not checked</h2>" + wt.skipped_list(result["skipped"]))
+        read = f'Nameserver pairs read from the control plane at {esc(self.topology_pairs_read)}.' if self.topology_pairs is not None else "The nameserver pairs live in the control plane and have not been read in this session."
+        parts.append('<div class="actions">' + self.action_form("/topology/refresh", "Read the nameserver pairs", inline=True) + '<a class="btn" href="/inventory">Open Inventory to read hardware</a></div>'
+                     f'<p class="hint">{read} Reading is read-only.</p>')
+        if network.enabled(state):
+            parts.append("<h2>Private network links</h2>" + wt.links_section(network.section(state).get("links", {}), network.wanted(state), links, table)
+                         + '<div class="actions">' + self.action_form("/topology/links", "Check the links", inline=True) + "</div>")
+        if result["addresses"]:
+            parts.append("<h2>Shared nameserver addresses</h2>" + wt.addresses_table(result["addresses"], table))
+        parts.append("<h2>How each role is installed</h2>" + wt.install_table(result["install_paths"], table))
+        return "".join(parts)
 
     def _waves_choice(self) -> str:
         on = self.read(lambda e: e.rollout_settings()["mode"] == "waves")
@@ -669,7 +700,10 @@ class FleetWeb:
         for i, (label, ok, link, why) in enumerate(items):
             mark = state_word("ok", "Done") if ok else (state_word("warn", "Next") if i == first_open else state_word("", "Later"))
             rows.append(f'<li>{mark} <a href="{link}">{esc(label)}</a><span class="hint"> {esc(why)}</span></li>')
-        return '<h2>Your road to a running CDN</h2><ol class="roadmap">' + "".join(rows) + "</ol>"
+        road = '<ol class="roadmap">' + "".join(rows) + "</ol>"
+        if first_open is None:
+            return f'<details class="step" data-state="done"><summary>{state_word("ok", "Done")}<b>Your road to a running CDN</b><span class="step-result">All {len(items)} steps are done</span></summary><div class="step-body">{road}</div></details>'
+        return "<h2>Your road to a running CDN</h2>" + road
 
     def _key_help(self, state: dict[str, Any], key: str, have: dict[str, Any]) -> str:
         first = next(iter(sorted(state["nodes"])), None)
@@ -730,7 +764,7 @@ class FleetWeb:
         order = [n for i, n in enumerate(order) if n not in order[:i]]
         pending = [n for n in order if n not in done]
         have = self.read(lambda e: e.targets(state))
-        out = [self._resume_panel(order, done), self._roadmap(state, current), '<h2 id="connect">Step 1 of 2: prepare</h2><h3>a. Connect your hosts</h3>', self._key_help(state, self.fleet_public_key(), have)]
+        out = [self._resume_panel(order, done), self._roadmap(state, current)]
         rows = []
         for n in order:
             login = f"{have[n].user}@{have[n].host}:{have[n].port}" if n in have else None
@@ -746,25 +780,28 @@ class FleetWeb:
                 conn = state_word("bad", "Failed") + f"<br><b>{esc(title)}</b><br><span class=hint>{esc(advice)}</span>"
             rows.append([f'<a href="/nodes/{esc(n)}">{esc(n)}</a>', esc(nodes[n]["role"]), esc(login or nodes[n]["public_ipv4"]),
                          state_word("ok", "Installed") if n in done else state_word("warn", "Not installed"), conn])
-        out.append(table(["Host", "Role", "Login", "Install", "Connection"], rows, label="Hosts"))
+        connect = self._key_help(state, self.fleet_public_key(), have) + table(["Host", "Role", "Login", "Install", "Connection"], rows, label="Hosts")
         if any(n not in have for n in order):
-            out.append(self.action_form("/deploy/ssh-defaults", "Save this login for hosts without one", primary=True, fields=(
+            connect += self.action_form("/deploy/ssh-defaults", "Save this login for hosts without one", primary=True, fields=(
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
-                '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"><span class="tip"><span>Change it if your servers do not use 22. You can set a different port per host on its page.</span></span></label>')))
-        out.append(self.action_form("/deploy/test", "Test connections", primary=all(n in have for n in order)))
-        out.append('<h3 id="dns">b. DNS names and certificates</h3><p>Caddy gets Let\'s Encrypt certificates for <b>control</b>, <b>grafana</b>, and <b>telemetry</b> when the control node starts. '
-                   'That works only if 1.1.1.1 sees those names pointing at the host. See <a href="/dns">DNS names</a> for the exact records and a check, or '
-                   'put your own certificates on the <a href="/tls">Certificates</a> page to skip it.</p>')
-        out.append('<h3 id="release">d. Release</h3>')
+                '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"><span class="tip"><span>Change it if your servers do not use 22. You can set a different port per host on its page.</span></span></label>'))
+        connect += self.action_form("/deploy/test", "Test connections", primary=all(n in have for n in order))
+        connected = bool(order) and all(self.connections.get(n, (False, ""))[0] for n in order)
+        dns = ('<p>Caddy gets Let\'s Encrypt certificates for <b>control</b>, <b>grafana</b>, and <b>telemetry</b> when the control node starts. '
+               'That works only if 1.1.1.1 sees those names pointing at the host. See <a href="/dns">DNS names</a> for the exact records and a check, or '
+               'put your own certificates on the <a href="/tls">Certificates</a> page to skip it.</p>')
+        steps = [("connect", "Step 1 of 2, a: Connect your hosts", connect, connected, f"{len(order)} host(s) connected"),
+                 ("dns", "Step 1 of 2, b: DNS names and certificates", dns, self._dns_ok(state), "Names point to your hosts, or your own certificates are used")]
         if current is None:
             target = self.read(lambda e: e.target_release())
-            out.append(f"<p>Fleet installs release <b>{esc(target)}</b> (the release you chose at setup). It looks up the published images and signs the release for you. Nothing to paste.</p>"
-                       + self.action_form("/upgrade/first", f"Use release {target}", primary=True)
-                       + self._manual_release('/upgrade/first', "/deploy"))
+            release = (f"<p>Fleet installs release <b>{esc(target)}</b> (the release you chose at setup). It looks up the published images and signs the release for you. Nothing to paste.</p>"
+                       + self.action_form("/upgrade/first", f"Use release {target}", primary=True) + self._manual_release('/upgrade/first', "/deploy"))
+            steps.append(("release", "Step 1 of 2, d: Release", release, False, ""))
+            out.append(self._steps(steps))
             return "".join(out) + '<p class="empty">Step 2 opens when the release is set.</p>'
-        out.append(f"<p>{state_word('ok', 'Done')} Release to install: <b>{esc(current['release'])}</b></p>")
-        out.append('<h3 id="review">e. Review and confirm</h3>')
+        steps.append(("release", "Step 1 of 2, d: Release", "", True, f"Release to install: {current['release']}"))
         if not pending:
+            out.append(self._steps(steps))
             return "".join(out) + '<p class="attention">Every host is installed. Use <a href="/config">Config</a> to deploy changed configuration or <a href="/upgrade">Upgrade</a> for a new release.</p>'
         fields = ""
         for n in pending:
@@ -773,10 +810,22 @@ class FleetWeb:
                            f'<label>Country code<input name="country:{esc(n)}" maxlength="2" required pattern="[A-Za-z]{{2}}" placeholder="DE" autocomplete="off"></label>'
                            f'<label>Continent code<input name="continent:{esc(n)}" maxlength="2" required pattern="[A-Za-z]{{2}}" placeholder="EU" autocomplete="off"></label></fieldset>')
         ready = all(self.connections.get(n, (False, ""))[0] for n in pending)
-        if not ready:
-            out.append('<p class="empty">Run <b>Test connections</b> above and get every host to Connected. Then you can review.</p>')
-        out.append(self.action_form("/deploy/review", f"Step 2: review the deployment of {len(pending)} host(s)", primary=ready, fields=fields))
+        review = '' if ready else '<p class="empty">Run <b>Test connections</b> above and get every host to Connected. Then you can review.</p>'
+        review += self.action_form("/deploy/review", f"Step 2: review the deployment of {len(pending)} host(s)", primary=ready, fields=fields)
+        steps.append(("review", "Step 2: Review and confirm", review, False, ""))
+        out.append(self._steps(steps))
         return "".join(out)
+
+    @staticmethod
+    def _steps(steps: list[tuple[str, str, str, bool, str]]) -> str:
+        """Setup steps as one list: a step that is done collapses to its title and result, the first step still to do is marked Next and every other open step stays expanded."""
+        first = next((i for i, st in enumerate(steps) if not st[3]), None)
+        parts = []
+        for i, (anchor, title, body, done, result) in enumerate(steps):
+            mark = state_word("ok", "Done") if done else (state_word("warn", "Next") if i == first else state_word("", "Later"))
+            parts.append(f'<details class="step" id="{anchor}" data-state="{"done" if done else "open"}"{"" if done else " open"}><summary>{mark}<b>{esc(title)}</b>'
+                         + (f'<span class="step-result">{esc(result)}</span>' if done and result else "") + f'</summary><div class="step-body">{body}</div></details>')
+        return '<div class="steps">' + "".join(parts) + "</div>"
 
     def csrf_field(self) -> str:
         return f'<input type="hidden" name="csrf" value="{esc(self.csrf)}">'
@@ -786,13 +835,94 @@ class FleetWeb:
         return (f'<form class="{"inline" if inline else "stack"}" method="post" action="{action}">{self.csrf_field()}{fields}{typed}'
                 f'<button{" class=primary" if primary else ""}>{esc(label)}</button></form>')
 
+    def _lifecycle_plan(self, plan: Any) -> str:
+        if plan.refusal:
+            return f'<p class="hint" data-testid="lifecycle-refusal">Not possible now: {esc(plan.refusal)}</p>'
+        return "<ol>" + "".join(f"<li>{esc(s.label)}" + (f' <span class="hint">({esc(s.detail)})</span>' if s.detail else "") + "</li>" for s in plan.steps) + "</ol>"
+
+    def _nameserver_section(self, state: dict[str, Any], name: str, node: dict[str, Any]) -> str:
+        """The platform nameserver names this DNS node answers for and the shared addresses it serves, read from the inventory."""
+        if node["role"] not in {"dns", "dns-edge"}:
+            return ""
+        held = [f"{label}.{state['global']['platform_domain']}" for label, holder in mg.nameserver_holders(state).items() if holder == name]
+        shared = mg.shared_addresses(state)
+        mine = [address for address, nodes in shared.items() if name in nodes]
+        parts = ['<h2 id="nameservers">Nameserver addresses</h2>']
+        parts.append(f"<p>Answers for the platform nameserver {', '.join(f'<b>{esc(h)}</b>' for h in held)}.</p>" if held else "<p>Holds no platform nameserver name.</p>")
+        if mine:
+            rows = [[esc(address), esc(", ".join(n for n in shared[address] if n != name)) or "-", str(len(shared[address]))] for address in mine]
+            parts.append(table(["Shared address", "Also served by", "Nodes"], rows, numeric={2}, label="Shared addresses this node serves"))
+            parts.append('<p class="hint">Fleet records these from you. It never announces or withdraws a route: stop announcing an address from this node yourself before you remove it.</p>')
+        else:
+            parts.append('<p class="hint" data-testid="no-shared-addresses">This node serves no shared address. If several DNS nodes announce one address, record them with <code>node nameservers --address ADDRESS --nodes a,b,c</code>.</p>')
+        return "".join(parts)
+
+    def _private_address_section(self, name: str, node: dict[str, Any]) -> str:
+        """The address other hosts of the fleet reach this one at on the private network."""
+        if node["role"] not in {"control", "application", "database", "observability", "monitoring", "hub", "clickhouse", "clickhouse-keeper"}:
+            return ""
+        return ('<h2 id="private-address">Private network</h2>' + self.action_form(f"/nodes/{esc(name)}/private-address", "Save private address", fields=(
+            f'<label>Private address<input name="private_address" value="{esc(node.get("private_address", ""))}" required autocomplete="off" placeholder="10.20.0.10">'
+            '<span class="tip"><span>Traffic between this host and the others stays on this network. Not needed when the private network is on.</span></span></label>')))
+
+    def _application_server_section(self, name: str, node: dict[str, Any]) -> str:
+        """The optional Octane mode of a control or application node."""
+        if node["role"] not in octane.ROLES:
+            return ""
+        current = node.get(octane.FIELD) or octane.FPM
+        options = "".join(f'<option value="{mode}"{" selected" if mode == current else ""}>{label}</option>' for mode, label in ((octane.FPM, "PHP-FPM (default)"), (octane.OCTANE, "Octane (Swoole)")))
+        return ('<h2 id="application-server">Application server</h2>' + self.action_form(f"/nodes/{esc(name)}/application-server", "Save application server", fields=(
+            f'<label>Serves the panels and the API<select name="application_server">{options}</select>'
+            '<span class="tip"><span>Octane answers faster and needs about 0.5 to 1 GB more memory. The edge agents keep using PHP-FPM. Deploy changed configs to apply.</span></span></label>')))
+
+    def _lifecycle_section(self, name: str, node: dict[str, Any]) -> str:
+        """Add, remove and re-role this node without interrupting traffic: each change shows its plan, and runs only from here or the CLI."""
+        from . import node_lifecycle as nl
+
+        role = node["role"]
+        if role == "control":
+            return ""  # the HA page runs the control node changes
+        ops_plans, installed, last = self.read(lambda e: (
+            {change: e.node_lifecycle_ops().plan(change, name, target) for change, target in
+             [("add", None), ("remove", None)] + [("change-role", r) for a, r in sorted(nl.ROLE_CHANGES) if a == role]},
+            name in e.installed(), e.node_lifecycle_ops().last_change()))
+        geo = ('<label>Country code<input name="country" maxlength="2" required autocomplete="off" placeholder="DE"><span class="tip"><span>Places the PoP in Geo-DNS.</span></span></label>'
+               '<label>Continent code<input name="continent" maxlength="2" required autocomplete="off" placeholder="EU"></label>')
+        parts = ['<h2 id="change">Change without interrupting traffic</h2>']
+        if last and last.get("status") in nl.UNFINISHED:
+            parts.append(f'<p class="hint" data-testid="lifecycle-unfinished">The last change ({esc(last["action"])} {esc(last["node"])}) is {esc(last["status"])}. Roll it back before another change.</p>'
+                         + self.action_form("/nodes/lifecycle/rollback", "Roll back the last change", confirm="ROLLBACK"))
+        # An application node stays held until "Add this node" has seen it answer, also after a first deploy installed it.
+        if not installed or (role == "application" and node.get("draining")):
+            plan = ops_plans["add"]
+            parts.append("<h3>Add to the fleet</h3>" + self._lifecycle_plan(plan))
+            if not plan.refusal:
+                parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/add", "Add this node", primary=True, fields=geo if role in nl.EDGE_ROLES else ""))
+            return "".join(parts)
+        for change, plan in ops_plans.items():
+            if change == "add":  # an installed node has nothing to add
+                continue
+            if change == "remove":
+                parts.append("<h3>Remove from the fleet</h3>" + self._lifecycle_plan(plan))
+                if not plan.refusal:
+                    drain = ('<label>Minimum drain (seconds)<input name="drain_seconds" type="number" min="0" max="86400" placeholder="300">'
+                             '<span class="tip"><span>Fleet waits at least the TTL of the routing records.</span></span></label>') if role in nl.EDGE_ROLES else ""
+                    parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/remove", "Remove this node", fields=drain, confirm=f"REMOVE {name}"))
+            else:
+                target = plan.replacement
+                parts.append(f"<h3>Change the role to {esc(target)}</h3>" + self._lifecycle_plan(plan))
+                if not plan.refusal:
+                    fields = f'<input type="hidden" name="role" value="{esc(target)}">' + (geo if target in nl.EDGE_ROLES and role not in nl.EDGE_ROLES else "")
+                    parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/change-role", f"Change the role to {target}", fields=fields, confirm=f"{target.upper()} {name}"))
+        return "".join(parts)
+
     def page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
         flash = (query.get("msg") or [""])[0]
         if path.startswith("/jobs/"):
             job = self.jobs.get(path.split("/")[2])
             if job is None:
                 return 404, self.layout(path, "Not found", '<p class="empty">That action is not known. Fleet keeps the latest actions only; older ones are in <a href="/history">History</a>.</p>')
-            return 200, self.layout(path, job.title, self._job_view(job), refresh=job.state == "running")
+            return 200, self.layout(path, job.title, self._job_view(job), refresh=job.state == "running", phase="progress")
         state, current, previous, history = self.read(lambda e: (e.state(), e.release_manifest(), e.release_manifest("previous"), None))
         nodes = state["nodes"]
         if path == "/":
@@ -824,7 +954,7 @@ class FleetWeb:
                          + "</p>")
             probe = self.action_form("/live/refresh", "Probe now", inline=True)
             recent = [wv.history_entry(h) for h in self.vault.history(8)]
-            body = (self._roadmap(state, current) + kpis + '<h2>Topology</h2><div class="topology" role="region" tabindex="0" aria-label="Topology diagram">' + self._topology(state) + "</div>" + '<div class="live-row">' + live_line + probe + "</div>"
+            body = (self._roadmap(state, current) + kpis + '<h2>Fleet map</h2>' + self._topology(state) + '<div class="live-row">' + live_line + probe + "</div>"
                     + "<h2>Needs attention</h2>" + needs + '<div class="actions">' + self.action_form("/check", "Run check of the whole stack", primary=True, inline=True) + "</div>"
                     + '<h2>Recent activity</h2>' + wv.activity(recent) + '<p><a href="/history">All history</a></p>')
             return 200, self.layout(path, "Overview", body, flash)
@@ -846,8 +976,14 @@ class FleetWeb:
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
                 '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
-                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>object-store</option></select></label>'
+                '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option><option>database</option><option>observability</option><option>clickhouse</option><option>clickhouse-keeper</option></select></label>'
+                '<label class="check"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it. An application node is always held.</span></span></label>'
+                '<label>Region<input name="region" value="global" required autocomplete="off" placeholder="eu"><span class="tip"><span>The area the host serves. Hubs are chosen per region.</span></span></label>'
+                '<label>Location<input name="location" autocomplete="off" placeholder="frankfurt"><span class="tip"><span>The site or city that holds the host. Leave empty to use the region. The topology review treats hosts in one location as one failure.</span></span></label>'
+                '<label>Provider<input name="provider" autocomplete="off" placeholder="example-cloud"><span class="tip"><span>Optional. Who owns the host or its network. The topology review compares it.</span></span></label>'
                 '<label>Public IPv4<input name="public_ipv4" required autocomplete="off" placeholder="203.0.113.21"></label>'
+                '<label>Private address<input name="private_address" autocomplete="off" placeholder="10.20.0.11"><span class="tip"><span>Application and database nodes. The address on the private network they share with the control node.</span></span></label>'
+                '<label>Database member<select name="database_member"><option value="">Not a database node</option><option>standby</option><option>witness</option><option>replica</option></select><span class="tip"><span>Database nodes only. The command <b>database enable</b> installs them.</span></span></label>'
                 '<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="22" required placeholder="22"></label>'
                 '<label>SSH user<input name="ssh_user" value="root" required autocomplete="off" placeholder="root"></label>'
             )
@@ -870,21 +1006,24 @@ class FleetWeb:
                 f'<label>SSH user<input name="ssh_user" value="{esc(login.user if login else "root")}" required autocomplete="off" placeholder="root"><span class="tip"><span>root, or a user with passwordless sudo.</span></span></label>'
                 f'<label>Address<input name="ssh_host" value="{esc(login.host if login else node["public_ipv4"])}" required autocomplete="off" placeholder="203.0.113.21"></label>'
                 f'<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="{login.port if login else 22}" required placeholder="22"></label>'))
-            facts = table(["Role", "Host", "IPv4", "Release"], label="Node facts", rows=[[esc(node["role"]), esc(node["hostname"]), esc(node["public_ipv4"]), esc(node["release"])]])
+            facts = (table(["Role", "Host", "IPv4", "Release"], label="Node facts", rows=[[esc(node["role"]), esc(node["hostname"]), esc(node["public_ipv4"]), esc(node["release"])]])
+                     + self._nameserver_section(state, name, node))
             if login is None:
                 return 200, self.layout(path, name, facts + "<h2>SSH login</h2><p>Fleet has no login saved for this host. Save one, then add the Fleet key on the <a href=\"/deploy#connect\">Deploy page</a>.</p>" + ssh_form, flash)
             plan = self.read(lambda e: e.bootstrap_plan(name))
             enroll = any(s.kind == "enroll" for s in plan.steps)
             geo = ('<label>Country code<input name="country" value="US" maxlength="2" required placeholder="US"><span class="tip"><span>Places this PoP in Geo-DNS.</span></span></label>'
                    '<label>Continent code<input name="continent" value="NA" maxlength="2" required placeholder="NA"></label>') if enroll else ""
-            body = (facts + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
+            body = (facts + self._lifecycle_section(name, node) + self._private_address_section(name, node) + self._application_server_section(name, node) + self._node_hardware(name, node) + "<h2>SSH login</h2>" + f"<p>Fleet logs in as <b>{esc(login.user)}@{esc(login.host)}:{login.port}</b>. The Fleet key must be on this host (see the <a href=\"/deploy#connect\">Deploy page</a>).</p>" + ssh_form
                     + "<h2>Install only this host</h2><p>Most people use the <a href=\"/deploy\">Deploy page</a> to install everything in order.</p><ol>" + "".join(f"<li>{esc(s.label())}</li>" for s in plan.steps) + "</ol>"
-                    + self.action_form(f"/nodes/{esc(name)}/bootstrap", "Install and start this node", primary=True, fields=geo)
+                    + self.action_form(f"/nodes/{esc(name)}/bootstrap", "Install and start this node", primary=node["role"] == "control", fields=geo)
                     + '<h2>Recover after a reboot</h2><p>Restore this host\'s saved runtime keys and start stopped containers from its installed release.</p>'
                     + self.action_form(f"/nodes/{esc(name)}/recover", "Recover this host"))
             return 200, self.layout(path, name, body, flash)
         if path == "/inventory":
             return 200, self.layout(path, "Inventory", self._inventory_page(nodes), flash)
+        if path == "/topology":
+            return 200, self.layout(path, "Topology", self._topology_page(state), flash)
         if path == "/security":
             return 200, self.layout(path, "Security", self._patches_page(current) + "<h2>Known vulnerabilities</h2>" + self._vulnerabilities(current), flash)
         if path == "/upgrade":
@@ -983,6 +1122,21 @@ class FleetWeb:
         if path == "/live/refresh":
             threading.Thread(target=self.live.refresh, daemon=True).start()
             return "/", "Probing every host now. The numbers update in a few seconds."
+        if path == "/topology/refresh":
+            def read_pairs(e: FleetEngine) -> str:
+                try:
+                    answer = e.nameserver_addresses()
+                except FleetError as exc:
+                    self.topology_pairs_error = str(exc)[:200]
+                    raise
+                self.topology_pairs, self.topology_pairs_error, self.topology_pairs_read = answer, "", time.strftime("%Y-%m-%d %H:%M")
+                return f"{len(answer.get('nameservers', []))} nameserver address entries read"
+            return job("Read the nameserver pairs", read_pairs, "topology")
+        if path == "/topology/links":
+            def check_links(e: FleetEngine) -> str:
+                found = e.network_ops().status()["links"]
+                return f"{len(found)} links, {sum(1 for row in found if row['problem'])} with a problem"
+            return job("Check the private network links", check_links, "topology")
         if path == "/inventory/refresh":
             return job("Read the hardware of every host", lambda e: f"{len(e.collect_inventory())} host(s) read", "inventory")
         if path.startswith("/nodes/") and path.endswith("/inventory"):
@@ -1079,7 +1233,7 @@ class FleetWeb:
                     "and stop at the first failure. Nothing has been sent to any host yet.</p>" + local_note + sections
                     + self.action_form("/deploy/run", "Deploy to servers", primary=True, confirm="DEPLOY", fields=f'<input type="hidden" name="token" value="{esc(token)}">')
                     + '<p><a href="/deploy">Go back and change something</a></p>')
-            raise _Render(self.layout("/deploy", "Review and confirm", body))
+            raise _Render(self.layout("/deploy", "Review and confirm", body, phase="confirm"))
         if path == "/deploy/run":
             need("DEPLOY")
             plan = self.pending_deploy.pop(form.get("token", ""), None)
@@ -1104,14 +1258,51 @@ class FleetWeb:
                     e.forget_deploy()
                 return outcome if outcome is not None else "Installation finished"
             return job("Continue the installation", resume, "deploy")
+        if path.startswith("/nodes/") and path.endswith("/private-address"):
+            name = path.split("/")[2]
+            with self.exclusive(), self.vault.session() as work:
+                engine = self._engine(work)
+                engine.store.update_node(engine.state(), name, {"private_address": form["private_address"].strip()})
+            self.vault.record("update-node", json.dumps({"operator": self.operator, "title": f"Set the private address of {name}"}))
+            return f"/nodes/{name}", "Saved. Deploy the changes to apply it."
+        if path.startswith("/nodes/") and path.endswith("/application-server"):
+            name = path.split("/")[2]
+            mode = form.get("application_server", "")
+            if mode not in octane.MODES:
+                raise ValidationError("Choose PHP-FPM or Octane")
+            with self.exclusive(), self.vault.session() as work:
+                engine = self._engine(work)
+                engine.store.update_node(engine.state(), name, {octane.FIELD: mode})
+            self.vault.record("update-node", json.dumps({"operator": self.operator, "title": f"Set the application server of {name} to {mode}"}))
+            return f"/nodes/{name}", "Saved. Run Deploy changed configs to apply it."
         if path == "/nodes/add":
             with self.exclusive(), self.vault.session() as work:
                 engine = self._engine(work)
                 name = form["name"]
-                engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "public_ipv4": form["public_ipv4"]})
+                region = form.get("region", "").strip() or "global"
+                extra = {key: form[key].strip() for key in ("location", "provider", "private_address", "database_member") if form.get(key, "").strip()}
+                engine.store.add_node(engine.state(), {"name": name, "role": form["role"], "region": region, "public_ipv4": form["public_ipv4"], **extra, **({"draining": True} if form.get("draining") else {})})
                 engine.set_node_ssh(name, form["public_ipv4"], int(form["ssh_port"]), form["ssh_user"])
             self.vault.record("add-node", json.dumps({"operator": self.operator, "title": f"Add node {name}"}))
             return f"/nodes/{name}", f"Added {name}. Review the plan, then install."
+        if path == "/nodes/lifecycle/rollback":
+            need("ROLLBACK")
+            return job("Roll back the last node change", lambda e: json.dumps(e.node_lifecycle_ops().rollback()), "node-rollback")
+        if path.startswith("/nodes/") and "/lifecycle/" in path:
+            name, change = path.split("/")[2], path.rsplit("/", 1)[1]
+            if change == "add":
+                return job(f"Add {name}", lambda e: json.dumps(e.node_lifecycle_ops().add(name, country=form.get("country"), continent=form.get("continent"))), "node-add")
+            if change == "remove":
+                need(f"REMOVE {name}")
+                seconds = int(form["drain_seconds"]) if form.get("drain_seconds") else None
+                if seconds is not None and not 0 <= seconds <= 86400:
+                    raise ValidationError("The minimum drain must be between 0 and 86400 seconds")
+                return job(f"Remove {name}", lambda e: json.dumps(e.node_lifecycle_ops().remove(name, drain_seconds=seconds)), "node-remove")
+            if change == "change-role":
+                role = form.get("role", "")
+                need(f"{role.upper()} {name}")
+                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"))), "node-change-role")
+            raise ValidationError("Unknown node change")
         if path.startswith("/nodes/") and path.endswith("/bootstrap"):
             name = path.split("/")[2]
             def install(e: FleetEngine) -> Any:
@@ -1133,7 +1324,7 @@ class FleetWeb:
                     + "".join(f"<p class=hint>Unchanged, not restarted: {esc(n)}</p>" for n in plan.skipped)
                     + (self._waves_preview(plan) if plan.steps else "")
                     + (self.action_form("/upgrade/apply", "Upgrade the fleet", primary=True, fields=f'<input type="hidden" name="token" value="{esc(token)}">' + self._waves_choice()) if plan.steps else ""))
-            raise _Render(self.layout("/upgrade", "Upgrade plan", body))
+            raise _Render(self.layout("/upgrade", "Upgrade plan", body, phase="confirm"))
         if path == "/upgrade/first":
             document = self._release_document(form)
             return self._sync("set-release", lambda e: e.set_release(document), "/deploy", f"Release {document['manifest']['release']} set. Review the deployment below.")
@@ -1176,7 +1367,7 @@ class FleetWeb:
             body = ("<h2>Plan</h2>" + steps + ("<h2>Service-level impact</h2><p class=\"hint\">The minimum safe action per service. A host whose change is only the firewall, only documentation and scripts, or only files that named services read "
                     "is activated narrowly (" + esc(", ".join(narrow.values())) + "); every other host is still activated as a whole.</p>" + impact_table if rows else "")
                     + (self.action_form("/config/apply", "Deploy the changes", primary=True) if plan.steps else ""))
-            raise _Render(self.layout("/config", "Config plan", body))
+            raise _Render(self.layout("/config", "Config plan", body, phase="confirm"))
         if path == "/config/apply":
             return job("Deploy changed configs", lambda e: e.apply_config(), "config")
         if path == "/recover":
@@ -1322,7 +1513,7 @@ class FleetWeb:
                 raise ValidationError("The check has expired; check for a security patch again")
             current, state = self.read(lambda e: (e.release_manifest() or {}, e.state()))
             order = order_nodes(state["nodes"], ha_standby=(state.get("ha") or {}).get("standby"))
-            raise _Render(self.layout("/security", f"Install plan for {found.patch}", wp.plan_body(found, current, order, self.action_form)))
+            raise _Render(self.layout("/security", f"Install plan for {found.patch}", wp.plan_body(found, current, order, self.action_form), phase="confirm"))
         if path == "/patches/install":
             tag = form["patch"]
             return job(f"Install security patch {tag}", lambda e: self._install_patch(e, tag), "security-patch")
@@ -1437,6 +1628,13 @@ def make_server(web: FleetWeb, host: str = LOOPBACK, port: int = 8765) -> http.s
                 return self._send(200, (ASSETS / "fleet.css").read_text(), "text/css")
             if url.path == "/assets/fleet.js":
                 return self._send(200, (ASSETS / "fleet.js").read_text(), "text/javascript")
+            if url.path.startswith("/assets/season/"):
+                name = url.path.removeprefix("/assets/season/")
+                if name not in SEASON_FILES or not (SEASON_ASSETS / name).is_file():
+                    return self._send(404, "Not found", "text/plain")
+                return self._send(200, (SEASON_ASSETS / name).read_text(encoding="utf-8"), SEASON_FILES[name] + "; charset=utf-8")
+            if url.path == "/assets/season.js":
+                return self._send(200, (ASSETS / "season.js").read_text(), "text/javascript")
             if url.path == "/assets/favicon.svg":
                 return self._send(200, (ASSETS / "favicon.svg").read_text(), "image/svg+xml")
             parts = url.path.strip("/").split("/")

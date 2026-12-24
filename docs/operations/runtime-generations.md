@@ -7,6 +7,10 @@ description: Durable publication, validation, recovery, retention, and rollback 
 
 This page explains how an edge agent stores and switches the configuration its gateway and cells serve, and what you do if that storage breaks. You do not need to act in normal operation.
 
+For example, the agent is writing a new certificate for `www.example.com` when the host loses power. It writes a complete new copy of the configuration first and switches to it in one step. After the restart the host has either the old copy or the new one, never half of each.
+
+**When it fails:** the edge keeps serving the previous valid copy. Every edge works this way, with nothing to turn on. The optional [runtime store](#the-runtime-store) is a separate setting.
+
 The edge agent publishes the gateway and every cell runtime (an OpenResty cell is one bounded web-serving process group on the edge) as one immutable generation. The control plane (Laravel) still owns desired state and signed artifacts. This local layout is derived and can be rebuilt.
 
 ## On-disk format
@@ -162,6 +166,21 @@ This is for one node at a time, after the [runtime store](#the-runtime-store) is
 
 A `change_log_shadow_difference` event means the log and the artifacts built different records for one domain. The artifact keeps serving that domain. Keep the node on, collect the event, and report it as a defect: it must be zero before the artifacts can be retired.
 
+### Let the host acknowledge from the log
+
+When every node fills its store from the log and reports no difference, you can stop waiting for artifacts:
+
+<div class="steps">
+
+1. Check that every edge agent runs the same release as the control plane. An older agent skips placement objects.
+2. In **Settings → Platform settings**, turn on **Publish placement to the change log**. The global reconcile writes every host and every domain once.
+3. Wait for `edges.change_log_served_sequence` of each node to reach the newest published sequence. In `capacity.change_log_shadow`, `refused` is empty, `refused_more` is false, and `differences` is 0.
+4. Turn on **Acknowledge by change log sequence**. A changed domain becomes active once the nodes serve its sequence.
+
+</div>
+
+To go back, turn both settings off. Hosts are judged by their artifacts again, which were delivered all along. See [placement in the log](../architecture/change-log.md#placement-in-the-log).
+
 ### Turn the log mode off
 
 Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=false` and deploy the node. The next activation builds every record from the artifacts alone and the node serves exactly as it did before. The `change-log-state` directory in the agent state volume can stay; the agent catches up from it when the switch is on again, or you can delete it to start from the first segment.
@@ -174,6 +193,25 @@ Run `update-node --node NAME --extra-env EDGE_STORE_FROM_CHANGE_LOG=false` and d
 | `change_log_apply_stalled` | A verified segment does not follow the applied position, so the agent cannot apply it. It tries again after 30 seconds, doubling to 5 minutes, and the artifacts keep serving. If it persists, stop the agent, delete `change-log-state` from the state volume, and start it |
 | `change_log_apply_failed` | A fetch or the write failed, for example an object that does not match its digest. Nothing was applied. The agent tries the next source |
 | `change_log_segment_refused` | The segment failed signature or chain verification, as for any agent following the log |
+
+### Purge on the log
+
+Edges can read purges from the signed [purge log](../architecture/change-log.md#the-purge-log) instead of receiving one task for each purge. It needs the runtime store on the node. It is off by default, and nodes with it off keep receiving tasks, so a mixed fleet works.
+
+<div class="steps">
+
+1. Upgrade the control plane, hubs, edge agents, and cells to one release that has the purge log.
+2. [Turn the runtime store on](#turn-the-runtime-store-on) for the node, if it is off.
+3. In the admin panel, open **Settings**, turn **Deliver purges on the log** on in the **Purge log** group, and save.
+4. On the control node, run `cdnfoundry-fleet update-node --node NAME --extra-env EDGE_PURGE_MARKERS=true`, then deploy the node.
+
+</div>
+
+**Check it:** after the node's next heartbeat, a new URL purge creates no task for that node, its status reaches `succeeded`, and a request for the URL is a `MISS`. The control database holds the node's position in `edges.purge_log_applied_sequence`.
+
+**Turn it off:** set `EDGE_PURGE_MARKERS=false` for the node and deploy it. Keep `EDGE_RUNTIME_STORE` on: the cells keep honouring the markers already in the store. The next heartbeat hands the node back to tasks, including tasks for open purges it had not applied. If you also turn the runtime store off, purge everything for the affected domains afterwards. Turning the **Purge log** setting off returns every node to tasks and keeps already written log entries readable.
+
+A purge on the log stays `running` while a following node has not applied it, as a task purge does for a node that is down. It no longer waits for a node that is disabled or removed.
 
 ### Settings
 

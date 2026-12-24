@@ -9,16 +9,24 @@ description: How zones reach the DNS nodes, how convergence is reported, and how
 
 CDNFoundry answers DNS queries on DNS nodes. Laravel never talks to them. It writes each zone (the records of one domain) to one private PowerDNS primary on the control host. Each DNS node is a PowerDNS secondary that pulls the zones it serves. This page explains the flow, how to register the primary and a node, how to check that nodes are current, and what happens when one is lost.
 
+For example, you change the address of `www.example.com` to `192.0.2.10`. Laravel writes the change to the primary, and each DNS node pulls it. A resolver can ask any node and gets the new address once that node has it.
+
+**When it fails:** if one node stops, resolvers ask the others. If the primary stops, the nodes keep answering with the zones they already have, and new changes wait. See [Lose a node, or the primary](#lose-a-node-or-the-primary).
+
+**Who needs this page:** every installation has these parts. Fleet sets them up, so read the manual steps only when you add them by hand.
+
 **You need:** a running control host, administrator access, and for a node, a PoP host that runs the edge agent.
 
 The primary is hidden: it answers no public queries. The control plane never calls a node, and a node needs no API gateway, no certificate, and no `dns-api-N` name.
 
 ```mermaid
 flowchart LR
+    accTitle: Default DNS zone distribution
+    accDescr: Laravel writes zones to the hidden primary through the private PowerDNS API. Each DNS node pulls the catalog zone and the zones from the primary with TSIG-signed transfers. A PoP agent on each node reads a changes feed from Laravel over mTLS and asks the local PowerDNS API to pull a zone.
     Laravel["Laravel (Horizon)"] -->|"PowerDNS API, private network"| Primary["pdns-primary (control host)"]
-    Primary -->|"catalog zone + zones, TSIG-signed, TCP 5300"| Node1["DNS node 1"]
-    Primary --> Node2["DNS node 2"]
-    Primary --> NodeN["DNS node N"]
+    Node1["DNS node 1"] -->|"pulls catalog zone + zones, TSIG-signed, TCP 5300"| Primary
+    Node2["DNS node 2"] --> Primary
+    NodeN["DNS node N"] --> Primary
     Agent["PoP agent on each node"] -->|"changes feed over mTLS"| Laravel
     Agent -->|"local API: pull zone"| Node1
 ```
@@ -64,7 +72,9 @@ To check it worked, open the cluster: **Health** shows a healthy test result.
 
 ## Add a node
 
-Run the `dns` Compose profile on a PoP host that also runs the edge agent. Set `EDGE_DNS_API_URL` and `EDGE_DNS_API_KEY` on that host. The Fleet tool does this for nodes with the `dns-edge` role.
+Run the `dns` Compose profile on a PoP host that also runs the edge agent. Set `EDGE_DNS_API_URL` and `EDGE_DNS_API_KEY` on that host. The Fleet tool does this for nodes with the `dns-edge` role. With Fleet, add the node with `node add`, or give a PoP DNS with `node change-role --role dns-edge`. See [Add, remove, or re-role a node](node-changes.md).
+
+Fleet keeps `ns1` and `ns2` on the nodes that hold them when you add a DNS node. Move a name only with [the nameserver procedure](node-changes.md#move-ns1-or-ns2). An address that several DNS nodes announce is a [shared nameserver address](node-changes.md#shared-nameserver-addresses). To decide how many nodes, names, and pairs to run and where, see [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md).
 
 On its first synchronization, the agent installs the transfer key and creates the catalog consumer. The node then fills itself with zones. It keeps them in a local SQLite store that the primary can always rebuild, so a node needs no database and no backup.
 
@@ -99,11 +109,13 @@ In this mode the primary stores its zones in the PowerDNS LMDB backend instead o
 
 ```mermaid
 flowchart LR
+    accTitle: Zone distribution with Lightning Stream
+    accDescr: Laravel writes zones to the primary, which stores them in LMDB. A Lightning Stream container copies the database to the object store as snapshots, and a receiving container beside each DNS node reads the snapshots into that node's LMDB database.
     Laravel["Laravel (Horizon)"] -->|"PowerDNS API, batched on the bulk lane"| Primary["pdns-primary (LMDB)"]
     Primary --- LSP["pdns-lightning-primary (sync)"]
     LSP -->|"snapshots, S3"| Store[("object store, bucket cdnfoundry-dns-lightning")]
-    Store -->|"read-only key"| LSN1["pdns-lightning-node (receive) on node 1"]
-    Store --> LSN2["... node N"]
+    LSN1["pdns-lightning-node (receive) on node 1"] -->|"reads snapshots, read-only key"| Store
+    LSN2["... node N"] --> Store
     LSN1 --- Node1["pdns-auth (LMDB) on node 1"]
 ```
 
@@ -169,7 +181,7 @@ Measured on one shared development host with Docker (one primary, three or four 
 What this shows:
 
 - **The change time grows with the zone count.** About four seconds of a change is fixed (the one-second snapshot poll, the one-second PowerDNS caches, and the node's poll). Beyond roughly 50,000 zones the snapshot download and merge add more, and the p95 passes five seconds. A straight-line estimate puts the snapshot of 1,000,000 zones near 85 MB (records) and 65 MB (zones) compressed, and a merge in the tens of seconds. That is an extrapolation, not a measurement.
-- **The load rate is bounded by the primary's PowerDNS API**, about 70 zones per second with 32 parallel requests, with or without Lightning Stream. One batch of 50 zones takes under a second to write. A million zones at this rate take about four hours, not the 35 minutes the roadmap targets.
+- **The load rate is bounded by the primary's PowerDNS API**, about 70 zones per second with 32 parallel requests, with or without Lightning Stream. One batch of 50 zones takes under a second to write. A million zones at this rate take about four hours.
 - **Faults.** With the store paused, nodes kept answering their last data and caught up 1.6 s after it returned. A corrupt snapshot left every node answering and the next change was applied. A new node served every zone 1.9 s after it started (100 zones).
 - **IPv4 and IPv6, UDP and TCP** all answered from every node.
 
@@ -179,5 +191,5 @@ What this shows:
 
 ## Lose a node, or the primary
 
-- **A node:** nothing changes for the others. Resolvers use the remaining nodes, and DNSdist and anycast routing already do that. Replace the node and let it fill itself.
+- **A node:** nothing changes for the others. Resolvers use the remaining nodes, and DNSdist and anycast routing already do that. Replace the node and let it fill itself. To retire a node on purpose, use `node remove`: Fleet keeps at least two DNS nodes and refuses to remove the holder of `ns1` or `ns2`.
 - **The primary:** nodes keep serving the zones they have. Writes queue and retry for 30 minutes, then the drift check repairs the rest. When a rebuilt primary is up, run a global DNS reconcile. It recreates every zone, and nodes pull them again.

@@ -16,6 +16,15 @@ one customer. A pool control affects everyone on that pool.
 **You need:** an administrator account for most controls. A domain owner can
 start maintenance for their own domain.
 
+**An example:** one site gets 50 times its usual requests and the other sites
+slow down. You turn on **Under attack mode** for that domain only. Visitors of
+it may see a browser check; the other sites are not changed.
+
+**When it fails:** a control is a change like any other. If a host cannot apply
+it, the operation shows that and the host keeps its previous settings, so check
+it took effect. If the attack fills your network link, no setting here helps:
+ask your network provider.
+
 ## Pick a control
 
 | Situation | Control | Scope | Who |
@@ -146,6 +155,11 @@ curl -X POST "$CDNF_URL/api/admin/edge-pools/$POOL_ID/maintenance" \
 **Expected result:** the pool's cells return HTTP 503 until the expiry. Only one
 maintenance can be active on a pool at a time. A second attempt is refused
 with a conflict until you end the first one.
+
+::: tip The last one serving
+An action that would leave domains with nothing to serve them asks for the name of what you change. Draining a sick PoP
+while others serve needs nothing extra. See [Protection from mistakes](../operations/safeguards.md).
+:::
 
 ## Check it worked
 

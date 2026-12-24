@@ -8,13 +8,16 @@ use App\Filament\Admin\Resources\DnsClusters\Pages\ListDnsClusters;
 use App\Models\DnsCluster;
 use App\Models\PlatformDnsSetting;
 use App\Support\FilamentHelp;
+use App\Support\ServingGuard;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -47,7 +50,14 @@ class DnsClusterResource extends Resource
                     TextInput::make('capacity_zones')->label(FilamentHelp::label('Zone capacity', 'How many zones this cluster is sized for, as a planning figure. It is recorded and shown; it does not stop zones from being placed.'))->placeholder('100000')->numeric()->required()->default(100000)->minValue(1)->maxValue(10000000),
                     Toggle::make('enabled')
                         ->label(FilamentHelp::label('Enabled', 'A new cluster stays disabled until its asynchronous connection test succeeds.'))
-                        ->default(false)->disabled(fn (?DnsCluster $record): bool => $record === null || $record->last_health_status !== 'healthy'),
+                        ->default(false)->disabled(fn (?DnsCluster $record): bool => $record === null || $record->last_health_status !== 'healthy')->live(),
+                    TextEntry::make('impact')->label('Impact')->columnSpanFull()
+                        ->visible(fn (Get $get, ?DnsCluster $record): bool => self::disablesLastPrimary($get, $record))
+                        ->state(fn (?DnsCluster $record): ?string => $record === null ? null : ServingGuard::primaryImpact($record)->describe()),
+                    TextInput::make('confirm_name')->label(fn (?DnsCluster $record): string => "Type {$record?->name} to do it anyway")
+                        ->visible(fn (Get $get, ?DnsCluster $record): bool => self::disablesLastPrimary($get, $record))
+                        ->required()->rule(fn (?DnsCluster $record) => 'in:'.$record?->name)->validationMessages(['in' => 'Type the name exactly as shown.'])
+                        ->autocomplete(false)->extraInputAttributes(['data-testid' => 'safeguard-confirm-name']),
                 ]),
             Section::make('Authoritative nameservers')
                 ->description('Names published for zones assigned to this cluster.')
@@ -67,6 +77,11 @@ class DnsClusterResource extends Resource
                     Textarea::make('operational_notes')->label('Operational notes')->placeholder('Primary in rack B4; contact the network team before maintenance.')->rows(4)->maxLength(4000),
                 ]),
         ]);
+    }
+
+    private static function disablesLastPrimary(Get $get, ?DnsCluster $record): bool
+    {
+        return $record !== null && $record->enabled && ! $get('enabled') && ServingGuard::primaryImpact($record)->refused();
     }
 
     public static function table(Table $table): Table

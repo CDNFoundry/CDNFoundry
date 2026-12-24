@@ -195,3 +195,40 @@ func TestAHubThatSkipsASegmentBreaksTheChainAndIsRefused(t *testing.T) {
 		t.Fatal("the gap must be refused")
 	}
 }
+
+func TestAgentReportsWhichSourceItReadsFromAndFallsBackToControl(t *testing.T) {
+	log := newTestLog(t)
+	hubA, hubB, control := newFake("hub a"), newFake("hub b"), newFake("control")
+	publish(t, log, []*fakeSource{hubA, hubB, control}, 1)
+	c := followerWith(t, log.public, hubA, hubB, control)
+	now := time.Now()
+
+	if _, known := c.changeLogSource(); known {
+		t.Fatal("no source may be reported before a read has succeeded")
+	}
+	c.followChangeLog(now)
+	if source, known := c.changeLogSource(); !known || source != "a" {
+		t.Fatalf("the first hub's edge ID must be reported, got %q (known %v)", source, known)
+	}
+
+	publish(t, log, []*fakeSource{hubA, hubB, control}, 1)
+	hubA.down.Store(true)
+	c.followChangeLog(now.Add(time.Minute))
+	if source, _ := c.changeLogSource(); source != "b" {
+		t.Fatalf("the second hub must be reported when the first is down, got %q", source)
+	}
+
+	publish(t, log, []*fakeSource{hubA, hubB, control}, 1)
+	hubB.down.Store(true)
+	c.followChangeLog(now.Add(2 * time.Minute))
+	if source, _ := c.changeLogSource(); source != "control" {
+		t.Fatalf("control must be reported when every hub is down, got %q", source)
+	}
+}
+
+func TestAnAgentWithoutHubsReportsNoSource(t *testing.T) {
+	c := testAgent(t, newTestLog(t).public)
+	if _, known := c.changeLogSource(); known {
+		t.Fatal("an agent that does not follow the log has no source to report")
+	}
+}

@@ -9,6 +9,17 @@ CDNFoundry gives each domain bounded application-layer controls: firewall rules,
 rate and connection limits, and incident actions. This page shows how to
 use them and what each one does.
 
+**The problem it solves:** one client sends thousands of login attempts to
+`www.example.com/login`. A rate rule answers the extra requests with a refusal
+at the edge, so your server is not loaded.
+
+**When it fails:** a rule that is too strict refuses real visitors; the security
+events show which rule did it, and disabling it undoes it. A rule set that does
+not pass the checks leaves the previous one in force.
+
+**Who needs it:** every public site has basic limits already. Add your own rules
+when you know what you want to stop; do not add rules you cannot test.
+
 ::: warning Not volumetric scrubbing
 These controls do not absorb a flood that fills a host or an uplink. Such attacks
 need upstream transit controls or provider scrubbing.
@@ -16,6 +27,8 @@ need upstream transit controls or provider scrubbing.
 
 ```mermaid
 flowchart TD
+    accTitle: Order of security checks in a cell
+    accDescr: A request passes the host, emergency, method, and size checks, then client identification and containment, detections and WAF scoring, firewall rules and rate-limit rules, the managed WAF decision and challenges, request and concurrency limits, the HTTPS redirect and maintenance response, and request rules before it reaches the cache or the origin.
     Request["Incoming request"] --> Bounds["Host, emergency, method and size checks"]
     Bounds --> Client["Trusted client IP and containment"]
     Client --> Detect["Configured detections and WAF scoring"]
@@ -27,6 +40,8 @@ flowchart TD
     RequestRules --> Serve["Cache or validated origin"]
     Serve -.-> Event["Redacted telemetry"]
 ```
+
+Code path: `docker/openresty/runtime.lua` (`access`). A check that refuses the request records its reason and ends the request, so a later check never runs.
 
 | Layer | Purpose |
 | --- | --- |
@@ -212,7 +227,7 @@ that never moves the domain toward a stricter automatic state. Nothing is blocke
 the schema alone: review the events, then add a rule such as `schema_violation equals
 any` with the action block. Requests outside `base_path` are never checked.
 
-**Request bodies.** When an operation has a `requestBody` with an `application/json` (or `+json`) schema, the control plane compiles it into a bounded tree and the cell checks JSON bodies against it. It understands `type` (`string`, `integer`, `number`, `boolean`, `object`, `array`), `enum`, `required`, `properties`, `items`, `maxLength`, `additionalProperties: false` and `$ref` into `#/components/schemas`. It does not interpret `allOf`, `oneOf`, `anyOf` or `not`: such a node accepts any value, so the check can miss a violation but never invents one. A `null` inside the body is accepted. The limits are 5 levels of nesting, 64 fields per body, 32 properties per object, 16 enum values and 2,000 fields in the whole table; a document over a limit or with a recursive or external `$ref` is refused and the previous table stays. In the cell the check decodes at most `maximum_body_bytes` and visits at most 1,000 values: past that the rest of a valid body is not checked and is never reported. A body the cell holds in a temporary file is not checked, and a body that is not valid JSON is refused with 400 before the schema is consulted. On a 16 KiB body the check added 0.2 ms at the median in the real-cell run (see the Phase 9 record in the roadmap).
+**Request bodies.** When an operation has a `requestBody` with an `application/json` (or `+json`) schema, the control plane compiles it into a bounded tree and the cell checks JSON bodies against it. It understands `type` (`string`, `integer`, `number`, `boolean`, `object`, `array`), `enum`, `required`, `properties`, `items`, `maxLength`, `additionalProperties: false` and `$ref` into `#/components/schemas`. It does not interpret `allOf`, `oneOf`, `anyOf` or `not`: such a node accepts any value, so the check can miss a violation but never invents one. A `null` inside the body is accepted. The limits are 5 levels of nesting, 64 fields per body, 32 properties per object, 16 enum values and 2,000 fields in the whole table; a document over a limit or with a recursive or external `$ref` is refused and the previous table stays. In the cell the check decodes at most `maximum_body_bytes` and visits at most 1,000 values: past that the rest of a valid body is not checked and is never reported. A body the cell holds in a temporary file is not checked, and a body that is not valid JSON is refused with 400 before the schema is consulted. On a 16 KiB body the check added 0.2 ms at the median in a real-cell run.
 
 **Cookie parameters** (`in: cookie`) are read from the `Cookie` header and count as `missing_parameter` or `invalid_parameter` like the other kinds.
 
@@ -679,6 +694,13 @@ it reached.
   They never see a platform rule's conditions.
 - Up to 10 rulesets, 100 rules per ruleset, and 500 listed domains per ruleset.
 
+**Record first.** A new platform rule that blocks or challenges is saved in `shadow` mode unless you say otherwise: it
+records and changes no response. Enforce it in a second step: **Enforce** on the rule's row, or save the rule again with
+`"mode": "enforce"`. `POST /api/admin/platform-rulesets/{id}/rules/estimate` counts what the conditions would have matched
+in the last 24 hours. To enforce a new or changed rule at once, send the ruleset's name as `confirm_name`; without it the
+answer is `409 rule_starts_in_recording`. In a ruleset whose rollout stage is `shadow`, the stage does the recording, so a
+new rule there defaults to `enforce`.
+
 **Staged rollout.** A ruleset has a `rollout_stage`: `shadow`, `subset` or `all` (the default). In `shadow`, its `block` and
 `challenge` rules only record `platform_rule_would_block` and `platform_rule_would_challenge` on every domain it reaches. In `subset`,
 they act on the domains in `enforced_domain_ids` (each must be a domain the ruleset reaches) and keep recording on the rest. In `all`,
@@ -936,9 +958,9 @@ Under attack mode is `POST /api/domains/{domain}/incident` (and `DELETE` to end 
 Quarantine is `POST /api/admin/domains/{domain}/quarantine`, reversed by `.../return-to-normal`. Pool actions
 include `POST /api/admin/edge-pools/{pool}/maintenance` and `.../withdraw`.
 
-The WAF detects common application attacks all the time, at the domain's Off,
-Observe, Recommended, or High sensitivity choice. Under attack mode raises it to
-blocking at high sensitivity only while it is on.
+The managed WAF runs at the level the domain chose: Off (the default), Observe,
+Recommended, or High sensitivity. Under attack mode raises it to blocking at high
+sensitivity only while it is on.
 
 ### Recover
 

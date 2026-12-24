@@ -8,6 +8,10 @@ description: Deploy a separated-role CDNFoundry fleet across multiple regions fr
 You will deploy a fleet with separate control, DNS, edge, and monitoring hosts in
 several regions, from one JSON topology file and Fleet.
 
+For example, you run edges in Frankfurt and in Singapore, each with its own DNS host, and the control host in a third place. If Frankfurt goes offline, resolvers use the other DNS hosts and the Singapore edges keep serving. Whether DNS stops giving out the Frankfurt addresses depends on the [PoP probes](../operations/health-probes.md#pop-probes).
+
+**Who needs it:** teams with visitors in several regions. Start with the [starter fleet](production-quick-start.md) if two combined nodes are enough.
+
 **You need:** the [starter fleet quick start](production-quick-start.md)
 completed once (or read in full), a verified release, and hosts in separate
 failure domains. The same rules for secrets, certificates, zone transfers,
@@ -15,6 +19,8 @@ migrations, enrollment, backups, and acceptance checks apply here.
 
 ```mermaid
 flowchart TB
+  accTitle: Multi-region quick start topology
+  accDescr: A management region holds the control plane, edge-control, the hidden DNS primary, and telemetry. Regional POPs run edge agents, DNS, and gateways with cells. Resolvers reach DNSdist and clients reach the gateways.
   ExternalDNS["External management DNS"] -. "publishes names" .-> CONTROL
   subgraph Management["Management region"]
     CONTROL["Control plane"] --> PG[("PostgreSQL")]
@@ -24,7 +30,7 @@ flowchart TB
   end
   subgraph Regions["Regional POPs"]
     Agents["Edge agents"] -->|"outbound mTLS"| EDGEAPI
-    DNSAPIS --> PDNS["Private PowerDNS"]
+    PDNS["Private PowerDNS"] -->|"pulls signed transfers"| DNSAPIS
     DNSDIST["DNSdist"] --> PDNS
     GATEWAYS["Gateway + bounded cells"] --> Origins["Validated origins"]
   end
@@ -33,6 +39,8 @@ flowchart TB
   DNSDIST -. "telemetry" .-> TELEMETRY
   GATEWAYS -. "telemetry" .-> TELEMETRY
 ```
+
+The [reference architectures](../architecture/production-reference-architectures.md) explain each layout.
 
 ::: danger Keep management DNS outside CDNFoundry
 Publish `control.<operator-zone>`, `edge-control.<operator-zone>`, and

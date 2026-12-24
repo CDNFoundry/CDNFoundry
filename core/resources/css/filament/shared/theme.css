@@ -1,5 +1,6 @@
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
 @import '@fontsource-variable/inter/index.css';
+@import '../../../season/season.css';
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
@@ -398,6 +399,51 @@ body,
 }
 
 .cdn-sidebar-link:hover {
+    color: var(--cdn-text-strong);
+}
+
+/* The panels switch theme with a class, so the shared season colors are told which scheme is on. */
+.cdn-season {
+    color-scheme: light;
+}
+
+.dark .cdn-season {
+    color-scheme: dark;
+}
+
+/* The seasonal scene stands on the line of the sidebar footer, on every page. */
+.fi-sidebar > .cdn-season-banner {
+    flex: none;
+    justify-content: center;
+    padding-inline: var(--cdn-space-4);
+}
+
+.fi-sidebar > .cdn-season-banner .cdn-season-scene {
+    width: 12rem;
+    max-width: 100%;
+}
+
+.cdn-season-toggle {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--cdn-radius-md);
+    color: var(--cdn-text-subtle);
+}
+
+.cdn-season-toggle:hover {
+    background: var(--cdn-tint);
+    color: var(--cdn-text-strong);
+}
+
+.fi-simple-page .cdn-season-banner {
+    margin-bottom: var(--cdn-space-6);
+    border-bottom: 1px solid var(--cdn-line);
+    color: var(--cdn-text-strong);
+}
+
+/* On a dashboard the scene stands on a line of its own above the page title. */
+.fi-page .cdn-season-banner {
+    border-bottom: 1px solid var(--cdn-line);
     color: var(--cdn-text-strong);
 }
 
@@ -1475,6 +1521,161 @@ a.cdn-kpi-body:hover {
 .cdn-kpi[data-tone="warning"] .cdn-kpi-value { color: var(--cdn-warning-text); }
 .cdn-kpi[data-tone="success"] .cdn-kpi-value { color: var(--cdn-success-text); }
 
+/* Domain summary: six status cells and a 24 hour traffic chart in one card, on the domain page. */
+
+.cdn-domain-summary {
+    display: grid;
+    overflow: hidden;
+    border-radius: var(--cdn-radius-lg);
+    background: var(--cdn-base);
+    box-shadow: 0 0 0 1px var(--cdn-line);
+}
+
+@media (min-width: 64rem) {
+    .cdn-domain-summary {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    }
+}
+
+.cdn-domain-summary-cells {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+}
+
+@media (min-width: 40rem) {
+    .cdn-domain-summary-cells {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.cdn-domain-summary-cell {
+    min-width: 0;
+    margin: -1px 0 0 -1px;
+    border-inline-start: 1px solid var(--cdn-hairline);
+    border-top: 1px solid var(--cdn-hairline);
+    padding: var(--cdn-space-3) var(--cdn-space-4);
+}
+
+.cdn-domain-summary-label {
+    margin: 0;
+    color: var(--cdn-text-subtle);
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+
+.cdn-domain-summary-value {
+    display: flex;
+    align-items: center;
+    gap: var(--cdn-space-2);
+    min-width: 0;
+    margin: var(--cdn-space-1) 0 0;
+    color: var(--cdn-text-strong);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cdn-domain-summary-value > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cdn-domain-summary-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--cdn-neutral);
+}
+
+.cdn-domain-summary-note {
+    margin: 0.125rem 0 0;
+    overflow: hidden;
+    color: var(--cdn-text-subtle);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cdn-domain-summary-cell[data-tone="success"] .cdn-domain-summary-dot { background: var(--cdn-success); }
+.cdn-domain-summary-cell[data-tone="warning"] .cdn-domain-summary-dot { background: var(--cdn-warning); }
+.cdn-domain-summary-cell[data-tone="danger"] .cdn-domain-summary-dot { background: var(--cdn-danger); }
+.cdn-domain-summary-cell[data-tone="warning"] :is(.cdn-domain-summary-note, .cdn-domain-summary-value:not(:has(.cdn-domain-summary-dot))) { color: var(--cdn-warning-text); }
+.cdn-domain-summary-cell[data-tone="danger"] :is(.cdn-domain-summary-note, .cdn-domain-summary-value:not(:has(.cdn-domain-summary-dot))) { color: var(--cdn-danger-text); }
+
+.cdn-domain-summary-traffic {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--cdn-space-2);
+    border-top: 1px solid var(--cdn-hairline);
+    padding: var(--cdn-space-3) var(--cdn-space-4);
+}
+
+@media (min-width: 64rem) {
+    .cdn-domain-summary-traffic {
+        border-top: 0;
+        border-inline-start: 1px solid var(--cdn-hairline);
+    }
+}
+
+.cdn-domain-summary-bars {
+    display: flex;
+    height: 2.875rem;
+    align-items: flex-end;
+    gap: 3px;
+}
+
+.cdn-domain-summary-bars > span {
+    min-width: 0;
+    flex: 1;
+    border-radius: 2px 2px 0 0;
+    background: var(--cdn-brand);
+}
+
+.cdn-domain-summary-bars > span:hover {
+    background: var(--cdn-text-strong);
+}
+
+.cdn-domain-summary-axis {
+    display: flex;
+    justify-content: space-between;
+    color: var(--cdn-text-subtle);
+    font-size: 0.75rem;
+}
+
+.cdn-domain-summary-totals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--cdn-space-2);
+    margin: 0;
+}
+
+.cdn-domain-summary-total {
+    margin: 0;
+    color: var(--cdn-text-strong);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.cdn-domain-summary-message {
+    margin: 0;
+    color: var(--cdn-text-subtle);
+    font-size: 0.8125rem;
+}
+
+.cdn-domain-summary-message strong {
+    display: block;
+    color: var(--cdn-text-default);
+    font-weight: 500;
+}
+
 /* Meter: a ratio such as cache hit or slot use, under its KPI value. */
 .cdn-meter {
     height: 0.25rem;
@@ -1488,6 +1689,50 @@ a.cdn-kpi-body:hover {
     height: 100%;
     border-radius: inherit;
     background: var(--cdn-brand);
+}
+
+/* Split bar: the parts of one whole, such as where a median request spent its time. */
+.cdn-split {
+    display: flex;
+    height: 0.75rem;
+    gap: 2px;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: var(--cdn-fill);
+}
+
+.cdn-split-part {
+    display: block;
+    height: 100%;
+    min-width: 0.25rem;
+}
+
+.cdn-split-processing { background: var(--cdn-chart-1); }
+.cdn-split-origin_ttfb { background: var(--cdn-chart-4); }
+.cdn-split-transfer { background: var(--cdn-chart-2); }
+
+.cdn-split-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem var(--cdn-space-4);
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--cdn-text-subtle);
+    font-size: 0.8125rem;
+}
+
+.cdn-split-legend strong {
+    color: var(--cdn-text-strong);
+    font-weight: 500;
+}
+
+.cdn-split-swatch {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    margin-right: 0.375rem;
+    border-radius: 9999px;
 }
 
 .fi-wi-stats-overview-stat {
@@ -1995,6 +2240,38 @@ a.cdn-stat-card:hover {
 }
 
 .cdn-impersonation-email {
+    color: var(--cdn-text-default);
+}
+
+/* ---------------------------------------------------------------- frozen platform */
+
+/* The same kind of bar as acting as a user, in the danger tint, because nothing can be saved while it shows. */
+.cdn-freeze-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--cdn-space-3);
+    border-bottom: 1px solid var(--cdn-line);
+    background: var(--cdn-danger-tint);
+    color: var(--cdn-text-strong);
+    padding: 0.5rem var(--cdn-space-4);
+    font-size: 0.875rem;
+}
+
+.cdn-freeze-banner-icon {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.125rem;
+}
+
+.cdn-freeze-banner p {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.cdn-freeze-banner-reason {
+    display: block;
     color: var(--cdn-text-default);
 }
 
@@ -3099,3 +3376,66 @@ button.cdn-outcome-bar:focus-visible {
         max-height: 60dvh;
     }
 }
+
+/* ---------------------------------------------------------------- topology map */
+
+.cdn-topology { display: grid; gap: var(--cdn-space-3); }
+.cdn-topology.is-full { position: fixed; inset: 0; z-index: 60; padding: var(--cdn-space-4); background: var(--cdn-canvas); overflow: auto; align-content: start; }
+.cdn-topology.is-full .cdn-topology-body { min-height: 0; }
+.cdn-topology.is-full .cdn-topology-view svg { max-height: calc(100dvh - 12rem); }
+.cdn-topology-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cdn-space-2); }
+.cdn-topology-hint { color: var(--cdn-text-subtle); font-size: 0.8125rem; }
+.cdn-topology-body { position: relative; }
+.cdn-topology-side { margin-top: var(--cdn-space-3); }
+@media (min-width: 64rem) { .cdn-topology-side { position: absolute; top: var(--cdn-space-2); inset-inline-end: var(--cdn-space-2); z-index: 2; width: 18rem; max-height: calc(100% - 1rem); overflow: auto; margin-top: 0; } }
+.cdn-topology-view { overflow: hidden; background: var(--cdn-base); border-radius: var(--cdn-radius-lg); box-shadow: 0 0 0 1px var(--cdn-line); touch-action: none; cursor: grab; }
+.cdn-topology-view svg { display: block; user-select: none; -webkit-user-select: none; width: 100%; height: auto; max-height: min(46rem, 85dvh); }
+.cdn-topology-view:focus-visible { outline: 2px solid var(--cdn-focus); outline-offset: 2px; }
+.cdn-topology-side { background: var(--cdn-base); border-radius: var(--cdn-radius-lg); box-shadow: 0 0 0 1px var(--cdn-line); padding: var(--cdn-space-3); min-width: 0; font-size: 0.875rem; }
+.cdn-topology-side-head { display: flex; align-items: start; justify-content: space-between; gap: var(--cdn-space-2); margin-bottom: var(--cdn-space-2); }
+.cdn-topology-side h3 { margin: 0; color: var(--cdn-text-strong); font-weight: 600; overflow-wrap: anywhere; }
+.cdn-topology-side h4 { margin: var(--cdn-space-3) 0 var(--cdn-space-1); color: var(--cdn-text-strong); font-weight: 600; }
+.cdn-topology-side ul { margin: 0 0 var(--cdn-space-3); padding-inline-start: 1.1rem; list-style: disc; }
+.cdn-topology-members, .cdn-topology-note, .cdn-topology-changed { color: var(--cdn-text-subtle); font-size: 0.8125rem; }
+.cdn-topology-facts { display: grid; margin: 0; }
+.cdn-topology-facts div { display: flex; justify-content: space-between; gap: var(--cdn-space-3); border-top: 1px solid var(--cdn-hairline); padding: 0.375rem 0; }
+.cdn-topology-facts div:first-child { border-top: 0; }
+.cdn-topology-facts dt { color: var(--cdn-text-subtle); }
+.cdn-topology-facts dd { margin: 0; color: var(--cdn-text-strong); text-align: end; overflow-wrap: anywhere; }
+.cdn-topology-open { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--cdn-brand); font-weight: 500; }
+.cdn-topology text { fill: var(--cdn-text-default); font: 12px var(--font-family); }
+.cdn-topology .cdn-topology-column { fill: var(--cdn-text-subtle); font-size: 11px; font-weight: 500; }
+.cdn-topology-lane { fill: var(--cdn-canvas); stroke: var(--cdn-hairline); }
+.cdn-topology .cdn-topology-lane-name { fill: var(--cdn-text-strong); font-weight: 600; }
+.cdn-topology .cdn-topology-lane-count { fill: var(--cdn-text-subtle); font-size: 11px; font-weight: 400; }
+.cdn-topology .cdn-topology-sub { fill: var(--cdn-text-subtle); font-size: 11px; }
+.cdn-topology .cdn-topology-volume { fill: var(--cdn-text-strong); font-weight: 500; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.cdn-topology .cdn-topology-volume[data-activity="failed"] { fill: var(--cdn-danger); }
+.cdn-topology-node { cursor: pointer; }
+.cdn-topology-node rect { fill: var(--cdn-base); stroke: var(--cdn-line); }
+.cdn-topology-node:hover rect, .cdn-topology-node.is-selected rect { fill: var(--cdn-tint); stroke: var(--cdn-text-strong); }
+.cdn-topology-node:focus-visible { outline: none; }
+.cdn-topology-node:focus-visible rect { stroke: var(--cdn-focus); stroke-width: 2.5; }
+.cdn-topology-node[data-group="true"] rect { stroke-dasharray: 4 3; }
+.cdn-topology-dot { fill: var(--cdn-text-subtle); }
+.cdn-topology-node[data-status="healthy"] .cdn-topology-dot { fill: var(--cdn-success); }
+.cdn-topology-node[data-status="degraded"] .cdn-topology-dot, .cdn-topology-node[data-status="pending"] .cdn-topology-dot { fill: var(--cdn-warning); }
+.cdn-topology-node[data-status="failed"] .cdn-topology-dot { fill: var(--cdn-danger); }
+.cdn-topology-node[data-status="failed"] rect { stroke: var(--cdn-danger); }
+.cdn-topology-link { fill: none; stroke: var(--cdn-line); stroke-width: 1.5; }
+.cdn-topology-link[data-activity="live"] { stroke: var(--cdn-success); }
+.cdn-topology-link[data-activity="recorded"] { stroke: var(--cdn-text-subtle); stroke-width: 1; }
+.cdn-topology-link[data-activity="stale"] { stroke: var(--cdn-warning); stroke-dasharray: 10 4; }
+.cdn-topology-link[data-activity="failed"] { stroke: var(--cdn-danger); stroke-width: 2; stroke-dasharray: 1 4; }
+.cdn-topology-link[data-activity="unknown"] { stroke: var(--cdn-text-subtle); stroke-dasharray: 1 3; opacity: 0.7; }
+.cdn-topology-link.is-hidden, .cdn-topology-volume.is-hidden { display: none; }
+.has-selection .cdn-topology-link:not(.is-own) { opacity: 0.25; }
+.cdn-topology-link.is-own { stroke-width: 2; }
+.cdn-topology-legend { display: flex; flex-wrap: wrap; gap: var(--cdn-space-1) var(--cdn-space-5); margin: 0; padding: 0; list-style: none; color: var(--cdn-text-subtle); font-size: 0.8125rem; }
+.cdn-topology-key { display: inline-block; width: 1.5rem; margin-inline-end: 0.4rem; vertical-align: middle; border-top: 2px solid var(--cdn-text-subtle); }
+.cdn-topology-key[data-activity="live"] { border-top: 2px solid var(--cdn-success); }
+.cdn-topology-key[data-activity="stale"] { border-top: 2px dashed var(--cdn-warning); }
+.cdn-topology-key[data-activity="failed"] { border-top: 2px dotted var(--cdn-danger); }
+.cdn-topology-key[data-activity="unknown"] { border-top: 2px dotted var(--cdn-text-subtle); }
+.cdn-topology-kinds { display: flex; flex-wrap: wrap; gap: 0 var(--cdn-space-5); font-size: 0.875rem; }
+.cdn-topology-kinds label { display: inline-flex; align-items: center; gap: var(--cdn-space-2); min-height: 2.75rem; }

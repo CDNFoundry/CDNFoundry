@@ -3,6 +3,9 @@
 use App\Rules\PublicHeaderPrefix;
 
 return [
+    // What a change replaced is kept so an administrator can return to it: this many per object, for this long.
+    'earlier_values' => ['per_object' => 20, 'days' => 90],
+
     'groups' => [
         'display' => [
             'label' => 'Display',
@@ -198,6 +201,18 @@ return [
                 'domain_changes_per_minute' => ['type' => 'integer', 'label' => 'API changes per domain per minute', 'default' => 120, 'description' => 'Most write requests to one domain through the API each minute, across every user and token. A request over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,5000']],
             ],
         ],
+        'protection' => [
+            'label' => 'Account protection',
+            'description' => 'What a stolen password, session or API token may do to the platform. Everything here is off until an administrator turns it on.',
+            'fields' => [
+                'require_two_factor' => ['type' => 'boolean', 'label' => 'Require two-factor sign-in for administrators', 'default' => false, 'description' => 'When on, an administrator without two-factor sign-in must set it up before using the panel or the admin API from a browser session. Turning it on needs your own two-factor sign-in.', 'rules' => ['required', 'boolean']],
+                'confirm_dangerous_actions' => ['type' => 'boolean', 'label' => 'Ask again before dangerous actions', 'default' => false, 'description' => 'When on, typed overrides, deleting a user, edge or backup, a new full-access token and changes to these settings need your password or code, entered within the last few minutes.', 'rules' => ['required', 'boolean']],
+                'confirmation_minutes' => ['type' => 'integer', 'label' => 'A confirmation lasts (minutes)', 'default' => 10, 'description' => 'How long after entering the password or code a dangerous action runs without asking again.', 'rules' => ['required', 'integer', 'between:1,60']],
+                'tokens_run_dangerous_actions' => ['type' => 'boolean', 'label' => 'API tokens may run dangerous actions', 'default' => true, 'description' => 'When off, no API token can run a dangerous action; an administrator does it in the panel.', 'rules' => ['required', 'boolean']],
+                'backup_protection_days' => ['type' => 'integer', 'label' => 'Backup protection (days)', 'default' => 0, 'description' => 'A backup younger than this cannot be deleted from the panel or the API, and pruning keeps it. 0 protects nothing.', 'rules' => ['required', 'integer', 'between:0,3650']],
+                'export_audit_entries' => ['type' => 'boolean', 'label' => 'Copy audit entries to the operational logs', 'default' => false, 'description' => 'Writes each audit entry, with its chain position and hash and without addresses or details, to the application log, so that the log path keeps a copy outside the control database.', 'rules' => ['required', 'boolean']],
+            ],
+        ],
         'rate_limits' => [
             'label' => 'API rate limits',
             'description' => 'Per-identity request limits that protect interactive and runtime API lanes.',
@@ -221,6 +236,8 @@ return [
                 'promotion_grace_seconds' => ['type' => 'integer', 'label' => 'Promotion grace (seconds)', 'default' => 120, 'description' => 'After this long in deploying, a PoP that has not acknowledged is lagging: it stops counting toward the quorum and catches up on its own.', 'rules' => ['required', 'integer', 'between:30,3600']],
                 'probe_min_vantage_points' => ['type' => 'integer', 'label' => 'Probe vantage points', 'default' => 2, 'description' => 'Other PoPs that must report on a PoP before failed probes can withdraw it from DNS. A fleet with fewer never withdraws a PoP on probes.', 'rules' => ['required', 'integer', 'between:2,20']],
                 'probe_result_max_age_seconds' => ['type' => 'integer', 'label' => 'Probe result age (seconds)', 'default' => 180, 'description' => 'A probe result older than this no longer counts toward the quorum.', 'rules' => ['required', 'integer', 'between:30,3600']],
+                'publish_placement' => ['type' => 'boolean', 'label' => 'Publish placement to the change log', 'default' => false, 'description' => 'Write where each domain is placed, and the country of each host, as change log objects, so a host that follows the log can work out its own cells and its country header. Off by default. Turning it on writes every domain once more.', 'rules' => ['required', 'boolean']],
+                'acknowledge_by_sequence' => ['type' => 'boolean', 'label' => 'Acknowledge by change log sequence', 'default' => false, 'description' => 'Count a host as having a domain revision when the host has applied the change log up to that revision and refused none of its entries, instead of waiting for the per-host artifact. Hosts that do not apply the log keep using the artifact. Off by default.', 'rules' => ['required', 'boolean']],
                 'max_domain_artifact_bytes' => ['type' => 'integer', 'label' => 'Maximum domain artifact bytes', 'default' => 2097152, 'description' => 'Hard byte limit for one canonical per-domain edge artifact before signing and distribution.', 'rules' => ['required', 'integer', 'between:65536,16777216']],
             ],
         ],
@@ -229,6 +246,14 @@ return [
             'description' => 'How the platform writes every domain to the change log again when the record format changes.',
             'fields' => [
                 'recompile_chunk_domains' => ['type' => 'integer', 'label' => 'Recompile chunk (domains)', 'default' => 1000, 'description' => 'Domains one job compiles and writes to the change log in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer; a smaller one spreads the work over more workers.', 'rules' => ['required', 'integer', 'between:500,2000']],
+            ],
+        ],
+        'purge_log' => [
+            'label' => 'Purge log',
+            'description' => 'Delivers URL and full-cache purges to edges as one signed log that each edge reads, instead of one task for each edge. It is off by default. An edge uses it only when its agent has EDGE_PURGE_MARKERS turned on; every other edge keeps receiving purge tasks.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Deliver purges on the log', 'default' => false, 'description' => 'When on, a purge is written to the purge log, and edges that follow it read it and need no task. When off, every edge gets a task, as before. Turning it off does not remove purges already written.', 'rules' => ['required', 'boolean']],
+                'entries_per_response' => ['type' => 'integer', 'label' => 'Purges per response', 'default' => 1000, 'description' => 'The most purges one response to an edge holds. An edge that is behind reads the rest in the next response.', 'rules' => ['required', 'integer', 'between:100,5000']],
             ],
         ],
         'origin_safety' => [

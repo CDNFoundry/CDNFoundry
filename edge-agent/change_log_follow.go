@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -46,6 +47,9 @@ type changeLogFollower struct {
 	refused     uint64
 	lastSource  string
 	lastRefusal string
+	// head is the newest sequence a source named, and contactAt when it last answered; route health reads both.
+	head      uint64
+	contactAt time.Time
 }
 
 // A store filled from the log applies each verified segment before the position moves, so the position is the
@@ -76,6 +80,15 @@ func (c *client) changeLogVerifiedSequence() (uint64, bool) {
 	}
 	c.loadChangeLogPosition()
 	return c.changeLog.position.Sequence, true
+}
+
+// changeLogSource names where the last successful read came from: a hub's edge ID, or "control" when the
+// control plane answered after every hub failed or was in back-off. It is empty until a read has succeeded.
+func (c *client) changeLogSource() (string, bool) {
+	if !c.changeLog.enabled() || c.changeLog.lastSource == "" {
+		return "", false
+	}
+	return strings.TrimPrefix(c.changeLog.lastSource, "hub "), true
 }
 
 func (c *client) loadChangeLogPosition() {
@@ -190,7 +203,9 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
+	f.contactAt = time.Now()
 	if response.Status == http.StatusNotModified {
+		f.head = f.position.Sequence
 		c.noteLogHead(f.position.Sequence)
 		return nil
 	}
@@ -204,6 +219,7 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 		}
 	}
 	if list.Head != nil {
+		f.head = list.Head.LastSequence
 		c.noteLogHead(list.Head.LastSequence)
 	}
 	for _, descriptor := range list.Data {

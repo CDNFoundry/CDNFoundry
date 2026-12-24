@@ -9,6 +9,8 @@ pageClass: cdnf-wide
 **Where:** **Domains**, open a domain, then a tab under the page title.
 **Who:** every user assigned to the domain, and administrators.
 
+For example, to block a path you use **Firewall**, and to send `/old-page` to `/new-page` you use **Rules**.
+
 Each tab has its own address, so you can bookmark or share it:
 `/app/domains/<number>?relation=<key>`. The keys are listed with each tab.
 Before the nameservers are verified, only **DNS records** and **History** are
@@ -48,7 +50,9 @@ Both modes are offered only once the nameservers are verified.
 <Screenshot name="app-dns-record-form" alt="The Add record sheet with fields for type, name, value, TTL, and proxy status." caption="Add record. The fields change with the record type and the proxy status." />
 
 Each row's menu holds **Test origin**, **Test backup**, **Origin health**,
-**Preview** (for Geo-DNS answers), and **Delete**.
+**Preview** (for Geo-DNS answers), and **Delete**. **Origin health** also shows
+how long a failing origin has been down, and its recent down times. See
+[How long an origin has been down](../../guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
 
 After you save, the **Latest change** card on the Overview counts DNS targets
 as they take the new zone. A new proxied hostname also gets a certificate,

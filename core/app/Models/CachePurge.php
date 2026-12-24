@@ -32,7 +32,7 @@ class CachePurge extends Model
 
     protected function casts(): array
     {
-        return ['cache_keys' => 'array'];
+        return ['cache_keys' => 'array', 'delivered_by_log' => 'boolean'];
     }
 
     public function domain(): BelongsTo
