@@ -9,9 +9,9 @@ import pytest
 
 from test_application_nodes import ROOT, compose, control, render
 from test_database_cluster import db, fleet, turn_on
-from test_fleet import add, env_values, source_repo, store  # noqa: F401  (fixtures)
+from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  (fixtures)
 
-from cdnfoundry_fleet import cli
+from cdnfoundry_fleet import cli, ha
 from cdnfoundry_fleet import database_recovery as model
 from cdnfoundry_fleet.common import FleetError, ValidationError
 from cdnfoundry_fleet.database_recovery_ops import RecoveryOps
@@ -194,3 +194,23 @@ def test_the_tool_moves_every_number_the_application_marks_as_delivered() -> Non
     moved = {f"{t}.{c}" for t, c in re.findall(r'\("([a-z_]+)", \("[a-z]+",\), "([a-z_]+)"', script)}
     moved |= {f"{t}.{c}" for t, c in re.findall(r'\("([a-z_]+)", "([a-z_]+)"\)', script.split("SET_VERSIONS = ")[1].split("\n")[0])}
     assert moved == delivered
+
+
+def test_with_a_standby_the_log_is_still_stored_and_commands_go_to_the_active_node(store, tmp_path) -> None:  # noqa: F811
+    add(store, control())
+    turn_recovery_on(store)
+    # A second control node only joins through the standby workflow; its result is written here directly.
+    state = store.load()
+    state["nodes"]["control-0"] = {**state["nodes"]["control-1"], "name": "control-0", "private_address": "10.20.0.2"}
+    state["ha"] = {"mode": "two-node", "active": "control-1", "standby": "control-0"}
+    store.load = lambda: state
+    host = Host(store)
+    seen: list[str] = []
+    ops = RecoveryOps(store, run=lambda target, command, stdin: seen.append(target["name"]) or host.run(target, command, stdin),
+                      apply_config=lambda: None, leader=lambda: None, say=lambda _m: None)
+    ops.backup()
+    assert seen == ["control-1"], "not the standby, although its name sorts first"
+    services = {"control-db": {"networks": ["control"]}, "pdns-db": {"networks": ["control"]}}
+    ha.apply_compose(store.load(), store.load()["nodes"]["control-1"], services)
+    assert "archive_mode=on" in services["control-db"]["command"] and "max_replication_slots=8" in services["control-db"]["command"]
+    assert "archive_mode=on" not in services["pdns-db"]["command"]

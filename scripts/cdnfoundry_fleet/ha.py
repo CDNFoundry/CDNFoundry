@@ -214,6 +214,11 @@ def apply_compose(state: dict[str, Any], node: dict[str, Any], services: dict[st
         if service is None:
             continue
         service["command"] = ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf", "-c", "wal_keep_size=512MB", "-c", "max_replication_slots=8"]
+        from . import database_recovery  # imports this module
+
+        if name == "control-db" and database_recovery.enabled(state):
+            # The log still goes to the backup repository; a standby archives nothing until it is promoted.
+            service["command"] += database_recovery.server_options()
         service.setdefault("ports", []).append(f"{host}:{port}:5432/tcp")
         service.setdefault("volumes", []).extend(
             ["./ha/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro", "./ha/replication.pgpass:/run/secrets/replication.pgpass:ro"]

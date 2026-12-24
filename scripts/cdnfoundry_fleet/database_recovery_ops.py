@@ -11,7 +11,7 @@ import re
 import shlex
 from typing import Any, Callable
 
-from . import database_cluster, database_recovery as model
+from . import database_cluster, database_recovery as model, ha
 from .common import FleetError, ValidationError, atomic_json, utc_now
 from .state import FleetState
 
@@ -32,7 +32,11 @@ class RecoveryOps:
     # -- helpers --------------------------------------------------------------------------------------
 
     def _control(self) -> str:
-        return database_cluster.control_node(self.store.load())["name"]
+        """The control node that runs the writers: with a standby, the active one."""
+        state = self.store.load()
+        if ha.enabled(state):
+            return ha.control_nodes(state)[0]["name"]
+        return database_cluster.control_node(state)["name"]
 
     def _primary(self) -> str:
         """The node whose database takes writes."""
@@ -124,7 +128,7 @@ class RecoveryOps:
         """Remove the backup service. It left the rendered Compose file, so it is found by its label."""
         state = self.store.load()
         self.say("stopping the backup service")
-        for node in sorted({self._control(), *[n["name"] for n in database_cluster.nodes(state)]}):
+        for node in sorted({*[n["name"] for n in ha.control_nodes(state)], *[n["name"] for n in database_cluster.nodes(state)]}):
             try:
                 self._on(node, 'for id in $(docker ps -aq --filter "label=com.docker.compose.project.working_dir=$PWD" '
                                '--filter label=com.docker.compose.service=database-backup); do docker rm -f "$id"; done')
