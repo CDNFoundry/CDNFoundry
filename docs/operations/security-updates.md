@@ -106,6 +106,8 @@ images.
 
 ### Hosts without registry access {#offline}
 
+This updates one component. For a platform release, see [Airgap upgrade](../deployment/upgrade.md#airgap-upgrade).
+
 On a machine that can reach the registry, save the image under a tag, then copy the file to the Fleet machine:
 
 ```bash

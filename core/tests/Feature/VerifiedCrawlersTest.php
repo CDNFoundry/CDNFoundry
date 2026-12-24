@@ -91,9 +91,13 @@ class VerifiedCrawlersTest extends TestCase
         $this->actingAs($admin)->patchJson('/api/admin/system/settings/crawlers', ['values' => ['enabled' => true]])->assertSuccessful();
         Queue::assertPushed(RefreshCrawlerRanges::class, 1);
         $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['unknown']])->assertUnprocessable();
-        $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['examplebot']])->assertStatus(202);
+        $id = $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['examplebot']])->assertStatus(202)->json('data.operation_id');
+        $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['examplebot']])->assertJsonPath('data.operation_id', $id);
         Queue::assertPushed(RefreshCrawlerRanges::class, fn (RefreshCrawlerRanges $job): bool => $job->accept === ['examplebot'] && $job->queue === 'bulk_maintenance');
         $this->assertDatabaseHas('audit_logs', ['action' => 'crawler_ranges.refresh_requested']);
+        Http::fake(['*' => Http::response('unavailable', 503)]);
+        app()->call([new RefreshCrawlerRanges(['examplebot']), 'handle']);
+        $this->actingAs($admin)->getJson("/api/operations/{$id}")->assertOk()->assertJsonPath('data.status', 'failed');
         $this->actingAs($admin)->getJson('/api/admin/crawlers')->assertOk()->assertJsonPath('data.crawlers.0.crawler', 'examplebot')->assertJsonPath('data.crawlers.0.current', false);
     }
 

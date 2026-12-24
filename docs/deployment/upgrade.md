@@ -116,6 +116,70 @@ of finished steps.
 This is the behavior from 2.4.1. The details are in
 [parallel preparation](../operations/fleet-engine.md#parallel-preparation).
 
+## Airgap upgrade {#airgap-upgrade}
+
+Use this when a host cannot download an image, because it has no route to the registry or the registry refuses it. You
+download the image on another machine, and Fleet copies it to the hosts as a file.
+
+For example, `control-1` gets `403 Forbidden` from `quay.io`, and the upgrade stops at `control-1:prepull`. No host has
+changed, so the sites keep working. You save that one image on your laptop and run the upgrade again with the file.
+
+You do not need this when every host can pull its images.
+
+**You need:**
+
+- The Fleet CLI. Fleet web cannot take an image file.
+- A Fleet machine with internet access. Fleet still verifies the release online.
+- Docker's containerd image store on the hosts and on the machine that saves the image. It keeps the digest that Fleet
+  checks. `docker info` lists `io.containerd.snapshotter.v1` under the storage driver when it is in use.
+
+**1. Save the image.** The error names it, as `could not pull REPOSITORY@sha256:DIGEST`. On a machine that can reach the
+registry and has the same CPU type as your hosts, run:
+
+```sh
+docker pull REPOSITORY@sha256:DIGEST
+docker tag REPOSITORY@sha256:DIGEST REPOSITORY:offline
+docker save -o image.tar REPOSITORY:offline
+```
+
+Keep `REPOSITORY` exactly as the error shows it, for example `quay.io/coreos/etcd`.
+
+On a machine with another CPU type, such as a Mac with an Apple chip and `amd64` hosts, replace the first command with
+these two. The file then holds both types, and each host uses its own:
+
+```sh
+docker pull --platform linux/arm64 REPOSITORY@sha256:DIGEST
+docker pull --platform linux/amd64 REPOSITORY@sha256:DIGEST
+```
+
+Do not add `--platform` to `docker save`. The file then loses the digest that Fleet checks.
+
+**Expected result:** `image.tar` exists. Copy it to the Fleet machine if you saved it somewhere else.
+
+**2. Run the upgrade with the file,** from the checkout on the target release:
+
+```sh
+./scripts/cdnfoundry-fleet upgrade --image-archive image.tar
+```
+
+Repeat `--image-archive` for each file when hosts lack several images.
+
+**Expected result:** the log shows `loaded image.tar` for each host that changes. Fleet still tries the registry, then
+accepts the loaded image because its digest matches. The upgrade continues in the [normal order](#order).
+
+**If it does not work:**
+
+- **It stops at another image.** Save that image too, and pass both files.
+- **It stops at the same image.** The digest was lost, or the repository name differs. Check the image store and the
+  name, then save the file again.
+- **You loaded the image on the host yourself.** That is not enough. Fleet runs `docker pull`, which asks the registry
+  even when the image is present, and accepts the local copy only with `--image-archive`.
+- **You use a registry mirror.** Docker's `registry-mirrors` setting covers Docker Hub only, not `quay.io` or `ghcr.io`.
+- **`No module named 'cryptography'`.** Run Fleet with its own Python. See
+  [A Fleet command says No module named](../troubleshooting/by-symptom.md#fleet-no-module).
+
+To update one component this way, see [Hosts without registry access](../operations/security-updates.md#offline).
+
 ## Upgrade notes for integrations {#integrations}
 
 Check these if scripts or receivers outside CDNFoundry read its output and you

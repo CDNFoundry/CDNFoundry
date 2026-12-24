@@ -184,6 +184,8 @@ Measured on a staging fleet from one client address:
 | One header field above 8 KB on HTTP/1.1, or about 16 KB on HTTP/2, or more than about 32 KB of headers in total | HTTP/1.1: `400`. HTTP/2: the connection is closed without a status. A request line above 8 KB answers `414`. |
 | Many concurrent uncached requests to a slow origin | `504` after the origin timeout; the cell stays up and cached objects keep answering. |
 
+**A site behind another proxy.** When a domain has trusted proxy networks and a request comes from one of them, the request and connection limits count the visitor in `X-Forwarded-For`, not the proxy. For example, a second CDN in front of your site sends 500 visitors through one address. Without its networks in the domain's trusted proxies, those visitors share one allowance and get `503`. With them, each visitor has their own. A client outside the trusted networks cannot use the header to get a new allowance. The gateway's limits on TLS connections and handshakes still count the proxy's address, because the gateway does not read HTTP headers.
+
 ## Runtime store
 
 These bounds apply when the optional [runtime store](../architecture/runtime-store.md) is on.

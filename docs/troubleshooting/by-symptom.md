@@ -155,6 +155,31 @@ PY
 When you see `Verified and cached`, run `python3 scripts/fleet-web.py` and choose
 **Show the plan for vX** again. You can review the plan before applying the upgrade.
 
+## A Fleet command says No module named {#fleet-no-module}
+
+`./scripts/cdnfoundry-fleet` stops with `ModuleNotFoundError: No module named 'cryptography'`. Nothing has changed on any
+host. Your system Python lacks a library that Fleet needs. Fleet web still works, because it installs its libraries in its
+own Python environment.
+
+**Fix:** on macOS or Linux, run the command with that Python, from the checkout:
+
+```sh
+~/.config/cdnfoundry-fleet/venv/bin/python ./scripts/cdnfoundry-fleet upgrade --plan-only
+```
+
+The same start works for every Fleet command. If the file does not exist, run `python3 scripts/fleet-web.py` once, stop it
+with Ctrl+C, and try again.
+
+## Fleet cannot pull an image
+
+An upgrade stops at `HOST:prepull` with `could not pull REPOSITORY@sha256:DIGEST`. No host has changed. The end of the
+message gives the reason:
+
+- **`403 Forbidden`:** the registry refuses this host. If the same image pulls on another machine, follow
+  [Airgap upgrade](../deployment/upgrade.md#airgap-upgrade).
+- **A timeout or `connection refused`:** the host cannot reach the registry or its name server. Fix the network or DNS,
+  then [run the upgrade again](../deployment/upgrade.md#rerun). If the host must stay offline, use the airgap upgrade.
+
 ## Fleet cannot verify a release
 
 `upgrade`, `set-release`, or a Fleet web action stops with `Fleet cannot check the CI signature of release vX.Y.Z on

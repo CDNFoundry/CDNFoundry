@@ -80,6 +80,13 @@ class HealthController extends Controller
             $checks['redis'] = 'failed';
         }
         $ready = ! in_array('failed', $checks, true);
+        // The control plane works without its cache, only slower, so a lost cache is shown and does not take the node out of use.
+        try {
+            Redis::connection('cache')->command('ping');
+            $checks['cache'] = 'ok';
+        } catch (Throwable) {
+            $checks['cache'] = 'failed';
+        }
 
         return response()->json(['status' => $ready ? 'ready' : 'not_ready', 'checks' => $checks], $ready ? 200 : 503);
     }
