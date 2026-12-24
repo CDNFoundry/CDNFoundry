@@ -35,13 +35,22 @@ single source of truth; `make version-check` enforces it.
   `/api/ready` now also names the cache.
 - **Security events are counted correctly after an edge cell restarts** or stops reporting for a while. New events could be
   missed, and old ones counted twice. Upgrade the control plane and the edge nodes.
+- **DMARC and DKIM records can be added.** Every name with an underscore was refused, except for SRV records, so a domain could
+  not publish `_dmarc` or `selector._domainkey`. TXT, CNAME and NS records now accept them. See
+  [DNS records](docs/reference/dns-records.md#zone-wide-validation).
+- **One TXT value can no longer stop the DNS changes of a domain.** A line break, a tab or an accented letter was accepted, and
+  then the DNS servers refused the whole zone. Such a value is now refused when you save it.
+- **A zone import keeps your records as they are.** A name outside the domain was added below it, parentheses in a TXT value
+  disappeared, a host named `mx`, `ns` or `txt` was refused, and a domain user could not import a file with the NS records of
+  the old provider. An export now also splits long TXT values. See [Import](docs/guides/dns.md#import).
+- An NS record for the domain itself is refused. It would have joined the nameservers that the platform publishes.
 - **Two redirects that send visitors in a circle are refused.** The presets "www to the apex domain" and "the apex domain to
   www" could both be on, and then no page of the site opened. See
   [What a redirect refuses](docs/reference/request-rules.md#what-a-redirect-refuses).
 - The API lists the newest backup first.
 - **The API reference shows the fields of every request.** About 70 operations had an empty request body, among them security
   rules, request rules, cache settings and DNS clusters. An operation that reads nothing now has no body, and the analytics
-  and log operations list `from` and `to`.
+  and log operations list `from` and `to`. Geo-DNS shows its answers by country and continent as an object.
 - The links on a GitHub release page work. They pointed to files next to the notes, which that page does not have.
 - The text of the **Heartbeat freshness** setting said that a silent edge leaves DNS. It does not. The documentation now
   also says that a fleet of two PoPs needs you to drain a dead PoP. See [Health probes](docs/operations/health-probes.md).
