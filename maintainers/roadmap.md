@@ -614,7 +614,7 @@ Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs 
 Status: **implemented on `dev`, off by default** (`cdnfoundry-fleet network apply`). Fleet proves a private path or sets up
 WireGuard for every pair of nodes that talk, including the monitoring members. Every Fleet test and
 `tests/e2e/private_network.py` with real WireGuard between containers pass. **Not tested yet:** a real host (package
-installation, the boot unit, a deployment and database failover over the tunnel), and a real NAT. **Open:** the hosts of one PoP that share a cache still need an entered address, and Fleet web shows the links but
+installation, the boot unit, a deployment and database failover over the tunnel), and a real NAT. The hosts of one PoP that share a cache are covered too, with no entered address (Fleet unit tests, and the peer ports over a real tunnel in `tests/e2e/private_network.py`). Not tested yet: real hosts, and cells that share over a tunnel. **Open:** Fleet web shows the links but
 cannot change them (FEAT-18). Admitted by the owner on 2026-12-23. The administrator adds servers and their node
 types; nothing on a host is set up by hand.
 
@@ -1349,7 +1349,7 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
   share one cache over mutual TLS on TCP 18601 to 18608, and a host that cannot reach the owner of an object fetches it
   itself. In the container test with 3 hosts the hit ratio equals one host with 3 times the disk (0.0 points apart), and
   the hop adds about 1 ms at the median. **Not tested yet:** real hosts and a real PoP network. **Open:** the Fleet web
-  control (FEAT-18), and private links that cover the hosts of one PoP (FEAT-17).
+  control (FEAT-18).
 
 ##### PERF-25: a regional cache tier (origin shield)
 

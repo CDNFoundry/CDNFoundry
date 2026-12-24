@@ -9,6 +9,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **A shared cache without entered addresses.** With the private network on, the hosts of a PoP that share a cache are
+  joined by Fleet over a proven private network or the WireGuard tunnel, and TCP 18601 to 18608 opens between them only.
+  Addresses you entered are kept. See [One cache per PoP](docs/operations/peer-cache.md).
 - **Protection against a stolen administrator account**, off until an administrator turns it on: required two-factor
   sign-in for administrators, confirming again before dangerous actions, API tokens limited to networks or closed to
   dangerous actions, and a protected period for backups. A freeze stops every change while traffic, DNS and certificate
