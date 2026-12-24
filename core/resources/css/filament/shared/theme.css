@@ -2556,6 +2556,7 @@ a.cdn-stat-card:hover {
 
 .cdn-settings-nav {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--cdn-space-3);
     min-width: 0;
 }
@@ -2623,7 +2624,7 @@ a.cdn-stat-card:hover {
 
 @media (min-width: 64rem) {
     .cdn-settings {
-        grid-template-columns: 15rem minmax(0, 1fr);
+        grid-template-columns: 17rem minmax(0, 1fr);
     }
 
     .cdn-settings-nav {
