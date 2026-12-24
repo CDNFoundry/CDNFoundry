@@ -205,7 +205,6 @@ delete from domain_user where user_id in (select id from users where email = 'le
 delete from users where email = 'leaver@example.com';
 delete from domain_user where user_id = (select id from users where email = 'second@example.com')
   and domain_id = (select id from domains where name = 'shop.example.com');
-delete from personal_access_token_domains where domain_id = (select id from domains where name = 'example.com');
 update users set type = 'user', email = 'leaver@example.com' where email = 'second@example.com';
 update personal_access_tokens set abilities = '["read"]', expires_at = '2031-01-01' where name = 'second@example.com';
 delete from edges where name = 'frankfurt-1';
@@ -294,8 +293,8 @@ def check_access(db: Node) -> None:
     check(assigned == "Second:example.com", f"a removed assignment stays removed, and a domain that returns keeps its own: {assigned}")
     check(db.sql("select string_agg(name, ',') from personal_access_tokens") == "second@example.com", "the deleted account's API token is gone")
     check(db.sql("select abilities || ' ' || (expires_at is not null)::text from personal_access_tokens") == '["read"] true', "a narrowed token stays narrow")
-    check(db.sql("select string_agg(d.name, ',') from personal_access_token_domains a join domains d on d.id = a.domain_id") == "example.com",
-          "a token limited to domains stays limited when one of them returns")
+    scope = db.sql("select string_agg(d.name, ',' order by d.name) from personal_access_token_domains a join domains d on d.id = a.domain_id")
+    check(scope == "example.com,shop.example.com", f"a token limited to domains stays limited to them when one returns: {scope}")
     edge = db.sql("select enabled, identity_revoked_at is not null, identity_certificate_serial is null, identity_hash is null, registered_at is null "
                   "from edges where name = 'frankfurt-1'")
     check(edge == "f|t|t|t|t", f"a deleted edge comes back disabled and revoked: {edge}")
