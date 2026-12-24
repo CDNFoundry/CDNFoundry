@@ -110,7 +110,7 @@ CDNFoundry is a complete platform that you operate:
 | Area | What CDNFoundry gives you |
 | --- | --- |
 | DNS | Authoritative DNS with PowerDNS and DNSdist, record imports and exports, Geo-DNS answers, TSIG-signed zone transfers |
-| Delivery | HTTP/1.1 and HTTP/2 over TCP, WebSocket, primary and backup origin, gzip and Brotli |
+| Delivery | HTTP/1.1 and HTTP/2 over TCP, WebSocket, primary and backup origin or weighted and location-based origin pools with health checks, gzip and Brotli |
 | Certificates | Managed ACME DNS-01 certificates and uploaded certificates, renewal and distribution to the edge |
 | Cache | Per-domain policies, URL purge and full purge, development mode, cache rules |
 | Security | A typed firewall, managed ModSecurity with the OWASP Core Rule Set, rate limits, browser challenges, incident controls, optional ClamAV upload scanning |

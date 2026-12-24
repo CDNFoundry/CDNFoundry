@@ -103,7 +103,7 @@ final class LogFilters
             'cache_status' => $field('cache', 'Cache status', 'cache_status', 'choice', self::EXACT, 'MISS', 'What the cache did with the request.', $choice([...self::FROM_CACHE, ...self::FROM_ORIGIN])),
             'origin_error' => $field('origin', 'Origin error', 'origin_error', 'text', self::TEXT, '502', 'The failure the edge recorded for the origin.', ['max' => 256]),
             'origin_time_ms' => $field('origin', 'Origin time (ms)', 'origin_latency_ms', 'number', self::BOUNDS, '500', 'The origin\'s response time. Requests that never reached it have none.', ['min' => 0, 'max' => 3600000]),
-            'origin_role' => $field('origin', 'Origin used', 'origin_role', 'choice', self::EXACT, 'backup', 'The primary or the backup origin.', $choice(['primary', 'backup'])),
+            'origin_role' => $field('origin', 'Origin used', 'origin_role', 'choice', self::EXACT, 'backup', 'The primary or the backup origin, or an origin pool.', $choice(['primary', 'backup', 'pool'])),
             'security_action' => $field('security', 'Action', 'security_action', 'choice', self::EXACT, 'block', 'What the edge did.', ['options' => ['allow' => 'Allowed', 'block' => 'Blocked']]),
             'security_reason' => $field('security', 'Reason', 'security_reason', 'text', self::TEXT, 'waf_block', 'The reason code the edge recorded.', ['max' => 64]),
             'security_rule' => $field('security', 'Rule reference', 'security_rule', 'exact', self::EXACT, 'r12', 'r12 is a rule of the domain, p5 a platform rule, and waf the managed firewall.', ['max' => 24]),
