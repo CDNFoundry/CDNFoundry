@@ -29,6 +29,7 @@ use App\Support\ChallengeKeys;
 use App\Support\ClientReputation;
 use App\Support\ControlPlane;
 use App\Support\ControlPlaneGauges;
+use App\Support\Crawlers\CrawlerRanges;
 use App\Support\EdgeCertificateAuthority;
 use App\Support\EdgeKeyEnvelope;
 use App\Support\EdgeRejectionReasons;
@@ -577,6 +578,26 @@ class EdgeAgentController extends Controller
             'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
             'expires_at' => $expiresAt,
             'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::ORIGIN_POLICY_SCOPE, $checksum, 0, $expiresAt),
+        ]);
+    }
+
+    /**
+     * The verified crawler data set, one signed document per PoP and empty while the feature is off. Like the origin policy it
+     * is sent once, not copied into each domain snapshot, and only when the agent's checksum differs.
+     */
+    public function crawlerRanges(Request $request, CrawlerRanges $ranges): JsonResponse
+    {
+        $encoded = ArtifactSigner::encode($ranges->document());
+        $checksum = hash('sha256', $encoded);
+        if (hash_equals($checksum, (string) $request->query('checksum', ''))) {
+            return response()->json(['unchanged' => true, 'checksum' => $checksum]);
+        }
+        $expiresAt = now()->addMinutes(5)->timestamp;
+
+        return response()->json([
+            'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
+            'expires_at' => $expiresAt,
+            'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::CRAWLER_RANGES_SCOPE, $checksum, 0, $expiresAt),
         ]);
     }
 

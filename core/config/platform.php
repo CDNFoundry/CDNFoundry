@@ -278,6 +278,14 @@ return [
                 'worker_slot_seconds_per_minute' => ['type' => 'integer', 'label' => 'Worker budget per minute (slot-seconds)', 'default' => 240, 'description' => 'How much probe time one edge worker may be given in a minute. A probe is charged its measured time; a failing one is charged the full 5 second timeout, so 240 allows 48 dead origins a minute. A worker over its budget is skipped and another worker in the same group is chosen.', 'rules' => ['required', 'integer', 'between:10,3600']],
             ],
         ],
+        'crawlers' => [
+            'label' => 'Verified crawlers',
+            'description' => 'Recognizes real search and AI crawlers by their address. The platform downloads the address lists the operators publish and sends them to the edges. It is off for new installations, and each domain then chooses for itself.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Verify crawlers', 'default' => false, 'description' => 'When off, no list is downloaded, edges receive an empty data set, and every domain behaves as if it had not chosen anything.', 'rules' => ['required', 'boolean']],
+                'stale_after_days' => ['type' => 'integer', 'label' => 'List is stale after (days)', 'default' => 7, 'description' => 'A list that could not be read for this long no longer marks a visitor as a false crawler. It still recognizes real crawlers, and it never blocks anyone by being old.', 'rules' => ['required', 'integer', 'between:1,30']],
+            ],
+        ],
         'public_headers' => [
             'label' => 'Public response headers',
             'description' => 'Visitor references, cache decisions and the serving location.',

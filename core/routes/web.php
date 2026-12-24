@@ -51,6 +51,7 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
         Route::post('/probes', [EdgeAgentController::class, 'probeResults']);
         Route::get('/gateway/config', [EdgeAgentController::class, 'gatewayConfig']);
         Route::get('/challenge-keys', [EdgeAgentController::class, 'challengeKeys']);
+        Route::get('/crawler-ranges', [EdgeAgentController::class, 'crawlerRanges']);
         Route::get('/rate-mitigations', [EdgeAgentController::class, 'rateMitigations']);
         Route::get('/origin-policy', [EdgeAgentController::class, 'originPolicy']);
         Route::get('/config/manifest', [EdgeAgentController::class, 'manifest']);

@@ -109,6 +109,10 @@ type client struct {
 	originPolicy                       originPolicy
 	originPolicyChecksum               string
 	originPolicyLoaded                 bool
+	crawlers                           crawlerRanges
+	crawlersChecksum                   string
+	crawlersLoaded                     bool
+	crawlersFetched                    time.Time
 	storedDigests                      map[string]string
 	dns                                dnsState
 	dnsAPIURL, dnsAPIKey               string
@@ -1157,6 +1161,7 @@ func (c *client) sync() error {
 	if err != nil {
 		return err
 	}
+	crawlersChanged := c.syncCrawlerRanges()
 	current, err := c.loadStoredState()
 	if errors.Is(err, os.ErrNotExist) {
 		return c.full()
@@ -1167,8 +1172,8 @@ func (c *client) sync() error {
 	if err := c.ensureDerivedRuntime(current); err != nil {
 		return err
 	}
-	if policyChanged {
-		// Only the agent recompiles; no domain artifact changes when the policy does.
+	if policyChanged || crawlersChanged {
+		// Only the agent recompiles; no domain artifact changes when the policy or the crawler data set does.
 		if err := c.activate(current); err != nil {
 			return err
 		}
@@ -1530,6 +1535,7 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 				return candidateError{err}
 			}
 		}
+		applyCrawlerRanges(pools, c.crawlers)
 		if err := c.writeCellRuntimesAt(candidate, s.Sequence, pools); err != nil {
 			return err
 		}
