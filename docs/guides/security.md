@@ -587,7 +587,7 @@ curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/security/crawlers" \
 
 | Group | Crawlers, by the name in their user agent |
 | --- | --- |
-| Search engines | `bingbot` (Microsoft Bing), `applebot` (Apple), `duckduckbot` (DuckDuckGo) |
+| Search engines | `bingbot` (Microsoft Bing), `duckduckbot` (DuckDuckGo) |
 | AI crawlers | `duckassistbot` (DuckDuckGo), `oai-searchbot`, `gptbot`, `chatgpt-user` (OpenAI), `perplexitybot`, `perplexity-user` (Perplexity) |
 
 Google's crawler is not offered. Google refused the download of its list, so the platform does not read it. To let a crawler that

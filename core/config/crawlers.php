@@ -8,7 +8,6 @@
 return [
     'crawlers' => [
         'bingbot' => ['label' => 'Bingbot', 'operator' => 'Microsoft Bing', 'group' => 'search', 'agent' => 'bingbot', 'url' => 'https://www.bing.com/toolbox/bingbot.json', 'complete' => false],
-        'applebot' => ['label' => 'Applebot', 'operator' => 'Apple', 'group' => 'search', 'agent' => 'applebot', 'url' => 'https://search.developer.apple.com/applebot.json', 'complete' => false],
         'duckduckbot' => ['label' => 'DuckDuckBot', 'operator' => 'DuckDuckGo', 'group' => 'search', 'agent' => 'duckduckbot', 'url' => 'https://duckduckgo.com/duckduckbot.json', 'complete' => false],
         'duckassistbot' => ['label' => 'DuckAssistBot', 'operator' => 'DuckDuckGo', 'group' => 'ai', 'agent' => 'duckassistbot', 'url' => 'https://duckduckgo.com/duckassistbot.json', 'complete' => false],
         'oai-searchbot' => ['label' => 'OAI-SearchBot', 'operator' => 'OpenAI', 'group' => 'ai', 'agent' => 'oai-searchbot', 'url' => 'https://openai.com/searchbot.json', 'complete' => false],

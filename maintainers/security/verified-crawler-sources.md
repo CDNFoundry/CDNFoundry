@@ -9,7 +9,7 @@ the operator's own pages or files. Nothing that a site refused was fetched anoth
 | Operator | Offered | False-crawler action |
 | --- | --- | --- |
 | Bing | Yes | No: no completeness statement was read |
-| Apple | Yes | No: no completeness statement |
+| Apple | No, until the owner decides | The site terms forbid automated access. The crawler page points at the file. Owner decision below |
 | DuckDuckGo | Yes | No: the page says "full list", but the list is IPv4 only and IPv6 is not mentioned. Owner decision below |
 | OpenAI | Yes | No: no completeness statement |
 | Perplexity | Yes | No: no completeness statement |
@@ -57,8 +57,9 @@ server reported a change on 2026-12-22.
    IPv6 address, and no page says that the crawlers never use IPv6. Turning on `complete` for DuckDuckBot and DuckAssistBot
    would allow log, challenge and block of false DuckDuckGo crawlers, including every IPv6 visitor that uses the name. The safe
    choice is off, and it is off.
-2. **Apple terms.** The general website terms forbid automatic access. The crawler page points at the file for this use. Remove
-   Apple from the catalog if that is not enough.
+2. **Apple terms.** The general website terms forbid automatic access, while the crawler page tells site owners to match
+   addresses against the file. The terms are not clearly met, so Apple is not in the catalog. If the owner accepts this use,
+   add it back as one entry: group `search`, agent `applebot`, and the file in the table above.
 3. **Google.** It can be offered when its documentation can be read and one of its documented methods works from a control
    node. Reverse DNS would need a new background lookup of claiming addresses and is not built.
 
