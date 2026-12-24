@@ -49,7 +49,9 @@ single source of truth; `make version-check` enforces it.
 - **Two redirects that send visitors in a circle are refused.** The presets "www to the apex domain" and "the apex domain to
   www" could both be on, and then no page of the site opened. See
   [What a redirect refuses](docs/reference/request-rules.md#what-a-redirect-refuses).
-- The API lists the newest backup first.
+- **The alert for a silent service no longer fires for a healthy `core` or `dnsdist`.** They write a line only when something is
+  wrong, so a quiet half hour after a few warnings looked like a stopped service.
+- The API lists the newest backup first. A restore preflight ends when you delete its backup; before, it stayed running.
 - **The API reference shows the fields of every request.** About 70 operations had an empty request body, among them security
   rules, request rules, cache settings and DNS clusters. An operation that reads nothing now has no body, and the analytics
   and log operations list `from` and `to`. Geo-DNS shows its answers by country and continent as an object.
