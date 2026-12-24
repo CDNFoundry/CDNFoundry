@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\ClientReputation;
 use App\Models\Domain;
 use App\Models\User;
+use App\Support\Investigate\Investigation;
 use App\Support\Investigate\Subject;
 use App\Support\PlatformSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -108,6 +109,30 @@ class InvestigateTest extends TestCase
         $this->getJson('/api/investigate?q=198.51.100.0/24')->assertOk();
         $this->assertSame(1, AuditLog::query()->where('action', 'investigate.address_searched')->count());
         $this->assertSame([['value' => '198.51.100.0/24', 'requests' => 3, 'blocked' => 1]], $this->getJson('/api/investigate?q=AS64500')->json('data.traffic.addresses'));
+    }
+
+    public function test_a_network_or_as_number_over_all_domains_is_cut_to_a_day_and_says_why(): void
+    {
+        [$admin, $user] = $this->accounts();
+        $this->enable();
+        $this->actingAs($admin);
+
+        foreach (['198.51.100.0/24', 'AS64500'] as $value) {
+            $this->queries = [];
+            $this->getJson("/api/investigate?q={$value}&window=7d")->assertOk()->assertJsonPath('data.window', '24h')
+                ->assertJsonPath('data.window_note', Investigation::SHORTENED);
+            $query = $this->queries[0]['query'];
+            $this->assertEqualsWithDelta(86400, strtotime($query['param_to']) - strtotime($query['param_from']), 2, $value);
+        }
+        // A day or less needs no note, and one address or request ID keeps its week.
+        $this->getJson('/api/investigate?q=AS64500&window=24h')->assertJsonPath('data.window_note', null);
+        foreach (['198.51.100.7', '0123456789abcdef0123'] as $value) {
+            $this->getJson("/api/investigate?q={$value}&window=7d")->assertJsonPath('data.window', '7d')->assertJsonPath('data.window_note', null);
+        }
+        // A domain user reads only their own domains, so the week stays, also for the network one address widens to.
+        foreach (['198.51.100.0/24', 'AS64500', '198.51.100.7'] as $value) {
+            $this->actingAs($user)->getJson("/api/investigate?q={$value}&window=7d")->assertJsonPath('data.window', '7d')->assertJsonPath('data.window_note', null);
+        }
     }
 
     public function test_a_domain_user_searches_only_their_domains_and_only_the_masked_network(): void

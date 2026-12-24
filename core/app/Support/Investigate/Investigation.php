@@ -39,6 +39,25 @@ final class Investigation
 
     public function __construct(private readonly PlatformSettings $settings, private readonly AnalyticsStore $store, private readonly GeoIpClassifier $geo) {}
 
+    /** Why a report covers less time than was asked for, said to the reader as it is. */
+    public const SHORTENED = 'A search of all domains for a network or an AS number covers at most the last 24 hours, because a longer one can run past the query time limit.';
+
+    /**
+     * The range a report reads. A network or AS number searched over every domain matches too much to read a week of it
+     * within the limits, so it is cut to a day. A single address, a request ID and anything read within domains keep a week.
+     *
+     * @return array{0: string, 1: ?string} the window, and why it is shorter than asked
+     */
+    public static function window(Subject $subject, bool $allDomains, ?string $asked): array
+    {
+        $window = isset(self::WINDOW_SECONDS[$asked]) ? $asked : self::defaultWindow($subject);
+        if ($window === '7d' && $allDomains && ($subject->type === 'network' || $subject->type === 'asn')) {
+            return ['24h', self::SHORTENED];
+        }
+
+        return [$window, null];
+    }
+
     public static function enabled(): bool
     {
         return app(PlatformSettings::class)->valueOrDefault('investigate', 'enabled') === true;
@@ -60,9 +79,9 @@ final class Investigation
         self::requireEnabled();
         $this->throttle($user);
         $viewer = new Viewer($user);
-        $window = isset(self::WINDOW_SECONDS[$window]) ? $window : self::defaultWindow($asked);
         // A viewer of masked logs searches the masked network, never one address of it.
         $subject = $viewer->platform ? $asked : $asked->masked();
+        [$window, $shortened] = self::window($subject, $viewer->platform, $window);
         if ($viewer->platform && $subject->narrowerThanMask()) {
             AuditLog::record($user, 'investigate.address_searched', null, ['value' => $subject->value, 'window' => $window], $ipAddress);
         }
@@ -79,7 +98,7 @@ final class Investigation
                 'type' => $subject->type, 'value' => $subject->value, 'label' => Subject::LABELS[$subject->type],
                 'widened_from' => $subject->value === $asked->value ? null : $asked->value,
             ],
-            'window' => $window, 'from' => $range['from']->toIso8601String(), 'to' => $range['to']->toIso8601String(),
+            'window' => $window, 'window_note' => $shortened, 'from' => $range['from']->toIso8601String(), 'to' => $range['to']->toIso8601String(),
             'address' => $subject->isNetwork() ? $this->location($subject) : null,
             'domain' => $subject->host === null ? null : ($domain === null ? null : ['id' => (int) $domain->getKey(), 'name' => $domain->name, 'hostname' => $subject->host]),
             ...$this->traffic($scope, $range, $subject, $readable),

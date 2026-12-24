@@ -19,6 +19,9 @@
 @if ($subject['widened_from'])
     <p class="cdn-row-meta" data-testid="investigate-widened">Client addresses are masked, so this report covers {{ $subject['value'] }}, the network of {{ $subject['widened_from'] }}.</p>
 @endif
+@if ($report['window_note'])
+    <p class="cdn-row-meta" data-testid="investigate-shortened">Showing the last 24 hours. {{ $report['window_note'] }}</p>
+@endif
 @if ($report['sampled'])
     <p class="cdn-row-meta">{{ \App\Support\RawRequestRows::NOTICE }}</p>
 @endif

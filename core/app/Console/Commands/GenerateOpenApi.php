@@ -152,6 +152,9 @@ class GenerateOpenApi extends Command
                             }
                         }
                     }
+                    if ($method === 'get' && $path === '/investigate') {
+                        $parameters = array_map(fn (array $parameter): array => ($parameter['name'] ?? '') !== 'window' ? $parameter : [...$parameter, 'description' => 'An administrator\'s search of all domains for a network or an AS number covers at most 24h. The answer then has window 24h and says why in window_note.'], $parameters);
+                    }
                     if ($idempotent) {
                         $parameters[] = ['$ref' => '#/components/parameters/IdempotencyKey'];
                     }
