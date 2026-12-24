@@ -425,7 +425,7 @@ def test_leaving_a_running_action_and_coming_back_shows_it_on_every_page(served)
     def slow(engine):
         engine.progress.plan([{"id": "control-1:pin", "node": "control-1", "kind": "pin", "label": "control-1: pin"}] * 1)
         engine.progress.step("control-1:pin", "running")
-        gate.wait(5)
+        gate.wait(120)  # released below; long enough for the pages to load on a busy machine
         engine.progress.step("control-1:pin", "ok")
         return "ok"
 
