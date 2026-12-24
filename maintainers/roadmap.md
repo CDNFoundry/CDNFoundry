@@ -686,10 +686,10 @@ to the FAQ. The check was made by an agent, not by a new reader.
 
 ### FEAT-21: the panel and API refuse a change that would stop the platform
 
-Status: **implemented on `dev`, always on; browser checks not run yet**. The last-serving check with a typed name, the
+Status: **implemented on `dev`, always on**. The browser specs passed in both themes and widths (24 December 2026). The last-serving check with a typed name, the
 nameserver check, platform rules that record first and earlier values work in the panel and the API, with documentation in
 `docs/operations/safeguards.md`. Two edge drains at the same moment were tried on PostgreSQL: one was refused each time.
-**Open:** the browser specs in both themes and widths, the handbook screenshots, and a real edge that asks an IPv4
+**Not tested yet:** a real edge that asks an IPv4
 nameserver address (an edge that is not upgraded yet refuses to). Admitted by the owner on 2026-12-23. Before this, Fleet
 refused to drain the last PoP that DNS publishes for a pool, but the panel and the API did not: each edge could be drained or
 disabled in turn until none was left.
@@ -730,9 +730,9 @@ day of changes can be lost. A standby database does not help after a mistake, be
 
 ### FEAT-23: a stolen account cannot destroy the platform
 
-Status: **implemented for 2.11.0, browser qualification open** (24 December 2026). Admitted by the owner on 2026-12-23. The
-PHP tests of the area, PHPStan, promtool and a PostgreSQL concurrency and restore test passed. Open: the browser specs in
-both themes and widths, and the documentation screenshots. Not tested yet: object lock against a real storage provider,
+Status: **implemented for 2.11.0** (24 December 2026). Admitted by the owner on 2026-12-23. The PHP tests of the area,
+PHPStan, promtool, a PostgreSQL concurrency and restore test, and the browser specs in both themes and widths passed. Not
+tested yet: object lock against a real storage provider,
 and a freeze on staging during a certificate renewal.
 
 | Field | Content |
