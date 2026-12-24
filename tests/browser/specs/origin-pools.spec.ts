@@ -16,11 +16,14 @@ async function offerPools(page: Page, on: boolean): Promise<void> {
     await page.context().clearCookies();
 }
 
-async function openShowcase(page: Page, tab: RegExp): Promise<void> {
+/** The seeded domain with proxied records. */
+async function openProxiedDomain(page: Page, tab: RegExp): Promise<void> {
     await signIn(page, 'app', 'user@browser.test', userPassword);
     await page.goto('/app/domains');
     await settle(page);
-    await page.locator('table tbody tr a').first().click();
+    await page.getByPlaceholder('Search domains', { exact: true }).fill('tenant-30.example.net');
+    await settle(page);
+    await page.getByRole('link', { name: 'tenant-30.example.net', exact: true }).click();
     await settle(page);
     await page.getByRole('tab', { name: tab }).click();
     await settle(page);
@@ -41,7 +44,8 @@ test.afterAll(async ({ browser }) => {
 });
 
 test('a pool is added with weighted origins, chosen on a record, and removed again', async ({ page }) => {
-    await openShowcase(page, /^Origin pools(?: [0-9]+)?$/);
+    test.setTimeout(120_000);
+    await openProxiedDomain(page, /^Origin pools(?: [0-9]+)?$/);
     await expectAccessible(page);
     await page.getByRole('button', { name: 'Add pool' }).click();
     const sheet = page.locator('.fi-modal-window:visible');
@@ -52,6 +56,8 @@ test('a pool is added with weighted origins, chosen on a record, and removed aga
     await settle(page);
     await expect(sheet).toContainText('Origin 1: The origin address is blocked by the destination-safety policy.');
     await sheet.getByRole('textbox', { name: /^Address or hostname/ }).fill('8.8.8.8');
+    // The same scroll position each time: the form is longer than the sheet.
+    await sheet.getByRole('textbox', { name: /^Name/ }).evaluate((field) => field.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await expect(sheet).toHaveScreenshot('origin-pool-form.png');
     await expectAccessible(page);
     await sheet.getByRole('button', { name: 'Add pool' }).click();
