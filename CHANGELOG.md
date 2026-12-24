@@ -35,6 +35,9 @@ single source of truth; `make version-check` enforces it.
   `/api/ready` now also names the cache.
 - **Security events are counted correctly after an edge cell restarts** or stops reporting for a while. New events could be
   missed, and old ones counted twice. Upgrade the control plane and the edge nodes.
+- **Two redirects that send visitors in a circle are refused.** The presets "www to the apex domain" and "the apex domain to
+  www" could both be on, and then no page of the site opened. See
+  [What a redirect refuses](docs/reference/request-rules.md#what-a-redirect-refuses).
 - The API lists the newest backup first.
 - **The API reference shows the fields of every request.** About 70 operations had an empty request body, among them security
   rules, request rules, cache settings and DNS clusters. An operation that reads nothing now has no body, and the analytics
