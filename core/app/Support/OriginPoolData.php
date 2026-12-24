@@ -36,7 +36,7 @@ final class OriginPoolData
             'origins.*.weight' => ['required', 'integer', 'between:1,100'],
             'origins.*.enabled' => ['sometimes', 'boolean'],
             'steering' => ['sometimes', 'in:weighted,latency'],
-            'health_check' => ['sometimes', 'nullable', 'array', 'required_if:steering,latency'],
+            'health_check' => ['nullable', 'array', 'required_if:steering,latency'],
             // Written into the request line, so only visible ASCII is accepted.
             'health_check.path' => ['required_with:health_check', 'string', 'regex:/^\/[!-~]*$/D', 'max:1024'],
             'health_check.interval_seconds' => ['required_with:health_check', 'integer', 'between:10,3600'],

@@ -102,6 +102,7 @@ class OriginPoolTest extends TestCase
         $domain->refresh()->increment('revision');
         $this->assertArrayNotHasKey('load_balancing', $this->compiled($domain));
         // Going back works with the switch off.
+        $this->flushHeaders();
         $this->actingAs($owner)->deleteJson($url)->assertAccepted();
         $this->assertNull($record->refresh()->load_balancing);
         $this->actingAs($owner)->deleteJson("$pools/$id")->assertNoContent();
