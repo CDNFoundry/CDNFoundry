@@ -13,6 +13,8 @@ conditions** that must all match, from the same condition builder as [firewall r
 action of its type. The edge decides every rule from the signed configuration it already holds; no request waits for
 the control plane.
 
+For example, a request for `/old-page` can be answered with a redirect to `/new-page` without your server seeing it.
+
 There are four types:
 
 | Type | What it changes | Which rules apply |

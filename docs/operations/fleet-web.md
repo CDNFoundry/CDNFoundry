@@ -10,6 +10,8 @@ as the Fleet command line: install hosts, check them, upgrade, back up, and roll
 back. It never changes domains, DNS records, or users. Those stay in the
 [admin and domain panels](../handbook/index.md).
 
+For example, you want to upgrade five servers. You open the page, read the plan, and start it, without signing in to each server. If you prefer a terminal, the [command line](fleet-engine.md) does the same jobs.
+
 **You need:** a browser on the same workstation, and the Fleet vault passphrase.
 With no vault yet, the page creates one.
 

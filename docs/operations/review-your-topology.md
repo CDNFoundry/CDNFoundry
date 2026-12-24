@@ -7,6 +7,8 @@ description: Check that a Fleet design survives the loss of a host, a location, 
 
 Use the topology review before you build a design, and again after every node you add or remove. It reads the inventory Fleet already holds and tells you which placement rules the design breaks, with the change that fixes each one. It changes nothing.
 
+For example, your two nameserver hosts are both in one data centre. Everything works until that data centre fails, and then no domain resolves. The review finds this beforehand and prints the fix. Run it on any fleet with more than a test machine.
+
 You need:
 
 - an initialized fleet with its nodes in the plan (`add-node`), each with a **region** and **location**;

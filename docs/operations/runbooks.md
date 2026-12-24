@@ -7,6 +7,8 @@ description: Recover DNS, edge, origin, TLS, cache, telemetry, and security inci
 
 Use this page when something is failing. Find the section that matches the symptom, then follow its steps. Each alert in Grafana links to its section in [Alert runbooks](#alert-runbooks). Most runbooks tell you to open a screen in the admin panel, such as **Infrastructure → Edges**, or a Grafana dashboard.
 
+For example, the `CDNFoundryCertificateExpiry` alert fires. Find it under [Alert runbooks](#alert-runbooks), read what to check, and follow the steps. Keep this page at hand if you are on call.
+
 ::: danger Preserve the last valid state
 During diagnosis, do not delete the agent identity, reset revisions, edit derived runtime files, remove zones by hand, or erase named volumes. Capture evidence. Then repair the desired state or the failed external dependency.
 :::

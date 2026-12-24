@@ -9,6 +9,14 @@ An application node is an optional host that runs the panels, the API, and the q
 
 To add or remove one, see [Add, remove, or re-role a node](node-changes.md#add-an-application-node).
 
+## The problem it solves
+
+Your control host `control-1` is at full CPU every morning, when many users open the panel and scripts call the API. You add `app-1`. Both hosts now answer the panel and the API behind the same address, so users see no difference apart from shorter waits.
+
+**When it fails:** if `app-1` stops, the gateway notices within a few seconds and sends requests to `control-1`. A change that was running on `app-1` at that moment can fail, and you repeat it. If `control-1` stops, the panels and the API stop too, because the databases are there. Visitors of your sites are served in both cases.
+
+**Who needs it:** a fleet whose control host is short of CPU, or where losing one PHP host must not stop the panel. A small fleet with a quiet panel does not. You cannot use it together with a two-node control plane.
+
 ## What runs where
 
 | Service | Control node | Application node |

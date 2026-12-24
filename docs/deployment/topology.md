@@ -7,6 +7,8 @@ description: CDNFoundry host roles (control, DNS, edge, telemetry), the Compose 
 
 This page explains the host roles and the Compose profile each role runs. It also gives a compact command map for a manual install.
 
+For example, in the smallest layout one host runs the panels, and two others answer DNS and serve sites. If the panel host stops, visitors notice nothing. Read this to decide what runs where.
+
 **You need:** to know how many hosts you have and which failure domains (rack, site, or provider) they sit in. See [reference architectures](../architecture/production-reference-architectures.md).
 
 ::: info Procedure versus reference

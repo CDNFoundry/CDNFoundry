@@ -5,6 +5,12 @@ description: Operate destination-address and Host/SNI routing to bounded OpenRes
 
 # Edge gateway ingress
 
+The edge gateway is the front door of an edge host. It reads which address and host name a visitor asked for and passes the connection to the right cell. For example, a request for `www.example.com` on `198.51.100.10` goes to a cell of the shared pool.
+
+**When it fails:** a bad new routing table is refused and the previous one stays active. If the gateway itself is down, that edge cannot answer visitors, and [health checks](health-probes.md) decide whether DNS stops sending them there.
+
+**Who needs this page:** operators who debug a connection that does not arrive, or who run an edge behind NAT or a load balancer. Every edge has a gateway unless it uses [host network mode](edge-host-network.md).
+
 ::: danger Preserve layer-4 identity
 Every service address must resolve to one exact local listener. A public address
 assigned directly to the host binds as-is and needs no map entry. Behind NAT,

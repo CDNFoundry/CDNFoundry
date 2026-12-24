@@ -10,6 +10,8 @@ This handbook is for people who manage their own domains on a CDNFoundry
 platform. You see only the domains an administrator gave you, or the ones you
 added yourself, and nothing about the platform's servers.
 
+For example, you bring `example.com`: you add it, point its nameservers at the platform, and turn on the proxy for `www`.
+
 ## Sign in
 
 Open `https://<control host>/app/login`, the address your platform operator

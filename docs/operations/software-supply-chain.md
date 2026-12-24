@@ -7,6 +7,8 @@ description: Verify CDNFoundry image digests, signatures, SBOMs, provenance, sca
 
 You will check that the CDNFoundry images you deploy are the ones CI built, signed, and scanned. You need the `release-evidence-<commit>` artifact from the CI run, a checkout of the same commit, and `cosign` and `jq`.
 
+For example, before an upgrade you want proof that the `core` image you are about to run is the one the project's CI built, and that nobody replaced it in the registry. Do these checks if your rules require that proof. Fleet already [verifies a release](security-patches.md#fleet-verification) before it installs it.
+
 Production images are built only after all test jobs succeed. The protected
 `production` environment grants the publishing job only `contents: read`,
 `packages: write`, and OIDC `id-token: write`. Publishing is permitted for

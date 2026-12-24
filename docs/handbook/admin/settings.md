@@ -10,6 +10,8 @@ The **Settings** group of the admin menu holds the settings that apply to the
 whole platform. Every change is checked against its limits, saved in the
 control database, and written to the audit log.
 
+For example, you want alerts in your own chat service: you add a notification channel here once, for the whole platform.
+
 ## Platform settings
 
 **Where:** **Settings → Platform settings**, at `/admin/platform-settings`.

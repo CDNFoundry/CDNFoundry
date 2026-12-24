@@ -10,6 +10,8 @@ The **Security and access** group of the admin menu: who can sign in, rules
 that apply across domains, security component updates, your tokens, and the
 record of every change.
 
+For example, a colleague joins and needs an account, or you want to know who turned a domain off last week.
+
 ## Users
 
 **Where:** **Security and access → Users**, at `/admin/users`.

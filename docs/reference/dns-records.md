@@ -5,6 +5,8 @@ description: Reference supported DNS record types, modes, normalization, and zon
 
 # DNS record reference
 
+A DNS record is one line that answers a question about a name, such as "`www.example.com` has the address `192.0.2.10`". This page lists what each record type accepts.
+
 ::: warning Record modes are mutually constrained
 Geo-DNS picks the DNS answer by the client's location. Proxied mode routes
 traffic through the CDN. You cannot use both on one record. When you change a

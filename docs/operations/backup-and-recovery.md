@@ -15,6 +15,14 @@ Restic is optional at deploy time. Leave `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_F
 A snapshot listing is not proof that you can recover. Restore into an isolated environment, keep the encryption, signing, and PKI keys, rebuild the derived runtimes, and record your measured RPO (how much data you lose) and RTO (how long recovery takes).
 :::
 
+## The problem it solves
+
+The disk of your control host dies on a Tuesday afternoon. The DNS and edge hosts keep serving, but the list of domains, records, certificates, and users was on that disk. With a backup and the keys below, you restore it on a new host. Changes made after the last backup are lost and you make them again.
+
+**When a backup fails:** serving is not affected. You lose only the newer copy, so fix the cause soon.
+
+**Who needs it:** every installation with sites you care about. A test machine that you can rebuild from nothing does not.
+
 ## Recovery set
 
 A database snapshot alone is not enough. Keep all of these:

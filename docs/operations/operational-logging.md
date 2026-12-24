@@ -7,6 +7,10 @@ description: Deploy the Vector and Loki operational-log pipeline, query logs in 
 
 This page shows how to deploy the operational-log collector, search logs in Grafana, and recover when delivery fails. Operational logs are the application and container logs of CDNFoundry services. They are not customer traffic logs.
 
+For example, a change fails and you want to know why. Without this, you sign in to the control, DNS, and edge hosts and read each container's log. With it, you search all of them in Grafana.
+
+**Who needs it:** anyone who runs more hosts than they want to sign in to one by one. A single test machine can do without it: `docker compose logs` shows the same lines.
+
 **You need:** a telemetry host that runs Loki, and shell access to each host that will send logs.
 
 ::: info Logging failure must not stop serving

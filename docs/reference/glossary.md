@@ -90,7 +90,10 @@ when it has no cached copy.
 **Pool.** A group of cells that serve the same kind of traffic: `shared`,
 `reserved`, `dedicated`, or `quarantine`.
 
-**PoP (point of presence).** One location with an edge host that serves traffic.
+**PoP (point of presence).** A site with one or more edge hosts that serve
+traffic. The control plane records each edge host on its own, and health checks
+and log fields call each one a PoP. Fleet can group hosts into one PoP with
+`--pop`.
 
 **Proxied.** A DNS record whose name points to the CDN instead of to your origin.
 Traffic for it goes through an edge.

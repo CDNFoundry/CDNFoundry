@@ -7,6 +7,8 @@ description: Upgrade a running CDNFoundry fleet to a new release with Fleet or b
 
 This page shows how to move a running fleet to a new release, check it, and go back if needed.
 
+For example, you run 2.9.0 and want 2.10.0. Hosts change one at a time, and if the first one fails its health check, the rest stay as they are. Everyone with a running fleet needs this for each release.
+
 **Role:** the operator who holds the Fleet vault, or root on each host.
 
 **You need:** a working fleet, your checkout on the target release tag (`git fetch --tags && git checkout vX.Y.Z`), and a verified off-host backup.

@@ -11,6 +11,10 @@ CDNFoundry stays serving when its control plane is down: DNS and HTTP use the la
 valid state on every node. High availability is about the control plane itself: the
 API, both panels, deployments, TLS issuance and renewal, purges, and edge sync.
 
+For example, `control-1` loses power at 03:00. Visitors notice nothing, but nobody can change a record until `control-1` is back. With a standby, you run `control promote` on `control-2` and the panel works again in minutes.
+
+**Who needs it:** teams that cannot wait for a restore from backup before they make a change. If a few hours without the panel is acceptable, stay with one control node and good [backups](backup-and-recovery.md).
+
 It is **optional**. A single control node is a supported production setup. The status
 page, the **Standby node** check, and the qualification report show `ha: none` as a
 warning, never as a failure.

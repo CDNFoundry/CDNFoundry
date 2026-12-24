@@ -9,6 +9,10 @@ You will replace `EDGE_ARTIFACT_SIGNING_KEY` without re-enrolling any PoP (point
 
 The control plane signs every artifact, snapshot, and origin policy with this key. A PoP trusts the public key it received when it enrolled. During rotation, the current key endorses the next key first. Both keys are accepted until the next key has signed a delivery.
 
+The control plane signs what it sends to edges, so that an edge can refuse anything that someone else made. You replace the key when it may have leaked, or when your security rules require it. Replacing it in one step would make every edge refuse new changes until you enroll it again. These steps avoid that.
+
+**When a step goes wrong:** edges keep serving what they already have. **Who needs it:** only the operator who is changing this key.
+
 ## Rotate
 
 <div class="steps">

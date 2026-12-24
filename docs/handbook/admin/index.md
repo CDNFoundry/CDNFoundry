@@ -11,6 +11,8 @@ domain and account, the edges and DNS servers as the control plane sees them,
 security policy, and platform settings. An administrator is any account whose
 type is **Admin**.
 
+For example, a customer cannot get a certificate: you find their domain under **Domains** and read what the last change said.
+
 The admin panel does not install servers, change releases, or take backups.
 That is [Fleet](../../operations/fleet-web.md), which runs on the operator's
 own machine. The panel records what the platform should do; Fleet and the

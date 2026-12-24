@@ -9,6 +9,8 @@ pageClass: cdnf-wide
 Both pages read the traffic records the edges store in the platform's analytics
 database, never your origin. They show only the domains you may see.
 
+For example, a visitor reports an error page this morning: the request log shows that request's status and whether your origin answered.
+
 ## Analytics
 
 **Where:** menu **Observe → Analytics and logs**, at `/app/analytics`.

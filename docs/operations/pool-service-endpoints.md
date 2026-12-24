@@ -7,6 +7,10 @@ description: Create, withdraw, and troubleshoot the public IPv4 and IPv6 address
 
 A **pool service endpoint** is the public address of one service pool on one edge. In Geo-Unicast routing, each point of presence (PoP) has its own address, and DNS answers each client with a nearby one. This page shows how to create an endpoint, when DNS publishes it, how to take it out of traffic, and what to check when it stays unready.
 
+For example, your PoP in Frankfurt has `198.51.100.10` and your PoP in Singapore has `203.0.113.10`. DNS answers a visitor with an address chosen for their country or continent. If you drain the Singapore PoP, or it reports that it is not ready, DNS stops giving out its address and visitors get another one. Old DNS answers stay cached for their time to live.
+
+**Who needs it:** every fleet that serves proxied sites with one address per PoP.
+
 **You need:** administrator access, an edge with at least one cell assigned to the pool (see [multi-cell pools](multi-cell-pools.md)), and a public IPv4 address, IPv6 address, or both, that this edge owns.
 
 ::: warning An endpoint is not ready when merely saved

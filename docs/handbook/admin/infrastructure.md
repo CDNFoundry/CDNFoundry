@@ -11,6 +11,8 @@ the control plane sees them. These screens record what each server should do and
 show what it reports. They never log in to a server: Fleet installs and removes
 hosts, and each server pulls its configuration from the control plane.
 
+For example, before you take `fra-1` down for maintenance, you drain it here so that visitors are sent to other edges.
+
 ## Topology
 
 **Where:** **Infrastructure → Topology**, at `/admin/topology`.

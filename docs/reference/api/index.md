@@ -5,6 +5,8 @@ description: Authenticate to the CDNFoundry API and handle pagination, idempoten
 
 # API conventions
 
+The API lets a script do what the panels do. For example, a deployment script purges a cached file after it publishes a new one.
+
 ::: warning Retry mutations safely
 Do not retry a mutation without the same UUID `Idempotency-Key` and identical
 input. A timeout can occur after the server commits desired state.

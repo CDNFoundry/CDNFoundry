@@ -5,6 +5,8 @@ description: Reference the private mutual-TLS protocol between CDNFoundry edge a
 
 # Edge-agent API
 
+This is how an edge server talks to the control plane: it joins once, then asks for its settings and reports its health. CDNFoundry's own agent does all of it, so you read this page to debug an edge or to write a custom ingress in front of these routes.
+
 ::: danger Edge identity is one host's credential
 Enroll with the one-time token, persist the issued identity, then remove the
 bootstrap token. Never clone an agent state volume or reuse one edge identity

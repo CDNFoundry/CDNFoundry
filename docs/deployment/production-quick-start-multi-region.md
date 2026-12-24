@@ -8,6 +8,10 @@ description: Deploy a separated-role CDNFoundry fleet across multiple regions fr
 You will deploy a fleet with separate control, DNS, edge, and monitoring hosts in
 several regions, from one JSON topology file and Fleet.
 
+For example, you run edges in Frankfurt and in Singapore, each with its own DNS host, and the control host in a third place. If Frankfurt goes offline, resolvers use the other DNS hosts and the Singapore edges keep serving. Whether DNS stops giving out the Frankfurt addresses depends on the [PoP probes](../operations/health-probes.md#pop-probes).
+
+**Who needs it:** teams with visitors in several regions. Start with the [starter fleet](production-quick-start.md) if two combined nodes are enough.
+
 **You need:** the [starter fleet quick start](production-quick-start.md)
 completed once (or read in full), a verified release, and hosts in separate
 failure domains. The same rules for secrets, certificates, zone transfers,

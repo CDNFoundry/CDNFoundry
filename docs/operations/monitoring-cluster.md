@@ -7,6 +7,8 @@ description: Add a Prometheus pair per region, an Alertmanager cluster, and copi
 
 This page is for operators who have outgrown one monitoring host, or who must keep alerts working when the control region is lost. It is optional and off by default. A fleet without monitoring members is rendered as before: one host runs Prometheus, Alertmanager, Grafana, and, with central logs, Loki.
 
+For example, your monitoring host is in Frankfurt and that whole region goes offline while you also have edges in Singapore. With one monitoring host, nothing evaluates alerts. With a Prometheus pair in Singapore, an Alertmanager member outside Frankfurt, and a [second notification address](#notifications-without-the-control-region), alerts about the Singapore hosts still reach you. If a member stops, DNS and HTTP serving are not affected.
+
 ## What you can add
 
 | Member | Runs on | How many | What it does |

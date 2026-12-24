@@ -10,6 +10,8 @@ Clients should branch on HTTP status and stable machine-readable error codes.
 Human messages may gain clarification and must not be parsed as a protocol.
 :::
 
+For example, a script that sends a record with a bad address gets an answer with a fixed `code`, so it can tell that mistake from a server fault.
+
 Every route under `/api` and `/edge` answers errors as JSON.
 
 ## Stable error
