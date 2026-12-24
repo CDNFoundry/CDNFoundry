@@ -839,6 +839,30 @@ architectures:
 | Tests | Unit tests: every template at its minimum and recommended size passes the topology review, places are filled in the same order for the same input, partial fleets, mixed roles, a changed design, and import of a running fleet. An e2e test that chooses a design, installs the first stage on containers, and continues after Fleet restarts. Fleet web browser specs in both themes and at phone width, with the accessibility check. |
 | Docs | A new guide "Choose and build a topology" with one worked example, the Fleet web guide and its screenshots, the Fleet CLI reference, [review your topology](../docs/operations/review-your-topology.md), and the reference architectures. |
 
+### FEAT-25: wildcard DNS records
+
+Status: **open, release not decided**. Admitted by the owner on 2026-12-24.
+
+Today a record name with `*` is refused. An owner whose application creates names on its own, for example one hostname for
+each customer, has to add every name by hand or through the API.
+
+**Example.** An administrator turns wildcard records on. The owner of `example.com` adds `*.example.com`. Now
+`anna.example.com` and `ben.example.com` both answer, without a record of their own. `www.example.com` has its own record and
+keeps its own answer.
+
+| Field | Content |
+| --- | --- |
+| Requirement | A domain can hold a record whose first label is `*`. It answers for every name below that point which has no record of its own. |
+| Defaults | Off for the platform. Only an administrator can turn it on, in Platform settings. While it is off, the panel, the API and the zone import refuse a wildcard name with a clear message, for administrators too. When it is on, users can add wildcard records to the domains assigned to them. |
+| Names | `*` is allowed only as the whole first label: `*.example.com` and `*.shop.example.com` are valid, `a*.example.com` and `www.*.example.com` are not. Matching follows RFC 4592: a name that has any record of its own, or names below it, is not answered by the wildcard. |
+| Build order | (1) DNS only records. (2) Geo-DNS records. (3) Proxied records. Each step is usable and tested alone. NS and SRV records stay without wildcards. |
+| Proxied | The cell and the edge gateway look for the exact hostname first, then for the closest wildcard. A hostname that belongs to a separately added subdomain never falls back to the wildcard of its parent, the same as in DNS. |
+| Certificates | A certificate for `*.example.com` covers one label, but in DNS the wildcard also answers `a.b.example.com`. The first step of the proxied part decides what a visitor of such a name gets, and the panel says so. A deeper wildcard such as `*.shop.example.com` needs its own certificate name. Managed issuance stays DNS-01, and a wildcard record must not break the `_acme-challenge` names. |
+| Durable state | One platform setting, and wildcard names in the existing DNS records. Turning the setting off refuses new and changed wildcard records. Existing ones keep serving and can be deleted, so the switch never takes a website offline. |
+| Bounds and permissions | A wildcard counts as one record in the account limits. Visitors can invent any number of hostnames, so the cache, the rate limit counters, the logs and the analytics must stay bounded per domain. No server block, worker or reload for each hostname. Security rules, cache rules and purge work on the hostname the visitor asked for. |
+| Tests | PHP tests: off by default, administrator only, names, conflicts, import and export, and the switch turned off with records in place. E2e over IPv4 and IPv6 with real PowerDNS and DNSdist, for exact names, wildcard names, names with other record types and a separately added subdomain. A real cell and gateway for proxied names, certificates, purge and a flood of invented hostnames. Browser specs for the setting and the record form in both themes and sizes. |
+| Docs | DNS records reference, the DNS guide, proxy and origins, TLS, platform settings, limits, both handbooks, the API reference, and troubleshooting. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
