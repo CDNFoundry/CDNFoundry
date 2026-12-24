@@ -237,6 +237,7 @@ CHOICE_WORDS = {
     "fpm": "PHP-FPM", "octane": "Octane", "4": "IPv4", "6": "IPv6", "prometheus": "Regional Prometheus pair", "central": "Second central Prometheus",
     "alertmanager": "Alertmanager", "loki": "Loki", "grafana": "Grafana", "verify-full": "Certificate and host name", "verify-ca": "Certificate only",
     "enabled": "Enabled", "disabled": "Disabled", "draining": "Draining", "distributed": "Distributed", "external": "External S3 service", "auto": "Automatic",
+    "full": "Full backup", "incr": "Only what changed", "host": "Bucket in the host name", "path": "Bucket in the path",
 }
 
 
@@ -614,6 +615,66 @@ DATABASES = (
             Field("--confirm", "Type MOVE CONTROL DATABASE to proceed", required=True, placeholder="MOVE CONTROL DATABASE"), button="Move database"),
 )
 
+def _moment() -> tuple[Field, ...]:
+    return (
+        Field("--time", "Moment to return to", hint="With a zone. Empty, with no restore point: the newest stored moment.", placeholder="2026-12-24T14:04:00Z"),
+        Field("--point", "Or a restore point", hint="The name of a restore point. Give a moment or a restore point, not both.", placeholder="before-cleanup"),
+    )
+
+
+def _restored_database(required: bool = True) -> Field:
+    return Field("--database", "Restored or kept database", required=required, hint="The name that Restore, Prepare or Show recovery printed.",
+                 placeholder="cdnf_restore_20261224_140400")
+
+
+def _deleted_domain() -> Field:
+    return Field("--domain", "Domain", required=True, hint="The domain that was deleted or damaged.", placeholder="example.com")
+
+
+def _repository() -> tuple[Field, ...]:
+    return (
+        Field("--s3-endpoint", "Repository S3 endpoint", hint="Host name with an optional port. Store its two keys on Secrets first.", placeholder="s3.example.com"),
+        Field("--s3-bucket", "Repository S3 bucket", hint="A bucket that only this installation uses.", placeholder="cdn-database"),
+        Field("--s3-region", "Repository S3 region", hint="Default: us-east-1.", placeholder="us-east-1"),
+        Field("--s3-uri-style", "How the bucket is addressed", "select", ("host", "path"), hint="Not set: in the host name."),
+        Field("--repository-directory", "Directory instead of S3", hint="A directory on the database host. It is lost with that host.", placeholder="/srv/database-repository"),
+        Field("--repository-path", "Path in the bucket", hint="Default: /control.", placeholder="/control"),
+        Field("--keep-days", "Days to keep", "number", hint="How long backups and log are kept. Default: 14.", placeholder="14"),
+        Field("--full-days", "Days between full backups", "number", hint="Changes are backed up every hour. Default: 7.", placeholder="7"),
+        Field("--queue-max-mib", "Most waiting log (MiB)", "number", hint="Log that may wait while the repository does not answer. Default: 4096.", placeholder="4096"),
+        Field("--bandwidth-mib", "Backup speed limit (MiB a second)", "number", hint="0 means no limit. Stored log is not limited.", placeholder="0"),
+        Field("--trial-hours", "Hours between trial restores", "number", hint="Default: 24.", placeholder="24"),
+    )
+
+
+RECOVERY = (
+    command("recovery-status", "/databases", "Show return to any minute", "Whether it is on, the backups held, and the newest stored log.", "database-recovery status", button="Show"),
+    command("recovery-configure-plan", "/databases", "Show the plan to turn on return to any minute", "Shows what would be stored and where. Nothing changes.",
+            "database-recovery configure --plan-only", *_repository(), button="Show plan"),
+    command("recovery-configure", "/databases", "Turn on or change return to any minute", "Stores the database log and backups, encrypted, and takes the first backup. Turning it on restarts PostgreSQL once.",
+            "database-recovery configure", *_repository(), confirm="RESTART", button="Save"),
+    command("recovery-backup", "/databases", "Take a backup now", "Adds a backup to the repository.", "database-recovery backup",
+            Field("--type", "Kind of backup", "select", ("full", "incr"), hint="Not set: what is due."), button="Back up"),
+    command("recovery-restore-point", "/databases", "Store a restore point", "A named moment you can return to.", "database-recovery restore-point",
+            Field("--name", "Restore point name", required=True, hint="Letters, digits, dot, dash and underscore.", placeholder="before-cleanup"), button="Store"),
+    command("recovery-trial", "/databases", "Try a restore now", "Restores into a throwaway database. The live database is not touched.", "database-recovery trial", button="Try"),
+    command("recovery-prepare", "/databases", "Show what a restore would lose", "Restores the moment into a new database beside the live one and lists what switching to it would lose. Nothing live changes.",
+            "database-recovery prepare", *_moment(), button="Prepare"),
+    command("recovery-restore", "/databases", "Restore a chosen minute and switch to it", "Restores and switches at once; use the form above first to see what would be lost. The panels stop while the databases are exchanged, and the replaced one is kept.",
+            "database-recovery restore", *_moment(), confirm="RESTORE", button="Restore"),
+    command("recovery-switch", "/databases", "Switch to a restored or kept database", "Makes it the live database and keeps the current one.", "database-recovery switch",
+            _restored_database(), Field("--without-live", "The live database is damaged: take nothing from it", "check"), confirm="SWITCH", button="Switch"),
+    command("recovery-publish", "/databases", "Publish to DNS and the edges again", "Use when a step after a switch failed.", "database-recovery publish", button="Publish"),
+    command("recovery-remove", "/databases", "Remove a restored or kept database", "Frees its disk. The live database cannot be removed here.", "database-recovery remove",
+            _restored_database(), confirm="REMOVE", button="Remove"),
+    command("recovery-domain-plan", "/databases", "Show what putting one domain back would do", "Lists the rows that would return. Nothing changes.", "database-recovery domain --plan-only",
+            _deleted_domain(), *_moment(), _restored_database(required=False), button="Show plan"),
+    command("recovery-domain", "/databases", "Put one domain back", "Returns one deleted or damaged domain. Nothing else changes.", "database-recovery domain",
+            _deleted_domain(), *_moment(), _restored_database(required=False), confirm="PUT BACK", button="Put back"),
+    command("recovery-disable", "/databases", "Turn off return to any minute", "Stops storing the log. The repository is left as it is. PostgreSQL restarts once.", "database-recovery disable",
+            confirm="DISABLE", button="Turn off"),
+)
+
 # -- networks of the hosts ------------------------------------------------------------------------------------
 def _edge_host(action: str) -> Field:
     return node_field("Edge host", "edge,dns-edge", "node")
@@ -786,6 +847,6 @@ CONTROL = (
     _ha_command("remove-standby", "Remove the standby", "Returns to a single control node.", _LONG_EDGE_TIMEOUT, confirm="REMOVE", button="Remove"),
 )
 
-_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS, CLUSTERS, RELEASES, CONTROL]
+_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, RECOVERY, NETWORKS, CLUSTERS, RELEASES, CONTROL]
 COMMANDS = _build()
 BY_KEY = {c.key: c for c in COMMANDS}

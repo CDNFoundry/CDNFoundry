@@ -87,7 +87,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
     "/backups": ("Back up the fleet and restore a control node.", "Back up before every upgrade. Restoring needs a snapshot ID and typing RESTORE with it."),
     "/ha": ("Add and manage the standby control node.", "A standby lets the control plane survive the loss of one host. First point the DNS names and addresses, prepare the host, then deploy the standby. Add it after the first deploy works."),
-    "/databases": ("Where the databases run, and automatic failover.", "Add a standby and a witness node first, then turn failover on. A change that pauses database writes says so and asks you to type a word. Show the plan before you run a change."),
+    "/databases": ("Where the databases run, automatic failover, and return of the control database to any minute.", "Add a standby and a witness node first, then turn failover on. A change that pauses database writes says so and asks you to type a word. Show the plan before you run a change."),
     "/network": ("The private network between hosts and the options of their public interface.", "Show a plan or a status first. A change that cuts open connections says so and asks you to type a word. Fleet never starts one by itself."),
     "/clusters": ("Optional clusters: object store, monitoring and ClickHouse.", "Add the nodes on the Nodes page first. Show the plan before you run a change."),
     "/secrets": ("Rotate fleet secrets.", "Rotate one secret at a time. Hosts that use it are updated for you."),
