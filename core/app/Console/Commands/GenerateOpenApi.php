@@ -59,6 +59,8 @@ class GenerateOpenApi extends Command
         'GET /domains/{domain}/dns/records/{record}/geo' => 'Get Geo-DNS answers', 'PUT /domains/{domain}/dns/records/{record}/geo' => 'Replace Geo-DNS answers',
         'GET /domains/{domain}/security/platform-rulesets' => 'List platform rulesets for the domain',
         'GET /domains/{domain}/security/crawlers' => 'Get the verified crawler choice', 'PUT /domains/{domain}/security/crawlers' => 'Choose verified crawlers',
+        'GET /domains/{domain}/security/virtual-patches' => 'Get the virtual patch choice', 'PUT /domains/{domain}/security/virtual-patches' => 'Choose virtual patches',
+        'DELETE /domains/{domain}/security/virtual-patches' => 'Turn virtual patches off',
         'DELETE /domains/{domain}/security/crawlers' => 'Turn verified crawlers off', 'GET /admin/crawlers' => 'List crawler address lists',
         'POST /admin/crawlers/refresh' => 'Download the crawler address lists',
         'POST /admin/edge-pools/{pool}/edges/{edge}/endpoint' => 'Add an edge endpoint to a pool',

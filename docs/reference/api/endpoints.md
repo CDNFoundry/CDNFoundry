@@ -167,6 +167,9 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/domains/{domain}/security/sensitive-data` | Delete security sensitive data | Required | Supported | `delete.domains.domain.security.sensitive-data` |
 | `GET` | `/domains/{domain}/security/sensitive-data` | Get security sensitive data | Required | No | `get.domains.domain.security.sensitive-data` |
 | `PUT` | `/domains/{domain}/security/sensitive-data` | Update security sensitive data | Required | Supported | `put.domains.domain.security.sensitive-data` |
+| `DELETE` | `/domains/{domain}/security/virtual-patches` | Turn virtual patches off | Required | Supported | `delete.domains.domain.security.virtual-patches` |
+| `GET` | `/domains/{domain}/security/virtual-patches` | Get the virtual patch choice | Required | No | `get.domains.domain.security.virtual-patches` |
+| `PUT` | `/domains/{domain}/security/virtual-patches` | Choose virtual patches | Required | Supported | `put.domains.domain.security.virtual-patches` |
 | `GET` | `/domains/{domain}/security` | Get domain security | Required | No | `get.domains.domain.security` |
 | `PATCH` | `/domains/{domain}/security` | Update domain security | Required | Supported | `patch.domains.domain.security` |
 | `GET` | `/domains/{domain}/status` | Get domain status | Required | No | `get.domains.domain.status` |

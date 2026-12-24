@@ -1,6 +1,9 @@
 <?php
 
 return [
+    // Virtual patches only log until the owner approves their accuracy limits (maintainers/security). Not an environment switch.
+    'virtual_patch_block_approved' => false,
+
     // Space- or comma-separated CIDRs allowed to reach the panels, the API, Horizon, and the status page. Empty means no restriction.
     'management_networks' => env('MANAGEMENT_NETWORKS', ''),
     // A file that holds the same list. Fleet writes it and updates it in place, so a change needs no container restart.

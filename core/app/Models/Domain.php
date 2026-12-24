@@ -38,6 +38,7 @@ use Illuminate\Validation\ValidationException;
  * @property array{kinds: list<string>}|null $sensitive_data_check
  * @property array{endpoints: list<string>, prompt_field: string}|null $ai_protection
  * @property array{search: bool, ai: bool, false_action: string}|null $crawlers
+ * @property array{action: string, off: list<string>}|null $virtual_patches
  * @property array{paths: list<string>, issuer: string|null, audience: string|null, leeway_seconds: int, keys: list<array{kid: string|null, alg: string, pem: string, expires_at: string|null}>}|null $jwt_validation
  * @property array{title: string, base_path: string, maximum_body_bytes: int, operations: list<array<string, mixed>>}|null $api_schema
  * @property array{maximum_reports_per_minute: int, baseline_minutes: int, enabled_at: string}|null $client_security
@@ -46,7 +47,7 @@ use Illuminate\Validation\ValidationException;
  * @property int|null $raw_log_sample_percent
  * @property CarbonImmutable|null $raw_log_sample_ended_at
  */
-#[Fillable(['name', 'display_name', 'lifecycle_state', 'revision', 'nameservers_verified_at', 'nameservers_verified_by', 'disabled_at', 'deprovision_after', 'proxy_settings', 'active_edge_revision', 'cache_settings', 'cache_epoch', 'cache_development_mode_until', 'tls_mode', 'active_tls_certificate_id', 'security_settings', 'security_state', 'automatic_security_state', 'security_overlay_sequence', 'security_state_changed_at', 'waf_profile', 'waf_tuning', 'safe_upload', 'security_alert', 'credential_check', 'sensitive_data_check', 'ai_protection', 'crawlers', 'api_schema', 'jwt_validation', 'client_security', 'raw_log_sample_percent', 'raw_log_sample_ended_at', 'delegation_token', 'delegation_nameservers', 'claim_expires_at'])]
+#[Fillable(['name', 'display_name', 'lifecycle_state', 'revision', 'nameservers_verified_at', 'nameservers_verified_by', 'disabled_at', 'deprovision_after', 'proxy_settings', 'active_edge_revision', 'cache_settings', 'cache_epoch', 'cache_development_mode_until', 'tls_mode', 'active_tls_certificate_id', 'security_settings', 'security_state', 'automatic_security_state', 'security_overlay_sequence', 'security_state_changed_at', 'waf_profile', 'waf_tuning', 'safe_upload', 'security_alert', 'credential_check', 'sensitive_data_check', 'ai_protection', 'crawlers', 'virtual_patches', 'api_schema', 'jwt_validation', 'client_security', 'raw_log_sample_percent', 'raw_log_sample_ended_at', 'delegation_token', 'delegation_nameservers', 'claim_expires_at'])]
 class Domain extends Model
 {
     use BindsIntegerRouteKeys;
@@ -428,7 +429,7 @@ class Domain extends Model
             'proxy_settings' => 'array',
             'cache_settings' => 'array',
             'cache_development_mode_until' => 'immutable_datetime',
-            'security_settings' => 'array', 'waf_tuning' => 'array', 'safe_upload' => 'array', 'security_alert' => 'array', 'credential_check' => 'array', 'sensitive_data_check' => 'array', 'ai_protection' => 'array', 'crawlers' => 'array', 'api_schema' => 'array', 'jwt_validation' => 'array', 'client_security' => 'array', 'reputation_sharing' => 'boolean', 'raw_log_sample_percent' => 'integer', 'raw_log_sample_ended_at' => 'immutable_datetime',
+            'security_settings' => 'array', 'waf_tuning' => 'array', 'safe_upload' => 'array', 'security_alert' => 'array', 'credential_check' => 'array', 'sensitive_data_check' => 'array', 'ai_protection' => 'array', 'crawlers' => 'array', 'virtual_patches' => 'array', 'api_schema' => 'array', 'jwt_validation' => 'array', 'client_security' => 'array', 'reputation_sharing' => 'boolean', 'raw_log_sample_percent' => 'integer', 'raw_log_sample_ended_at' => 'immutable_datetime',
             'security_state_changed_at' => 'immutable_datetime',
             'active_edge_revision' => 'integer',
             'revision_changed_at' => 'immutable_datetime',

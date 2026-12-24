@@ -68,6 +68,7 @@ use App\Http\Controllers\SensitiveDataController;
 use App\Http\Controllers\TlsController;
 use App\Http\Controllers\TokenController;
 use App\Http\Controllers\UsageController;
+use App\Http\Controllers\VirtualPatchSettingsController;
 use App\Http\Controllers\WafController;
 use Illuminate\Support\Facades\Route;
 
@@ -202,6 +203,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'freeze', 't
     Route::get('/domains/{domain}/security/crawlers', [CrawlerSettingsController::class, 'show']);
     Route::put('/domains/{domain}/security/crawlers', [CrawlerSettingsController::class, 'update'])->middleware('idempotent');
     Route::delete('/domains/{domain}/security/crawlers', [CrawlerSettingsController::class, 'destroy'])->middleware('idempotent');
+    Route::get('/domains/{domain}/security/virtual-patches', [VirtualPatchSettingsController::class, 'show']);
+    Route::put('/domains/{domain}/security/virtual-patches', [VirtualPatchSettingsController::class, 'update'])->middleware('idempotent');
+    Route::delete('/domains/{domain}/security/virtual-patches', [VirtualPatchSettingsController::class, 'destroy'])->middleware('idempotent');
     Route::get('/domains/{domain}/security/platform-rulesets', [SecurityController::class, 'platformRulesets']);
     Route::get('/domains/{domain}/security/presets', [SecurityPresetController::class, 'show']);
     Route::put('/domains/{domain}/security/presets/user-agent', [SecurityPresetController::class, 'updateUserAgent'])->middleware('idempotent');

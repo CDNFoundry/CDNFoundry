@@ -286,6 +286,13 @@ return [
                 'stale_after_days' => ['type' => 'integer', 'label' => 'List is stale after (days)', 'default' => 7, 'description' => 'A list that could not be read for this long no longer marks a visitor as a false crawler. It still recognizes real crawlers, and it never blocks anyone by being old.', 'rules' => ['required', 'integer', 'between:1,30']],
             ],
         ],
+        'virtual_patches' => [
+            'label' => 'Virtual patches',
+            'description' => 'Narrow rules that stop requests exploiting one known vulnerability (CVE) before the application is updated. The rules ship with each release. It is off for new installations, and each domain then chooses for itself.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Offer virtual patches', 'default' => false, 'description' => 'When off, no patch runs on any domain, whatever the domain chose. Turning it off stops every patch once the edges receive the new configuration.', 'rules' => ['required', 'boolean']],
+            ],
+        ],
         'public_headers' => [
             'label' => 'Public response headers',
             'description' => 'Visitor references, cache decisions and the serving location.',
