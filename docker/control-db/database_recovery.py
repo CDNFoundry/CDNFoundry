@@ -76,15 +76,24 @@ HISTORY_TABLES = ("audit_logs", "audit_chain_state", "platform_freezes", "change
                   "change_log_segments", "dns_zone_changes", "usage_counter_producers", "usage_coverages")
 # What DNS holds now. Restoring the older record would leave records added since in PowerDNS for ever.
 DELIVERED_TABLES = ("dns_deployments", "platform_dns_deployments")
-# The identity an edge authenticates with today, and the sign-in data of a user: a restore does not undo a renewed
-# certificate, a revocation, a changed password or a disabled account.
+# Who may get in is what the live database says today, not what it said at the restored moment: a restore does not undo
+# a renewed certificate, a revocation, a changed password or address, a disabled account, a demotion or a narrowed token.
 CARRIED_COLUMNS = {
     "edges": ("identity_hash", "identity_revoked_at", "registered_at", "identity_certificate_serial", "identity_certificate_expires_at",
               "identity_csr_hash", "identity_certificate", "bootstrap_token_hash", "bootstrap_consumed_at", "bootstrap_expires_at",
               "pending_identity_certificate", "pending_identity_certificate_serial", "pending_identity_certificate_expires_at",
               "pending_identity_csr_hash"),
-    "users": ("password", "remember_token", "disabled_at", "app_authentication_secret", "app_authentication_recovery_codes"),
+    "users": ("email", "email_verified_at", "type", "password", "remember_token", "disabled_at", "app_authentication_secret",
+              "app_authentication_recovery_codes"),
+    "personal_access_tokens": ("abilities", "expires_at", "allowed_networks", "confirmed_at"),
 }
+# Cleared on an edge that was deleted since the restored moment: it comes back retired, and enrolls again to serve.
+REVOKED_EDGE_COLUMNS = ("identity_hash", "identity_certificate_serial", "identity_certificate_expires_at", "identity_csr_hash",
+                        "identity_certificate", "bootstrap_token_hash", "bootstrap_expires_at", "pending_identity_certificate",
+                        "pending_identity_certificate_serial", "pending_identity_certificate_expires_at", "pending_identity_csr_hash",
+                        "registered_at")
+# Rows of a domain that say who may work with it.
+ACCESS_TABLES = ("domain_user", "personal_access_token_domains")
 # Rows of a domain that are compiled or recorded from its settings; a reconcile makes them again.
 DERIVED_DOMAIN_TABLES = ("dns_deployments", "domain_edge_cells", "domain_edge_placements", "edge_artifacts", "edge_revisions",
                          "security_events", "usage_rollups", "cache_purges", "operations", "tls_orders")
@@ -501,6 +510,10 @@ def differences(restored: str, live: str, since: str | None) -> dict[str, Any]:
         a = {r[0]: r[1] for r in rows(f"select id, coalesce(extract(epoch from {'created_at' if table == 'edges' else 'updated_at'}), 0) from {table}", live)}
         b = {r[0]: r[1] for r in rows(f"select id, coalesce(extract(epoch from {'created_at' if table == 'edges' else 'updated_at'}), 0) from {table}", restored)}
         lost[label] = sum(1 for key, value in a.items() if b.get(key) != value)
+    for table, column, label in (("users", "email", "users_returning_disabled"), ("edges", "name", "edges_returning_revoked")):
+        then = dict(rows(f"select id::text, {column} from {table}", restored))
+        gone = sorted(then[k] for k in then.keys() - {r[0] for r in rows(f"select id::text from {table}", live)})
+        lost[label] = {"count": len(gone), "names": gone[:50]}
     last = rows("select coalesce(max(created_at)::text, '') from audit_logs", restored)[0]
     lost["last_recorded_change_in_copy"] = last[0] if last else ""
     if columns("audit_logs", live):
@@ -560,6 +573,70 @@ def drop(name: str, *, cleanup: bool = False) -> None:
 
 
 # -- moving past what was delivered -----------------------------------------------------------------------
+
+# A deployment marked as a removal is left out of drift repair and alerts for good; a domain that stays is not one.
+REVIVE_DEPLOYMENTS = ("update dns_deployments d set tombstone = false, deprovisioned_at = null, status = 'pending' "
+                      "from domains o where o.id = d.domain_id and d.tombstone and o.lifecycle_state <> 'deprovisioning'")
+
+
+def access_script(target: str, source: str) -> list[str]:
+    """Statements that give access to the restored database exactly as the replaced one gives it, and to nobody more.
+
+    A user or an edge that was deleted since the restored moment comes back, because it is part of the restored data, but
+    disabled or revoked. Sessions and password reset links of the restored moment are dropped.
+    """
+    out: list[str] = []
+
+    def load(name: str, like: str, names: list[str], select: str) -> None:
+        listed = ", ".join(map(ident, names))
+        out.append(f"create temp table {name} on commit drop as select {listed} from {like} limit 0;")
+        out.append(f"copy {name} ({listed}) from stdin;")
+        out.append(copy_out(select, source) + "\\.")
+
+    load("live_users", "users", ["id", "email"], "select id, email from users")
+    load("live_edges", "edges", ["id"], "select id from edges")
+    load("live_domains", "domains", ["id"], "select id from domains")
+    gone_user = "id not in (select id from live_users)"
+    # Addresses are unique: a returned account gives its address up to the live account that has it now, and the live
+    # ones are parked first so that two which exchanged addresses can both take theirs.
+    out.append(f"update users set email = 'returned-' || id || '@restored.invalid' where {gone_user} "
+               "and lower(email) in (select lower(email) from live_users);")
+    out.append("update users set email = 'carry-' || id || '@restored.invalid' where id in (select id from live_users);")
+    for table, carried in CARRIED_COLUMNS.items():
+        shared = [name for name in shared_columns(table, target, source) if name in carried]
+        if not shared:
+            continue
+        load(f"carried_{table}", table, ["id", *shared], f"select {', '.join(map(ident, ['id', *shared]))} from {table}")
+        out.append(f"update {table} t set {', '.join(f'{ident(n)} = c.{ident(n)}' for n in shared)} from carried_{table} c where t.id = c.id;")
+    out.append(f"update users set disabled_at = coalesce(disabled_at, now()), remember_token = null where {gone_user};")
+
+    present = columns("edges", target)
+    revoked = [f"{name} = null" for name in REVOKED_EDGE_COLUMNS if name in present]
+    revoked += ["identity_revoked_at = coalesce(identity_revoked_at, now())", "enabled = false"]
+    out.append(f"update edges set {', '.join(revoked)} where id not in (select id from live_edges);")
+
+    # A token that is gone was revoked or has expired; a restore does not bring it back.
+    load("live_tokens", "personal_access_tokens", ["id"], "select id from personal_access_tokens")
+    out.append("delete from personal_access_tokens where id not in (select id from live_tokens) "
+               "or tokenable_id not in (select id from live_users);")
+    out.append("delete from personal_access_token_domains where personal_access_token_id not in (select id from personal_access_tokens);")
+
+    # For a domain that is still there, who is assigned to it and which tokens are limited to it are today's. A domain
+    # that comes back has no live rows, so it keeps the restored ones.
+    for table, holder, parent in (("domain_user", "user_id", "users"),
+                                  ("personal_access_token_domains", "personal_access_token_id", "personal_access_tokens")):
+        shared = shared_columns(table, target, source)
+        load(f"live_{table}", table, shared, f"select {', '.join(map(ident, shared))} from {table}")
+        out.append(f"delete from {table} where domain_id in (select id from live_domains);")
+        listed = ", ".join(map(ident, shared))
+        out.append(f"insert into {table} ({listed}) select {listed} from live_{table} "
+                   f"where {holder} in (select id from {parent}) and domain_id in (select id from domains);")
+
+    for table in ("sessions", "password_reset_tokens"):
+        if columns(table, target):
+            out.append(f"delete from {table};")
+    return out
+
 
 def advance_script(target: str, source: str | None) -> str:
     """One transaction on the new database that moves every delivered number past the replaced database's.
@@ -646,22 +723,7 @@ def advance_script(target: str, source: str | None) -> str:
             out.append(f"delete from usage_rollups where domain_id in ({existing});")
             out.append(f"copy usage_rollups ({names}) from stdin;")
             out.append(copy_out(f"select {names} from usage_rollups", source) + "\\.")
-        for table, carried in CARRIED_COLUMNS.items():
-            shared = [name for name in shared_columns(table, target, source) if name in carried]
-            if not shared:
-                continue
-            names = ", ".join(map(ident, shared))
-            out.append(f"create temp table carried_{table} on commit drop as select id, {names} from {table} limit 0;")
-            out.append(f"copy carried_{table} from stdin;")
-            out.append(copy_out(f"select id, {names} from {table}", source) + "\\.")
-            out.append(f"update {table} t set {', '.join(f'{ident(n)} = c.{ident(n)}' for n in shared)} from carried_{table} c where t.id = c.id;")
-        # A token that is gone was revoked or has expired; a restore does not bring it back.
-        if columns("personal_access_tokens", source):
-            out.append("create temp table live_tokens (id bigint) on commit drop;")
-            out.append("copy live_tokens from stdin;")
-            out.append(copy_out("select id from personal_access_tokens", source) + "\\.")
-            out.append("delete from personal_access_token_domains where personal_access_token_id not in (select id from live_tokens);")
-            out.append("delete from personal_access_tokens where id not in (select id from live_tokens);")
+        out += access_script(target, source)
         # A record carried over may name a user or an edge that the restored moment does not have yet.
         for table, column, parent in (("audit_logs", "actor_id", "users"), ("platform_freezes", "frozen_by", "users"),
                                       ("platform_freezes", "lifted_by", "users"), ("domains", "nameservers_verified_by", "users")):
@@ -673,6 +735,8 @@ def advance_script(target: str, source: str | None) -> str:
         out.append("select setval('public.edge_artifacts_sequence_seq', nextval('public.edge_artifacts_sequence_seq'));")
         # What an edge reports must not be ahead of what was issued, or its heartbeat is refused.
         out.append("update edges set active_sequence = currval('public.edge_artifacts_sequence_seq');")
+    if "tombstone" in columns("dns_deployments", target):
+        out.append(REVIVE_DEPLOYMENTS + ";")
     if "desired_revision" in columns("dns_deployments", target):
         out.append("update dns_deployments d set desired_revision = o.revision, "
                    "status = case when d.tombstone then d.status else 'pending' end from domains o where o.id = d.domain_id;")
@@ -867,10 +931,14 @@ def put_back(name: str, source: str, apply: bool) -> dict[str, Any]:
     require_no_switch()
     if not STAMPED.match(source) or not database_exists(source):
         raise Failure(f"{source} is not a restored database on this server")
-    held = rows(f"select id from domains where name = {quote(name)} and deleted_at is null order by (lifecycle_state = 'active') desc, id desc", source)
+    held = rows(f"select id, lifecycle_state from domains where name = {quote(name)} and deleted_at is null "
+                "order by (lifecycle_state = 'deprovisioning'), (lifecycle_state = 'active') desc, id desc", source)
     if not held:
         raise Failure(f"the restored copy has no domain {name}; choose an earlier moment")
     domain = int(held[0][0])
+    # It would be created only to be removed again, by the next run of the retirement jobs.
+    if held[0][1] == "deprovisioning":
+        raise Failure(f"{name} was already being deleted at that moment; choose an earlier one")
     present = psql(f"select 1 from domains where id = {domain}") == "1"
     other = rows(f"select id from domains where name = {quote(name)} and deleted_at is null and id <> {domain} and lifecycle_state <> 'deprovisioning'")
     if other:
@@ -897,7 +965,8 @@ def put_back(name: str, source: str, apply: bool) -> dict[str, Any]:
         # A full purge for this domain: content purged since the moment restored must not come back.
         script.append(f"update incoming set revision = revision + {step}, cache_epoch = cache_epoch + {step};")
 
-    tables = domain_tables(DATABASE)
+    # Who may work with a domain that is still there is what it says now, not what the copy says.
+    tables = [(t, c) for t, c in domain_tables(DATABASE) if not (present and t in ACCESS_TABLES)]
     for table, column in tables:
         shared = shared_columns(table, source, DATABASE)
         if not shared:
@@ -935,6 +1004,7 @@ def put_back(name: str, source: str, apply: bool) -> dict[str, Any]:
         script.append("update domains d set active_tls_certificate_id = c.certificate from incoming_certificate c "
                       "where d.id = c.id and exists (select 1 from tls_certificates t where t.id = c.certificate);")
     script.append(f"delete from domain_name_tombstones where name = {quote(name)};")
+    script.append(f"{REVIVE_DEPLOYMENTS} and o.id = {domain};")
     script.append("commit;")
     result = {"domain": name, "id": domain, "state_now": "present, its settings are replaced" if present else "deleted, it is created again",
               "rows": plan, "left_out": skipped, "applied": False}

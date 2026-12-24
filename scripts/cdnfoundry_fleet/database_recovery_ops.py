@@ -187,7 +187,8 @@ class RecoveryOps:
                  "It holds " + ", ".join(f"{value} {key}" for key, value in plan["rows"].items() if key != "migrations")]
         lost = plan.get("lost")
         if lost is None:
-            return [*lines, "There is no live platform to compare with."]
+            return [*lines, "There is no live platform to compare with, so access is as it was at that moment: after the switch, "
+                    "review the users, their roles and domains, the API tokens and the edges."]
         def names(key: str) -> str:
             entry = lost[key]
             return f"{entry['count']}" + (f" ({', '.join(entry['names'][:10])}{', ...' if entry['count'] > 10 else ''})" if entry["count"] else "")
@@ -198,10 +199,14 @@ class RecoveryOps:
                   f"  DNS records changed or added: {lost['records_changed']}",
                   f"  security rules: {lost['rules_changed']}, users: {lost['users_changed']}, "
                   f"API tokens: {lost['tokens_changed']}, edges added: {lost['edges_added']}"]
+        if lost.get("users_returning_disabled", {}).get("count"):
+            lines.append(f"  users deleted since, which come back disabled: {names('users_returning_disabled')}")
+        if lost.get("edges_returning_revoked", {}).get("count"):
+            lines.append(f"  edges deleted since, which come back disabled and revoked: {names('edges_returning_revoked')}")
         if "changes_since_in_audit_log" in lost:
             lines.append(f"  entries in the audit log since then: {lost['changes_since_in_audit_log']} (the log itself is kept)")
-        lines.append("Kept from the live database: the audit log, passwords, two-factor and disabled accounts, revoked tokens, "
-                     "edge identities, and what DNS and the edges already hold.")
+        lines.append("Kept from the live database: the audit log, user addresses, roles, passwords, two-factor and disabled accounts, "
+                     "domain assignments, API tokens and their limits, edge identities, and what DNS and the edges already hold.")
         return lines
 
     def _writers(self) -> list[tuple[str, str, bool]]:
