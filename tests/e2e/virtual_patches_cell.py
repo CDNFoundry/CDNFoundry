@@ -7,11 +7,16 @@ to the same paths are left alone. The clean corpus of the WAF baseline, 10,000 s
 checks default off, a patch turned off, an allow rule, a skip_managed rule, the managed WAF beside the patches, the body limit
 and an image whose set is invalid. Everything goes to disposable local containers.
 
+A cell holds one client address to 100 requests a second with a burst of 200, whatever the domain allows. The load therefore
+arrives on the PROXY protocol listeners, as from the gateway, with a new client address for at most 100 requests. An answer of
+429 or 503 fails the run, because a request refused by a limit was never compared with a patch.
+
 CDNF_COMPARE=1 also measures processor time and memory with the patches off and on. That is a short local comparison, not the
 performance gate, which needs the benchmark host.
 """
 
 import base64
+import itertools
 import json
 import os
 import pathlib
@@ -33,12 +38,22 @@ PATCHES = json.loads((ROOT / "core/resources/contracts/virtual-patches.json").re
 RUN_ID = f"cdnf-e2e-patches-{os.getpid()}"
 CELL, ORIGIN, CLIENT = f"{RUN_ID}-cell", f"{RUN_ID}-origin", f"{RUN_ID}-client"
 CLIENTS_NETWORK, ORIGIN_NETWORK = f"{RUN_ID}-clients", f"{RUN_ID}-origins"
+CLIENT_NETWORKS = ("198.51.100.128/25", "2001:db8:cafe::/64")
 CELL_ADDRESS = {4: "198.51.100.130", 6: "2001:db8:cafe::2"}
 FIRST = "CVE-2017-9841"
 
 # The client container answers one JSON line per job.
 DRIVER = r"""
 import base64, http.client, json, socket, sys
+def connect(job, client):
+    stream = socket.create_connection((job["to"], 8081), timeout=10)
+    family = "TCP6" if ":" in client else "TCP4"
+    stream.sendall(f"PROXY {family} {client} {job['to']} 40000 8081\r\n".encode())
+    return stream
+def open_http(job, client):
+    connection = http.client.HTTPConnection(job["to"], 8081, timeout=10)
+    connection.sock = connect(job, client)
+    return connection
 def one(job, connection):
     connection.request(job["method"], job["target"], body=job["body"].encode() if job.get("body") else None, headers=job["headers"])
     response = connection.getresponse()
@@ -49,24 +64,26 @@ for line in sys.stdin:
     try:
         if "raw" in job:
             statuses = {}
-            for raw in job["raw"]:
-                with socket.create_connection((job["to"], 8080), timeout=10) as stream:
+            for number, raw in enumerate(job["raw"]):
+                with connect(job, job["clients"][number // 100]) as stream:
                     stream.sendall(base64.b64decode(raw))
                     status = stream.recv(64).split()[1].decode()
                     while stream.recv(65536):
                         pass
                 statuses[status] = statuses.get(status, 0) + 1
             answer = {"statuses": statuses}
-        else:
-            connection = http.client.HTTPConnection(job["to"], job.get("port", 8080), timeout=10)
-            if "repeat" in job:
-                statuses = {}
-                for _ in range(job["repeat"]):
+        elif "repeat" in job:
+            statuses = {}
+            for start in range(0, job["repeat"], 100):
+                connection = open_http(job, job["clients"][start // 100])
+                for _ in range(min(100, job["repeat"] - start)):
                     status = one(job, connection)["status"]
                     statuses[str(status)] = statuses.get(str(status), 0) + 1
-                answer = {"statuses": statuses}
-            else:
-                answer = one(job, connection)
+                connection.close()
+            answer = {"statuses": statuses}
+        else:
+            connection = open_http(job, job["clients"][0])
+            answer = one(job, connection)
             connection.close()
     except Exception as error:
         answer = {"error": repr(error)}
@@ -78,13 +95,24 @@ class Client:
     def __init__(self) -> None:
         self.process = subprocess.Popen(["docker", "exec", "-i", CLIENT, "python3", "-u", "-c", DRIVER],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.visitors = itertools.count(1)
+
+    def visitor(self, family: int) -> str:
+        """An address no earlier request used. An IPv6 visitor is limited by its /64, so each one gets its own."""
+        number = next(self.visitors)
+        return f"2001:db8:{number:x}::1" if family == 6 else f"10.{number >> 16 & 255}.{number >> 8 & 255}.{number & 255}"
 
     def send(self, job: dict) -> dict:
         assert self.process.stdin and self.process.stdout
+        family = 6 if ":" in job["to"] else 4
+        count = len(job["raw"]) if "raw" in job else job.get("repeat", 1)
+        job = {**job, "clients": [self.visitor(family) for _ in range(0, count, 100)]}
         self.process.stdin.write(json.dumps(job) + "\n")
         self.process.stdin.flush()
         answer = json.loads(self.process.stdout.readline())
         assert "error" not in answer, (str(job)[:300], answer)
+        limited = {"429", "503"} & {str(status) for status in answer.get("statuses", {answer.get("status"): 1})}
+        assert not limited, ("a limit refused the load before the patches saw it", str(job)[:300], answer)
         return answer
 
     def request(self, family: int, name: str, sample: dict, agent: str = "Browser/1") -> dict:
@@ -251,6 +279,7 @@ def compare(client: Client) -> None:
 def start_cell(temporary: pathlib.Path, extra: list[str]) -> None:
     run("docker", "create", "--name", CELL, "--network", CLIENTS_NETWORK, "--ip", CELL_ADDRESS[4], "--ip6", CELL_ADDRESS[6],
         "--memory", "1g", "--cpus", "2",
+        "-e", f"EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS={','.join(CLIENT_NETWORKS)}",
         "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", "EDGE_STATUS_TOKEN=e2e", "-e", "EDGE_ACCESS_LOG_STDOUT=true",
         "-v", f"{temporary}:/var/lib/cdnfoundry/runtime:ro", *extra,
         "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
@@ -282,8 +311,8 @@ def main() -> None:
             item.chmod(0o644)
         client = None
         try:
-            run("docker", "network", "create", "--internal", "--ipv6", "--subnet", "198.51.100.128/25",
-                "--subnet", "2001:db8:cafe::/64", CLIENTS_NETWORK)
+            run("docker", "network", "create", "--internal", "--ipv6", "--subnet", CLIENT_NETWORKS[0],
+                "--subnet", CLIENT_NETWORKS[1], CLIENTS_NETWORK)
             run("docker", "network", "create", "--internal", ORIGIN_NETWORK)
             run("docker", "run", "-d", "--name", ORIGIN, "--network", ORIGIN_NETWORK, "--memory", "128m", "--cpus", "0.5", NGINX)
             origin = json.loads(run("docker", "inspect", ORIGIN).stdout)[0]["NetworkSettings"]["Networks"][ORIGIN_NETWORK]["IPAddress"]
