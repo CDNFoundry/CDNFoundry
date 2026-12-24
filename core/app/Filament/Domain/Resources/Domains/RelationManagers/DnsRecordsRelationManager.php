@@ -406,6 +406,8 @@ class DnsRecordsRelationManager extends RelationManager
             Select::make('default_pool')->label('Default pool')->options($pools)->placeholder('None: use the record\'s origin')->live(),
             Select::make('fallback_pools')->label(FilamentHelp::label('Fallback pools', 'Used in the order chosen when the pool before them cannot serve.'))
                 ->multiple()->options($pools)->maxItems(OriginPoolData::MAX_POOLS_PER_RECORD - 1)->visible(fn (Get $get): bool => filled($get('default_pool'))),
+            Toggle::make('affinity')->label(FilamentHelp::label('Keep a visitor on one origin', 'The visitor address picks the origin, so no cookie is set. It holds while that origin is healthy. A pool that steers by latency ignores it.'))
+                ->visible(fn (Get $get): bool => filled($get('default_pool'))),
             $this->poolOverrides('countries', 'Country pools', 'Country', GeoVocabulary::countryOptions(), GeoDnsConfig::MAX_COUNTRIES, 'Add country', $pools),
             $this->poolOverrides('continents', 'Continent pools', 'Continent', GeoVocabulary::continentOptions(), GeoDnsConfig::MAX_CONTINENTS, 'Add continent', $pools),
         ];
@@ -419,7 +421,6 @@ class DnsRecordsRelationManager extends RelationManager
                 Select::make('pool')->label('Pool')->options($pools)->required()->extraInputAttributes(['aria-label' => 'Pool']),
             ])->table([TableColumn::make($column), TableColumn::make('Pool')])->compact()->addActionLabel($add);
     }
-    }
 
     /** @return array<string, mixed> */
     private function loadBalancingForm(DnsRecord $record): array
@@ -428,13 +429,16 @@ class DnsRecordsRelationManager extends RelationManager
 
         $rows = fn (string $field): array => collect($record->load_balancing[$field] ?? [])->map(fn (int $pool, string $code): array => compact('code', 'pool'))->values()->all();
 
-        return ['default_pool' => $pools[0] ?? null, 'fallback_pools' => array_slice($pools, 1), 'countries' => $rows('countries'), 'continents' => $rows('continents')];
+        return ['default_pool' => $pools[0] ?? null, 'fallback_pools' => array_slice($pools, 1), 'affinity' => (bool) ($record->load_balancing['affinity'] ?? false), 'countries' => $rows('countries'), 'continents' => $rows('continents')];
     }
 
     private function saveLoadBalancing(DnsRecord $record, array $data): void
     {
         $default = (int) ($data['default_pool'] ?? 0);
         $input = $default === 0 ? null : ['pools' => array_values(array_unique([$default, ...array_map(intval(...), $data['fallback_pools'] ?? [])]))];
+        if ($input !== null) {
+            $input['affinity'] = (bool) ($data['affinity'] ?? false);
+        }
         foreach ($input === null ? [] : ['countries', 'continents'] as $field) {
             $rows = collect($data[$field] ?? []);
             if ($rows->pluck('code')->duplicates()->isNotEmpty()) {

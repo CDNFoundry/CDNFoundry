@@ -26,7 +26,7 @@ final class OriginPoolData
 
     public const NAME_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}$/';
 
-    /** @return array{name: string, health_check: array<string, int|string>|null, origins: list<array{weight: int, enabled: bool, endpoint: array<string, mixed>}>} */
+    /** @return array{name: string, steering: string, health_check: array<string, int|string>|null, origins: list<array{weight: int, enabled: bool, endpoint: array<string, mixed>}>} */
     public static function validate(array $input): array
     {
         $data = Validator::make($input, [
@@ -35,7 +35,8 @@ final class OriginPoolData
             'origins.*' => ['array'],
             'origins.*.weight' => ['required', 'integer', 'between:1,100'],
             'origins.*.enabled' => ['sometimes', 'boolean'],
-            'health_check' => ['sometimes', 'nullable', 'array'],
+            'steering' => ['sometimes', 'in:weighted,latency'],
+            'health_check' => ['sometimes', 'nullable', 'array', 'required_if:steering,latency'],
             // Written into the request line, so only visible ASCII is accepted.
             'health_check.path' => ['required_with:health_check', 'string', 'regex:/^\/[!-~]*$/D', 'max:1024'],
             'health_check.interval_seconds' => ['required_with:health_check', 'integer', 'between:10,3600'],
@@ -76,13 +77,13 @@ final class OriginPoolData
             ...array_map(intval(...), Arr::only($data['health_check'], ['interval_seconds', 'failure_threshold', 'recovery_threshold', 'hold_down_seconds'])),
         ] : null;
 
-        return ['name' => $data['name'], 'health_check' => $check, 'origins' => $origins];
+        return ['name' => $data['name'], 'steering' => $data['steering'] ?? 'weighted', 'health_check' => $check, 'origins' => $origins];
     }
 
     /**
      * `pools` is the fallback order and its first entry is the default pool. A country or continent names one of them.
      *
-     * @return array{pools: list<int>, countries?: array<string, int>, continents?: array<string, int>}
+     * @return array{pools: list<int>, countries?: array<string, int>, continents?: array<string, int>, affinity?: true}
      */
     public static function validateAssignment(Domain $domain, array $input): array
     {
@@ -93,6 +94,7 @@ final class OriginPoolData
             'countries.*' => ['required', 'integer'],
             'continents' => ['sometimes', 'array', 'max:'.GeoDnsConfig::MAX_CONTINENTS],
             'continents.*' => ['required', 'integer'],
+            'affinity' => ['sometimes', 'boolean'],
         ])->validate();
         $pools = array_map(intval(...), $data['pools']);
         if ($domain->originPools()->whereIn('id', $pools)->count() !== count($pools)) {
@@ -118,6 +120,10 @@ final class OriginPoolData
             }
         }
 
+        if ((bool) ($data['affinity'] ?? false)) {
+            $assignment['affinity'] = true;
+        }
+
         return $assignment;
     }
 
@@ -135,18 +141,18 @@ final class OriginPoolData
             $pool = $pools->get($id);
             $origins = $pool?->origins->where('enabled', true)->map(fn (OriginPoolOrigin $origin): array => [...$origin->endpoint, 'weight' => $origin->weight])->values()->all() ?? [];
             if ($origins !== []) {
-                $compiled[] = ['id' => $pool->id, ...($pool->health_check === null ? [] : ['health_check' => $pool->health_check]), 'origins' => $origins];
+                $compiled[] = ['id' => $pool->id, ...($pool->steering === 'latency' ? ['steering' => 'latency'] : []), ...($pool->health_check === null ? [] : ['health_check' => $pool->health_check]), 'origins' => $origins];
             }
         }
 
-        return $compiled === [] ? null : ['pools' => $compiled, ...Arr::only($record->load_balancing, ['countries', 'continents'])];
+        return $compiled === [] ? null : ['pools' => $compiled, ...Arr::only($record->load_balancing, ['countries', 'continents', 'affinity'])];
     }
 
     /** @return array<string, mixed> */
     public static function present(OriginPool $pool): array
     {
         return [
-            'id' => $pool->id, 'name' => $pool->name, 'health_check' => $pool->health_check,
+            'id' => $pool->id, 'name' => $pool->name, 'steering' => $pool->steering, 'health_check' => $pool->health_check,
             'origins' => $pool->origins->map(fn ($origin): array => [...$origin->endpoint, 'weight' => $origin->weight, 'enabled' => $origin->enabled])->values()->all(),
             'created_at' => $pool->created_at, 'updated_at' => $pool->updated_at,
         ];

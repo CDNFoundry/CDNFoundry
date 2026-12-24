@@ -144,6 +144,13 @@ class OriginPoolTest extends TestCase
         $record->update(['load_balancing' => ['pools' => [$id]]]);
 
         $this->assertSame($check, $this->compiled($domain)['load_balancing']['pools'][0]['health_check']);
+
+        $this->actingAs($owner)->putJson("$url/$id", [...$this->pool(), 'steering' => 'latency'])->assertUnprocessable()->assertJsonValidationErrors('health_check');
+        $this->actingAs($owner)->putJson("$url/$id", [...$this->pool(), 'steering' => 'latency', 'health_check' => $check])->assertAccepted();
+        $this->actingAs($owner)->putJson("/api/domains/{$domain->id}/dns/records/{$record->id}/load-balancing", ['pools' => [$id], 'affinity' => true])->assertAccepted();
+        $compiled = $this->compiled($domain)['load_balancing'];
+        $this->assertSame('latency', $compiled['pools'][0]['steering']);
+        $this->assertTrue($compiled['affinity']);
     }
 
     public function test_a_record_that_stops_being_proxied_loses_its_pools(): void

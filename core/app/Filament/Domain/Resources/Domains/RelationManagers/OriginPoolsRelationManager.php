@@ -79,9 +79,12 @@ class OriginPoolsRelationManager extends RelationManager
                         Toggle::make('websocket')->label('WebSocket')->default(false),
                     ]),
                 ]),
+            Select::make('steering')->label(FilamentHelp::label('Steering', 'Weighted spreads requests by weight. Fastest sends them to the healthy origin that answers its health check soonest, and needs the health check.'))
+                ->options(['weighted' => 'Weighted', 'latency' => 'Fastest healthy origin'])->required()->default('weighted')->selectablePlaceholder(false)->live(),
             Section::make('Health check')->compact()->description('The edges request a path from every origin and leave out one that fails, before visitors reach it. A 2xx or 3xx answer is healthy.')
                 ->columns(['default' => 1, 'sm' => 2])->schema([
-                    Toggle::make('health_check_enabled')->label('Check the origins')->live()->columnSpanFull(),
+                    Toggle::make('health_check_enabled')->label('Check the origins')->live()->columnSpanFull()
+                        ->accepted(fn (Get $get): bool => $get('steering') === 'latency')->validationMessages(['accepted' => 'Steering by the fastest origin needs the health check.']),
                     TextInput::make('health_check.path')->label('Path')->required()->maxLength(1024)->regex('/^\/[!-~]*$/D')->default('/')
                         ->visible(fn (Get $get): bool => (bool) $get('health_check_enabled')),
                     ...array_map(fn (array $field): TextInput => TextInput::make('health_check.'.$field[0])->label(FilamentHelp::label($field[1], $field[2]))
