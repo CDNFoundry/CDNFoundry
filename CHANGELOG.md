@@ -66,6 +66,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- The documentation explains each feature in plain words first: the problem it solves, a small example, what happens when it
+  fails, and who needs it.
 - **Security checks no longer need a hand-written ignore list.** CI fails on a known vulnerability only when a fixed
   release can be installed. A finding without a fix is reported as a warning, whatever its severity, and does not stop a
   release. A check that could not run still fails. The daily security run makes a patch when it can and stays green when
