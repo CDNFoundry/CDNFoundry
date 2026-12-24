@@ -409,7 +409,8 @@ A pool that steers by latency ignores this setting.
 
 A domain holds at most 10 pools and a record uses at most 4. The limits of the
 checks are in [Limits](../reference/limits.md#origin-pools). Rolling back a proxy
-revision does not change pools or a record's choice of them.
+revision restores each record's choice of pools, never what a pool holds: see
+[Deploy and roll back](#deploy-and-roll-back).
 
 ## Destination safety
 
@@ -617,15 +618,24 @@ curl -X POST "$CDNF_URL/api/domains/$DOMAIN_ID/rollback" \
 
 Rollback creates a new, higher revision. It restores only customer-owned fields:
 proxied records and origins, proxy defaults, cache, security settings and rules,
-WAF level, and TLS mode. Platform policy is never copied back. Every restored
-value is validated again against current rules.
+WAF level, TLS mode, and each record's choice of origin pools. Platform policy is
+never copied back. Every restored value is validated again against current rules.
+
+A revision that served a record from its own origin clears the record's choice of
+pools. A revision that served it from pools chooses the same pools, countries,
+continents, and visitor affinity again. The pools keep their current origins,
+weights, and health check: rollback never changes a pool. A fallback pool that had
+no enabled origin in that revision, and that no country or continent named, is
+not chosen again.
 
 **If it is refused:** the whole rollback is refused and nothing changes when:
 
 - a restored value no longer passes (for example, an origin address that policy
   now blocks),
 - a DNS-only A, AAAA, or CNAME record now uses a proxied hostname (MX, TXT, and
-  other types may share the name), or
+  other types may share the name),
+- the revision used origin pools, and one of them was deleted or origin load
+  balancing is now off, or
 - a custom certificate is gone.
 
 WAF exclusions are not restored. If a deployment fails, the previous valid edge
