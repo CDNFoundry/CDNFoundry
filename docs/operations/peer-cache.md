@@ -34,7 +34,7 @@ No host keeps a list of which host has which file, and there is no central serve
 1. It combines the address of the photo with the name of each host, one at a time. Each combination gives a number.
 2. The host with the highest number is the owner.
 
-All three hosts do the same calculation with the same names, so they get the same answer. Different files get different owners, so the work is spread. The only thing each host needs is the names and private addresses of the hosts in its PoP, which Fleet gives it.
+All three hosts do the same calculation with the same names, so they get the same answer. Different files get different owners, so the work is spread. The only thing each host needs is the names and private addresses of the hosts in its PoP, which Fleet gives it. With the [private network](node-connections.md) on, Fleet also chooses those addresses, so you enter none.
 
 ### If a host stops
 
@@ -45,10 +45,10 @@ Say `fra-2` stops. `fra-1` and `fra-3` notice within about a second. Each of the
 | Use it when | Leave it off when |
 | --- | --- |
 | A PoP has two or more edge hosts | A PoP has one edge host |
-| The hosts share a fast private network | The hosts have no private network between them: the option needs private addresses |
+| The hosts share a fast private network | The hosts are joined only by a slow or costly link: the misses of the PoP cross it |
 | The files do not fit well in one host's cache, or your origin is slow or costly | All your popular files already fit in one host's cache and the origin is not busy |
 
-It is off by default. With it off, the cells, the runtime files and the generated bundles are the same as without the feature. To turn it on, you need the same `pop` label on the hosts in the Fleet inventory and a private address for each. See [Turn it on](#turn-it-on).
+It is off by default. With it off, the cells, the runtime files and the generated bundles are the same as without the feature. To turn it on, you need the same `pop` label on the hosts in the Fleet inventory, and either the private network or a private address that you enter for each. See [Turn it on](#turn-it-on).
 
 A **cell** is one of the web server containers on an edge host. The diagram follows one request.
 
@@ -100,7 +100,18 @@ The last case means an origin that is down is tried twice for a key another host
 ## Turn it on
 
 1. Give the hosts the same `pop` label (see [Review your topology](review-your-topology.md)).
-2. Record each host's address on the private network. IPv4, IPv6, or both; all hosts of the PoP need one family in common.
+2. Turn the shared cache on for the PoP and deploy.
+
+With the [private network](node-connections.md) on, that is all:
+
+```bash
+scripts/cdnfoundry-fleet peer-cache enable sin
+scripts/cdnfoundry-fleet apply-config
+```
+
+`apply-config` first gives every two hosts of the PoP a path: a private network that both can prove, otherwise the encrypted tunnel. The tunnel and the firewall admit TCP `18601` to `18608` between those hosts only. A host that you add to the PoP gets its paths in the same way. A host that you remove or move to another PoP loses them, with its ports. `network plan` shows the paths before anything changes.
+
+Without the private network, record each host's address on your own private network. IPv4, IPv6, or both; all hosts of the PoP need one family in common.
 
 ```bash
 scripts/cdnfoundry-fleet peer-cache address sin-1 --ipv4 10.10.0.11 --ipv6 fd00:10::11
@@ -109,13 +120,19 @@ scripts/cdnfoundry-fleet peer-cache enable sin
 scripts/cdnfoundry-fleet apply-config
 ```
 
-The addresses must be private (for example RFC 1918 or `fd00::/8`). The cells of each host restart once. Hosts that are deployed at different moments cannot verify each other until both are done; in that time each asks the origin itself.
+An address you entered wins, also with the private network on. An installation that entered every address keeps them, and turning the private network on changes nothing for its shared cache. If some hosts of a PoP have an entered address and others none, the network joins the others, and a host tries the entered address first. To let the network choose for a host again, run `peer-cache address` with its name and no address.
 
-**Expected result:** `scripts/cdnfoundry-fleet peer-cache status` lists the PoP as enabled with no problem, and on each host the container of each cell publishes TCP `18601` to `18608`. An object requested from two hosts is fetched from the origin once and the second response says `HIT`.
+An entered address must be private (for example RFC 1918 or `fd00::/8`). The cells of each host restart once. Hosts that are deployed at different moments cannot verify each other until both are done; in that time each asks the origin itself.
+
+The private network refuses to turn off (`network disable`) while a shared cache uses it. Enter the addresses, or turn the shared cache off, first.
+
+If the path between two hosts fails, each asks the origin itself, as in [When a host does not answer](#when-a-host-does-not-answer). `network status` names the broken pair.
+
+**Expected result:** `scripts/cdnfoundry-fleet peer-cache status` lists the PoP as enabled with no problem and the addresses of each host, and on each host the container of each cell publishes TCP `18601` to `18608`. An object requested from two hosts is fetched from the origin once and the second response says `HIT`.
 
 To turn it off, run `peer-cache disable sin`, then `apply-config`. Copies already stored stay until they expire.
 
-The **Topology** review reports `peer-cache` when an enabled PoP no longer has two hosts with addresses. The hosts then render without the option.
+The **Topology** review reports `peer-cache` when an enabled PoP no longer has two hosts, or, without the private network, a host has no address. The hosts then render without the option.
 
 ## With host network mode
 

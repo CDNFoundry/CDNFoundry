@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from cdnfoundry_fleet import actions, database_cluster, network  # noqa: E402
+from cdnfoundry_fleet import actions, database_cluster, network, peer_cache  # noqa: E402
 from cdnfoundry_fleet.common import ValidationError  # noqa: E402
 from cdnfoundry_fleet.engine import FleetEngine  # noqa: E402
 from cdnfoundry_fleet.ssh import Result, SshError, Target  # noqa: E402
@@ -39,7 +39,7 @@ IMAGE = PREBUILT or RUN + "-host"
 SUBNET = secrets.randbelow(200) + 20
 WAN4, WAN6 = f"198.18.{SUBNET}", f"2001:db8:{SUBNET:x}::"
 LAN, OTHER_LAN, BEHIND = f"10.231.{SUBNET}", f"10.232.{SUBNET}", f"10.233.{SUBNET}"
-HOSTS = {"control-1": 10, "near": 11, "far": 12, "sixonly": 13, "edge6": 14, "hub6": 15, "db1": 16, "db2": 17, "app1": 18, "late": 19}
+HOSTS = {"control-1": 10, "near": 11, "far": 12, "sixonly": 13, "edge6": 14, "hub6": 15, "db1": 16, "db2": 17, "app1": 18, "late": 19, "edge2": 20}
 CREATED: list[str] = []
 SEEN: list[bytes] = []
 # The image of every simulated host. CDNF_MESH_IMAGE names one built from this beforehand.
@@ -118,7 +118,7 @@ def setup() -> None:
 def inventory(state_dir: Path) -> FleetState:
     store = FleetState(state_dir)
     store.init({"operator_domain": "ops.example.com", "platform_domain": "example.net", "release": "v1.2.1", "acme_email": "ops@example.com"})
-    roles = {"control-1": "control", "near": "dns", "far": "dns", "sixonly": "dns", "edge6": "edge", "hub6": "hub", "db1": "database", "db2": "database", "app1": "application"}
+    roles = {"control-1": "control", "near": "dns", "far": "dns", "sixonly": "dns", "edge6": "edge", "hub6": "hub", "db1": "database", "db2": "database", "app1": "application", "edge2": "edge"}
     state = store.load()
     state["features"]["monitoring"] = {"mode": "colocated", "host": None}
     state["features"]["network"] = {"enabled": True}
@@ -138,6 +138,8 @@ def add(store: FleetState, host: str, role: str) -> None:
     if host in {"edge6", "hub6"}:
         # No usable public IPv4: a private address stands where a public one would.
         payload["public_ipv4"] = f"10.255.{SUBNET}.{last}"
+    if host in {"edge6", "edge2"}:
+        payload["pop"] = "sin"  # two edge hosts of one PoP, with no private network between them
     if host == "hub6":
         payload["extra_env"] = {"EDGE_ID": "hub6"}
     if role == "database":
@@ -227,6 +229,31 @@ def postgres_and_etcd(state) -> None:
     assert sender == standby, f"replication arrives from {sender}, not from the tunnel address {standby}"
 
 
+def shared_cache(store: FleetState, fleet: FleetEngine) -> None:
+    """The hosts of a PoP that share a cache reach each other's listeners with no address entered, and only then."""
+    step("one cache per PoP: paths and ports without an entered address")
+
+    def switch(enabled: bool) -> None:
+        with store.locked():
+            store._write(peer_cache.set_enabled(store.load(), "sin", enabled))
+        fleet.sync_network()
+
+    switch(True)
+    state = store.load()
+    addresses = {host: peer_cache.dial(state, other, host) for host, other in (("edge2", "edge6"), ("edge6", "edge2"))}
+    assert addresses == {host: [address(state, host)] for host in ("edge2", "edge6")}, addresses
+    assert peer_cache.ready(state, "sin")
+    for host, other in (("edge2", "edge6"), ("edge6", "edge2")):
+        listen(host, 18601)
+        listen(host, 18609)
+        assert fetch(other, addresses[host][0], 18601) == 16 << 20, f"{other} cannot reach the peer listener of {host}"
+        assert fetch(other, addresses[host][0], 18609) == -1, "a port beyond the peer listeners answers"
+    assert fetch("far", addresses["edge2"][0], 18601) == -1, "a host outside the PoP reaches a peer listener"
+    switch(False)
+    assert "edge2|edge6" not in store.load()["features"]["network"]["links"]
+    assert fetch("edge6", addresses["edge2"][0], 18601) == -1, "the port stays open after the cache is off"
+
+
 def main() -> None:
     setup()
     store = inventory(Path(tempfile.mkdtemp(prefix="cdnf-mesh-state-")) / "state")
@@ -283,6 +310,8 @@ def main() -> None:
     assert fetch("far", address(state, "control-1"), 5432) == -1, "only the application node reaches the database listener"
 
     postgres_and_etcd(state)
+
+    shared_cache(store, fleet)
 
     step("key rotation and a new node during a transfer")
     sh("far", "pkill -f '[l]isten.py 0.0.0.0 9100'; true")

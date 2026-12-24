@@ -73,7 +73,7 @@ Each threshold comes from a page of this documentation or from the check Fleet a
 | `database-member-location` | With database nodes: the standby is in the location of the control node (error), the witness shares a location with one of them, or the standby has the provider of the control node (warning) | Error or warning | [Database failover](database-failover.md) |
 | `object-store-nodes` | A distributed object store has fewer than 3 enabled nodes (error), or all its nodes are in one location (warning) | Error or warning | [The object store](object-store.md): three nodes for two copies |
 | `private-link-down` | The last `network status` found a link with a problem. Run it again after the fix: the review reads no host itself | Error | [How nodes connect](node-connections.md) |
-| `peer-cache` | A PoP with [one cache per PoP](peer-cache.md) on has fewer than 2 enabled edge hosts, or a host without a private peer address | Warning | [One cache per PoP](peer-cache.md): at least two hosts, each with a private address |
+| `peer-cache` | A PoP with [one cache per PoP](peer-cache.md) on has fewer than 2 enabled edge hosts, or, with the private network off, a host without a private peer address | Warning | [One cache per PoP](peer-cache.md): at least two hosts, each with a private address that you enter or the private network chooses |
 | `hardware-minimum` | A host has fewer CPU cores or less memory than the minimum to start for its role | Warning | The **Minimum to start** column of [Hardware requirements](hardware-requirements.md): 4 vCPU and 8 GB for control, monitoring, observability, edge, and `dns-edge`; 2 vCPU and 2 GB for DNS and hub; 2 vCPU and 4 GB for `object-store`, usage, `application`, and `database` |
 
 Notes on the rules:

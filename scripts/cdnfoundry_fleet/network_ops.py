@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-from . import actions, application, database_cluster, ha, network
+from . import actions, application, database_cluster, ha, network, peer_cache
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .ssh import SshError, Target
 
@@ -172,6 +172,7 @@ class NetworkOps:
                       if ipaddress.ip_address(value) in ipaddress.ip_network(tunnel)]
         if state["features"]["object_store"].get("network"):
             stuck.append("the object store cluster")
+        stuck += sorted({f"the shared cache of PoP {peer_cache.pop_of(state['nodes'][a])}" for a, _ in peer_cache.network_pairs(state)})
         if stuck:
             raise ValidationError(f"These use an address only the private network gives: {', '.join(stuck)}. "
                                   "Enter their private addresses, or remove the feature, before turning the network off.")
