@@ -400,7 +400,7 @@ def queries(fleet: Fleet, expected: dict) -> None:
                       "php", "/tests/e2e/clickhouse_cluster_queries.php", timeout=600)
 
         fleet.query("control-1", "INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, event_type, security_action) "
-                                 "SELECT now() - INTERVAL 40 DAY, 999, 'old.example.test', 'request', 'allow' FROM numbers(10)")
+                                 "SELECT now() - INTERVAL 2 DAY, 999, 'old.example.test', 'request', 'allow' FROM numbers(10)")
         output = php("up")
         print(output, flush=True)
         assert "QUERIES_OK" in output and f"REQUESTS={expected['hourly'][701]}" in output, output
