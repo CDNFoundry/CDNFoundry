@@ -1,13 +1,15 @@
 """Return of the control database to any minute: off by default, what each bundle holds, every refusal, and the order of a restore."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
+import threading
 from pathlib import Path
 
 import pytest
 
-from test_application_nodes import ROOT, compose, control, render
+from test_application_nodes import ROOT, app, compose, control, render
 from test_database_cluster import db, fleet, turn_on
 from test_fleet import add, env_values, node, source_repo, store  # noqa: F401  (fixtures)
 
@@ -103,12 +105,16 @@ def test_an_external_database_and_a_local_directory_with_a_standby_are_refused(s
 
 class Host:
     def __init__(self, store: FleetState) -> None:  # noqa: F811
-        self.store, self.calls, self.fail = store, [], ""
+        self.store, self.calls, self.targets, self.fail = store, [], [], ""
+        self.running, self.interrupted, self.databases = False, None, [RESTORED]
 
     def run(self, target: dict, command: str, stdin: str | None) -> str:
         self.calls.append(command)
+        self.targets.append((target["name"], command))
         if self.fail and self.fail in command:
             raise FleetError("injected")
+        if command.endswith("database_recovery.py switch-state"):
+            return json.dumps({"running": self.running, "interrupted": self.interrupted, "databases": self.databases, "live": True})
         return json.dumps({"stored": True, "kept": "cdnf_before_20261224_141000"})
 
     def ops(self) -> RecoveryOps:
@@ -117,14 +123,17 @@ class Host:
     def index(self, part: str) -> int:
         return next(i for i, c in enumerate(self.calls) if part in c)
 
+    def ran(self, part: str) -> bool:
+        return any(part in c for c in self.calls)
+
 
 def test_a_switch_stops_the_writers_and_publishes_only_after_the_schema_is_applied(store) -> None:  # noqa: F811
     add(store, control())
     turn_recovery_on(store)
     host = Host(store)
     result = host.ops().switch(RESTORED)
-    order = [host.index("stop web horizon scheduler notifier edge-control"), host.index("switch --database"), host.index("run --rm --no-deps migrate"),
-             host.index("up -d --no-deps web"), host.index("cdnf:control:republish")]
+    order = [host.index("stop web horizon scheduler notifier log-pusher edge-control"), host.index("switch --database"),
+             host.index("run --rm --no-deps migrate"), host.index("up -d --no-deps web"), host.index("cdnf:control:republish")]
     assert order == sorted(order)
     assert "cdnf_before_" in result["note"]
 
@@ -137,7 +146,91 @@ def test_a_failed_switch_starts_the_writers_again_and_publishes_nothing(store) -
     with pytest.raises(FleetError, match="injected"):
         host.ops().switch(RESTORED)
     assert "up -d --no-deps web" in host.calls[-1]
-    assert not any("republish" in c or "migrate" in c for c in host.calls)
+    assert not host.ran("republish") and not host.ran("migrate")
+
+
+@pytest.mark.parametrize("state", [
+    {"running": True},
+    {"interrupted": {"source": RESTORED, "step": "keep", "completed": False}},
+    {"databases": []},
+    None,
+], ids=["still running", "cut off", "ended without an answer", "state unknown"])
+def test_writers_stay_stopped_when_the_live_database_is_not_certainly_untouched(store, state) -> None:  # noqa: F811
+    add(store, control())
+    turn_recovery_on(store)
+    host = Host(store)
+
+    def run(target: dict, command: str, stdin: str | None) -> str:
+        if "switch --database" in command:
+            # The connection to the host drops; what happened beside the database is only seen by asking.
+            host.fail = "switch-state" if state is None else ""
+            for key, value in (state or {}).items():
+                setattr(host, key, value)
+            raise FleetError("connection lost")
+        return host.run(target, command, stdin)
+
+    ops = RecoveryOps(store, run=run, apply_config=lambda: None, leader=lambda: None, say=lambda _m: None)
+    with pytest.raises(FleetError, match="connection lost"):
+        ops.switch(RESTORED)
+    assert host.ran("stop web") and not host.ran("up -d")
+
+
+@pytest.mark.parametrize("action", ["switch", "finish", "undo"])
+def test_nothing_is_stopped_or_started_while_a_switch_still_runs(store, action: str) -> None:  # noqa: F811
+    add(store, control())
+    turn_recovery_on(store)
+    host = Host(store)
+    host.running = True
+    with pytest.raises(ValidationError, match="still running"):
+        getattr(host.ops(), action)(*([RESTORED] if action == "switch" else []))
+    assert not host.ran("stop web") and not host.ran("up -d")
+
+
+def test_a_cut_off_switch_is_refused_until_it_is_finished_or_undone(store) -> None:  # noqa: F811
+    add(store, control())
+    turn_recovery_on(store)
+    host = Host(store)
+    host.interrupted = {"source": RESTORED, "step": "build", "completed": False}
+    with pytest.raises(ValidationError, match="finish.*undo"):
+        host.ops().switch(RESTORED)
+    assert not host.ran("stop web")
+
+    host.ops().finish()
+    order = [host.index("stop web"), host.index("database_recovery.py finish"), host.index("migrate"), host.index("up -d"), host.index("republish")]
+    assert order == sorted(order)
+
+    host.calls.clear()
+    host.ops().undo()
+    assert host.ran("database_recovery.py undo") and host.ran("up -d --no-deps web")
+    assert not host.ran("migrate") and not host.ran("republish")
+
+
+def test_fleet_cut_off_between_stopping_the_writers_and_the_end_can_finish_or_undo(store) -> None:  # noqa: F811
+    add(store, control())
+    turn_recovery_on(store)
+    host = Host(store)
+    ops = host.ops()
+    with pytest.raises(ValidationError, match="no switch to finish"):
+        ops.finish()
+    with pytest.raises(ValidationError, match="no cut-off switch"):
+        ops.undo()
+
+    # Fleet stopped after recording the switch: the prepared database is still there, so nothing was exchanged.
+    ops._record(RESTORED, "switching")
+    ops.undo()
+    assert host.ran("up -d --no-deps web") and not host.ran("switch --database")
+    ops._record(RESTORED, "switching")
+    ops.finish()
+    assert host.ran(f"switch --database {RESTORED}") and host.ran("republish")
+
+    # The tool had completed: the prepared database is gone, and only the later steps are owed.
+    host.calls.clear()
+    host.databases = []
+    ops._record(RESTORED, "switching")
+    with pytest.raises(ValidationError):
+        ops.undo()
+    ops.finish()
+    assert not host.ran("switch --database") and host.ran("migrate") and host.ran("republish")
 
 
 @pytest.mark.parametrize("name", ["cdnf", "postgres", "cdnf_restore_1; drop", "cdnf_before_20261224_1410000"])
@@ -214,3 +307,69 @@ def test_with_a_standby_the_log_is_still_stored_and_commands_go_to_the_active_no
     ha.apply_compose(store.load(), store.load()["nodes"]["control-1"], services)
     assert "archive_mode=on" in services["control-db"]["command"] and "max_replication_slots=8" in services["control-db"]["command"]
     assert "archive_mode=on" not in services["pdns-db"]["command"]
+
+
+def test_writers_on_application_nodes_stop_and_start_with_the_control_node(store) -> None:  # noqa: F811
+    add(store, control())
+    add(store, app("app-1", 1))
+    add(store, app("app-2", 2))
+    turn_recovery_on(store)
+    host = Host(store)
+    host.ops().switch(RESTORED)
+    exchange = host.index("switch --database")
+    for name in ("app-1", "app-2"):
+        assert (name, "docker compose --env-file .env.prod stop web horizon scheduler") in host.targets
+        started = host.targets.index((name, "docker compose --env-file .env.prod up -d --no-deps web horizon scheduler"))
+        assert host.calls.index("docker compose --env-file .env.prod stop web horizon scheduler") < exchange < started
+    assert started > host.index("run --rm --no-deps migrate"), "no application node writes before the schema is applied"
+
+
+def test_an_application_node_that_cannot_be_stopped_refuses_the_switch(store) -> None:  # noqa: F811
+    add(store, control())
+    add(store, app("app-1", 1))
+    turn_recovery_on(store)
+    host = Host(store)
+    host.fail = "stop web horizon scheduler"
+    real = host.run
+
+    def run(target: dict, command: str, stdin: str | None) -> str:
+        if target["name"] == "control-1":
+            host.fail = ""
+        else:
+            host.fail = "stop web"
+        return real(target, command, stdin)
+
+    ops = RecoveryOps(store, run=run, apply_config=lambda: None, leader=lambda: None, say=lambda _m: None)
+    with pytest.raises(FleetError, match="injected"):
+        ops.switch(RESTORED)
+    assert not host.ran("switch --database")
+
+
+def tool_module(tmp_path, monkeypatch):
+    monkeypatch.setenv("CDNF_RECOVERY_DIR", str(tmp_path))
+    spec = importlib.util.spec_from_file_location("recovery_tool", ROOT / "docker/control-db/database_recovery.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_restore_point_does_not_wait_for_a_running_backup(tmp_path, monkeypatch, capsys) -> None:
+    tool = tool_module(tmp_path, monkeypatch)
+    monkeypatch.setattr(tool, "restore_point", lambda name: {"restore_point": name, "stored": True})
+    code: list[int] = []
+    with tool.exclusive():  # a backup or a trial restore holds this for as long as it runs
+        caller = threading.Thread(target=lambda: code.append(tool.main(["restore-point", "before-upgrade"])), daemon=True)
+        caller.start()
+        caller.join(10)
+        assert not caller.is_alive(), "the upgrade would wait for the backup"
+    assert code == [0] and json.loads(capsys.readouterr().out)["stored"]
+
+
+def test_a_second_switch_is_refused_while_one_runs_and_the_state_says_so(tmp_path, monkeypatch, capsys) -> None:
+    tool = tool_module(tmp_path, monkeypatch)
+    with tool.switch_lock():
+        assert tool.switch_running()
+        for command in (["switch", "--database", RESTORED], ["finish"], ["undo"]):
+            assert tool.main(command) == 1
+            assert "already running" in capsys.readouterr().out
+    assert not tool.switch_running()

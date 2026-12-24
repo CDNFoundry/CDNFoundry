@@ -7,7 +7,8 @@ records what it saw in the control database. The other commands are what Fleet r
 
 A restore never touches the live database. The chosen minute is restored into a throwaway PostgreSQL in the work
 directory, copied from there into a new database on the live server, and checked. Only `switch` renames databases, and it
-keeps the replaced one. Before the new database takes the live name, every number that edges and DNS have already seen is
+keeps the replaced one. It records each step in the database server before taking it, so a switch that is cut off is seen
+by the next command and either finished (`finish`) or undone (`undo`). Before the new database takes the live name, every number that edges and DNS have already seen is
 moved past what they hold, so nothing ever goes backwards.
 """
 from __future__ import annotations
@@ -38,6 +39,8 @@ TICK = int(os.environ.get("CDNF_RECOVERY_TICK_SECONDS") or 60)
 # The log has stopped being stored when nothing new was confirmed in the repository for this long.
 LOG_STALE_SECONDS = 300
 RESTORE_PREFIX, KEPT_PREFIX = "cdnf_restore_", "cdnf_before_"
+# A switch in progress is recorded as the comment of the `postgres` database: it is replicated and survives a failover.
+JOURNAL = "cdnf-switch:"
 STAMPED = re.compile(r"^cdnf_(restore|before)_[0-9]{8}_[0-9]{6}$")
 
 # Every counter the platform compares against something it has already handed to an edge or a DNS node. A test reads the
@@ -508,6 +511,7 @@ def differences(restored: str, live: str, since: str | None) -> dict[str, Any]:
 
 def prepare(at: str | None, point: str | None) -> dict[str, Any]:
     """Build the new database beside the live one and say what switching to it would lose. Changes nothing live."""
+    require_no_switch()
     if at:
         parse_time(at)
     live = is_reachable() and database_exists(DATABASE)
@@ -530,7 +534,7 @@ def prepare(at: str | None, point: str | None) -> dict[str, Any]:
             copy_database(server, name)
             counts = check(name)
         except Failure:
-            drop(name)
+            drop(name, cleanup=True)
             raise
     return {"database": name, "chosen": at or point or "the newest stored moment", "rows": counts,
             "lost": None if lost_live else differences(name, DATABASE, at)}
@@ -547,7 +551,9 @@ def wait_stored(wal: str, seconds: int = 120) -> None:
         time.sleep(2)
 
 
-def drop(name: str) -> None:
+def drop(name: str, *, cleanup: bool = False) -> None:
+    if not cleanup:
+        require_no_switch()
     if not STAMPED.match(name):
         raise Failure(f"{name} is not a database a restore created; it is not removed")
     psql(f"drop database if exists {ident(name)} with (force)", "postgres")
@@ -676,48 +682,147 @@ def advance_script(target: str, source: str | None) -> str:
     return "\n".join(out) + "\n"
 
 
+def journal() -> dict[str, Any] | None:
+    """The switch that was started and not finished, or None."""
+    comment = psql("select shobj_description(oid, 'pg_database') from pg_database where datname = 'postgres'", "postgres")
+    return json.loads(comment.removeprefix(JOURNAL)) if comment.startswith(JOURNAL) else None
+
+
+def record(entry: dict[str, Any] | None, step: str = "") -> None:
+    """Commit the step that comes next, or with None that nothing is in progress."""
+    value = "null" if entry is None else quote(JOURNAL + json.dumps({**entry, "step": step}))
+    if entry is not None:
+        entry["step"] = step
+    psql(f"comment on database postgres is {value}", "postgres")
+
+
+@contextmanager
+def switch_lock() -> Iterator[bool]:
+    """Held for as long as a switch, finish or undo runs, including while it waits for a backup to end."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    with open(WORK / "switch.lock", "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def switch_running() -> bool:
+    with switch_lock() as free:
+        return not free
+
+
+def require_no_switch() -> None:
+    if journal():
+        raise Failure("a switch was cut off before it ended; `finish` it or `undo` it first")
+
+
+def completed(entry: dict[str, Any]) -> bool:
+    """The new database has the live name; only the tidying up may be left."""
+    return entry["step"] == "publish" and not database_exists(entry["working"]) and database_exists(DATABASE)
+
+
+def exchange(entry: dict[str, Any]) -> None:
+    """Take every step of a switch that is not taken yet. From any point it was cut off at, it ends in the same state."""
+    source, kept, working = entry["source"], entry["kept"], entry["working"]
+    if kept and not database_exists(kept):
+        psql(f"alter database {ident(DATABASE)} allow_connections false;\n"
+             f"select pg_terminate_backend(pid) from pg_stat_activity where datname = {quote(DATABASE)} and pid <> pg_backend_pid();", "postgres")
+        record(entry, "keep")
+        rename(DATABASE, kept)
+    if kept:
+        psql(f"alter database {ident(kept)} allow_connections true", "postgres")
+    floors = None
+    if kept and not entry["blind"] and psql("select to_regclass('public.users') is not null", kept) == "t" and psql("select count(*) from users", kept) != "0":
+        floors = kept
+    entry["compared"] = floors is not None
+    record(entry, "build")
+    psql(f"drop database if exists {ident(working)} with (force)", "postgres")
+    # The source stays as it was restored: the work happens on a copy of it, so a failure can be tried again.
+    psql(f"create database {ident(working)} template {ident(source)}", "postgres")
+    copy_database_settings(source, working)
+    command(["psql", "-X", "-q", "-d", working, "-f", "-"], input_text=advance_script(working, floors))
+    check(working)
+    record(entry, "publish")
+    rename(working, DATABASE)
+
+
+def settle(entry: dict[str, Any]) -> dict[str, Any]:
+    """What follows the last rename."""
+    psql(f"drop database if exists {ident(entry['source'])} with (force)", "postgres")
+    if not entry["compared"]:
+        # A replacement server is a new PostgreSQL system: the repository accepts its log only after this.
+        pgbackrest("stanza-upgrade", check=False, timeout=300)
+    record(None)
+    return {"live": DATABASE, "kept": entry["kept"], "compared_with_live": entry["compared"]}
+
+
+def put_live_name_back(entry: dict[str, Any]) -> None:
+    """Undo a switch that has not published: the replaced database gets its name back, unchanged."""
+    psql(f"drop database if exists {ident(entry['working'])} with (force)", "postgres")
+    if entry["kept"] and database_exists(entry["kept"]):
+        rename(entry["kept"], DATABASE)
+    if database_exists(DATABASE):
+        psql(f"alter database {ident(DATABASE)} allow_connections true", "postgres")
+    record(None)
+
+
 def switch(source: str, *, blind: bool = False) -> dict[str, Any]:
     """Give `source` the live name after moving its numbers past the live database, which is kept under another name.
 
     From the first rename until the last nobody can connect to the live name, so no write is lost in between. Any failure
-    gives the live database its name back, unchanged.
+    gives the live database its name back, unchanged. A switch that is cut off (the process or the server stops) stays
+    recorded, and `finish` or `undo` ends it.
     """
+    require_no_switch()
     if not STAMPED.match(source) or not database_exists(source):
         raise Failure(f"{source} is not a restored or kept database on this server")
     check(source)
-    kept = KEPT_PREFIX + stamp()
-    live_exists = database_exists(DATABASE)
-    working = RESTORE_PREFIX + stamp() + "_w"
-    if live_exists:
-        psql(f"alter database {ident(DATABASE)} allow_connections false;\n"
-             f"select pg_terminate_backend(pid) from pg_stat_activity where datname = {quote(DATABASE)} and pid <> pg_backend_pid();", "postgres")
-        try:
-            rename(DATABASE, kept)
-        except Failure:
-            psql(f"alter database {ident(DATABASE)} allow_connections true", "postgres")
-            raise
-        psql(f"alter database {ident(kept)} allow_connections true", "postgres")
+    entry = {"source": source, "kept": KEPT_PREFIX + stamp() if database_exists(DATABASE) else None,
+             "working": RESTORE_PREFIX + stamp() + "_w", "blind": blind, "compared": False}
+    record(entry, "keep")
     try:
-        floors = None
-        if live_exists and not blind and psql("select to_regclass('public.users') is not null", kept) == "t" and psql("select count(*) from users", kept) != "0":
-            floors = kept
-        # The source stays as it was restored: the work happens on a copy of it, so a failure can be tried again.
-        psql(f"create database {ident(working)} template {ident(source)}", "postgres")
-        copy_database_settings(source, working)
-        command(["psql", "-X", "-q", "-d", working, "-f", "-"], input_text=advance_script(working, floors))
-        check(working)
-        rename(working, DATABASE)
-    except BaseException:
-        psql(f"drop database if exists {ident(working)} with (force)", "postgres")
-        if live_exists:
-            psql(f"select pg_terminate_backend(pid) from pg_stat_activity where datname = {quote(kept)} and pid <> pg_backend_pid()", "postgres")
-            rename(kept, DATABASE)
+        exchange(entry)
+    except Exception:
+        if not completed(entry):
+            put_live_name_back(entry)
         raise
-    psql(f"drop database {ident(source)} with (force)", "postgres")
-    if floors is None:
-        # A replacement server is a new PostgreSQL system: the repository accepts its log only after this.
-        pgbackrest("stanza-upgrade", check=False, timeout=300)
-    return {"live": DATABASE, "kept": kept if live_exists else None, "compared_with_live": floors is not None}
+    return settle(entry)
+
+
+def finish() -> dict[str, Any]:
+    entry = journal()
+    if not entry:
+        raise Failure("no switch was cut off; there is nothing to finish")
+    if not completed(entry):
+        exchange(entry)
+    return settle(entry)
+
+
+def undo() -> dict[str, Any]:
+    entry = journal()
+    if not entry:
+        raise Failure("no switch was cut off; there is nothing to undo")
+    if completed(entry):
+        raise Failure("the switch had already taken the live name; `finish` it, and then "
+                      + (f"`switch --database {entry['kept']}` returns to the replaced database" if entry["kept"] else "it cannot be undone"))
+    put_live_name_back(entry)
+    return {"live": DATABASE if database_exists(DATABASE) else None, "undone": True, "source": entry["source"]}
+
+
+def restored_databases() -> list[str]:
+    return [r[0] for r in rows("select datname from pg_database where datname ~ '^cdnf_(restore|before)_' order by datname", "postgres")]
+
+
+def switch_state() -> dict[str, Any]:
+    """What Fleet asks before it stops or starts a writer. It waits for nothing."""
+    running = switch_running()
+    entry = journal()
+    if entry:
+        entry["completed"] = completed(entry)
+    return {"running": running, "interrupted": entry, "live": database_exists(DATABASE), "databases": restored_databases()}
 
 
 def rename(old: str, new: str, seconds: int = 30) -> None:
@@ -759,6 +864,7 @@ def domain_tables(database: str) -> list[tuple[str, str]]:
 
 def put_back(name: str, source: str, apply: bool) -> dict[str, Any]:
     """Put one deleted or damaged domain back from a restored copy. Nothing else of the platform changes."""
+    require_no_switch()
     if not STAMPED.match(source) or not database_exists(source):
         raise Failure(f"{source} is not a restored database on this server")
     held = rows(f"select id from domains where name = {quote(name)} and deleted_at is null order by (lifecycle_state = 'active') desc, id desc", source)
@@ -857,16 +963,18 @@ def status() -> dict[str, Any]:
         result.update({"repository": held["status"], "backups": held["backups"][-30:]})
     except (Failure, subprocess.TimeoutExpired) as exc:
         result["repository"] = f"not reachable: {exc}"
-    if is_reachable():
+    # The live database may be missing after a cut-off switch; the server's own database still answers.
+    if command(["psql", "-X", "-q", "-d", "postgres", "-c", "select 1"], check=False, timeout=30).returncode == 0:
         result["waiting_log_bytes"] = waiting_log_bytes()
-        result["databases"] = [r[0] for r in rows("select datname from pg_database where datname ~ '^cdnf_(restore|before)_' order by datname", "postgres")]
+        result["databases"] = restored_databases()
+        result["switch"] = journal()
     return result
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Return the control database to any minute.")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "healthy", "status", "trial"):
+    for name in ("run", "healthy", "status", "trial", "switch-state", "finish", "undo"):
         sub.add_parser(name)
     copy = sub.add_parser("backup")
     copy.add_argument("--type", choices=["full", "incr"])
@@ -891,19 +999,27 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "status":
             result: Any = status()
+        elif args.command == "switch-state":
+            result = switch_state()
+        elif args.command == "restore-point":
+            # Writing a restore point shares nothing with a backup or a trial, and an upgrade waits for it.
+            result = restore_point(args.name)
+        elif args.command in ("switch", "finish", "undo"):
+            with switch_lock() as free:
+                if not free:
+                    raise Failure("a switch is already running")
+                with exclusive():
+                    result = (switch(args.database, blind=args.without_live) if args.command == "switch"
+                              else finish() if args.command == "finish" else undo())
         else:
             with exclusive():
                 if args.command == "backup":
                     result = backup(args.type)
-                elif args.command == "restore-point":
-                    result = restore_point(args.name)
                 elif args.command == "trial":
                     result = trial()
                     write_status({**read_status(), **result})
                 elif args.command == "prepare":
                     result = prepare(args.time, args.point)
-                elif args.command == "switch":
-                    result = switch(args.database, blind=args.without_live)
                 elif args.command == "remove":
                     drop(args.database)
                     result = {"removed": args.database}

@@ -11,14 +11,15 @@ import re
 import shlex
 from typing import Any, Callable
 
-from . import database_cluster, database_recovery as model, ha
+from . import application, database_cluster, database_recovery as model, ha, octane
 from .common import FleetError, ValidationError, atomic_json, utc_now
 from .state import FleetState
 
 COMPOSE = "docker compose --env-file .env.prod"
 TOOL = f"{COMPOSE} --profile {model.PROFILE} exec -T database-backup python3 /usr/local/lib/cdnf/database_recovery.py"
 # Writers that stop while the database is exchanged. DNS and HTTP traffic do not pass through them.
-WRITERS = ("web", "horizon", "scheduler", "notifier", "edge-control")
+WRITERS = ("web", "horizon", "scheduler", "notifier", "log-pusher", "edge-control")
+APPLICATION_WRITERS = ("web", "horizon", "scheduler")
 DATABASE_NAME = re.compile(r"^cdnf_(restore|before)_[0-9]{8}_[0-9]{6}$")
 # `run(node, command, stdin)` runs a shell command in the node's deploy directory and raises FleetError on a non-zero exit.
 Run = Callable[[dict[str, Any], str, "str | None"], str]
@@ -203,34 +204,145 @@ class RecoveryOps:
                      "edge identities, and what DNS and the edges already hold.")
         return lines
 
+    def _writers(self) -> list[tuple[str, str, bool]]:
+        """(node, services, required) of every node that runs a service writing to the control database."""
+        state = self.store.load()
+        found = []
+        for name, node in sorted(state["nodes"].items()):
+            if node["role"] == application.ROLE:
+                services, required = APPLICATION_WRITERS, bool(node.get("enabled", True))
+            elif name == self._control():
+                services, required = WRITERS, True
+            else:
+                continue
+            services = (*services, octane.SERVICE) if octane.enabled(node) else services
+            found.append((name, " ".join(services), required))
+        return found
+
+    def _stop_writers(self) -> None:
+        self.say("stopping the writers; DNS and HTTP traffic keep running")
+        for node, services, required in self._writers():
+            try:
+                self._on(node, f"{COMPOSE} stop {services}")
+            except FleetError as exc:
+                if required:
+                    raise
+                self.say(f"warning: the disabled node {node} was not reached: {exc}")
+
+    def _start_writers(self) -> None:
+        failed = []
+        for node, services, required in self._writers():
+            if not required:
+                continue
+            try:
+                self._on(node, f"{COMPOSE} up -d --no-deps {services}")
+            except FleetError as exc:
+                failed.append(f"{node}: {exc}")
+        if failed:
+            raise FleetError("The writers did not start on every node: " + "; ".join(failed))
+
+    def _switch_state(self) -> dict[str, Any]:
+        return self._tool("switch-state")
+
+    def _idle(self) -> dict[str, Any]:
+        state = self._switch_state()
+        if state["running"]:
+            raise ValidationError("A switch is still running beside the database; wait for it to end, then look again with `database-recovery status`")
+        return state
+
+    def _record_path(self):
+        return self.store.state_dir / "database-restore.json"
+
+    def _record(self, database: str, phase: str, **extra: Any) -> None:
+        atomic_json(self._record_path(), {"at": utc_now(), "from": database, "phase": phase, **extra}, 0o600)
+
+    def _last_record(self) -> dict[str, Any]:
+        try:
+            return json.loads(self._record_path().read_text())
+        except (OSError, ValueError):
+            return {}
+
     def switch(self, database: str, *, without_live: bool = False) -> dict[str, Any]:
         """Exchange the live database for a prepared or kept one. A failure leaves the live database as it was."""
         self._require_enabled()
         if not DATABASE_NAME.fullmatch(database):
             raise ValidationError("Give the database that `restore` or `status` named, such as cdnf_restore_20261224_140400")
-        control, primary = self._control(), self._primary()
-        writers = " ".join(WRITERS)
-        self.say("stopping the writers; DNS and HTTP traffic keep running")
-        self._on(control, f"{COMPOSE} stop {writers}")
+        if self._idle()["interrupted"]:
+            raise ValidationError("A switch was cut off before it ended; run `database-recovery finish` or `database-recovery undo`")
+        self._record(database, "switching", without_live=without_live)
         try:
+            self._stop_writers()
             self.say("moving the numbers edges and DNS have seen forward, and exchanging the databases")
             result = self._tool("switch", "--database", database, *(["--without-live"] if without_live else []))
         except BaseException:
-            self._on(control, f"{COMPOSE} up -d --no-deps {writers}")
+            self._recover_writers(database)
             raise
+        return self._after_switch(database, result)
+
+    def _recover_writers(self, database: str) -> None:
+        """After a switch that did not answer: start the writers only when the live database is certainly untouched."""
+        try:
+            state = self._switch_state()
+        except Exception as exc:  # an unknown state is treated as unsafe
+            self.say(f"warning: the state of the switch is unknown ({exc}). The writers stay stopped; run `database-recovery finish` or `undo`")
+            return
+        if state["running"] or state["interrupted"] or database not in state["databases"]:
+            self.say("warning: the switch is still running, was cut off, or had ended without an answer. The writers stay stopped; "
+                     "when it no longer runs, `database-recovery finish` completes it and `database-recovery undo` returns to the database before it")
+            return
+        try:
+            self._start_writers()
+        except FleetError as exc:
+            self.say(f"warning: {exc}")
+            return
+        self._record(database, "done")
+
+    def _after_switch(self, database: str, result: dict[str, Any]) -> dict[str, Any]:
         kept = result.get("kept")
-        atomic_json(self.store.state_dir / "database-restore.json", {"at": utc_now(), "from": database, "kept": kept, "node": primary}, 0o600)
         back = f"The replaced database is kept as {kept}: `database-recovery switch --database {kept}` returns to it." if kept else ""
+        control = self._control()
         try:
             self.say("applying the schema of this release")
             self._on(control, f"{COMPOSE} --profile tools run --rm --no-deps migrate")
-            self._on(control, f"{COMPOSE} up -d --no-deps {writers}")
+            self._start_writers()
             self.say("publishing to DNS and the edges")
             self._on(control, f"{COMPOSE} exec -T core php artisan cdnf:control:republish")
         except FleetError as exc:
             raise FleetError(f"The database is switched, but a later step failed: {exc}. Repair it and run "
-                             f"`apply-config`, then `database-recovery publish`. {back}") from exc
+                             f"`database-recovery finish`. {back}") from exc
+        self._record(database, "done", kept=kept)
         return {**result, "note": back}
+
+    def finish(self) -> dict[str, Any]:
+        """Complete a switch that was cut off, at whatever step: the databases, the schema, the writers and publishing."""
+        state, last = self._idle(), self._last_record()
+        interrupted = state["interrupted"]
+        if not interrupted and last.get("phase") != "switching":
+            raise ValidationError("There is no switch to finish")
+        self._stop_writers()
+        result: dict[str, Any] = {"live": "cdnf", "kept": None}
+        database = interrupted["source"] if interrupted else last["from"]
+        if interrupted:
+            result = self._tool("finish")
+        elif database in state["databases"]:  # the writers were stopped, the databases were not touched
+            result = self._tool("switch", "--database", database, *(["--without-live"] if last.get("without_live") else []))
+        return self._after_switch(database, result)
+
+    def undo(self) -> dict[str, Any]:
+        """Return to the database as it was before a switch that was cut off before the new one took the live name."""
+        state, last = self._idle(), self._last_record()
+        interrupted = state["interrupted"]
+        if interrupted:
+            database = interrupted["source"]
+            result = self._tool("undo")
+        elif last.get("phase") == "switching" and last["from"] in state["databases"]:
+            database, result = last["from"], {"undone": True}
+        else:
+            raise ValidationError("There is no cut-off switch to undo. A switch that ended is returned with "
+                                  "`database-recovery switch --database <the cdnf_before_ database>`")
+        self._start_writers()
+        self._record(database, "done")
+        return result
 
     def publish(self) -> dict[str, Any]:
         control = self._control()

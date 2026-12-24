@@ -305,10 +305,10 @@ def parser() -> argparse.ArgumentParser:
 
     recovery_help = ("Return the control database to any minute, off by default: show it (`status`), turn it on or off (`configure`, `disable`), take a backup "
                      "or a restore point now (`backup`, `restore-point`), try a restore (`trial`), restore into a new database and switch to it "
-                     "(`restore`, `prepare`, `switch`, `publish`, `remove`), or put one domain back (`domain`)")
+                     "(`restore`, `prepare`, `switch`, `publish`, `remove`), end a switch that was cut off (`finish`, `undo`), or put one domain back (`domain`)")
     recovery_parser = sub.add_parser("database-recovery", parents=[command_common], help=recovery_help, description=recovery_help)
     recovery_parser.add_argument("recovery_action", choices=["status", "configure", "disable", "backup", "restore-point", "trial", "restore", "prepare",
-                                                            "switch", "publish", "remove", "domain"], help="What to do")
+                                                            "switch", "finish", "undo", "publish", "remove", "domain"], help="What to do")
     recovery_parser.add_argument("--s3-endpoint", help="configure: S3 endpoint host, with an optional port")
     recovery_parser.add_argument("--s3-bucket", help="configure: S3 bucket")
     recovery_parser.add_argument("--s3-region", help="configure: S3 region (default us-east-1)")
@@ -1721,6 +1721,12 @@ def _database_recovery(args: argparse.Namespace, engine: Any) -> int:
         return done(ops.trial())
     if action == "publish":
         return done(ops.publish())
+    if action == "finish":
+        _confirm(args, "Finish the switch that was cut off")
+        return done(ops.finish())
+    if action == "undo":
+        _confirm(args, "Return to the database as it was before the switch")
+        return done(ops.undo())
     if action == "remove":
         database = required("--database", args.database)
         _confirm(args, f"Remove the database {database}")
