@@ -422,7 +422,40 @@ def phase_bandwidth(stack: Stack) -> None:
     check(int(received) == 4194304 and 3 <= float(seconds) <= 8, f"backups and restores are held to the limit: 4 MiB took {float(seconds):.1f} s at 1 MiB/s")
 
 
-PHASES = {"bandwidth": phase_bandwidth, "restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
+# The S3 server the platform's optional object store uses, as the backup repository.
+S3_IMAGE = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168"
+
+
+def phase_s3(stack: Stack) -> None:
+    """A real S3 server over TLS: store, encrypt, and restore."""
+    name = f"{stack.prefix}-s3"
+    identities = {"identities": [{"name": "backup", "credentials": [{"accessKey": "test-access", "secretKey": "test-secret-key"}],
+                                  "actions": ["Admin", "Read", "Write", "List"]}]}
+    start = ("cd /tmp && openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=s3.test -keyout key.pem -out cert.pem 2>/dev/null; "
+             f"echo '{json.dumps(identities)}' > s3.json; "
+             "exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -s3.cert.file=/tmp/cert.pem -s3.key.file=/tmp/key.pem")
+    stack.containers.append(name)
+    run("docker", "run", "-d", "--name", name, "--network", stack.prefix, "--network-alias", "s3.test", "--memory", "768m", "--cpus", "2",
+        "--tmpfs", "/data:size=512m", "--entrypoint", "sh", S3_IMAGE, "-c",
+        "command -v openssl >/dev/null || apk add --no-cache openssl >/dev/null; " + start)
+    wait_for("the bucket", lambda: "backups" in run("docker", "exec", "-i", name, "weed", "shell", input_text="s3.bucket.create -name backups\ns3.bucket.list\n"), 120)
+    stack.environment.update({
+        "PGBACKREST_REPO1_TYPE": "s3", "PGBACKREST_REPO1_S3_ENDPOINT": "s3.test", "PGBACKREST_REPO1_STORAGE_PORT": "8333",
+        "PGBACKREST_REPO1_STORAGE_VERIFY_TLS": "n", "PGBACKREST_REPO1_S3_URI_STYLE": "path", "PGBACKREST_REPO1_S3_BUCKET": "backups",
+        "PGBACKREST_REPO1_S3_REGION": "us-east-1", "PGBACKREST_REPO1_S3_KEY": "test-access", "PGBACKREST_REPO1_S3_KEY_SECRET": "test-secret-key",
+        "PGBACKREST_REPO1_PATH": "/control",
+    })
+    db = seeded(stack)
+    db.tool_container({"CDNF_RECOVERY_BANDWIDTH_MIB": "50"})
+    check(db.tool("backup")["type"] == "full", "a full backup is stored in the S3 repository through the bandwidth limit")
+    at = moment(db)
+    db.sql("delete from domains")
+    plan = db.tool("prepare", "--time", at)
+    check(plan["rows"]["domains"] == 2, "the chosen moment is restored from the S3 repository")
+    check(db.tool("status")["repository"] == "ok", "the repository reports that it is sound")
+
+
+PHASES = {"s3": phase_s3, "bandwidth": phase_bandwidth, "restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
           "lost": phase_lost, "outage": phase_outage, "damaged": phase_damaged}
 
 
