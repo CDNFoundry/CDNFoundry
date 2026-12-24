@@ -128,6 +128,11 @@ final class SecurityConfig
         return is_array($limits) ? $limits : config('security.profiles.standard');
     }
 
+    #[RequestFields([
+        'profile' => ['required', ['standard', 'protected', 'quarantine', self::MANUAL_PROFILE]],
+        'limits' => ['required', 'map', 'description:Every limit of the profile, by name. Only the manual profile accepts other values than the profile sets.'],
+        'limits.*' => ['integer'],
+    ])]
     public static function validateSettings(array $input): array
     {
         $profiles = array_keys(self::profileOptions());

@@ -126,6 +126,10 @@ class GenerateOpenApi extends Command
 
     public function handle(): int
     {
+        // The describer holds the parsed source of every controller and check it reads, which passes PHP's default limit.
+        if (ini_parse_quantity((string) ini_get('memory_limit')) > 0) {
+            ini_set('memory_limit', '1G');
+        }
         $paths = [];
         $catalog = [];
         $describer = new OpenApiDescriber;
@@ -198,7 +202,7 @@ class GenerateOpenApi extends Command
                         'tags' => [$this->tag($path)],
                         'security' => $authenticated ? [['bearerAuth' => []]] : null,
                         'parameters' => $parameters === [] ? null : $parameters,
-                        'requestBody' => $mutation && ($method !== 'delete' || isset($body['properties']['confirm_name'])) ? [
+                        'requestBody' => $mutation && ($method === 'delete' ? isset($body['properties']['confirm_name']) : isset($body['properties']) || $rules === [] && $describer->readsInput($route)) ? [
                             'required' => isset($body['required']),
                             'content' => ['application/json' => ['schema' => isset($body['properties'])
                                 ? $body + ['additionalProperties' => true]

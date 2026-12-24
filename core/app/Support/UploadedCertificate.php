@@ -12,7 +12,10 @@ final class UploadedCertificate
     public static function validate(Domain $domain, string $certificatePem, string $chainPem, string $privateKeyPem): array
     {
         self::bounded($certificatePem, $chainPem, $privateKeyPem);
-        $leaf = openssl_x509_read($certificatePem);
+        // Only the PEM blocks are read. The OpenSSL functions would also open a file:// path, and warn about any other text.
+        $certificatePem = self::block($certificatePem, 'CERTIFICATE');
+        $privateKeyPem = self::block($privateKeyPem, '(?:[A-Z]+ )*PRIVATE KEY');
+        $leaf = @openssl_x509_read($certificatePem);
         $privateKey = openssl_pkey_get_private($privateKeyPem);
         if ($leaf === false || $privateKey === false) {
             throw ValidationException::withMessages(['certificate' => 'The certificate and private key must be parseable PEM values.']);
@@ -58,6 +61,11 @@ final class UploadedCertificate
         if (strlen($certificate) > 16384 || strlen($privateKey) > 16384 || strlen($chain) > 65536) {
             throw ValidationException::withMessages(['certificate' => 'The certificate bundle exceeds the allowed size.']);
         }
+    }
+
+    private static function block(string $text, string $label): string
+    {
+        return preg_match("/-----BEGIN ($label)-----.*?-----END \\1-----/s", $text, $match) === 1 ? $match[0]."\n" : '';
     }
 
     private static function validateAlgorithm(array $details): void
@@ -109,7 +117,7 @@ final class UploadedCertificate
         }
         $intermediates = [];
         foreach ($matches[0] as $pem) {
-            $certificate = openssl_x509_read($pem);
+            $certificate = @openssl_x509_read($pem);
             $public = $certificate === false ? false : openssl_pkey_get_public($certificate);
             if ($certificate === false || $public === false || ! openssl_x509_export($certificate, $normalized)) {
                 throw ValidationException::withMessages(['chain' => 'The certificate chain could not be read.']);

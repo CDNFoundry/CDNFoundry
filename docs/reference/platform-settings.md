@@ -478,7 +478,7 @@ source IP address.
 | `probe_result_max_age_seconds` | 180 | 30–3,600 |
 | `max_domain_artifact_bytes` | 2,097,152 | 65,536–16,777,216 |
 
-- `heartbeat_fresh_seconds`: an edge is routable only while its last authenticated heartbeat is this recent.
+- `heartbeat_fresh_seconds`: how old an edge's last heartbeat may be before the panel, the metrics and the alerts call it stale. A stale edge gets no new origin tests or nameserver checks. It is **not** taken out of DNS for silence alone: see [How a PoP leaves DNS](../operations/health-probes.md).
 - `placement_drain_seconds`: the minimum overlap after a new placement is active before the old one may drain.
 - `promotion_quorum_percent`: the share of healthy PoPs that must acknowledge a placement before it is promoted. At least one must always acknowledge.
 - `promotion_grace_seconds`: a PoP that has not acknowledged after this long in deploying counts as lagging. It stops counting toward the quorum and catches up on its own.
