@@ -181,6 +181,36 @@ select setval('edge_artifacts_sequence_seq', 40);
 insert into audit_logs (actor_id, action, metadata, created_at) select id, 'auth.login', '{}', now() from users;
 """
 
+# People and an edge that can get in at the chosen minute, and lose some or all of that access afterwards.
+ACCESS_SEED = """
+insert into users (name, email, password, type, remember_token, created_at, updated_at) values
+  ('Leaver', 'leaver@example.com', 'leaver-hash', 'admin', 'remember-me', now(), now()),
+  ('Second', 'second@example.com', 'second-hash', 'admin', null, now(), now()),
+  ('Customer', 'customer@example.com', 'customer-hash', 'user', null, now(), now());
+insert into domain_user (domain_id, user_id) select d.id, u.id from domains d, users u where u.email in ('leaver@example.com', 'second@example.com');
+insert into personal_access_tokens (tokenable_type, tokenable_id, name, token, abilities, created_at, updated_at)
+  select 'App\\Models\\User', id, email, md5(email), '["*"]', now(), now() from users where email in ('leaver@example.com', 'second@example.com');
+insert into personal_access_token_domains (personal_access_token_id, domain_id)
+  select t.id, d.id from personal_access_tokens t, domains d where t.name = 'second@example.com';
+insert into edges (id, name, country_code, continent_code, enabled, active_sequence, identity_certificate_serial, identity_hash, registered_at, created_at, updated_at)
+  values ('00000000-0000-4000-8000-000000000002', 'frankfurt-1', 'DE', 'EU', true, 40, 'CCCC', repeat('c', 64), now(), now(), now());
+insert into sessions (id, user_id, payload, last_activity) select 'session-' || id, id, '', 0 from users;
+insert into password_reset_tokens (email, token, created_at) values ('leaver@example.com', 'link', now());
+"""
+
+# The access taken away afterwards: one account and one edge are deleted, one administrator is demoted, unassigned and
+# takes over the deleted account's address, and a token is narrowed.
+ACCESS_LATER = """
+delete from domain_user where user_id in (select id from users where email = 'leaver@example.com');
+delete from users where email = 'leaver@example.com';
+delete from domain_user where user_id = (select id from users where email = 'second@example.com')
+  and domain_id = (select id from domains where name = 'shop.example.com');
+delete from personal_access_token_domains where domain_id = (select id from domains where name = 'example.com');
+update users set type = 'user', email = 'leaver@example.com' where email = 'second@example.com';
+update personal_access_tokens set abilities = '["read"]', expires_at = '2031-01-01' where name = 'second@example.com';
+delete from edges where name = 'frankfurt-1';
+"""
+
 # What happened after the chosen minute: the mistake, and ordinary work that edges and DNS have already received.
 LATER = """
 delete from domains where name = 'example.com';
@@ -191,7 +221,7 @@ insert into domains (name, display_name, lifecycle_state, revision, created_at, 
 update users set password = 'new-password-hash';
 select setval('edge_artifacts_sequence_seq', 90);
 update edges set active_sequence = 90, identity_certificate_serial = 'BBBB';
-insert into audit_logs (actor_id, action, metadata, created_at) select id, 'domain.deleted', '{}', now() from users;
+insert into audit_logs (actor_id, action, metadata, created_at) select id, 'domain.deleted', '{}', now() from users where email = 'admin@example.com';
 """
 
 
@@ -204,8 +234,10 @@ def seeded(stack: Stack, node: str = "db") -> Node:
 
 def phase_restore(stack: Stack) -> None:
     db = seeded(stack)
+    db.sql(ACCESS_SEED)
     print("backup", db.tool("backup")["type"])
     at = moment(db)
+    db.sql(ACCESS_LATER)
     db.sql(LATER)
     before = db.sql("select string_agg(name || ':' || revision, ',' order by name) from domains")
 
@@ -219,6 +251,8 @@ def phase_restore(stack: Stack) -> None:
     check(lost["domains_coming_back"]["names"] == ["example.com"], "the plan names the domain that comes back")
     check(lost["domains_changed_since"]["names"] == ["shop.example.com"], "the plan names the domain that loses changes")
     check(db.sql("select string_agg(name || ':' || revision, ',' order by name) from domains") == before, "preparing changes nothing live")
+    check(lost["users_returning_disabled"]["names"] == ["leaver@example.com"], "the plan names the deleted account that comes back")
+    check(lost["edges_returning_revoked"]["names"] == ["frankfurt-1"], "the plan names the deleted edge that comes back")
     check(db.sql("select count(*) from domains", plan["database"]) == "2", "the restored copy holds the chosen minute")
 
     result = db.tool("switch", "--database", plan["database"])
@@ -231,9 +265,10 @@ def phase_restore(stack: Stack) -> None:
           "a domain created since returns only to be removed from DNS and the edges")
     check(int(db.sql("select currval(x) from (select nextval('domains_id_seq'), 'domains_id_seq'::regclass x) s")) > 3, "identifiers are not used again")
     check(int(db.sql("select last_value from edge_artifacts_sequence_seq")) > 90, "the edge sequence is past what was delivered")
-    check(db.sql("select active_sequence = (select last_value from edge_artifacts_sequence_seq) from edges") == "t", "an edge's report is never ahead of the issued sequence")
-    check(db.sql("select identity_certificate_serial from edges") == "BBBB", "an edge keeps the identity it uses today")
-    check(db.sql("select password from users") == "new-password-hash", "a changed password stays changed")
+    check(db.sql("select bool_and(active_sequence = (select last_value from edge_artifacts_sequence_seq)) from edges") == "t", "an edge's report is never ahead of the issued sequence")
+    check(db.sql("select identity_certificate_serial from edges where name = 'singapore-1'") == "BBBB", "an edge keeps the identity it uses today")
+    check(db.sql("select password from users where email = 'admin@example.com'") == "new-password-hash", "a changed password stays changed")
+    check_access(db)
     check(db.sql("select count(*) from audit_logs where action = 'domain.deleted'") == "1", "the audit log keeps what happened")
     check('"later"' in db.sql("select active_rrsets::text from dns_deployments d join domains o on o.id = d.domain_id where o.name = 'shop.example.com'"),
           "DNS knows what it holds now, so later records are removed")
@@ -250,9 +285,94 @@ def phase_restore(stack: Stack) -> None:
     check("not a database a restore created" in refused["error"], "the live database is never removed")
 
 
+def check_access(db: Node) -> None:
+    returned = db.sql("select disabled_at is not null, remember_token is null, email like 'returned-%' from users where name = 'Leaver'")
+    check(returned == "t|t|t", "a deleted account comes back disabled and signed out, and gives up the address another account has now")
+    check(db.sql("select type || ' ' || email from users where name = 'Second'") == "user leaver@example.com", "a demoted administrator stays demoted")
+    assigned = db.sql("select string_agg(u.name || ':' || d.name, ',' order by u.name, d.name) from domain_user a "
+                      "join users u on u.id = a.user_id join domains d on d.id = a.domain_id where u.name = 'Second'")
+    check(assigned == "Second:example.com", f"a removed assignment stays removed, and a domain that returns keeps its own: {assigned}")
+    check(db.sql("select string_agg(name, ',') from personal_access_tokens") == "second@example.com", "the deleted account's API token is gone")
+    check(db.sql("select abilities || ' ' || (expires_at is not null)::text from personal_access_tokens") == '["read"] true', "a narrowed token stays narrow")
+    check(db.sql("select string_agg(d.name, ',') from personal_access_token_domains a join domains d on d.id = a.domain_id") == "example.com",
+          "a token limited to domains stays limited when one of them returns")
+    edge = db.sql("select enabled, identity_revoked_at is not null, identity_certificate_serial is null, identity_hash is null, registered_at is null "
+                  "from edges where name = 'frankfurt-1'")
+    check(edge == "f|t|t|t|t", f"a deleted edge comes back disabled and revoked: {edge}")
+    check(db.sql("select (select count(*) from sessions) + (select count(*) from password_reset_tokens)") == "0",
+          "no session or password reset link of the restored moment works")
+
+
+# Runs the tool and stops the process dead at one step of a switch, as a lost server or a stopped container does.
+CUT_OFF = """
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("tool", "/usr/local/lib/cdnf/database_recovery.py")
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+point, database = sys.argv[1], sys.argv[2]
+rename, record = tool.rename, tool.record
+def cut_rename(old, new, seconds=30):
+    if point == "fenced" and old == tool.DATABASE:
+        os._exit(9)
+    rename(old, new, seconds)
+    if (point == "renamed" and old == tool.DATABASE) or (point == "published" and new == tool.DATABASE):
+        os._exit(9)
+def cut_record(entry, step=""):
+    record(entry, step)
+    if point == step:
+        os._exit(9)
+tool.rename, tool.record = cut_rename, cut_record
+tool.main(["switch", "--database", database])
+"""
+
+
+def cut_off(db: Node, point: str, database: str) -> None:
+    result = subprocess.run(["docker", "exec", "-i", db.tool_name, "python3", "-", point, database], input=CUT_OFF,
+                            capture_output=True, text=True, timeout=600)
+    check(result.returncode == 9, f"the switch is cut off at '{point}' ({result.returncode} {result.stdout[-300:]})")
+
+
+def phase_cutoff(stack: Stack) -> None:
+    db = seeded(stack)
+    db.tool("backup")
+    at = moment(db)
+    db.sql("update domains set revision = 12 where name = 'shop.example.com'")
+
+    def revision(database: str = "cdnf") -> str:
+        return db.sql("select revision from domains where name = 'shop.example.com'", database)
+
+    for point in ("fenced", "renamed", "build", "publish", "published"):
+        for ending in ("finish", "undo"):
+            db.sql("update domains set revision = 12 where name = 'shop.example.com'")
+            copy = db.tool("prepare", "--time", at)["database"]
+            cut_off(db, point, copy)
+            state = db.tool("switch-state")
+            check(not state["running"] and state["interrupted"]["source"] == copy, f"{point}: the next run sees the cut-off switch")
+            check("cut off" in db.tool("prepare", "--time", at, fails=True)["error"], f"{point}: no restore starts over it")
+            check("cut off" in db.tool("switch", "--database", copy, fails=True)["error"], f"{point}: no switch starts over it")
+            check("cut off" in db.tool("remove", "--database", copy, fails=True)["error"], f"{point}: its databases cannot be removed")
+            if ending == "undo" and point == "published":
+                check("finish" in db.tool("undo", fails=True)["error"], "published: a switch that took the live name is finished, not undone")
+                ending = "finish"
+            db.tool(ending)
+            if ending == "finish":
+                check(revision() == "13", f"{point}: finishing moves past the replaced database, not blind (13)")
+            else:
+                check(revision() == "12", f"{point}: undoing leaves the live database as it was")
+                db.tool("remove", "--database", copy)
+            check(db.sql("insert into domain_name_tombstones (name, source_domain_id, deprovisioned_at, reclaim_after, created_at, updated_at) "
+                         "values ('probe.example.com', 1, now(), now(), now(), now()); delete from domain_name_tombstones; select 1") == "1",
+                  f"{point}: the live database takes writes again")
+            after = db.tool("switch-state")
+            check(after["interrupted"] is None, f"{point}: nothing is left to end")
+            for name in after["databases"]:
+                db.tool("remove", "--database", name)
+
+
 def phase_domain(stack: Stack) -> None:
     db = seeded(stack)
     db.sql("update domains set active_tls_certificate_id = null")
+    db.sql(ACCESS_SEED)
     db.tool("backup")
     at = moment(db)
     db.sql("delete from domains where name = 'example.com'; insert into domain_name_tombstones (name, source_domain_id, deprovisioned_at, reclaim_after, created_at, updated_at) "
@@ -269,6 +389,18 @@ def phase_domain(stack: Stack) -> None:
     db.sql("delete from dns_records where domain_id = (select id from domains where name = 'example.com')")
     db.tool("domain", "--name", "example.com", "--database", copy, "--apply")
     check(db.sql("select count(*) from dns_records") == "2", "a damaged domain gets its records back")
+    db.sql("delete from domain_user where domain_id = (select id from domains where name = 'shop.example.com'); "
+           "insert into domain_user (domain_id, user_id) select d.id, u.id from domains d, users u where d.name = 'shop.example.com' and u.name = 'Customer'; "
+           "update dns_deployments set tombstone = true, status = 'deprovisioned' where domain_id = (select id from domains where name = 'shop.example.com')")
+    db.tool("domain", "--name", "shop.example.com", "--database", copy, "--apply")
+    assigned = db.sql("select string_agg(u.name, ',') from domain_user a join users u on u.id = a.user_id join domains d on d.id = a.domain_id "
+                      "where d.name = 'shop.example.com'")
+    check(assigned == "Customer", f"a domain that is still there keeps who is assigned to it today: {assigned}")
+    check(db.sql("select count(*) from dns_deployments where tombstone") == "0", "a domain that stays is not left marked as removed")
+    db.sql("update domains set lifecycle_state = 'deprovisioning', deprovision_after = now() where name = 'example.com'")
+    retiring = db.tool("prepare", "--time", moment(db))["database"]
+    refused = db.tool("domain", "--name", "example.com", "--database", retiring, fails=True)
+    check("already being deleted" in refused["error"], "a copy from after the deletion request is refused")
     missing = db.tool("domain", "--name", "missing.example.com", "--database", copy, fails=True)
     check("no domain" in missing["error"], "a name the copy does not hold is refused")
 
@@ -455,7 +587,7 @@ def phase_s3(stack: Stack) -> None:
     check(db.tool("status")["repository"] == "ok", "the repository reports that it is sound")
 
 
-PHASES = {"s3": phase_s3, "bandwidth": phase_bandwidth, "restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
+PHASES = {"cutoff": phase_cutoff, "s3": phase_s3, "bandwidth": phase_bandwidth, "restore": phase_restore, "domain": phase_domain, "service": phase_service, "failover": phase_failover,
           "lost": phase_lost, "outage": phase_outage, "damaged": phase_damaged}
 
 
