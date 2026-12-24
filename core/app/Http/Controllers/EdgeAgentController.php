@@ -148,6 +148,8 @@ class EdgeAgentController extends Controller
         $data = $request->validate([
             'edge_id' => ['required', 'uuid'], 'bootstrap_token' => ['required', 'string', 'size:64'],
             'agent_version' => ['required', 'string', 'max:40'], 'certificate_request' => ['required', 'string', 'max:8192'],
+            // Sent when the host's state volume holds another identity, after a role change enrolled it again.
+            'previous_edge_id' => ['sometimes', 'uuid'],
         ]);
         $newlyRegistered = false;
         $serving = true;
@@ -158,6 +160,12 @@ class EdgeAgentController extends Controller
             abort_unless($tokenMatches, 401, 'The bootstrap token is invalid or already used.');
             // A used token may still be replayed for ten minutes (below); only an unused one expires.
             abort_if($edge->bootstrap_consumed_at === null && $edge->bootstrap_expires_at?->isPast(), 401, 'The bootstrap token has expired. Rotate the identity to get a new one.');
+            // The agent replaces its stored identity only when told it is retired, so a live one is never lost.
+            $confirmed = [];
+            if (($data['previous_edge_id'] ?? $edge->id) !== $edge->id) {
+                abort_if(Edge::withHubs()->whereKey($data['previous_edge_id'])->whereNull('identity_revoked_at')->exists(), 409, 'The previous identity of this host is still active. Retire it before the host registers another.');
+                $confirmed = ['previous_identity_retired' => 'true'];
+            }
             $csrHash = hash('sha256', $data['certificate_request']);
             if ($edge->bootstrap_consumed_at !== null) {
                 $replayable = $edge->bootstrap_consumed_at->gte(now()->subMinutes(10))
@@ -171,7 +179,7 @@ class EdgeAgentController extends Controller
                     'edge_id' => $edge->id, 'identity_certificate' => $edge->identity_certificate,
                     'identity_certificate_serial' => $edge->identity_certificate_serial,
                     'identity_certificate_expires_at' => $edge->identity_certificate_expires_at->toIso8601String(),
-                    'signing_public_key' => ArtifactSigner::publicKey(),
+                    'signing_public_key' => ArtifactSigner::publicKey(), ...$confirmed,
                 ];
             }
             try {
@@ -192,7 +200,7 @@ class EdgeAgentController extends Controller
             return [
                 'edge_id' => $edge->id, 'identity_certificate' => $signed['certificate'],
                 'identity_certificate_serial' => $signed['serial'], 'identity_certificate_expires_at' => $signed['expires_at'],
-                'signing_public_key' => ArtifactSigner::publicKey(),
+                'signing_public_key' => ArtifactSigner::publicKey(), ...$confirmed,
             ];
         });
 

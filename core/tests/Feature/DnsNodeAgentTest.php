@@ -8,6 +8,7 @@ use App\Support\EdgeCertificateAuthority;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** A DNS-only host enrolls an agent that pulls zones: it is no PoP and reaches only what a zone transfer needs. */
@@ -92,6 +93,30 @@ class DnsNodeAgentTest extends TestCase
         $this->assertSame(1, Artisan::call('cdnf:edges:lifecycle', ['action' => 'release', 'name' => 'dns-1']));
         $this->assertSame(0, Artisan::call('cdnf:edges:lifecycle', ['action' => 'retire', 'name' => 'dns-1']));
         $this->assertSame(0, Edge::withHubs()->count());
+    }
+
+    public function test_a_host_replaces_its_identity_only_once_the_previous_one_is_retired(): void
+    {
+        $old = $this->enrol('dns-1')['edge_id'];
+        $new = $this->enrol('dns-2');
+
+        $this->register($new, $old)->assertConflict();
+        $this->assertNull(Edge::withHubs()->findOrFail($new['edge_id'])->bootstrap_consumed_at, 'the token is still usable');
+
+        $this->assertSame(0, Artisan::call('cdnf:edges:lifecycle', ['action' => 'retire', 'name' => 'dns-1']));
+        $this->register($new, $old)->assertCreated()->assertJsonPath('data.previous_identity_retired', 'true');
+    }
+
+    /** @param  array{edge_id: string, bootstrap_token: string}  $enrollment */
+    private function register(array $enrollment, ?string $previous = null): TestResponse
+    {
+        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+        openssl_csr_export(openssl_csr_new(['commonName' => $enrollment['edge_id']], $key, ['digest_alg' => 'sha256']), $csr);
+
+        return $this->postJson('/edge/v1/register', array_filter([
+            'edge_id' => $enrollment['edge_id'], 'bootstrap_token' => $enrollment['bootstrap_token'], 'agent_version' => '2.12.0',
+            'certificate_request' => $csr, 'previous_edge_id' => $previous,
+        ]));
     }
 
     /** @return array{edge_id: string, bootstrap_token: string, pool_id: ?string} */
