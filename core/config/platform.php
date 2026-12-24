@@ -189,6 +189,14 @@ return [
                 'failure_notify_after' => ['type' => 'integer', 'label' => 'Notify after failures', 'default' => 5, 'description' => 'A destination that fails this many deliveries in a row sends one "log push failing" notification.', 'rules' => ['required', 'integer', 'between:1,100']],
             ],
         ],
+        'tracing' => [
+            'label' => 'Trace export',
+            'description' => 'Lets domain users send a sample of their requests as OpenTelemetry traces. It also needs Log push and its OpenTelemetry switch.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Domain users can export traces', 'default' => false, 'description' => 'When off, the edges trace nothing and pass a visitor\'s trace headers to the origin unchanged.', 'rules' => ['required', 'boolean']],
+                'max_sample_percent' => ['type' => 'integer', 'label' => 'Largest traced share (percent)', 'default' => 10, 'description' => 'The most requests of one domain that can be traced. A destination asking for more is traced at this share.', 'rules' => ['required', 'integer', 'between:1,100']],
+            ],
+        ],
         'account_limits' => [
             'label' => 'Account limits',
             'description' => 'Caps that stop one user or one domain from loading the whole platform. Existing items above a lowered cap are kept; only new ones are refused.',

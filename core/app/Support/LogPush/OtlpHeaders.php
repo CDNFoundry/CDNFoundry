@@ -14,7 +14,7 @@ final class OtlpHeaders
         'trailer', 'upgrade', 'expect', 'user-agent', 'accept-encoding'];
 
     /**
-     * @param  list<array{name?: mixed, value?: mixed}>  $input
+     * @param  array<mixed>  $input
      * @return array<string, string>
      */
     public static function validate(array $input): array

@@ -15,7 +15,16 @@ final class LogDatasets
 
     public const DNS_QUERIES = 'dns_queries';
 
+    /** The traced requests, for an OpenTelemetry traces destination only. */
+    public const TRACES = 'traces';
+
     public const ALL = [self::HTTP_REQUESTS => 'HTTP requests', self::SECURITY_EVENTS => 'Security events', self::DNS_QUERIES => 'DNS queries'];
+
+    public const LABELS = [...self::ALL, self::TRACES => 'Traces'];
+
+    private const TRACE_FIELDS = ['request_id', 'hostname', 'method', 'path', 'status', 'bytes_sent', 'cache_status', 'request_time_ms', 'edge_ttfb_ms',
+        'upstream_header_ms', 'origin_connect_ms', 'waf_processing_us', 'security_action', 'security_reason', 'client_ip', 'country', 'user_agent',
+        'server_protocol', 'scheme', 'trace_id', 'parent_span_id', 'trace_start_ms'];
 
     private const REQUEST_FIELDS = ['request_id', 'hostname', 'method', 'path', 'query_hash', 'status', 'bytes_in', 'bytes_sent', 'cache_status', 'request_time_ms',
         'client_ip', 'country', 'continent', 'asn', 'user_agent', 'referrer', 'scheme', 'server_protocol', 'ssl_protocol', 'ip_version', 'compression_encoding'];
@@ -33,7 +42,14 @@ final class LogDatasets
             self::HTTP_REQUESTS => self::REQUEST_FIELDS,
             self::SECURITY_EVENTS => self::SECURITY_FIELDS,
             self::DNS_QUERIES => self::DNS_FIELDS,
+            self::TRACES => self::TRACE_FIELDS,
         };
+    }
+
+    /** @return list<string> what is read from the store: the fields, and the trace id that links a request's log record to its trace */
+    public static function columns(string $dataset): array
+    {
+        return in_array($dataset, [self::HTTP_REQUESTS, self::SECURITY_EVENTS], true) ? [...self::fields($dataset), 'trace_id'] : self::fields($dataset);
     }
 
     public static function table(string $dataset): string
@@ -59,6 +75,7 @@ final class LogDatasets
             self::SECURITY_EVENTS => "event_type != 'tls' AND (security_action NOT IN ('', 'allow') OR security_reason != '' OR security_rule != '' OR shadow_rule != ''"
                 ." OR waf_rule_ids != '' OR upload_verdict IN ('detected', 'blocked', 'unsupported', 'timed_out', 'failed'))",
             self::DNS_QUERIES => '1',
+            self::TRACES => "event_type != 'tls' AND trace_id != ''",
         };
     }
 

@@ -10195,6 +10195,7 @@
                                 "notifications",
                                 "request_logs",
                                 "log_push",
+                                "tracing",
                                 "account_limits",
                                 "protection",
                                 "rate_limits",
@@ -10251,6 +10252,7 @@
                                 "notifications",
                                 "request_logs",
                                 "log_push",
+                                "tracing",
                                 "account_limits",
                                 "protection",
                                 "rate_limits",
@@ -17551,6 +17553,10 @@
                                                     "rejected_rows": {
                                                         "type": "integer"
                                                     },
+                                                    "sample_percent": {},
+                                                    "trust_visitor_traceparent": {
+                                                        "type": "boolean"
+                                                    },
                                                     "next_retry_at": {
                                                         "type": [
                                                             "string",
@@ -17638,14 +17644,30 @@
                                         "minItems": 1,
                                         "maxItems": 3,
                                         "items": {
-                                            "enum": [
-                                                "http_requests",
-                                                "security_events",
-                                                "dns_queries"
-                                            ],
                                             "type": "string"
                                         },
                                         "uniqueItems": true
+                                    },
+                                    "signal": {
+                                        "enum": [
+                                            "logs",
+                                            "traces",
+                                            null
+                                        ],
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "sample_percent": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 1
+                                    },
+                                    "trust_visitor_traceparent": {
+                                        "type": "boolean"
                                     },
                                     "truncate_client_ip": {
                                         "type": "boolean"
@@ -17783,6 +17805,10 @@
                                                 "rejected_rows": {
                                                     "type": "integer"
                                                 },
+                                                "sample_percent": {},
+                                                "trust_visitor_traceparent": {
+                                                    "type": "boolean"
+                                                },
                                                 "next_retry_at": {
                                                     "type": [
                                                         "string",
@@ -17856,6 +17882,10 @@
                                                 "missed_rows": {},
                                                 "rejected_rows": {
                                                     "type": "integer"
+                                                },
+                                                "sample_percent": {},
+                                                "trust_visitor_traceparent": {
+                                                    "type": "boolean"
                                                 },
                                                 "next_retry_at": {
                                                     "type": [
@@ -18128,6 +18158,10 @@
                                                 "rejected_rows": {
                                                     "type": "integer"
                                                 },
+                                                "sample_percent": {},
+                                                "trust_visitor_traceparent": {
+                                                    "type": "boolean"
+                                                },
                                                 "next_retry_at": {
                                                     "type": [
                                                         "string",
@@ -18201,6 +18235,10 @@
                                                 "missed_rows": {},
                                                 "rejected_rows": {
                                                     "type": "integer"
+                                                },
+                                                "sample_percent": {},
+                                                "trust_visitor_traceparent": {
+                                                    "type": "boolean"
                                                 },
                                                 "next_retry_at": {
                                                     "type": [

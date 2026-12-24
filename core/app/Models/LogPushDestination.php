@@ -23,7 +23,7 @@ class LogPushDestination extends Model
         return [
             'datasets' => 'array', 'cursors' => 'array', 'truncate_client_ip' => 'boolean',
             'next_run_at' => 'immutable_datetime', 'last_delivery_at' => 'immutable_datetime', 'last_gap_at' => 'immutable_datetime',
-            'consecutive_failures' => 'integer', 'rows_pushed' => 'integer', 'missed_rows' => 'integer', 'rejected_rows' => 'integer', 'bytes_pushed' => 'integer', 'lag_seconds' => 'integer',
+            'consecutive_failures' => 'integer', 'rows_pushed' => 'integer', 'missed_rows' => 'integer', 'rejected_rows' => 'integer', 'sample_percent' => 'integer', 'trust_visitor_traceparent' => 'boolean', 'bytes_pushed' => 'integer', 'lag_seconds' => 'integer',
         ];
     }
 

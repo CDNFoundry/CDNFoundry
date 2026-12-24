@@ -14,8 +14,10 @@ use App\Support\FilamentHelp;
 use App\Support\LogPush\DestinationData;
 use App\Support\LogPush\LogDatasets;
 use App\Support\LogPush\OtlpHeaders;
+use App\Support\LogPush\TraceExport;
 use App\Support\PlatformSettings;
 use App\Support\RawRequestRows;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\CheckboxList;
@@ -63,6 +65,11 @@ class LogPushRelationManager extends RelationManager
         return PushDomainLogs::allowed('otlp', app(PlatformSettings::class));
     }
 
+    private static function traces(Get $get): bool
+    {
+        return $get('kind') === 'otlp' && $get('signal') === 'traces';
+    }
+
     /** A gap counted in the last day stays visible on the destination. */
     private static function missedRecently(LogPushDestination $record): bool
     {
@@ -74,7 +81,7 @@ class LogPushRelationManager extends RelationManager
         return implode(' ', array_filter([
             $record->missed_rows > 0 ? Number::format($record->missed_rows).' rows reached the log store too late to send.' : null,
             $record->rejected_rows > 0 ? Number::format($record->rejected_rows).' rows were rejected by the receiver and are not sent again.' : null,
-            'The last was counted '.$record->last_gap_at?->diffForHumans().'.',
+            'The last was counted '.CarbonImmutable::parse($record->last_gap_at)->diffForHumans().'.',
         ]));
     }
 
@@ -86,7 +93,7 @@ class LogPushRelationManager extends RelationManager
             ->description(fn (): ?string => ($domain = $this->getOwnerRecord()) instanceof Domain && RawRequestRows::partial($domain) ? 'Request rows are sampled: every error and security event is sent, and only a share of the other requests.' : null)->columns([
                 $columns::make('name')->limit(40)->tooltip(fn ($record): ?string => mb_strlen($record->name) > 40 ? $record->name : null),
                 $columns::make('destination_hint')->label('Destination')->limit(28)->tooltip(fn ($record): ?string => mb_strlen($record->destination_hint) > 28 ? $record->destination_hint : null),
-                $columns::make('datasets')->label('Logs')->badge()->color('gray')->formatStateUsing(fn (string $state): string => LogDatasets::ALL[$state] ?? $state),
+                $columns::make('datasets')->label('Logs')->badge()->color('gray')->formatStateUsing(fn (string $state): string => LogDatasets::LABELS[$state] ?? $state),
                 $columns::make('status')->badge()->formatStateUsing(fn (string $state, $record): string => match (true) {
                     $record->consecutive_failures > 0 => 'Failing',
                     self::missedRecently($record) => $record->rejected_rows > 0 ? 'Rows rejected' : 'Rows missed',
@@ -107,10 +114,18 @@ class LogPushRelationManager extends RelationManager
                         TextInput::make('name')->label('Name')->placeholder('Security team SIEM')->required()->maxLength(100),
                         Select::make('kind')->label(FilamentHelp::label('Type', 'HTTPS posts JSON lines to your endpoint. S3 writes one object per batch to an S3-compatible bucket. OpenTelemetry sends OTLP over HTTPS to a collector or observability service.'))
                             ->options(fn (): array => ['https' => 'HTTPS endpoint', 's3' => 'S3-compatible storage', ...(self::otlpEnabled() ? ['otlp' => 'OpenTelemetry (OTLP)'] : [])])->default('https')->live()->required(),
-                        CheckboxList::make('datasets')->label(FilamentHelp::label('Logs', 'HTTP requests are every request served for the domain. Security events are the requests the platform blocked or flagged. DNS queries are questions answered for your zone.'))
+                        Select::make('signal')->label(FilamentHelp::label('Send', 'Logs sends the rows you pick below. Traces sends a sample of the requests with the time each step took.'))
+                            ->options(fn (): array => ['logs' => 'Logs', ...(TraceExport::enabled() ? ['traces' => 'Traces'] : [])])->default('logs')->live()->selectablePlaceholder(false)
+                            ->visible(fn (Get $get): bool => $get('kind') === 'otlp'),
+                        TextInput::make('sample_percent')->label(FilamentHelp::label('Traced requests (%)', 'The share of requests traced, chosen once per request at the edge. It changes within about a minute.'))
+                            ->numeric()->integer()->default(TraceExport::DEFAULT_PERCENT)->minValue(1)->maxValue(fn (): int => TraceExport::maxPercent())
+                            ->visible(fn (Get $get): bool => self::traces($get))->required(fn (Get $get): bool => self::traces($get)),
+                        Toggle::make('trust_visitor_traceparent')->label(FilamentHelp::label('Trust visitor trace headers', 'Off: the edge replaces a traceparent header a visitor sends. On: a traced request continues the visitor\'s trace. Turn it on only when your own clients send the header.'))
+                            ->visible(fn (Get $get): bool => self::traces($get)),
+                        CheckboxList::make('datasets')->visible(fn (Get $get): bool => ! self::traces($get))->label(FilamentHelp::label('Logs', 'HTTP requests are every request served for the domain. Security events are the requests the platform blocked or flagged. DNS queries are questions answered for your zone.'))
                             ->options(LogDatasets::ALL)->default([LogDatasets::HTTP_REQUESTS])->required(),
                         TextInput::make('url')->label('Endpoint URL')->placeholder('https://logs.example.com/ingest')->url()->visible(fn (Get $get): bool => $get('kind') === 'https')->required(fn (Get $get): bool => $get('kind') === 'https'),
-                        TextInput::make('url')->key('otlp_url')->label(FilamentHelp::label('OTLP endpoint', 'The base address of your OTLP over HTTP receiver. The platform adds /v1/logs.'))
+                        TextInput::make('url')->key('otlp_url')->label(FilamentHelp::label('OTLP endpoint', 'The base address of your OTLP over HTTP receiver. The platform adds /v1/logs or /v1/traces.'))
                             ->placeholder('https://otel.example.com:4318')->url()->visible(fn (Get $get): bool => $get('kind') === 'otlp')->required(fn (Get $get): bool => $get('kind') === 'otlp'),
                         Repeater::make('headers')->label(FilamentHelp::label('Headers', 'Sent with every request, for example an API key your service asks for. Names and values are stored encrypted and never shown again.'))
                             ->schema([
@@ -155,17 +170,21 @@ class LogPushRelationManager extends RelationManager
     private function create(array $data): void
     {
         abort_unless(PushDomainLogs::allowed((string) ($data['kind'] ?? ''), app(PlatformSettings::class)), 403);
+        abort_if(($data['kind'] ?? null) === 'otlp' && ($data['signal'] ?? null) === 'traces' && ! TraceExport::enabled(), 403);
         try {
             $validated = DestinationData::validate($data);
             $domain = $this->getOwnerRecord();
             DB::transaction(function () use ($domain, $validated): void {
                 Domain::query()->lockForUpdate()->findOrFail($domain->id);
-                DestinationData::assertRoom($domain);
+                DestinationData::assertRoom($domain, $validated['sample_percent'] !== null);
                 $destination = new LogPushDestination(['domain_id' => $domain->id, 'kind' => $validated['kind'], 'name' => $validated['name'], 'datasets' => $validated['datasets'], 'destination_hint' => $validated['hint'],
-                    'truncate_client_ip' => $validated['truncate'], 'status' => 'active', 'cursors' => [], 'consecutive_failures' => 0, 'failures_total' => 0, 'rows_pushed' => 0, 'bytes_pushed' => 0]);
+                    'truncate_client_ip' => $validated['truncate'], 'sample_percent' => $validated['sample_percent'], 'trust_visitor_traceparent' => $validated['trust_visitor'], 'status' => 'active', 'cursors' => [], 'consecutive_failures' => 0, 'failures_total' => 0, 'rows_pushed' => 0, 'bytes_pushed' => 0]);
                 $destination->storeSecrets($validated['secrets']);
                 $destination->save();
                 AuditLog::record(auth()->user(), 'log_push.created', $domain, ['destination_id' => $destination->id, 'kind' => $destination->kind, 'datasets' => $destination->datasets], request()->ip());
+                if ($destination->sample_percent !== null && $domain instanceof Domain) {
+                    TraceExport::changed($domain, auth()->id());
+                }
             });
         } catch (ValidationException $exception) {
             // The modal's fields live under the action's state path, so a server-side refusal appears beside the field that caused it.
@@ -195,12 +214,23 @@ class LogPushRelationManager extends RelationManager
     {
         $record->forceFill(['status' => $status, 'next_run_at' => null])->save();
         AuditLog::record(auth()->user(), 'log_push.'.($status === 'paused' ? 'paused' : 'resumed'), $this->getOwnerRecord(), ['destination_id' => $record->id], request()->ip());
+        $this->retrace($record);
     }
 
     private function remove(LogPushDestination $record): bool
     {
         AuditLog::record(auth()->user(), 'log_push.deleted', $this->getOwnerRecord(), ['destination_id' => $record->id], request()->ip());
+        $deleted = (bool) $record->delete();
+        $this->retrace($record);
 
-        return (bool) $record->delete();
+        return $deleted;
+    }
+
+    private function retrace(LogPushDestination $record): void
+    {
+        $domain = $this->getOwnerRecord();
+        if ($record->sample_percent !== null && $domain instanceof Domain) {
+            TraceExport::changed($domain, auth()->id());
+        }
     }
 }

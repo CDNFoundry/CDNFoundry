@@ -10,7 +10,9 @@ use App\Models\Domain;
 use App\Models\LogPushDestination;
 use App\Models\Operation;
 use App\Support\LogPush\DestinationData;
+use App\Support\LogPush\TraceExport;
 use App\Support\PlatformSettings;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,14 +36,16 @@ class LogPushController extends Controller
     {
         Gate::authorize('update', $domain);
         $this->requireSwitch($request->input('kind') === 'otlp' ? 'otlp' : 'https');
+        $traces = $request->input('kind') === 'otlp' && $request->input('signal') === 'traces';
+        abort_if($traces && ! TraceExport::enabled(), 403, 'Trace export is turned off by the administrator.');
         $data = DestinationData::validate($request->all());
         $destination = DB::transaction(function () use ($request, $domain, $data): LogPushDestination {
             // Serialize creators of one domain so the per-domain and platform bounds hold.
             Domain::query()->lockForUpdate()->findOrFail($domain->id);
-            DestinationData::assertRoom($domain);
+            DestinationData::assertRoom($domain, $data['sample_percent'] !== null);
             $destination = new LogPushDestination([
                 'domain_id' => $domain->id, 'kind' => $data['kind'], 'name' => $data['name'], 'datasets' => $data['datasets'], 'destination_hint' => $data['hint'],
-                'truncate_client_ip' => $data['truncate'], 'status' => 'active', 'cursors' => [], 'consecutive_failures' => 0, 'failures_total' => 0, 'rows_pushed' => 0, 'bytes_pushed' => 0,
+                'truncate_client_ip' => $data['truncate'], 'sample_percent' => $data['sample_percent'], 'trust_visitor_traceparent' => $data['trust_visitor'], 'status' => 'active', 'cursors' => [], 'consecutive_failures' => 0, 'failures_total' => 0, 'rows_pushed' => 0, 'bytes_pushed' => 0,
             ]);
             $destination->storeSecrets($data['secrets']);
             $destination->save();
@@ -49,6 +53,8 @@ class LogPushController extends Controller
 
             return $destination;
         });
+
+        $this->retrace($request, $domain, $destination);
 
         // The signing secret of an HMAC destination is shown here once and never again.
         return LogPushDestinationResource::make($destination)->additional(['meta' => array_filter(['signing_secret' => $data['signing_secret']])])->response()->setStatusCode(201);
@@ -62,6 +68,7 @@ class LogPushController extends Controller
         $validated = $request->validate(['status' => ['required', Rule::in(['active', 'paused'])]]);
         $found->forceFill(['status' => $validated['status'], 'next_run_at' => null])->save();
         AuditLog::record($request->user(), 'log_push.'.($validated['status'] === 'paused' ? 'paused' : 'resumed'), $domain, ['destination_id' => $found->id], $request->ip());
+        $this->retrace($request, $domain, $found);
 
         return LogPushDestinationResource::make($found);
     }
@@ -73,6 +80,7 @@ class LogPushController extends Controller
         $found = $domain->logPushDestinations()->findOrFail($destination);
         $found->delete();
         AuditLog::record($request->user(), 'log_push.deleted', $domain, ['destination_id' => $found->id], $request->ip());
+        $this->retrace($request, $domain, $found);
 
         return response()->json(['data' => ['deleted' => true]]);
     }
@@ -82,7 +90,7 @@ class LogPushController extends Controller
         Gate::authorize('update', $domain);
         abort_unless(Str::isUuid($destination), 404);
         $found = $domain->logPushDestinations()->findOrFail($destination);
-        $this->requireSwitch($found->kind);
+        $this->requireSwitch((string) $found->getAttribute('kind'));
         try {
             $operation = Operation::query()->create(['actor_id' => $request->user()->getKey(), 'domain_id' => $domain->id, 'type' => 'log_push.test', 'status' => 'pending', 'input' => ['domain_id' => $domain->id, 'destination_id' => $found->id]]);
         } catch (UniqueConstraintViolationException) {
@@ -91,6 +99,14 @@ class LogPushController extends Controller
         TestLogPushDestination::dispatch($operation->id);
 
         return response()->json(['data' => ['operation_id' => $operation->id]], 202);
+    }
+
+    /** A traces destination changes what the edges do, so the domain is sent to them again. */
+    private function retrace(Request $request, Domain $domain, Model $destination): void
+    {
+        if ($destination->getAttribute('sample_percent') !== null) {
+            TraceExport::changed($domain, $request->user()->getKey());
+        }
     }
 
     private function requireSwitch(string $kind): void

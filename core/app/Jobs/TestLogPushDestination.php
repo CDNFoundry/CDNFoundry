@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Domain;
 use App\Models\LogPushDestination;
 use App\Models\Operation;
 use App\Support\LogPush\LogDatasets;
@@ -40,7 +41,12 @@ class TestLogPushDestination implements ShouldQueue
         try {
             if ($destination->kind === 'otlp') {
                 $row = ['event_id' => (string) Str::uuid(), 'occurred_at' => now('UTC')->format('Y-m-d H:i:s.v'), 'method' => 'TEST', 'path' => '/cdnfoundry-log-push-test'];
-                $result = $sender->otlp($destination, 'logs', OtlpEncoder::logs([$row], LogDatasets::HTTP_REQUESTS, (string) $destination->domain?->name, false));
+                $domain = (string) Domain::nameFor($destination->domain_id);
+                [$signal, $body] = $destination->sample_percent === null
+                    ? ['logs', OtlpEncoder::logs([$row], LogDatasets::HTTP_REQUESTS, $domain, false)]
+                    : ['traces', OtlpEncoder::traces([$row + ['trace_id' => bin2hex(random_bytes(16)), 'request_id' => bin2hex(random_bytes(16)), 'hostname' => $domain, 'status' => 200,
+                        'trace_start_ms' => now()->getTimestampMs(), 'request_time_ms' => 1, 'client_ip' => '']], $domain, false)];
+                $result = $sender->otlp($destination, $signal, $body);
                 if ($result['rejected'] > 0) {
                     throw new RuntimeException('The receiver rejected the test record. '.$result['message']);
                 }

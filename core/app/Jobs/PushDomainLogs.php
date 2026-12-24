@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Domain;
 use App\Models\LogPushDestination;
 use App\Support\LogPush\LogDatasets;
 use App\Support\LogPush\LogPushSender;
@@ -34,6 +35,9 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
     /** The most rows in one OTLP request: a row grows several times in OTLP JSON, and a receiver refuses a request that is too large. */
     private const OTLP_BATCH_ROWS = 5000;
 
+    /** A traced request becomes up to six spans. */
+    private const TRACE_BATCH_ROWS = 2000;
+
     public int $tries = 1;
 
     public int $timeout = 120;
@@ -61,7 +65,7 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
         $lookback = $settings->integer('log_push', 'late_lookback_minutes');
         $batchRows = $settings->integer('log_push', 'batch_rows');
         if ($destination->kind === 'otlp') {
-            $batchRows = min($batchRows, self::OTLP_BATCH_ROWS);
+            $batchRows = min($batchRows, $destination->sample_percent === null ? self::OTLP_BATCH_ROWS : self::TRACE_BATCH_ROWS);
         }
         $batches = $settings->integer('log_push', 'max_batches_per_run');
         $floor = $now->subDays($settings->integer('telemetry', 'raw_retention_days'));
@@ -171,9 +175,12 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
             return ['bytes' => $bytes, 'rejected' => 0, 'message' => null, 'refused' => null];
         }
         try {
-            $body = OtlpEncoder::logs($rows, $dataset, (string) $destination->domain?->name, $destination->truncate_client_ip);
+            $domain = (string) Domain::nameFor($destination->domain_id);
+            [$signal, $body] = $dataset === LogDatasets::TRACES
+                ? ['traces', OtlpEncoder::traces($rows, $domain, $destination->truncate_client_ip)]
+                : ['logs', OtlpEncoder::logs($rows, $dataset, $domain, $destination->truncate_client_ip)];
 
-            return [...$sender->otlp($destination, 'logs', $body), 'refused' => null];
+            return [...$sender->otlp($destination, $signal, $body), 'refused' => null];
         } catch (OtlpFailure $failure) {
             if ($failure->retryable) {
                 throw $failure;
@@ -213,7 +220,8 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
     /** A destination pushes only while the administrator switches allow it and it is active. */
     public static function mayPush(LogPushDestination $destination, PlatformSettings $settings): bool
     {
-        return $destination->status === 'active' && self::allowed($destination->kind, $settings);
+        return $destination->status === 'active' && self::allowed($destination->kind, $settings)
+            && ($destination->sample_percent === null || $settings->get('tracing', 'enabled') === true);
     }
 
     /** @param list<array<string, mixed>> $rows */
