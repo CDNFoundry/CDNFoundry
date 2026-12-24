@@ -28,7 +28,9 @@ dev-assets:
 dev-control-up: dev-assets
 	$(COMPOSE_DEV) up -d --build control-db redis core web
 
+# The DNS primary has a fixed address, so it starts first: any other container of its network could be given that address.
 dev-up: dev-assets
+	$(COMPOSE_DEV) up -d --build pdns-primary
 	$(COMPOSE_DEV) up -d --build
 
 dev-edge-up: dev-assets
