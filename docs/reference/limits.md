@@ -118,6 +118,23 @@ These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
 
 See [Verified crawlers](../guides/security.md#verified-crawlers).
 
+## Origin pools
+
+| Limit | Value |
+| --- | --- |
+| Pools per domain, pools per record, origins per pool | 10, 4, 8 |
+| Health checks per edge cell | 256 distinct checks |
+| Distinct checks of one address and port per cell | 4, however many domains use it |
+| Checks running at once per cell | 8 |
+| One check | 3 seconds for each of connect, send and read |
+| A check stays registered after the last request | 10 minutes |
+| Failed requests that leave an origin out without a health check | 3 in a row, for 30 seconds |
+
+Domains that share an origin and use the same check share one check in a cell. Each
+cell of an edge host checks on its own, so an origin receives at most one check per
+interval from each cell that serves it. An origin past a limit is not checked and
+counts as healthy. See [Origin pools](../guides/proxy-and-origins.md#origin-pools).
+
 ## Regional hubs
 
 | Limit | Value |

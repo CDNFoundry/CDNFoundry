@@ -49,7 +49,7 @@ See [Geo-DNS](../guides/geo-dns.md) for how answers are chosen, panel and API
 examples, resolver limits, and the GeoIP database (MMDB) behavior.
 
 Only A, AAAA, and CNAME records can be proxied. A proxied hostname has exactly
-one record and one origin. No other A, AAAA, or CNAME can exist at the same
+one record and one origin, which [origin pools](../guides/proxy-and-origins.md#origin-pools) can replace. No other A, AAAA, or CNAME can exist at the same
 name. A proxied name that is not the apex is published as a CNAME, and it must
 be the only record at that name. A proxied apex can share its name with other
 types such as MX and TXT.

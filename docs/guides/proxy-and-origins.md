@@ -26,9 +26,9 @@ that is not web traffic, such as mail.
 `CNAME` record you want to proxy. Other record types cannot be proxied. A proxied
 record's DNS value is managed by the platform. Do not treat it as the origin.
 
-A hostname has one required primary origin and at most one optional backup. It
-never has a weighted, percentage, geographic, or arbitrary origin pool. All cells
-run the same shared, data-driven OpenResty runtime.
+A hostname has one required primary origin and at most one optional backup. Where
+the administrator offers them, it can use [origin pools](#origin-pools) instead.
+All cells run the same shared, data-driven OpenResty runtime.
 
 A request reaches the origin only after the cell has refused unknown hosts, applied the security policy, and missed the cache. The full order is in [Customer HTTP and HTTPS](../architecture/data-flows.md#customer-http-and-https). This is what the cell does for the origin hop:
 
@@ -267,6 +267,135 @@ another group's old reading. A missing observation stays unknown, and a measured
 zero latency is displayed as zero. Disabling monitoring hides earlier scheduled
 readings from current evidence. Probe samples do not establish reachability from
 every edge; live traffic may report a different result.
+
+## Origin pools
+
+A pool is a list of origins that share the work of one hostname. It is optional and
+off until an administrator turns it on.
+
+**The problem it solves, by example:** `www.example.com` has two web servers in
+Singapore and one in Frankfurt. Put the two in a pool `singapore` with weights 3
+and 1, and the third in a pool `frankfurt`. Choose `singapore` as the default pool,
+`frankfurt` as the fallback, and `frankfurt` for the continent Europe. A visitor
+from Japan now reaches Singapore, three times as often the first server. A visitor
+from Germany reaches Frankfurt. When the first Singapore server stops answering its
+health check, the edge stops sending it visitors. When both Singapore servers are
+out, Japanese visitors are served by Frankfurt until one returns.
+
+**When it fails:** if every origin looks unhealthy, the edge does not refuse
+visitors. It tries the pool it would have used, as configured. If health data is
+missing or old, an origin counts as healthy. The edges decide on their own, so all
+of this goes on while the control plane is down.
+
+**Who needs it:** sites with two or more servers that can each answer any request.
+Keep the single origin and backup if you have one server and a spare.
+
+::: warning Every origin of a hostname must serve the same content
+The cache does not record which origin answered. A page fetched from Frankfurt is
+served from cache to a visitor in Singapore.
+:::
+
+### Set up pools
+
+<DocTabs :labels="['Domain panel', 'API']">
+<template #tab-1>
+
+1. Open the domain, then **Origin pools**, then **Add pool**. Give it a name and
+   add its origins, each with an address, scheme, port, Host header and weight.
+2. Under **Health check**, turn on **Check the origins** and set a path.
+3. On the **DNS records** tab, open the proxied record's menu and choose
+   **Load balancing**. Choose the **Default pool**, the **Fallback pools** in
+   order, and any **Country pools** or **Continent pools**.
+4. Choose **Save**. The change is live when **Latest change** on the domain says so.
+
+</template>
+<template #tab-2>
+
+```sh
+curl -X POST "$CDNF_URL/api/domains/$DOMAIN_ID/origin-pools" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "singapore",
+       "health_check": {"path": "/healthz", "interval_seconds": 30, "failure_threshold": 3,
+                        "recovery_threshold": 2, "hold_down_seconds": 30},
+       "origins": [{"host": "origin1.example.net", "scheme": "https", "port": 443,
+                    "host_header": "www.example.com", "sni": "www.example.com", "verify_tls": true,
+                    "connect_timeout_ms": 1000, "response_timeout_ms": 5000, "retry_count": 1,
+                    "weight": 3}]}'
+
+curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/dns/records/$RECORD_ID/load-balancing" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"pools": [1, 2], "countries": {"SG": 1}, "continents": {"EU": 2}, "affinity": false}'
+```
+
+`pools` is the fallback order. Its first entry is the default pool.
+
+</template>
+</DocTabs>
+
+**Undo:** choose **Load balancing** on the record and leave **Default pool** empty, or
+`DELETE` the same address. The record uses its own origin and backup again. They
+were never changed. This works even when the administrator has turned pools off.
+A pool that a record still uses cannot be deleted.
+
+### How an edge chooses
+
+1. The visitor's country picks a pool, else the continent, else the default pool.
+2. Among the healthy origins of that pool, the weights share the requests.
+3. If the pool has no healthy origin, the other pools are tried in the listed order.
+4. If no pool has one, the picked pool is used as configured.
+
+The retries of the chosen origin apply to that origin. A retry does not move to
+another one. The destination rules of [Destination safety](#destination-safety)
+apply to every origin of every pool, before each connection and each health check.
+
+### Health, hold-down, and failed requests
+
+Each edge cell checks the origins it sends visitors to. It asks for the path with
+`GET`, the origin's Host header and TLS settings, and waits at most 3 seconds. A
+2xx or 3xx answer is healthy.
+
+- An origin is left out after `failure_threshold` failed checks in a row.
+- It returns after `recovery_threshold` good checks in a row, and not sooner than
+  `hold_down_seconds` after it was left out.
+- Failed visitor requests also count: the same number of requests in a row that
+  end with no answer, or with 502, 503 or 504, leave the origin out for the
+  hold-down. An error 500 from your application does not count. This works without
+  a health check, with 3 failures and 30 seconds.
+- A check is registered by the first request through the pool and dropped ten
+  minutes after the last one. A quiet hostname therefore has no checks running.
+- Each cell keeps its own result, so cells can differ for a short time. A cell
+  that restarts starts with every origin healthy.
+
+### Fastest origin and keeping a visitor on one origin
+
+A pool can steer by **Fastest healthy origin** (`"steering": "latency"`). It needs a
+health check. The edge sends every request to the origin that answers its check
+soonest. It moves only when another one is at least 20% and 10 ms faster, and not
+before the hold-down, so similar origins do not take turns. Until every origin has
+a measured time, the weights apply.
+
+**Keep a visitor on one origin** (`"affinity": true`) picks the origin from the
+visitor's address, so no cookie is set and the cache is unchanged. The visitor
+moves only if that origin fails. Visitors behind one shared address stay together.
+A pool that steers by latency ignores this setting.
+
+### Pool fields and limits
+
+| Field | Rule |
+| --- | --- |
+| `name` | Lower case letters, digits, hyphens, underscores; up to 40 characters; unique in the domain |
+| `steering` | `weighted` (default) or `latency` |
+| `origins` | 1 to 8. The [origin fields](#origin-fields) without `backup`, `failover` and `health_check`, plus `weight` (1 to 100) and `enabled` |
+| `health_check.path` | Starts with `/`, visible ASCII, up to 1,024 characters |
+| `health_check.interval_seconds` | 10 to 3,600 |
+| `health_check.failure_threshold`, `recovery_threshold` | 1 to 20 |
+| `health_check.hold_down_seconds` | 5 to 3,600 |
+
+A domain holds at most 10 pools and a record uses at most 4. The limits of the
+checks are in [Limits](../reference/limits.md#origin-pools). Rolling back a proxy
+revision does not change pools or a record's choice of them.
 
 ## Destination safety
 
