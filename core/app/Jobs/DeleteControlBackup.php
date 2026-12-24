@@ -29,6 +29,10 @@ class DeleteControlBackup implements ShouldQueue
             $repository->forget($backup->snapshot_id);
         }
         $backup->delete();
+        // A passed preflight waits for the restore of this snapshot, which cannot happen any more.
+        Operation::query()->where('type', 'backup.restore')->whereIn('status', ['pending', 'running'])->where('input->backup_id', $this->backupId)->get()
+            ->each(fn (Operation $waiting) => $waiting->update(['status' => 'cancelled', 'error' => 'The backup was deleted before it was restored.',
+                'result' => [...($waiting->result ?? []), 'preflight' => 'backup_deleted'], 'finished_at' => now()]));
         $operation->update(['status' => 'succeeded', 'result' => ['backup_id' => $this->backupId, 'deleted' => true], 'finished_at' => now()]);
     }
 
