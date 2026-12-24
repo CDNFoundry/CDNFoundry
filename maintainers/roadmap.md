@@ -1429,6 +1429,11 @@ Status: **open, planned for 2.12.0**. It was moved to 2.12.0 by the owner on 202
 - **Acceptance:** scenario M for 24 hours across 12 hubs: no buffer growth at hubs or edges, active parts per
   partition below 300, a hub outage loses no event (its PoPs fail over to the other hub), and per-domain panel
   queries p95 below 300 ms.
+- **Status (24 December 2026): implemented on `dev`, off by default** (`cdnfoundry-fleet clickhouse`, and telemetry through
+  the hubs). `tests/e2e/clickhouse_cluster.py` passed from a clean start on containers: conversion of one server and back,
+  dead hubs, replicas and Keeper members, two shards, replacement and removal, with exact counts and no row stored twice.
+  **Not tested yet:** the 24-hour run with 12 hubs, cold storage, a real network between hosts, IPv6 at runtime, and a full
+  release upgrade. **Open:** Fleet web controls for the cluster commands (FEAT-18).
 
 ##### PERF-28: which raw rows are kept (owner decision)
 
