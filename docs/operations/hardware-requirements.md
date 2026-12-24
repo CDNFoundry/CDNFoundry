@@ -143,6 +143,18 @@ An edge host exports about 10,600 series (node exporter 3,900, traffic Vector 5,
 
 The central Prometheus holds only the bounded series that leave each region. With synthetic targets that use every label value a host can produce, each host adds at most 483 series per region, and 330 hosts in three regions come to 478,000 active series in the central Prometheus, counting both members of each pair and the deduplicated copy (`tests/e2e/monitoring_cardinality.py`).
 
+## ClickHouse cluster and Keeper
+
+For the [ClickHouse cluster](clickhouse-cluster.md). These are starting figures from the container limits and from tests with small data, not load tests.
+
+| Host | Minimum to start | Disk |
+| --- | --- | --- |
+| ClickHouse server (`clickhouse` role) | 4 vCPU and 8 GB; the server is limited to 4 GB by default | What the single server uses today, divided by the number of shards, plus room for merges |
+| Keeper member (`clickhouse-keeper` role) | 2 vCPU and 2 GB | 20 GB on a fast disk; Keeper waits for each write to reach it |
+| Hub that also receives telemetry | 2 more GB of memory | 10 GB free for its buffer |
+
+Put the replicas of a shard, and the three Keeper members, in different locations that are close to each other. Every insert waits for a Keeper answer, so a slow link between them slows storing.
+
 ## Calculator
 
 Run the calculator with your peak numbers. It uses the figures on this page and keeps them at the top of the file so you can change them.

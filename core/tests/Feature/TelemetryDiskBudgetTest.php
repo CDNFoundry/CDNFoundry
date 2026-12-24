@@ -145,4 +145,32 @@ class TelemetryDiskBudgetTest extends TestCase
         $this->assertNull(TelemetryDiskBudget::partitionEnd('all'));
         $this->assertNull(TelemetryDiskBudget::partitionEnd('20261340'));
     }
+
+    public function test_a_cluster_is_relieved_by_its_fullest_server_and_on_every_shard(): void
+    {
+        config(['services.clickhouse.cluster' => 'cdnf']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-12 10:00:00', 'UTC'));
+        Http::fake(function (Request $request) {
+            $sql = $request->body();
+            $this->statements[] = $sql;
+            if (str_contains($sql, 'system.disks')) {
+                return Http::response(json_encode(['host' => 'ch-2', 'free' => 100, 'total' => 1000]));
+            }
+            if (str_contains($sql, 'WHERE NOT active')) {
+                return Http::response(json_encode(['bytes' => 0]));
+            }
+            if (str_contains($sql, 'system.parts')) {
+                return Http::response(json_encode($this->part('cdnf', 'edge_events_local', '20261209', 200)));
+            }
+
+            return Http::response('');
+        });
+
+        app(TelemetryDiskBudget::class)->enforce(15);
+
+        $this->assertStringContainsString("clusterAllReplicas('cdnf', system.disks)", $this->statements[0]);
+        $this->assertStringContainsString("hostName() = 'ch-2'", $this->statements[2]);
+        $this->assertStringContainsString("'edge_events_local'", $this->statements[2]);
+        $this->assertStringStartsWith("ALTER TABLE cdnf.edge_events_local ON CLUSTER cdnf DROP PARTITION ID '20261209'", $this->drops()[0]);
+    }
 }

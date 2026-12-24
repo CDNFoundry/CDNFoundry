@@ -490,6 +490,24 @@ Fleet keeps these in the inventory under `features.monitoring_cluster`. Change t
 
 The optional vault secret `alert-fallback-url` is a webhook address that receives every alert beside the control plane, so notifications arrive when the control region is lost. See [Notifications without the control region](../operations/monitoring-cluster.md#notifications-without-the-control-region).
 
+## ClickHouse cluster and hub telemetry
+
+Fleet keeps these in the inventory under `features.hub_telemetry` and `features.clickhouse_cluster`. Change them with `cdnfoundry-fleet configure-hub-telemetry` and `cdnfoundry-fleet clickhouse`, not by hand. Both sections are absent by default. See [Telemetry through hubs and a ClickHouse cluster](../operations/clickhouse-cluster.md).
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `hub_telemetry.mode` | off | `enabled` sends edge and DNS telemetry through the hubs; `draining` sends direct again while hubs deliver the rest; `disabled` removes the hub collectors |
+| `clickhouse_cluster.replicas` | none | Each server with its shard number. The cluster is on while this is set |
+| `clickhouse_cluster.keepers` | none | The three Keeper members |
+| `clickhouse_cluster.memory_mb` | `4096` | Memory limit of each server, 1024 to 524288 |
+| `clickhouse_cluster.cold_storage` | off | `endpoint` (bucket in the path), `region`, and `after_days` (default 30, 3 to 365) |
+
+The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-password` are created by Fleet. Cold storage reads `clickhouse-cold-access-key` and `clickhouse-cold-secret-key`, which you store with `set-secret`.
+
+| Variable | Where | Meaning |
+| --- | --- | --- |
+| `CLICKHOUSE_CLUSTER` | `core`, `horizon`, `scheduler` | The cluster name, set by Fleet with the cluster. Empty for one server. The disk budget then reads every server and drops a partition on every shard |
+
 ## Other keys
 
 | Variable | Required | Meaning and default |

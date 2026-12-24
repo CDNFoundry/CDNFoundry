@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import application, database_cluster, monitoring_cluster, octane
+from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, octane
 from . import databases, ha, host_network, network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
@@ -35,7 +35,7 @@ from .common import (
 )
 
 SCHEMA_VERSION = 1
-ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application", "database", "observability"}
+ROLES = {"control", "edge", "dns", "dns-edge", "monitoring", "usage", "hub", "object-store", "application", "database", "observability", "clickhouse", "clickhouse-keeper"}
 MONITORING_MODES = {"disabled", "colocated", "dedicated"}
 LOG_MODES = {"disabled", "centralized"}
 BACKUP_MODES = {"disabled", "control", "all-stateful"}
@@ -69,7 +69,7 @@ GLOBAL_SECRET_NAMES = {
 # `object-store-*` are created only while the optional object store is on.
 # `alert-fallback-url` is the operator's own address for alerts while the control plane is lost.
 # `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
-OPTIONAL_GLOBAL_SECRET_NAMES = {monitoring_cluster.FALLBACK_SECRET, *database_cluster.PASSWORD_SECRETS, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS}
+OPTIONAL_GLOBAL_SECRET_NAMES = {monitoring_cluster.FALLBACK_SECRET, *database_cluster.PASSWORD_SECRETS, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS, *clickhouse_cluster.SECRET_NAMES, *clickhouse_cluster.COLD_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -325,6 +325,8 @@ class FleetState:
         octane.validate(state)
         database_cluster.validate(state)
         monitoring_cluster.validate(state)
+        clickhouse_cluster.validate(state)
+        hub_telemetry.validate(state)
         validate_dns_distribution(state)
         validate_nameservers(state)
         validate_shared_addresses(state)
@@ -552,6 +554,22 @@ class FleetState:
                 if previous.get("network") or (previous.get("mode") != "distributed" and network.enabled(candidate)):
                     section["network"] = True
             candidate["features"][feature] = section
+        elif feature == clickhouse_cluster.FEATURE:
+            clean = clickhouse_cluster.normalize(config)
+            if clean:
+                candidate["features"][feature] = clean
+            else:
+                candidate["features"].pop(feature, None)
+            if clean.get("replicas") and not self.dry_run:
+                for name in clickhouse_cluster.SECRET_NAMES:
+                    self.ensure_secret(name)
+        elif feature == hub_telemetry.FEATURE:
+            if reason := hub_telemetry.change_refusal(state, str(config.get("mode"))):
+                raise ValidationError(reason)
+            if config.get("mode") in {"enabled", "draining"}:
+                candidate["features"][feature] = {"mode": config["mode"]}
+            else:
+                candidate["features"].pop(feature, None)
         elif feature == monitoring_cluster.FEATURE:
             clean = monitoring_cluster.normalize(config)
             if clean:

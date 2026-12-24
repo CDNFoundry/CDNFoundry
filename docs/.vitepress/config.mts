@@ -234,6 +234,7 @@ const operate = [
       { text: 'Incident runbooks', link: '/operations/runbooks' },
       { text: 'Monitoring', link: '/operations/monitoring' },
       { text: 'Monitoring across regions', link: '/operations/monitoring-cluster' },
+      { text: 'Telemetry hubs and ClickHouse cluster', link: '/operations/clickhouse-cluster' },
       { text: 'How health is checked', link: '/operations/health-probes' },
       { text: 'Usage and operations reports', link: '/operations/reports' },
       { text: 'Grafana dashboards', link: '/operations/grafana' },

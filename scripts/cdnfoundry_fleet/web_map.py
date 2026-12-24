@@ -19,7 +19,7 @@ HIDDEN_KINDS = {"heartbeat", "telemetry"}
 
 TIERS: list[tuple[str, tuple[str, ...]]] = [
     ("Control", ("control",)), ("DNS", ("dns", "dns-edge")), ("Hubs", ("hub",)), ("Edges", ("edge",)),
-    ("Services", ("object-store", "usage", "monitoring", "observability")),
+    ("Services", ("object-store", "usage", "monitoring", "observability", "clickhouse", "clickhouse-keeper")),
 ]
 HEALTH_WORDS = {"online": "Online", "degraded": "Containers need attention", "offline": "Unreachable", "unknown": "Not probed"}
 ACTIVITY_WORDS = {"live": "Current", "updating": "Fleet is working on it", "stale": "Stale", "failed": "Failed", "unknown": "Not probed"}

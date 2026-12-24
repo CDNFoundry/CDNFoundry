@@ -33,7 +33,7 @@ Add a host to the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `clickhouse`, `clickhouse-keeper`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
@@ -62,7 +62,7 @@ Import the credentials of an existing host.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
+| `--role` `ROLE` | Node role (one of `application`, `clickhouse`, `clickhouse-keeper`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`; required) |
 | `--env-file` `ENV_FILE` | Existing .env file to adopt (required) |
 | `--region` `REGION` | Region label (required) |
 | `--location` `LOCATION` | Location label (required) |
@@ -110,6 +110,24 @@ Remove the one-time bootstrap token after successful mTLS enrollment.
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
 
+## clickhouse
+
+The optional ClickHouse cluster: show it (`status`), show a change first (`plan`), turn it on or off (`enable`, `disable`), add, remove or replace a server or Keeper member (`add`, `remove`, `replace`), move old data to an S3 service (`cold-storage`), set the server memory (`configure`), or undo an unfinished change (`rollback`).
+
+| Option | Meaning |
+| --- | --- |
+| `--change` `CHANGE` | plan: which change to show (one of `enable`, `disable`, `add`, `remove`, `replace`) |
+| `--member` `MEMBER` | add, remove, replace: the node |
+| `--with-node` `WITH_NODE` | replace: the node that takes its place; it must be installed |
+| `--shard` `SHARD` | add: the shard the server joins (default 1; the next number starts a new shard, after which one server cannot be restored) |
+| `--keeper` `KEEPER` | enable: a clickhouse-keeper node; give it three times |
+| `--failed` | remove, replace: the old node is dead; do not contact it |
+| `--cold-mode` `COLD_MODE` | cold-storage: turn the S3 volume on or off (one of `enabled`, `disabled`) |
+| `--endpoint` `ENDPOINT` | cold-storage: the S3 URL with the bucket in its path, for example `https://s3.example.test/telemetry` |
+| `--region` `REGION` | cold-storage: the S3 region, when the service needs one |
+| `--after-days` `AFTER_DAYS` | cold-storage: parts older than this move to the S3 service (default 30) |
+| `--memory-mb` `MEMORY_MB` | configure: the memory limit of each ClickHouse server (default 4096) |
+
 ## configure-backups
 
 Set up backup settings.
@@ -156,6 +174,14 @@ Store a control-plane-created edge UUID and one-time bootstrap token.
 | `--edge-id` `EDGE_ID` | Edge identifier shown in the admin panel (required) |
 | `--bootstrap-token-file` `BOOTSTRAP_TOKEN_FILE` | File that holds the one-time enrollment token |
 | `--bootstrap-token-stdin` | Read the one-time enrollment token from standard input |
+
+## configure-hub-telemetry
+
+Send the telemetry of edge and DNS hosts through the hubs of their region, or straight to ClickHouse again.
+
+| Option | Meaning |
+| --- | --- |
+| `--mode` `MODE` | enabled sends through the hubs; draining sends straight to ClickHouse again while the hubs deliver what they hold; disabled then removes the hub collectors (one of `enabled`, `draining`, `disabled`; required) |
 
 ## configure-logs
 
@@ -717,7 +743,7 @@ Change a host in the plan.
 | Option | Meaning |
 | --- | --- |
 | `--node` `NODE` | Node name (required) |
-| `--role` `ROLE` | Node role (one of `application`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`) |
+| `--role` `ROLE` | Node role (one of `application`, `clickhouse`, `clickhouse-keeper`, `control`, `database`, `dns`, `dns-edge`, `edge`, `hub`, `monitoring`, `object-store`, `observability`, `usage`) |
 | `--region` `REGION` | Region label |
 | `--location` `LOCATION` | Location label |
 | `--pop` `POP` | PoP (site) that holds this host; hosts of one PoP update together as a group. Default: the host is its own PoP |
