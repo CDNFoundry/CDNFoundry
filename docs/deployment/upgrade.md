@@ -157,7 +157,8 @@ are coming from a release older than 2.3.0.
 - **Edges:** upgrade the control plane and the edge agents to get usage from edges with many domains. An edge that still
   runs 2.10.0 cannot check an IPv4 nameserver address, so change the platform DNS identity after the edges are upgraded.
 - **API clients:** a call that would leave nothing serving answers `409` with `last_serving_path` or `last_dns_primary`
-  until it sends `confirm_name`. A new platform rule that blocks or challenges starts in shadow mode. See
+  until it sends `confirm_name`. A new platform rule that blocks or challenges starts in shadow mode, and
+  one sent with `enforce` answers `409` with `rule_starts_in_recording` until it names its ruleset. See
   [What protects the platform from a mistake](../operations/safeguards.md).
 - **Manual Compose:** add the `EDGE_ANYCAST_*` values, and the other new keys, from `.env.prod.example` to each
   `.env.prod`. Their defaults keep every new part off.
