@@ -18,7 +18,7 @@ What differs from a real installation:
   - certificate authorities on the internet are made unreachable, so the public gateway obtains no certificate.
 
 Images: CDNF_MANUAL_IMAGES names the local images, with `{}` for the component, for example `cdnfoundry/manual-{}:test`.
-Set CDNF_MANUAL_KEEP=1 to keep the containers after a failure.
+Set CDNF_MANUAL_KEEP=1 to keep the containers after the run, to look at them.
 """
 
 import json
@@ -180,7 +180,6 @@ def transfer_node_folders(body: str, control: Shell) -> None:
 def main() -> int:
     page = blocks()
     skipped, outputs = [], []
-    failed = True
     try:
         run("docker", "network", "create", "--subnet", f"{SUBNET}.0/24", PREFIX)
         start_hosts(publish_images())
@@ -210,12 +209,13 @@ def main() -> int:
                     assert ADDRESSES["edge"] in lines, output[-2000:]
                     assert any(re.fullmatch(r"[2-5]\d\d", line) for line in lines), output[-2000:]
                     print("answers:", [line for line in lines if not line.startswith("__")][-3:])
-        failed = False
         print("not run: " + "; ".join(skipped))
         print("manual_compose_install=passed")
         return 0
     finally:
-        if not (failed and os.environ.get("CDNF_MANUAL_KEEP")):
+        if os.environ.get("CDNF_MANUAL_KEEP"):
+            print(f"kept: containers and network {PREFIX}")
+        else:
             cleanup()
 
 
