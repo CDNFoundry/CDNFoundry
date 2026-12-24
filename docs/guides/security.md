@@ -587,7 +587,7 @@ curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/security/crawlers" \
 
 | Group | Crawlers, by the name in their user agent |
 | --- | --- |
-| Search engines | `bingbot` (Microsoft Bing), `duckduckbot` (DuckDuckGo) |
+| Search engines | `bingbot` (Microsoft Bing), `applebot` (Apple), `duckduckbot` (DuckDuckGo) |
 | AI crawlers | `duckassistbot` (DuckDuckGo), `oai-searchbot`, `gptbot`, `chatgpt-user` (OpenAI), `perplexitybot`, `perplexity-user` (Perplexity) |
 
 Google's crawler is not offered. Google refused the download of its list, so the platform does not read it. To let a crawler that
@@ -599,13 +599,17 @@ including your own `challenge` and `block` rules, rate limits, the managed WAF, 
 all still apply. Turning a group off does not block its crawlers; use a firewall rule to block one.
 
 **False crawlers.** A false crawler uses a crawler's name from an address that is not on its list. The platform names one only when
-the operator says its list is complete, IPv6 included. **None of the offered operators says that today**, so no visitor is marked
-as a false crawler, the **False crawlers** field is not shown, and the API refuses `false_action` other than `log`. All the lists
-hold IPv4 networks only, so a crawler that visits over IPv6 is not verified and meets the check.
+the operator says its list is complete. Today that is DuckDuckGo, for `duckduckbot` and `duckassistbot`. A visitor that uses
+another crawler's name from an unknown address is never marked: it is treated like anyone else.
 
-When a later release marks an operator's list as complete, the field offers **Log** (the default), **Challenge**, and **Block**. It
-acts after your own rules, so a client that an `allow` rule trusts is not touched. A list that could not be read for longer than
-**List is stale after (days)** stops marking anyone.
+All the lists hold IPv4 networks only. So a crawler that visits over IPv6 is not verified and meets the check, and an IPv6 visitor is
+never marked as a false crawler.
+
+**False crawlers** offers **Log** (the default), **Challenge**, and **Block**. For example, a visitor at `203.0.113.7` calls itself
+`DuckDuckBot`, and that address is not on DuckDuckGo's list. With **Log** the visitor gets the page as before, and Security events
+shows `crawler_false`. Read those events for some days first. Then prefer **Challenge** over **Block**: a person who was marked by
+mistake can still pass a challenge. The action comes after your own rules, so a client that an `allow` rule trusts is not touched. A
+list that could not be read for longer than **List is stale after (days)** stops marking anyone.
 
 **Privacy and load.** The edge compares the address only when the user agent names one of the crawlers. No request waits for a
 download or a DNS lookup, and no visitor address is sent to any operator.

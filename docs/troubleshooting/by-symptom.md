@@ -337,7 +337,7 @@ different menus. Check the condition before you suspect a fault:
 | --- | --- |
 | **Request logs** in either panel | **Platform settings → Request logs** is on |
 | **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |
-| **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. None does today |
+| **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. DuckDuckGo does today |
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |

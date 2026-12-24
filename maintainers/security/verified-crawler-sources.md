@@ -9,16 +9,16 @@ the operator's own pages or files. Nothing that a site refused was fetched anoth
 | Operator | Offered | False-crawler action |
 | --- | --- | --- |
 | Bing | Yes | No: no completeness statement was read |
-| Apple | No, until the owner decides | The site terms forbid automated access. The crawler page points at the file. Owner decision below |
-| DuckDuckGo | Yes | No: the page says "full list", but the list is IPv4 only and IPv6 is not mentioned. Owner decision below |
+| Apple | Yes, by owner decision | No: no completeness statement |
+| DuckDuckGo | Yes | Yes, over IPv4 only, by owner decision: the page says "full list", and the list holds no IPv6 network |
 | OpenAI | Yes | No: no completeness statement |
 | Perplexity | Yes | No: no completeness statement |
 | Google | No | Not offered: both the file and the documentation refused the development host (HTTP 403) |
 | Meta | No | Not offered: no published file was found on the page checked on 2026-12-23 |
 
-No operator qualifies for a false-crawler action today. The catalog (`core/config/crawlers.php`) has a `complete` flag per
-crawler, and every flag is `false`. The platform can verify a real crawler. It never marks a visitor as a false one until an
-operator's flag is turned on after a new check.
+The catalog (`core/config/crawlers.php`) has a `complete` flag per crawler. It is on for DuckDuckBot and DuckAssistBot only.
+A complete list counts only for the address families it has networks of, so an IPv6 visitor is never marked as a false crawler.
+The action stays `log` until a customer chooses another one.
 
 ## Sources and files
 
@@ -53,13 +53,11 @@ server reported a change on 2026-12-22.
 
 ## Owner points
 
-1. **DuckDuckGo.** Its sentence "The full list of IP addresses" is the only completeness statement found. The list holds no
-   IPv6 address, and no page says that the crawlers never use IPv6. Turning on `complete` for DuckDuckBot and DuckAssistBot
-   would allow log, challenge and block of false DuckDuckGo crawlers, including every IPv6 visitor that uses the name. The safe
-   choice is off, and it is off.
-2. **Apple terms.** The general website terms forbid automatic access, while the crawler page tells site owners to match
-   addresses against the file. The terms are not clearly met, so Apple is not in the catalog. If the owner accepts this use,
-   add it back as one entry: group `search`, agent `applebot`, and the file in the table above.
+1. **DuckDuckGo, decided on 2026-12-24.** The owner accepts "The full list of IP addresses" as a statement that the list is
+   complete, and asked for as few false positives as possible. The list holds no IPv6 address and no page says that the crawlers
+   never use IPv6, so the statement is applied to IPv4 visitors only.
+2. **Apple terms, decided on 2026-12-24.** The general website terms forbid automatic access, while the crawler page tells site
+   owners to match addresses against the file. The owner accepts this use, so Applebot is offered.
 3. **Google.** It can be offered when its documentation can be read and one of its documented methods works from a control
    node. Reverse DNS would need a new background lookup of claiming addresses and is not built.
 
