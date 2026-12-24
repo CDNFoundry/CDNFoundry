@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Resources\LogPushDestinationResource;
+use App\Jobs\PushDomainLogs;
 use App\Jobs\TestLogPushDestination;
 use App\Models\AuditLog;
 use App\Models\Domain;
@@ -32,7 +33,7 @@ class LogPushController extends Controller
     public function store(Request $request, Domain $domain): JsonResponse
     {
         Gate::authorize('update', $domain);
-        $this->requireSwitch();
+        $this->requireSwitch($request->input('kind') === 'otlp' ? 'otlp' : 'https');
         $data = DestinationData::validate($request->all());
         $destination = DB::transaction(function () use ($request, $domain, $data): LogPushDestination {
             // Serialize creators of one domain so the per-domain and platform bounds hold.
@@ -79,9 +80,9 @@ class LogPushController extends Controller
     public function test(Request $request, Domain $domain, string $destination): JsonResponse
     {
         Gate::authorize('update', $domain);
-        $this->requireSwitch();
         abort_unless(Str::isUuid($destination), 404);
         $found = $domain->logPushDestinations()->findOrFail($destination);
+        $this->requireSwitch($found->kind);
         try {
             $operation = Operation::query()->create(['actor_id' => $request->user()->getKey(), 'domain_id' => $domain->id, 'type' => 'log_push.test', 'status' => 'pending', 'input' => ['domain_id' => $domain->id, 'destination_id' => $found->id]]);
         } catch (UniqueConstraintViolationException) {
@@ -92,8 +93,10 @@ class LogPushController extends Controller
         return response()->json(['data' => ['operation_id' => $operation->id]], 202);
     }
 
-    private function requireSwitch(): void
+    private function requireSwitch(string $kind): void
     {
-        abort_unless(app(PlatformSettings::class)->get('log_push', 'domain_user_log_push') === true, 403, 'Log push is turned off by the administrator.');
+        $settings = app(PlatformSettings::class);
+        abort_unless($settings->get('log_push', 'domain_user_log_push') === true, 403, 'Log push is turned off by the administrator.');
+        abort_unless(PushDomainLogs::allowed($kind, $settings), 403, 'OpenTelemetry export is turned off by the administrator.');
     }
 }
