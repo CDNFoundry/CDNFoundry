@@ -7,6 +7,9 @@
 
 use App\Exceptions\AnalyticsUnavailableException;
 use App\Models\Domain;
+use App\Models\Operation;
+use App\Support\AssistantBudget;
+use App\Support\ServedZonePublisher;
 use App\Support\AnalyticsStore;
 use App\Support\TelemetryDiskBudget;
 use Carbon\CarbonImmutable;
@@ -91,6 +94,11 @@ foreach ($calls as $label => $call) {
 if ($failed !== []) {
     echo implode("\n", $failed)."\n";
     exit(1);
+}
+// The two things the control plane writes, with the account it writes them with.
+Operation::query()->forceCreate(['type' => AssistantBudget::REPLY, 'status' => 'succeeded', 'input' => [], 'created_at' => now()->subDay()]);
+if (app(ServedZonePublisher::class)->publish(true) !== 1 || Illuminate\Support\Facades\Artisan::call('cdnf:assistant:publish-usage') !== 0) {
+    throw new RuntimeException('The served zones or the assistant usage were not written.');
 }
 // The emergency disk bound: nothing is dropped while there is room, and an old partition leaves every shard when there is not.
 $budget = app(TelemetryDiskBudget::class);
