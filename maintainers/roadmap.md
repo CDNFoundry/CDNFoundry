@@ -489,8 +489,8 @@ a diagram.
 
 Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23. All
 four steps, the pool screens and API, and the failover reporting are built. The real-cell test `origin_pools_cell.py` passed
-over IPv4 and IPv6, with country steering, origin certificate checks and failover. Open gates: the browser specs and
-screenshots, and the latency budget on the benchmark host. The panel shows no health per origin, and an origin that fails
+over IPv4 and IPv6, with country steering, origin certificate checks and failover. The browser spec passed in both themes and
+widths (25 December 2026). Open gates: the handbook screenshot, and the latency budget on the benchmark host. The panel shows no health per origin, and an origin that fails
 inside a pool which can still serve raises no event.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
@@ -514,7 +514,8 @@ failed visitor requests, scheduled health checks only report, and a slow origin 
 Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23,
 without URL scanning. Own data, public threat lists and outside domain lookups are built. By owner decision all stored-event
 parts of one search share one 4 s ClickHouse budget, so at 10 million rows an administrator's network search over all domains
-can show parts as unavailable; such a search reaches back 24 hours. Open gates: the browser specs and the screenshots.
+can show parts as unavailable; such a search reaches back 24 hours. The browser spec passed in both themes and widths
+(25 December 2026). Open gate: the handbook screenshot.
 
 Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
 administrators read through the API only. No screen answers "who is this and what did it do".
@@ -573,8 +574,9 @@ block actions of FEAT-13, which depend on it. Admitted by the owner on 2026-12-2
   `challenge_binding.py` (both on the lane's image, before the last change of `crawler.lua`), the affected PHP tests, the edge
   agent's Go tests, the contract tests, PHPStan and the documentation check. A local comparison of the cell CPU per request, off
   and on, showed no difference above the noise.
-- **Not run:** the browser spec `verified-crawlers.spec.ts` and the screenshots, the benchmark gate (PERF-44), and one run with
-  the control plane, the agent and a cell together.
+- **Browser:** `verified-crawlers.spec.ts` passed in both themes and widths (24 December 2026).
+- **Not run:** the handbook screenshots, the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell
+  together.
 
 | Field | Content |
 | --- | --- |
@@ -745,8 +747,8 @@ disabled in turn until none was left.
 
 Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23.
 The PHP tests of the area, PHPStan, the Fleet tests and eleven container scenarios passed, including a cut-off switch, a
-failover, a lost server, an S3 repository and the services as Fleet renders them. Open gates: the Fleet browser specs of the
-Databases page, a run on staging against a real storage provider, and moving revisions forward for an external database.
+failover, a lost server, an S3 repository and the services as Fleet renders them. The Fleet browser specs of the Databases page
+passed in both themes and widths. Open gates: a run on staging against a real storage provider, and moving revisions forward for an external database.
 Stopping the writers on application nodes is covered by Fleet tests only. A restore without a live database cannot know which
 access was removed since; the guide tells the operator to review it.
 
