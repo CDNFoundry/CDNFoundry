@@ -189,7 +189,7 @@ Only tables that keep rows longer than `--after-days` use it. Turn it off with `
 | Panels, APIs, Grafana, exports, Log Push, usage | The same queries and names. Each control, application, hub, and monitoring host reaches the servers through a small local relay, `clickhouse-router`, which skips a server that does not answer |
 | Schema upgrades | `clickhouse-migrate` applies a new migration on one server of each shard and then brings the others up to date |
 | Backups | The usage rollup export reads the cluster. A restore writes through it |
-| Disk budget | The server with the least free space decides, and a dropped partition leaves every shard |
+| Disk budget | The server with the least free space decides, and a dropped partition leaves every shard. For this, its account can read all columns of `system.disks` and `system.parts`, which describe disks and stored parts and hold no rows of your tables |
 | Retention | Unchanged. See [telemetry schema](../reference/telemetry-schema.md) |
 
 ## Exact counts
