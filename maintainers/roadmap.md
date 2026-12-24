@@ -656,7 +656,9 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 
 ### FEAT-20: documentation that explains every feature simply, with examples
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+Status: **in progress for 2.11.0** (24 December 2026). Admitted by the owner on 2026-12-23. The concept, guide, operations,
+deployment, handbook and hand-written reference pages open with the problem and an example, and the documentation check
+passes. Open: the pages of the manual Compose guide, private links and the ClickHouse cluster, and the reader test below.
 
 | Field | Content |
 | --- | --- |
