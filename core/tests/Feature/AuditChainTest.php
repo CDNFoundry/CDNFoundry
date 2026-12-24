@@ -168,4 +168,23 @@ class AuditChainTest extends TestCase
         $this->assertStringNotContainsString('person@example.com', implode('', array_column($sent, 0)));
         $this->assertStringNotContainsString('192.0.2.1', implode('', array_column($sent, 0)));
     }
+
+    public function test_the_chain_state_is_in_the_api_health_and_metrics(): void
+    {
+        $admin = User::factory()->admin()->create();
+        AuditLog::record($admin, 'test.entry');
+        AuditChain::seal();
+        config(['services.metrics.token' => 'metrics-token']);
+
+        $this->actingAs($admin)->getJson('/api/admin/audit-logs/chain')->assertOk()->assertJsonPath('data.broken_sequence', null)->assertJsonPath('data.head_sequence', 1);
+        DB::table('audit_logs')->update(['action' => 'rewritten']);
+        AuditChain::verify(fromStart: true);
+        $this->actingAs($admin)->getJson('/api/admin/system/components')->assertOk()->assertJsonPath('data.components.audit_chain.status', 'degraded');
+        AuditLog::record($admin, 'edge.pool_deleted');
+        AuditLog::record($admin, 'protection.weakened');
+        $this->app['auth']->forgetGuards();
+        $this->scrapeMetrics('metrics-token')->assertOk()
+            ->assertSee('cdnfoundry_audit_chain_broken 1', false)->assertSee('cdnfoundry_destructive_actions_recent{kind="deletion"} 1', false)
+            ->assertSee('cdnfoundry_protection_weakened_recent 1', false)->assertSee('cdnfoundry_platform_frozen 0', false);
+    }
 }
