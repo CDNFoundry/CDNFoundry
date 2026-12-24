@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import itertools
 import json
 import pathlib
 import random
 import secrets
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -51,6 +53,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 seen = collections.deque(maxlen=200)
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True  # headers and body are two writes; without this each answer waits 40 ms for a delayed ACK
     def log_message(self, *args): pass
     def do_GET(self):
         if self.path == "/seen":
@@ -75,6 +78,8 @@ def main() -> None:
     parser.add_argument("--measure", action="store_true")
     parser.add_argument("--baseline")
     options = parser.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))  # a stopped run still removes its containers
     run, step, clickhouse, wait_for = otlp.run, otlp.step, otlp.clickhouse, otlp.wait_for
     name = lambda part: f"{otlp.RUN}-{part}"
     third = secrets.randbelow(200) + 20
@@ -94,7 +99,7 @@ def main() -> None:
         run("docker", "rm", "-f", name("cell"), check=False)
         run("docker", "run", "-d", "--name", name("cell"), "--network", otlp.RUN, "--network-alias", "cell", "--memory", "768m", "--cpus", "2",
             "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", "EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS=172.16.0.0/12", "-e", f"EDGE_STATUS_TOKEN={TOKEN}", "-e", "EDGE_CELL_NAME=cell-otlp",
-            "-v", f"{runtime}:/var/lib/cdnfoundry/runtime/active.json:ro", "-v", f"{directory / 'cert.pem'}:/run/edge/tls.crt:ro",
+            "-v", f"{runtime}:/var/lib/cdnfoundry/runtime/active.json:ro", "-v", f"{directory / 'runtime.stamp'}:/var/lib/cdnfoundry/runtime/active.stamp:ro", "-v", f"{directory / 'cert.pem'}:/run/edge/tls.crt:ro",
             "-v", f"{directory / 'key.pem'}:/run/edge/tls.key:ro", "--tmpfs", "/var/cache/nginx:rw,noexec,nosuid,size=64m,mode=0777", *files, options.edge_image)
         wait_for(lambda: subprocess.run(["docker", "exec", name("cell"), "wget", "-qO-", "http://127.0.0.1:8080/healthz"], capture_output=True, stdin=subprocess.DEVNULL).returncode == 0, "the cell", 30)
         time.sleep(3)
@@ -105,14 +110,14 @@ def main() -> None:
 
     clients = itertools.count(1)
 
-    def cpu_per_request(hostname: str, count: int = 20000) -> float:
+    def cpu_per_request(hostname: str, count: int) -> float:
         # A cell's fixed rate limit holds one client address to 100 requests a second with a burst of 200. The load therefore
         # arrives on the PROXY protocol listener, as from the gateway, with a new client address for every 200 requests. It
         # connects over IPv4 because the cell trusts a PROXY header only from the IPv4 range above; over IPv6 the header is
         # ignored and every request counts against the one load container.
         addresses = [f"10.{(n >> 16) & 255}.{(n >> 8) & 255}.{n & 255}" for n in (next(clients) for _ in range(count // 200))]
-        script = ("for client in " + " ".join(addresses) + "; do curl -4 -s -o /dev/null -w '%{http_code}\\n' --haproxy-clientip \"$client\" "
-                  f"-H 'Host: {hostname}' 'http://cell:8081/m#[1-200]'; done")
+        script = ("printf '%s\\n' " + " ".join(addresses) + " | xargs -P 4 -I CLIENT curl -4 -s -o /dev/null -w '%{http_code}\\n' --haproxy-clientip CLIENT "
+                  f"-H 'Host: {hostname}' 'http://cell:8081/m#[1-200]'")
         before = cell_cpu()
         codes = run("docker", "run", "--rm", "--network", otlp.RUN, "--memory", "256m", "--cpus", "2", "--entrypoint", "sh", CURL, "-c", script).split()
         used = cell_cpu() - before
@@ -179,6 +184,9 @@ def main() -> None:
         runtime = directory / "runtime.json"
         runtime.write_text(json.dumps({"schema_version": 1, "sequence": 1, "generation_id": "e2e-otlp", "certificates": {}, "hosts": hosts}))
         runtime.chmod(0o644)
+        # The agent writes this stamp beside the file. Without it a cell decodes the whole state again every second.
+        (directory / "runtime.stamp").write_text(hashlib.sha256(runtime.read_bytes()).hexdigest())
+        (directory / "runtime.stamp").chmod(0o644)
         start_cell(runtime, [])
         cell4, cell6 = address("cell"), address("cell", "6")
 
@@ -298,19 +306,20 @@ def measure(options, run, clickhouse, start_cell, cpu_per_request, runtime: path
             baseline_files += ["-v", f"{path}:{target}:ro"]
     cases = ["bench-off.test", "bench-on.test", "miss-off.test", "miss-on.test"]
     results: dict[str, list[float]] = {}
-    for _ in range(3):
-        for build, files in [("feature", [])] + ([("baseline", baseline_files)] if options.baseline else []):
+    for round_number in range(3):
+        builds = [("feature", [])] + ([("baseline", baseline_files)] if options.baseline else [])
+        for build, files in builds if round_number % 2 == 0 else builds[::-1]:
             start_cell(runtime, files)
             for hostname in cases:
                 if build == "baseline" and "-on" in hostname:
                     continue
-                count = 20000 if hostname.startswith("bench") else 5000
+                count = 10000 if hostname.startswith("bench") else 4000
                 cpu_per_request(hostname, 600)
                 for _ in range(3):
                     results.setdefault(f"{build} {hostname}", []).append(cpu_per_request(hostname, count))
-    print("cell CPU microseconds per request, median of 9 (lowest to highest):")
+    print("cell CPU microseconds per request, median of 9 (lowest to highest), and every sample:")
     for case, values in sorted(results.items()):
-        print(f"  {case:28} {statistics.median(values):7.2f}  ({min(values):.2f} to {max(values):.2f})")
+        print(f"  {case:28} {statistics.median(values):7.2f}  ({min(values):.2f} to {max(values):.2f})  {' '.join(f'{value:.1f}' for value in values)}")
 
     # Stored bytes: the worst case, where every traced request has a visitor parent, against rows that are not traced.
     for traced, label in ((True, "traced"), (False, "untraced")):
