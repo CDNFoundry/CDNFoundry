@@ -1728,6 +1728,7 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			WAF           map[string]any `json:"waf"`
 			SafeUpload    map[string]any `json:"safe_upload"`
 			RawLog        map[string]any `json:"raw_log"`
+			Tracing       map[string]any `json:"tracing"`
 			Rules         map[string]any `json:"rules"`
 			TLS           map[string]any `json:"tls"`
 			Pools         []string       `json:"pools"`
@@ -1842,6 +1843,9 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 			}
 			if domain.RawLog != nil {
 				compiled["raw_log"] = domain.RawLog
+			}
+			if domain.Tracing != nil {
+				compiled["tracing"] = domain.Tracing
 			}
 			hosts[name] = compiled
 			for _, cell := range domain.Cells {
