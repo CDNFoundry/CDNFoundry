@@ -22,7 +22,7 @@
             @if ($operation->result['dns_partial'])
                 <p class="cdn-row-meta cdn-investigate-note">Some record types gave no answer in time and are missing.</p>
             @endif
-            <x-ui.data-table caption="DNS records">
+            <x-ui.data-table caption="DNS records" role="region" tabindex="0" aria-label="DNS records">
                 <x-slot name="header">{!! $head(['Type', 'Value', 'TTL']) !!}</x-slot>
                 @forelse ($operation->result['dns'] as $record)
                     <tr><td>{{ $record['type'] }}</td><td class="cdn-investigate-cell" title="{{ $record['value'] }}">{{ $record['value'] }}</td><td>{{ $record['ttl'] }}</td></tr>
@@ -31,7 +31,7 @@
                 @endforelse
             </x-ui.data-table>
             @if ($registration['state'] === 'found')
-                <x-ui.data-table caption="Registration">
+                <x-ui.data-table caption="Registration" role="region" tabindex="0" aria-label="Registration">
                     <x-slot name="header">{!! $head(['Registration of '.$registration['name'], 'Value']) !!}</x-slot>
                     <tr><td>Registrar</td><td>{{ $registration['registrar'] ?? 'Not published' }}</td></tr>
                     <tr><td>Registered</td><td>{{ $registration['created'] ?? 'Not published' }}</td></tr>
@@ -44,7 +44,7 @@
                 <p class="cdn-row-meta cdn-investigate-note">{{ $registration['state'] === 'unsupported' ? 'The registry of this ending publishes no registration service.' : 'The registry gave no answer.' }}</p>
             @endif
             @if ($operation->result['certificates']['state'] === 'ok')
-                <x-ui.data-table caption="Certificates">
+                <x-ui.data-table caption="Certificates" role="region" tabindex="0" aria-label="Certificates">
                     <x-slot name="header">{!! $head(['Certificate names', 'Issuer', 'Valid from', 'Valid until']) !!}</x-slot>
                     @forelse ($operation->result['certificates']['entries'] as $certificate)
                         <tr>
