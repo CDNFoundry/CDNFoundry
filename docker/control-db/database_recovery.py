@@ -106,7 +106,9 @@ def stamp() -> str:
 def command(args: list[str], *, input_text: str | None = None, check: bool = True, timeout: int = 14400, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     result = subprocess.run(args, input=input_text, capture_output=True, text=True, timeout=timeout, env=env)
     if check and result.returncode != 0:
-        tail = " | ".join((result.stderr or result.stdout).strip().splitlines()[-4:])
+        lines = (result.stderr or result.stdout).strip().splitlines()
+        # pgBackRest and PostgreSQL mark the line that says what went wrong; what follows it is detail.
+        tail = " | ".join([" ".join(line.split()) for line in lines if "ERROR" in line][:3] or lines[-4:])
         raise Failure(f"{Path(args[0]).name} failed ({result.returncode}): {tail[:600]}")
     return result
 
