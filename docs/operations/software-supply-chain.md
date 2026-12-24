@@ -21,7 +21,7 @@ run; the workflow does not assemble it by hand.
 Mutable channel tags are convenience aliases only. Deploy the `image` digest
 from `release-manifest.json`.
 
-The release contains only the eight CDNFoundry-built images: `core`, `web`,
+The release contains only the nine CDNFoundry-built images: `core`, `web`,
 `edge-control`, `edge-runtime`, `edge-agent`, `edge-gateway`, `mmdb-updater`, `lightning-stream`, and `control-db`.
 Supply-chain verification, scanning, signing, and provenance cover these images
 only.
@@ -181,7 +181,7 @@ Each classification matches only the Grafana backend at `usr/share/grafana/bin/g
 | CVE-2026-21728 | [Frontend configuration](https://github.com/grafana/tempo/blob/525d1bab07e0/modules/frontend/config.go) sets the search maximum to 256 × 1024. The pinned changelog includes the 2.10.2 fix. |
 | CVE-2026-28377 | [S3 configuration](https://github.com/grafana/tempo/blob/525d1bab07e0/tempodb/backend/s3/config.go) uses `flagext.Secret` for the customer encryption key. The pinned changelog includes the 2.10.3 fix. |
 
-This approval does not accept a running affected Tempo server, and it does not waive any other Grafana or plugin finding. Grafana is an upstream image that Compose pins by digest. The eight images this project builds do not ship it, so these classifications only matter if a scanned image contains that exact binary.
+This approval does not accept a running affected Tempo server, and it does not waive any other Grafana or plugin finding. Grafana is an upstream image that Compose pins by digest. The nine images this project builds do not ship it, so these classifications only matter if a scanned image contains that exact binary.
 
 `python3 tests/e2e/trivy_classifications.py` exercises the pinned scanner. Matching findings are classified. Different versions, paths, or packages, unapproved findings, an expired approval, and an end-of-life OS still fail.
 
