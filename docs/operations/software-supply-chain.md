@@ -210,7 +210,11 @@ name it in the page that documents the service.
    hand-edit them. The Fleet test dependencies are locked with hashes: edit
    `tests/fleet/requirements.in`, then regenerate `tests/fleet/requirements.txt`
    with the `pip-compile` command in its header. CI installs it with
-   `pip install --require-hashes`.
+   `pip install --require-hashes`. The control database image has its own list,
+   `docker/control-db/requirements.txt`, with the command in its header.
+   Dependabot opens a weekly pull request into `dev` that changes the versions
+   and hashes of both lists together. The daily security patches do not change
+   Python packages; such a fix ships with the next normal release.
 5. Run `make supply-chain-check`, dependency audits, image builds, SBOM
    generation, and scans. Review the diff and resulting inventory.
 
