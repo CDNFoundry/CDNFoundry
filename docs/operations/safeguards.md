@@ -31,6 +31,9 @@ domains affected, as `platform.safeguard_overridden`.
 Every installation has these checks. They are always on and change nothing for a
 change that leaves something serving.
 
+With [account protection](../guides/account-protection.md#confirm-it-is-you) on, using a typed name also asks for your
+password or code.
+
 ## The last thing that serves
 
 These actions are checked, in the panels, in the API, and in the Fleet command:

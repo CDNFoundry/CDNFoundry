@@ -170,6 +170,7 @@ const guides = [
     items: [
       { text: 'All guides', link: '/guides/' },
       { text: 'Users and access', link: '/guides/users-and-access' },
+      { text: 'Account protection', link: '/guides/account-protection' },
       { text: 'Domains', link: '/guides/domains' },
       { text: 'Authoritative DNS', link: '/guides/dns' },
       { text: 'Geo-DNS', link: '/guides/geo-dns' },

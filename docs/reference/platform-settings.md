@@ -31,7 +31,7 @@ requests or scheduled work. They do not rewrite every domain.
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
 `operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
-`account_limits`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
+`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -407,6 +407,19 @@ or delete them, but cannot add more.
 | `security_rules_per_domain` | 1,000 | 1–1,000 | Firewall rules in one domain |
 | `request_rules_per_type` | 50 | 1–50 | Redirects, URL rewrites, header rules, or cache rules in one domain, per type |
 | `domain_changes_per_minute` | 120 | 1–5,000 | API write requests to one domain each minute, across every user and token. Over the limit the API answers `429` with `Retry-After`. Reads and administrators are not counted |
+
+## Account protection
+
+API group `protection`. All off by default. What each does: [Account protection](../guides/account-protection.md).
+
+| Field | Label | Default | Allowed |
+| --- | --- | --- | --- |
+| `require_two_factor` | Require two-factor sign-in for administrators | `false` | `true` or `false`. Refused while you have no second factor |
+| `confirm_dangerous_actions` | Ask again before dangerous actions | `false` | `true` or `false` |
+| `confirmation_minutes` | A confirmation lasts (minutes) | `10` | 1 to 60 |
+| `tokens_run_dangerous_actions` | API tokens may run dangerous actions | `true` | `true` or `false` |
+| `backup_protection_days` | Backup protection (days) | `0` | 0 to 3650. 0 protects nothing |
+| `export_audit_entries` | Copy audit entries to the operational logs | `false` | `true` or `false` |
 
 ## API rate limits
 
