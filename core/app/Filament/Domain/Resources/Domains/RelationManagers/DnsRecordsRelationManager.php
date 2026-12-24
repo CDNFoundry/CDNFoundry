@@ -337,7 +337,7 @@ class DnsRecordsRelationManager extends RelationManager
                 }),
             Action::make('loadBalancing')->label('Load balancing')->icon('phosphor-arrows-split')
                 ->visible(fn (DnsRecord $record): bool => $record->mode === 'proxied' && ($record->load_balancing !== null
-                    || (LoadBalancing::enabled() && $this->getOwnerRecord()->originPools()->exists())))
+                    || (LoadBalancing::enabled() && $this->domain()->originPools()->exists())))
                 ->slideOver()->modalHeading(fn (DnsRecord $record): string => 'Load balancing for '.$this->relativeName($record->name))
                 ->modalDescription('With a default pool the record is served by its pools instead of its own origin. Leave the default pool empty to return to the record\'s origin.')
                 ->modalSubmitActionLabel('Save')->fillForm(fn (DnsRecord $record): array => $this->loadBalancingForm($record))
@@ -385,6 +385,14 @@ class DnsRecordsRelationManager extends RelationManager
         ])->defaultSort('id');
     }
 
+    private function domain(): Domain
+    {
+        $domain = $this->getOwnerRecord();
+        assert($domain instanceof Domain);
+
+        return $domain;
+    }
+
     /** Shows a record name relative to its zone: the apex is "@", and "www.example.com" in example.com is "www". */
     private function relativeName(string $name): string
     {
@@ -400,7 +408,7 @@ class DnsRecordsRelationManager extends RelationManager
     /** @return array<int, mixed> */
     private function loadBalancingSchema(): array
     {
-        $pools = $this->getOwnerRecord()->originPools()->orderBy('name')->pluck('name', 'id')->all();
+        $pools = $this->domain()->originPools()->orderBy('name')->pluck('name', 'id')->all();
 
         return [
             Select::make('default_pool')->label('Default pool')->options($pools)->placeholder('None: use the record\'s origin')->live(),
@@ -449,7 +457,7 @@ class DnsRecordsRelationManager extends RelationManager
             $input[$field] = $rows->mapWithKeys(fn (array $row): array => [$row['code'] => (int) $row['pool']])->all();
         }
         try {
-            $operation = LoadBalancing::assign($this->getOwnerRecord(), $record, $input, auth()->user(), request()->ip());
+            $operation = LoadBalancing::assign($this->domain(), $record, $input, auth()->user(), request()->ip());
         } catch (HttpException|ValidationException $exception) {
             Notification::make()->danger()->title('Load balancing was not saved')->body($exception->getMessage())->send();
 

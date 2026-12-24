@@ -15,6 +15,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
+/**
+ * @property array{pools: list<int>, countries?: array<string, int>, continents?: array<string, int>, affinity?: bool}|null $load_balancing
+ */
 #[Fillable(['domain_id', 'type', 'name', 'content', 'content_hash', 'ttl', 'priority', 'weight', 'port', 'mode', 'geo_config', 'origin', 'origin_health', 'origin_signals', 'load_balancing'])]
 class DnsRecord extends Model
 {

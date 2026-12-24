@@ -67,7 +67,7 @@ class OriginPoolsRelationManager extends RelationManager
                     TextInput::make('weight')->label(FilamentHelp::label('Weight', 'From 1 to 100. An origin with weight 3 receives three times as many requests as one with weight 1.'))
                         ->integer()->required()->minValue(1)->maxValue(100)->default(1),
                     Select::make('scheme')->label('Scheme')->options(['https' => 'HTTPS', 'http' => 'HTTP'])->required()->default('https')->selectablePlaceholder(false)->live(),
-                    Select::make('port')->label('Port')->options(array_combine(OriginData::ALLOWED_PORTS, OriginData::ALLOWED_PORTS))->required()->default(443)->selectablePlaceholder(false),
+                    Select::make('port')->label('Port')->options(array_combine(OriginData::ALLOWED_PORTS, array_map(strval(...), OriginData::ALLOWED_PORTS)))->required()->default(443)->selectablePlaceholder(false),
                     TextInput::make('host_header')->label('Host header')->required()->maxLength(253)->placeholder('www.example.com'),
                     TextInput::make('sni')->label('TLS server name')->maxLength(253)->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
                     Toggle::make('verify_tls')->label('Verify the certificate')->visible(fn (Get $get): bool => $get('scheme') !== 'http'),

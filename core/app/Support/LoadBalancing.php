@@ -79,7 +79,7 @@ final class LoadBalancing
 
         return DB::transaction(function () use ($domain, $record, $input, $actor, $ipAddress): ?Operation {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
-            $current = $locked->dnsRecords()->findOrFail($record->id);
+            $current = DnsRecord::query()->where('domain_id', $locked->id)->findOrFail($record->id);
             abort_unless($current->mode === 'proxied', 409, 'The DNS record is not proxied.');
             $value = $input === null ? null : OriginPoolData::validateAssignment($locked, $input);
             if ($current->load_balancing === $value) {
@@ -94,7 +94,7 @@ final class LoadBalancing
     /** @return Collection<int, DnsRecord> */
     public static function recordsUsing(Domain $domain, int $poolId): Collection
     {
-        return $domain->dnsRecords()->where('mode', 'proxied')->whereNotNull('load_balancing')->orderBy('name')->get()
+        return DnsRecord::query()->where('domain_id', $domain->id)->where('mode', 'proxied')->whereNotNull('load_balancing')->orderBy('name')->get()
             ->filter(fn (DnsRecord $record): bool => in_array($poolId, $record->load_balancing['pools'] ?? [], true))->values();
     }
 
