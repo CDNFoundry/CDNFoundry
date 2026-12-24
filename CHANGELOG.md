@@ -36,6 +36,12 @@ single source of truth; `make version-check` enforces it.
 - **Security events are counted correctly after an edge cell restarts** or stops reporting for a while. New events could be
   missed, and old ones counted twice. Upgrade the control plane and the edge nodes.
 - The API lists the newest backup first.
+- **The API reference shows the fields of every request.** About 70 operations had an empty request body, among them security
+  rules, request rules, cache settings and DNS clusters. An operation that reads nothing now has no body, and the analytics
+  and log operations list `from` and `to`.
+- The links on a GitHub release page work. They pointed to files next to the notes, which that page does not have.
+- The text of the **Heartbeat freshness** setting said that a silent edge leaves DNS. It does not. The documentation now
+  also says that a fleet of two PoPs needs you to drain a dead PoP. See [Health probes](docs/operations/health-probes.md).
 
 ## [2.11.0] - 2026-12-24
 
