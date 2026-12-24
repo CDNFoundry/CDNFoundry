@@ -9,6 +9,14 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Protection against a stolen administrator account**, off until an administrator turns it on: required two-factor
+  sign-in for administrators, confirming again before dangerous actions, API tokens limited to networks or closed to
+  dangerous actions, and a protected period for backups. A freeze stops every change while traffic, DNS and certificate
+  renewal continue; set it from the panel, the API or the control host. Audit entries are always chained, so a changed or
+  removed entry is found, and `cdnf:admin:recover` recovers or shuts an account from the control host. New alerts cover
+  many deletions, weakened protection and a broken audit chain. Run the database migrations and upgrade every node: older
+  nodes do not enforce the freeze, and their audit pruning fails once entries are chained. See
+  [Account protection](docs/guides/account-protection.md).
 - **Safeguards against a mistake that stops the platform.** The panel and the API refuse a change that would leave domains
   with nothing serving them, or disable the only DNS primary, unless you type the name of what you are changing. This
   includes removing an Anycast address and taking the last working cell out of a pool. Confirmations show how many
