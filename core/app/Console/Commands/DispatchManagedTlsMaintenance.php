@@ -66,18 +66,18 @@ class DispatchManagedTlsMaintenance extends Command
             TlsCertificate::query()->where('status', 'active')->whereNull('alerted_at')
                 ->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))
                 ->orderBy('expires_at')->limit($limit)->get()->each(function (TlsCertificate $certificate) use ($admins): void {
-                    Notification::make()->danger()->title('TLS certificate expiring')
-                        ->body("Domain {$certificate->domain->name}: certificate {$certificate->id} expires {$certificate->expires_at->toIso8601String()}.")
-                        ->sendToDatabase($admins);
+                    $notice = Notification::make()->danger()->title('TLS certificate expiring')
+                        ->body("Domain {$certificate->domain->name}: certificate {$certificate->id} expires {$certificate->expires_at->toIso8601String()}.");
+                    $admins->each(fn (User $admin) => $admin->showNotice($notice));
                     EventPublisher::publish('certificate.expiring', $certificate->domain, "Certificate for {$certificate->domain->name} is expiring", 'It expires '.$certificate->expires_at->toDateString().'.');
                     $certificate->update(['alerted_at' => now()]);
                 });
             TlsOrder::query()->where('status', 'failed')->whereNull('alerted_at')->latest()->limit($limit)->get()
                 ->each(function (TlsOrder $order) use ($admins): void {
                     $failedDomain = Domain::query()->find($order->domain_id);
-                    Notification::make()->danger()->title('Managed TLS issuance failed')
-                        ->body('Domain '.($failedDomain->name ?? Domain::nameFor($order->domain_id) ?? 'removed').': '.mb_substr($order->last_error ?? 'Unknown ACME error', 0, 500))
-                        ->sendToDatabase($admins);
+                    $notice = Notification::make()->danger()->title('Managed TLS issuance failed')
+                        ->body('Domain '.($failedDomain->name ?? Domain::nameFor($order->domain_id) ?? 'removed').': '.mb_substr($order->last_error ?? 'Unknown ACME error', 0, 500));
+                    $admins->each(fn (User $admin) => $admin->showNotice($notice));
                     EventPublisher::publish('certificate.failed', $failedDomain, 'Certificate issuance failed'.($failedDomain ? " for {$failedDomain->name}" : ''), mb_substr($order->last_error ?? 'Unknown ACME error', 0, 300));
                     $order->update(['alerted_at' => now()]);
                 });

@@ -141,6 +141,9 @@ class ObjectStoreOps:
                 record.pop("snapshot", None)
             atomic_json(self.journal, record, 0o600)
 
+    def last_change(self) -> dict[str, Any] | None:
+        return load_json(self.journal) if self.journal.exists() else None
+
     def rollback(self) -> dict[str, Any]:
         """Restore the inventory from before the last change, open the held node again, and activate it."""
         if not self.journal.exists():

@@ -15,8 +15,8 @@ For example, your company already runs a PostgreSQL service with its own backups
 
 **Who needs it:** teams that want to run PostgreSQL themselves. Everyone else keeps the default, `embedded`, and configures nothing.
 
-`configure-database` and `move-control-database` are Fleet CLI commands. Fleet web has no form for them; it can only add a
-`usage`-role node.
+`configure-database` and `move-control-database` are Fleet CLI commands. In [Fleet web](fleet-web.md#databases) they are the
+forms **Use a database server you run** and **Move the control database to your server** on the **Databases** page.
 
 | Target | Modes | Meaning |
 | --- | --- | --- |

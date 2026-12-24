@@ -91,9 +91,13 @@ class VerifiedCrawlersTest extends TestCase
         $this->actingAs($admin)->patchJson('/api/admin/system/settings/crawlers', ['values' => ['enabled' => true]])->assertSuccessful();
         Queue::assertPushed(RefreshCrawlerRanges::class, 1);
         $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['unknown']])->assertUnprocessable();
-        $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['examplebot']])->assertStatus(202);
+        $id = $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['examplebot']])->assertStatus(202)->json('data.operation_id');
+        $this->actingAs($admin)->postJson('/api/admin/crawlers/refresh', ['accept_size_change' => ['examplebot']])->assertJsonPath('data.operation_id', $id);
         Queue::assertPushed(RefreshCrawlerRanges::class, fn (RefreshCrawlerRanges $job): bool => $job->accept === ['examplebot'] && $job->queue === 'bulk_maintenance');
         $this->assertDatabaseHas('audit_logs', ['action' => 'crawler_ranges.refresh_requested']);
+        Http::fake(['*' => Http::response('unavailable', 503)]);
+        app()->call([new RefreshCrawlerRanges(['examplebot']), 'handle']);
+        $this->actingAs($admin)->getJson("/api/operations/{$id}")->assertOk()->assertJsonPath('data.status', 'failed');
         $this->actingAs($admin)->getJson('/api/admin/crawlers')->assertOk()->assertJsonPath('data.crawlers.0.crawler', 'examplebot')->assertJsonPath('data.crawlers.0.current', false);
     }
 
@@ -107,7 +111,7 @@ class VerifiedCrawlersTest extends TestCase
         $this->actingAs(User::factory()->create())->putJson($url, ['search' => true, 'ai' => false])->assertNotFound();
         $this->actingAs($user)->putJson($url, ['search' => true])->assertUnprocessable()->assertJsonValidationErrors('ai');
         $this->actingAs($user)->putJson($url, ['search' => false, 'ai' => false])->assertUnprocessable();
-        // No offered list is complete, so there is nothing a false crawler could be challenged or blocked by.
+        // No list of this test catalog is complete, so there is nothing a false crawler could be challenged or blocked by.
         foreach (['challenge', 'block', 'deny'] as $action) {
             $this->actingAs($user)->putJson($url, ['search' => true, 'ai' => false, 'false_action' => $action])->assertUnprocessable()->assertJsonValidationErrors('false_action');
         }
@@ -212,11 +216,11 @@ class VerifiedCrawlersTest extends TestCase
             ->assertOk()->assertExactJson(['unchanged' => true, 'checksum' => $response->json('checksum')]);
     }
 
-    public function test_the_shipped_catalog_offers_no_false_crawler_action(): void
+    public function test_the_shipped_catalog_calls_only_the_checked_lists_complete(): void
     {
         $catalog = require base_path('config/crawlers.php');
 
-        $this->assertFalse(collect($catalog['crawlers'])->contains(fn (array $crawler): bool => $crawler['complete']), 'Turning a flag on needs a new source check.');
+        $this->assertSame(['duckduckbot', 'duckassistbot'], array_keys(array_filter($catalog['crawlers'], fn (array $crawler): bool => $crawler['complete'])), 'Turning a flag on needs a new source check.');
         foreach ($catalog['crawlers'] as $name => $crawler) {
             $this->assertMatchesRegularExpression('/^[a-z][a-z0-9-]{0,39}$/', $name);
             $this->assertStringStartsWith('https://', $crawler['url']);

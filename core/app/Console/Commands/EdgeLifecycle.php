@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\DB;
 class EdgeLifecycle extends Command
 {
     protected $signature = 'cdnf:edges:lifecycle
-        {action : status, release (publish the endpoints of a PoP enrolled withdrawn), drain, undrain, or retire (delete a drained or hub host)}
+        {action : status, release (publish the endpoints of a PoP enrolled withdrawn), drain, undrain, or retire (delete a drained PoP, a hub, or a DNS node)}
         {name : Edge or hub name}';
 
     protected $description = 'Show or change whether DNS publishes one PoP, for a Fleet node change, and print the result as one JSON line';
@@ -113,8 +113,8 @@ class EdgeLifecycle extends Command
 
     private function release(Edge $edge): int
     {
-        if ($edge->isHub()) {
-            return $this->refuse('hub_has_no_endpoint', 'A hub serves no traffic and has no endpoint to publish.');
+        if (! $edge->isServing()) {
+            return $this->refuse('hub_has_no_endpoint', 'A hub or DNS node serves no traffic and has no endpoint to publish.');
         }
         $released = DB::transaction(function () use ($edge): int {
             $endpoints = EdgePoolEndpoint::query()->where('edge_id', $edge->id)->where('withdrawn', true)->lockForUpdate()->get();
@@ -156,7 +156,7 @@ class EdgeLifecycle extends Command
 
     private function retire(Edge $edge): int
     {
-        if (! $edge->isHub() && ! $edge->drained) {
+        if ($edge->isServing() && ! $edge->drained) {
             return $this->refuse('not_drained', 'Drain the PoP and wait for DNS to stop publishing it before it is retired.');
         }
         DB::transaction(function () use ($edge): void {

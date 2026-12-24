@@ -19,9 +19,16 @@ local function usable(crawler)
     return result
 end
 
+-- Whether the operator's file names networks of the visitor's address family. A list that calls itself full but holds IPv4
+-- networks only says nothing about the crawler's IPv6 addresses.
+local function covers(crawler, packed)
+    local ranges = packed and (#packed == 4 and crawler.v4 or #packed == 16 and crawler.v6)
+    return type(ranges) == "table" and #ranges > 0
+end
+
 -- What the request claims to be: nil when its user agent names no crawler. Otherwise {verdict, group}:
 --   "verified"   the address is on a named crawler's list,
---   "false"      it is on none, and every named crawler has a complete list that is still current,
+--   "false"      it is on none, and every named crawler has a complete list that is still current and covers the address family,
 --   "unverified" it is on none, but that cannot be held against the visitor.
 function M.judge(data, user_agent, packed, now)
     local crawlers = type(data) == "table" and data.crawlers
@@ -33,11 +40,11 @@ function M.judge(data, user_agent, packed, now)
         if type(crawler) == "table" and usable(crawler) and agent:find(crawler.agent, 1, true) then
             if packed and ip_list.contains(crawler, packed) then return {verdict = "verified", group = crawler.group} end
             named, group = true, crawler.group
-            certain = certain and crawler.complete == true and type(crawler.current_until) == "number" and now < crawler.current_until
+            certain = certain and crawler.complete == true and covers(crawler, packed) and type(crawler.current_until) == "number" and now < crawler.current_until
         end
     end
     if not named then return nil end
-    return {verdict = certain and packed and "false" or "unverified", group = group}
+    return {verdict = certain and "false" or "unverified", group = group}
 end
 
 return M

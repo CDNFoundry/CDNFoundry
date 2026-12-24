@@ -135,6 +135,10 @@ class NetworkOps:
         self._switch(state, new, redeploy=redeploy)
         return {"status": "applied", "links": {name: link["path"] for name, link in plan.links.items()}}
 
+    def last_change(self) -> dict[str, Any] | None:
+        """The change that did not finish moving every host, or None."""
+        return {"action": "apply", "status": "failed"} if network.section(self.e.state()).get("incomplete") else None
+
     def rollback(self) -> dict[str, Any]:
         """Return to the configuration from before the last change, also when that change was interrupted."""
         state = self.e.state()

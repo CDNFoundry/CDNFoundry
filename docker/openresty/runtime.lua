@@ -376,6 +376,9 @@ local function record_security_event(reason)
         -- an event, and which reasons it has counted. A domain keeps a bounded list, so it can never crowd out another.
         events:set("act:" .. domain, ngx.time(), 3600)
         if count == 1 then
+            -- When this count began. A cell that restarts counts from one again, and only this tells the agent, because the new
+            -- count may already have passed the old one.
+            events:set("since:" .. domain .. ":" .. reason, ngx.now(), 3600)
             local reasons = events:get("drs:" .. domain) or ""
             if not (("," .. reasons .. ","):find("," .. reason .. ",", 1, true)) and #reasons < 1500 then
                 events:set("drs:" .. domain, reasons == "" and reason or (reasons .. "," .. reason), 7200)
@@ -4369,7 +4372,15 @@ end
 
 -- The key Nginx's own per-client request and connection limits count under; it runs in the rewrite phase, before those limits.
 -- A failure falls back to the address itself, so a key problem can only weaken the grouping, never stop a request.
+-- Nginx evaluates this before any request phase of the runtime. Behind a domain's own trusted proxies the client is the address those
+-- proxies forward, so their visitors are not counted as one client; for every other connection it is the connection address.
 function M.client_limit_key(address)
+    local resolved, config = pcall(function() return state.hosts[M.request_host()] end)
+    local security = resolved and config and config.security
+    if type(security) == "table" then
+        local found, client = pcall(client_address, security)
+        if found and client ~= "" then address = client end
+    end
     local ok, key = pcall(client_limit_key, address)
     if ok and key then return key end
     return address
@@ -4559,6 +4570,7 @@ local function security_report()
                     domain_id = tonumber(queue.domain), hostname = events:get("host:" .. queue.domain),
                     reason_code = row.reason, count = row.count,
                     occurred_at = events:get("time:" .. queue.domain .. ":" .. row.reason) or now,
+                    counted_since = events:get("since:" .. queue.domain .. ":" .. row.reason),
                     -- How many distinct clients caused escalating events of this domain in the last five minutes (at most the cap).
                     clients = queue.clients,
                 }

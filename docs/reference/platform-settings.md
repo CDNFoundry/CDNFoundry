@@ -565,7 +565,7 @@ Recognizes real search and AI crawlers by their address. See [Verified crawlers]
 | `stale_after_days` | 7 | 1–30 |
 
 With `enabled` on, the platform downloads the operators' address lists at once and then every six hours, on the
-`bulk_maintenance` queue. The control node needs outbound HTTPS to `www.bing.com`,
+`bulk_maintenance` queue. The control node needs outbound HTTPS to `www.bing.com`, `search.developer.apple.com`,
 `duckduckgo.com`, `openai.com`, and `www.perplexity.ai`. Edges fetch the data set within about a minute. With `enabled` off,
 nothing is downloaded, edges drop the data set, and a domain's choice has no effect.
 
