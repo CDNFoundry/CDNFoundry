@@ -759,6 +759,61 @@ and a freeze on staging during a certificate renewal.
 | Tests | Each action by session and by token, lockout and recovery, the freeze against every kind of change and against renewal, and a changed audit entry. Browser specs in both themes and widths. |
 | Docs | The Admin handbook, a runbook "an administrator account was stolen", the API reference, alerts, and production best practices. |
 
+### FEAT-24: Fleet proposes a topology and builds it step by step
+
+Status: **open**, no release chosen. Admitted by the owner on 2026-12-24. It builds on the topology review (FEAT-7), the node
+lifecycle (FEAT-4), private links (FEAT-17) and the Fleet web forms (FEAT-18), and adds no second way to install a node.
+
+Today Fleet reviews the servers you already added and names one next node. It does not help before that: an owner has to know
+which design fits, how many servers it needs, and in which order to install them.
+
+**Example.** The owner picks "CDN in several regions" and answers a few questions. Fleet shows the whole design as a map with
+empty places, for example two control nodes, three database members, DNS nodes in three locations and PoPs in ten cities. The
+owner has three servers today and adds them. Fleet proposes the places they fit best, starts with what the platform needs
+first, and shows the other places as free. Each server added later fills the next place, until the design is complete.
+
+**Topologies to offer.** Each one is a typed template with a minimum and a recommended size. They start from the reference
+architectures:
+
+| Topology | For |
+| --- | --- |
+| Test | One or a few servers, clearly marked as not for production |
+| Small production | One control node and two hosts that serve DNS and sites, in two locations |
+| One region, highly available | A spare for each role that would otherwise stop the platform, in one region |
+| Several regions | PoPs in many cities, regional hubs, a control region with a standby |
+| Many domains | Application nodes, database failover, a ClickHouse cluster and object storage first, PoPs second |
+| Anycast | Shared addresses that the owner's own routing announces |
+| DNS only | Nameservers in several locations, without PoPs |
+| Expand what I have | Starts from the running fleet: another city, another region, more capacity, or a spare for a role that has none |
+
+**How it works**
+
+1. **Ask.** Goal, regions and cities, expected domains and traffic, which failure the platform must survive (a host, a
+   location, a provider), and how many servers there are now and later. Every question has a default.
+2. **Compare.** Fleet shows up to three designs side by side: servers for each role, locations, hardware for each server,
+   what still works when one part is lost, and what the design does not cover. Every number says where it comes from: a
+   review rule, the hardware table, or the capacity formulas of this page. An estimate is called an estimate.
+3. **Reserve places.** The chosen design is saved as a list of places (role, region, location, hardware, needed or optional).
+   A place is **free**, **assigned**, **installing**, **in service**, or **skipped** by the owner.
+4. **Place a server.** For each new server Fleet reads its hardware, location and provider and proposes the best free place
+   with the reason. The owner accepts it or picks another. Fleet warns when a choice breaks a review rule.
+5. **Install in stages.** Places are filled in an order that gives a working platform early: first the smallest set that can
+   serve, then spares, then more cities. Each stage says what the platform can do now and what is still missing. A server is
+   installed with the existing plan, checks and rollback of `node add`.
+6. **Adjust.** With fewer servers than the design needs, one server may hold several roles where the rules allow it, and Fleet
+   says when to split them. The owner can change the design at any time. Fleet shows the difference and never moves or removes
+   a running node by itself.
+
+| Field | Content |
+| --- | --- |
+| Requirement | An owner who knows only the goal gets suitable designs with server counts and reasons, chooses one, and builds it one server at a time, in Fleet web and in the CLI (`topology suggest`, `topology choose`, `topology status`). A running fleet can be expanded in the same way. |
+| Durable state | The chosen design and its places, versioned in Fleet's own state and included in its vault backup. The templates ship with Fleet. Removing a design removes the free places only; installed nodes are not touched. |
+| Bounds and permissions | Fleet only, on the local web page and the CLI. Nothing is installed without the owner's confirmation for that server. Fleet does not buy or create servers, does not run BGP, and does not store prices. The number of places is limited to the fleet size Fleet supports. The templates are data checked against a schema, not a plugin system. |
+| One set of rules | The proposals, the review and the lifecycle refusals use the same rules and numbers, so a finished design passes the review. |
+| First step | Write down the minimum and recommended counts of each template with their source, for the owner to confirm. Counts such as "15 nodes in 10 cities" are examples until then. |
+| Tests | Unit tests: every template at its minimum and recommended size passes the topology review, places are filled in the same order for the same input, partial fleets, mixed roles, a changed design, and import of a running fleet. An e2e test that chooses a design, installs the first stage on containers, and continues after Fleet restarts. Fleet web browser specs in both themes and at phone width, with the accessibility check. |
+| Docs | A new guide "Choose and build a topology" with one worked example, the Fleet web guide and its screenshots, the Fleet CLI reference, [review your topology](../docs/operations/review-your-topology.md), and the reference architectures. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a

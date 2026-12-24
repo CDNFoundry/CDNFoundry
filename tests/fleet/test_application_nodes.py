@@ -157,10 +157,10 @@ def test_adding_serves_from_the_new_node_before_the_control_node_restarts(store,
     seen: list[tuple[bool, bool]] = []
     apply = engine.apply_config
 
-    def record(log=None):
+    def record(log=None, dns_agents=True):
         state = store.load()
         seen.append((bool(state["nodes"]["app-1"]["draining"]), application.clustered(state)))
-        return apply(log)
+        return apply(log, dns_agents)
 
     engine.apply_config = record
     assert ops.add("app-1") == {"added": "app-1", "role": "application"}
@@ -201,7 +201,7 @@ def test_removing_a_node_takes_it_out_of_the_gateway_before_it_stops(store, tmp_
     ops, engine, _, slept = make(store, tmp_path)
     order: list[str] = []
     apply, run = engine.apply_config, engine.run_on
-    engine.apply_config = lambda log=None: (order.append("apply"), apply(log))[1]
+    engine.apply_config = lambda log=None, dns_agents=True: (order.append("apply"), apply(log, dns_agents))[1]
     engine.run_on = lambda name, command: (order.append(f"{name}:{command.split()[0]}"), run(name, command))[1]
     assert ops.remove("app-1")["removed"] == "app-1"
     assert order == ["control-1:curl", "apply", "app-1:./stop.sh", "apply"]
@@ -215,11 +215,11 @@ def test_removing_the_last_node_returns_to_one_scheduler_first_and_closes_the_li
     flags: list[tuple[bool, bool]] = []
     apply = engine.apply_config
 
-    def record(log=None):
+    def record(log=None, dns_agents=True):
         state = store.load()
         member = state["nodes"].get("app-1")
         flags.append((bool(member and member["draining"]), application.clustered(state)))
-        return apply(log)
+        return apply(log, dns_agents)
 
     engine.apply_config = record
     ops.remove("app-1")

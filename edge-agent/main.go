@@ -74,6 +74,10 @@ type generationMismatchReport struct {
 	suppressed uint64
 }
 type client struct {
+	// securityTotals holds this agent's own running totals, which never go down when a cell restarts or stops reporting a reason.
+	securityTotals map[securityKey]*securityTotal
+	// securityStarted overrides the start of the process as the moment this agent began to count.
+	securityStarted time.Time
 	// reportedSecurity holds the security-event totals the control plane last accepted, so a heartbeat carries only what changed.
 	reportedSecurity map[securityKey]float64
 	// reportedSecurityAt is, per domain, the count of the accepted heartbeat that last carried it, so the domain reported longest ago goes first.
@@ -2389,17 +2393,18 @@ func (c *client) runtimeStatus() ([]map[string]any, []map[string]any, []map[stri
 		}
 		for _, failure := range decoded.Data {
 			if len(failures) >= 100 {
-				return cells, failures, mergeSecurityEvents(security)
+				return cells, failures, c.totalSecurityEvents(mergeSecurityEvents(security))
 			}
 			failures = append(failures, failure)
 		}
 		// Every cell's events are kept here; heartbeat chooses fairly among those that changed.
+		c.countSecurityEvents(cellName, decoded.Security, sampledAt)
 		security = append(security, decoded.Security...)
 	}
 	if cellsWithHeadroom > 0 && cellsWithHeadroom == len(c.statusURLs) {
 		c.probeHeadroomAt = sampledAt
 	}
-	return cells, failures, mergeSecurityEvents(security)
+	return cells, failures, c.totalSecurityEvents(mergeSecurityEvents(security))
 }
 
 // The cells of a host share one scanner, so one report describes it: a cell that cannot reach it wins over one that can,

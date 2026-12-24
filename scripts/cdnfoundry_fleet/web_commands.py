@@ -240,6 +240,89 @@ CHOICE_WORDS = {
 }
 
 
+# Help for a field whose form gives none of its own, by its label. The same label means the same thing on every form.
+HINTS = {
+    "Active node private address": "Empty: Fleet reads the active node's only private address over SSH.",
+    "Address of the new node": "The IP address or host name Fleet logs in to over SSH.",
+    "Application server": "What serves the panels and the API of a control or application node. Not set: PHP-FPM.",
+    "Bind IPv4": "The IPv4 address the services listen on. 0.0.0.0 means every IPv4 address of the host.",
+    "Bind IPv6": "The IPv6 address the services listen on. :: means every IPv6 address of the host.",
+    "Certificate file on this computer": "Empty: Fleet uses the certificate the active node already holds.",
+    "Change": "The change to describe. It is only shown, not made.",
+    "Component image with digest": "The exact image to run, with its sha256 digest, never a tag alone.",
+    "Contents of the .env file": "Paste the whole .env file of the running host. Fleet reads its credentials and stores them in the vault.",
+    "DNS node for ns1": "The node whose public address ns1 has at your registrar.",
+    "DNS node for ns2": "The node whose public address ns2 has at your registrar.",
+    "Database": "Control holds accounts, domains and settings. Usage holds the traffic counters.",
+    "Database member": "Only for the database role: the synchronous standby, the etcd witness that votes, or an asynchronous replica.",
+    "Database name": "The database on your server. A move needs it to be empty.",
+    "Database node": "A node of the plan with the database role.",
+    "Days of detail in a region": "How long a regional Prometheus keeps its data. Default: 15.",
+    "Deployment directory": "Where CDNFoundry is installed on the control nodes. Default: /opt/cdnfoundry.",
+    "Edge ID": "The identifier the Admin panel shows for this node.",
+    "Edge host": "An edge node, or a node that serves both edge and DNS.",
+    "Edges dial": "The address family edges use to reach both control nodes. Not set: IPv4.",
+    "External bucket": "Only for external: the bucket that holds the change log. Default: cdnfoundry-change-log.",
+    "External endpoint": "Only for external: the https address of your S3 service.",
+    "External region": "Only for external: the S3 region name. Default: us-east-1.",
+    "Extra environment settings": "One KEY=VALUE per line.",
+    "First UDP port": "The first port the tunnel uses. Default: 51830.",
+    "Host name": "The public host name of this node.",
+    "IPv4 tunnel range": "Addresses for the tunnels, not in use elsewhere on your hosts. Fixed once nodes have addresses.",
+    "IPv6 tunnel range": "Addresses for the tunnels, not in use elsewhere on your hosts. Fixed once nodes have addresses.",
+    "Keeper nodes (three)": "Only to turn the cluster on: the names of three nodes with the clickhouse-keeper role.",
+    "Key file on this computer": "The private key of the certificate above. Leave both empty, or give both.",
+    "Location": "A label for the place of the host, such as its city.",
+    "Log IPv6": "The IPv6 address the log collector reaches this host on.",
+    "Longest cached answer (seconds)": "DNSdist keeps no answer longer than this, whatever its record TTL. 1 to 30, default 3.",
+    "Longest wait for the edges (seconds)": "How long Fleet waits for every edge to report the change. After that the action stops with an error.",
+    "Memory (MB)": "The memory limit of each ClickHouse server. Default: 4096.",
+    "Memory of a central Prometheus (MB)": "Its memory limit. Default: 2048.",
+    "Memory of a regional Prometheus (MB)": "Its memory limit. Default: 4096.",
+    "Monitoring IPv6": "The IPv6 address monitoring reaches this host on.",
+    "Most disk in a region (GB)": "The most disk space a regional Prometheus uses. Default: 50.",
+    "Move data older than (days)": "Older data moves to the S3 service. Default: 30.",
+    "Networks (CIDR, space or comma separated)": "Only addresses in these networks can open the panels. Include the network you work from.",
+    "New TCP connections per second from one address": "Counted for each IPv4 address or IPv6 /64. Default: 1000.",
+    "New role": "Only for a role change: the role the node gets.",
+    "Newer signed manifest (JSON)": "Paste the signed manifest of the release you want to compare with the running one.",
+    "Node that takes its place": "Only for a replacement: the new node. Add it to the plan first.",
+    "Node to replace": "The node that leaves the cluster.",
+    "One-time token": "The enrollment token the Admin panel showed once. Fleet stores it in the vault.",
+    "Only for this node": "Choose a node only for a secret that each host has for itself.",
+    "Only these hosts (space separated)": "Empty: the whole fleet.",
+    "Only these nodes (space separated)": "Empty: every node with a tunnel.",
+    "Only this edge host first": "Updates this host and stops. Run the form again without it to update the others.",
+    "Only this node": "Empty: every node.",
+    "PoP": "The hosts of one PoP share the cache.",
+    "Pooling": "Enabled: the application shares a small set of database connections.",
+    "Port": "The port of your database server. Default: 5432.",
+    "Private IPv4": "The address the other hosts of the PoP reach this host on.",
+    "Private IPv6": "The address the other hosts of the PoP reach this host on.",
+    "Private address": "The address on the private network or VPN that joins the control, application and database nodes.",
+    "Public IPv6": "Leave empty when the host has no public IPv6 address.",
+    "Reason": "Administrators see this text next to the rejected request.",
+    "Reason to accept an unverified release": "Only for releases published before verified releases. The reason is recorded.",
+    "Release": "The release this node runs. Empty for a new node: the release of the fleet.",
+    "Request": "The ID of the update request, as the list of update requests shows it.",
+    "S3 URL with the bucket": "The address of the S3 service with the bucket in its path.",
+    "S3 region": "Only when the service needs one.",
+    "S3 volume": "Enabled moves old data to S3. Disabled stops using it.",
+    "Server host": "The host name or address of your database server.",
+    "Service": "The regional Prometheus pair, the second central Prometheus, or an extra copy of Alertmanager, Loki or Grafana.",
+    "Shard": "The shard a new server joins. Default: 1. The next number starts a new shard.",
+    "Shared address": "The nameserver address marked as shared in the System DNS settings of the Admin panel.",
+    "Standby name": "The name the standby will have. Default: control-2.",
+    "Standby private address": "Empty: Fleet reads the standby's only private address over SSH.",
+    "Standby public IPv4": "The public address of the host you plan to add.",
+    "TLS check": "What Fleet and the application check about the server's certificate. Not set: certificate and host name.",
+    "UDP packets per second from one address": "Counted for each IPv4 address or IPv6 /64. Default: 10000.",
+    "User": "The database user on your server.",
+    "Value": "The new value of the secret. Fleet stores it in the vault.",
+    "Verify with this public key instead of the trusted one": "Leave empty to use the key you already trust.",
+}
+
+
 def build_argv(command_: Command, form: dict[str, str], node: dict[str, Any] | None, workdir: Path) -> list[str]:
     """The command line for one sent form. Pasted file contents go to private files under workdir."""
     positional: list[str] = []
@@ -374,7 +457,8 @@ def _control(command_: Command, field: Field, state: dict[str, Any], node: dict[
     if field.required:
         attributes += " required"
     value = _current(field, node) if command_.changed_only and node is not None else ""
-    tip = f'<span class="tip"><span>{esc(field.hint)}</span></span>' if field.hint else ""
+    hint = field.hint or HINTS.get(field.label, "")
+    tip = f'<span class="tip"><span>{esc(hint)}</span></span>' if hint else ""
     if field.kind == "check":
         return f'<label class="check"><input type="checkbox" value="1"{attributes}{" checked" if value else ""}>{esc(field.label)}{tip}</label>'
     if field.kind == "select":
@@ -444,7 +528,7 @@ NODES = (
             Field("--region", "Region", required=True, placeholder="eu"), Field("--location", "Location", required=True, placeholder="frankfurt"),
             Field("--hostname", "Host name", placeholder="control-1.example.com"), Field("--public-ipv4", "Public IPv4", required=True, placeholder="203.0.113.10"),
             Field("--public-ipv6", "Public IPv6", placeholder="2001:db8::10"), Field("--bind-ipv4", "Bind IPv4", placeholder="0.0.0.0"),
-            Field("--env-file", "Contents of the .env file", "file", required=True), button="Adopt host"),
+            Field("--env-file", "Contents of the .env file", "file", required=True, placeholder="KEY=VALUE"), button="Adopt host"),
     command("show-start-order", "/nodes", "Show the start order", "The order in which hosts are started.", "show-start-order", button="Show"),
     command("nameservers", "/nodes", "Record where ns1 and ns2 point", "Records which DNS nodes answer for the two platform nameserver names, after you moved them at your registrar.", "node nameservers",
             Field("--ns1", "DNS node for ns1", "select", "nodes:dns,dns-edge", True), Field("--ns2", "DNS node for ns2", "select", "nodes:dns,dns-edge", True),
@@ -459,7 +543,7 @@ NODES = (
             node_option="--node", confirm="REMOVE {node}", button="Remove from the plan"),
     command("edge-registration", "node", "Enter an edge identity by hand", "Stores an identity and one-time token made in the Admin panel. Installation normally does this itself.", "configure-edge-registration",
             Field("--edge-id", "Edge ID", required=True, placeholder="00000000-0000-0000-0000-000000000000"),
-            Field("--bootstrap-token-file", "One-time token", "secret", required=True), node_option="--node", roles=("edge", "dns-edge", "dns", "hub"), button="Store"),
+            Field("--bootstrap-token-file", "One-time token", "secret", required=True, placeholder="Paste the token"), node_option="--node", roles=("edge", "dns-edge", "dns", "hub"), button="Store"),
     command("clear-edge-token", "node", "Remove the stored one-time token", "Use after the node has enrolled.", "clear-edge-bootstrap-token",
             node_option="--node", roles=("edge", "dns-edge", "dns", "hub"), button="Remove token"),
     command("node-status", "node", "Show this node in Fleet and the control plane", "Reads both records.", "node status", node_option="--node", button="Show"),
@@ -629,10 +713,10 @@ CLUSTERS = (
 # -- releases, secrets, updates -------------------------------------------------------------------------------
 def _upgrade_fields() -> tuple[Field, ...]:
     return (
-        Field("--manifest", "Signed release manifest (JSON)", "file", hint="Empty: Fleet builds it for the release your checkout is on."),
+        Field("--manifest", "Signed release manifest (JSON)", "file", hint="Empty: Fleet builds it for the release your checkout is on.", placeholder="Paste the signed manifest JSON"),
         Field("--key-file", "Verify with this public key instead of the trusted one", "file", placeholder="-----BEGIN PUBLIC KEY-----"),
-        Field("--accept-unverified-release", "Reason to accept an unverified release", hint="Only for releases published before verified releases. The reason is recorded."),
-        Field("--request", "Update request this answers", hint="Needs the image below."),
+        Field("--accept-unverified-release", "Reason to accept an unverified release", placeholder="Released before signed tags"),
+        Field("--request", "Update request this answers", hint="Needs the image below.", placeholder="00000000-0000-0000-0000-000000000000"),
         Field("--component", "Only this component", "select", ("managed_waf", "upload_scanner"), hint="Needs the image below."),
         Field("--image", "Component image with digest", placeholder="registry.example.com/waf@sha256:..."),
         Field("--canary", "Only this edge host first", "select", "nodes:edge,dns-edge"),
@@ -645,25 +729,25 @@ _SECRETS = tuple(sorted(GLOBAL_SECRET_NAMES | OPTIONAL_GLOBAL_SECRET_NAMES | NOD
 
 RELEASES = (
     command("set-release", "/upgrade", "Set the first release with options", "Adopts a signed manifest for the first install. Deploys nothing.", "set-release",
-            Field("--manifest", "Signed release manifest (JSON)", "file", hint="Empty: Fleet builds it for the release your checkout is on."),
+            Field("--manifest", "Signed release manifest (JSON)", "file", hint="Empty: Fleet builds it for the release your checkout is on.", placeholder="Paste the signed manifest JSON"),
             Field("--key-file", "Verify with this public key instead of the trusted one", "file", placeholder="-----BEGIN PUBLIC KEY-----"),
-            Field("--accept-unverified-release", "Reason to accept an unverified release"), button="Set release"),
+            Field("--accept-unverified-release", "Reason to accept an unverified release", placeholder="Released before signed tags"), button="Set release"),
     command("upgrade-plan", "/upgrade", "Show an upgrade plan with options", "Lists what would change. Nothing runs.", "upgrade --plan-only", *_upgrade_fields(), button="Show plan"),
     command("upgrade", "/upgrade", "Upgrade with options", "Updates the fleet. A host that fails its check is rolled back. Show the plan first.", "upgrade", *_upgrade_fields(), confirm="UPGRADE", button="Upgrade"),
     command("rollout-status", "/rollout", "Show the rollout", "The waves and why a rollout halted.", "rollout status", button="Show"),
     command("rollout-groups", "/rollout", "Show the groups of hosts", "Enabled hosts by region and PoP.", "rollout groups", button="Show"),
     command("rollback", "/rollback", "Roll back with options", "Returns chosen hosts to the previous release, or abandons a held canary.", "rollback",
-            Field("--node", "Only these hosts (space separated)", "lines", placeholder="edge-1"), Field("--request", "Update request to mark rolled back", hint="Whole fleet only."),
+            Field("--node", "Only these hosts (space separated)", "lines", placeholder="edge-1"), Field("--request", "Update request to mark rolled back", hint="Whole fleet only.", placeholder="00000000-0000-0000-0000-000000000000"),
             Field("--canary", "Abandon the held canary", "check"), confirm="ROLLBACK", button="Roll back"),
     command("security", "/security", "Check fixes in a newer manifest", "Lists known vulnerabilities and which ones a newer signed manifest fixes.", "security",
-            Field("--available-manifest", "Newer signed manifest (JSON)", "file"), button="Check"),
+            Field("--available-manifest", "Newer signed manifest (JSON)", "file", placeholder="Paste the signed manifest JSON"), button="Check"),
     command("patch-check-local", "/security", "Check for patches without fetching", "Uses the tags already in the checkout.", "patches check", Field("--no-fetch", "Do not fetch from origin", "check"), button="Check"),
     command("updates-list", "/security", "Update requests from the Admin panel", "Lists the requests recorded there.", "updates list", button="Show"),
     command("updates-check", "/security", "Report newer component releases", "Reads upstream releases and shows them in the Admin panel.", "updates check", button="Check"),
-    command("updates-reject", "/security", "Reject an update request", "The reason is shown to administrators.", "updates reject", Field("request", "Request", required=True),
-            Field("--reason", "Reason", required=True), confirm="REJECT", button="Reject"),
+    command("updates-reject", "/security", "Reject an update request", "The reason is shown to administrators.", "updates reject", Field("request", "Request", required=True, placeholder="00000000-0000-0000-0000-000000000000"),
+            Field("--reason", "Reason", required=True, placeholder="Waiting for the maintenance window"), confirm="REJECT", button="Reject"),
     command("set-secret", "/secrets", "Store a secret you have", "Replaces one secret with the value you give. It is not shown again. Deploy the changes afterwards.", "set-secret",
-            Field("--secret", "Secret", "select", _SECRETS, True), node_field("Only for this node", required=False), Field("--from-file", "Value", "secret", required=True), confirm="STORE", button="Store"),
+            Field("--secret", "Secret", "select", _SECRETS, True), node_field("Only for this node", required=False), Field("--from-file", "Value", "secret", required=True, placeholder="Paste the value"), confirm="STORE", button="Store"),
     command("rotate-secret", "/secrets", "Rotate any supported secret", "Makes a new value in the vault. It does not deploy. The PowerDNS database password on the control node has three phases.", "rotate-secret",
             Field("--secret", "Secret", "select", _SECRETS, True), node_field("Only for this node", required=False),
             Field("--phase", "Phase", "select", ("prepare", "commit", "abort"), hint="Only for pdns-db-password."), confirm="ROTATE", button="Rotate"),
@@ -679,7 +763,8 @@ def _ha_command(action: str, title: str, about: str, *fields: Field, confirm: st
                    Field("--ssh-user", "SSH user", placeholder="root"), Field("--deploy-dir", "Deployment directory", placeholder="/opt/cdnfoundry"), confirm=confirm, button=button)
 
 
-_EDGE_TIMEOUT = Field("--edge-timeout", "Longest wait for the edges (seconds)", "number")
+_EDGE_TIMEOUT = Field("--edge-timeout", "Longest wait for the edges (seconds)", "number", placeholder="300")
+_LONG_EDGE_TIMEOUT = replace(_EDGE_TIMEOUT, placeholder="900")
 
 CONTROL = (
     _ha_command("status", "Show high availability state", "The state of both control nodes.", button="Show"),
@@ -691,14 +776,14 @@ CONTROL = (
              Field("--control-address-family", "Edges dial", "select", ("4", "6")), Field("--extra-env", "Extra environment settings", "lines", placeholder="KEY=VALUE"),
              Field("--replication-address", "Standby private address", placeholder="10.20.0.12"), Field("--active-replication-address", "Active node private address", placeholder="10.20.0.11"),
              Field("--ingress-certificate", "Certificate file on this computer", placeholder="/etc/cdnf/control.crt"), Field("--ingress-key", "Key file on this computer", placeholder="/etc/cdnf/control.key"),
-             Field("--ssh-port", "SSH port", "number", placeholder="22"), _EDGE_TIMEOUT, confirm="ADD STANDBY", button="Add standby"),
+             Field("--ssh-port", "SSH port", "number", placeholder="22"), _LONG_EDGE_TIMEOUT, confirm="ADD STANDBY", button="Add standby"),
     _ha_command("promote", "Promote the standby", "Makes the standby active after the active node is lost or demoted.",
              Field("--old-active-is-powered-off", "I have powered off the old active node", "check"), _EDGE_TIMEOUT, confirm="PROMOTE", button="Promote"),
     _ha_command("refresh-ingress", "Copy the control certificate again", "Reads the certificate from the active node and deploys it to the standby.", confirm="REFRESH", button="Refresh"),
     _ha_command("demote", "Demote the active node", "Stops the application services and makes its databases read-only. Changes are paused.", confirm="DEMOTE", button="Demote"),
     _ha_command("switchover", "Switch over to the standby", "Demotes the active node and promotes the standby without losing a committed write. Changes pause.", _EDGE_TIMEOUT, confirm="SWITCHOVER", button="Switch over"),
     _ha_command("rejoin", "Rejoin the former active node", "Rebuilds it as the new standby.", confirm="REJOIN", button="Rejoin"),
-    _ha_command("remove-standby", "Remove the standby", "Returns to a single control node.", _EDGE_TIMEOUT, confirm="REMOVE", button="Remove"),
+    _ha_command("remove-standby", "Remove the standby", "Returns to a single control node.", _LONG_EDGE_TIMEOUT, confirm="REMOVE", button="Remove"),
 )
 
 _GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS, CLUSTERS, RELEASES, CONTROL]

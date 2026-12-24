@@ -15,7 +15,9 @@ return [
     |
     */
 
-    'default' => env('CACHE_STORE', 'database'),
+    'default' => env('CACHE_STORE') === 'redis' ? 'resilient' : env('CACHE_STORE', 'database'),
+
+    'limiter' => env('CACHE_STORE') === 'redis' ? 'limits' : null,
 
     /*
     |--------------------------------------------------------------------------
@@ -82,6 +84,25 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_CACHE_CONNECTION', 'cache'),
             'lock_connection' => env('REDIS_CACHE_LOCK_CONNECTION', 'default'),
+        ],
+
+        // Nothing in the cache is a record, so losing its Valkey must not stop a page, the API or the edges. Reads then miss, and
+        // a value lives only as long as the process that wrote it.
+        'resilient' => [
+            'driver' => 'failover',
+            'stores' => ['redis', 'array'],
+        ],
+
+        // Rate limits stay shared by every process without the cache: they are then counted beside the queues and sessions.
+        'limits' => [
+            'driver' => 'failover',
+            'stores' => ['redis', 'durable', 'array'],
+        ],
+
+        'durable' => [
+            'driver' => 'redis',
+            'connection' => 'default',
+            'lock_connection' => 'default',
         ],
 
         'dynamodb' => [
