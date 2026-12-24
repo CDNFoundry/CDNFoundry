@@ -20,8 +20,8 @@ cd /opt/cdnfoundry
 dc() { docker compose --env-file .env.prod -f compose.prod.yml "$@"; }
 ```
 
-::: warning Checked against the files, not run
-The backup, upgrade, rollback, restore, and removal steps were checked against the Compose files and the code. They were not run as written. Practise them on a test installation first.
+::: warning What was run
+Run on test containers: the control host's migrate and recreate commands (without a change of release), the refusal to drain the only edge, the status and undrain commands, and removing a DNS host. Backup, restore, a real upgrade, and rollback were checked against the Compose files and the code and were not run. Practise them on a test installation first.
 :::
 
 ## Back up {#back-up}

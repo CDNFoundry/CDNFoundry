@@ -48,8 +48,8 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [ClickHouse cluster and hub telemetry](#clickhouse-cluster) | Monitoring, hubs, edges | Needs Fleet |
 | [Octane mode](#octane) | Control, application | Extra Compose file and profile |
 
-::: warning Checked against the files, not run
-The commands and overrides on this page were checked against the Compose files and the code. They were not run as written. Try each one on a test host first.
+::: warning What was run
+Run on test containers as written: the runtime store, host network mode, HTTP/3 (UDP 443 listens, no HTTP/3 request was sent), connection pooling, your own management certificate on the control host, and Octane mode. Every other feature on this page was checked against the Compose files and the code and was not run. Try it on a test host first.
 :::
 
 ## Runtime store {#runtime-store}
