@@ -185,6 +185,7 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:platform:settin
 | --- | --- | --- |
 | `cdnf:security:reconcile-readiness {--limit=100}` | Expires emergency controls and advances quiet domains through bounded security recovery, producing reconciliation work. Limit is clamped to 1–1,000. | Every minute |
 | `cdnf:waf:expire-exclusions {--limit=100}` | Permanently removes due managed-WAF exclusions in bounded domain batches, increments revisions, records audit events, and queues signed edge artifacts. Limit is clamped to 1–1,000. | Every minute |
+| `cdnf:threat-lists:update {source?} {--force}` | Queues a download of each [public threat list](../guides/investigate.md#public-threat-lists) that is on and due, or of one named source now. `--force` also accepts a list whose size changed far. Sources are `tor_exits`, `spamhaus_drop` and `phishing_database`. | Every 5 minutes |
 
 ## TLS
 
@@ -238,6 +239,7 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:tls:dispatch-maintenance --orders-only` | Every 5 minutes | Advance certificate orders and challenges |
 | `cdnf:security:reconcile-readiness` | Every minute | Advance bounded security recovery |
 | `cdnf:waf:expire-exclusions` | Every minute | Remove due WAF exclusions |
+| `cdnf:threat-lists:update` | Every 5 minutes | Download public threat lists that are on and due |
 | `cdnf:usage:finalize` | Hourly at minute 20 | Queue the finalized usage hour |
 | `cdnf:usage:reconcile` | Hourly at minute 35 | Reconcile the counter and analytics usage paths |
 | `cdnf:reports:build usage` | Monthly on the 2nd at 03:40 | Build last month's usage report |
