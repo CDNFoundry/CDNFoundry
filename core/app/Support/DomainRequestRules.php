@@ -33,6 +33,7 @@ final class DomainRequestRules
         });
     }
 
+    #[RequestFields(['type' => [RequestRuleData::TYPES, 'description:Ignored: the type of a rule cannot change.']])]
     public static function update(Domain $domain, RequestRule $rule, array $input, ?User $actor, ?string $ipAddress): Operation
     {
         $data = RequestRuleData::validate([...$input, 'type' => $rule->type]);
