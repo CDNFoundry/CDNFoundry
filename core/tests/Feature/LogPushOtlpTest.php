@@ -135,7 +135,7 @@ class LogPushOtlpTest extends TestCase
             return $request->url() === 'https://93.184.216.34:4318/v1/logs' && $request->hasHeader('X-Api-Key', 'key-value-1234567890') && $request->hasHeader('Content-Type', 'application/json')
                 && $record['timeUnixNano'] === '1798106401250000000' && $record['severityNumber'] === 9 && $record['body']['stringValue'] === 'GET /a 200'
                 && $attributes['status'] === ['intValue' => '200'] && $attributes['client_ip'] === ['stringValue' => '203.0.113.0']
-                && ! isset($attributes['referrer']) && ! isset($record['traceId']);
+                && ! isset($attributes['referrer']);
         });
     }
 

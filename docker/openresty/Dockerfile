@@ -122,7 +122,6 @@ COPY docker/openresty/tls_cache.lua /etc/cdnfoundry/tls_cache.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
 COPY docker/openresty/peer_cache.lua /etc/cdnfoundry/peer_cache.lua
 COPY docker/openresty/peer_ring.lua /etc/cdnfoundry/peer_ring.lua
-COPY docker/openresty/tracing.lua /etc/cdnfoundry/tracing.lua
 COPY docker/nginx/peer-http.conf /etc/nginx/peer/peer-http.conf
 COPY docker/nginx/peer-hop.conf /etc/nginx/peer/peer-hop.conf
 COPY docker/nginx/peer-cache.conf /etc/nginx/peer/peer-cache.conf

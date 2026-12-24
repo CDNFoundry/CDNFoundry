@@ -13,7 +13,7 @@ class LogRowReader
     /** @return list<array<string, mixed>> */
     public function after(string $dataset, int $domainId, string $afterAt, string $afterId, CarbonImmutable $mark, int $limit): array
     {
-        return $this->store->rowsAfter(LogDatasets::table($dataset), LogDatasets::condition($dataset), LogDatasets::columns($dataset), LogDatasets::domainColumn($dataset), $domainId, $afterAt, $afterId, $mark, $limit);
+        return $this->store->rowsAfter(LogDatasets::table($dataset), LogDatasets::condition($dataset), LogDatasets::fields($dataset), LogDatasets::domainColumn($dataset), $domainId, $afterAt, $afterId, $mark, $limit);
     }
 
     /**
@@ -22,7 +22,7 @@ class LogRowReader
      */
     public function late(string $dataset, int $domainId, array $window, string $afterAt, string $afterId, int $limit): array
     {
-        return $this->store->lateRows(LogDatasets::table($dataset), LogDatasets::condition($dataset), LogDatasets::columns($dataset), LogDatasets::domainColumn($dataset), $domainId, $window, $afterAt, $afterId, $limit);
+        return $this->store->lateRows(LogDatasets::table($dataset), LogDatasets::condition($dataset), LogDatasets::fields($dataset), LogDatasets::domainColumn($dataset), $domainId, $window, $afterAt, $afterId, $limit);
     }
 
     /** @param  array{cursor_at: string, cursor_id: string, from: CarbonImmutable, previous_mark: CarbonImmutable, mark: CarbonImmutable}  $window */

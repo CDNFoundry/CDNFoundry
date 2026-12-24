@@ -159,13 +159,6 @@ function M.early_domain_id()
     return tostring(config and config.domain_id or 0)
 end
 
--- Whether this request is traced, decided once and before any refusal. It runs after early_domain_id, which draws the raw row.
-function M.early_trace()
-    local config = state.hosts[M.request_host()]
-    if not (config and type(config.tracing) == "table") then return "" end
-    return require("tracing").begin(config.tracing, ngx.var.cdn_log_counted == "1" and ngx.var.cdn_log_sample)
-end
-
 -- The proof that goes with the early domain: only a host this cell serves gets one, so traffic for names nobody configured stays out of
 -- the telemetry exactly as before.
 function M.early_telemetry_proof()
@@ -3574,7 +3567,6 @@ function M.access()
     ngx.req.clear_header("X-CDN-Client-Address")
     ngx.req.clear_header("X-CDN-Cache-Bypass")
     ngx.req.clear_header("X-CDN-Cache-Rule")
-    ngx.req.clear_header("X-CDN-Trace")
     ngx.var.cdn_telemetry_proof = telemetry_proof_value()
     local dictionary = ngx.shared.runtime_limits
     M.count_cell("capacity:requests:" .. ngx.time(), 4)
@@ -3608,7 +3600,6 @@ function M.access()
     -- One internal header carries the address to the origin hop; nothing from
     -- the client is ever trusted in its place.
     ngx.req.set_header("X-CDN-Client-Address", client)
-    if type(config.tracing) == "table" then require("tracing").forward(config.tracing) end
     ngx.var.cdn_country = country or "ZZ"
     ngx.var.cdn_continent = continent or "ZZ"
     local asn = autonomous_system(client)
@@ -4055,8 +4046,6 @@ function M.prepare_cache_response()
     local host = M.request_host()
     local config = state.hosts[host]
     if not config then return end
-    -- A traced request: the cell's access log, one hop back, cannot see the connection to the origin server itself.
-    if ngx.var.http_x_cdn_trace == "1" then ngx.header["X-CDNF-Origin-Connect"] = ngx.var.upstream_connect_time end
     local cache = config.cache or {}
     local status = tonumber(ngx.status) or 0
     local headers = ngx.header

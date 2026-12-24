@@ -6,7 +6,6 @@ use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Jobs\RefreshCrawlerRanges;
 use App\Models\AuditLog;
-use App\Models\LogPushDestination;
 use App\Models\Operation;
 use App\Models\SystemSetting;
 use App\Models\User;
@@ -208,7 +207,7 @@ final class PlatformSettings
     public function update(string $group, array $input, ?User $actor = null, ?string $ipAddress = null): array
     {
         $this->definition($group);
-        $runtimeGroups = ['edge_runtime', 'origin_safety', 'proxy_defaults', 'public_headers', 'tracing'];
+        $runtimeGroups = ['edge_runtime', 'origin_safety', 'proxy_defaults', 'public_headers'];
         $result = DB::transaction(function () use ($group, $input, $actor, $ipAddress, $runtimeGroups): array {
             $setting = SystemSetting::query()->lockForUpdate()->find($group)
                 ?? throw new RuntimeException("Platform setting group '{$group}' is missing. Run the database migrations.");
@@ -223,11 +222,7 @@ final class PlatformSettings
                 // Turning monitoring off stops every queued or running check in the same transaction, so no probe leaves an edge afterwards.
                 OriginMonitoring::cancelPending();
             }
-            // The Log push switches reach the edges only when a domain has a traces destination.
-            $retrace = $group === 'log_push'
-                && array_intersect_key($values, ['domain_user_log_push' => true, 'otlp_export' => true]) !== array_intersect_key($current, ['domain_user_log_push' => true, 'otlp_export' => true])
-                && LogPushDestination::query()->whereNotNull('sample_percent')->exists();
-            $operation = $retrace || in_array($group, $runtimeGroups, true) ? Operation::query()->create([
+            $operation = in_array($group, $runtimeGroups, true) ? Operation::query()->create([
                 'actor_id' => $actor?->getKey(), 'type' => 'system_settings.update', 'status' => 'pending',
                 'input' => ['group' => $group, 'revision' => $setting->revision],
             ]) : null;

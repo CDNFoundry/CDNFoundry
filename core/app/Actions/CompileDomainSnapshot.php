@@ -9,7 +9,6 @@ use App\Models\EdgePool;
 use App\Models\TlsCertificate;
 use App\Support\CachePolicy;
 use App\Support\CompressionPolicy;
-use App\Support\LogPush\TraceExport;
 use App\Support\ManagedCertificateNames;
 use App\Support\ManagedWaf;
 use App\Support\OriginPolicy;
@@ -79,7 +78,6 @@ final class CompileDomainSnapshot
             // Present only when on, so turning the feature on is the only thing that changes a domain's snapshot.
             ...(SafeUploadData::enabled($domain) ? ['safe_upload' => SafeUploadData::forDomain($domain)] : []),
             ...(RawRequestRows::sampled($domain) ? ['raw_log' => ['sample_percent' => (int) $domain->raw_log_sample_percent]] : []),
-            ...(($tracing = TraceExport::forDomain($domain)) === null ? [] : ['tracing' => $tracing]),
             'rules' => RequestRuleData::forEdge($domain),
             'tls' => [
                 'mode' => $domain->tls_mode,

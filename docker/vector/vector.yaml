@@ -296,20 +296,6 @@ transforms:
       if ttfb >= 0 && ttfb <= 3600000 { .edge_ttfb_ms = ttfb }
       if .edge_ttfb_ms != null && to_int!(.edge_ttfb_ms) > .request_time_ms { .edge_ttfb_ms = .request_time_ms }
       del(.request_time); del(.upstream_connect_time); del(.upstream_header_time)
-      # A traced request: "trace id:parent span id:start in milliseconds". The origin server's connection time counts only
-      # for a traced request, and only its last attempt. A response from the cache carries the header of the request that
-      # filled it, so it has none.
-      trace = parse_regex(to_string(.trace) ?? "", r'^(?P<id>[0-9a-f]{32}):(?P<parent>(?:[0-9a-f]{16})?):(?P<start>[0-9]{13})$') ?? {}
-      .trace_id = to_string(trace.id)
-      .parent_span_id = to_string(trace.parent)
-      .trace_start_ms = to_int(trace.start) ?? 0
-      .origin_connect_ms = null
-      if .trace_id != "" && !includes(["HIT", "STALE", "UPDATING", "REVALIDATED"], .cache_status) {
-        origin = parse_regex(to_string(.origin_connect) ?? "", r'(?P<seconds>[0-9]+\.[0-9]+)$') ?? {}
-        origin_seconds = parse_float(to_string(origin.seconds)) ?? -1.0
-        if origin_seconds >= 0.0 && origin_seconds <= 3600.0 { .origin_connect_ms = to_int(origin_seconds * 1000.0) }
-      }
-      del(.trace); del(.origin_connect)
       protocol = downcase(to_string(.server_protocol) ?? "")
       .server_protocol = ""
       if protocol == "http/2.0" { .server_protocol = "h2" } else if protocol == "http/3.0" { .server_protocol = "h3" } else if starts_with(protocol, "http/1") { .server_protocol = "http/1.1" }

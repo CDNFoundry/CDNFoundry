@@ -17,23 +17,15 @@ final class DestinationData
 {
     /**
      * @param  array<string, mixed>  $input
-     * @return array{kind: string, name: string, datasets: list<string>, secrets: array<string, mixed>, hint: string, truncate: bool, signing_secret: ?string, sample_percent: ?int, trust_visitor: bool}
+     * @return array{kind: string, name: string, datasets: list<string>, secrets: array<string, mixed>, hint: string, truncate: bool, signing_secret: ?string}
      */
     public static function validate(array $input): array
     {
-        // A traces destination has one dataset, so it is not chosen.
-        $traces = ($input['kind'] ?? null) === 'otlp' && ($input['signal'] ?? null) === 'traces';
-        if ($traces) {
-            $input['datasets'] = [LogDatasets::TRACES];
-        }
         $v = Validator::make($input, [
             'kind' => ['required', Rule::in(LogPushDestination::KINDS)],
             'name' => ['required', 'string', 'max:100'],
             'datasets' => ['required', 'array', 'min:1', 'max:3'],
-            'datasets.*' => ['string', 'distinct', Rule::in($traces ? [LogDatasets::TRACES] : array_keys(LogDatasets::ALL))],
-            'signal' => ['sometimes', 'nullable', Rule::in(['logs', 'traces'])],
-            'sample_percent' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.($traces ? TraceExport::maxPercent() : 100)],
-            'trust_visitor_traceparent' => ['sometimes', 'boolean'],
+            'datasets.*' => ['string', 'distinct', Rule::in(array_keys(LogDatasets::ALL))],
             'truncate_client_ip' => ['sometimes', 'boolean'],
             'url' => ['required_if:kind,https', 'required_if:kind,otlp', 'nullable', 'string', 'max:2048'],
             'headers' => ['sometimes', 'nullable', 'array', 'max:'.OtlpHeaders::MAX],
@@ -66,7 +58,7 @@ final class DestinationData
                 $host = parse_url($v['url'], PHP_URL_HOST);
                 $hint = "HTTPS to {$host}";
             } elseif ($v['kind'] === 'otlp') {
-                $url = self::otlpUrl($v['url'], $traces ? 'traces' : 'logs');
+                $url = self::otlpUrl($v['url'], 'logs');
                 OutboundDestination::webhookTarget($url);
                 $secrets = ['url' => $url, 'headers' => $headers];
                 $hint = 'OTLP to '.parse_url($url, PHP_URL_HOST);
@@ -81,9 +73,7 @@ final class DestinationData
         }
 
         return ['kind' => $v['kind'], 'name' => $v['name'], 'datasets' => array_values($v['datasets']), 'secrets' => $secrets, 'hint' => $hint,
-            'truncate' => (bool) ($v['truncate_client_ip'] ?? false), 'signing_secret' => $signing,
-            'sample_percent' => $traces ? (int) ($v['sample_percent'] ?? TraceExport::DEFAULT_PERCENT) : null,
-            'trust_visitor' => $traces && (bool) ($v['trust_visitor_traceparent'] ?? false)];
+            'truncate' => (bool) ($v['truncate_client_ip'] ?? false), 'signing_secret' => $signing];
     }
 
     /**
@@ -102,12 +92,8 @@ final class DestinationData
     }
 
     /** Checks the per-domain and platform bounds. Run it inside the transaction that creates the destination, after locking the domain. */
-    public static function assertRoom(Domain $domain, bool $traces = false): void
+    public static function assertRoom(Domain $domain): void
     {
-        // The edges decide once per request, at one share, so a domain has one traces destination.
-        if ($traces && LogPushDestination::query()->where('domain_id', $domain->id)->whereNotNull('sample_percent')->exists()) {
-            throw ValidationException::withMessages(['signal' => 'A domain can have one traces destination.']);
-        }
         $settings = app(PlatformSettings::class);
         $perDomain = $settings->integer('log_push', 'max_destinations_per_domain');
         if (LogPushDestination::query()->where('domain_id', $domain->id)->count() >= $perDomain) {

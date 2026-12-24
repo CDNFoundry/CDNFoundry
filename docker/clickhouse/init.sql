@@ -70,11 +70,7 @@ CREATE TABLE IF NOT EXISTS cdnf.edge_events
     pop LowCardinality(String) DEFAULT '',
     region LowCardinality(String) DEFAULT '',
     security_class LowCardinality(String) DEFAULT '',
-    cell LowCardinality(String) DEFAULT '',
-    trace_id String DEFAULT '' CODEC(ZSTD(1)),
-    parent_span_id String DEFAULT '' CODEC(ZSTD(1)),
-    trace_start_ms UInt64 DEFAULT 0 CODEC(ZSTD(1)),
-    origin_connect_ms Nullable(UInt32) CODEC(ZSTD(1))
+    cell LowCardinality(String) DEFAULT ''
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(occurred_at)

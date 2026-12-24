@@ -40,7 +40,7 @@ final class LogPushSender
      *
      * @throws OtlpFailure
      */
-    public function otlp(LogPushDestination $destination, string $signal, string $body): array
+    public function otlp(LogPushDestination $destination, string $body): array
     {
         $secrets = $destination->secrets();
         $target = OutboundDestination::webhookTarget($secrets['url']);
@@ -64,7 +64,7 @@ final class LogPushSender
             throw $this->refusal($response, self::redact((string) ($json['message'] ?? ''), $headers));
         }
         $partial = is_array($json['partialSuccess'] ?? null) ? $json['partialSuccess'] : [];
-        $rejected = max(0, (int) ($partial[$signal === 'traces' ? 'rejectedSpans' : 'rejectedLogRecords'] ?? 0));
+        $rejected = max(0, (int) ($partial['rejectedLogRecords'] ?? 0));
 
         return ['bytes' => strlen($body), 'rejected' => $rejected, 'message' => $rejected > 0 ? self::redact((string) ($partial['errorMessage'] ?? ''), $headers) : null];
     }
