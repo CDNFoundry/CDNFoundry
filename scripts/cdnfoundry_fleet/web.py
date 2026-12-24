@@ -14,6 +14,7 @@ import json
 import re
 import secrets
 import socketserver
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -25,6 +26,7 @@ from . import manifest as mf
 from . import octane
 from .actions import Outcome, order_nodes
 from .checks import Check
+from .cli import EXIT_EXTERNAL, EXIT_OK
 from .common import FleetError, ValidationError
 from .engine import FleetEngine, StandbySetup, ha_action, ControlActions
 from . import management as mg
@@ -38,6 +40,7 @@ from . import web_inventory as wv
 from . import web_patches as wp
 from . import web_topology as wt
 from . import web_map as wm
+from . import web_commands as wc
 from . import topology as tp
 from . import network
 from .monitor import LiveHealth
@@ -913,10 +916,64 @@ class FleetWeb:
                 parts.append(f"<h3>Change the role to {esc(target)}</h3>" + self._lifecycle_plan(plan))
                 if not plan.refusal:
                     fields = f'<input type="hidden" name="role" value="{esc(target)}">' + (geo if target in nl.EDGE_ROLES and role not in nl.EDGE_ROLES else "")
+                    if role in nl.EDGE_ROLES:
+                        fields += '<label>Minimum drain (seconds)<input name="drain_seconds" type="number" min="0" max="86400" placeholder="300"><span class="tip"><span>Only used when the change stops a PoP.</span></span></label>'
                     parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/change-role", f"Change the role to {target}", fields=fields, confirm=f"{target.upper()} {name}"))
         return "".join(parts)
 
     def page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
+        code, body = self._page(path, query)
+        extra = self._forms(path) if code == 200 else ""
+        return code, body.replace("</main>", extra + "</main>", 1) if extra else body
+
+    def _forms(self, path: str) -> str:
+        """The forms for the commands of this page; a host's page shows the ones for its role."""
+        name = path.removeprefix("/nodes/") if path.startswith("/nodes/") else ""
+        if name:
+            if "/" in name:
+                return ""
+            state = self.read(lambda e: e.state())
+            node = state["nodes"].get(name)
+            forms = wc.on_page("node", node["role"]) if node else []
+            heading = "More for this node"
+        else:
+            forms = wc.on_page(path)
+            state = self.read(lambda e: e.state()) if forms else {}
+            node, heading = None, "Commands"
+        if not forms:
+            return ""
+        return f'<h2 id="commands">{heading}</h2>' + "".join(wc.render(c, state, self.csrf, node) for c in forms)
+
+    def _command_post(self, path: str, form: dict[str, str]) -> tuple[str, str]:
+        parts = path.split("/")
+        chosen, name = wc.BY_KEY.get(parts[2]), parts[3] if len(parts) > 3 else ""
+        if chosen is None or len(parts) > 4 or (chosen.page == "node") != bool(name):
+            raise ValidationError("Unknown action")
+        state = self.read(lambda e: e.state())
+        node = state["nodes"].get(name) if name else None
+        if name and (node is None or (chosen.roles and node["role"] not in chosen.roles)):
+            raise ValidationError("That action does not apply to this host")
+        word = chosen.confirm.format(node=name)
+        if word and form.get("confirm") != word:
+            raise ValidationError(f"Type exactly: {word}")
+        with tempfile.TemporaryDirectory(prefix="cdnf-check-") as scratch:  # refuse a bad value here, not in the job log
+            wc.parse(wc.build_argv(chosen, form, node, Path(scratch)))
+
+        def work(e: FleetEngine) -> Any:
+            code = wc.run(chosen, form, node, state_dir=e.work, repo_root=self.repo_root, output_dir=self.output_dir,
+                          transport=e.transport, tracker=e.progress, line=e.say)
+            if form.get("accept_unverified_release", "").strip():
+                self.vault.record("unverified-release", json.dumps({"command": chosen.argv[0], "reason": form["accept_unverified_release"].strip()[:500], "ok": code == EXIT_OK}))
+            if code == EXIT_OK:
+                return None
+            if code == EXIT_EXTERNAL:  # as on the command line: the journal and state are kept
+                return Outcome(False, [], failed=chosen.title, detail="it reported a problem; see the log")
+            raise ValidationError("Fleet refused this; see the log")
+
+        title = chosen.title + (f" ({name})" if name else "")
+        return f"/jobs/{self.run_job(title, work, ' '.join(chosen.argv)).id}", ""
+
+    def _page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
         flash = (query.get("msg") or [""])[0]
         if path.startswith("/jobs/"):
             job = self.jobs.get(path.split("/")[2])
@@ -1115,6 +1172,8 @@ class FleetWeb:
         def job(title: str, fn: Callable[[FleetEngine], Any], kind: str) -> tuple[str, str]:
             return f"/jobs/{self.run_job(title, fn, kind).id}", ""
 
+        if path.startswith("/commands/"):
+            return self._command_post(path, form)
         if path == "/management-networks/add":
             return self._sync("management-networks", lambda e: e.change_management_networks(add=form.get("networks", "")), "/config", "Management networks updated")
         if path == "/management-networks/remove":
@@ -1301,7 +1360,10 @@ class FleetWeb:
             if change == "change-role":
                 role = form.get("role", "")
                 need(f"{role.upper()} {name}")
-                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"))), "node-change-role")
+                seconds = int(form["drain_seconds"]) if form.get("drain_seconds") else None
+                if seconds is not None and not 0 <= seconds <= 86400:
+                    raise ValidationError("The minimum drain must be between 0 and 86400 seconds")
+                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"), drain_seconds=seconds)), "node-change-role")
             raise ValidationError("Unknown node change")
         if path.startswith("/nodes/") and path.endswith("/bootstrap"):
             name = path.split("/")[2]

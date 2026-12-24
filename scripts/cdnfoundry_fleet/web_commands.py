@@ -1,0 +1,446 @@
+"""Forms for the Fleet commands that have no page of their own.
+
+A form is a list of command-line options. Sending it builds the same argument list an operator would type and runs
+it through the command line's own entry point, so the engine actions, plans, refusals and journal are the same.
+The coverage test reads the command parser and fails when a command or an option has neither a form field here, a
+control named in ``EXISTING``, nor a reason in ``EXCEPTIONS``. A new option therefore needs one line in one of them.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import html
+import io
+import shutil
+import tempfile
+import threading
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Callable
+
+from .common import ValidationError
+from .state import ROLES
+
+MAX_LINES = 64
+MAX_TEXT = 64 * 1024
+
+# Options every command takes. They describe how the program was started, not what to change.
+COMMON_EXCEPTIONS = {
+    "--vault": "the vault is chosen when the page is started (web --vault)",
+    "--state-dir": "for development and tests only; it replaces the vault",
+    "--output-dir": "chosen when the page is started (web --output-dir)",
+    "--repo-root": "chosen when the page is started (web --repo-root)",
+    "--config": "a file of answers for the terminal questions; the forms are the answers",
+    "--non-interactive": "the page never asks questions in a terminal",
+    "--yes": "the page asks you to type a confirmation instead",
+    "--dry-run": "works only with --state-dir, not with the vault; the plan forms show what would change",
+}
+
+# (command, option or action) -> why it has no control. A command name alone covers all of its options.
+EXCEPTIONS: dict[tuple[str, str], str] = {
+    ("web", ""): "the command that starts this page",
+    ("init", ""): "the first-run page creates the vault and the plan; init is the same without hosts",
+    ("setup", "--no-render"): "the page renders the bundles; Render is a separate form on Config",
+    ("patches", "run"): "the timer's own entry point; Install does the same thing when you ask",
+    ("watch", "--interval"): "the page probes on the interval chosen when it starts (web --monitor-interval)",
+    ("configure-edge-registration", "--bootstrap-token-stdin"): "the token field passes the same value",
+    ("status", "--json"): "output for scripts; the page shows the same data",
+    ("doctor", "--json"): "output for scripts; the page shows the same data",
+    ("dns-names", "--json"): "output for scripts; the page shows the same data",
+    ("inventory", "--json"): "output for scripts; the page shows the same data",
+    ("network", "--json"): "output for scripts; the page shows the same data",
+    ("rollout", "--json"): "output for scripts; the page shows the same data",
+    ("security", "--json"): "output for scripts; the page shows the same data",
+    ("topology", "--json"): "output for scripts; the page shows the same data",
+    ("watch", "--json"): "output for scripts; the page shows the same data",
+    ("control status", "--json"): "output for scripts; the page shows the same data",
+    ("control check", "--json"): "output for scripts; the page shows the same data",
+    **{(f"control {name}", "--ssh-command"): "replaces the SSH program in tests; the page uses the vault's login and pinned host key"
+       for name in ("status", "check", "add-standby", "promote", "refresh-ingress", "demote", "switchover", "rejoin", "remove-standby")},
+}
+
+# Controls the pages already had: (command, option or action) -> (form action, field name or None for a button).
+# An empty form action means the page itself shows it.
+_FEATURE = "/config/feature/"
+EXISTING: dict[tuple[str, str], tuple[str, str | None]] = {
+    ("setup", "--operator-domain"): ("/setup", "operator_domain"),
+    ("setup", "--platform-domain"): ("/setup", "platform_domain"),
+    ("setup", "--release"): ("/setup", "release"),
+    ("setup", "--acme-email"): ("/setup", "acme_email"),
+    ("setup", "--preset"): ("/setup", "preset"),
+    ("setup", "--control-name"): ("/setup", "control_name"),
+    ("setup", "--control-hostname"): ("/setup", "control_hostname"),
+    ("setup", "--control-ipv4"): ("/setup", "control_ipv4"),
+    ("setup", "--control-region"): ("/setup", "control_region"),
+    ("setup", "--control-location"): ("/setup", "control_location"),
+    ("setup", "--dual-stack"): ("/setup", "dual_stack"),
+    ("list-nodes", ""): ("", None),
+    ("status", ""): ("", None),
+    ("doctor", ""): ("/check", None),
+    ("watch", ""): ("/live/refresh", None),
+    ("watch", "--once"): ("/live/refresh", None),
+    ("public-key", ""): ("", None),
+    ("node-ssh", "--node"): ("/nodes/", None),
+    ("node-ssh", "--host"): ("/nodes/", "ssh_host"),
+    ("node-ssh", "--ssh-port"): ("/nodes/", "ssh_port"),
+    ("node-ssh", "--ssh-user"): ("/nodes/", "ssh_user"),
+    ("ssh-defaults", ""): ("/deploy/ssh-defaults", None),
+    ("ssh-defaults", "--ssh-user"): ("/deploy/ssh-defaults", "ssh_user"),
+    ("ssh-defaults", "--ssh-port"): ("/deploy/ssh-defaults", "ssh_port"),
+    ("bootstrap", "--node"): ("/nodes/", None),
+    ("bootstrap", "--plan-only"): ("", None),
+    ("bootstrap", "--country"): ("/nodes/", "country"),
+    ("bootstrap", "--continent"): ("/nodes/", "continent"),
+    ("deploy", ""): ("/deploy/run", None),
+    ("deploy", "--plan-only"): ("/deploy/review", None),
+    ("deploy", "--location"): ("/deploy/review", "country:"),
+    ("dns-names", ""): ("", None),
+    ("dns-names", "--check"): ("/dns/check", None),
+    **{("management-tls", action): ("", None) for action in ("list", "ca")},
+    ("management-tls", "set"): ("/tls/set", None),
+    ("management-tls", "local"): ("/tls/local", None),
+    ("management-tls", "remove"): ("/tls/remove", None),
+    ("management-tls", "--name"): ("/tls/set", "name:"),
+    ("management-tls", "--cert-file"): ("/tls/set", "certificate"),
+    ("management-tls", "--key-file"): ("/tls/set", "key"),
+    ("management-networks", ""): ("", None),
+    ("management-networks", "--add"): ("/management-networks/add", "networks"),
+    ("management-networks", "--remove"): ("/management-networks/remove", "network"),
+    ("inventory", ""): ("", None),
+    ("inventory", "--refresh"): ("/inventory/refresh", None),
+    ("inventory", "--node"): ("/nodes/", None),
+    ("trust-release-key", "--key-file"): ("/upgrade/trust", "key"),
+    ("set-release", "--manifest"): ("/upgrade/first", "manifest"),
+    ("apply-config", ""): ("/config/apply", None),
+    ("apply-config", "--plan-only"): ("/config/plan", None),
+    ("recover", ""): ("/recover", None),
+    ("recover", "--node"): ("/nodes/", None),
+    ("rollback", ""): ("/rollback/run", None),
+    ("rollout", "resume"): ("/rollout/resume", None),
+    ("rollout", "rollback"): ("/rollout/rollback", None),
+    **{("configure-rollout", option): ("/rollout/settings", option[2:].replace("-", "_")) for option in (
+        "--mode", "--parallel-total", "--pop-share-percent", "--soak-seconds", "--error-rate-percent", "--p95-latency-ms", "--store-lag-seconds")},
+    ("configure-monitoring", "--mode"): (_FEATURE, "mode"),
+    ("configure-monitoring", "--host"): (_FEATURE, "host"),
+    ("configure-logs", "--mode"): (_FEATURE, "mode"),
+    ("configure-logs", "--host"): (_FEATURE, "host"),
+    ("configure-logs", "--endpoint"): (_FEATURE, "endpoint"),
+    ("configure-backups", "--mode"): (_FEATURE, "mode"),
+    ("configure-backups", "--repository"): (_FEATURE, "repository"),
+    ("configure-backups", "--region"): (_FEATURE, "region"),
+    ("configure-origin-probe", "--mode"): (_FEATURE, "mode"),
+    ("configure-upload-scanner", "--mode"): (_FEATURE, "mode"),
+    ("backup-now", ""): ("/backups/now", None),
+    ("backup-list", ""): ("/backups/refresh", None),
+    ("vault-backup", ""): ("/backups/vault", None),
+    ("restore", "--node"): ("/backups/restore", "node"),
+    ("restore", "--snapshot"): ("/backups/restore", "snapshot"),
+    ("restore", "--operation"): ("/backups/restore", "operation"),
+    ("restore", "--confirm"): ("/backups/restore", "confirm"),
+    ("restore", "--overwrite-live"): ("/backups/restore", "overwrite"),
+    ("vault-restore", "--snapshot"): ("/restore-vault", "snapshot"),
+    ("vault-restore", "--repository"): ("/restore-vault", "repository"),
+    ("vault-restore", "--password-file"): ("/restore-vault", "password"),
+    ("patches", "check"): ("/patches/check", None),
+    ("patches", "install"): ("/patches/install", None),
+    ("patches", "auto"): ("", None),
+    ("patches", "status"): ("", None),
+    ("patches", "on"): ("/patches/auto/on", None),
+    ("patches", "off"): ("/patches/auto/off", None),
+    ("patches", "resume"): ("/patches/auto/resume", None),
+    ("patches", "--window"): ("/patches/auto/on", "window"),
+    ("patches", "--passphrase-file"): ("/patches/auto/on", "passphrase_file"),
+    ("topology", "review"): ("", None),
+    ("topology", "--offline"): ("/topology/refresh", None),
+    ("node", "add"): ("/nodes/", None),
+    ("node", "remove"): ("/nodes/", None),
+    ("node", "change-role"): ("/nodes/", None),
+    ("node", "rollback"): ("/nodes/lifecycle/rollback", None),
+    ("node", "--country"): ("/nodes/", "country"),
+    ("node", "--continent"): ("/nodes/", "continent"),
+    ("node", "--drain-seconds"): ("/nodes/", "drain_seconds"),
+    ("node", "--role"): ("/nodes/", "role"),
+}
+
+
+@dataclass(frozen=True)
+class Field:
+    """One command option. kind: text, number, select, check, lines (the option repeats), csv (sent even when empty), file (pasted text written to a private temporary file), secret."""
+
+    option: str  # "--node", or a positional argument name such as "host"
+    label: str
+    kind: str = "text"
+    choices: str | tuple[str, ...] = ()  # literal values, "nodes", "nodes:edge,dns-edge", "pops" or "roles"
+    required: bool = False
+    hint: str = ""
+    placeholder: str = ""
+
+    @property
+    def name(self) -> str:
+        return self.option.lstrip("-").replace("-", "_")
+
+
+@dataclass(frozen=True)
+class Command:
+    key: str
+    page: str  # "/config", "/databases", or "node" for the page of one host
+    title: str
+    about: str
+    argv: tuple[str, ...]
+    fields: tuple[Field, ...] = ()
+    confirm: str = ""  # typed before the form is sent; "{node}" is the host of a node page
+    button: str = "Run"
+    node_option: str = ""  # on a node page, the option that receives the host name
+    roles: tuple[str, ...] = ()  # node pages only: the roles it applies to, empty for all
+    changed_only: bool = False  # send only the fields that differ from the host's record
+
+
+def command(key: str, page: str, title: str, about: str, argv: str, *fields: Field, **extra: Any) -> Command:
+    return Command(key, page, title, about, tuple(argv.split()), tuple(fields), **extra)
+
+
+def node_field(label: str = "Node", roles: str = "", option: str = "--node", required: bool = True) -> Field:
+    return Field(option, label, "select", f"nodes:{roles}" if roles else "nodes", required)
+
+
+def node_options() -> tuple[Field, ...]:
+    """Every option of add-node and update-node. None is required here: update-node sends only what changed."""
+    return (
+        Field("--role", "Role", "select", "roles"),
+        Field("--region", "Region", placeholder="eu"),
+        Field("--location", "Location", placeholder="frankfurt"),
+        Field("--pop", "PoP", hint="Hosts of one PoP update together. Empty: the host is its own PoP.", placeholder="fra-1"),
+        Field("--provider", "Provider", hint="Who owns the host or its network.", placeholder="example-cloud"),
+        Field("--hostname", "Host name", placeholder="edge-1.example.com"),
+        Field("--public-ipv4", "Public IPv4", placeholder="203.0.113.21"),
+        Field("--public-ipv6", "Public IPv6", placeholder="2001:db8::21"),
+        Field("--bind-ipv4", "Bind IPv4", placeholder="0.0.0.0"),
+        Field("--bind-ipv6", "Bind IPv6", placeholder="::"),
+        Field("--monitor-ipv4", "Monitoring IPv4", hint="The address monitoring reaches this host on.", placeholder="10.20.0.21"),
+        Field("--monitor-ipv6", "Monitoring IPv6", placeholder="2001:db8:20::21"),
+        Field("--log-ipv4", "Log IPv4", hint="The address the log collector reaches this host on.", placeholder="10.20.0.21"),
+        Field("--log-ipv6", "Log IPv6", placeholder="2001:db8:20::21"),
+        Field("--private-address", "Private address", placeholder="10.20.0.11"),
+        Field("--database-member", "Database member", "select", ("standby", "witness", "replica")),
+        Field("--application-server", "Application server", "select", ("fpm", "octane")),
+        Field("--release", "Release", placeholder="v1.0.0"),
+        Field("--extra-env", "Extra environment settings", "lines", hint="One KEY=VALUE per line.", placeholder="KEY=VALUE"),
+        Field("--disabled", "Keep in the plan and deploy nothing to it", "check"),
+        Field("--draining", "Draining: no new traffic", "check"),
+    )
+
+
+def build_argv(command_: Command, form: dict[str, str], node: dict[str, Any] | None, workdir: Path) -> list[str]:
+    """The command line for one sent form. Pasted file contents go to private files under workdir."""
+    positional: list[str] = []
+    options: list[str] = []
+    if node is not None and command_.node_option:
+        if command_.node_option.startswith("--"):
+            options.append(f"{command_.node_option}={node['name']}")
+        else:
+            positional.append(node["name"])
+    for field in command_.fields:
+        value = form.get(field.name, "")
+        if field.kind == "check":
+            if value and not (command_.changed_only and node is not None and _current(field, node) == "1"):
+                options.append(field.option)
+            continue
+        if len(value) > MAX_TEXT:
+            raise ValidationError(f"{field.label} is too long")
+        value = value.strip()
+        if command_.changed_only and node is not None and value == _current(field, node):
+            continue
+        if field.kind == "csv":  # the empty value is meaningful: it is sent too
+            options.append(f"{field.option}={value}")
+            continue
+        if not value:
+            if field.required:
+                raise ValidationError(f"{field.label} is required")
+            continue
+        if field.kind == "lines":
+            # Settings hold spaces, so they split on lines only; names and addresses also on spaces and commas.
+            items = value.splitlines() if field.option == "--extra-env" else value.replace(",", " ").split()
+            items = [item.strip() for item in items if item.strip()]
+            if len(items) > MAX_LINES:
+                raise ValidationError(f"{field.label}: give at most {MAX_LINES}")
+            options.extend(f"{field.option}={item}" for item in items)
+            continue
+        if field.kind in {"file", "secret"}:
+            handle, path = tempfile.mkstemp(dir=workdir)
+            with open(handle, "w", encoding="utf-8") as stream:
+                stream.write(value.replace("\r\n", "\n") + "\n")
+            value = path
+        if field.option.startswith("--"):
+            options.append(f"{field.option}={value}")
+        elif value.startswith("-"):
+            raise ValidationError(f"{field.label} cannot start with a dash")
+        else:
+            positional.append(value)
+    return [*command_.argv, *positional, *options]
+
+
+def _current(field: Field, node: dict[str, Any]) -> str:
+    """What the host's record holds for an update-node field, in the form's own spelling."""
+    if field.option == "--disabled":
+        return "" if node.get("enabled", True) else "1"
+    if field.option == "--draining":
+        return "1" if node.get("draining") else ""
+    if field.option == "--extra-env":
+        return "\n".join(f"{k}={v}" for k, v in sorted(node.get("extra_env", {}).items()))
+    return str(node.get(field.name) or "")
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    """Parse with the command line's own parser; its refusal becomes the page's refusal."""
+    from . import cli
+
+    errors = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(errors):
+            return cli.parser().parse_args(argv)
+    except SystemExit:
+        lines = errors.getvalue().strip().splitlines()
+        raise ValidationError(lines[-1].split("error: ", 1)[-1] if lines else "Check the values of the form") from None
+
+
+class _JobOutput(io.TextIOBase):
+    """Sends what the job's own thread prints to the job log; other threads keep the real stream."""
+
+    def __init__(self, original: Any, line: Callable[[str], None]) -> None:
+        self.original, self.line, self.owner, self.buffer = original, line, threading.get_ident(), ""
+
+    def write(self, text: str) -> int:
+        if threading.get_ident() != self.owner:
+            return self.original.write(text)
+        self.buffer += text
+        *done, self.buffer = self.buffer.split("\n")
+        for item in done:
+            self.line(item)
+        return len(text)
+
+    def done(self) -> None:
+        if self.buffer:
+            self.line(self.buffer)
+            self.buffer = ""
+
+
+def run(command_: Command, form: dict[str, str], node: dict[str, Any] | None, *, state_dir: Path, repo_root: Path,
+        output_dir: Path, transport: Any, tracker: Any, line: Callable[[str], None]) -> int:
+    """Run the command line in this process and return its exit code. Errors propagate as they do on the command line."""
+    import sys
+
+    from . import cli
+
+    scratch = Path(tempfile.mkdtemp(prefix="cdnf-form-"))
+    try:
+        argv = build_argv(command_, form, node, scratch)
+        args = parse(["--non-interactive", "--yes", f"--repo-root={repo_root}", f"--output-dir={output_dir}", *argv])
+        args.state_dir, args.transport, args.tracker = str(state_dir), transport, tracker
+        out, err = _JobOutput(sys.stdout, line), _JobOutput(sys.stderr, line)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):  # type: ignore[type-var]
+                return cli.execute(args)
+        finally:
+            out.done()
+            err.done()
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _options(field: Field, state: dict[str, Any]) -> list[str]:
+    if isinstance(field.choices, tuple):
+        return list(field.choices)
+    if field.choices == "roles":
+        return sorted(ROLES)
+    if field.choices == "pops":
+        return sorted({n.get("pop") or n["name"] for n in state["nodes"].values() if n["role"] in {"edge", "dns-edge"}})
+    wanted = set(field.choices.partition(":")[2].split(",")) - {""}
+    return sorted(name for name, n in state["nodes"].items() if not wanted or n["role"] in wanted)
+
+
+def _control(command_: Command, field: Field, state: dict[str, Any], node: dict[str, Any] | None) -> str:
+    esc = lambda value: html.escape(str(value))  # noqa: E731
+    attributes = f' name="{field.name}" data-testid="command-{command_.key}-{field.name}"'
+    if field.required:
+        attributes += " required"
+    value = _current(field, node) if command_.changed_only and node is not None else ""
+    tip = f'<span class="tip"><span>{esc(field.hint)}</span></span>' if field.hint else ""
+    if field.kind == "check":
+        return f'<label class="check"><input type="checkbox" value="1"{attributes}{" checked" if value else ""}>{esc(field.label)}{tip}</label>'
+    if field.kind == "select":
+        blank = "" if field.required else '<option value="">Not set</option>'
+        items = "".join(f'<option value="{esc(o)}"{" selected" if o == value else ""}>{esc(o)}</option>' for o in _options(field, state))
+        return f'<label>{esc(field.label)}<select{attributes}>{blank}{items}</select>{tip}</label>'
+    placeholder = f' placeholder="{esc(field.placeholder)}"' if field.placeholder else ""
+    if field.kind in {"lines", "file"}:
+        return f'<label>{esc(field.label)}<textarea rows="3" spellcheck="false"{attributes}{placeholder}>{esc(value)}</textarea>{tip}</label>'
+    kind = {"number": "number", "secret": "password"}.get(field.kind, "text")
+    step = ' step="any"' if field.kind == "number" else ""
+    return f'<label>{esc(field.label)}<input type="{kind}"{step} autocomplete="off" value="{esc(value)}"{attributes}{placeholder}>{tip}</label>'
+
+
+def render(command_: Command, state: dict[str, Any], csrf: str, node: dict[str, Any] | None = None) -> str:
+    """One collapsed form: the title opens it, one line says what it does, and a change asks for a typed confirmation."""
+    esc = lambda value: html.escape(str(value))  # noqa: E731
+    action = f"/commands/{command_.key}" + (f"/{node['name']}" if node is not None else "")
+    fields = "".join(_control(command_, field, state, node) for field in command_.fields)
+    word = command_.confirm.format(node=node["name"] if node is not None else "")
+    typed = (f'<label>Type <b>{esc(word)}</b> to confirm<input name="confirm" required autocomplete="off" pattern="{esc(word)}" placeholder="{esc(word)}" data-testid="command-{command_.key}-confirm"></label>') if word else ""
+    return (f'<details class="help" data-testid="command-{command_.key}"><summary>{esc(command_.title)}</summary><p>{esc(command_.about)}</p>'
+            f'<form class="stack" method="post" action="{esc(action)}"><input type="hidden" name="csrf" value="{esc(csrf)}">{fields}{typed}'
+            f'<button data-testid="command-{command_.key}-submit">{esc(command_.button)}</button></form></details>')
+
+
+def on_page(page: str, role: str = "") -> list[Command]:
+    return [c for c in COMMANDS if c.page == page and (not c.roles or role in c.roles)]
+
+
+def _build() -> tuple[Command, ...]:
+    found: list[Command] = []
+    for module in _GROUPS:
+        found.extend(module)
+    keys = [c.key for c in found]
+    if len(keys) != len(set(keys)):
+        raise RuntimeError("Two Fleet web forms share a key")
+    return tuple(found)
+
+
+# -- hosts ----------------------------------------------------------------------------------------------------
+NODES = (
+    command("add-node", "/nodes", "Add a node with every option", "Adds the host to the plan. Nothing is installed.", "add-node",
+            Field("--node", "Name", required=True, placeholder="edge-fra-1"),
+            *(replace(f, required=True) if f.option in {"--role", "--region", "--location", "--public-ipv4"} else f for f in node_options()),
+            button="Add node"),
+    command("adopt-existing", "/nodes", "Adopt an existing host", "Imports a host that already runs, with the credentials from its .env file.", "adopt-existing",
+            Field("--node", "Name", required=True, placeholder="control-1"), Field("--role", "Role", "select", "roles", True),
+            Field("--region", "Region", required=True, placeholder="eu"), Field("--location", "Location", required=True, placeholder="frankfurt"),
+            Field("--hostname", "Host name", placeholder="control-1.example.com"), Field("--public-ipv4", "Public IPv4", required=True, placeholder="203.0.113.10"),
+            Field("--public-ipv6", "Public IPv6", placeholder="2001:db8::10"), Field("--bind-ipv4", "Bind IPv4", placeholder="0.0.0.0"),
+            Field("--env-file", "Contents of the .env file", "file", required=True), button="Adopt host"),
+    command("show-start-order", "/nodes", "Show the start order", "The order in which hosts are started.", "show-start-order", button="Show"),
+    command("nameservers", "/nodes", "Record where ns1 and ns2 point", "Records which DNS nodes answer for the two platform nameserver names, after you moved them at your registrar.", "node nameservers",
+            Field("--ns1", "DNS node for ns1", "select", "nodes:dns,dns-edge", True), Field("--ns2", "DNS node for ns2", "select", "nodes:dns,dns-edge", True),
+            confirm="RECORD", button="Record"),
+    command("shared-address", "/nodes", "Record a shared nameserver address", "Records which DNS nodes announce one shared address. Fleet never announces or withdraws a route.", "node nameservers",
+            Field("--address", "Shared address", required=True, placeholder="192.0.2.53"),
+            Field("--nodes", "DNS nodes that announce it", placeholder="dns-1,dns-2", hint="Comma separated, at least two."),
+            Field("--forget", "Drop the record of this address", "check"), confirm="RECORD", button="Record"),
+    command("update-node", "node", "Change the settings of this node", "Changes the plan. Deploy the changes afterwards; only the fields you changed are saved.", "update-node",
+            *node_options(), node_option="--node", changed_only=True, button="Save changes"),
+    command("remove-node", "node", "Remove from the plan only", "Forgets the host. It is not stopped or cleaned; to take a serving host out without interrupting traffic use the change above.", "remove-node",
+            node_option="--node", confirm="REMOVE {node}", button="Remove from the plan"),
+    command("edge-registration", "node", "Enter an edge identity by hand", "Stores an identity and one-time token made in the Admin panel. Installation normally does this itself.", "configure-edge-registration",
+            Field("--edge-id", "Edge ID", required=True, placeholder="00000000-0000-0000-0000-000000000000"),
+            Field("--bootstrap-token-file", "One-time token", "secret", required=True), node_option="--node", roles=("edge", "dns-edge", "dns", "hub"), button="Store"),
+    command("clear-edge-token", "node", "Remove the stored one-time token", "Use after the node has enrolled.", "clear-edge-bootstrap-token",
+            node_option="--node", roles=("edge", "dns-edge", "dns", "hub"), button="Remove token"),
+    command("node-status", "node", "Show this node in Fleet and the control plane", "Reads both records.", "node status", node_option="--node", button="Show"),
+    command("node-plan", "node", "Show a change plan", "Shows what adding, removing or re-roling this node would do. Nothing runs.", "node plan",
+            Field("--change", "Change", "select", ("add", "remove", "change-role"), True), Field("--role", "New role", "select", ("edge", "dns", "dns-edge")),
+            node_option="--node", button="Show plan"),
+    command("test-connection", "node", "Test the connection", "Logs in over SSH and changes nothing.", "test-connection", node_option="--node", button="Test"),
+)
+
+_GROUPS: list[tuple[Command, ...]] = [NODES]
+COMMANDS = _build()
+BY_KEY = {c.key: c for c in COMMANDS}
