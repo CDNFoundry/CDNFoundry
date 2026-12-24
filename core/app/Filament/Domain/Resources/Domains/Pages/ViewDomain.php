@@ -16,6 +16,7 @@ use App\Http\Controllers\AiProtectionController;
 use App\Http\Controllers\ApiSchemaController;
 use App\Http\Controllers\ClientReputationSharingController;
 use App\Http\Controllers\ClientSecurityController;
+use App\Http\Controllers\CrawlerSettingsController;
 use App\Http\Controllers\CredentialCheckController;
 use App\Http\Controllers\DetectionSettingsController;
 use App\Http\Controllers\DnsDeploymentController;
@@ -43,6 +44,7 @@ use App\Support\ApiSchemaData;
 use App\Support\BindZone;
 use App\Support\CacheDecisionExplanation;
 use App\Support\CachePolicy;
+use App\Support\Crawlers\CrawlerRanges;
 use App\Support\CredentialCheckData;
 use App\Support\DnsZoneImporter;
 use App\Support\DomainNameserverVerification;
@@ -691,6 +693,31 @@ class ViewDomain extends ViewRecord
                     $this->record->refresh();
                     Notification::make()->success()->title('AI protection saved')->body('Add a rule on Prompt injection score or Personal data in prompt to log or block.')->send();
                 }),
+            Action::make('crawlers')->label('Verified crawlers')->icon('phosphor-robot')->extraAttributes(['data-testid' => 'crawlers-action'])
+                ->visible(fn (): bool => app(CrawlerRanges::class)->enabled() || $this->domain()->crawlers !== null)
+                ->modalHeading('Let verified crawlers skip the challenge')
+                ->modalDescription(fn (): string => (app(CrawlerRanges::class)->enabled() ? '' : 'The administrator has turned verified crawlers off, so this choice has no effect now. ')
+                    .'A crawler is verified by its address, not by its name. It skips the challenge only: firewall rules, the WAF, rate limits and your block rules still apply.')
+                ->extraModalFooterActions(fn (): array => $this->turnOffAction('crawlers', CrawlerSettingsController::class, 'Verified crawlers turned off', 'Turn off'))
+                ->schema([
+                    Toggle::make('search')->label(FilamentHelp::label('Search engines', self::crawlerNames('search'))),
+                    Toggle::make('ai')->label(FilamentHelp::label('AI crawlers', self::crawlerNames('ai'))),
+                    Select::make('false_action')->label(FilamentHelp::label('False crawlers', 'A visitor that uses the name of a crawler from an address its operator does not list. Only crawlers with a complete list count, today those of DuckDuckGo over IPv4. Start with Log and read Security events before you choose Challenge or Block.'))
+                        ->options(['log' => 'Log', 'challenge' => 'Challenge', 'block' => 'Block'])->required()->selectablePlaceholder(false)
+                        ->visible(fn (): bool => CrawlerRanges::falseCrawlerAvailable()),
+                ])->fillForm(fn (): array => $this->record->crawlers ?? ['search' => true, 'ai' => false, 'false_action' => 'log'])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(CrawlerSettingsController::class)->update(request()->merge($data), $this->domain());
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn (array $messages, string $field): array => ["mountedActions.0.data.$field" => $messages])->all());
+                    } catch (HttpException $exception) {
+                        Notification::make()->danger()->title('Nothing was changed')->body($exception->getMessage())->persistent()->send();
+                        $action->halt();
+                    }
+                    $this->record->refresh();
+                    Notification::make()->success()->title('Verified crawlers saved')->body('The edges apply the choice within a few minutes.')->send();
+                }),
             Action::make('apiSchema')->label('API schema')->icon('phosphor-brackets-curly')->extraAttributes(['data-testid' => 'api-schema-action'])
                 ->modalHeading('Check requests against an OpenAPI schema')
                 ->modalDescription(fn (): string => 'Paste an OpenAPI 3 document as JSON. The control plane keeps only a table of paths, methods, and parameters, up to '.ApiSchemaData::MAXIMUM_OPERATIONS.' operations. The cell sets API schema violation on requests that do not fit it; add a rule on that field to log or block them.'
@@ -978,12 +1005,12 @@ class ViewDomain extends ViewRecord
         ];
         // Long forms open as a right-side sheet; a form of one or two fields opens as a small centered dialog.
         $sheets = ['explainCache', 'importZone', 'proxyDefaults', 'cacheSettings', 'uploadCertificate', 'securitySettings', 'wafProfile', 'safeUpload', 'credentialCheck', 'sensitiveDataCheck', 'aiProtection', 'apiSchema', 'jwtValidation', 'clientSecurity'];
-        $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'startIncident', 'startMaintenance', 'rollbackProxy'];
+        $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'crawlers', 'startIncident', 'startMaintenance', 'rollbackProxy'];
 
         // Every form names what its button does; a generic "Submit" never shows.
         $submit = ['importZone' => 'Import', 'uploadCertificate' => 'Upload', 'tlsMode' => 'Save', 'developmentMode' => 'Turn on', 'startMaintenance' => 'Start maintenance',
             'moveEdgePool' => 'Move', 'rollbackProxy' => 'Roll back', 'proxyDefaults' => 'Save', 'cacheSettings' => 'Save', 'securitySettings' => 'Save', 'wafProfile' => 'Save', 'safeUpload' => 'Save',
-            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'rawRequestRows' => 'Save'];
+            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'crawlers' => 'Save', 'rawRequestRows' => 'Save'];
 
         // Before the nameservers are verified only the delegation, the DNS records, and the domain itself can be changed.
         $beforeVerification = ['verifyNameservers', 'forceVerifyNameservers', 'importZone', 'exportZone', 'activate', 'disable', 'deleteDomain'];
@@ -1031,6 +1058,11 @@ class ViewDomain extends ViewRecord
     public function canShowDomainAction(string $name): bool
     {
         return $this->getAction($name, isMounting: false)?->isVisible() === true;
+    }
+
+    private static function crawlerNames(string $group): string
+    {
+        return collect(config('crawlers.crawlers'))->where('group', $group)->pluck('label')->implode(', ').'.';
     }
 
     /**

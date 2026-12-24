@@ -234,7 +234,7 @@ class CheckDomainNameservers implements ShouldBeUnique, ShouldQueue
         foreach (self::assignedUsers($domain) as $user) {
             if (! $user->isDisabled()) {
                 $notice = Notification::make()->title($title)->body($body);
-                ($good ? $notice->success() : $notice->warning())->sendToDatabase($user);
+                $user->showNotice($good ? $notice->success() : $notice->warning());
             }
         }
     }

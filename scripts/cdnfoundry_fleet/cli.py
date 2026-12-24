@@ -997,7 +997,7 @@ def execute(args: argparse.Namespace) -> int:
             if args.control_action in {"add-standby", "refresh-ingress"} and not args.dry_run:
                 from .engine import FleetEngine, ha_action
 
-                engine = FleetEngine(state_dir, Path(args.repo_root), output_dir, say=lambda m: print(m, flush=True))
+                engine = FleetEngine(state_dir, Path(args.repo_root), output_dir, say=lambda m: print(m, flush=True), transport=getattr(args, "transport", None))
                 options = {k: v for k, v in vars(args).items() if k in {"name", "ssh_port", "ssh_user", "replication_address", "active_replication_address",
                                                                        "ingress_certificate", "ingress_key", "public_ipv6", "region", "bind_ipv4", "bind_ipv6"}}
                 if args.control_action == "add-standby":
@@ -1009,7 +1009,7 @@ def execute(args: argparse.Namespace) -> int:
                 from .engine import VaultRunner
                 from .ssh import SshTransport, load_targets
 
-                runner = VaultRunner(SshTransport(state_dir), load_targets(state_dir), args.deploy_dir)
+                runner = VaultRunner(getattr(args, "transport", None) or SshTransport(state_dir), load_targets(state_dir), args.deploy_dir)
             print(json.dumps(control_cli.execute(args, store, output_dir, runner=runner), indent=2))
         return EXIT_OK
 
@@ -1395,6 +1395,8 @@ def _engine_command(args: argparse.Namespace, store: FleetState, output_dir: Pat
 
     from .progress import BarWriter, TerminalBar, Tracker, graceful_stop
 
+    if getattr(args, "tracker", None) is not None:  # Fleet web: the job page draws the steps and collects the output
+        return _engine_command_body(args, store, output_dir, args.tracker)
     tracker = Tracker()
     bar = TerminalBar(sys.stdout, sys.stdout.isatty())
     tracker.listeners.append(bar)
@@ -1661,7 +1663,7 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
     from . import management
     from .engine import ControlActions, FleetEngine
 
-    engine = FleetEngine(store.state_dir, Path(args.repo_root), output_dir, say=tracker.line, progress=tracker)
+    engine = FleetEngine(store.state_dir, Path(args.repo_root), output_dir, say=tracker.line, progress=tracker, transport=getattr(args, "transport", None))
 
     def outcome(out: Any) -> int:
         report = {"ok": out.ok, "failed": out.failed, "detail": out.detail, "rolled_back": out.rolled_back, "steps_done": len(out.done)}

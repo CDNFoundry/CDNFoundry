@@ -113,6 +113,8 @@ class WebGate:
                 return "/", ""
             if path == "/setup" and not self.vault_path.exists():
                 return self._create(form)
+            if path == "/restore-vault" and not self.vault_path.exists():
+                return self._restore(form)
         raise ValidationError("That action is not available yet")
 
     # -- forms -------------------------------------------------------------------------------------------
@@ -145,6 +147,9 @@ class WebGate:
             + "<h2>Control host</h2>"
             + self._field("Name", "control_name", required="", value="control-1", placeholder="control-1", pattern="[a-z0-9][a-z0-9-]*")
             + self._field("Public IPv4", "control_ipv4", required="", placeholder="203.0.113.5")
+            + self._field("Region", "control_region", value="global", placeholder="eu")
+            + self._field("Location", "control_location", value="primary", placeholder="frankfurt")
+            + '<label class="check"><input type="checkbox" name="dual_stack" value="1">Plan IPv4 and IPv6 on every node</label>'
             + self._field("Host name", "control_hostname", placeholder="control-1.cdn.example.com", hint="Leave empty to use name.operator-domain.")
             + "<h2>Other hosts</h2>"
             + '<label>One host per line: name role ipv4 [region]<textarea name="nodes" rows="5" spellcheck="false" '
@@ -154,7 +159,30 @@ class WebGate:
             + self._field("SSH user for all hosts", "ssh_user", required="", value="root")
             + self._field("SSH port for all hosts", "ssh_port", type="number", min_="1", max_="65535", required="", value="22")
             + '<button class="primary">Create fleet</button></form>'
-        ).replace("min_=", "min=").replace("max_=", "max=")
+        ).replace("min_=", "min=").replace("max_=", "max=") + self._restore_form()
+
+    def _restore_form(self) -> str:
+        return ('<details class="help" data-testid="setup-restore"><summary>Restore a vault from a backup instead</summary>'
+                "<p>Reads the Fleet vault from your restic repository onto this computer. The passphrase is the one the vault had.</p>"
+                f'<form class="stack" method="post" action="/restore-vault"><input type="hidden" name="csrf" value="{esc(self.csrf)}">'
+                + self._field("Backup repository", "repository", required="", placeholder="s3:https://s3.example.com/fleet-backups")
+                + self._field("Repository password", "password", type="password", required="", autocomplete="off")
+                + self._field("Snapshot", "snapshot", value="latest", placeholder="latest")
+                + self._field("Vault passphrase", "passphrase", type="password", required="", autocomplete="current-password")
+                + "<button>Restore vault</button></form></details>")
+
+    def _restore(self, form: dict[str, str]) -> tuple[str, str]:
+        from .vault_backup import restic_env, restore_vault
+
+        repository, password = form.get("repository", "").strip(), form.get("password", "")
+        if not repository or not password:
+            raise ValidationError("Enter the backup repository and its password")
+        restore_vault(self.vault_path, restic_env(repository, password), form.get("snapshot", "").strip() or "latest")
+        try:
+            self.open(form.get("passphrase", ""))
+        except FleetError as exc:
+            raise ValidationError("The vault was restored, but that passphrase does not unlock it. Reload the page and unlock it.") from exc
+        return "/", "Vault restored"
 
     # -- creation ----------------------------------------------------------------------------------------
     def _create(self, form: dict[str, str]) -> tuple[str, str]:
@@ -170,7 +198,8 @@ class WebGate:
         if not NODE_NAME.match(control):
             raise ValidationError("The control host name may use lowercase letters, digits, and dashes only")
         ssh_user, ssh_port = form.get("ssh_user", "root").strip() or "root", int(form.get("ssh_port", "22"))
-        nodes = [{"name": control, "role": "control", "region": "global", "location": "primary",
+        region, location = form.get("control_region", "").strip() or "global", form.get("control_location", "").strip() or "primary"
+        nodes = [{"name": control, "role": "control", "region": region, "location": location,
                   "hostname": form.get("control_hostname", "").strip() or f"{control}.{operator}",
                   "public_ipv4": form.get("control_ipv4", "").strip(), "bind_ipv4": "0.0.0.0"}]
         nodes += parse_extra_nodes(form.get("nodes", ""), operator)
@@ -184,7 +213,7 @@ class WebGate:
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise ValidationError("Enter a valid admin email for Let's Encrypt, for example admin@example.com")
         config = {"global": {"operator_domain": operator, "platform_domain": form.get("platform_domain", "").strip().lower(),
-                             "release": form.get("release", "").strip(), "acme_email": form.get("acme_email", "").strip()},
+                             "release": form.get("release", "").strip(), "acme_email": form.get("acme_email", "").strip(), "ipv6": bool(form.get("dual_stack"))},
                   "preset": preset, "nodes": nodes}
         vault = Vault(self.vault_path, passphrase)
         vault.create()  # also checks the passphrase length

@@ -30,7 +30,8 @@ class BackupApiTest extends TestCase
         $response = $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())->postJson('/api/admin/backups')->assertAccepted();
         Queue::assertPushed(CreateControlBackup::class, fn ($job) => $job->backupId === $response->json('data.backup_id'));
         $this->assertDatabaseHas('audit_logs', ['action' => 'backup.create_requested']);
-        $this->actingAs($admin)->getJson('/api/admin/backups')->assertOk()->assertJsonPath('data.0.status', 'pending');
+        Backup::query()->forceCreate(['id' => '01900000-0000-7000-8000-000000000000', 'status' => 'failed']);
+        $this->actingAs($admin)->getJson('/api/admin/backups')->assertOk()->assertJsonPath('data.0.status', 'pending')->assertJsonPath('data.1.status', 'failed');
     }
 
     public function test_restore_requires_exact_confirmation_reauthentication_and_preflight(): void

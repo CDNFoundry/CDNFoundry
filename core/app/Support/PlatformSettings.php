@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
+use App\Jobs\RefreshCrawlerRanges;
 use App\Models\AuditLog;
 use App\Models\LogPushDestination;
 use App\Models\Operation;
@@ -239,6 +240,10 @@ final class PlatformSettings
         $this->loaded[$group] = $result['setting'];
         if ($result['operation'] !== null) {
             self::dispatchOperation($result['operation']);
+        }
+        if ($group === 'crawlers' && $result['setting']->wasChanged('values') && $result['setting']->getAttribute('values')['enabled'] === true) {
+            // The lists are wanted now, not at the next hourly run.
+            RefreshCrawlerRanges::dispatch()->afterCommit();
         }
 
         return $result;

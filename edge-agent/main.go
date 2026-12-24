@@ -74,6 +74,10 @@ type generationMismatchReport struct {
 	suppressed uint64
 }
 type client struct {
+	// securityTotals holds this agent's own running totals, which never go down when a cell restarts or stops reporting a reason.
+	securityTotals map[securityKey]*securityTotal
+	// securityStarted overrides the start of the process as the moment this agent began to count.
+	securityStarted time.Time
 	// reportedSecurity holds the security-event totals the control plane last accepted, so a heartbeat carries only what changed.
 	reportedSecurity map[securityKey]float64
 	// reportedSecurityAt is, per domain, the count of the accepted heartbeat that last carried it, so the domain reported longest ago goes first.
@@ -109,6 +113,10 @@ type client struct {
 	originPolicy                       originPolicy
 	originPolicyChecksum               string
 	originPolicyLoaded                 bool
+	crawlers                           crawlerRanges
+	crawlersChecksum                   string
+	crawlersLoaded                     bool
+	crawlersFetched                    time.Time
 	storedDigests                      map[string]string
 	dns                                dnsState
 	dnsAPIURL, dnsAPIKey               string
@@ -177,9 +185,14 @@ func main() {
 		return
 	}
 	hubMode := len(os.Args) == 2 && os.Args[1] == "--hub"
+	// A DNS-only host: the agent sets up and pulls the zones of the node-local PowerDNS and nothing else.
+	dnsMode := len(os.Args) == 2 && os.Args[1] == "--dns"
 	runtimeDir := env("EDGE_RUNTIME_DIR", "")
-	if !hubMode {
+	if !hubMode && !dnsMode {
 		runtimeDir = required("EDGE_RUNTIME_DIR")
+	}
+	if dnsMode {
+		required("EDGE_DNS_API_URL")
 	}
 	c := &client{
 		base: strings.TrimRight(required("EDGE_CONTROL_URL"), "/"), dir: env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent"),
@@ -278,6 +291,14 @@ func main() {
 		if err := c.runHub(ctx); err != nil {
 			fatal(err)
 		}
+		return
+	}
+	if dnsMode {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		c.lifetime = ctx
+		logger.Info("edge agent started", "event", "service_started", "edge_id", c.id.EdgeID, "version", version, "mode", "dns")
+		c.runDNSNode(ctx)
 		return
 	}
 	c.restoreHostBindings()
@@ -1007,14 +1028,22 @@ func (c *client) loadOrRegister() error {
 		}
 	}
 	edgeID := required("EDGE_ID")
-	if c.id.EdgeID != "" && c.id.EdgeID != edgeID {
-		return errors.New("EDGE_ID does not match the persisted edge identity")
+	// A role change retires the host's row and enrolls it again under a new ID, while the state volume keeps the old
+	// identity. Only the control plane can say that the old one is retired; until it does, nothing here is replaced.
+	previous := ""
+	if c.id.EdgeID != edgeID {
+		previous = c.id.EdgeID
 	}
 	pendingPath := filepath.Join(c.dir, "pending-registration.json")
 	var pending struct {
 		EdgeID, CSR, PrivateKey string
 	}
-	if err := c.readAgentSecret(pendingPath, &pending); err == nil {
+	err := c.readAgentSecret(pendingPath, &pending)
+	// A registration started for another ID never became an identity and cannot be finished with this token.
+	if err == nil && pending.EdgeID != edgeID && pending.EdgeID != "" {
+		pending.EdgeID, pending.CSR, pending.PrivateKey, err = "", "", "", os.ErrNotExist
+	}
+	if err == nil {
 		if pending.EdgeID != edgeID || pending.CSR == "" || pending.PrivateKey == "" {
 			return errors.New("invalid pending edge registration; rotate the bootstrap identity")
 		}
@@ -1032,12 +1061,25 @@ func (c *client) loadOrRegister() error {
 	}
 	bootstrapToken = required("EDGE_BOOTSTRAP_TOKEN")
 	body := map[string]any{"edge_id": edgeID, "bootstrap_token": bootstrapToken, "agent_version": version, "certificate_request": pending.CSR}
+	if previous != "" {
+		body["previous_edge_id"] = previous
+	}
 	// Explicit decode avoids relying on field-name matching for snake_case.
 	var raw struct {
 		Data map[string]string `json:"data"`
 	}
 	if err := c.request("POST", "/edge/v1/register", body, &raw, false); err != nil {
 		return err
+	}
+	if previous != "" {
+		if raw.Data["previous_identity_retired"] != "true" {
+			return errors.New("the control plane did not confirm that the persisted edge identity is retired; it is kept")
+		}
+		// The new identity starts like one on an empty volume: what was acknowledged or applied belonged to the old row.
+		if err := c.clearRetiredState(); err != nil {
+			return err
+		}
+		logger.Info("retired edge identity replaced", "event", "edge_identity_replaced", "edge_id", raw.Data["edge_id"], "previous_edge_id", previous)
 	}
 	c.id = identity{
 		EdgeID: raw.Data["edge_id"], Certificate: raw.Data["identity_certificate"], PrivateKey: pending.PrivateKey,
@@ -1050,6 +1092,20 @@ func (c *client) loadOrRegister() error {
 		return err
 	}
 	return nil
+}
+
+// clearRetiredState removes the files of a retired identity and keeps the directories. identity.json is overwritten by
+// the caller afterwards, so an interrupted replacement is asked about again.
+func (c *client) clearRetiredState() error {
+	return filepath.WalkDir(c.dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		if path == filepath.Join(c.dir, "identity.json") || path == filepath.Join(c.dir, "pending-registration.json") {
+			return nil
+		}
+		return os.Remove(path)
+	})
 }
 
 func hashToken(token string) string {
@@ -1109,6 +1165,7 @@ func (c *client) sync() error {
 	if err != nil {
 		return err
 	}
+	crawlersChanged := c.syncCrawlerRanges()
 	current, err := c.loadStoredState()
 	if errors.Is(err, os.ErrNotExist) {
 		return c.full()
@@ -1119,8 +1176,8 @@ func (c *client) sync() error {
 	if err := c.ensureDerivedRuntime(current); err != nil {
 		return err
 	}
-	if policyChanged {
-		// Only the agent recompiles; no domain artifact changes when the policy does.
+	if policyChanged || crawlersChanged {
+		// Only the agent recompiles; no domain artifact changes when the policy or the crawler data set does.
 		if err := c.activate(current); err != nil {
 			return err
 		}
@@ -1482,6 +1539,7 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 				return candidateError{err}
 			}
 		}
+		applyCrawlerRanges(pools, c.crawlers)
 		if err := c.writeCellRuntimesAt(candidate, s.Sequence, pools); err != nil {
 			return err
 		}
@@ -2334,17 +2392,18 @@ func (c *client) runtimeStatus() ([]map[string]any, []map[string]any, []map[stri
 		}
 		for _, failure := range decoded.Data {
 			if len(failures) >= 100 {
-				return cells, failures, mergeSecurityEvents(security)
+				return cells, failures, c.totalSecurityEvents(mergeSecurityEvents(security))
 			}
 			failures = append(failures, failure)
 		}
 		// Every cell's events are kept here; heartbeat chooses fairly among those that changed.
+		c.countSecurityEvents(cellName, decoded.Security, sampledAt)
 		security = append(security, decoded.Security...)
 	}
 	if cellsWithHeadroom > 0 && cellsWithHeadroom == len(c.statusURLs) {
 		c.probeHeadroomAt = sampledAt
 	}
-	return cells, failures, mergeSecurityEvents(security)
+	return cells, failures, c.totalSecurityEvents(mergeSecurityEvents(security))
 }
 
 // The cells of a host share one scanner, so one report describes it: a cell that cannot reach it wins over one that can,
