@@ -7,6 +7,8 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-24
+
 ### Added
 
 - **Fleet adds, removes and changes nodes without an interruption**: PoPs, DNS nodes and hubs, from `cdnfoundry-fleet node`
