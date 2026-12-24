@@ -863,6 +863,28 @@ keeps its own answer.
 | Tests | PHP tests: off by default, administrator only, names, conflicts, import and export, and the switch turned off with records in place. E2e over IPv4 and IPv6 with real PowerDNS and DNSdist, for exact names, wildcard names, names with other record types and a separately added subdomain. A real cell and gateway for proxied names, certificates, purge and a flood of invented hostnames. Browser specs for the setting and the record form in both themes and sizes. |
 | Docs | DNS records reference, the DNS guide, proxy and origins, TLS, platform settings, limits, both handbooks, the API reference, and troubleshooting. |
 
+### FEAT-26: the Investigate page opens with a summary
+
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-24. It extends FEAT-12.
+
+Today the Investigate page opens with a search box and one line of help. The rest is empty until you search, so you have to know
+already what to look for.
+
+**Example.** An administrator opens Investigate after an alert. Before typing, they see that one address was refused 4,000 times
+in the last 24 hours, mostly on one hostname and by one rule. They select the address, and its report opens.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The page opens with a short summary of the last 24 hours above the fold, under the search box. Each value in it starts the search for that value. After a search, the report replaces the summary. |
+| Content | (1) Totals: requests, refused, challenged, and the change against the 24 hours before. (2) The addresses, AS numbers, countries and hostnames with the most refused or challenged requests, at most five of each. (3) The rules that acted most. (4) How many of those addresses are in a public threat list, when a list is on. The first step is to choose from these with a drawing for the owner, so the page stays short. |
+| Scope | An administrator sees all domains. A domain user sees only the domains assigned to them, and the same values are masked as in a report. |
+| No data | A new or quiet platform says that nothing was refused, and still shows its totals and three example searches. Numbers are never invented. |
+| Bounds | The search box shows at once and the summary loads after it. The summary reads rollups or a stored result where they have the value. Its queries share one time budget, as a search does, and its result is kept for a short time for each scope, so opening the page often costs ClickHouse little. It does not count as a search in the limit for each user. |
+| ClickHouse is down | The page opens, the search box stays, and the summary says that its data is unavailable. |
+| Durable state | None in PostgreSQL, unless a value needs a new rollup. It has no setting of its own: it is part of the Investigate page, which stays off by default. |
+| Tests | PHP tests for the scope of both users, masking, the kept result, no data and a ClickHouse outage. The query cost at 10 million rows, measured with `investigate_query_cost.py`. Browser spec in both themes and sizes, with and without data, with the accessibility check. |
+| Docs | The Investigate guide, both handbooks with a picture of the page, and limits. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
