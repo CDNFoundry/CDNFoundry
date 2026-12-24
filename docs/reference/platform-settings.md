@@ -374,22 +374,12 @@ serving traffic.
 | `failure_notify_after` | 5 | 1–100 |
 
 - `domain_user_log_push`: lets domain users push the logs of their own domains to an endpoint they control. When turned off, every push stops within a minute and the destinations are kept. Central platform logs are not affected. See [Log push](../guides/log-push.md).
-- `otlp_export`: lets domain users add [OpenTelemetry destinations](../guides/log-push.md#opentelemetry-logs). It also needs `domain_user_log_push`. When turned off, OTLP destinations are kept and stop within a minute, and tracing stops.
+- `otlp_export`: lets domain users add [OpenTelemetry destinations](../guides/log-push.md#opentelemetry-logs). It also needs `domain_user_log_push`. When turned off, OTLP destinations are kept and stop within a minute.
 - `max_destinations`: bounds the worker time spent each minute across all domains.
 - `batch_rows` and `max_batches_per_run`: one delivery carries at most this many rows, and a destination that is behind sends at most this many deliveries a minute, so it catches up over several minutes.
 - `ingest_margin_seconds`: each run leaves this many seconds for rows still on their way into ClickHouse. A larger margin delays every delivery by as much.
 - `late_lookback_minutes`: a row that reaches ClickHouse after a destination passed it is still sent when it is at most this much older than the destination's position. Older ones are counted as missed on the destination. See [Log push](../guides/log-push.md#rows-that-arrive-late).
 - `failure_notify_after`: a destination that fails this many deliveries in a row sends one "log push failing" notification.
-
-## Trace export
-
-| Field | Default | Allowed |
-| --- | --- | --- |
-| `enabled` | off | on or off |
-| `max_sample_percent` | 10 | 1–100 |
-
-- `enabled`: lets domain users send [traces](../guides/log-push.md#traces). It needs both Log push switches. A change sends every domain to the edges again. When off, the edges trace nothing and pass a visitor's trace headers unchanged.
-- `max_sample_percent`: the largest share of one domain's requests that can be traced. A destination asking for more is traced at this share.
 
 ## Revision history
 

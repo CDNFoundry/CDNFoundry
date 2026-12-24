@@ -25,5 +25,5 @@ Looking for a screen rather than a task? The [handbooks](../handbook/index.md) w
 | Fixed ModSecurity and OWASP CRS profiles and exclusions | [Managed WAF](managed-waf.md) |
 | Logs, analytics, privacy, usage exports | [Analytics and usage](analytics.md) |
 | Delivery and security notifications | [Notifications](notifications.md) |
-| Redacted HTTP and DNS event delivery, and OpenTelemetry logs and traces | [Log push](log-push.md), [Connect OpenTelemetry tools](opentelemetry.md) |
+| Redacted HTTP and DNS event delivery, and OpenTelemetry logs | [Log push](log-push.md), [Connect OpenTelemetry tools](opentelemetry.md) |
 | The optional panel assistant | [Assistant](assistant.md) |

@@ -358,12 +358,10 @@ Details: [Revisions and operations](../concepts/revisions-and-operations.md).
 | What you see | Cause | What to do |
 | --- | --- | --- |
 | Failing, `HTTP 401` or `HTTP 403` | The receiver refuses the header | Delete the destination and add it again with the right value. Each attempt drops one batch |
-| Failing, `HTTP 404` | Wrong address | Give the base OTLP/HTTP address; the platform adds `/v1/logs` or `/v1/traces` |
+| Failing, `HTTP 404` | Wrong address | Give the base OTLP/HTTP address; the platform adds `/v1/logs` |
 | Failing, `HTTP 415` or `HTTP 400` | The receiver does not take OTLP JSON | Use a receiver that does, for example an OpenTelemetry Collector |
 | Failing with a connection error | No HTTPS, an untrusted certificate, or a private address | Use a public certificate and address |
 | Rows rejected | The receiver took only part of a batch | The last error under **Failures** gives its reason |
-| Test succeeds, no traces | No request was sampled yet, or the edges have not applied the change | Wait a minute and send more requests. At 1 %, about one request in a hundred is traced |
-| Traces stop at the edge | Your application does not read `traceparent` | Add OpenTelemetry instrumentation to the application |
 
 ## A page, tab, or button is missing
 
@@ -391,7 +389,6 @@ different menus. Check the condition before you suspect a fault:
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **OpenTelemetry (OTLP)** as a destination type | Domain-user log push and **Domain users can add OpenTelemetry destinations** are both on |
-| **Traces** under **Send** | The type is OpenTelemetry and **Platform settings, Trace export** is on |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
 | **Request rows** row, or its **Edit** button, on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |

@@ -72,10 +72,6 @@ from the collector's own settings and never reads them from the event.
 | `upload_engine` | `clamav <version>/<signature database number>`, or empty when the scanner did not answer |
 | `request_time_ms` | unsigned integer, 0 when the timing is missing or over 3,600 seconds |
 | `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt of the cell's public listener, which connects to the cell's own origin hop |
-| `trace_id` | 32 hex characters on a [traced](../guides/log-push.md#traces) request, otherwise empty. The span ids are computed from `request_id` and are not stored |
-| `parent_span_id` | 16 hex characters when a trusted visitor `traceparent` was continued, otherwise empty |
-| `trace_start_ms` | start of a traced request in Unix milliseconds, 0 otherwise |
-| `origin_connect_ms` | nullable: milliseconds the origin hop took to connect to the origin server, recorded for traced requests only, and empty when the response came from the cache |
 | `edge_ttfb_ms` | nullable unsigned integer: milliseconds from the first byte of the request to the cell sending the response headers. Null when the cell did not reach that point, such as a TLS error, and never 0 for a missing sample. A value above `request_time_ms` is capped to it |
 | `server_protocol` | `h2`, `h3`, `http/1.1`, or empty |
 | `ssl_protocol`, `ssl_cipher` | 16 and 64 characters |

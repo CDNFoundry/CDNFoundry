@@ -1,6 +1,6 @@
 ---
 title: Log push
-description: Send the logs and traces of your own domains to an HTTPS endpoint, S3-compatible storage, or an OpenTelemetry receiver.
+description: Send the logs of your own domains to an HTTPS endpoint, S3-compatible storage, or an OpenTelemetry receiver.
 ---
 
 # Log push
@@ -65,7 +65,7 @@ destination, and each request for `www.example.com` shows up there as one log re
 An administrator must also turn on **Platform settings, Log push, Domain users can add OpenTelemetry destinations**. It is
 off by default.
 
-1. Choose **Add destination**, then **OpenTelemetry (OTLP)** as the type, and **Logs** under **Send**.
+1. Choose **Add destination**, then **OpenTelemetry (OTLP)** as the type.
 2. Give the **OTLP endpoint**, the base `https://` address of the receiver. The platform adds `/v1/logs`. An address that
    already ends in `/v1/logs` is used as it is. A query string is refused.
 3. Add the **Headers** your receiver asks for, for example an API key. At most ten. Names and values are stored encrypted and
@@ -86,7 +86,6 @@ The request body is OTLP over HTTP in its JSON encoding (`Content-Type: applicat
 | Severity | `INFO`; security events are `WARN` |
 | Body | A short line, such as `GET /a 200` |
 | Attributes | `cdnfoundry.dataset`, `cdnfoundry.event_id`, and the fields of the dataset under the same names as in JSON lines. Empty fields are left out |
-| Trace and span id | Set when the request was [traced](#traces) |
 
 One request holds at most 5,000 records, or fewer when **Rows per batch** is lower.
 
@@ -104,60 +103,6 @@ The platform follows the OTLP specification:
 So a wrong API key or address loses one batch at each attempt, up to 30 minutes apart, until you fix it. **Send test** finds
 this before you lose rows. The status reads **Failing**, then **Rows rejected** for a day after the last rejected row. The API
 returns the total as `rejected_rows`.
-
-## Traces
-
-A trace shows the time each step of one request took. It is off for the platform and for every domain.
-
-**The problem it solves:** `www.example.com/search` is sometimes slow. A trace of one slow request shows 2 ms in the
-security check, 30 ms to connect to your origin server, and 900 ms waiting for its answer. Your application continues the
-same trace, so you see which database query took the 900 ms.
-
-**When it fails:** nothing is sent during a request. A failing receiver affects only the delivery of traces.
-
-**Who needs it:** those who already use a tracing tool. Without one, leave it off; the
-[analytics](analytics.md) show times for all requests.
-
-1. An administrator turns on **Platform settings, Trace export, Domain users can export traces**.
-2. Add an OpenTelemetry destination and choose **Traces** under **Send**. A domain has one traces destination. It counts
-   toward the destination limit. The platform adds `/v1/traces` to the endpoint.
-3. Set **Traced requests (%)**. The default is 1, and the administrator sets the largest value (10 by default).
-4. The change reaches the edges within about a minute. Then send some requests.
-
-The edge decides once for each request. A traced request gets these spans:
-
-| Span | Measured time | Present |
-| --- | --- | --- |
-| Named after the method, for example `GET` | The whole request | Always |
-| `security` | The WAF inspection | When the WAF inspected the request |
-| `cache` | Start of the request until the response headers leave the edge | When the cache was consulted |
-| `origin` | The fetch from your origin server | When the origin server was asked |
-| `origin.connect` | Opening the connection to the origin server. 0 when an open one was reused | With `origin` |
-| `origin.response` | The rest of the fetch | With `origin` |
-
-A request answered from the cache has no `origin` spans. Edge and cell names are not sent.
-
-### The traceparent header
-
-The edge sends the standard [W3C `traceparent`](https://www.w3.org/TR/trace-context/) header to your origin server. An
-application with OpenTelemetry instrumentation then adds its own spans under the `origin` span.
-
-| Domain | A traced request | A request that is not traced |
-| --- | --- | --- |
-| Not traced | (none) | A visitor's `traceparent` passes unchanged, as before |
-| Traced, visitor headers not trusted (default) | The edge's own `traceparent`; `tracestate` is removed | The visitor's `traceparent` and `tracestate` are removed |
-| Traced, **Trust visitor trace headers** on | The visitor's trace id with the edge's span id; `tracestate` passes | The visitor's headers pass unchanged |
-
-Trust visitor headers only when your own clients send them. Anyone can send one, and could attach requests to your traces.
-
-### Limits of traces
-
-- A domain that keeps [a sample of its request rows](logs.md#which-requests-are-kept) traces only kept rows, so tracing never
-  stores more rows. With 5 % of rows kept, at most about 5 % of successful requests can be traced.
-- Traces are read from the stored request rows, so they are kept 7 days and follow the delivery, late row, and retry rules on
-  this page.
-- One request to the receiver holds at most 2,000 traces. For a traces destination the rejected count is the number of spans
-  the receiver reported, at most the number of traced requests in the batch.
 
 ## What you receive
 
