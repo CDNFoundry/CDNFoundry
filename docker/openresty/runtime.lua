@@ -3971,7 +3971,8 @@ function M.origin_access()
     if failover and active_role == "backup" and now >= failback_at then role = "primary" end
     local origin = role == "backup" and primary.backup or primary
     -- A hostname with origin pools is served by them instead of its own origin and backup.
-    local pooled, pool_reference = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296)
+    local pooled, pool_reference = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
+        function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health)
     if pooled then origin, role, failover = pooled, "pool", nil end
     ngx.var.cdn_pool_origin = pool_reference or ""
     local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or "none"
@@ -4381,6 +4382,11 @@ function M.origin_done()
     dictionary:incr("capacity:origin_connections", -1, 0)
     if not domain then return end
     local status = tonumber((ngx.var.upstream_status or ""):match("(%d+)%s*$")) or tonumber(ngx.status) or 0
+    -- A pool's origin is left out after failures to reach it; an error the application itself returns is not one.
+    if role == "pool" then
+        M.LOAD_BALANCING.outcome(config, ngx.var.cdn_pool_origin, ngx.ctx.origin_failed == true or status == 0 or (status >= 502 and status <= 504), ngx.shared.origin_health)
+        return
+    end
     local failed = ngx.ctx.origin_failed == true or status >= 500 or status == 0
     local failover = (config and config.origin and M.present(config.origin.backup) and M.present(config.origin.failover)) or M.present(ngx.ctx.origin_failover)
     if failover and host ~= "" and role ~= "pool" then
