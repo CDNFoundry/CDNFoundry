@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 final class CachePolicy
 {
@@ -32,7 +33,7 @@ final class CachePolicy
             'query_policy' => 'include_all', 'query_parameters' => [], 'ignore_cookie_names' => [],
             'status_ttl_seconds' => self::DEFAULT_TTLS, 'admission_requests' => 2,
             'stale_if_error_seconds' => 60, 'stale_while_revalidate_seconds' => 30,
-            'mode' => 'normal', 'maximum_variants_per_resource' => 32,
+            'mode' => 'normal', 'maximum_variants_per_resource' => 32, 'origin_shield' => null,
         ];
     }
 
@@ -72,7 +73,32 @@ final class CachePolicy
             'stale_while_revalidate_seconds' => ['required', 'integer', 'between:0,86400'],
             'mode' => ['required', Rule::in(['normal', 'cache_only', 'stale_only'])],
             'maximum_variants_per_resource' => ['required', 'integer', 'between:1,128'],
+            'origin_shield' => ['nullable', 'string', 'max:64'],
         ];
+    }
+
+    /**
+     * What an edge reads. The region is present only when the domain chose one, so other domains keep their snapshot.
+     *
+     * @return array<string, mixed>
+     */
+    public static function compile(?array $settings): array
+    {
+        return array_filter(self::normalize($settings), fn (mixed $value, string $key): bool => $key !== 'origin_shield' || $value !== null, ARRAY_FILTER_USE_BOTH);
+    }
+
+    /** @return list<string> */
+    public static function shieldRegions(): array
+    {
+        return config('edge.cache_tier_regions', []);
+    }
+
+    /** A region may be chosen while it has a tier. One chosen earlier may stay: without a tier there, the edges use the one of their own region. */
+    public static function assertShield(?string $region, ?string $stored): void
+    {
+        if ($region !== null && $region !== $stored && ! in_array($region, self::shieldRegions(), true)) {
+            throw ValidationException::withMessages(['origin_shield' => 'This region has no cache tier.']);
+        }
     }
 
     public static function profile(string $name): array

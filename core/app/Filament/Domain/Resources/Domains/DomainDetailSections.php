@@ -200,6 +200,7 @@ class DomainDetailSections
                 self::bytes((int) $settings['maximum_object_bytes']).' max',
                 $settings['respect_origin_headers'] ? 'Origin headers respected' : 'Configured TTL enforced',
             ], 'chips'),
+            ...($settings['origin_shield'] !== null ? [self::row('Origin shield', $settings['origin_shield'], 'text')] : []),
             self::row('Purge epoch', (string) $domain->cache_epoch, 'mono'),
             self::row('Development mode until', $domain->cache_development_mode_until?->isFuture() ? $domain->cache_development_mode_until : null, 'time'),
         ]];

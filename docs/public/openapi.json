@@ -16278,6 +16278,13 @@
                                         "minimum": 1,
                                         "maximum": 128
                                     },
+                                    "origin_shield": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    },
                                     "include_query_string": {
                                         "description": "Shorthand for query_policy: true is include_all, false is ignore_all.",
                                         "type": "boolean"

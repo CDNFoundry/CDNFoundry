@@ -45,6 +45,28 @@ class CacheApiTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'cache.settings_updated', 'subject_id' => (string) $domain->id]);
     }
 
+    public function test_a_domain_can_pin_a_region_that_has_a_cache_tier(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $url = "/api/domains/{$domain->id}/cache";
+        $this->actingAs($user)->getJson($url)->assertOk()->assertJsonPath('data.settings.origin_shield', null);
+        $this->assertArrayNotHasKey('origin_shield', CachePolicy::compile(null), 'a domain without a choice keeps its snapshot');
+
+        // Without a tier no region can be chosen.
+        $this->actingAs($user)->patchJson($url, ['origin_shield' => 'eu'])->assertUnprocessable()->assertJsonValidationErrors('origin_shield');
+        config(['edge.cache_tier_regions' => ['asia', 'eu']]);
+        $this->actingAs($user)->patchJson($url, ['origin_shield' => 'us'])->assertUnprocessable()->assertJsonValidationErrors('origin_shield');
+        $this->actingAs(User::factory()->create())->patchJson($url, ['origin_shield' => 'eu'])->assertNotFound();
+        $this->actingAs($user)->patchJson($url, ['origin_shield' => 'eu'])->assertAccepted()->assertJsonPath('data.settings.origin_shield', 'eu');
+        $this->assertSame('eu', CachePolicy::compile($domain->refresh()->cache_settings)['origin_shield']);
+        $this->assertSame(2, $domain->revision);
+
+        // A region that lost its tier stays chosen while other settings change, and can be removed.
+        config(['edge.cache_tier_regions' => []]);
+        $this->actingAs($user)->patchJson($url, ['edge_ttl_seconds' => 60])->assertAccepted()->assertJsonPath('data.settings.origin_shield', 'eu');
+        $this->actingAs($user)->patchJson($url, ['origin_shield' => null])->assertAccepted()->assertJsonPath('data.settings.origin_shield', null);
+    }
+
     public function test_cache_settings_refuse_path_rules_and_bound_cookie_prefixes(): void
     {
         [$user, $domain] = $this->ownedDomain();

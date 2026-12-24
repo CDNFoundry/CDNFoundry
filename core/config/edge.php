@@ -1,6 +1,9 @@
 <?php
 
 return [
+    // Regions of the regional cache tier that a domain can choose. Fleet sets them; empty hides the choice.
+    'cache_tier_regions' => array_values(array_unique(array_filter(array_map('trim', explode(',', (string) env('EDGE_CACHE_TIER_REGIONS', '')))))),
+
     'artifact_signing_key' => env('EDGE_ARTIFACT_SIGNING_KEY', env('APP_KEY')),
     // Set while rotating: the next signing seed, advertised to agents (endorsed by the current key)
     // before it becomes EDGE_ARTIFACT_SIGNING_KEY. Empty outside a rotation.
