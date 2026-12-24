@@ -5,7 +5,7 @@ description: Upgrade the edge runtime image set in canary waves through the API,
 
 # Bounded fleet rollouts
 
-A fleet rollout upgrades the edge runtime on many PoPs in small, checked waves. A PoP (point of presence) is one edge host. You start with a few canary edges, and later waves start only when the earlier ones are healthy.
+A fleet rollout upgrades the edge runtime on many PoPs in small, checked waves. Here a PoP (point of presence) means one edge host. You start with a few canary edges, and later waves start only when the earlier ones are healthy.
 
 For example, you have 20 edge hosts and a new cell image that fails to start. A rollout sends it to the canary edge first. That edge does not report success, the rollout pauses, and the other 19 keep the image they run.
 

@@ -7,7 +7,21 @@ description: Create pools and edges, enroll the edge agent, assign cells, and mo
 
 <Screenshot name="admin-edges" alt="The Edges list in the admin panel, showing each PoP with its status, location, heartbeat, and version drift." />
 
-An edge is one point of presence (PoP): a host that serves traffic through bounded cells (OpenResty containers). This page shows how an administrator creates pools and edges, enrolls the edge agent, and moves domains. **You need:** administrator access and a host installed by Fleet.
+An edge is a host that serves traffic to visitors, through cells (bounded OpenResty containers). A PoP (point of presence) is a site with one or more edge hosts. The control plane records each edge host on its own, and some screens and checks call each one a PoP. This page shows how an administrator creates pools and edges, enrolls the edge agent, and moves domains. **You need:** administrator access and a host installed by Fleet.
+
+**The problem it solves:** with one server next to your origin, a visitor far
+away waits for every request to cross the world, and when that server stops, the
+site stops. With one edge in Frankfurt and one in Singapore, DNS gives each
+visitor the address of an edge that suits their location.
+
+**When it fails:** if an edge host stops, the others keep serving. Whether DNS
+stops giving out its address depends on the
+[health checks](../operations/health-probes.md); you can also drain it
+yourself. An edge that cannot reach the control plane keeps serving what it
+already has.
+
+**Who needs it:** every installation. Pools other than the shared one are only
+for when you want to keep some domains apart.
 
 | Concern | Durable/runtime boundary |
 | --- | --- |

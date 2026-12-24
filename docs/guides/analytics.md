@@ -9,6 +9,16 @@ description: Read traffic analytics and logs, understand what is masked or missi
 
 This page shows how to read traffic, DNS, and log data for a domain, how the platform protects privacy, and how to export usage. **You need:** access to the domain. Administrators also need the `/admin` panel for platform-wide views.
 
+**The problem it solves:** a visitor reports that `www.example.com` was slow or
+showed errors yesterday. You do not need to sign in to any server: you open
+**Analytics and logs**, pick the last 24 hours, and see the requests, the errors,
+and whether the cache or your origin answered.
+
+**When it fails:** if the analytics database is down, these views say the data is
+unavailable. Your site keeps serving.
+
+**Who needs it:** anyone who runs a domain, and anyone who bills by usage.
+
 Edge servers and DNS servers send events to Vector, a log shipper. Vector removes private fields, then writes the events to ClickHouse, a column database for analytics.
 
 ## How events reach ClickHouse
