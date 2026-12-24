@@ -390,6 +390,7 @@ def behaviour(cluster: Cluster):
     other = PKI(cluster.work / "pki").ensure_peer_certificate("pop-two", "edge-a", ["edge-a"])
     for label, certificate, key in (("no certificate", None, None), ("another PoP's certificate", other[1], other[2]), ("this PoP's certificate", good / "node.crt", good / "node.key")):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.check_hostname = False
         context.load_verify_locations(good / "ca.crt")
         if certificate:

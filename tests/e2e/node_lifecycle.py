@@ -87,6 +87,7 @@ def http_once(host: str, address: str, tls: bool, ca: str | None) -> None:
         sock: socket.socket = raw
         if tls:
             context = ssl.create_default_context(cafile=ca) if ca else ssl._create_unverified_context()  # noqa: S323
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             sock = context.wrap_socket(raw, server_hostname=host)
         sock.sendall(f"GET / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: cdnf-node-lifecycle\r\nConnection: close\r\n\r\n".encode())
         head = sock.recv(64).decode(errors="replace")
