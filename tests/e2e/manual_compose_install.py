@@ -14,7 +14,8 @@ What differs from a real installation:
   - the documentation addresses become addresses of the private network, because the control plane refuses them;
   - the repository is copied into /opt/cdnfoundry instead of cloned, and the release manifest is written from the local images;
   - the node folders are copied with docker instead of SSH;
-  - swap is left alone, so when the machine has swap the cells are told not to require memory-only keys;
+  - swap is left alone, so when the machine has swap the cells are told not to require memory-only keys and the agent is shown an empty
+    swap table;
   - certificate authorities on the internet are made unreachable, so the public gateway obtains no certificate.
 
 Images: CDNF_MANUAL_IMAGES names the local images, with `{}` for the component, for example `cdnfoundry/manual-{}:test`.
@@ -147,10 +148,14 @@ def start_hosts(images: dict[str, str]) -> None:
         subprocess.run(["docker", "exec", "-i", container, "tar", "-C", "/opt/cdnfoundry", "-xf", "-"], input=archive, check=True)
         run("docker", "exec", "-i", container, "sh", "-c", "cat > /opt/cdnfoundry/release-manifest.json", input=manifest)
         if swap:
-            run("docker", "exec", container, "sed", "-i", 's/EDGE_REQUIRE_MEMORY_TLS: "true"/EDGE_REQUIRE_MEMORY_TLS: "false"/',
-                "/opt/cdnfoundry/compose.prod.yml")
+            # The cells have a switch for this. The agent does not: it reads /proc/swaps, so it is given an empty swap table.
+            run("docker", "exec", container, "sh", "-c",
+                "echo 'Filename Type Size Used Priority' > /etc/cdnf-no-swap && sed -i "
+                "-e 's/EDGE_REQUIRE_MEMORY_TLS: \"true\"/EDGE_REQUIRE_MEMORY_TLS: \"false\"/' "
+                "-e '/- edge-route-health:/a\\      - /etc/cdnf-no-swap:/proc/swaps:ro' /opt/cdnfoundry/compose.prod.yml "
+                "&& grep -q /etc/cdnf-no-swap /opt/cdnfoundry/compose.prod.yml")
     if swap:
-        print("this machine has swap: the cells do not require memory-only keys in this run")
+        print("this machine has swap: in this run the cells do not require memory-only keys and the agent sees an empty swap table")
 
 
 def publish_images() -> dict[str, str]:
