@@ -5,10 +5,10 @@
  * CHC_MODE=up expects each to answer; CHC_MODE=down expects the analytics store to say it is unavailable.
  */
 
+use App\Ai\AssistantBudget;
 use App\Exceptions\AnalyticsUnavailableException;
 use App\Models\Domain;
 use App\Models\Operation;
-use App\Support\AssistantBudget;
 use App\Support\ServedZonePublisher;
 use App\Support\AnalyticsStore;
 use App\Support\TelemetryDiskBudget;
