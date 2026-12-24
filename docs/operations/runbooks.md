@@ -365,6 +365,32 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Run the backup by hand and read the error. Do not delete the repository. See [Backup and recovery](./backup-and-recovery.md).
 
+## Database log not stored {#database-log-storage}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** The backup repository does not answer, its keys were changed, or the `database-backup` service is stopped.
+
+**First action:** Run `cdnfoundry-fleet database-recovery status` and read `error`. The database keeps serving. Repair the
+repository; a new backup is taken by itself and closes the gap. See [Return the database to any minute](./database-recovery.md#when-the-repository-does-not-answer).
+
+## Database backup copy too old {#database-backup-copy}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** A backup fails, or one runs for longer than an hour.
+
+**First action:** Run `cdnfoundry-fleet database-recovery backup` and read the error. Do not delete the repository.
+
+## Database trial restore failed {#database-trial-restore}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** A damaged or missing file in the repository, or too little free disk on the database host.
+
+**First action:** Run `cdnfoundry-fleet database-recovery trial` and read `trial_error`. If a file is damaged, take a full
+backup with `database-recovery backup --type full`, then try again. The daily encrypted dump is a separate second copy.
+
 ## Failed operations {#failed-operations}
 
 **Open:** Control plane.

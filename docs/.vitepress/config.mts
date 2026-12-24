@@ -225,6 +225,7 @@ const operate = [
       { text: 'Operations index', link: '/operations/' },
       { text: 'Production best practices', link: '/operations/production-best-practices' },
       { text: 'Backup and recovery', link: '/operations/backup-and-recovery' },
+      { text: 'Return the database to any minute', link: '/operations/database-recovery' },
       { text: 'Control-plane high availability', link: '/operations/control-plane-high-availability' },
       { text: 'Set up HA step by step', link: '/operations/set-up-control-plane-ha' },
       { text: 'How nodes connect', link: '/operations/node-connections' },

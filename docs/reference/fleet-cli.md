@@ -371,6 +371,32 @@ Automatic database failover and connection pooling: show the cluster (`status`),
 | `--change` `CHANGE` | plan: which change to show (one of `enable`, `disable`, `switchover`, `add-replica`, `remove-replica`, `replace`) |
 | `--mode` `MODE` | pooler: turn connection pooling in transaction mode on or off (one of `enabled`, `disabled`) |
 
+## database-recovery
+
+Return the control database to any minute, off by default: show it (`status`), turn it on or off (`configure`, `disable`), take a backup or a restore point now (`backup`, `restore-point`), try a restore (`trial`), restore into a new database and switch to it (`restore`, `prepare`, `switch`, `publish`, `remove`), or put one domain back (`domain`).
+
+| Option | Meaning |
+| --- | --- |
+| `--s3-endpoint` `S3_ENDPOINT` | configure: S3 endpoint host, with an optional port |
+| `--s3-bucket` `S3_BUCKET` | configure: S3 bucket |
+| `--s3-region` `S3_REGION` | configure: S3 region (default us-east-1) |
+| `--s3-uri-style` `S3_URI_STYLE` | configure: how the bucket is addressed (default host) (one of `host`, `path`) |
+| `--repository-directory` `REPOSITORY_DIRECTORY` | configure: a directory on the database host instead of S3; it is lost with that host |
+| `--repository-path` `REPOSITORY_PATH` | configure: path inside the S3 bucket (default /control) |
+| `--keep-days` `KEEP_DAYS` | configure: how long backups and log are kept (default 14) |
+| `--full-days` `FULL_DAYS` | configure: days between full backups (default 7) |
+| `--queue-max-mib` `QUEUE_MAX_MIB` | configure: most log that waits while the repository does not answer (default 4096) |
+| `--bandwidth-mib` `BANDWIDTH_MIB` | configure: MiB a second for backups and restores, 0 for no limit (default 0) |
+| `--trial-hours` `TRIAL_HOURS` | configure: hours between trial restores (default 24) |
+| `--type` `BACKUP_TYPE` | backup: full or only what changed (default: what is due) (one of `full`, `incr`) |
+| `--name` `NAME` | restore-point: its name |
+| `--time` `AT` | restore, prepare and domain: the moment, with a zone, such as 2026-12-24T14:04:00Z |
+| `--point` `POINT` | restore, prepare and domain: a restore point instead of a time |
+| `--database` `DATABASE` | switch, remove and domain: a database that restore, prepare or status named |
+| `--domain` `DOMAIN` | domain: the domain to put back |
+| `--without-live` | switch: the live database is damaged; take no numbers or records from it |
+| `--plan-only` | configure and domain: show what would happen and change nothing |
+
 ## deploy
 
 Review, then install every host that is not installed yet, in start order.
