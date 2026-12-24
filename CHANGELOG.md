@@ -14,6 +14,11 @@ single source of truth; `make version-check` enforces it.
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
   you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
 
+### Fixed
+
+- **Stopped background work shows on the health page.** A stopped scheduler, usage builds that stopped, and a backup that
+  is too old now show as degraded. Before, these three checks stayed healthy whatever the age was.
+
 ## [2.11.0] - 2026-12-24
 
 ### Added
