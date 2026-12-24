@@ -82,7 +82,7 @@ class LogPushController extends Controller
         Gate::authorize('update', $domain);
         abort_unless(Str::isUuid($destination), 404);
         $found = $domain->logPushDestinations()->findOrFail($destination);
-        $this->requireSwitch($found->kind);
+        $this->requireSwitch((string) $found->getAttribute('kind'));
         try {
             $operation = Operation::query()->create(['actor_id' => $request->user()->getKey(), 'domain_id' => $domain->id, 'type' => 'log_push.test', 'status' => 'pending', 'input' => ['domain_id' => $domain->id, 'destination_id' => $found->id]]);
         } catch (UniqueConstraintViolationException) {

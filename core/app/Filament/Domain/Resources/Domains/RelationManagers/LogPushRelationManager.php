@@ -16,6 +16,7 @@ use App\Support\LogPush\LogDatasets;
 use App\Support\LogPush\OtlpHeaders;
 use App\Support\PlatformSettings;
 use App\Support\RawRequestRows;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\CheckboxList;
@@ -74,7 +75,7 @@ class LogPushRelationManager extends RelationManager
         return implode(' ', array_filter([
             $record->missed_rows > 0 ? Number::format($record->missed_rows).' rows reached the log store too late to send.' : null,
             $record->rejected_rows > 0 ? Number::format($record->rejected_rows).' rows were rejected by the receiver and are not sent again.' : null,
-            'The last was counted '.$record->last_gap_at?->diffForHumans().'.',
+            'The last was counted '.CarbonImmutable::parse($record->last_gap_at)->diffForHumans().'.',
         ]));
     }
 

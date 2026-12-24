@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Domain;
 use App\Models\LogPushDestination;
 use App\Support\LogPush\LogDatasets;
 use App\Support\LogPush\LogPushSender;
@@ -171,7 +172,7 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
             return ['bytes' => $bytes, 'rejected' => 0, 'message' => null, 'refused' => null];
         }
         try {
-            $body = OtlpEncoder::logs($rows, $dataset, (string) $destination->domain?->name, $destination->truncate_client_ip);
+            $body = OtlpEncoder::logs($rows, $dataset, (string) Domain::nameFor($destination->domain_id), $destination->truncate_client_ip);
 
             return [...$sender->otlp($destination, $body), 'refused' => null];
         } catch (OtlpFailure $failure) {
