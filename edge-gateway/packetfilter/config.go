@@ -37,7 +37,7 @@ func number(name string, fallback, low, high uint64) (uint64, error) {
 	if raw == "" {
 		return fallback, nil
 	}
-	value, err := strconv.ParseUint(raw, 10, 64)
+	value, err := strconv.ParseUint(raw, 10, 32)
 	if err != nil || value < low || value > high {
 		return 0, fmt.Errorf("%s must be a number from %d to %d", name, low, high)
 	}
