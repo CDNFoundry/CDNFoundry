@@ -309,3 +309,33 @@ def test_review_works_for_a_minimal_setup(gate, monkeypatch):
     geo = {"csrf": g.csrf, "country:pop-1": "de", "continent:pop-1": "eu", "country:pop-2": "jp", "continent:pop-2": "as"}
     status, body, _ = request(port, "POST", "/deploy/review", geo)
     assert status == 200 and "Step 2 of 2" in body
+
+
+def test_setup_takes_the_region_location_and_dual_stack_of_the_control_host(gate):
+    g, port = gate
+    status, _, _ = request(port, "POST", "/setup", {**FORM, "csrf": g.csrf, "control_region": "eu", "control_location": "frankfurt", "dual_stack": "1", "nodes": ""})
+    assert status == 303
+    state = g.web.read(lambda e: e.state())
+    assert state["global"]["ipv6"] is True
+    assert (state["nodes"]["control-1"]["region"], state["nodes"]["control-1"]["location"]) == ("eu", "frankfurt")
+
+
+def test_a_vault_is_restored_from_its_backup_on_the_first_page(gate, monkeypatch, tmp_path):
+    from cdnfoundry_fleet import vault_backup
+    from cdnfoundry_fleet.vault import Vault
+
+    g, port = gate
+    assert 'action="/restore-vault"' in request(port, "GET", "/")[1]
+    saved = tmp_path / "saved.db"
+    Vault(saved, PASS).create()
+    asked = {}
+
+    def restore(target, env, snapshot="latest"):
+        asked.update(repository=env["RESTIC_REPOSITORY"], snapshot=snapshot)
+        target.write_bytes(saved.read_bytes())
+
+    monkeypatch.setattr(vault_backup, "restore_vault", restore)
+    status, _, response = request(port, "POST", "/restore-vault", {"csrf": g.csrf, "repository": "s3:https://s3.example.test/backups", "password": "repository secret", "snapshot": "", "passphrase": PASS})
+    assert status == 303 and response.getheader("Location").startswith("/")
+    assert asked == {"repository": "s3:https://s3.example.test/backups", "snapshot": "latest"}
+    assert g.web is not None

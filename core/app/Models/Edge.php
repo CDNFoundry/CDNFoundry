@@ -40,6 +40,15 @@ class Edge extends Model
     /** A regional hub: it relays the change log and holds no cells, so no serving query includes it. */
     public const KIND_HUB = 'hub';
 
+    /**
+     * A DNS-only host: its agent installs the transfer key and catalog zone and pulls changed zones. It holds no cells
+     * and no serving query includes it.
+     */
+    public const KIND_DNS = 'dns';
+
+    /** The country and continent of a DNS node enrolled without a location. */
+    public const UNPLACED_CODE = 'ZZ';
+
     /** The value of `change_log_source` for an agent that reads the log from the control plane. */
     public const CHANGE_LOG_SOURCE_CONTROL = 'control';
 
@@ -80,7 +89,7 @@ class Edge extends Model
     }
 
     /**
-     * Every enrolled host of either kind, for the identity and relay endpoints and the hub list.
+     * Every enrolled host of any kind, for the identity, relay and zone transfer endpoints and the host lists.
      *
      * @return Builder<Edge>
      */
@@ -92,6 +101,17 @@ class Edge extends Model
     public function isHub(): bool
     {
         return $this->kind === self::KIND_HUB;
+    }
+
+    public function isDnsNode(): bool
+    {
+        return $this->kind === self::KIND_DNS;
+    }
+
+    /** A PoP: the only kind with cells, pool endpoints and traffic. A model built without a kind is one. */
+    public function isServing(): bool
+    {
+        return ($this->kind ?? self::KIND_POP) === self::KIND_POP;
     }
 
     public function cells(): HasMany

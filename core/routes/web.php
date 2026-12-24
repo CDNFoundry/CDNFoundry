@@ -24,16 +24,23 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
     Route::middleware(['edge.auth', 'throttle:edge-agent'])->group(function (): void {
         Route::post('/identity/renew', [EdgeAgentController::class, 'renewIdentity']);
     });
-    Route::middleware(['edge.auth', 'throttle:change-log-delivery'])->group(function (): void {
+    Route::middleware(['edge.auth', 'edge.serving:pop,hub', 'throttle:change-log-delivery'])->group(function (): void {
         // The signed change log: regional hubs read it here, and agents fall back to it when no hub answers.
         Route::get('/change-log/segments', [ChangeLogDeliveryController::class, 'segments']);
         Route::get('/change-log/segments/{first}', [ChangeLogDeliveryController::class, 'segment'])->whereNumber('first');
         Route::get('/change-log/objects/{digest}', [ChangeLogDeliveryController::class, 'object'])->where('digest', '[0-9a-f]{64}');
-        Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
         Route::post('/hub/heartbeat', [ChangeLogDeliveryController::class, 'hubHeartbeat']);
     });
+    // Every enrolled host follows the control nodes; a DNS node follows nothing else of the change log.
+    Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses'])->middleware(['edge.auth', 'throttle:change-log-delivery']);
+    // Zone transfers: a PoP with DNS, or a DNS-only node, reads the transfer settings and the changed zones.
+    Route::middleware(['edge.auth', 'edge.serving:pop,dns', 'throttle:edge-agent'])->group(function (): void {
+        Route::get('/dns/transfer', [EdgeAgentController::class, 'dnsTransfer']);
+        Route::get('/dns/changes', [EdgeAgentController::class, 'dnsChanges']);
+    });
+    Route::post('/dns/heartbeat', [EdgeAgentController::class, 'dnsHeartbeat'])->middleware(['edge.auth', 'edge.serving:dns', 'throttle:edge-agent']);
     // The purge log: an agent that keeps purge markers in its store reads it here, and so does a hub that relays it.
-    Route::get('/purge-log', [PurgeLogController::class, 'entries'])->middleware(['edge.auth', 'throttle:purge-log']);
+    Route::get('/purge-log', [PurgeLogController::class, 'entries'])->middleware(['edge.auth', 'edge.serving:pop,hub', 'throttle:purge-log']);
     Route::middleware(['edge.auth', 'edge.serving', 'throttle:purge-log'])->group(function (): void {
         Route::post('/purge-log/applied', [PurgeLogController::class, 'applied']);
     });
@@ -46,8 +53,6 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
         Route::get('/challenge-keys', [EdgeAgentController::class, 'challengeKeys']);
         Route::get('/crawler-ranges', [EdgeAgentController::class, 'crawlerRanges']);
         Route::get('/rate-mitigations', [EdgeAgentController::class, 'rateMitigations']);
-        Route::get('/dns/transfer', [EdgeAgentController::class, 'dnsTransfer']);
-        Route::get('/dns/changes', [EdgeAgentController::class, 'dnsChanges']);
         Route::get('/origin-policy', [EdgeAgentController::class, 'originPolicy']);
         Route::get('/config/manifest', [EdgeAgentController::class, 'manifest']);
         Route::get('/config/artifacts/{checksum}', [EdgeAgentController::class, 'artifact']);

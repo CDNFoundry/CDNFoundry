@@ -1505,6 +1505,51 @@ services:
           cpus: "${EDGE_AGENT_CPUS:-1}"
           pids: 64
 
+  # A DNS-only host (profile dns-agent, never beside the edge agent of a dns-edge host): the edge agent binary in DNS
+  # mode. It gives the node-local PowerDNS the transfer key and the catalog zone and asks for changed zones. Everything
+  # it does is outbound. It holds no cell, serves no traffic, and is not needed with the Lightning Stream distribution.
+  dns-agent:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
+    profiles: [dns-agent]
+    command: [--dns]
+    environment:
+      EDGE_CONTROL_URL: ${EDGE_CONTROL_URL:?EDGE_CONTROL_URL is required}
+      EDGE_CONTROL_CA_CERTIFICATE: /run/secrets/edge-control-ca.crt
+      EDGE_ID: ${EDGE_ID}
+      EDGE_BOOTSTRAP_TOKEN: ${EDGE_BOOTSTRAP_TOKEN}
+      EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
+      EDGE_DNS_API_URL: http://pdns-auth:8081
+      EDGE_DNS_API_KEY: ${PDNS_API_KEY:?PDNS_API_KEY is required}
+    volumes:
+      - dns-agent-state:/var/lib/cdnfoundry/agent
+      - ${EDGE_CONTROL_CA_CERTIFICATE:?EDGE_CONTROL_CA_CERTIFICATE is required}:/run/secrets/edge-control-ca.crt:ro
+    # dns-private reaches the local API; egress reaches the control plane.
+    networks: [dns-private, egress]
+    extra_hosts:
+      - "host-gateway:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/edge-agent, --healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: "0.5"
+          pids: 64
+
   # A regional hub (role `hub`): the edge agent binary in relay mode. It long-polls the control plane for signed change
   # log segments, verifies each with the platform public key before caching it on disk within a byte bound, and serves the
   # segments and objects to the agents of its region over mutual TLS on one port. It holds no signing key, runs no cell,
@@ -1815,6 +1860,7 @@ volumes:
       device: tmpfs
       o: size=1m,uid=10101,gid=10101,mode=0755,nosuid,nodev,noexec
   hub-state: {}
+  dns-agent-state: {}
   hub-cache: {}
   origin-probe-socket: {}
   upload-scanner-socket: {}

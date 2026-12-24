@@ -84,8 +84,22 @@ class EdgeResource extends Resource
                     TextEntry::make('capacity.hub.cache_segments')->label('Cached segments')->numeric()->placeholder('Not reported'),
                     TextEntry::make('capacity.hub.cache_objects')->label('Cached objects')->numeric()->placeholder('Not reported'),
                     TextEntry::make('capacity.hub.upstream_errors')->label(FilamentHelp::label('Upstream errors', 'Failed reads from the control plane since the hub started. A count that keeps rising means the hub cannot reach the control plane.'))->numeric()->placeholder('Not reported')]),
+            Section::make('DNS node report')
+                ->columnSpanFull()
+                ->poll('5s')
+                ->visible(fn (Edge $record): bool => $record->isDnsNode())
+                ->columns(['default' => 1, 'md' => 2, 'xl' => 4])
+                ->extraAttributes(['data-testid' => 'dns-node-report'])
+                ->schema([
+                    TextEntry::make('last_heartbeat_at')->label(FilamentHelp::label('Control last heard', 'A DNS node reports every few seconds.'))->since()->placeholder('No heartbeat received')
+                        ->color(fn (Edge $record): string => $record->controlLinkFresh() ? 'gray' : 'warning'),
+                    TextEntry::make('agent_version')->label('Agent version')->placeholder('Available after enrollment'),
+                    TextEntry::make('capacity.dns.cursor')->label(FilamentHelp::label('Zone changes applied', 'The last zone change this node has applied.'))->numeric()->placeholder('Not reported'),
+                    TextEntry::make('capacity.dns.latest')->label(FilamentHelp::label('Newest zone change', 'The newest change the control plane holds. The node has caught up when both numbers match.'))->numeric()->placeholder('Not reported'),
+                    TextEntry::make('capacity.dns.pending')->label('Zones waiting')->numeric()->placeholder('Not reported'),
+                    TextEntry::make('capacity.dns.error')->label('Last error')->placeholder('None')->columnSpanFull()]),
             Section::make('Live edge status')
-                ->visible(fn (Edge $record): bool => ! $record->isHub())
+                ->visible(fn (Edge $record): bool => $record->isServing())
                 ->columnSpanFull()
                 ->poll('5s')
                 ->columns(['default' => 1, 'md' => 2, 'xl' => 4])
@@ -166,8 +180,10 @@ class EdgeResource extends Resource
         return $table->columns([
             TextColumn::make('name')->searchable()->sortable()->extraCellAttributes(['class' => 'cdn-link-cell']),
             TextColumn::make('kind')->label('Kind')->badge()
-                ->formatStateUsing(fn (string $state): string => $state === Edge::KIND_HUB ? 'Hub' : 'PoP')
-                ->color(fn (string $state): string => $state === Edge::KIND_HUB ? 'info' : 'gray')
+                ->formatStateUsing(fn (string $state): string => match ($state) {
+                    Edge::KIND_HUB => 'Hub', Edge::KIND_DNS => 'DNS node', default => 'PoP',
+                })
+                ->color(fn (string $state): string => $state === Edge::KIND_POP ? 'gray' : 'info')
                 ->extraCellAttributes(fn (Edge $record): array => ['data-testid' => 'edge-kind-'.$record->kind]),
             TextColumn::make('status')->label('Status')
                 ->state(fn (Edge $record): string => match (true) {
@@ -182,7 +198,7 @@ class EdgeResource extends Resource
                     default => 'gray',
                 }),
             TextColumn::make('serving')->label('Serving')
-                ->state(fn (Edge $record): string => $record->isHub() ? 'Not applicable' : $record->servingLabel())
+                ->state(fn (Edge $record): string => $record->isServing() ? $record->servingLabel() : 'Not applicable')
                 ->badge()
                 ->color(fn (string $state): string => match ($state) {
                     'Serving' => 'success',
@@ -190,10 +206,10 @@ class EdgeResource extends Resource
                     default => 'gray',
                 }),
             TextColumn::make('change_log_source')->label(FilamentHelp::label('Reads from', 'Where the edge last read the change log: a regional hub, or Control when no hub answered. A hub does not read from another hub.'))
-                ->state(fn (Edge $record): string => $record->isHub() ? 'Not applicable' : RegionalHubStatus::sourceLabel($record))
-                ->color(fn (Edge $record): string => $record->isHub() || $record->change_log_source !== null ? 'gray' : 'warning')
+                ->state(fn (Edge $record): string => $record->isServing() ? RegionalHubStatus::sourceLabel($record) : 'Not applicable')
+                ->color(fn (Edge $record): string => ! $record->isServing() || $record->change_log_source !== null ? 'gray' : 'warning')
                 ->extraCellAttributes(['data-testid' => 'edge-reads-from']),
-            TextColumn::make('country_code')->label('Location')->formatStateUsing(fn (string $state, Edge $record): string => $state.' / '.$record->continent_code),
+            TextColumn::make('country_code')->label('Location')->formatStateUsing(fn (string $state, Edge $record): string => $state === Edge::UNPLACED_CODE ? 'Not set' : $state.' / '.$record->continent_code),
             TextColumn::make('last_heartbeat_at')->label('Control last heard')->since()->placeholder('Never')->sortable()
                 ->color(fn (Edge $record): string => $record->controlLinkFresh() ? 'gray' : 'warning'),
             TextColumn::make('agent_version')->label('Agent'),
@@ -205,7 +221,7 @@ class EdgeResource extends Resource
             TextColumn::make('runtime_versions_reported_at')->label('Version report')->since()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('active_sequence')->label('Active revision')->sortable()->alignEnd()->toggleable(isToggledHiddenByDefault: true)])->recordActions([
                 ViewAction::make()->iconButton(),
-                EditAction::make()->iconButton(),
+                EditAction::make()->iconButton()->visible(fn (Edge $record): bool => ! $record->isDnsNode()),
                 ActionGroup::make([
                     self::removeAction(),
                     Action::make('enable')->icon('phosphor-check-circle')->visible(fn (Edge $record): bool => ! $record->enabled)->action(fn (Edge $record) => self::changeState($record, ['enabled' => true], 'edge.enable')),
@@ -213,17 +229,18 @@ class EdgeResource extends Resource
                         ->visible(fn (Edge $record): bool => $record->enabled)
                         ->action(fn (Edge $record, array $data, Action $action) => Safeguard::apply($action, fn () => self::impactOf($record, ['enabled' => false]), $record, $record->name, $data, fn () => self::changeState($record, ['enabled' => false], 'edge.disable'))),
                     Safeguard::confirm(Action::make('drain')->icon('phosphor-pause-circle')->color('warning'), fn (Edge $record): ChangeImpact => self::impactOf($record, ['drained' => true]))
-                        ->visible(fn (Edge $record): bool => ! $record->isHub() && ! $record->drained)
+                        ->visible(fn (Edge $record): bool => $record->isServing() && ! $record->drained)
                         ->action(fn (Edge $record, array $data, Action $action) => Safeguard::apply($action, fn () => self::impactOf($record, ['drained' => true]), $record, $record->name, $data, fn () => self::changeState($record, ['drained' => true], 'edge.drain'))),
-                    Action::make('undrain')->icon('phosphor-play-circle')->visible(fn (Edge $record): bool => ! $record->isHub() && $record->drained)->action(fn (Edge $record) => self::changeState($record, ['drained' => false], 'edge.undrain')),
+                    Action::make('undrain')->icon('phosphor-play-circle')->visible(fn (Edge $record): bool => $record->isServing() && $record->drained)->action(fn (Edge $record) => self::changeState($record, ['drained' => false], 'edge.undrain')),
                     Action::make('rotateIdentity')
                         ->label('Rotate identity')
                         ->icon('phosphor-arrows-clockwise')
                         ->color('danger')
+                        ->visible(fn (Edge $record): bool => ! $record->isDnsNode())
                         ->url(fn (Edge $record): string => self::getUrl('view', [
                             'record' => $record,
                             'action' => 'rotateIdentity']))])->label('More')->icon('phosphor-dots-three')])->filters([
-                                SelectFilter::make('kind')->label('Kind')->options([Edge::KIND_POP => 'PoP', Edge::KIND_HUB => 'Hub']),
+                                SelectFilter::make('kind')->label('Kind')->options([Edge::KIND_POP => 'PoP', Edge::KIND_HUB => 'Hub', Edge::KIND_DNS => 'DNS node']),
                             ])->defaultSort('name');
     }
 
@@ -240,8 +257,8 @@ class EdgeResource extends Resource
             ->color('danger')
             ->extraAttributes(['data-testid' => 'edge-remove'])
             ->visible(fn (Edge $record): bool => ! $record->enabled)
-            ->disabled(fn (Edge $record): bool => ! $record->isHub() && ! $record->drained)
-            ->tooltip(fn (Edge $record): ?string => $record->isHub() || $record->drained ? null : 'Drain this edge before removing it.')
+            ->disabled(fn (Edge $record): bool => $record->isServing() && ! $record->drained)
+            ->tooltip(fn (Edge $record): ?string => ! $record->isServing() || $record->drained ? null : 'Drain this edge before removing it.')
             ->requiresConfirmation()
             ->modalHeading('Remove edge')
             ->modalDescription('Remove this edge and its cells from the control plane. Retire the host separately through Fleet.')
@@ -254,7 +271,7 @@ class EdgeResource extends Resource
                 abort_unless(auth()->user()?->isAdmin(), 403);
                 DB::transaction(function () use ($record): void {
                     $edge = Edge::query()->lockForUpdate()->findOrFail($record->getKey());
-                    abort_if($edge->enabled || (! $edge->isHub() && ! $edge->drained), 409, 'Drain and disable the edge before deletion.');
+                    abort_if($edge->enabled || ($edge->isServing() && ! $edge->drained), 409, 'Drain and disable the edge before deletion.');
                     AuditLog::record(auth()->user(), 'edge.deleted', $edge, [], request()->ip());
                     $edge->delete();
                     ReconcilePlatformDnsIdentity::dispatchForRoutingChange(auth()->id());
