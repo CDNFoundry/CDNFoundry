@@ -1083,6 +1083,176 @@
   {
    "ecosystem": "image",
    "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146303",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146303"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146325",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146325"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146326",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146326"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146330",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146330"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146339",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146339"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146340",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146340"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146341",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146341"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146342",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146342"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-146343",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-146343"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157382",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157382"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157451",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157451"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157452",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157452"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157453",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157453"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157454",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157454"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157455",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157455"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157637",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157637"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
+   "id": "CVE-2026-157697",
+   "package": "golang",
+   "reason": "there is no upstream fix",
+   "severity": "HIGH",
+   "source": "Trivy",
+   "url": "https://avd.aquasec.com/nvd/cve-2026-157697"
+  },
+  {
+   "ecosystem": "image",
+   "from": "golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb",
    "id": "CVE-2026-23102",
    "package": "golang",
    "reason": "there is no upstream fix",
@@ -5173,7 +5343,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "fix-available",
- "run_at": "2026-12-23T10:28:16Z",
+ "run_at": "2026-12-24T10:41:47Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.10",
  "sources": {
