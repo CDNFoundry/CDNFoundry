@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
-#[Fillable(['domain_id', 'type', 'name', 'content', 'content_hash', 'ttl', 'priority', 'weight', 'port', 'mode', 'geo_config', 'origin', 'origin_health', 'origin_signals'])]
+#[Fillable(['domain_id', 'type', 'name', 'content', 'content_hash', 'ttl', 'priority', 'weight', 'port', 'mode', 'geo_config', 'origin', 'origin_health', 'origin_signals', 'load_balancing'])]
 class DnsRecord extends Model
 {
     use BindsIntegerRouteKeys;
@@ -23,6 +23,10 @@ class DnsRecord extends Model
     protected static function booted(): void
     {
         static::updating(function (self $record): void {
+            // A record that stops being proxied stops being load balanced.
+            if ($record->isDirty('mode') && $record->mode !== 'proxied') {
+                $record->load_balancing = null;
+            }
             if ($record->isDirty(['origin', 'mode'])) {
                 $record->origin_health = null;
                 $record->setAttribute('origin_signals', $record->isDirty('mode') ? null : OriginHealth::afterOriginChange($record));
@@ -81,6 +85,6 @@ class DnsRecord extends Model
 
     protected function casts(): array
     {
-        return ['geo_config' => 'array', 'origin' => 'array', 'origin_health' => 'array', 'origin_signals' => 'array', 'origin_probe_primary_family' => 'integer', 'origin_probe_backup_family' => 'integer'];
+        return ['geo_config' => 'array', 'origin' => 'array', 'origin_health' => 'array', 'origin_signals' => 'array', 'load_balancing' => 'array', 'origin_probe_primary_family' => 'integer', 'origin_probe_backup_family' => 'integer'];
     }
 }

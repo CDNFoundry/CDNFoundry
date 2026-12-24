@@ -1,0 +1,116 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\DnsRecord;
+use App\Models\Domain;
+use App\Models\OriginPool;
+use App\Models\OriginPoolOrigin;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Validation of an origin pool and of a proxied record's choice of pools. Every origin of a pool is validated as a single
+ * origin is, including the destination check of the addresses its name resolves to. The cell repeats that check before every
+ * connection.
+ */
+final class OriginPoolData
+{
+    public const MAX_ORIGINS_PER_POOL = 8;
+
+    public const MAX_POOLS_PER_RECORD = 4;
+
+    public const MAX_POOLS_PER_DOMAIN = 10;
+
+    public const NAME_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}$/';
+
+    /** @return array{name: string, origins: list<array{weight: int, enabled: bool, endpoint: array<string, mixed>}>} */
+    public static function validate(array $input): array
+    {
+        $data = Validator::make($input, [
+            'name' => ['required', 'string', 'regex:'.self::NAME_PATTERN],
+            'origins' => ['required', 'array', 'list', 'min:1', 'max:'.self::MAX_ORIGINS_PER_POOL],
+            'origins.*' => ['array'],
+            'origins.*.weight' => ['required', 'integer', 'between:1,100'],
+            'origins.*.enabled' => ['sometimes', 'boolean'],
+        ])->validate();
+        $origins = [];
+        $errors = [];
+        $seen = [];
+        foreach ($input['origins'] as $index => $row) {
+            try {
+                $endpoint = array_diff_key(OriginData::validate(array_diff_key($row, array_flip(['backup', 'failover', 'health_check', 'weight', 'enabled']))), array_flip(['backup', 'failover', 'health_check']));
+                OriginData::resolveAndValidate($endpoint['host']);
+            } catch (ValidationException $exception) {
+                foreach ($exception->errors() as $field => $messages) {
+                    $errors["origins.$index.$field"] = $messages;
+                }
+
+                continue;
+            }
+            $identity = implode('|', [$endpoint['scheme'], $endpoint['host'], $endpoint['port'], $endpoint['host_header']]);
+            if (isset($seen[$identity])) {
+                $errors["origins.$index.host"] = ['Each origin of a pool must be a different endpoint.'];
+            }
+            $seen[$identity] = true;
+            $origins[] = ['weight' => (int) $row['weight'], 'enabled' => (bool) ($row['enabled'] ?? true), 'endpoint' => $endpoint];
+        }
+        if ($errors === [] && ! in_array(true, array_column($origins, 'enabled'), true)) {
+            $errors['origins'] = ['At least one origin of a pool must be enabled.'];
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return ['name' => $data['name'], 'origins' => $origins];
+    }
+
+    /**
+     * @return array{pools: list<int>}
+     */
+    public static function validateAssignment(Domain $domain, array $input): array
+    {
+        $data = Validator::make($input, [
+            'pools' => ['required', 'array', 'list', 'min:1', 'max:'.self::MAX_POOLS_PER_RECORD],
+            'pools.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ])->validate();
+        $pools = array_map(intval(...), $data['pools']);
+        if ($domain->originPools()->whereIn('id', $pools)->count() !== count($pools)) {
+            throw ValidationException::withMessages(['pools' => 'Every pool must belong to this domain.']);
+        }
+
+        return ['pools' => $pools];
+    }
+
+    /**
+     * The part of a hostname's snapshot that holds its pools, in fallback order with the default pool first. Disabled
+     * origins are left out. Null when the record has no pool that can serve.
+     *
+     * @param  Collection<int, OriginPool>  $pools  the domain's pools with their origins, keyed by id
+     * @return array<string, mixed>|null
+     */
+    public static function compile(DnsRecord $record, Collection $pools): ?array
+    {
+        $compiled = [];
+        foreach ($record->load_balancing['pools'] ?? [] as $id) {
+            $pool = $pools->get($id);
+            $origins = $pool?->origins->where('enabled', true)->map(fn (OriginPoolOrigin $origin): array => [...$origin->endpoint, 'weight' => $origin->weight])->values()->all() ?? [];
+            if ($origins !== []) {
+                $compiled[] = ['id' => $pool->id, 'origins' => $origins];
+            }
+        }
+
+        return $compiled === [] ? null : ['pools' => $compiled];
+    }
+
+    /** @return array<string, mixed> */
+    public static function present(OriginPool $pool): array
+    {
+        return [
+            'id' => $pool->id, 'name' => $pool->name,
+            'origins' => $pool->origins->map(fn ($origin): array => [...$origin->endpoint, 'weight' => $origin->weight, 'enabled' => $origin->enabled])->values()->all(),
+            'created_at' => $pool->created_at, 'updated_at' => $pool->updated_at,
+        ];
+    }
+}
