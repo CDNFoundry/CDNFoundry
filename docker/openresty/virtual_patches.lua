@@ -112,18 +112,21 @@ local function pairs_of(query, names, values)
     end
 end
 
--- Strings and booleans of a JSON document under the names the source engine gives them: json.a.b, json.list.0.
-local function flatten(value, name, depth, names, values)
-    if depth > MAXIMUM_DEPTH or #names >= MAXIMUM_VALUES then return end
+-- The leaves of a JSON document under the names the source engine gives them: json.a.b, json.list.0. Strings and booleans
+-- are kept with their values. Numbers and nulls are kept by name only (bare), since their written form is lost.
+local function flatten(value, name, depth, names, values, bare)
+    if depth > MAXIMUM_DEPTH or #names + #bare >= MAXIMUM_VALUES then return end
     local kind = type(value)
     if kind == "table" then
         for key, child in pairs(value) do
             local part = type(key) == "number" and tostring(key - 1) or key
-            flatten(child, name .. "." .. part, depth + 1, names, values)
+            flatten(child, name .. "." .. part, depth + 1, names, values, bare)
         end
     elseif kind == "string" or kind == "boolean" then
         names[#names + 1] = name
         values[#values + 1] = tostring(value)
+    elseif kind == "number" or value == cjson.null then
+        bare[#bare + 1] = name
     end
 end
 
@@ -152,8 +155,8 @@ end
 
 local function body_fields(request)
     if request.body_names then return end
-    local names, values = {}, {}
-    request.body_names, request.body_values = names, values
+    local names, values, bare = {}, {}, {}
+    request.body_names, request.body_values, request.body_bare_names = names, values, bare
     local body = request.read_body()
     if not body then return end
     local content_type = request.content_type or ""
@@ -163,7 +166,7 @@ local function body_fields(request)
     elseif kind:sub(1, 19) == "multipart/form-data" then
         multipart_fields(body, content_type, names, values)
     elseif kind:sub(1, 16) == "application/json" then
-        flatten(cjson.decode(body), "json", 0, names, values)
+        flatten(cjson.decode(body), "json", 0, names, values, bare)
     end
 end
 
@@ -200,6 +203,9 @@ local function zone_values(zone, variables, request, out)
         end
         if zone == "ARGS_NAMES" or zone == "BODY_ARGS_NAMES" then
             for _, name in ipairs(names) do out[#out + 1] = name end
+            if zone == "BODY_ARGS_NAMES" then
+                for _, name in ipairs(request.body_bare_names) do out[#out + 1] = name end
+            end
         elseif not variables then
             for _, value in ipairs(values) do out[#out + 1] = value end
         else
