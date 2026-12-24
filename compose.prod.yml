@@ -537,6 +537,32 @@ services:
       timeout: 3s
       retries: 10
 
+  # Optional return of the control database to any minute (Fleet `database-recovery`), off unless Fleet turns it on. It
+  # runs beside every copy of the database, takes backups from the primary, tries restores, and serves the restores
+  # Fleet asks for. Fleet adds the repository settings.
+  database-backup:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 1g
+    cpus: 2
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [database-recovery]
+    command: [python3, /usr/local/lib/cdnf/database_recovery.py, run]
+    environment:
+      PGUSER: cdnf
+      PGDATABASE: cdnf
+      PGHOST: /var/run/postgresql
+    volumes: ["control-db:/var/lib/postgresql:ro", "control-db-socket:/var/run/postgresql", "database-recovery:/var/lib/cdnf-recovery"]
+    networks: [control, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, python3, /usr/local/lib/cdnf/database_recovery.py, healthy]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+
   # The dedicated usage database of the `usage` role. TLS, the access rules and the published listener are added by the
   # Fleet renderer, which knows the node's certificate and the addresses of the control nodes.
   usage-db:
@@ -1778,6 +1804,8 @@ volumes:
   telemetry-caddy-config: {}
   core-storage: {}
   control-db: {}
+  control-db-socket: {}
+  database-recovery: {}
   etcd-data: {}
   usage-db: {}
   object-store: {}
