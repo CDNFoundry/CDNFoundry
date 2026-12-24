@@ -61,10 +61,15 @@ No other test of a selected patch expects anything but 403.
 | --- | --- | --- |
 | As first listed (78 malicious, 66 normal), first run | 72 of 78 | 0 of 66 |
 | As first listed, with the cell keeping number names | 76 of 78 | 0 of 66 |
-| Corrected (76 malicious, 69 normal) | Not measured: the run stopped (see the lane note) | Not measured |
+| Corrected (76 malicious, 69 normal), IPv4 and IPv6, 25 December 2026 | 76 of 76 | 0 of 69 |
+| Clean corpus `clean-1`, 10,300 requests | Not applicable | 0 of 10,300 |
 
 The two misses on the first listing are the requests above, which the rule project itself expects not to be refused. The
-gate is read on the corrected set.
+gate is read on the corrected set, and it passed.
+
+An earlier run stopped at a 503. The test sent all its requests from one address, and the cell's fixed limit (100 requests a
+second, burst of 200) refused some of them. The test now sends as many visitors through the PROXY protocol listener, and any
+429 or 503 fails it, because a refused request was never compared with a patch.
 
 ## Limits before block
 
@@ -98,4 +103,19 @@ comparison. The owner decided to ship without them and to say so (24 December 20
 
 ## Cost
 
-Not measured yet. The qualification has not reached its cost comparison.
+A short comparison on the development host on 25 December 2026, not the benchmark gate (PERF-44), which is still open. One
+cell with two CPUs, median of seven rounds of 2,000 requests, in microseconds of cell CPU for one request.
+
+| Request | Patches off | Patches on | Added |
+| --- | --- | --- | --- |
+| A path no patch names | 608 (585 to 632) | 617 (557 to 671) | Within the spread |
+| A path a patch names (`/wp-admin/admin-ajax.php`) | 633 (586 to 679) | 727 (689 to 812) | 94 |
+| The same path with a 4 KB form of 340 fields | 661 (643 to 708) | 1,115 (1,060 to 1,177) | 454 |
+
+- The first measurement added 138 and 544 microseconds in the last two rows. Making each form of the path once per request,
+  instead of once per patch, brought it down with the same accuracy.
+- Many small form fields are the most expensive case. The body limit and the limit of 1,000 values bound it.
+- The two workers held 171 MB after the runs with the set, and 162 MB in a fresh cell without one. Part of the difference is
+  the load itself.
+- No budget for a domain that turns patches on has been set. It needs an owner decision. The 3 % limit for a domain that
+  leaves them off needs the benchmark host.
