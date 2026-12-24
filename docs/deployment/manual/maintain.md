@@ -54,8 +54,9 @@ Read the [upgrade notes](../upgrade.md) of every release between yours and the n
 
 1. On every host, check out the new tag and write the new images into `.env.prod`, the same way as in [step 2 of the small installation](small-installation.md). Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`.
 2. Compare your `compose.override.yml` with the new `compose.prod.yml`.
-3. On every host, run `dc config --quiet`, then pull the images of that host's profiles, for example `dc --profile dns --profile edge pull`. Do not restart anything yet.
-4. Control host: migrate, then recreate.
+3. A control or application host in [Octane mode](../../operations/octane.md#a-manual-compose-installation) keeps the extra file, the profile, and the two `up` commands on every `up`, here and in a rollback.
+4. On every host, run `dc config --quiet`, then pull the images of that host's profiles, for example `dc --profile dns --profile edge pull`. Do not restart anything yet.
+5. Control host: migrate, then recreate.
 
    ```bash
    dc --profile control --profile tools run --rm migrate
@@ -63,8 +64,8 @@ Read the [upgrade notes](../upgrade.md) of every release between yours and the n
    dc --profile control up -d --remove-orphans --wait
    ```
 
-5. DNS hosts, one at a time: `dc --profile dns --profile edge up -d --wait`. Check `dig` before the next.
-6. Edge hosts, one at a time. On the control host, drain it first. Then upgrade it, check it, and bring it back:
+6. DNS hosts, one at a time: `dc --profile dns --profile edge up -d --wait`. Check `dig` before the next.
+7. Edge hosts, one at a time. On the control host, drain it first. Then upgrade it, check it, and bring it back:
 
    ```bash
    dc exec -T core php artisan cdnf:edges:lifecycle drain edge-1      # control host
@@ -73,9 +74,9 @@ Read the [upgrade notes](../upgrade.md) of every release between yours and the n
    dc exec -T core php artisan cdnf:edges:lifecycle undrain edge-1    # control host
    ```
 
-   With one edge, a drain leaves your sites without an edge. Upgrade it without draining, at a quiet time. If the host was rebooted, restore its [memory keys](node-types.md#keys-after-a-reboot) first.
-7. A usage database host goes before the control host. Monitoring goes last, followed by `dc --profile telemetry --profile tools run --rm clickhouse-migrate`.
-8. On each host with log collection, run `dc --profile logs restart log-collector`.
+   With one edge, the drain is refused, because nothing else would serve your sites ([what protects the platform](../../operations/safeguards.md)). Upgrade it without draining, at a quiet time. If the host was rebooted, restore its [memory keys](node-types.md#keys-after-a-reboot) first.
+8. A usage database host goes before the control host. Monitoring goes last, followed by `dc --profile telemetry --profile tools run --rm clickhouse-migrate`.
+9. On each host with log collection, run `dc --profile logs restart log-collector`.
 
 **Expected result:** the checks of [upgrade](../upgrade.md) pass, and each edge reports a fresh heartbeat and an acknowledged generation.
 
@@ -115,6 +116,8 @@ Then on the removed host:
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yml --profile '*' stop
 ```
+
+The drain is refused with `last_published_endpoint` when the host is the last one that serves a pool. Add another edge first. [What protects the platform from a mistake](../../operations/safeguards.md) lists the other actions that are refused.
 
 A plain `down` selects no profile and stops nothing. Never use `down -v`: it deletes the volumes. When you are sure the host is not coming back, delete the host or its disks, remove its addresses from `generated/allowlists/` and the firewall, and reload the gateway with `dc kill -s USR1 caddy`. For a DNS host, remove its nameserver from your registrar first.
 

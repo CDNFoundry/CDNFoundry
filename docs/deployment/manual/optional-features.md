@@ -45,6 +45,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Private links between hosts](#private-links) | All | WireGuard |
 | [Your own management certificate](#own-certificates) | Control, monitoring | Override |
 | [Row sampling](#row-sampling) | Panel | Nothing to install |
+| [Octane mode](../../operations/octane.md#a-manual-compose-installation) | Control, application | Extra Compose file and profile |
 
 ## Runtime store {#runtime-store}
 

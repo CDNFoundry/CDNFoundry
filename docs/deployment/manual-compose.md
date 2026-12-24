@@ -65,6 +65,9 @@ Use two unrelated DNS zones:
 | Adds and removes hosts, changes clusters | Do each step | [Remove a host](manual/maintain.md#remove-a-host) |
 | Builds peer lists, switches host network mode with checks, confirms the packet filter | Do each, and check after each | [Optional features](manual/optional-features.md) |
 | Runs the database failover lifecycle | Change etcd, Patroni, and the router yourself | [Database members](manual/node-types.md#database-members) |
+| Switches a node to Octane mode and waits for it | Start it with its two commands and check it | [Octane mode](../operations/octane.md#a-manual-compose-installation) |
+
+The checks that stop one change from taking every site offline are part of the control plane, so you have them without Fleet: see [what protects the platform from a mistake](../operations/safeguards.md).
 
 ## Upgrade {#upgrade}
 
