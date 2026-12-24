@@ -44,6 +44,32 @@ token works. While the administrator has [frozen
 changes](../../guides/account-protection.md#freeze-every-change), a banner says
 **Changes are frozen**, changes are refused, and you cannot create a token.
 
+## The bell
+
+**Where:** the bell at the top right of every page. A number on it counts the
+notices you have not read.
+**Who:** every domain user. It needs no setup, and you see only notices about
+domains assigned to you at the time.
+
+For example, someone changes the nameservers of `example.com` at the registrar:
+the bell shows **Nameservers changed**, so you find out in the panel.
+
+| Notice | You get it when |
+| --- | --- |
+| **Nameservers verified** | The nameservers match and the domain is active |
+| **Nameservers changed** | The registrar shows other nameservers, so the domain is unverified. Set the assigned ones again |
+| **Domain registration expires soon** | The registration ends within 30 days, and again at 14, 7, 1, and 0 days. Renew it at your registrar. An administrator can [change the 30](../../reference/platform-settings.md#domain-monitoring) |
+
+1. Choose the bell. The notices open on the right.
+2. Choose **Mark all as read** to remove the number and keep the notices, or
+   **Clear** to delete them all. The **X** on a notice deletes only that one.
+
+**How you know it worked:** the number on the bell is gone. An open page looks
+for new notices every 30 seconds by itself.
+
+To get messages outside the panel, and for more events such as certificates, add
+a channel under [Notifications](#notifications).
+
 ## Notifications
 
 **Where:** menu **Account → Notifications**, at `/app/notifications`.

@@ -18,6 +18,10 @@ single source of truth; `make version-check` enforces it.
   cannot have a form, such as a path on your computer, are left out with a written reason. A form that changes something asks you to type a word first.
   After you add the nodes for a feature, the Overview offers the next step. See [Fleet web](docs/operations/fleet-web.md).
 
+- **A bell in the domain panel.** Domain users now see notices about their own domains: the nameservers were verified or changed,
+  or the registration ends soon. These notices were written before, but only administrators had a bell. See
+  [The bell](docs/handbook/domain-user/account.md#the-bell).
+
 ### Fixed
 
 - **A DNS-only node gets its zones with the default zone transfers.** Nothing set up the transfers on such a node, so it
