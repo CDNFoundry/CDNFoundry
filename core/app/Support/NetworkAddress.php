@@ -31,6 +31,15 @@ final class NetworkAddress
         return collect(self::PRIVATE_NETWORKS)->contains(fn (string $network): bool => self::inCidr($address, $network));
     }
 
+    /** Whether a canonical network shares any address with a range that is never a public destination or source. */
+    public static function overlapsUnsafe(string $cidr): bool
+    {
+        [$start] = explode('/', $cidr, 2);
+
+        return collect(self::UNSAFE_NETWORKS)->contains(fn (string $unsafe): bool => self::inCidr($start, $unsafe)
+            || self::inCidr(explode('/', $unsafe, 2)[0], $cidr));
+    }
+
     public static function inCidr(string $address, string $cidr): bool
     {
         [$network, $bits] = array_pad(explode('/', $cidr, 2), 2, null);

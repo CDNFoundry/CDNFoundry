@@ -58,6 +58,9 @@ class GenerateOpenApi extends Command
         'GET /domains/{domain}/dns/records/{record}/origin' => 'Get record origin', 'POST /domains/{domain}/dns/records/{record}/geo/preview' => 'Preview Geo-DNS answers',
         'GET /domains/{domain}/dns/records/{record}/geo' => 'Get Geo-DNS answers', 'PUT /domains/{domain}/dns/records/{record}/geo' => 'Replace Geo-DNS answers',
         'GET /domains/{domain}/security/platform-rulesets' => 'List platform rulesets for the domain',
+        'GET /domains/{domain}/security/crawlers' => 'Get the verified crawler choice', 'PUT /domains/{domain}/security/crawlers' => 'Choose verified crawlers',
+        'DELETE /domains/{domain}/security/crawlers' => 'Turn verified crawlers off', 'GET /admin/crawlers' => 'List crawler address lists',
+        'POST /admin/crawlers/refresh' => 'Download the crawler address lists',
         'POST /admin/edge-pools/{pool}/edges/{edge}/endpoint' => 'Add an edge endpoint to a pool',
         'GET /admin/usage/export' => 'Export platform usage', 'GET /domains/{domain}/usage/export' => 'Export domain usage',
         'GET /admin/reports/{report}/download' => 'Download a report', 'GET /domains/{domain}/dns/export' => 'Export DNS records as a zone file',
@@ -105,7 +108,7 @@ class GenerateOpenApi extends Command
         'Fleet' => 'Release records and rollouts that Fleet runs.',
         'Security updates' => 'Requests for Fleet to apply a security update.',
         'Platform rulesets' => 'Rulesets that apply to every domain.',
-        'Platform security' => 'Challenge keys and client reputation.',
+        'Platform security' => 'Challenge keys, client reputation and crawler address lists.',
         'Platform notifications' => 'Where platform alerts are sent.',
         'Account protection' => 'The freeze that stops every change to desired state.',
     ];
@@ -115,7 +118,7 @@ class GenerateOpenApi extends Command
         'dns' => 'DNS clusters', 'domains' => 'All domains', 'reconcile' => 'All domains', 'edges' => 'Edges', 'edge-cells' => 'Edges', 'edge-deployments' => 'Edges',
         'edge-routing' => 'Edges', 'edge-pools' => 'Edge pools', 'users' => 'Users', 'operations' => 'Platform operations', 'jobs' => 'Platform operations',
         'backups' => 'Backups', 'system' => 'System', 'fleet' => 'Fleet', 'updates' => 'Security updates', 'platform-rulesets' => 'Platform rulesets',
-        'challenge-keys' => 'Platform security', 'client-reputation' => 'Platform security', 'notification-channels' => 'Platform notifications',
+        'challenge-keys' => 'Platform security', 'crawlers' => 'Platform security', 'client-reputation' => 'Platform security', 'notification-channels' => 'Platform notifications',
         'protection' => 'Account protection',
     ];
 
