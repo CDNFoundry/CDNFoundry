@@ -913,3 +913,10 @@ FROM cdnf.edge_events
 ARRAY JOIN range(toUInt32(greatest(toInt32(sample_weight) - 1, 0))) AS copy
 WHERE sample_weight > 1 AND event_type != 'tls'
 GROUP BY interval_start, domain_id, hostname, country, edge_id, cache_status;
+
+-- A search for one client address or one request ID reads only the blocks that can hold it, not every stored event of the
+-- window. Parts stored before this migration have no index and are read in full until they age out with the raw retention.
+ALTER TABLE cdnf.edge_events
+    ADD INDEX IF NOT EXISTS client_address client_ip TYPE bloom_filter(0.01) GRANULARITY 4;
+ALTER TABLE cdnf.edge_events
+    ADD INDEX IF NOT EXISTS request_identity request_id TYPE bloom_filter(0.01) GRANULARITY 4;
