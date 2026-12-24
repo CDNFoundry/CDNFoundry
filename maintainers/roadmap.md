@@ -598,7 +598,11 @@ prove that it is current. None of the pages or files that were read states a lic
 
 ### FEAT-15: virtual patches for known vulnerabilities
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Steps 1 and 2 are gates.
+Status: **implemented on `dev`, off by default, log only** (25 December 2026). Planned for 2.12.0. Admitted by the owner on
+2026-12-23. 54 patches ship. Steps 1 and 2 passed: every attack sample matched, and no normal sample and none of 10,300 clean
+requests matched, on a real cell over IPv4 and IPv6. The measured cost and what block still needs are in the
+[virtual patches record](security/virtual-patches-record.md). Open: the benchmark gate (PERF-44), an owner decision on the CPU
+budget for a domain that turns patches on, and block.
 
 | Field | Content |
 | --- | --- |

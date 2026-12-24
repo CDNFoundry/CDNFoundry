@@ -116,7 +116,9 @@ the administrator*.
 3. To leave a patch out, tick its CVE under **Turn off patches**. You can search by CVE or software name.
 4. Choose **Save**. It took effect when the row reads *Logging* and **Latest change** shows *Live*.
 
-This sheet has no screenshot yet. To stop, open the sheet and choose **Turn off**. See
+<Screenshot name="app-virtual-patches" alt="The virtual patches sheet of a domain with what a match does and the list of patches that can be turned off." caption="Virtual patches. A match is recorded, and the request is still served." />
+
+To stop, open the sheet and choose **Turn off**. See
 [Virtual patches](../../guides/security.md#virtual-patches).
 
 ## Is my change live?
