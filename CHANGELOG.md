@@ -44,6 +44,8 @@ single source of truth; `make version-check` enforces it.
   disappeared, a host named `mx`, `ns` or `txt` was refused, and a domain user could not import a file with the NS records of
   the old provider. An export now also splits long TXT values. See [Import](docs/guides/dns.md#import).
 - An NS record for the domain itself is refused. It would have joined the nameservers that the platform publishes.
+- **An uploaded certificate that is not PEM text gets a clear message.** The API answered 500. The certificate and key fields also
+  accepted a `file://` path to a file on the control server; now only the pasted text is read.
 - **Two redirects that send visitors in a circle are refused.** The presets "www to the apex domain" and "the apex domain to
   www" could both be on, and then no page of the site opened. See
   [What a redirect refuses](docs/reference/request-rules.md#what-a-redirect-refuses).
