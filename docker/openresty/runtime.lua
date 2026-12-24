@@ -238,6 +238,7 @@ local ESCALATION_EXEMPT = {
     schema_body_too_large = true, schema_invalid_body = true, schema_unknown_field = true, jwt_invalid = true,
     upload_detected = true, upload_unsupported = true, upload_scan_unavailable = true,
     crawler_challenge_skipped = true, crawler_false = true, crawler_false_challenge = true, crawler_false_block = true,
+    virtual_patch_log = true, virtual_patch_block = true,
 }
 
 -- One client that causes this many escalating events in a minute is blocked on this cell for CLIENT_BAN_SECONDS, whatever the
@@ -3545,6 +3546,34 @@ function M.admission(cache, limits, cache_key, cache_resource)
     return allowed, per_second < math.huge and per_second or 50
 end
 
+-- Virtual patches for known vulnerabilities: one set from the image, checked at build time, chosen per domain.
+M.VIRTUAL_PATCHES = require "virtual_patches"
+M.patch_set = M.VIRTUAL_PATCHES.load("/etc/cdnfoundry/virtual-patches.json")
+
+-- Returns the refusal when the domain blocks a matching request, otherwise nil. Works with or without the managed WAF.
+function M.virtual_patch(config, security)
+    local chosen = security.virtual_patches
+    if type(chosen) ~= "table" or not M.patch_set then return nil end
+    local off = {}
+    for _, id in ipairs(chosen.off or {}) do off[tostring(id)] = true end
+    local headers
+    local id = M.VIRTUAL_PATCHES.match(M.patch_set, {
+        method = ngx.req.get_method(), uri = ngx.var.request_uri or "/", query = ngx.var.args,
+        content_type = ngx.var.http_content_type,
+        headers = function() headers = headers or ngx.req.get_headers(200); return headers end,
+        -- Read only when a patch needs it, within the limit the managed WAF keeps. A larger or encoded body is not inspected.
+        read_body = function()
+            local outcome, body = waf_body.get(waf_body_limit(config.waf or {}))
+            if outcome == "complete" then return body end
+        end,
+    }, off)
+    if not id then return nil end
+    ngx.var.cdn_security_rule = id
+    if chosen.action == "block" then return security_reject(403, "virtual_patch_block") end
+    ngx.var.cdn_security_reason = "virtual_patch_log"
+    record_security_event("virtual_patch_log")
+end
+
 -- What a domain that chose verified crawlers does about this request: nil when it did not choose, when the platform delivers
 -- no data set, or when the user agent names no crawler. Only the challenge is skipped for a verified one.
 M.CRAWLER = require "crawler"
@@ -3771,6 +3800,11 @@ function M.access()
             ngx.var.cdn_security_rule = "waf"
             return security_reject(403, "waf_block")
         end
+    end
+    -- A client the domain's rules allow, or a request they take out of managed inspection, is not patched either.
+    if not trusted and not skip_managed then
+        local patched = M.virtual_patch(config, security)
+        if patched then return patched end
     end
     -- A false crawler is acted on only after the domain's own rules had their say: a client they allow is not touched.
     local crawler = M.crawler_claim(security, client)

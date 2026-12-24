@@ -68,6 +68,8 @@
     "crawler_false",
     "crawler_false_challenge",
     "crawler_false_block",
+    "virtual_patch_log",
+    "virtual_patch_block",
     "challenge_solved"
   ],
   "non_escalating": [
@@ -117,6 +119,8 @@
     "crawler_false",
     "crawler_false_challenge",
     "crawler_false_block",
+    "virtual_patch_log",
+    "virtual_patch_block",
     "challenge_solved"
   ]
 }
