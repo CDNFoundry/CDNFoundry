@@ -63,7 +63,7 @@ scripts/cdnfoundry-fleet monitoring add --service prometheus --member hub-eu
 scripts/cdnfoundry-fleet monitoring add --service prometheus --member obs-eu
 ```
 
-In Fleet web, **Add a node** offers the `observability` role. Members are added with the CLI.
+In Fleet web, **Add a node** offers the `observability` role. Members are added on the [Clusters](fleet-web.md#clusters) page.
 
 **Check the result:**
 

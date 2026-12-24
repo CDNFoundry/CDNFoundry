@@ -40,7 +40,7 @@ final class Freeze
         'cdnf:admin:recover', 'cdnf:analytics:publish-zones', 'cdnf:api:openapi', 'cdnf:assistant:publish-usage',
         'cdnf:audit:seal', 'cdnf:audit:verify', 'cdnf:backups:create', 'cdnf:backups:maintain', 'cdnf:backups:restore',
         'cdnf:backups:restore-usage', 'cdnf:challenge-keys:maintain', 'cdnf:change-log:recompile', 'cdnf:change-log:republish',
-        'cdnf:client-reputation:aggregate', 'cdnf:client-security:sync-scripts', 'cdnf:control:enforce', 'cdnf:control:fingerprints',
+        'cdnf:client-reputation:aggregate', 'cdnf:client-security:sync-scripts', 'cdnf:control:enforce', 'cdnf:control:fingerprints', 'cdnf:crawlers:refresh',
         'cdnf:control:guard', 'cdnf:control:manage', 'cdnf:control:observe', 'cdnf:control:status', 'cdnf:dns:nameserver-addresses',
         'cdnf:dns:repair-drift', 'cdnf:domains:dispatch-nameserver-checks', 'cdnf:domains:dispatch-registration-checks',
         'cdnf:edge:complete-placement-drains', 'cdnf:edge:dispatch-origin-checks', 'cdnf:edge:expire-origin-probes',

@@ -14,6 +14,7 @@ import json
 import re
 import secrets
 import socketserver
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -25,6 +26,7 @@ from . import manifest as mf
 from . import octane
 from .actions import Outcome, order_nodes
 from .checks import Check
+from .cli import EXIT_EXTERNAL, EXIT_OK
 from .common import FleetError, ValidationError
 from .engine import FleetEngine, StandbySetup, ha_action, ControlActions
 from . import management as mg
@@ -38,6 +40,7 @@ from . import web_inventory as wv
 from . import web_patches as wp
 from . import web_topology as wt
 from . import web_map as wm
+from . import web_commands as wc
 from . import topology as tp
 from . import network
 from .monitor import LiveHealth
@@ -52,15 +55,21 @@ SEASON_ASSETS = Path(__file__).resolve().parents[2] / "core/resources/season"
 SEASON_FILES = {"season.css": "text/css", "season.js": "text/javascript", "new-year.svg": "image/svg+xml", "lunar-new-year.svg": "image/svg+xml", "nowruz.svg": "image/svg+xml"}
 LOOPBACK = "127.0.0.1"
 PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
-         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
+         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/databases", "Databases"), ("/network", "Network"), ("/clusters", "Clusters"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls"]),
-    ("Nodes", ["/nodes", "/inventory", "/topology"]),
-    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history"]),
+    ("Nodes", ["/nodes", "/inventory", "/topology", "/network"]),
+    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history", "/databases", "/clusters"]),
     ("Security", ["/security", "/secrets"]),
 ]
 MAX_KEPT_JOBS = 20
 HISTORY_LOG_LINES = 200
+# Pages made of command forms: the changes each one can leave unfinished, as (name, engine operations, form that undoes it).
+COMMAND_PAGES: dict[str, list[tuple[str, str, str]]] = {
+    "/databases": [("database", "database_ops", "database-rollback")],
+    "/network": [("private network", "network_ops", "network-rollback")],
+    "/clusters": [("object store", "object_store_ops", "object-store-rollback"), ("monitoring", "monitoring_ops", "monitoring-rollback"), ("ClickHouse", "clickhouse_ops", "clickhouse-rollback")],
+}
 ROTATABLE = ["metrics-token", "telemetry-token", "edge-proxy-secret", "log-auth-token"]
 
 HELP: dict[str, tuple[str, str]] = {
@@ -78,6 +87,9 @@ HELP: dict[str, tuple[str, str]] = {
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
     "/backups": ("Back up the fleet and restore a control node.", "Back up before every upgrade. Restoring needs a snapshot ID and typing RESTORE with it."),
     "/ha": ("Add and manage the standby control node.", "A standby lets the control plane survive the loss of one host. First point the DNS names and addresses, prepare the host, then deploy the standby. Add it after the first deploy works."),
+    "/databases": ("Where the databases run, and automatic failover.", "Add a standby and a witness node first, then turn failover on. A change that pauses database writes says so and asks you to type a word. Show the plan before you run a change."),
+    "/network": ("The private network between hosts and the options of their public interface.", "Show a plan or a status first. A change that cuts open connections says so and asks you to type a word. Fleet never starts one by itself."),
+    "/clusters": ("Optional clusters: object store, monitoring and ClickHouse.", "Add the nodes on the Nodes page first. Show the plan before you run a change."),
     "/secrets": ("Rotate fleet secrets.", "Rotate one secret at a time. Hosts that use it are updated for you."),
     "/history": ("Everything Fleet has done, who did it, and the result.", "Use it to find out what changed before a problem started."),
 }
@@ -913,10 +925,73 @@ class FleetWeb:
                 parts.append(f"<h3>Change the role to {esc(target)}</h3>" + self._lifecycle_plan(plan))
                 if not plan.refusal:
                     fields = f'<input type="hidden" name="role" value="{esc(target)}">' + (geo if target in nl.EDGE_ROLES and role not in nl.EDGE_ROLES else "")
+                    if role in nl.EDGE_ROLES:
+                        fields += '<label>Minimum drain (seconds)<input name="drain_seconds" type="number" min="0" max="86400" placeholder="300"><span class="tip"><span>Only used when the change stops a PoP.</span></span></label>'
                     parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/change-role", f"Change the role to {target}", fields=fields, confirm=f"{target.upper()} {name}"))
         return "".join(parts)
 
     def page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
+        code, body = self._page(path, query)
+        extra = self._forms(path) if code == 200 else ""
+        return code, body.replace("</main>", extra + "</main>", 1) if extra else body
+
+    def _forms(self, path: str) -> str:
+        """The forms for the commands of this page; a host's page shows the ones for its role."""
+        name = path.removeprefix("/nodes/") if path.startswith("/nodes/") else ""
+        if name:
+            if "/" in name:
+                return ""
+            state = self.read(lambda e: e.state())
+            node = state["nodes"].get(name)
+            forms = wc.on_page("node", node["role"]) if node else []
+            heading = "More for this node"
+        else:
+            forms = wc.on_page(path)
+            state = self.read(lambda e: e.state()) if forms else {}
+            node, heading = None, "Commands"
+        if not forms:
+            return ""
+        return f'<h2 id="commands">{heading}</h2>' + "".join(wc.render(c, state, self.csrf, node) for c in forms)
+
+    def _unfinished(self, path: str) -> str:
+        """A change of this page that did not finish, with the form that undoes it. Running the same change again finishes it."""
+        def read(e: FleetEngine) -> list[tuple[str, dict[str, Any] | None, str]]:
+            return [(label, getattr(e, ops)().last_change(), key) for label, ops, key in COMMAND_PAGES[path]]
+
+        found = [(label, last, key) for label, last, key in self.read(read) if last and last.get("status") in {"running", "failed"}]
+        return "".join(f'<p class="hint" data-testid="unfinished-{esc(key)}">The last {esc(label)} change ({esc(last.get("action", ""))}) is {esc(last["status"])}. '
+                       f'Run it again to finish it, or undo it with "{esc(wc.BY_KEY[key].title)}" below.</p>' for label, last, key in found)
+
+    def _command_post(self, path: str, form: dict[str, str]) -> tuple[str, str]:
+        parts = path.split("/")
+        chosen, name = wc.BY_KEY.get(parts[2]), parts[3] if len(parts) > 3 else ""
+        if chosen is None or len(parts) > 4 or (chosen.page == "node") != bool(name):
+            raise ValidationError("Unknown action")
+        state = self.read(lambda e: e.state())
+        node = state["nodes"].get(name) if name else None
+        if name and (node is None or (chosen.roles and node["role"] not in chosen.roles)):
+            raise ValidationError("That action does not apply to this host")
+        word = chosen.confirm.format(node=name)
+        if word and form.get("confirm") != word:
+            raise ValidationError(f"Type exactly: {word}")
+        with tempfile.TemporaryDirectory(prefix="cdnf-check-") as scratch:  # refuse a bad value here, not in the job log
+            wc.parse(wc.build_argv(chosen, form, node, Path(scratch)))
+
+        def work(e: FleetEngine) -> Any:
+            code = wc.run(chosen, form, node, state_dir=e.work, repo_root=self.repo_root, output_dir=self.output_dir,
+                          transport=e.transport, tracker=e.progress, line=e.say)
+            if form.get("accept_unverified_release", "").strip():
+                self.vault.record("unverified-release", json.dumps({"command": chosen.argv[0], "reason": form["accept_unverified_release"].strip()[:500], "ok": code == EXIT_OK}))
+            if code == EXIT_OK:
+                return None
+            if code == EXIT_EXTERNAL:  # as on the command line: the journal and state are kept
+                return Outcome(False, [], failed=chosen.title, detail="it reported a problem; see the log")
+            raise ValidationError("Fleet refused this; see the log")
+
+        title = chosen.title + (f" ({name})" if name else "")
+        return f"/jobs/{self.run_job(title, work, ' '.join(chosen.argv)).id}", ""
+
+    def _page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
         flash = (query.get("msg") or [""])[0]
         if path.startswith("/jobs/"):
             job = self.jobs.get(path.split("/")[2])
@@ -954,7 +1029,8 @@ class FleetWeb:
                          + "</p>")
             probe = self.action_form("/live/refresh", "Probe now", inline=True)
             recent = [wv.history_entry(h) for h in self.vault.history(8)]
-            body = (self._roadmap(state, current) + kpis + '<h2>Fleet map</h2>' + self._topology(state) + '<div class="live-row">' + live_line + probe + "</div>"
+            offers = "".join(f'<li>{esc(text)} <a href="{page}#commands" data-testid="next-step-{key}">Open {esc(wc.BY_KEY[key].title)}</a></li>' for text, page, key in wc.next_steps(state))
+            body = (self._roadmap(state, current) + (f'<h2>Next steps</h2><ul class="attention">{offers}</ul>' if offers else "") + kpis + '<h2>Fleet map</h2>' + self._topology(state) + '<div class="live-row">' + live_line + probe + "</div>"
                     + "<h2>Needs attention</h2>" + needs + '<div class="actions">' + self.action_form("/check", "Run check of the whole stack", primary=True, inline=True) + "</div>"
                     + '<h2>Recent activity</h2>' + wv.activity(recent) + '<p><a href="/history">All history</a></p>')
             return 200, self.layout(path, "Overview", body, flash)
@@ -1091,6 +1167,8 @@ class FleetWeb:
                                        [("switchover", "Planned switchover"), ("demote", "Demote the active node"), ("promote", "Promote the standby"),
                                         ("rejoin", "Rejoin the former active node"), ("remove-standby", "Remove the standby"), ("refresh-ingress", "Refresh the standby's control certificate")])
             return 200, self.layout(path, "HA", info + actions_html, flash)
+        if path in COMMAND_PAGES:
+            return 200, self.layout(path, dict(PAGES)[path], self._unfinished(path), flash)
         if path == "/secrets":
             options = "".join(f"<option>{esc(n)}</option>" for n in ROTATABLE)
             body = ("<p>Rotates a fleet secret, then deploys it to the nodes that use it. Application keys, the backup password, and the database passwords rotate only through the "
@@ -1115,6 +1193,8 @@ class FleetWeb:
         def job(title: str, fn: Callable[[FleetEngine], Any], kind: str) -> tuple[str, str]:
             return f"/jobs/{self.run_job(title, fn, kind).id}", ""
 
+        if path.startswith("/commands/"):
+            return self._command_post(path, form)
         if path == "/management-networks/add":
             return self._sync("management-networks", lambda e: e.change_management_networks(add=form.get("networks", "")), "/config", "Management networks updated")
         if path == "/management-networks/remove":
@@ -1301,7 +1381,10 @@ class FleetWeb:
             if change == "change-role":
                 role = form.get("role", "")
                 need(f"{role.upper()} {name}")
-                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"))), "node-change-role")
+                seconds = int(form["drain_seconds"]) if form.get("drain_seconds") else None
+                if seconds is not None and not 0 <= seconds <= 86400:
+                    raise ValidationError("The minimum drain must be between 0 and 86400 seconds")
+                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"), drain_seconds=seconds)), "node-change-role")
             raise ValidationError("Unknown node change")
         if path.startswith("/nodes/") and path.endswith("/bootstrap"):
             name = path.split("/")[2]

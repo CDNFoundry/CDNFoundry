@@ -9,7 +9,7 @@ final class EdgeCertificateAuthority
 {
     private static ?array $testingAuthority = null;
 
-    public static function sign(string $csrPem, string $edgeId): array
+    public static function sign(string $csrPem, string $edgeId, bool $dnsNode = false): array
     {
         $subject = openssl_csr_get_subject($csrPem, false);
         if ($subject === false || ($subject['commonName'] ?? null) !== $edgeId) {
@@ -23,7 +23,7 @@ final class EdgeCertificateAuthority
         $certificate = openssl_csr_sign($csrPem, $certificateAuthority, $privateKey, (int) config('edge.identity_validity_days'), [
             'digest_alg' => 'sha256',
             'config' => resource_path('crypto/edge-identity.cnf'),
-            'x509_extensions' => 'edge_identity',
+            'x509_extensions' => $dnsNode ? 'edge_identity_dns' : 'edge_identity',
         ], $serial);
         if ($certificate === false || ! openssl_x509_export($certificate, $pem)) {
             $detail = self::opensslErrors();

@@ -33,7 +33,7 @@ requests or scheduled work. They do not rewrite every domain.
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
 `operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `threat_lists`, `log_push`, `revision_history`,
-`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
+`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, `crawlers`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -578,6 +578,30 @@ is a floor: an origin that asks for a shorter interval is checked at the floor. 
 `domain_probes_per_minute` bound the checks of one origin and of one domain. Independently of the settings, one destination (an address and a port) receives at most 8 probes a minute, confirmations included, however many domains or records point at it, and a manual test of an origin is refused for 30 seconds after the last one.
 
 `account_probes_per_minute` bounds the probes of all the domains one account is assigned to, so adding domains adds no probe capacity. `worker_slot_seconds_per_minute` is the probe time one edge worker may be given in a minute: a probe is charged its measured time (at least half a second), and a failing or unanswered probe is charged the full 5-second timeout, so the default 240 allows 48 dead origins a minute. A worker over its budget is skipped and another worker of the same reachability group takes the probe. Probes that test the same thing (same address and port, host header, SNI, scheme, TLS policy and health path, from the same reachability groups) are one probe: a scheduled check that finds a result no older than the minimum interval copies its facts (reachable or not, from which groups, how fast) to its own record instead of probing again, and it does not copy which edge probed. A manual test is never merged. The agent runs a probe task once: a task id it already ran is answered as replayed, without contacting the origin.
+
+## Verified crawlers
+
+Recognizes real search and AI crawlers by their address. See [Verified crawlers](../guides/security.md#verified-crawlers).
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+| `stale_after_days` | 7 | 1–30 |
+
+With `enabled` on, the platform downloads the operators' address lists at once and then every six hours, on the
+`bulk_maintenance` queue. The control node needs outbound HTTPS to `www.bing.com`, `search.developer.apple.com`,
+`duckduckgo.com`, `openai.com`, and `www.perplexity.ai`. Edges fetch the data set within about a minute. With `enabled` off,
+nothing is downloaded, edges drop the data set, and a domain's choice has no effect.
+
+`stale_after_days` is how long a list that could not be read again may still mark a false crawler. A stale list still verifies
+real crawlers, and never blocks anyone by being old.
+
+The group shows **Address lists** while the feature is on: each crawler, its number of networks, when its list was read,
+**(stale)**, and why the last try was refused. A refused file keeps the list held. The same facts are at `GET /api/admin/crawlers`,
+and `POST /api/admin/crawlers/refresh` queues a download now.
+
+If a list really did become much smaller or larger, check it at the operator, then accept it with
+`cdnf:crawlers:refresh --accept-size-change=<crawler>`, such as `--accept-size-change=bingbot`.
 
 ## Public response headers
 

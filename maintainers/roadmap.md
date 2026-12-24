@@ -543,8 +543,19 @@ records with ten values took 1.4 s, scoring 100,000 took under 0.2 s, and the st
 
 ### FEAT-14: verified crawlers
 
-Status: **open, planned for 2.12.0**, before the challenge and block actions of FEAT-13, which depend on it. Admitted by the
-owner on 2026-12-23. Step 1 is a gate.
+Status: **implemented on `dev`** (2026-12-24), browser and benchmark gates open. Planned for 2.12.0, before the challenge and
+block actions of FEAT-13, which depend on it. Admitted by the owner on 2026-12-23.
+
+- **Sources:** Bing, Apple, DuckDuckGo, OpenAI and Perplexity are offered; the check is in
+  [verified crawler sources](security/verified-crawler-sources.md). Google is not offered, because its list and documentation
+  refused the download. By owner decision on 2026-12-24, Apple is offered and DuckDuckGo's list counts as complete. It counts for
+  IPv4 visitors only, because it holds no IPv6 network. No other operator calls its list complete, so no other name can be false.
+- **Tests that ran:** `verified_crawlers_cell.py` with a real cell over IPv4 and IPv6, `managed_waf.py` and
+  `challenge_binding.py` (both on the lane's image, before the last change of `crawler.lua`), the affected PHP tests, the edge
+  agent's Go tests, the contract tests, PHPStan and the documentation check. A local comparison of the cell CPU per request, off
+  and on, showed no difference above the noise.
+- **Not run:** the browser spec `verified-crawlers.spec.ts` and the screenshots, the benchmark gate (PERF-44), and one run with
+  the control plane, the agent and a cell together.
 
 | Field | Content |
 | --- | --- |

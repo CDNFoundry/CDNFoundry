@@ -96,8 +96,8 @@ class ViewEdge extends ViewRecord
                     $this->bootstrapToken = null;
                     $this->defaultAction = null;
                 }),
-            $this->rotateIdentityAction(),
-            EditAction::make(),
+            $this->rotateIdentityAction()->visible(fn (Edge $record): bool => ! $record->isDnsNode()),
+            EditAction::make()->visible(fn (Edge $record): bool => ! $record->isDnsNode()),
         ];
     }
 

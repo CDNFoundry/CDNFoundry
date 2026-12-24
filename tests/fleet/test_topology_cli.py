@@ -75,7 +75,7 @@ def test_findings_give_a_distinct_exit_code_and_a_fix(tmp_path, monkeypatch, cap
     monkeypatch.setattr(engine_module.FleetEngine, "nameserver_addresses", lambda self: answer())
     assert main(["topology", "review", "--vault", str(vault.path)]) == 7
     out = capsys.readouterr().out
-    assert "[error] dns-node-count: Too few DNS nodes" in out and "Run: scripts/cdnfoundry-fleet add-node --node dns-edge-" in out and "Next node: a dns-edge node" in out
+    assert "[error] dns-node-count: Too few DNS nodes" in out and "Run: scripts/cdnfoundry-fleet add-node --node dns-" in out and "Next node: a dns node" in out
     assert "How each role is installed:" in out and "not node add" in out
 
 
@@ -87,7 +87,7 @@ def test_json_carries_the_findings_the_next_node_and_the_install_paths(tmp_path,
     result = json.loads(capsys.readouterr().out)
     assert result["ok"] is False and {f["rule"] for f in result["findings"]} >= {"dns-node-count"}
     assert set(result["findings"][0]) == {"rule", "title", "severity", "nodes", "message", "fix", "command", "gap", "suggest"}
-    assert result["next_node"]["role"] == "dns-edge" and {p["role"] for p in result["install_paths"]} >= {"control", "usage"}
+    assert result["next_node"]["role"] == "dns" and {p["role"] for p in result["install_paths"]} >= {"control", "usage"}
 
 
 def test_a_clean_design_exits_zero(tmp_path, monkeypatch, capsys) -> None:

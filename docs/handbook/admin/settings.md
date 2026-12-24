@@ -23,7 +23,7 @@ The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
 logs, Investigate, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
-Active origin monitoring, Public response headers, and Proxy defaults. **Search
+Active origin monitoring, Verified crawlers, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
 1. Change the fields you need. A value outside its limits is refused, with the
@@ -55,6 +55,16 @@ platform serves while you examine an incident.
 2. It took effect when both panels show the banner **Changes are frozen**.
 3. When you are done, choose **Lift freeze**. It asks you to confirm it is you.
    A freeze set on the control host is lifted there.
+
+**Verified crawlers** lets domains admit real search and AI crawlers past the challenge. It is off at first.
+
+1. Turn on **Verify crawlers** and choose **Save changes**.
+2. It took effect when **Address lists** in the same group shows a network count and a read time for each crawler. This takes up
+   to a few minutes; reload the page.
+3. A line that ends in **Last try refused** names why, and the earlier list is kept.
+
+See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
+[settings reference](../../reference/platform-settings.md#verified-crawlers).
 
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per

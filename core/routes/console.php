@@ -29,6 +29,8 @@ Schedule::command('model:prune', ['--model' => IdempotencyKey::class])->hourly()
 $run('cdnf:rate-limits:aggregate')->everyMinute()->withoutOverlapping();
 $run('cdnf:client-reputation:aggregate')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:challenge-keys:maintain')->everyFiveMinutes()->withoutOverlapping();
+// Queues the download of the crawler address lists; nothing happens while the feature is off.
+Schedule::command('cdnf:crawlers:refresh')->everySixHours()->withoutOverlapping();
 $run('cdnf:dns:deprovision-due')->everyMinute()->withoutOverlapping();
 $run('cdnf:analytics:publish-zones')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:dns:repair-drift')->everyFiveMinutes()->withoutOverlapping();

@@ -149,5 +149,4 @@ The same list and actions are at `/api/admin/updates` for administrators.
 
 ## Not covered {#limits}
 
-The panel does not download releases, schedule a deployment, or update on its own. Fleet web does not link an upgrade to a
-request yet; use the command line for that.
+The panel does not download releases, schedule a deployment, or update on its own. In [Fleet web](fleet-web.md#upgrade), **Upgrade with options** has the request and image fields.

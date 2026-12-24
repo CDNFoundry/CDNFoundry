@@ -128,6 +128,9 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/domains/{domain}/security/client-side` | Delete security client side | Required | Supported | `delete.domains.domain.security.client-side` |
 | `GET` | `/domains/{domain}/security/client-side` | Get security client side | Required | No | `get.domains.domain.security.client-side` |
 | `PUT` | `/domains/{domain}/security/client-side` | Update security client side | Required | Supported | `put.domains.domain.security.client-side` |
+| `DELETE` | `/domains/{domain}/security/crawlers` | Turn verified crawlers off | Required | Supported | `delete.domains.domain.security.crawlers` |
+| `GET` | `/domains/{domain}/security/crawlers` | Get the verified crawler choice | Required | No | `get.domains.domain.security.crawlers` |
+| `PUT` | `/domains/{domain}/security/crawlers` | Choose verified crawlers | Required | Supported | `put.domains.domain.security.crawlers` |
 | `DELETE` | `/domains/{domain}/security/credential-check` | Delete security credential check | Required | Supported | `delete.domains.domain.security.credential-check` |
 | `GET` | `/domains/{domain}/security/credential-check` | Get security credential check | Required | No | `get.domains.domain.security.credential-check` |
 | `PUT` | `/domains/{domain}/security/credential-check` | Update security credential check | Required | Supported | `put.domains.domain.security.credential-check` |
@@ -229,6 +232,8 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/admin/challenge-keys/{keyId}/revoke` | Revoke challenge key | Required | Supported | `post.admin.challenge-keys.keyId.revoke` |
 | `GET` | `/admin/challenge-keys` | List challenge keys | Required | No | `get.admin.challenge-keys` |
 | `GET` | `/admin/client-reputation` | List client reputation | Required | No | `get.admin.client-reputation` |
+| `POST` | `/admin/crawlers/refresh` | Download the crawler address lists | Required | Supported | `post.admin.crawlers.refresh` |
+| `GET` | `/admin/crawlers` | List crawler address lists | Required | No | `get.admin.crawlers` |
 | `POST` | `/admin/dns/clusters/{cluster}/disable` | Disable DNS cluster | Required | Supported | `post.admin.dns.clusters.cluster.disable` |
 | `POST` | `/admin/dns/clusters/{cluster}/enable` | Enable DNS cluster | Required | Supported | `post.admin.dns.clusters.cluster.enable` |
 | `POST` | `/admin/dns/clusters/{cluster}/test` | Test DNS cluster | Required | Supported | `post.admin.dns.clusters.cluster.test` |

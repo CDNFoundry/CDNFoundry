@@ -7,6 +7,13 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Added
+
+- **Verified crawlers.** A domain can let real search engine and AI crawlers skip the challenge. A crawler is recognized by its
+  address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
+  WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
+  you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+
 ## [2.11.0] - 2026-12-24
 
 ### Added

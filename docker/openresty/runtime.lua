@@ -237,6 +237,7 @@ local ESCALATION_EXEMPT = {
     schema_wrong_method = true, schema_missing_parameter = true, schema_invalid_parameter = true,
     schema_body_too_large = true, schema_invalid_body = true, schema_unknown_field = true, jwt_invalid = true,
     upload_detected = true, upload_unsupported = true, upload_scan_unavailable = true,
+    crawler_challenge_skipped = true, crawler_false = true, crawler_false_challenge = true, crawler_false_block = true,
 }
 
 -- One client that causes this many escalating events in a minute is blocked on this cell for CLIENT_BAN_SECONDS, whatever the
@@ -813,6 +814,8 @@ local function enforce_challenge(config, incident, client, trusted)
     for _, allowed_method in ipairs(incident.challenge_bypass_methods or {}) do
         if allowed_method == method then return nil end
     end
+    -- Named here because a refusal ends the request: nothing after this function runs for a challenged visitor.
+    if ngx.ctx.false_crawler then record_security_event("crawler_false_challenge") end
     -- Only a person's page load gets the challenge; every other request without a token is refused, so a script never reaches the origin.
     local accepts_html = (method == "GET" or method == "HEAD") and (ngx.var.http_accept or ""):find("text/html", 1, true)
     if not accepts_html then
@@ -3538,6 +3541,25 @@ function M.admission(cache, limits, cache_key, cache_resource)
     return allowed, per_second < math.huge and per_second or 50
 end
 
+-- What a domain that chose verified crawlers does about this request: nil when it did not choose, when the platform delivers
+-- no data set, or when the user agent names no crawler. Only the challenge is skipped for a verified one.
+M.CRAWLER = require "crawler"
+
+function M.crawler_claim(security, client)
+    if type(security.crawlers) ~= "table" or not state.ip_lists then return nil end
+    return M.CRAWLER.judge(state.ip_lists.crawlers, ngx.var.http_user_agent, packed_address(client) or nil, ngx.time())
+end
+
+function M.crawler_challenges(security)
+    return type(security.crawlers) == "table" and security.crawlers.false_action == "challenge"
+end
+
+-- A skip or a logged false crawler changes nothing about the answer, so it names the reason without changing the action.
+function M.note_crawler(reason)
+    ngx.var.cdn_security_reason = reason
+    record_security_event(reason)
+end
+
 function M.access()
     ngx.req.clear_header("X-CDN-Client-Address")
     ngx.req.clear_header("X-CDN-Cache-Bypass")
@@ -3588,7 +3610,7 @@ function M.access()
     -- Method allowlists protect origin traffic. The internal proof endpoint needs POST even on a GET-only site;
     -- it still passes body limits, client containment, firewall rules and proof validation, and never reaches the origin.
     local challenge_submission = method == "POST" and ((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
-        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)))
+        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)) or M.crawler_challenges(security))
     if incident and not challenge_submission then
         local incident_allows = false
         for _, allowed_method in ipairs(incident.methods or {}) do
@@ -3746,7 +3768,20 @@ function M.access()
             return security_reject(403, "waf_block")
         end
     end
-    if rule_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH) and security_has_challenge_rule(rules)) then
+    -- A false crawler is acted on only after the domain's own rules had their say: a client they allow is not touched.
+    local crawler = M.crawler_claim(security, client)
+    local crawler_challenge = false
+    if crawler and crawler.verdict == "false" and not trusted then
+        if security.crawlers.false_action == "block" then return security_reject(403, "crawler_false_block") end
+        if security.crawlers.false_action == "challenge" then
+            crawler_challenge = true
+            ngx.ctx.false_crawler = true
+        else
+            M.note_crawler("crawler_false")
+        end
+    end
+    if rule_challenge or crawler_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
+        and (security_has_challenge_rule(rules) or M.crawler_challenges(security))) then
         -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
         local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
         local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
@@ -3756,8 +3791,12 @@ function M.access()
         end
     end
     if incident and incident.challenge == true then
-        local challenged = enforce_challenge(config, incident, client, trusted)
-        if challenged then return challenged end
+        if crawler and crawler.verdict == "verified" and security.crawlers[crawler.group] == true then
+            if not trusted then M.note_crawler("crawler_challenge_skipped") end
+        else
+            local challenged = enforce_challenge(config, incident, client, trusted)
+            if challenged then return challenged end
+        end
     end
     local second = ngx.time()
     local client_key = "security:req:client:" .. tostring(config.domain) .. ":" .. client_hash .. ":" .. second
@@ -4271,7 +4310,8 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        and (ngx.var.cdn_security_reason or "") == ""
+        -- The two crawler notes let the request through, so a 403 after them is still the WAF's; a crawler refusal is not.
+        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true})[ngx.var.cdn_security_reason or ""]
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return
