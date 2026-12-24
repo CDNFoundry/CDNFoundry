@@ -502,6 +502,45 @@ DATABASES = (
             Field("--confirm", "Type MOVE CONTROL DATABASE to proceed", required=True, placeholder="MOVE CONTROL DATABASE"), button="Move database"),
 )
 
-_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES]
+# -- networks of the hosts ------------------------------------------------------------------------------------
+def _edge_host(action: str) -> Field:
+    return node_field("Edge host", "edge,dns-edge", "node")
+
+
+def _filter_host() -> Field:
+    return node_field("Host", "edge,dns,dns-edge", "node")
+
+
+def _pop() -> Field:
+    return Field("target", "PoP", "select", "pops", True)
+
+
+NETWORKS = (
+    command("network-status", "/network", "Check every link", "Reads each private link and says which have a problem.", "network status", button="Check"),
+    command("network-plan", "/network", "Show the private network plan", "Shows the path of every pair of nodes. Nothing changes.", "network plan",
+            Field("--range4", "IPv4 tunnel range", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"), button="Show plan"),
+    command("network-apply", "/network", "Set up the private network", "Accepts the plan and moves the services onto the private paths. Connections between hosts restart.", "network apply",
+            Field("--range4", "IPv4 tunnel range", hint="Fixed once nodes have addresses.", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"), confirm="APPLY", button="Apply"),
+    command("network-rotate", "/network", "Renew the keys", "Makes new tunnel keys. Links reconnect.", "network rotate", Field("--node", "Only these nodes (space separated)", "lines", placeholder="edge-1 edge-2"), confirm="ROTATE", button="Renew keys"),
+    command("network-rollback", "/network", "Undo the last network change", "Restores the previous paths.", "network rollback", confirm="ROLLBACK", button="Undo"),
+    command("network-disable", "/network", "Turn the private network off", "Services return to the public addresses. Connections between hosts restart.", "network disable", confirm="DISABLE", button="Turn off"),
+    command("host-network-status", "/network", "Show the host network mode", "Which edge hosts have the mode, or the state of one.", "host-network status", node_field("Edge host", "edge,dns-edge", "node", False), button="Show"),
+    command("host-network-enable", "/network", "Turn on host network mode", "Cells listen on the pool addresses and the gateway holds no listener. Every step is checked; open connections on the host are cut.", "host-network enable", _edge_host("enable"), confirm="ENABLE", button="Turn on"),
+    command("host-network-disable", "/network", "Turn off host network mode", "Returns the host to the gateway. Open connections on the host are cut.", "host-network disable", _edge_host("disable"), confirm="DISABLE", button="Turn off"),
+    command("host-network-enable-http3", "/network", "Add HTTP/3 to a host in the mode", "Adds HTTP/3 to a host that is in host network mode.", "host-network enable-http3", _edge_host("enable-http3"), confirm="ENABLE", button="Add HTTP/3"),
+    command("host-network-disable-http3", "/network", "Remove HTTP/3 from a host", "New HTTP/3 connections can fail until the old workers finish.", "host-network disable-http3", _edge_host("disable-http3"), confirm="DISABLE", button="Remove HTTP/3"),
+    command("packet-filter-status", "/network", "Show the packet filter", "Which hosts have the XDP filter and what it does.", "packet-filter status", node_field("Host", "edge,dns,dns-edge", "node", False), button="Show"),
+    command("packet-filter-enable", "/network", "Turn on the packet filter", "Attaches the XDP filter and keeps it only if the host still answers.", "packet-filter enable", _filter_host(),
+            Field("--syn-per-second", "New TCP connections per second from one address", "number", placeholder="1000"), Field("--udp-per-second", "UDP packets per second from one address", "number", placeholder="10000"),
+            Field("--interface", "Interfaces (space separated)", "lines", hint="Empty: the interfaces of the default routes.", placeholder="eth0"), confirm="ENABLE", button="Turn on"),
+    command("packet-filter-disable", "/network", "Turn off the packet filter", "Detaches the filter at once.", "packet-filter disable", _filter_host(), confirm="DISABLE", button="Turn off"),
+    command("peer-cache-status", "/network", "Show the PoP caches", "What each PoP has for one shared cache.", "peer-cache status", button="Show"),
+    command("peer-cache-enable", "/network", "Turn on one cache for a PoP", "The hosts of the PoP share one cache. Deploy the changes afterwards.", "peer-cache enable", _pop(), button="Turn on"),
+    command("peer-cache-disable", "/network", "Turn off the PoP cache", "Each host caches for itself again. Deploy the changes afterwards.", "peer-cache disable", _pop(), button="Turn off"),
+    command("peer-cache-address", "/network", "Enter a host's private address for PoP caches", "Only when the private network does not choose it. Empty fields remove both.", "peer-cache address",
+            node_field("Edge host", "edge,dns-edge", "target"), Field("--ipv4", "Private IPv4", placeholder="10.20.0.21"), Field("--ipv6", "Private IPv6", placeholder="2001:db8:20::21"), button="Save"),
+)
+
+_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS]
 COMMANDS = _build()
 BY_KEY = {c.key: c for c in COMMANDS}
