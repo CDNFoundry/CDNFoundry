@@ -274,7 +274,7 @@ A preflight checks that a snapshot exists before you restore. Call `POST /api/ad
 - `current_password`: the administrator's current password;
 - a backup that succeeded and has a snapshot ID.
 
-It returns a `backup.restore` operation. The worker confirms that the snapshot exists. The operation then stays `running` with `preflight=passed`. A wrong confirmation or password returns `422`.
+It returns a `backup.restore` operation. The worker confirms that the snapshot exists. The operation then stays `running` with `preflight=passed`. If you delete the backup, the operation ends as `cancelled`. A wrong confirmation or password returns `422`.
 
 ## Restore execution
 

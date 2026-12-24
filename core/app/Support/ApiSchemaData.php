@@ -48,6 +48,11 @@ final class ApiSchemaData
      * @param  array{document?: mixed, base_path?: mixed, maximum_body_bytes?: mixed}  $input
      * @return array{title: string, base_path: string, maximum_body_bytes: int, operations: list<array{path: string, method: string, parameters: list<array{name: string, in: string, required: bool, type: string}>}>}
      */
+    #[RequestFields([
+        'document' => ['required', 'description:An OpenAPI 3 document, as a JSON object or as a string that holds one.'],
+        'base_path' => ['string', 'max:200', 'description:The path the documented paths start under. The default is /.'],
+        'maximum_body_bytes' => ['integer', 'between:1,'.self::MAXIMUM_BODY_BYTES],
+    ])]
     public static function validate(array $input): array
     {
         $document = $input['document'] ?? null;

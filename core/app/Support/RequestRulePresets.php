@@ -75,6 +75,25 @@ final class RequestRulePresets
     }
 
     /** @return list<array> the validated rules the preset writes for these values */
+    #[RequestFields([
+        'status_code' => ['integer', [301, 302, 307, 308], 'description:Required for http_to_https, www_to_apex, apex_to_www, merge_hosts and move_paths.'],
+        'hosts' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for merge_hosts: the hostnames to redirect.'],
+        'target' => ['string', 'max:253', 'description:Required for merge_hosts: the hostname they redirect to.'],
+        'moves' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for move_paths.'],
+        'prefix' => ['string', 'max:'.RequestRuleData::MAXIMUM_PREFIX_BYTES, 'description:Required for strip_prefix and add_prefix, such as /api.'],
+        'hsts_max_age' => ['integer', 'between:0,63072000', 'description:Required for security_headers.'],
+        'hsts_subdomains' => ['boolean', 'description:Required for security_headers.'],
+        'frame_options' => [self::FRAME_OPTIONS, 'description:Required for security_headers.'],
+        'referrer_policy' => [self::REFERRER_POLICIES, 'description:Required for security_headers.'],
+        'origin' => ['string', 'max:253', 'description:Required for cors_static: * or an address such as https://app.example.com.'],
+        'extensions' => ['list', 'min:1', 'max:50', 'description:Required for cors_static and cache_static.'],
+        'edge_ttl_days' => ['integer', 'between:1,365', 'description:Required for cache_static.'],
+        'browser_ttl_days' => ['integer', 'between:0,365', 'description:Required for cache_static.'],
+        'paths' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for bypass_paths.'],
+        'paths.*' => ['string', 'max:128'],
+        'cookies' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for bypass_cookies.'],
+        'cookies.*' => ['string', 'max:128'],
+    ])]
     public static function rules(Domain $domain, string $preset, array $input): array
     {
         $apex = strtolower($domain->name);

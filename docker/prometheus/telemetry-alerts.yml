@@ -349,8 +349,9 @@ groups:
           summary: A service emitted more than 20 error logs in five minutes
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#operational-error-logs
           dashboard_url: /d/cdnf-logs-explorer
+      # Only services that write lines all the time. core and dnsdist write a line when something is wrong, so silence is their healthy state.
       - alert: OperationalCriticalServiceSilent
-        expr: sum by (service) (increase(cdnfoundry_operational_log_events{service=~"core|edge-agent|edge-gateway|dnsdist|pdns-auth|loki"}[30m])) == 0 and sum by (service) (increase(cdnfoundry_operational_log_events{service=~"core|edge-agent|edge-gateway|dnsdist|pdns-auth|loki"}[30m] offset 30m)) > 0
+        expr: sum by (service) (increase(cdnfoundry_operational_log_events{service=~"edge-agent|edge-gateway|pdns-auth|loki"}[30m])) == 0 and sum by (service) (increase(cdnfoundry_operational_log_events{service=~"edge-agent|edge-gateway|pdns-auth|loki"}[30m] offset 30m)) > 0
         for: 10m
         labels: { team: platform, severity: warning, dashboard: cdnf-logs-explorer }
         annotations:

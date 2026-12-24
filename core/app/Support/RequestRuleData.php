@@ -90,6 +90,36 @@ final class RequestRuleData
      * Validates one rule and returns it in the stored shape: type, name, conditions, action, priority, enabled flag, and the
      * fingerprint that keeps one domain from holding the same rule twice.
      */
+    #[RequestFields([
+        'conditions.*.field' => ['required', self::FIELDS],
+        'conditions.*.operator' => ['required', SecurityRuleData::OPERATORS, 'description:Which operators a field accepts depends on the field.'],
+        'conditions.*.name' => ['string', 'max:64', 'description:The header or cookie name, for the fields that need one.'],
+        'conditions.*.value' => ['required', 'description:One value, or a list of values with in_list and not_in_list.'],
+        'action.target' => [self::REDIRECT_TARGETS, 'description:Redirect: what the new address is built from. Required.'],
+        'action.status_code' => ['integer', self::REDIRECT_STATUSES, 'description:Redirect. Required.'],
+        'action.preserve_query' => ['boolean', 'description:Redirect. Required.'],
+        'action.url' => ['nullable', 'string', 'max:'.self::MAXIMUM_TARGET_BYTES, 'description:Redirect with target url.'],
+        'action.host' => ['nullable', 'string', 'max:253', 'description:Redirect with target host.'],
+        'action.scheme' => ['nullable', ['same', 'https'], 'description:Redirect with target host.'],
+        'action.from_prefix' => ['nullable', 'string', 'max:'.self::MAXIMUM_PREFIX_BYTES, 'description:Redirect with target prefix, or rewrite with path prefix.'],
+        'action.to_prefix' => ['nullable', 'string', 'max:'.self::MAXIMUM_PREFIX_BYTES, 'description:Redirect with target prefix, or rewrite with path prefix.'],
+        'action.path' => [self::REWRITE_PATHS, 'description:Rewrite. Required.'],
+        'action.path_value' => ['nullable', 'string', 'max:'.self::MAXIMUM_TARGET_BYTES, 'description:Rewrite with path set.'],
+        'action.query' => [self::REWRITE_QUERIES, 'description:Rewrite. Required.'],
+        'action.query_value' => ['nullable', 'string', 'max:'.self::MAXIMUM_QUERY_BYTES, 'description:Rewrite with query set.'],
+        'action.request' => ['list', 'max:'.self::MAXIMUM_HEADER_OPERATIONS, 'description:Header: changes to the request sent to the origin. Required, may be empty.'],
+        'action.request.*.op' => ['required', self::HEADER_OPERATIONS],
+        'action.request.*.name' => ['required', 'string', 'max:64'],
+        'action.request.*.value' => ['string', 'max:'.self::MAXIMUM_HEADER_VALUE_BYTES, 'description:Required with set.'],
+        'action.response' => ['list', 'max:'.self::MAXIMUM_HEADER_OPERATIONS, 'description:Header: changes to the response sent to the visitor. Required, may be empty.'],
+        'action.response.*.op' => ['required', self::HEADER_OPERATIONS],
+        'action.response.*.name' => ['required', 'string', 'max:64'],
+        'action.response.*.value' => ['string', 'max:'.self::MAXIMUM_HEADER_VALUE_BYTES, 'description:Required with set.'],
+        'action.mode' => [self::CACHE_MODES, 'description:Cache. Required.'],
+        'action.edge_ttl_seconds' => ['nullable', 'integer', 'between:0,'.self::MAXIMUM_TTL_SECONDS, 'description:Cache with mode override.'],
+        'action.browser_ttl_seconds' => ['nullable', 'integer', 'between:0,'.self::MAXIMUM_TTL_SECONDS, 'description:Cache with mode override.'],
+        'action.respect_origin' => ['nullable', 'boolean', 'description:Cache with mode override.'],
+    ])]
     public static function validate(array $input): array
     {
         $data = Validator::make($input, [

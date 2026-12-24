@@ -164,6 +164,23 @@ final class SecurityRuleData
      * Validates one rule and returns it in the stored shape: a name, normalized conditions, an action, a priority, the
      * enabled flag, and the fingerprint that keeps one domain from holding the same rule twice.
      */
+    #[RequestFields([
+        'conditions.*.field' => ['required', self::FIELDS],
+        'conditions.*.operator' => ['required', self::OPERATORS, 'description:Which operators a field accepts depends on the field.'],
+        'conditions.*.name' => ['string', 'max:64', 'description:The header or cookie name, for the fields that need one.'],
+        'conditions.*.value' => ['required', 'description:One value, or a list of values with in_list and not_in_list.'],
+        'rate_limit.key' => ['required', self::RATE_KEYS],
+        'rate_limit.key_name' => ['nullable', 'string', 'description:The header, cookie or query argument to count by, for a key that needs a name.'],
+        'rate_limit.second_key' => ['nullable', self::RATE_SECOND_KEYS],
+        'rate_limit.second_name' => ['nullable', 'string'],
+        'rate_limit.window' => ['nullable', self::RATE_WINDOWS],
+        'rate_limit.scope' => ['nullable', self::RATE_SCOPES],
+        'rate_limit.count_statuses' => ['nullable', 'list', 'max:10'],
+        'rate_limit.count_statuses.*' => ['integer', 'between:100,599'],
+        'rate_limit.threshold' => ['required', 'integer', 'between:1,100000'],
+        'rate_limit.period_seconds' => ['required', 'integer', self::RATE_PERIODS],
+        'rate_limit.duration_seconds' => ['required', 'integer', 'between:10,86400'],
+    ])]
     public static function validate(array $input): array
     {
         $rateLimited = ($input['rate_limit'] ?? null) !== null;
