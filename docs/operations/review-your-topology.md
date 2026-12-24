@@ -106,7 +106,7 @@ Every role can be installed with Fleet. Eight roles go through `add-node` and th
 | `control` | `setup` and `deploy`, then `control add-standby <address>` for the second node | The first control node starts the control plane. A second one is a warm standby that Fleet copies and switches over, so `node add` refuses it |
 | `usage` | `add-node`, then `bootstrap --node NAME`, then `configure-database` | A usage node holds a database. `node add` refuses it, and Fleet does not move its data |
 | `edge`, `dns-edge` | `add-node`, then `node add --country CC --continent XX` | The country and continent place the PoP in Geo-DNS |
-| `dns` | `add-node`, then `node add` | |
+| `dns` | `add-node`, then `node add` | Only with the [Lightning Stream distribution](dns-nodes.md#distribute-zones-with-lightning-stream). Otherwise use `dns-edge`, whose edge agent sets up the zones |
 | `hub` | `add-node --draining`, then `node add` | Draining keeps the hub out of the edges' lists until it holds the change log |
 | `object-store` | `add-node`, then `node add` (which runs `object-store add`) | |
 | `application` | `add-node`, then `node add`. With the [private network](node-connections.md) off, also `--private-address` on the new node and on the control node | A new application node is held out of the gateway until it answers its health check |

@@ -60,10 +60,10 @@ With anycast, size each address for the queries of every domain on it, because a
 
 | Role | Runs | Use it when |
 | --- | --- | --- |
-| `dns` | DNSdist and PowerDNS only | DNS needs its own hosts, addresses, or maintenance window |
+| `dns` | DNSdist and PowerDNS only | DNS needs its own hosts, addresses, or maintenance window. Needs the [Lightning Stream distribution](../operations/dns-nodes.md#distribute-zones-with-lightning-stream) |
 | `dns-edge` | DNS and the edge runtime on one host | A PoP host has room for both. DNS and HTTP then share the host's limits and fail together |
 
-A small fleet usually runs `dns-edge` on two PoPs. Move to `dns` nodes when DNS load or maintenance conflicts with serving HTTP. `node change-role` moves a host between the two without stopping traffic.
+A small fleet usually runs `dns-edge` on two PoPs. Move to `dns` nodes when DNS load or maintenance conflicts with serving HTTP. `node change-role` moves a host between the two without stopping traffic. With the default zone transfers, stay with `dns-edge`: the edge agent on the host sets up its zones.
 
 ## How Fleet protects the names
 

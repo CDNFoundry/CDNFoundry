@@ -156,6 +156,9 @@ are coming from a release older than 2.3.0.
   Edges keep request records in their buffer during the restart.
 - **Edges:** upgrade the control plane and the edge agents to get usage from edges with many domains. An edge that still
   runs 2.10.0 cannot check an IPv4 nameserver address, so change the platform DNS identity after the edges are upgraded.
+- **DNS-only hosts:** if a host has the `dns` role and you use the default zone transfers, compare its answer for a newly
+  added domain with another DNS node. The role runs no edge agent to set up new zones. Change it to `dns-edge` with
+  `node change-role` if the answer is missing.
 - **API clients:** a call that would leave nothing serving answers `409` with `last_serving_path` or `last_dns_primary`
   until it sends `confirm_name`. A new platform rule that blocks or challenges starts in shadow mode, and
   one sent with `enforce` answers `409` with `rule_starts_in_recording` until it names its ruleset. See

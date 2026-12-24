@@ -96,6 +96,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **A manual Docker Compose guide in six pages**: a small installation on three hosts, host preparation, every node type,
+  optional features, and upgrade, backup and removal. See [Manual deployment](docs/deployment/manual-compose.md).
 - The documentation explains each feature in plain words first: the problem it solves, a small example, what happens when it
   fails, and who needs it. Its diagrams can be enlarged and followed step by step.
 - **Security checks no longer need a hand-written ignore list.** CI fails on a known vulnerability only when a fixed
@@ -121,6 +123,9 @@ single source of truth; `make version-check` enforces it.
   [Backup and recovery](docs/operations/backup-and-recovery.md).
 - **Adding a DNS node no longer moves `ns1` or `ns2`** to a host your registrar does not point at. Fleet keeps both names on
   the nodes that hold them.
+- **Fleet no longer suggests or adds a DNS node that would get no zones.** With the default zone transfers, a host with the
+  `dns` role runs no edge agent, which sets up its zones. Fleet now refuses to add one and suggests `dns-edge`. The role
+  works with the Lightning Stream distribution. See [Add a DNS node](docs/operations/node-changes.md#add-a-dns-node).
 - The count of matches in the last 24 hours on the security rules screen was refused by ClickHouse and never shown. The
   upgrade restarts ClickHouse once to allow it.
 - **Counted usage no longer stops arriving from busy edges.** The control listener refused usage reports over 32 KB, so an

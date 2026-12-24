@@ -71,10 +71,12 @@ If you announce the PoP's addresses with [Simple Anycast](simple-anycast.md), wi
 
 <div class="steps">
 
-1. Add the host with the `dns` role, then run `node add --node dns-3`.
-2. Fleet installs it and waits until it answers the platform zone with the same SOA serial as a serving DNS node.
+1. Add the host with the `dns-edge` role, as for [a PoP](#add-a-pop), then run `node add --node dns-3 --country JP --continent AS`. To give an existing PoP DNS, run `node change-role --node edge-tokyo --role dns-edge`.
+2. Fleet installs it and waits until the node holds every zone and is ready to serve.
 
 </div>
+
+A host with DNS only, the `dns` role, needs the [Lightning Stream distribution](dns-nodes.md#distribute-zones-with-lightning-stream). With the default zone transfers, the edge agent on the host sets up its zones, and a `dns` host runs no edge agent. Fleet refuses to add such a node or to change a node to that role.
 
 A new DNS node does not take over `ns1` or `ns2`. Fleet keeps both names on the nodes that hold them. To move a name to the new node, see [Move ns1 or ns2](#move-ns1-or-ns2).
 

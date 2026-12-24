@@ -58,6 +58,14 @@ settings browser spec.
 | Tests | Platform settings feature tests (validation, seeding from the environment, the jobs reading the setting), Fleet tests that the keys are no longer rendered, the Platform settings browser spec. |
 | Docs | Platform settings reference, configuration reference, the Admin handbook Platform settings page and its screenshots, the TLS guide. |
 
+### FIX-2: a DNS-only node gets its zones with the default zone transfers
+
+Status: **open**. Found on 2026-12-24 by reading the code; no run on real hosts. The edge agent installs the transfer key and
+the catalog zone on a DNS node, and the `dns` role runs no edge agent, so such a node gets no new zones. The gap is older than
+2.11.0. In 2.11.0 Fleet refuses to add a `dns` node or to change a node to that role unless Lightning Stream is on, and
+suggests `dns-edge`. Still to do: run what configures the zones on a `dns` host too, refuse or repair such a host in a first
+installation, and prove it with a real transfer in `tests/e2e/fleet_quickstart.py`.
+
 ## Open features
 
 ### FEAT-1: automated daily security patches for the latest release
@@ -645,7 +653,12 @@ so that 2.11.0 is released sooner.
 
 ### FEAT-19: complete documentation for a manual Compose installation
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+Status: **implemented on `dev`, gates open** (24 December 2026). Admitted by the owner on 2026-12-23. The guide has an entry
+page and five pages. `tests/e2e/manual_compose_install.py` ran the small installation from its own page on three disposable
+hosts: 21 of 24 blocks, without cloning the repository, copying over SSH and changing swap. Its images were built before the
+ClickHouse and private network merges. Runtime store, host network mode, pooling, Octane and host removal were run by hand.
+**Not tested yet:** backup and restore, a real upgrade, database failover, a standby, the object store, the usage database,
+the packet filter, the shared cache, Lightning Stream, and real hardware.
 
 | Field | Content |
 | --- | --- |
@@ -658,7 +671,8 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 
 Status: **in progress for 2.11.0** (24 December 2026). Admitted by the owner on 2026-12-23. The concept, guide, operations,
 deployment, handbook and hand-written reference pages open with the problem and an example, and the documentation check
-passes. Open: the pages of the manual Compose guide, private links and the ClickHouse cluster, and the reader test below.
+passes. On 24 December 2026 the first questions below and nine more were answered from the site alone; three answers were added
+to the FAQ. The check was made by an agent, not by a new reader.
 
 | Field | Content |
 | --- | --- |
