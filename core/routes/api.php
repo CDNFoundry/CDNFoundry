@@ -51,6 +51,7 @@ use App\Http\Controllers\IncidentProfileController;
 use App\Http\Controllers\InvestigateController;
 use App\Http\Controllers\IpListController;
 use App\Http\Controllers\JwtValidationController;
+use App\Http\Controllers\ListedNetworkSettingsController;
 use App\Http\Controllers\LogExportController;
 use App\Http\Controllers\LogPushController;
 use App\Http\Controllers\NameserverController;
@@ -207,6 +208,9 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'freeze', 't
     Route::get('/domains/{domain}/security/crawlers', [CrawlerSettingsController::class, 'show']);
     Route::put('/domains/{domain}/security/crawlers', [CrawlerSettingsController::class, 'update'])->middleware('idempotent');
     Route::delete('/domains/{domain}/security/crawlers', [CrawlerSettingsController::class, 'destroy'])->middleware('idempotent');
+    Route::get('/domains/{domain}/security/listed-networks', [ListedNetworkSettingsController::class, 'show']);
+    Route::put('/domains/{domain}/security/listed-networks', [ListedNetworkSettingsController::class, 'update'])->middleware('idempotent');
+    Route::delete('/domains/{domain}/security/listed-networks', [ListedNetworkSettingsController::class, 'destroy'])->middleware('idempotent');
     Route::get('/domains/{domain}/security/virtual-patches', [VirtualPatchSettingsController::class, 'show']);
     Route::put('/domains/{domain}/security/virtual-patches', [VirtualPatchSettingsController::class, 'update'])->middleware('idempotent');
     Route::delete('/domains/{domain}/security/virtual-patches', [VirtualPatchSettingsController::class, 'destroy'])->middleware('idempotent');

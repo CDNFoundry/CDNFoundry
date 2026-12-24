@@ -14,7 +14,7 @@ final class SecurityAlertData
     public const EPISODE_QUIET_MINUTES = 5;
 
     /** Reasons a rule or the platform enforces. A request only logged by a rule is not a mitigation. */
-    public const NOT_MITIGATIONS = ['custom_rule_would_block', 'custom_rule_would_challenge', 'platform_rule_would_block', 'platform_rule_would_challenge', 'custom_rule_log', 'platform_rule_log', 'waf_rule_logged', 'sensitive_data_card', 'sensitive_data_iban', 'sensitive_data_private_key', 'sensitive_data_api_key', 'schema_unknown_path', 'schema_wrong_method', 'schema_missing_parameter', 'schema_invalid_parameter', 'schema_body_too_large', 'schema_invalid_body', 'schema_unknown_field', 'jwt_invalid', 'crawler_challenge_skipped', 'crawler_false', 'virtual_patch_log'];
+    public const NOT_MITIGATIONS = ['custom_rule_would_block', 'custom_rule_would_challenge', 'platform_rule_would_block', 'platform_rule_would_challenge', 'custom_rule_log', 'platform_rule_log', 'waf_rule_logged', 'sensitive_data_card', 'sensitive_data_iban', 'sensitive_data_private_key', 'sensitive_data_api_key', 'schema_unknown_path', 'schema_wrong_method', 'schema_missing_parameter', 'schema_invalid_parameter', 'schema_body_too_large', 'schema_invalid_body', 'schema_unknown_field', 'jwt_invalid', 'crawler_challenge_skipped', 'crawler_false', 'virtual_patch_log', 'listed_network_log'];
 
     public static function validate(array $input): array
     {
