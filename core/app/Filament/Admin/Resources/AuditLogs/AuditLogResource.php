@@ -90,7 +90,10 @@ class AuditLogResource extends Resource
             ['title' => 'Who', 'rows' => $who],
             ['title' => 'Subject', 'rows' => $subject],
             ['title' => 'Details', 'rows' => RecordDetail::rows((array) $record->metadata)],
-            ['title' => 'Record', 'rows' => [RecordDetail::row('Audit ID', (string) $record->getKey(), 'mono')]],
+            ['title' => 'Record', 'rows' => [
+                RecordDetail::row('Audit ID', (string) $record->getKey(), 'mono'),
+                RecordDetail::row('Chain position', $record->chain_sequence === null ? 'Waiting to be chained' : (string) $record->chain_sequence, 'mono'),
+            ]],
         ], fn (array $section): bool => $section['rows'] !== []));
     }
 

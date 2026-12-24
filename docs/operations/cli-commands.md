@@ -63,7 +63,9 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:api:openapi --c
 | `cdnf:updates {action} {id?} {--status=} {--release=} {--manifest=} {--detail=} {--ruleset=} {--image=} {--hosts=} {--data=}` | Used by Fleet. `list` prints the unfinished security update requests as JSON; `report` records what Fleet did with one; `available` records the newest upstream releases Fleet read; `patched` records a security patch install Fleet reported (`--data` holds the release, result, mode, detail, and time; the last 50 are kept). It never deploys anything. | No |
 | `cdnf:usage:migrate` | Migrates the dedicated usage database when `USAGE_DB_HOST` is set; with usage on the control database it reports that there is nothing to migrate. | No |
 | `cdnf:security-events:prune {--batch=5000}` | Permanently deletes one bounded batch of security events older than `security_event_retention_days`. | Daily at 03:20 |
-| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. It checks each entry against the audit chain first and deletes nothing while the chain is broken. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:audit:seal` | Chains the audit entries that have no link yet. The platform does this by itself every minute. | No |
+| `cdnf:audit:verify {--accept-break=}` | Checks every audit entry against the chain and prints the head hash to compare with a copy kept outside. Fails when an entry was removed or changed. `--accept-break="reason"`, after you examined the break, chains what is left again and records that in the audit log. | No |
 
 ## Backups
 
@@ -229,6 +231,7 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:reports:build usage` | Monthly on the 2nd at 03:40 | Build last month's usage report |
 | `cdnf:reports:build operations` | Mondays at 06:00 | Build last week's operations report |
 | `cdnf:audit:prune` | Daily at 03:10 | Delete one expired audit batch |
+| `SealAuditChain` (a job, not a command) | Every minute | Chain new audit entries, copy them to the logs when asked, and check the next part of the chain |
 | `cdnf:security-events:prune` | Daily at 03:20 | Delete one expired security event batch |
 | `cdnf:operations:prune` | Daily at 03:30 | Close stale operations and delete one batch of expired ones |
 | `cdnf:backups:create` | Daily at 01:30 when configured | Queue the control-plane backup |

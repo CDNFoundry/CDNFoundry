@@ -3,6 +3,7 @@
 use App\Jobs\PublishChangeLogSegments;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Jobs\RunScheduledCommand;
+use App\Jobs\SealAuditChain;
 use App\Models\IdempotencyKey;
 use App\Support\Cluster;
 use App\Support\ControlPlane;
@@ -40,6 +41,7 @@ $run('cdnf:edge:reconcile-stale-placements')->everyMinute()->withoutOverlapping(
 $run('cdnf:edge:dispatch-origin-checks')->everyMinute()->withoutOverlapping();
 $run('cdnf:edge:expire-origin-probes')->everyMinute()->withoutOverlapping();
 Schedule::job(new PublishChangeLogSegments)->everyMinute()->withoutOverlapping();
+Schedule::job(new SealAuditChain)->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:change-log:recompile')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('cdnf:edge:prune-revisions')->dailyAt('02:30')->withoutOverlapping();
 Schedule::job(new ReconcilePlatformDnsIdentity)->everyMinute()->withoutOverlapping();

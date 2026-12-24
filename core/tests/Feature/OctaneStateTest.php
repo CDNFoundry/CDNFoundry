@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Models\User;
 use App\Octane\LimitRequestTime;
 use App\Octane\ResetWorkerState;
+use App\Support\Audit\AuditChain;
 use App\Support\ControlPlane;
 use App\Support\OriginData;
 use App\Support\PlatformSettings;
@@ -130,6 +132,26 @@ class OctaneStateTest extends TestCase
         $this->assertStringNotContainsString($first->email, $page);
 
         $this->assertSame(302, $this->send('/app/domains')->getStatusCode());
+    }
+
+    public function test_the_audit_chain_holds_across_requests_of_one_worker(): void
+    {
+        Route::get('/_octane/audit/{outcome}', function (string $outcome) {
+            DB::transaction(function () use ($outcome): void {
+                AuditLog::record(null, "test.$outcome");
+                abort_if($outcome === 'refused', 409);
+            });
+
+            return response()->noContent();
+        });
+
+        foreach (['kept', 'refused', 'kept', 'refused', 'kept'] as $outcome) {
+            $this->send("/_octane/audit/$outcome");
+        }
+        AuditChain::sealAll();
+
+        $this->assertSame(3, AuditChain::status()['head_sequence']);
+        $this->assertNull(AuditChain::verify(fromStart: true));
     }
 
     public function test_a_domain_user_after_an_administrator_has_no_administrator_access(): void
@@ -290,6 +312,7 @@ class OctaneStateTest extends TestCase
         $this->assertSame([], $this->client->errors);
         // The worker gives the managers the next request's sandbox; the test itself writes through the base application.
         $this->app->make('db')->setApplication($this->app);
+        $this->app->make('auth')->setApplication($this->app);
 
         return $this->client->responses[0];
     }
