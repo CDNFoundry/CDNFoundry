@@ -227,3 +227,12 @@ def test_the_overview_offers_the_next_step_and_starts_nothing(served) -> None:
     jobs = len(web.jobs)
     body = get(port, "/")[1]
     assert 'data-testid="next-step-database-enable"' in body and len(web.jobs) == jobs
+
+
+def test_a_required_choice_starts_empty_and_codes_are_spelled_out(served) -> None:
+    web, port = served
+    body = get(port, "/config")[1]
+    form = re.search(r'<details class="help" data-testid="command-configure-dns-distribution">.*?</details>', body, re.S).group(0)
+    assert '<option value="lightning_stream">Lightning Stream</option>' in form
+    mode = re.search(r'<details class="help" data-testid="command-configure-hub-telemetry">.*?</details>', body, re.S).group(0)
+    assert '<option value="">Choose</option>' in mode

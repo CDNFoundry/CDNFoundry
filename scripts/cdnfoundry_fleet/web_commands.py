@@ -231,6 +231,15 @@ def node_options() -> tuple[Field, ...]:
     )
 
 
+# Option values that are codes, as the pages say them. Names of hosts, roles and secrets are shown as they are.
+CHOICE_WORDS = {
+    "axfr": "Catalog zone and transfers", "lightning_stream": "Lightning Stream", "managed_waf": "Managed WAF", "upload_scanner": "Upload scanner",
+    "fpm": "PHP-FPM", "octane": "Octane", "4": "IPv4", "6": "IPv6", "prometheus": "Regional Prometheus pair", "central": "Second central Prometheus",
+    "alertmanager": "Alertmanager", "loki": "Loki", "grafana": "Grafana", "verify-full": "Certificate and host name", "verify-ca": "Certificate only",
+    "enabled": "Enabled", "disabled": "Disabled", "draining": "Draining", "distributed": "Distributed", "external": "External S3 service", "auto": "Automatic",
+}
+
+
 def build_argv(command_: Command, form: dict[str, str], node: dict[str, Any] | None, workdir: Path) -> list[str]:
     """The command line for one sent form. Pasted file contents go to private files under workdir."""
     positional: list[str] = []
@@ -369,8 +378,9 @@ def _control(command_: Command, field: Field, state: dict[str, Any], node: dict[
     if field.kind == "check":
         return f'<label class="check"><input type="checkbox" value="1"{attributes}{" checked" if value else ""}>{esc(field.label)}{tip}</label>'
     if field.kind == "select":
-        blank = "" if field.required else '<option value="">Not set</option>'
-        items = "".join(f'<option value="{esc(o)}"{" selected" if o == value else ""}>{esc(o)}</option>' for o in _options(field, state))
+        # A required choice starts empty, so nothing that changes the fleet is picked without the operator picking it.
+        blank = f'<option value="">{"Choose" if field.required else "Not set"}</option>'
+        items = "".join(f'<option value="{esc(o)}"{" selected" if o == value else ""}>{esc(CHOICE_WORDS.get(o, o))}</option>' for o in _options(field, state))
         return f'<label>{esc(field.label)}<select{attributes}>{blank}{items}</select>{tip}</label>'
     placeholder = f' placeholder="{esc(field.placeholder)}"' if field.placeholder else ""
     if field.kind in {"lines", "file"}:
