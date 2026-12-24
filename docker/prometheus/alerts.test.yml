@@ -782,3 +782,46 @@ tests:
   - eval_time: 5m
     alertname: AuditChainBroken
     exp_alerts: []
+# Database recovery: each alert fires on its own cause only.
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_database_log_stored_age_seconds
+    values: 0+60x40
+  - series: cdnfoundry_database_copy_age_seconds
+    values: 7200+60x120
+  - series: cdnfoundry_database_trial_restore_success
+    values: 1x10 0x30
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: DatabaseLogStorageStopped
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: DatabaseLogStorageStopped
+    exp_alerts:
+    - exp_labels: { team: platform, severity: critical, dashboard: cdnf-backups }
+      exp_annotations:
+        summary: The control database log is not reaching the backup repository, so recent minutes cannot be restored
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-log-storage
+        dashboard_url: /d/cdnf-backups
+  - eval_time: 60m
+    alertname: DatabaseBackupCopyStale
+    exp_alerts: []
+  - eval_time: 90m
+    alertname: DatabaseBackupCopyStale
+    exp_alerts:
+    - exp_labels: { team: platform, severity: warning, dashboard: cdnf-backups }
+      exp_annotations:
+        summary: The newest backup of the control database in the repository is over three hours old
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-backup-copy
+        dashboard_url: /d/cdnf-backups
+  - eval_time: 8m
+    alertname: DatabaseTrialRestoreFailed
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: DatabaseTrialRestoreFailed
+    exp_alerts:
+    - exp_labels: { team: platform, severity: critical, dashboard: cdnf-backups }
+      exp_annotations:
+        summary: The last trial restore of the control database failed
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-trial-restore
+        dashboard_url: /d/cdnf-backups
