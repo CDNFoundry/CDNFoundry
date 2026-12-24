@@ -11,6 +11,7 @@ import pytest
 
 from test_fleet import add, node, source_repo, store  # noqa: F401  (fixtures)
 
+from cdnfoundry_fleet import dns_distribution
 from cdnfoundry_fleet import node_lifecycle as plans
 from cdnfoundry_fleet.common import FleetError, ValidationError
 from cdnfoundry_fleet.management import dns_records, nameserver_holders
@@ -118,7 +119,19 @@ class FakeEngine:
         self.control.edges[name] = {"kind": "pop", "drained": False, "withdrawn": withdrawn, "published": False, "verified": 0}
         return True, "enrolled"
 
-    def apply_config(self, log: Any = None) -> Any:
+    def enroll_dns_nodes(self, log: Any = None) -> list[str]:
+        done = []
+        state = self.store.load()
+        for name, spec in state["nodes"].items():
+            if name in self.done and dns_distribution.needs_agent(state, spec) and not spec.get("extra_env", {}).get("EDGE_ID"):
+                assert name not in self.control.edges, "one name holds one identity in the control plane"
+                self.store.update_node(self.store.load(), name, {"extra_env": {**spec.get("extra_env", {}), "EDGE_ID": "00000000-0000-4000-8000-0000000000dd"}})
+                self.control.serving(name, kind="dns")
+                done.append(name)
+        return done
+
+    def apply_config(self, log: Any = None, dns_agents: bool = True) -> Any:
+        assert dns_agents is False, "a node change enrolls a zone agent only when it knows the name is free"
         self.activations.append({"nodes": sorted(self.store.load()["nodes"]), "roles": {n: v["role"] for n, v in self.store.load()["nodes"].items()}})
         if self.fail_activation_at is not None and len(self.activations) == self.fail_activation_at:
             return SimpleNamespace(ok=False, failed="pop-1:activate", detail="the health check failed")
@@ -333,8 +346,48 @@ def test_turning_a_dns_edge_into_a_dns_node_retires_its_pop_and_drops_its_edge_i
     ops, engine, control, _ = make(store, tmp_path)
     ops.change_role("pop-3", "dns")
     spec = store.load()["nodes"]["pop-3"]
-    assert spec["role"] == "dns" and "EDGE_ID" not in spec["extra_env"]
-    assert ("retire", "pop-3") in control.calls and "pop-3" not in control.edges
+    assert spec["role"] == "dns" and spec["extra_env"]["EDGE_ID"] != "00000000-0000-4000-8000-000000000033"
+    assert ("retire", "pop-3") in control.calls
+
+
+def test_a_dns_node_with_a_zone_agent_is_retired_when_it_leaves(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=2)
+    add(store, {**node("dns-3", "dns", "192.0.2.23"), "extra_env": {"EDGE_ID": "00000000-0000-4000-8000-000000000023"}})
+    ops, engine, control, _ = make(store, tmp_path)
+    control.serving("dns-3", kind="dns")
+    ops.remove("dns-3")
+    assert ("retire", "dns-3") in control.calls and "dns-3" not in control.edges and ("drain", "dns-3") not in control.calls
+
+
+def test_a_dns_node_that_becomes_a_pop_gives_up_its_agent_row_first(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=2)
+    add(store, {**node("dns-3", "dns", "192.0.2.23"), "extra_env": {"EDGE_ID": "00000000-0000-4000-8000-000000000023"}})
+    ops, engine, control, _ = make(store, tmp_path)
+    control.serving("dns-3", kind="dns")
+    ops.change_role("dns-3", "dns-edge", country="DE", continent="EU")
+    assert control.calls[0] == ("retire", "dns-3") and control.edges["dns-3"]["kind"] == "pop"
+
+
+def test_turning_a_dns_edge_into_a_dns_node_enrolls_its_zone_agent_after_the_pop_is_retired(store: FleetState, tmp_path: Path, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(plans, "dns_only_refusal", lambda state, name: None)
+    fleet(store, dns=2)
+    add(store, {**node("pop-3", "dns-edge", "192.0.2.33"), "extra_env": {"EDGE_ID": "00000000-0000-4000-8000-000000000033"}})
+    ops, engine, control, _ = make(store, tmp_path)
+    ops.change_role("pop-3", "dns")
+    assert control.edges["pop-3"]["kind"] == "dns"
+    assert store.load()["nodes"]["pop-3"]["extra_env"]["EDGE_ID"].endswith("dd")
+
+
+def test_a_failed_change_from_dns_to_a_pop_leaves_the_dns_node_with_a_working_identity(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
+    fleet(store, dns=2)
+    add(store, {**node("dns-3", "dns", "192.0.2.23"), "extra_env": {"EDGE_ID": "00000000-0000-4000-8000-000000000023"}})
+    ops, engine, control, _ = make(store, tmp_path)
+    control.serving("dns-3", kind="dns")
+    engine.fail_activation_at = 1
+    with pytest.raises(FleetError, match="previous state is active again"):
+        ops.change_role("dns-3", "dns-edge", country="DE", continent="EU")
+    spec = store.load()["nodes"]["dns-3"]
+    assert spec["role"] == "dns" and spec["extra_env"]["EDGE_ID"].endswith("dd") and control.edges["dns-3"]["kind"] == "dns"
 
 
 def test_a_dns_node_behind_a_customer_pair_or_with_the_control_plane_unreachable_keeps_its_dns(store: FleetState, tmp_path: Path) -> None:  # noqa: F811
