@@ -237,6 +237,7 @@ local ESCALATION_EXEMPT = {
     schema_wrong_method = true, schema_missing_parameter = true, schema_invalid_parameter = true,
     schema_body_too_large = true, schema_invalid_body = true, schema_unknown_field = true, jwt_invalid = true,
     upload_detected = true, upload_unsupported = true, upload_scan_unavailable = true,
+    crawler_challenge_skipped = true, crawler_false = true, crawler_false_challenge = true, crawler_false_block = true,
 }
 
 -- One client that causes this many escalating events in a minute is blocked on this cell for CLIENT_BAN_SECONDS, whatever the
@@ -3538,6 +3539,25 @@ function M.admission(cache, limits, cache_key, cache_resource)
     return allowed, per_second < math.huge and per_second or 50
 end
 
+-- What a domain that chose verified crawlers does about this request: nil when it did not choose, when the platform delivers
+-- no data set, or when the user agent names no crawler. Only the challenge is skipped for a verified one.
+M.CRAWLER = require "crawler"
+
+function M.crawler_claim(security, client)
+    if type(security.crawlers) ~= "table" or not state.ip_lists then return nil end
+    return M.CRAWLER.judge(state.ip_lists.crawlers, ngx.var.http_user_agent, packed_address(client) or nil, ngx.time())
+end
+
+function M.crawler_challenges(security)
+    return type(security.crawlers) == "table" and security.crawlers.false_action == "challenge"
+end
+
+-- A skip or a logged false crawler changes nothing about the answer, so it names the reason without changing the action.
+function M.note_crawler(reason)
+    ngx.var.cdn_security_reason = reason
+    record_security_event(reason)
+end
+
 function M.access()
     ngx.req.clear_header("X-CDN-Client-Address")
     ngx.req.clear_header("X-CDN-Cache-Bypass")
@@ -3588,7 +3608,7 @@ function M.access()
     -- Method allowlists protect origin traffic. The internal proof endpoint needs POST even on a GET-only site;
     -- it still passes body limits, client containment, firewall rules and proof validation, and never reaches the origin.
     local challenge_submission = method == "POST" and ((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
-        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)))
+        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)) or M.crawler_challenges(security))
     if incident and not challenge_submission then
         local incident_allows = false
         for _, allowed_method in ipairs(incident.methods or {}) do
@@ -3746,18 +3766,35 @@ function M.access()
             return security_reject(403, "waf_block")
         end
     end
-    if rule_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH) and security_has_challenge_rule(rules)) then
+    -- A false crawler is acted on only after the domain's own rules had their say: a client they allow is not touched.
+    local crawler = M.crawler_claim(security, client)
+    local crawler_challenge = false
+    if crawler and crawler.verdict == "false" and not trusted then
+        if security.crawlers.false_action == "block" then return security_reject(403, "crawler_false_block") end
+        if security.crawlers.false_action == "challenge" then
+            crawler_challenge = true
+        else
+            M.note_crawler("crawler_false")
+        end
+    end
+    if rule_challenge or crawler_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
+        and (security_has_challenge_rule(rules) or M.crawler_challenges(security))) then
         -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
         local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
         local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
         if challenged then
-            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge") end
+            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge")
+            elseif crawler_challenge then record_security_event("crawler_false_challenge") end
             return challenged
         end
     end
     if incident and incident.challenge == true then
-        local challenged = enforce_challenge(config, incident, client, trusted)
-        if challenged then return challenged end
+        if crawler and crawler.verdict == "verified" and security.crawlers[crawler.group] == true then
+            if not trusted then M.note_crawler("crawler_challenge_skipped") end
+        else
+            local challenged = enforce_challenge(config, incident, client, trusted)
+            if challenged then return challenged end
+        end
     end
     local second = ngx.time()
     local client_key = "security:req:client:" .. tostring(config.domain) .. ":" .. client_hash .. ":" .. second
@@ -4271,7 +4308,7 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        and (ngx.var.cdn_security_reason or "") == ""
+        and ((ngx.var.cdn_security_reason or "") == "" or ngx.var.cdn_security_reason:sub(1, 8) == "crawler_")
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return
