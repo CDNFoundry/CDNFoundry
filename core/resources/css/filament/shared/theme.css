@@ -3439,3 +3439,54 @@ button.cdn-outcome-bar:focus-visible {
 .cdn-topology-key[data-activity="unknown"] { border-top: 2px dotted var(--cdn-text-subtle); }
 .cdn-topology-kinds { display: flex; flex-wrap: wrap; gap: 0 var(--cdn-space-5); font-size: 0.875rem; }
 .cdn-topology-kinds label { display: inline-flex; align-items: center; gap: var(--cdn-space-2); min-height: 2.75rem; }
+
+/* ---------------------------------------------------------------- investigate: one search line, one report */
+
+.cdn-investigate-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2);
+}
+
+.cdn-investigate-query {
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
+.cdn-investigate-subject {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2);
+}
+
+.cdn-investigate-value {
+    color: var(--cdn-text-strong);
+    font-size: 1rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.cdn-investigate-grid {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: var(--cdn-space-4);
+}
+
+.cdn-investigate-cell {
+    max-width: 20rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cdn-investigate-number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
+.cdn-investigate-note {
+    padding: var(--cdn-space-2) var(--cdn-space-4);
+}

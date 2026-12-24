@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\DomainLifecycleState;
 use App\Models\Domain;
 use App\Models\User;
+use App\Support\PlatformSettings;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -89,6 +90,24 @@ class AnalyticsOutageTest extends TestCase
             }
         }
         $this->assertGreaterThan(5, $opened);
+    }
+
+    #[DataProvider('outages')]
+    public function test_an_investigation_says_which_parts_are_unavailable(string $outage): void
+    {
+        [$admin, $user, $domain] = $this->accounts();
+        app(PlatformSettings::class)->row('investigate')->update(['values' => ['enabled' => true, 'searches_per_minute' => 100]]);
+        $this->breakClickHouse($outage);
+
+        foreach (['admin' => $admin, 'app' => $user] as $panel => $account) {
+            foreach (['203.0.113.9', 'AS64500', $domain->name, "https://{$domain->name}/a", '4fa1c2d9e0b34a7d'] as $value) {
+                $this->actingAs($account)->get("/{$panel}/investigate?q=".urlencode($value))->assertOk()
+                    ->assertSee('Traffic unavailable')->assertSee('Serving is not affected.');
+            }
+        }
+        $this->actingAs($admin)->getJson('/api/investigate?q=203.0.113.9')->assertOk()
+            ->assertJsonPath('data.traffic.state', 'unavailable')->assertJsonPath('data.requests.state', 'unavailable')
+            ->assertJsonPath('data.decisions.state', 'unavailable')->assertJsonPath('data.dns.state', 'unavailable');
     }
 
     public function test_the_analytics_and_log_apis_answer_with_a_stable_error(): void
