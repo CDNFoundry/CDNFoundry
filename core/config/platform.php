@@ -174,6 +174,14 @@ return [
                 'enabled' => ['type' => 'boolean', 'label' => 'Request logs are available', 'default' => true, 'description' => 'When off, the Request logs page is hidden in both panels, the request log API and exports answer 403, and exports that are waiting fail. Stored events, log push and the other logs are not affected.', 'rules' => ['required', 'boolean']],
             ],
         ],
+        'investigate' => [
+            'label' => 'Investigate',
+            'description' => 'One search for an address, network, AS number, domain, URL or request ID. It reads stored data and changes no traffic.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Investigate is available', 'default' => false, 'description' => 'When off, the Investigate page is hidden in both panels and its API answers 403.', 'rules' => ['required', 'boolean']],
+                'searches_per_minute' => ['type' => 'integer', 'label' => 'Searches per user per minute', 'default' => 20, 'description' => 'Each search reads several parts of the stored events. A search over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,120']],
+            ],
+        ],
         'log_push' => [
             'label' => 'Log push',
             'description' => 'Lets domain users send the logs of their own domains to an endpoint they control. Central platform logs are not affected.',

@@ -75,6 +75,7 @@ class GenerateOpenApi extends Command
         'dns' => 'DNS', 'analytics' => 'Analytics', 'usage' => 'Analytics', 'logs' => 'Logs', 'log-exports' => 'Logs', 'log-push' => 'Logs',
         'cache' => 'Cache', 'tls' => 'TLS', 'request-rules' => 'Request rules', 'security' => 'Security', 'waf' => 'Security', 'safe-upload' => 'Security',
         'reputation-sharing' => 'Security', 'incident' => 'Security', 'notification-channels' => 'Notifications', 'operations' => 'Operations',
+        'investigate' => 'Investigate',
     ];
 
     /** Administrator tags by the first segment after /admin; names differ from the account tags so each is unique. */
@@ -91,6 +92,7 @@ class GenerateOpenApi extends Command
         'Security' => 'Firewall, WAF, rate limits, challenges, upload scanning and incident controls.',
         'Notifications' => 'Where your alerts are sent.',
         'Operations' => 'Follow the asynchronous work a change started.',
+        'Investigate' => 'One report about an address, network, AS number, domain, URL or request ID.',
         'Platform analytics' => 'Traffic and usage across every domain, edge and cell.',
         'Platform logs' => 'Request, error, security and edge logs across the platform.',
         'Audit log' => 'Who changed what, and when.',

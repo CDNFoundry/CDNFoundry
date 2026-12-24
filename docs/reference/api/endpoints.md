@@ -188,6 +188,7 @@ for authentication, pagination, response, and retry behaviour.
 | `PATCH` | `/domains/{domain}` | Update domain | Required | Supported | `patch.domains.domain` |
 | `GET` | `/domains` | List domains | Required | No | `get.domains` |
 | `POST` | `/domains` | Create domain | Required | Supported | `post.domains` |
+| `GET` | `/investigate` | Get investigate | Required | No | `get.investigate` |
 | `GET` | `/log-exports/{operation}/download` | Download a log export | Required | No | `get.log-exports.operation.download` |
 | `POST` | `/me/confirm` | Confirm it is you before a dangerous action | Required | Supported | `post.me.confirm` |
 | `PUT` | `/me/password` | Change your password | Required | Supported | `put.me.password` |

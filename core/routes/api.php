@@ -46,6 +46,7 @@ use App\Http\Controllers\DomainLogController;
 use App\Http\Controllers\GeoDnsController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\IncidentProfileController;
+use App\Http\Controllers\InvestigateController;
 use App\Http\Controllers\IpListController;
 use App\Http\Controllers\JwtValidationController;
 use App\Http\Controllers\LogExportController;
@@ -84,6 +85,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'freeze', 't
     Route::post('/me/tokens', [TokenController::class, 'store'])->middleware('idempotent');
     Route::delete('/me/tokens/{token}', [TokenController::class, 'destroy'])->middleware('idempotent');
     Route::get('/operations/{operation}', [OperationController::class, 'show']);
+    Route::get('/investigate', [InvestigateController::class, 'show']);
     Route::get('/domains/{domain}/reputation-sharing', [ClientReputationSharingController::class, 'show']);
     Route::put('/domains/{domain}/reputation-sharing', [ClientReputationSharingController::class, 'update'])->middleware('idempotent');
     Route::get('/domains/{domain}/incident', [IncidentProfileController::class, 'show']);

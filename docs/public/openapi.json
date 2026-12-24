@@ -75,6 +75,10 @@
             "description": "Follow the asynchronous work a change started."
         },
         {
+            "name": "Investigate",
+            "description": "One report about an address, network, AS number, domain, URL or request ID."
+        },
+        {
             "name": "Platform analytics",
             "description": "Traffic and usage across every domain, edge and cell."
         },
@@ -158,7 +162,8 @@
                 "Request rules",
                 "Security",
                 "Notifications",
-                "Operations"
+                "Operations",
+                "Investigate"
             ]
         },
         {
@@ -10194,6 +10199,7 @@
                                 "revision_history",
                                 "notifications",
                                 "request_logs",
+                                "investigate",
                                 "log_push",
                                 "account_limits",
                                 "protection",
@@ -10250,6 +10256,7 @@
                                 "revision_history",
                                 "notifications",
                                 "request_logs",
+                                "investigate",
                                 "log_push",
                                 "account_limits",
                                 "protection",
@@ -24642,6 +24649,54 @@
                 "responses": {
                     "200": {
                         "$ref": "#/components/responses/Success"
+                    }
+                }
+            }
+        },
+        "/investigate": {
+            "get": {
+                "operationId": "get.investigate",
+                "summary": "Get investigate",
+                "tags": [
+                    "Investigate"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 2048
+                        }
+                    },
+                    {
+                        "name": "window",
+                        "in": "query",
+                        "schema": {
+                            "enum": [
+                                "1h",
+                                "24h",
+                                "7d"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
                     }
                 }
             }
