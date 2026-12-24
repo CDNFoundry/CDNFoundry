@@ -954,7 +954,9 @@ class FleetWeb:
             node, heading = None, "Commands"
         if not forms:
             return ""
-        return f'<h2 id="commands">{heading}</h2>' + "".join(wc.render(c, state, self.csrf, node) for c in forms)
+        return f'<h2 id="commands">{heading}</h2>' + "".join(
+            (f'<h3 class="command-group">{esc(name)}</h3>' if name else "") + "".join(wc.render(c, state, self.csrf, node) for c in found)
+            for name, found in wc.under_headings(forms))
 
     def _unfinished(self, path: str) -> str:
         """A change of this page that did not finish, with the form that undoes it. Running the same change again finishes it."""

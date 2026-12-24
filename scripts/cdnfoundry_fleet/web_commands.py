@@ -508,6 +508,25 @@ def on_page(page: str, role: str = "") -> list[Command]:
     return [c for c in COMMANDS if c.page == page and (not c.roles or role in c.roles)]
 
 
+# The Databases page has the most forms, so they stand under headings. Under each: look first, then change, then undo or turn off.
+DATABASE_GROUPS: dict[str, tuple[str, ...]] = {
+    "Automatic failover and pooling": ("database-status", "database-plan", "database-enable", "database-disable", "database-switchover", "database-pooler", "database-rollback"),
+    "Members of the database cluster": ("database-add-replica", "database-remove-replica", "database-replace"),
+    "A database server you run": ("configure-database", "move-control-database"),
+    "Return to any minute": ("recovery-status", "recovery-configure-plan", "recovery-configure", "recovery-backup", "recovery-restore-point", "recovery-trial", "recovery-disable"),
+    "Restore the whole control database": ("recovery-prepare", "recovery-restore", "recovery-switch", "recovery-finish", "recovery-undo", "recovery-publish", "recovery-remove"),
+    "Put one domain back": ("recovery-domain-plan", "recovery-domain"),
+}
+
+
+def under_headings(commands: list[Command]) -> list[tuple[str, list[Command]]]:
+    """The forms of a page as (heading, forms). Forms that no heading names come first, without one."""
+    named = {key for keys in DATABASE_GROUPS.values() for key in keys}
+    found = [("", [c for c in commands if c.key not in named])]
+    found += [(heading, [c for key in keys for c in commands if c.key == key]) for heading, keys in DATABASE_GROUPS.items()]
+    return [(heading, forms) for heading, forms in found if forms]
+
+
 def _build() -> tuple[Command, ...]:
     found: list[Command] = []
     for module in _GROUPS:

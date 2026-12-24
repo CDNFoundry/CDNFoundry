@@ -491,6 +491,10 @@ connections ask you to type a word.
 
 **Where:** **Operate**, **Databases**. **Who:** whoever runs Fleet web on the workstation.
 
+The forms stand under six headings: **Automatic failover and pooling**, **Members of the database cluster**,
+**A database server you run**, **Return to any minute**, **Restore the whole control database**, and **Put one domain
+back**. Under each heading the forms that only show something come first.
+
 The page has forms for [automatic database failover and pooling](database-failover.md) (show the state and
 a plan, turn on, turn off, switch over, add, remove or replace a member, undo), for using a
 [database server you run](remote-databases.md), and for moving the control database to it. A step that

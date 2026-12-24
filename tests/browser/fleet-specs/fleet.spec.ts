@@ -618,6 +618,7 @@ test('a command form opens with the keyboard, runs, and shows its output', async
 
 test('an open command form is accessible, fits the width, and asks for its word', async ({ page }) => {
     await page.goto('/databases');
+    await expect(page.locator('h3.command-group')).toHaveCount(6);
     await page.getByTestId('command-database-switchover').locator('summary').click();
     await page.getByTestId('command-configure-database').locator('summary').click();
     await expectAccessible(page);
