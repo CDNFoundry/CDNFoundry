@@ -10,7 +10,7 @@ RUN apk add --no-cache --upgrade 'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r3
     && rm /usr/local/bin/gosu
 RUN apk add --no-cache python3 haproxy=~3.4 pgbouncer=~1.25 \
     && python3 -m venv /opt/patroni \
-    && /opt/patroni/bin/pip install --no-cache-dir --no-deps -r /tmp/requirements.txt \
+    && /opt/patroni/bin/pip install --no-cache-dir --no-deps --require-hashes -r /tmp/requirements.txt \
     && /opt/patroni/bin/pip check \
     && rm /tmp/requirements.txt
 ARG SOURCE_REVISION=development RELEASE_VERSION=development BUILD_DATE=1970-01-01T00:00:00Z
