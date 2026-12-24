@@ -49,7 +49,7 @@ final class Freeze
         'cdnf:notifications:security-mitigations', 'cdnf:notifications:traffic-jumps', 'cdnf:platform:freeze',
         'cdnf:platform:settings:show', 'cdnf:platform:unfreeze', 'cdnf:rate-limits:aggregate', 'cdnf:reports:build',
         'cdnf:scheduler:check', 'cdnf:security:expire-incidents', 'cdnf:security:reconcile-readiness', 'cdnf:system:components',
-        'cdnf:telemetry:enforce-disk-budget', 'cdnf:tls:dispatch-maintenance', 'cdnf:updates', 'cdnf:usage:compact',
+        'cdnf:telemetry:enforce-disk-budget', 'cdnf:threat-lists:update', 'cdnf:tls:dispatch-maintenance', 'cdnf:updates', 'cdnf:usage:compact',
         'cdnf:usage:copy', 'cdnf:usage:finalize', 'cdnf:usage:migrate', 'cdnf:usage:reconcile', 'cdnf:waf:expire-exclusions',
     ];
 

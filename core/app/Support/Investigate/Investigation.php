@@ -15,6 +15,7 @@ use App\Support\IpListData;
 use App\Support\PlatformSettings;
 use App\Support\RawRequestRows;
 use App\Support\SecurityRuleData;
+use App\Support\ThreatLists\ThreatLists;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\RateLimiter;
@@ -85,6 +86,7 @@ final class Investigation
             'ip_lists' => $subject->isNetwork() ? $this->ipLists($viewer, $subject) : ($subject->type === 'domain' && $domain !== null ? $this->ownLists($domain) : null),
             'rules' => $this->rules($viewer, $subject, $domain),
             'reputation' => $viewer->platform && $subject->isNetwork() ? $this->reputation($subject) : null,
+            'threat_lists' => ThreatLists::matches($subject),
         ];
     }
 

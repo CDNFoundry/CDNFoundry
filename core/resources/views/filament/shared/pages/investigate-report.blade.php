@@ -23,6 +23,33 @@
     <p class="cdn-row-meta">{{ \App\Support\RawRequestRows::NOTICE }}</p>
 @endif
 
+@if ($report['threat_lists'] !== [])
+    <section class="cdn-panel" aria-label="Public threat lists" data-testid="investigate-threat-lists">
+        <h3 class="cdn-panel-title">Public threat lists</h3>
+        <x-ui.data-table caption="Public threat lists">
+            <x-slot name="header">{!! $head(['List', 'Result', 'Matching entry', 'Read']) !!}</x-slot>
+            @foreach ($report['threat_lists'] as $list)
+                <tr>
+                    <td title="{{ $list['meaning'] }} Source: {{ $list['credit'] }}.">{{ $list['label'] }}</td>
+                    <td>
+                        @if (! $list['available'])
+                            <x-ui.status-pill tone="neutral" appearance="dot">Not downloaded</x-ui.status-pill>
+                        @else
+                            <x-ui.status-pill :tone="$list['listed'] ? 'warning' : 'success'" appearance="dot">{{ $list['listed'] ? 'Listed' : 'Not listed' }}</x-ui.status-pill>
+                        @endif
+                    </td>
+                    <td class="cdn-investigate-cell" title="{{ implode(', ', $list['entries']) }}">{{ implode(', ', $list['entries']) }}</td>
+                    <td>
+                        {{ $list['updated_at'] === null ? 'Never' : $this->formatTime($list['updated_at']) }}
+                        @if ($list['stale'])<x-ui.status-pill tone="warning">Old</x-ui.status-pill>@endif
+                    </td>
+                </tr>
+            @endforeach
+        </x-ui.data-table>
+        <p class="cdn-row-meta cdn-investigate-note">{{ collect($report['threat_lists'])->pluck('credit')->unique()->implode('. ') }}. A listing is a report by its source, not proof. Nothing is blocked.</p>
+    </section>
+@endif
+
 @if ($traffic['state'] === 'unavailable')
     <x-ui.widget-state state="unavailable" title="Traffic unavailable" :description="$unavailable" data-testid="investigate-traffic-unavailable" />
 @elseif ($traffic['state'] === 'none')

@@ -29,6 +29,8 @@ final class Subject
         public readonly ?string $host = null,
         public readonly ?string $path = null,
         public readonly ?int $asn = null,
+        // The query string of a URL: compared with public lists, never shown, stored or logged.
+        public readonly ?string $query = null,
     ) {}
 
     public static function parse(mixed $input): self
@@ -150,7 +152,7 @@ final class Subject
         $shown = str_contains($host, ':') ? "[{$host}]" : $host;
 
         // The query string and fragment are dropped: request events store no query string, and it may hold a secret.
-        return new self('url', "{$scheme}://{$shown}{$path}", host: $host, path: $path);
+        return new self('url', "{$scheme}://{$shown}{$path}", host: $host, path: $path, query: $parts['query'] ?? null);
     }
 
     private static function hostName(string $text): string

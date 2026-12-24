@@ -60,6 +60,8 @@ $run('cdnf:log-push:dispatch')->everyMinute()->withoutOverlapping();
 $run('cdnf:health:publish')->everyMinute()->withoutOverlapping();
 $run('cdnf:metrics:snapshot')->everyMinute()->withoutOverlapping();
 $run('cdnf:waf:expire-exclusions')->everyMinute()->withoutOverlapping();
+// Public lists an administrator turned on; each source is read on its own interval.
+$run('cdnf:threat-lists:update')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('cdnf:usage:finalize')->hourlyAt(20)->withoutOverlapping();
 Schedule::command('cdnf:usage:reconcile')->hourlyAt(35)->withoutOverlapping();
 Schedule::command('cdnf:audit:prune')->dailyAt('03:10')->withoutOverlapping();

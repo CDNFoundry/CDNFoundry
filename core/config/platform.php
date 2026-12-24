@@ -182,6 +182,16 @@ return [
                 'searches_per_minute' => ['type' => 'integer', 'label' => 'Searches per user per minute', 'default' => 20, 'description' => 'Each search reads several parts of the stored events. A search over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,120']],
             ],
         ],
+        'threat_lists' => [
+            'label' => 'Public threat lists',
+            'description' => 'Lists downloaded to this platform and compared locally, so no searched value or visitor address is sent to a list provider. They label results and block nothing.',
+            'fields' => [
+                'tor_exits' => ['type' => 'boolean', 'label' => 'Tor exit relays (Tor Project, CC0)', 'default' => false, 'description' => 'Downloaded from onionoo.torproject.org every 6 hours.', 'rules' => ['required', 'boolean']],
+                'spamhaus_drop' => ['type' => 'boolean', 'label' => 'Spamhaus DROP (hijacked and criminal networks)', 'default' => false, 'description' => 'Downloaded from spamhaus.org once a day, under the DROP terms, with credit to The Spamhaus Project.', 'rules' => ['required', 'boolean']],
+                'phishing_database' => ['type' => 'boolean', 'label' => 'Phishing.Database (phishing domains and links, MIT)', 'default' => false, 'description' => 'Downloaded from phish.co.za once a day, about 15 MB and 450,000 entries kept in the control database.', 'rules' => ['required', 'boolean']],
+                'stale_after_hours' => ['type' => 'integer', 'label' => 'List stale threshold (hours)', 'default' => 72, 'description' => 'A list whose last successful download is older than this is still used and is marked as old.', 'rules' => ['required', 'integer', 'between:12,720']],
+            ],
+        ],
         'log_push' => [
             'label' => 'Log push',
             'description' => 'Lets domain users send the logs of their own domains to an endpoint they control. Central platform logs are not affected.',
