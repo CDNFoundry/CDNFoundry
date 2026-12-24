@@ -328,6 +328,8 @@ jobs:
         run: python3 tests/e2e/caddy_ingress.py
       - name: Qualify uploaded certificate chains with real TLS clients
         run: python3 tests/e2e/uploaded_tls.py --core-image cdnfoundry/core:ci --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
+      - name: Qualify OTLP export against a real OpenTelemetry Collector
+        run: python3 tests/e2e/otlp_export.py --core-image cdnfoundry/core:ci
       - name: Smoke-test the read-only core image
         shell: bash
         run: |
