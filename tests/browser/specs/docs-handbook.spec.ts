@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 import { documentationCaptureDirectory as output } from './documentation-artifacts';
 
 // Captures the screenshots of the Admin and Domain User handbooks from the disposable seeded browser stack, in both
@@ -254,6 +254,8 @@ for (const scene of scenes) {
             mkdirSync(inventoryDirectory, { recursive: true });
             writeFileSync(join(inventoryDirectory, `${scene.name}.json`), JSON.stringify(await inventory(page), null, 2) + '\n');
         }
+        // A menu opened by the scene must not be pictured half-transparent.
+        await animationsFinished(page);
         mkdirSync(`${output}/${scheme}`, { recursive: true });
         const file = `${output}/${scheme}/${scene.name}.png`;
         if (scene.clip) {
