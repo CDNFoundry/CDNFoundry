@@ -8,6 +8,8 @@ pageClass: cdnf-wide
 
 The three screens at the top of the admin menu, after **Domains**.
 
+For example, you changed a setting and want to know it reached the servers: the **Operations** list shows whether that work succeeded or failed.
+
 ## Overview
 
 **Where:** menu **Overview**, at `/admin`. It is the page you land on after

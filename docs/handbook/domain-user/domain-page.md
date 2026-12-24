@@ -10,6 +10,8 @@ pageClass: cdnf-wide
 `/app/domains/<number>`.
 **Who:** every user assigned to the domain, and administrators.
 
+For example, you changed a DNS record a minute ago and want to know whether the edges have it.
+
 A domain page has the **Overview** and a row of tabs. This page covers the
 Overview and the buttons at the top. The tabs are described in
 [Domain tabs](domain-tabs.md).

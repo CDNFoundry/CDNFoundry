@@ -10,6 +10,8 @@ pageClass: cdnf-wide
 **Who:** every domain user. You see the domains you added and the domains an
 administrator assigned to you, and no others.
 
+For example, you just added `example.com` and want to know whether your registrar change has been seen.
+
 <Screenshot name="app-domains" alt="The Domains list in the domain panel, with columns for name, status, nameservers, registration expiry, record count, and last change." caption="The Domains list. Select a row to open the domain." />
 
 ## Read the list

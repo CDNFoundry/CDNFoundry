@@ -11,6 +11,8 @@ domain. These screens read the analytics database; when it is unavailable they
 say so and every other screen keeps working. For history, alerts, and the
 platform's own health over time, use [Grafana](../grafana.md).
 
+For example, errors rise across several domains, and you look here to see whether they share an edge or a status code.
+
 ## Traffic analytics
 
 **Where:** **Monitoring → Traffic analytics**, at `/admin/telemetry`.

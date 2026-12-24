@@ -9,6 +9,8 @@ pageClass: cdnf-wide
 **Where:** menu **Domains**, at `/admin/domains`.
 **Who:** administrators. You see every domain of every account.
 
+For example, a new customer signs up and you give their account access to `example.com`, or a customer asks why their records do not apply and you open the same page they see.
+
 Administrators use the same domain page as domain users, with extra rows,
 actions, and a **Users** tab. Everything a domain user can do is described in
 the [Domain User handbook](../domain-user/domain-page.md); this page covers only

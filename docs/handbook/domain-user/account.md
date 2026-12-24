@@ -10,6 +10,8 @@ The **Account** group of the menu holds what belongs to you rather than to one
 domain. Administrators have the same pages in the admin panel, with a wider
 scope: see the [Admin handbook](../admin/security-and-access.md#api-tokens).
 
+For example, your deployment script needs to purge the cache after a release: you create a token here that can do only that.
+
 ## API tokens
 
 **Where:** menu **Account → API tokens**, at `/app/tokens`.
