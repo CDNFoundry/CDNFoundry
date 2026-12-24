@@ -61,7 +61,7 @@ No other test of a selected patch expects anything but 403.
 | --- | --- | --- |
 | As first listed (78 malicious, 66 normal), first run | 72 of 78 | 0 of 66 |
 | As first listed, with the cell keeping number names | 76 of 78 | 0 of 66 |
-| Corrected (76 malicious, 69 normal) | GATE_CORRECTED |
+| Corrected (76 malicious, 69 normal) | Not measured: the run stopped (see the lane note) | Not measured |
 
 The two misses on the first listing are the requests above, which the rule project itself expects not to be refused. The
 gate is read on the corrected set.
@@ -97,3 +97,5 @@ comparison. The owner decided to ship without them and to say so (24 December 20
 [security guide](../../docs/guides/security.md#virtual-patches) lists them.
 
 ## Cost
+
+Not measured yet. The qualification has not reached its cost comparison.
