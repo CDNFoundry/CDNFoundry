@@ -255,7 +255,7 @@ objects until it fits.
 | --- | --- |
 | Aggregate query range | 90 days |
 | Raw query range | 24 hours |
-| Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log reads events across domains |
+| Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log and Investigate read events across domains |
 | Metrics gauge snapshot | Rebuilt every minute; a scrape runs no database query |
 | Domains in one Analytics or log view | 5,000 |
 | Vector batch, request and DNS sinks | 1,000 events or 2 seconds |
