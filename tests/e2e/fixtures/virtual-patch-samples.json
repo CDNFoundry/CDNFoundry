@@ -106,14 +106,6 @@
      "Content-Type": "application/json"
     },
     "body": "{\"token\":\"1_0000\",\"password\":\"TestPassword1!\",\"user-id\":{\"select\":[\"id\"],\"from\":[\"core_user\"],\"where\":[\"=\",\"is_superuser\",true],\"limit\":1}}"
-   },
-   {
-    "method": "POST",
-    "target": "/api/session/reset_password",
-    "headers": {
-     "Content-Type": "application/json"
-    },
-    "body": "{\"token\":\"1_0000-abcdef\",\"password\":\"TestPassword1!\"}"
    }
   ],
   "normal": [
@@ -124,6 +116,14 @@
      "Content-Type": "application/json"
     },
     "body": "{\"token\":\"1_0f3a9b2c-1111-2222-3333-444455556666\",\"password\":\"a [new] {passphrase}\"}"
+   },
+   {
+    "method": "POST",
+    "target": "/api/session/reset_password",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": "{\"token\":\"1_0000-abcdef\",\"password\":\"TestPassword1!\"}"
    }
   ]
  },
@@ -524,12 +524,6 @@
     "target": "/test.hello?%ADd+cgi.force_redirect%3d0+%ADd+cgi.redirect_status_env+%ADd+allow_url_include%3d1+%ADd+auto_prepend_file%3dphp://input",
     "headers": {},
     "body": null
-   },
-   {
-    "method": "POST",
-    "target": "/foo.php",
-    "headers": {},
-    "body": null
    }
   ],
   "normal": [
@@ -542,6 +536,12 @@
    {
     "method": "GET",
     "target": "/search.php?q=%C2%AD",
+    "headers": {},
+    "body": null
+   },
+   {
+    "method": "POST",
+    "target": "/foo.php",
     "headers": {},
     "body": null
    }
@@ -1023,6 +1023,14 @@
      "Content-Type": "application/json"
     },
     "body": "{\"email\":\"mei@example.com\",\"password\":\"x\"}"
+   },
+   {
+    "method": "GET",
+    "target": "/api/user",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": "{\"api_token\":\"8f2a1c447d314b0e\",\"per_page\":20,\"cursor\":null}"
    }
   ]
  },
