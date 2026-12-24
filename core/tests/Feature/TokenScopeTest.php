@@ -85,6 +85,24 @@ class TokenScopeTest extends TestCase
         $this->as($token)->postJson('/api/me/tokens', ['name' => 'wider'])->assertForbidden();
     }
 
+    public function test_a_token_stays_limited_after_its_last_domain_is_deleted(): void
+    {
+        foreach ([User::factory()->create(), User::factory()->admin()->create()] as $index => $user) {
+            $own = Domain::query()->create(['name' => "limited{$index}.example.com", 'display_name' => 'Limited', 'nameservers_verified_at' => now()]);
+            $other = Domain::query()->create(['name' => "other{$index}.example.com", 'display_name' => 'Other', 'nameservers_verified_at' => now()]);
+            $user->domains()->attach([$own->id, $other->id]);
+            $token = $this->issue($user, ['domain_ids' => [$own->id]]);
+            $this->as($token)->getJson("/api/domains/{$other->id}")->assertNotFound();
+
+            $own->delete();
+
+            $this->as($token)->getJson("/api/domains/{$other->id}")->assertNotFound();
+            $this->as($token)->getJson('/api/domains')->assertOk()->assertJsonCount(0, 'data');
+            $this->as($token)->getJson('/api/me/tokens')->assertForbidden();
+            $this->as($token)->getJson('/api/admin/system/settings')->assertForbidden();
+        }
+    }
+
     public function test_a_token_cannot_be_scoped_to_a_domain_its_owner_cannot_see(): void
     {
         $user = User::factory()->create();

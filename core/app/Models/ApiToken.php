@@ -81,7 +81,8 @@ class ApiToken extends PersonalAccessToken
     /** @return list<int>|null null when the token is not limited to particular domains */
     public function scopedDomainIds(): ?array
     {
-        $ids = $this->domains()->pluck('domains.id')->map(fn ($id): int => (int) $id)->all();
+        // A deleted domain still counts, or a token whose domains are all gone would become unlimited.
+        $ids = $this->domains()->withTrashed()->pluck('domains.id')->map(fn ($id): int => (int) $id)->all();
 
         return $ids === [] ? null : $ids;
     }
