@@ -10,6 +10,7 @@ use App\Models\Operation;
 use App\Models\PlatformDnsSetting;
 use App\Models\User;
 use App\Support\NameserverCheck;
+use App\Support\Protection\Protection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -37,7 +38,7 @@ final class SavePlatformDnsIdentity
             ]);
             AuditLog::record($actor, 'platform_dns_settings.update_requested', $settings, ['operation_id' => $operation->getKey(), 'revision' => $settings->getAttribute('revision')], $ipAddress);
             if ($unanswered !== []) {
-                AuditLog::record($actor, 'platform.safeguard_overridden', $settings, ['name' => $name, 'addresses' => array_column($unanswered, 'address'), 'domains' => Domain::query()->verified()->count()], $ipAddress);
+                Protection::override($actor, $settings, ['name' => $name, 'addresses' => array_column($unanswered, 'address'), 'domains' => Domain::query()->verified()->count()], $ipAddress);
             }
 
             return $operation;

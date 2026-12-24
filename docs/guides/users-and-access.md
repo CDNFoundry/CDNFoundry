@@ -197,6 +197,10 @@ POST /api/me/tokens
 
 An administrator should issue each integration its own narrow token.
 
+`allowed_networks` limits a token to IPv4 or IPv6 networks. An administrator can
+also require two-factor sign-in, ask to confirm again before dangerous actions,
+and close them to tokens: see [Account protection](account-protection.md).
+
 ### Bootstrap tokens and proxies
 
 An edge bootstrap token that was never used expires after 24 hours; rotate the

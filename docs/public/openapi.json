@@ -137,6 +137,10 @@
         {
             "name": "Platform notifications",
             "description": "Where platform alerts are sent."
+        },
+        {
+            "name": "Account protection",
+            "description": "The freeze that stops every change to desired state."
         }
     ],
     "x-tagGroups": [
@@ -175,7 +179,8 @@
                 "Security updates",
                 "Platform rulesets",
                 "Platform security",
-                "Platform notifications"
+                "Platform notifications",
+                "Account protection"
             ]
         }
     ],
@@ -464,6 +469,32 @@
             "get": {
                 "operationId": "get.admin.audit-logs",
                 "summary": "Get audit logs",
+                "tags": [
+                    "Audit log"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    }
+                }
+            }
+        },
+        "/admin/audit-logs/chain": {
+            "get": {
+                "operationId": "get.admin.audit-logs.chain",
+                "summary": "Get the state of the audit chain",
+                "description": "Where the audit chain stands: its head, the last full check, and the broken place when there is one.",
                 "tags": [
                     "Audit log"
                 ],
@@ -9389,6 +9420,137 @@
                 }
             }
         },
+        "/admin/protection/freeze": {
+            "delete": {
+                "operationId": "delete.admin.protection.freeze",
+                "summary": "Lift the freeze",
+                "tags": [
+                    "Account protection"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            },
+            "get": {
+                "operationId": "get.admin.protection.freeze",
+                "summary": "Get the freeze",
+                "tags": [
+                    "Account protection"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    }
+                }
+            },
+            "post": {
+                "operationId": "post.admin.protection.freeze",
+                "summary": "Freeze every change",
+                "tags": [
+                    "Account protection"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "reason": {
+                                        "type": "string",
+                                        "maxLength": 500
+                                    }
+                                },
+                                "required": [
+                                    "reason"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
         "/admin/reconcile/{scope}": {
             "post": {
                 "operationId": "post.admin.reconcile.scope",
@@ -10034,6 +10196,7 @@
                                 "request_logs",
                                 "log_push",
                                 "account_limits",
+                                "protection",
                                 "rate_limits",
                                 "edge_runtime",
                                 "change_log",
@@ -10089,6 +10252,7 @@
                                 "request_logs",
                                 "log_push",
                                 "account_limits",
+                                "protection",
                                 "rate_limits",
                                 "edge_runtime",
                                 "change_log",
@@ -24763,6 +24927,129 @@
                 }
             }
         },
+        "/me/confirm": {
+            "post": {
+                "operationId": "post.me.confirm",
+                "summary": "Confirm it is you before a dangerous action",
+                "tags": [
+                    "Authentication"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "secret": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                    }
+                                },
+                                "required": [
+                                    "secret"
+                                ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful response.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "confirmed_until": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                }
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "A desired-state resource was created.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "confirmed_until": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                }
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "additionalProperties": true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
         "/me/password": {
             "put": {
                 "operationId": "put.me.password",
@@ -24970,6 +25257,15 @@
                                             "type": "integer"
                                         },
                                         "uniqueItems": true
+                                    },
+                                    "allowed_networks": {
+                                        "type": "array",
+                                        "maxItems": 16,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 49
+                                        },
+                                        "uniqueItems": true
                                     }
                                 },
                                 "required": [
@@ -24998,6 +25294,7 @@
                                                 "name": {},
                                                 "abilities": {},
                                                 "domain_ids": {},
+                                                "allowed_networks": {},
                                                 "expires_at": {
                                                     "type": "string",
                                                     "format": "date-time"
@@ -25035,6 +25332,7 @@
                                                 "name": {},
                                                 "abilities": {},
                                                 "domain_ids": {},
+                                                "allowed_networks": {},
                                                 "expires_at": {
                                                     "type": "string",
                                                     "format": "date-time"

@@ -1327,12 +1327,6 @@ parameters:
 			path: app/Http/Controllers/TlsController.php
 
 		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Pagination\\AbstractCursorPaginator\<int,Laravel\\Sanctum\\PersonalAccessToken\>\:\:through\(\) expects callable\(Laravel\\Sanctum\\PersonalAccessToken, int\)\: array\{id\: int, name\: string, token_last_six\: string\|null, abilities\: array\|null, expires_at\: string\|null, domain_ids\: list\<int\>, last_used_at\: string\|null, created_at\: string\|null\}, Closure\(App\\Models\\ApiToken\)\: array\{id\: int, name\: string, token_last_six\: string\|null, abilities\: array\|null, expires_at\: string\|null, domain_ids\: list\<int\>, last_used_at\: string\|null, created_at\: string\|null\} given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/TokenController.php
-
-		-
 			message: '#^Parameter \#1 \$callback of method Illuminate\\Support\\LazyCollection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:each\(\) expects callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: mixed, Closure\(App\\Models\\UsageRollup\)\: \(int\<0, max\>\|false\) given\.$#'
 			identifier: argument.type
 			count: 1

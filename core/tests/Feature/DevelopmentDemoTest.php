@@ -7,6 +7,7 @@ use App\Models\Edge;
 use App\Models\EdgePool;
 use App\Models\Operation;
 use App\Models\User;
+use App\Support\Audit\AuditChain;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -58,7 +59,7 @@ class DevelopmentDemoTest extends TestCase
         $kept = Domain::query()->create(['name' => 'keep.example', 'display_name' => 'Development demo lookalike']);
         $edge = Edge::query()->create(['name' => 'demo-real-host', 'country_code' => 'SG', 'continent_code' => 'AS']);
         $pools = EdgePool::query()->count();
-        $tables = ['domains', 'users', 'edges', 'edge_cells', 'edge_pools', 'dns_records', 'operations', 'audit_logs', 'usage_rollups', 'platform_rulesets', 'notification_channels', 'client_reputation', 'security_events'];
+        $tables = ['domains', 'users', 'edges', 'edge_cells', 'edge_pools', 'dns_records', 'operations', 'usage_rollups', 'platform_rulesets', 'notification_channels', 'client_reputation', 'security_events'];
         $before = array_map(fn (string $table): int => DB::table($table)->count(), array_combine($tables, $tables));
 
         foreach ([20, 10] as $count) {
@@ -72,6 +73,10 @@ class DevelopmentDemoTest extends TestCase
         $this->assertNotNull($edge->fresh());
         $this->assertNotNull($user->fresh());
         $this->assertSame($pools, EdgePool::query()->count());
+        // The audit trail is never edited, so demo entries stay and the chain still holds.
+        AuditChain::sealAll();
+        $this->assertGreaterThan(30, DB::table('audit_logs')->count());
+        $this->assertNull(AuditChain::verify(fromStart: true));
     }
 
     public function test_the_heartbeat_keeps_only_reporting_demo_pops_current(): void

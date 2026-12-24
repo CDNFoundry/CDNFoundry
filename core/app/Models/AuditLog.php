@@ -3,11 +3,14 @@
 namespace App\Models;
 
 use App\Models\Concerns\BindsIntegerRouteKeys;
+use App\Support\Audit\AuditChain;
 use App\Support\Impersonation;
 use App\Support\RecordDetail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 #[Fillable(['actor_id', 'action', 'subject_type', 'subject_id', 'metadata', 'ip_address'])]
 class AuditLog extends Model
@@ -41,6 +44,11 @@ class AuditLog extends Model
             'token.revoked' => 'API token revoked',
             'user.impersonation_started' => 'Login as user started',
             'user.impersonation_ended' => 'Login as user ended',
+            'platform.frozen' => 'Changes frozen',
+            'platform.unfrozen' => 'Freeze lifted',
+            'protection.weakened' => 'Account protection weakened',
+            'auth.confirmed' => 'Identity confirmed',
+            'auth.confirmation_failed' => 'Identity confirmation failed',
             default => RecordDetail::label(str_replace('.', '_', $action)),
         };
     }
@@ -58,7 +66,7 @@ class AuditLog extends Model
             $metadata['impersonated_by'] = $impersonator;
         }
 
-        return self::query()->create([
+        $entry = self::query()->create([
             'actor_id' => $actor?->getKey(),
             'action' => $action,
             'subject_type' => $subject?->getMorphClass(),
@@ -66,5 +74,15 @@ class AuditLog extends Model
             'metadata' => $metadata,
             'ip_address' => $ipAddress,
         ]);
+        // Chain it as soon as it is committed, without making any writer wait. The minute job takes what this misses.
+        DB::afterCommit(function (): void {
+            try {
+                AuditChain::seal(20);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        });
+
+        return $entry;
     }
 }

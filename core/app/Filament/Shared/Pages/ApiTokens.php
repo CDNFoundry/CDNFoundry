@@ -6,11 +6,13 @@ use App\Models\ApiToken;
 use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Support\Impersonation;
+use App\Support\Protection\Freeze;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Laravel\Sanctum\NewAccessToken;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -36,6 +38,9 @@ class ApiTokens extends Page
 
     /** @var list<int|string> */
     public array $domainIds = [];
+
+    /** Networks separated by spaces or commas; empty for anywhere. */
+    public string $networks = '';
 
     public ?string $plainTextToken = null;
 
@@ -72,6 +77,12 @@ class ApiTokens extends Page
     public function createToken(): void
     {
         Impersonation::refuse('create an API token');
+        // A new long-lived credential would outlast the examination; signing in and revoking stay possible.
+        if (Freeze::active()) {
+            throw Freeze::refusal();
+        }
+        $networks = array_values(array_unique(preg_split('/[\s,]+/', trim($this->networks), -1, PREG_SPLIT_NO_EMPTY) ?: []));
+        Validator::make(['networks' => $networks], ['networks' => ['array', 'max:'.ApiToken::MAX_NETWORKS], 'networks.*' => ['string', 'max:49', ApiToken::networkRule()]])->validate();
         $this->validate([
             'name' => ['required', 'string', 'max:100'],
             'ability' => ['required', Rule::in(ApiToken::ABILITIES)],
@@ -79,8 +90,8 @@ class ApiTokens extends Page
             'domainIds' => ['array', 'max:'.ApiToken::MAX_DOMAINS],
             'domainIds.*' => ['integer', Rule::in($this->domainChoices->pluck('id')->all())],
         ]);
-        $created = DB::transaction(function (): NewAccessToken {
-            $created = auth()->user()->createTokenWithinLimit($this->name, 'name', [$this->ability], now()->addDays($this->lifetimeDays), array_map('intval', $this->domainIds));
+        $created = DB::transaction(function () use ($networks): NewAccessToken {
+            $created = auth()->user()->createTokenWithinLimit($this->name, 'name', [$this->ability], now()->addDays($this->lifetimeDays), array_map('intval', $this->domainIds), $networks);
             AuditLog::record(auth()->user(), 'token.created', auth()->user(), ['token_id' => $created->accessToken->id], request()->ip());
 
             return $created;
@@ -88,6 +99,7 @@ class ApiTokens extends Page
         $this->plainTextToken = $created->plainTextToken;
         $this->name = '';
         $this->domainIds = [];
+        $this->networks = '';
         Notification::make()->success()->title('Token created')->body('Copy it now; it will not be shown again.')->send();
     }
 

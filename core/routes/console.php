@@ -3,9 +3,11 @@
 use App\Jobs\PublishChangeLogSegments;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Jobs\RunScheduledCommand;
+use App\Jobs\SealAuditChain;
 use App\Models\IdempotencyKey;
 use App\Support\Cluster;
 use App\Support\ControlPlane;
+use App\Support\Protection\Freeze;
 use App\Support\ResticBackupRepository;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -40,6 +42,7 @@ $run('cdnf:edge:reconcile-stale-placements')->everyMinute()->withoutOverlapping(
 $run('cdnf:edge:dispatch-origin-checks')->everyMinute()->withoutOverlapping();
 $run('cdnf:edge:expire-origin-probes')->everyMinute()->withoutOverlapping();
 Schedule::job(new PublishChangeLogSegments)->everyMinute()->withoutOverlapping();
+Schedule::job(new SealAuditChain)->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:change-log:recompile')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('cdnf:edge:prune-revisions')->dailyAt('02:30')->withoutOverlapping();
 Schedule::job(new ReconcilePlatformDnsIdentity)->everyMinute()->withoutOverlapping();
@@ -89,6 +92,12 @@ Schedule::call(fn () => Artisan::call('cdnf:development:demo', ['--heartbeat' =>
 // With several application nodes, only the scheduler that holds the lease runs them.
 foreach (Schedule::events() as $event) {
     $event->when(fn (): bool => ControlPlane::mayRun() && Cluster::leads())->onOneServer();
+    // While frozen, nothing that deletes evidence or removes a domain runs.
+    foreach (Freeze::SCHEDULE_PAUSED as $paused) {
+        if (str_contains($event->command.' '.$event->description, $paused)) {
+            $event->skip(fn (): bool => Freeze::active());
+        }
+    }
     // A command lost with its node must not stay marked as running for the framework's day.
     if (Cluster::enabled() && $event->withoutOverlapping) {
         $event->expiresAt = 10;

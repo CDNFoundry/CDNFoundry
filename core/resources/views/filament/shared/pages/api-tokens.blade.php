@@ -37,6 +37,14 @@
                 </x-filament::input.wrapper>
                 @error('lifetimeDays') <p class="cdn-field-error" role="alert">{{ $message }}</p> @enderror
             </div>
+            <div class="cdn-token-field cdn-token-field--wide">
+                <label class="cdn-field-label" for="token-networks">Allowed networks <span class="cdn-token-optional">Optional. Addresses or CIDR networks, separated by spaces or commas. Leave empty for anywhere.</span></label>
+                <x-filament::input.wrapper :valid="! $errors->has('networks') && ! $errors->has('networks.*')">
+                    <x-filament::input id="token-networks" wire:model="networks" placeholder="192.0.2.0/24 2001:db8::/32" maxlength="800" autocomplete="off" data-testid="token-networks" />
+                </x-filament::input.wrapper>
+                @error('networks') <p class="cdn-field-error" role="alert">{{ $message }}</p> @enderror
+                @error('networks.*') <p class="cdn-field-error" role="alert">{{ $message }}</p> @enderror
+            </div>
             @if ($this->domainChoices->isNotEmpty())
                 <fieldset class="cdn-token-field cdn-token-field--wide" x-data="{ search: '' }" data-testid="token-domains">
                     <legend class="cdn-field-label">Limit to domains <span class="cdn-token-optional">Optional. Leave empty for every domain you can access.</span></legend>
@@ -75,6 +83,7 @@
                         @if ($token->token_last_six)<li class="cdn-chip">Ends in <span class="cdn-code">{{ $token->token_last_six }}</span></li>@endif
                         <li class="cdn-chip">{{ in_array('*', $token->abilities ?? [], true) ? 'Full access' : collect($token->abilities ?? [])->map(fn (string $ability): string => match ($ability) { 'read' => 'Read only', 'dns' => 'DNS records', 'purge' => 'Cache purge', default => str($ability)->headline()->toString() })->implode(', ') }}</li>
                         @if ($token->domains()->exists())<li class="cdn-chip">{{ trans_choice(':count domain|:count domains', $token->domains()->count()) }}</li>@endif
+                        @if ($token->allowed_networks)<li class="cdn-chip">From <span class="cdn-code">{{ implode(', ', $token->allowed_networks) }}</span></li>@endif
                         <li class="cdn-chip">Expires {{ $token->expires_at?->diffForHumans() ?? 'never' }}</li>
                         <li class="cdn-chip">Created {{ $token->created_at?->diffForHumans() }}</li>
                     </ul>

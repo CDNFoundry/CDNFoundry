@@ -8,6 +8,7 @@ use App\Filament\Shared\Pages\ApiTokens;
 use App\Filament\Shared\Pages\Assistant;
 use App\Filament\Shared\Pages\EditProfile;
 use App\Filament\Shared\Pages\NotificationChannels;
+use App\Http\Middleware\RequireAdministratorTwoFactor;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -34,7 +35,10 @@ class AdminPanelProvider extends PanelProvider
             ->brandName('CDNFoundry Administration')
             ->favicon(asset('favicon.svg'))
             ->profile(EditProfile::class)
-            ->multiFactorAuthentication([AppAuthentication::make()->recoverable()])
+            ->multiFactorAuthentication([AppAuthentication::make()->recoverable()], isRequired: true)
+            ->multiFactorAuthenticationRequiredMiddlewareName(RequireAdministratorTwoFactor::class)
+            // Also on the requests an already open page sends.
+            ->persistentMiddleware([RequireAdministratorTwoFactor::class])
             ->readOnlyRelationManagersOnResourceViewPagesByDefault(false)
             ->databaseNotifications()
             ->navigation(AdminNavigation::build(...))

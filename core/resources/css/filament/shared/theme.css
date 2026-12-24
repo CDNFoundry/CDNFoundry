@@ -2243,6 +2243,38 @@ a.cdn-stat-card:hover {
     color: var(--cdn-text-default);
 }
 
+/* ---------------------------------------------------------------- frozen platform */
+
+/* The same kind of bar as acting as a user, in the danger tint, because nothing can be saved while it shows. */
+.cdn-freeze-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--cdn-space-3);
+    border-bottom: 1px solid var(--cdn-line);
+    background: var(--cdn-danger-tint);
+    color: var(--cdn-text-strong);
+    padding: 0.5rem var(--cdn-space-4);
+    font-size: 0.875rem;
+}
+
+.cdn-freeze-banner-icon {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.125rem;
+}
+
+.cdn-freeze-banner p {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.cdn-freeze-banner-reason {
+    display: block;
+    color: var(--cdn-text-default);
+}
+
 /* ---------------------------------------------------------------- domain detail */
 
 .cdn-overview {
