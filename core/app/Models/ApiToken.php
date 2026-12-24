@@ -8,6 +8,7 @@ use App\Support\Protection\ProtectedAction;
 use App\Support\Protection\Protection;
 use Closure;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -82,7 +83,7 @@ class ApiToken extends PersonalAccessToken
     public function scopedDomainIds(): ?array
     {
         // A deleted domain still counts, or a token whose domains are all gone would become unlimited.
-        $ids = $this->domains()->withTrashed()->pluck('domains.id')->map(fn ($id): int => (int) $id)->all();
+        $ids = $this->domains()->withoutGlobalScope(SoftDeletingScope::class)->pluck('domains.id')->map(fn ($id): int => (int) $id)->all();
 
         return $ids === [] ? null : $ids;
     }
