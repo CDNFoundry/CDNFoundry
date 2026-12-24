@@ -131,7 +131,8 @@ test('node page shows the plan with the PoP enrollment step and asks for its loc
 
 test('destructive actions cannot be submitted without their typed confirmation', async ({ page }) => {
     await page.goto('/secrets');
-    const field = page.getByLabel(/Type ROTATE to confirm/);
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Rotate and deploy' }) });
+    const field = form.getByLabel(/Type ROTATE to confirm/);
     await field.fill('yes');
     await page.getByRole('button', { name: 'Rotate and deploy' }).click();
     await expect(page).toHaveURL(/\/secrets$/);
@@ -162,7 +163,8 @@ test('upgrade offers the release of the checkout with one button, and refuses an
     await expect(page.getByRole('button', { name: /^Use release .* for the first install$/ })).toBeVisible();
     await expect(page.getByLabel('Release public key (PEM)')).toBeHidden();
     await page.getByText('I sign releases myself').click();
-    await page.getByLabel('Signed release manifest (JSON)').fill('{"manifest": {"release": "v9"}}');
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Use this manifest' }) });
+    await form.getByLabel('Signed release manifest (JSON)').fill('{"manifest": {"release": "v9"}}');
     await page.getByRole('button', { name: 'Use this manifest' }).click();
     await expect(page.getByRole('alert')).toContainText(/signed|release/);
     await expectAccessible(page);
