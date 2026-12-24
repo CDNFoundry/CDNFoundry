@@ -50,6 +50,9 @@ test('an administrator searches, reads the report and is told what an input lack
     await expectAccessible(page);
 
     await expect(page.locator('main')).toContainText('3,980');
+    // A long path gives way; the counts beside it are never cut off.
+    const paths = page.getByTestId('investigate-paths').getByRole('region');
+    expect(await paths.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
 
     await page.getByTestId('investigate-block').first().click();
     const modal = page.locator('.fi-modal-window:visible');
