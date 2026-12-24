@@ -88,7 +88,7 @@ Turn it off by running `up` without them, then remove the container:
 
 ```sh
 docker compose --env-file .env.prod -f compose.prod.yml --profile control up -d --wait
-docker compose --env-file .env.prod -f compose.prod.yml --profile octane rm -sf octane
+docker compose --env-file .env.prod -f compose.prod.yml --profile control --profile octane rm -sf octane
 ```
 
 ## Deploys and restarts

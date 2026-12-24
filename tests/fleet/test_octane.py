@@ -127,3 +127,11 @@ def test_the_topology_review_counts_the_extra_memory(store) -> None:  # noqa: F8
     assert not hardware_findings()
     switch(store, "control-1", "octane")
     assert "9 GB" in hardware_findings()[0]["message"]
+
+
+def test_every_manual_command_names_the_profile_of_the_services_octane_depends_on() -> None:
+    """With the octane profile alone Compose refuses the project, because the services it depends on are not selected."""
+    page = (ROOT / "docs/operations/octane.md").read_text(encoding="utf-8")
+    commands = [line for line in page.splitlines() if line.startswith("docker compose") and "--profile octane" in line]
+    assert len(commands) == 3
+    assert all("--profile control " in line for line in commands)
