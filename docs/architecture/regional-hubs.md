@@ -9,6 +9,14 @@ A regional hub is a host that runs the edge agent binary in relay mode. It reads
 
 A hub is a cache, not a source of truth. It holds no signing key, runs no cell, serves no domain traffic, and holds no domain secret. Everything it stores is immutable, signed content that the reader verifies again.
 
+**An example:** you have 40 edge hosts in Europe and control runs far away. Without
+a hub each host asks control for the list of changes. With two hubs in Europe,
+the hubs ask control, and the 40 hosts ask the hubs.
+
+**Who needs it:** fleets with many edge hosts in a region far from control. With a
+few hosts, leave hubs out. If a hub stops, hosts read from the next one or from
+control, and visitors see no change ([details](#failure-behavior)).
+
 ## How the log reaches a host
 
 ```mermaid steps

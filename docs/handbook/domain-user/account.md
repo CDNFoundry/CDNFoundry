@@ -37,6 +37,11 @@ every token. Use a token as `Authorization: Bearer <token>`; see the
 [API reference](../../reference/api/explorer.md) in a new tab. It lists every
 operation with its parameters, request fields, and response fields.
 
+**Allowed networks** is optional: enter addresses or networks to limit where the
+token works. While the administrator has [frozen
+changes](../../guides/account-protection.md#freeze-every-change), a banner says
+**Changes are frozen**, changes are refused, and you cannot create a token.
+
 ## Notifications
 
 **Where:** menu **Account → Notifications**, at `/app/notifications`.

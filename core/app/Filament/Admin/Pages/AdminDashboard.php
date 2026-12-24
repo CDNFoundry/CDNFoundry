@@ -247,6 +247,8 @@ class AdminDashboard extends Dashboard
             'usage' => 'Check the scheduler, usage finalizer, bulk-maintenance queue, and ClickHouse availability.',
             'operations' => 'Open Operations, inspect failed rows, and retry only after correcting their stable failure reason.',
             'control_ha' => 'A single control node is supported (ha: none). With a standby, open the control-plane high availability runbook and run `cdnfoundry-fleet control check`.',
+            'account_protection' => 'Open Platform settings, Account protection. Ask every administrator to set up two-factor sign-in, and lift a freeze only after the incident is examined.',
+            'audit_chain' => 'An audit entry was removed or changed. Treat it as an intrusion and follow the runbook about a stolen administrator account.',
             'backups' => 'Run and verify a current backup, including keys and externally stored TLS material.',
             default => 'Inspect the component details and the corresponding operations runbook.',
         };

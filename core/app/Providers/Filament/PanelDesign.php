@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\Admin\Pages\AdminDashboard;
 use App\Filament\Domain\Pages\DomainDashboard;
 use App\Filament\InitialsAvatarProvider;
+use App\Filament\Shared\ProtectionNotices;
 use App\Support\Season;
 use Closure;
 use Filament\Panel;
@@ -54,7 +55,8 @@ class PanelDesign
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->globalSearchDebounce('300ms')
             ->spa()
-            ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => Blade::render('<x-ui.sidebar-footer />'));
+            ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => Blade::render('<x-ui.sidebar-footer />'))
+            ->renderHook(PanelsRenderHook::BODY_START, fn (): string => ProtectionNotices::banner());
     }
 
     /** The decoration of a new year, when the control plane's date falls in one. See App\Support\Season. */

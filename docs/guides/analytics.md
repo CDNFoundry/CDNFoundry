@@ -457,7 +457,9 @@ report that arrives late fills its gap, and a bucket the agent never received is
 reported as an explicit lost marker. A restart starts a new generation and its
 first bucket is partial. Counts for a domain the platform does not know, or for
 an hour already summed into a day, are kept as unattributed and are never added
-to a domain.
+to a domain. The same holds for requests of a domain that does not fit in a
+cell's [counter memory](./edges.md#usage-counters): the hour then shows the
+domain's analytics value above its counted value.
 
 `cdnf:usage:reconcile` runs at minute 35 and judges each ended hour once the
 analytics build has run for it (`cdnf:usage:finalize` builds an hour at twenty

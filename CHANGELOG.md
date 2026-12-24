@@ -58,6 +58,10 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **Security checks no longer need a hand-written ignore list.** CI fails on a known vulnerability only when a fixed
+  release can be installed. A finding without a fix is reported as a warning, whatever its severity, and does not stop a
+  release. A check that could not run still fails. The daily security run makes a patch when it can and stays green when
+  it cannot. See [Security patches](docs/operations/security-patches.md).
 - **Fleet web shows the theme as an icon.** The button next to the name shows a monitor, a sun, or a moon for System,
   Light, and Dark.
 - **A domain page summary.** The three values above a domain's cards became a summary: serving, nameservers, DNS
@@ -72,6 +76,12 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Counted usage no longer stops arriving from busy edges.** The control listener refused usage reports over 32 KB, so an
+  edge with a few hundred active domains could send the same report forever. It now accepts up to 4 MiB from a verified
+  edge, and the agent sends about 1 MiB at a time. Upgrade the control plane and the edge agents.
+- A cell whose counter memory is full no longer loses other domains' usage. Domains that do not fit, and domains past
+  20,000 in one cell, are counted as unattributed, and the cell logs `usage memory is full`. See
+  [Usage counters](docs/guides/edges.md#usage-counters).
 - **A request body sent over HTTP/2 without a Content-Length** is now held to the body size limit, the emergency switch for
   request bodies, and the longest request time. It used to pass all three.
 - **An origin that fails from two regions is shown as unhealthy.** It stayed degraded for the whole outage when no other

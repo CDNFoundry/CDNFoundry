@@ -727,3 +727,58 @@ tests:
         summary: A host that should run the packet filter has none attached, or its loader stopped reporting
         runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#packet-filter-not-attached
         dashboard_url: /d/cdnf-hosts-containers
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_destructive_actions_recent{kind="deletion"}
+    values: 26x6
+  - series: cdnfoundry_destructive_actions_recent{kind="override"}
+    values: 3x6
+  - series: cdnfoundry_protection_weakened_recent
+    values: 1x6
+  - series: cdnfoundry_audit_chain_broken
+    values: 1x6
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: ManyDestructiveActions
+    exp_alerts:
+    - exp_labels: { kind: deletion, team: soc, severity: critical, dashboard: cdnf-access-audit }
+      exp_annotations:
+        summary: Administrators deleted many things or overrode several safeguards within ten minutes
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#many-destructive-actions
+        dashboard_url: /d/cdnf-access-audit
+  - eval_time: 3m
+    alertname: AccountProtectionWeakened
+    exp_alerts:
+    - exp_labels: { team: soc, severity: warning, dashboard: cdnf-access-audit }
+      exp_annotations:
+        summary: A setting that protects administrator accounts or backups was weakened
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#account-protection-weakened
+        dashboard_url: /d/cdnf-access-audit
+  - eval_time: 3m
+    alertname: AuditChainBroken
+    exp_alerts:
+    - exp_labels: { team: soc, severity: critical, dashboard: cdnf-access-audit }
+      exp_annotations:
+        summary: An audit entry was removed or changed
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#audit-chain-broken
+        dashboard_url: /d/cdnf-access-audit
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_destructive_actions_recent{kind="deletion"}
+    values: 25x6
+  - series: cdnfoundry_destructive_actions_recent{kind="override"}
+    values: 3x6
+  - series: cdnfoundry_protection_weakened_recent
+    values: 0x6
+  - series: cdnfoundry_audit_chain_broken
+    values: 0x6
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: ManyDestructiveActions
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: AccountProtectionWeakened
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: AuditChainBroken
+    exp_alerts: []

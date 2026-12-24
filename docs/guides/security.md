@@ -9,6 +9,17 @@ CDNFoundry gives each domain bounded application-layer controls: firewall rules,
 rate and connection limits, and incident actions. This page shows how to
 use them and what each one does.
 
+**The problem it solves:** one client sends thousands of login attempts to
+`www.example.com/login`. A rate rule answers the extra requests with a refusal
+at the edge, so your server is not loaded.
+
+**When it fails:** a rule that is too strict refuses real visitors; the security
+events show which rule did it, and disabling it undoes it. A rule set that does
+not pass the checks leaves the previous one in force.
+
+**Who needs it:** every public site has basic limits already. Add your own rules
+when you know what you want to stop; do not add rules you cannot test.
+
 ::: warning Not volumetric scrubbing
 These controls do not absorb a flood that fills a host or an uplink. Such attacks
 need upstream transit controls or provider scrubbing.
@@ -947,9 +958,9 @@ Under attack mode is `POST /api/domains/{domain}/incident` (and `DELETE` to end 
 Quarantine is `POST /api/admin/domains/{domain}/quarantine`, reversed by `.../return-to-normal`. Pool actions
 include `POST /api/admin/edge-pools/{pool}/maintenance` and `.../withdraw`.
 
-The WAF detects common application attacks all the time, at the domain's Off,
-Observe, Recommended, or High sensitivity choice. Under attack mode raises it to
-blocking at high sensitivity only while it is on.
+The managed WAF runs at the level the domain chose: Off (the default), Observe,
+Recommended, or High sensitivity. Under attack mode raises it to blocking at high
+sensitivity only while it is on.
 
 ### Recover
 

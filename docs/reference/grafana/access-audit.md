@@ -35,7 +35,7 @@ Who signs in and changes things: successful and failed sign-ins, administrator s
 
 <Screenshot name="grafana-access-audit" alt="The Access and audit dashboard in Grafana, top of the page, with its filters and time range." caption="The top of Access and audit: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
-**Alerts that open this dashboard:** `AdminLoginFromNewNetwork`, `FailedLoginBurst`. See the [alert reference](../alerts.md).
+**Alerts that open this dashboard:** `AccountProtectionWeakened`, `AdminLoginFromNewNetwork`, `AuditChainBroken`, `FailedLoginBurst`, `ManyDestructiveActions`. See the [alert reference](../alerts.md).
 
 ## Variables
 

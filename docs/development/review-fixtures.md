@@ -60,4 +60,4 @@ purpose, so the system status shows degraded edges while the demo items exist.
 | --- | --- |
 | `python3 scripts/development-demo` | Replaces the demo items and their traffic |
 | `python3 scripts/development-demo --traffic-only` | Keeps the items and replaces their traffic, which ends at the time of the run |
-| `python3 scripts/development-demo --remove` | Removes the demo items and their telemetry, and nothing else |
+| `python3 scripts/development-demo --remove` | Removes the demo items and their telemetry, and nothing else. Their audit entries stay, because the audit trail is never edited |

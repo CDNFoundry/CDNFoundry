@@ -241,6 +241,28 @@ backends, but their provider variables, identity files, and mounts are not
 present in the default production Compose contract. Add and qualify that wiring
 explicitly instead of entering placeholder S3 credentials.
 
+## Object lock {#object-lock}
+
+[Backup protection](../guides/account-protection.md#protected-backups) stops the panel and the API from deleting a
+backup. Someone who takes the control host still holds the repository key. Object lock makes the storage itself keep
+every file.
+
+Use an S3-compatible store that supports versioning and object lock. It is set on the bucket, outside CDNFoundry:
+
+1. Create the bucket with **object lock** on. This also turns on versioning.
+2. Set a default retention in **compliance** mode, at least as long as **Backup protection (days)**.
+3. Give the control host a key that may only list the bucket, read objects, and write objects. It may also delete
+   without naming a version, which only hides a file behind a marker: restic needs this for its own lock files.
+   It must **not** be allowed to delete an object version, change retention, or change the bucket.
+4. Add a lifecycle rule that removes hidden (noncurrent) versions only after your recovery window, for example 30
+   days.
+
+With this key, pruning still works, and a stolen control host can hide backups but cannot remove them. To bring hidden
+files back, remove the delete markers with a second key that you keep offline, then run `restic check`.
+
+The exact policy names differ between providers. This procedure has not been tested against a real provider yet: do a
+[restore drill](#restore-preflight) after you set it up, including removing a delete marker.
+
 ## Restore preflight
 
 A preflight checks that a snapshot exists before you restore. Call `POST /api/admin/backups/{backup}/restore` with:

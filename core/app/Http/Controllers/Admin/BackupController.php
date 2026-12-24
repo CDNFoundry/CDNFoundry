@@ -9,6 +9,7 @@ use App\Jobs\PreflightBackupRestore;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\Operation;
+use App\Support\Protection\Freeze;
 use App\Support\ResticBackupRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,13 +33,14 @@ class BackupController extends Controller
     public function store(Request $request, ResticBackupRepository $repository): JsonResponse
     {
         abort_unless($repository->configured(), 503, 'Encrypted off-host backup repository is not configured.');
-        [$backup, $operation] = DB::transaction(function () use ($request): array {
+        // A backup taken during an incident is evidence, so a freeze does not stop it.
+        [$backup, $operation] = Freeze::allow(fn (): array => DB::transaction(function () use ($request): array {
             $backup = Backup::query()->create(['requested_by' => $request->user()->id, 'status' => 'pending']);
             $operation = Operation::query()->create(['actor_id' => $request->user()->id, 'type' => 'backup.create', 'status' => 'pending', 'input' => ['backup_id' => $backup->id]]);
             AuditLog::record($request->user(), 'backup.create_requested', $backup, ['operation_id' => $operation->id], $request->ip());
 
             return [$backup, $operation];
-        });
+        }));
         CreateControlBackup::dispatch($backup->id, $operation->id)->afterCommit();
 
         return response()->json(['data' => ['backup_id' => $backup->id, 'operation_id' => $operation->id, 'status' => 'pending']], 202);
@@ -60,9 +62,13 @@ class BackupController extends Controller
     public function destroy(Request $request, Backup $backup): JsonResponse
     {
         abort_if($backup->status === 'running', 409, 'A running backup cannot be deleted.');
-        $operation = Operation::query()->create(['actor_id' => $request->user()->id, 'type' => 'backup.delete', 'status' => 'pending', 'input' => ['backup_id' => $backup->id]]);
-        $backup->update(['status' => 'deleting']);
-        AuditLog::record($request->user(), 'backup.delete_requested', $backup, ['operation_id' => $operation->id], $request->ip());
+        $operation = DB::transaction(function () use ($request, $backup): Operation {
+            $backup->update(['status' => 'deleting']);
+            $operation = Operation::query()->create(['actor_id' => $request->user()->id, 'type' => 'backup.delete', 'status' => 'pending', 'input' => ['backup_id' => $backup->id]]);
+            AuditLog::record($request->user(), 'backup.delete_requested', $backup, ['operation_id' => $operation->id], $request->ip());
+
+            return $operation;
+        });
         DeleteControlBackup::dispatch($backup->id, $operation->id)->afterCommit();
 
         return response()->json(['data' => ['operation_id' => $operation->id, 'status' => 'pending']], 202);

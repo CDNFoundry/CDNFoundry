@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Exceptions\SafeguardException;
-use App\Models\AuditLog;
 use App\Models\DnsCluster;
 use App\Models\Domain;
 use App\Models\Edge;
@@ -13,6 +12,7 @@ use App\Models\EdgePoolEndpoint;
 use App\Models\EmergencyMode;
 use App\Models\PlatformDnsSetting;
 use App\Models\User;
+use App\Support\Protection\Protection;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -58,12 +58,11 @@ final class ServingGuard
                     'domains' => $found->domains, 'pools' => $found->lost, 'confirm_name' => $name,
                 ]);
             }
-            $result = $change();
             if ($found->refused()) {
-                AuditLog::record($actor, 'platform.safeguard_overridden', $subject, ['name' => $name, 'domains' => $found->domains, 'pools' => $found->lost], $ipAddress);
+                Protection::override($actor, $subject, ['name' => $name, 'domains' => $found->domains, 'pools' => $found->lost], $ipAddress);
             }
 
-            return $result;
+            return $change();
         });
     }
 

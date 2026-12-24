@@ -6,6 +6,8 @@ use App\Actions\AppendEdgeLocationEntries;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Models\Scopes\ServingEdgesScope;
 use App\Support\PlatformSettings;
+use App\Support\Protection\ProtectedAction;
+use App\Support\Protection\Protection;
 use App\Support\SharedKeyEpochs;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,6 +52,7 @@ class Edge extends Model
     protected static function booted(): void
     {
         static::addGlobalScope(new ServingEdgesScope);
+        static::deleting(fn () => Protection::authorize(ProtectedAction::DeleteEdge));
         // A host that loses its identity or is removed must open no key sealed from now on: rotate the shared sealing key.
         static::updated(function (Edge $edge): void {
             if ($edge->wasChanged('identity_revoked_at') && $edge->identity_revoked_at !== null) {

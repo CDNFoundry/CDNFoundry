@@ -60,6 +60,12 @@ Some errors have a more specific code:
 | 401 | `otp_required` | The account uses two-factor login and the login request had no authenticator code |
 | 403 | `account_disabled` | The account is disabled |
 | 403 | `token_scope_exceeded` | The API token is not allowed to do this |
+| 403 | `confirmation_required` | A [dangerous action](../../guides/account-protection.md#confirm-it-is-you) needs your password or code again; `details.action` names it. Send it to `POST /api/me/confirm`, then repeat the request |
+| 403 | `token_action_closed` | API tokens may not run dangerous actions on this platform; do it in the panel |
+| 403 | `two_factor_setup_required` | The platform requires two-factor sign-in and this administrator has not set it up |
+| 409 | `backup_protected` | The backup is inside its protected period and cannot be deleted |
+| 409 | `freeze_set_on_host` | The freeze was set on the control host and is lifted there |
+| 423 | `platform_frozen` | Changes are [frozen](../../guides/account-protection.md#freeze-every-change) while an incident is examined |
 | 409 | `last_serving_path` | The change would leave a pool that serves domains with nothing serving it; `details.pools` names each pool and the families, `details.domains` counts them. Send `confirm_name` to do it anyway. See [safeguards](../../operations/safeguards.md) |
 | 409 | `last_dns_primary` | The change would disable the last enabled DNS primary. Send `confirm_name` to do it anyway |
 | 409 | `nameserver_not_answering` | A new nameserver address has not answered for the platform zone; `details.addresses` lists it. Send the platform domain as `confirm_name` to save anyway |

@@ -282,8 +282,9 @@ foreach (range(1, 45) as $n) {
     ]);
 }
 foreach (range(1, 40) as $n) {
-    AuditLog::record($admin, ['domain.updated', 'tls.mode_updated', 'user.created', 'cache.purged'][$n % 4], $showcase, ['revision' => $n], '127.0.0.1')
-        ->forceFill(['created_at' => now()->subMinutes($n + 5)])->save();
+    // Written with its past time: an entry is never changed after it is written, or the audit chain reports it.
+    AuditLog::query()->forceCreate(['actor_id' => $admin->id, 'action' => ['domain.updated', 'tls.mode_updated', 'user.created', 'cache.purged'][$n % 4], 'subject_type' => $showcase->getMorphClass(),
+        'subject_id' => $showcase->id, 'metadata' => ['revision' => $n], 'ip_address' => '127.0.0.1', 'created_at' => now()->subMinutes($n + 5)]);
 }
 
 // Changes the platform made on its own: events in the history, never configuration revisions.

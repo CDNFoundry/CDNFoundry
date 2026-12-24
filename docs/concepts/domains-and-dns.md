@@ -5,6 +5,17 @@ description: The domain lifecycle, how delegation works, the three record modes,
 
 # Domains and DNS concepts
 
+A domain is a name such as `example.com` that CDNFoundry answers DNS for. Each
+record in it says where one name goes.
+
+For example, a visitor asks for `www.example.com`. A **DNS only** record answers
+with your own address, `192.0.2.10`. A **proxied** record answers with the address
+of a CDNFoundry edge host, which then fetches the site from `192.0.2.10`.
+
+Until you set the nameservers at your registrar, CDNFoundry cannot activate the
+domain and your current DNS keeps working. Proxy web hostnames. Keep other
+records, such as mail, DNS only.
+
 ```mermaid
 stateDiagram-v2
     accTitle: Domain lifecycle

@@ -9,6 +9,16 @@ Use **Rules** on a domain to change how the edge handles a request. You can
 redirect a visitor, change the URL sent to the origin, change headers, or choose
 a cache policy for matching traffic.
 
+**The problem it solves:** you moved `/old` to `/new`. A redirect rule answers
+visitors at the edge, so you do not change your application.
+
+**When it fails:** a new rule set that does not pass the checks is not
+activated, and the previous rules keep working. A rule that matches too much is
+undone by disabling it.
+
+**Who needs it:** those who want redirects, header changes, or different caching
+for some paths. If your application already does this, leave the rules empty.
+
 **You need:** an account allowed to update the domain, an active proxied
 hostname, and a working origin. Start with [First domain](../getting-started/first-domain.md)
 if the hostname does not serve through the CDN yet.

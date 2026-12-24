@@ -46,13 +46,13 @@ log collector.
 
 | Job | Checks |
 | --- | --- |
-| `core` | PHP 8.4 setup, Composer install, validate, and audit, npm install and audit, Pint, PHPStan, frontend build, Laravel tests, PostgreSQL concurrency checks, OpenAPI check |
+| `core` | PHP 8.4 setup, Composer install and validate, npm install, the [dependency audits](../operations/security-patches.md#without-a-fix) (`scripts/ci/dependency_audit.py composer` and `npm`), Pint, PHPStan, frontend build, Laravel tests, PostgreSQL concurrency checks, OpenAPI check |
 | `images` | Build the production images in three groups (application, edge, agents) |
-| `compose` | Development and production Compose config, Compose policy, image scans, runtime image checks |
+| `compose` | Development and production Compose config, Compose policy, image scans that fail on findings with an installable fix, runtime image checks |
 | `backend-e2e` | Full real development stack, migrations, cumulative Python non-UI E2E |
 | `scale-e2e` | Bounded control stack with a 500,000-zone, 1,000,000-record dataset and mutation qualification |
 | `go` | Go 1.26 formatting, vet, tests, build, origin probe qualification |
-| `docs` | Version consistency, no tracked screenshots, the benchmark result and gate unit tests, dependency audit, and `make docs-check` |
+| `docs` | Version consistency, no tracked screenshots, the benchmark result and gate unit tests, dependency audit (`scripts/ci/dependency_audit.py docs`), and `make docs-check` |
 | `deploy-docs` | Publish the documentation to GitHub Pages on `main` |
 | `publish-images` | Refuse an unverified release tag and a tag that breaks the release contract (`scripts/ci/release_tag_policy.py`), then push, scan, sign, and attest the images, and write release evidence |
 | `github-release` | On a release tag, create the GitHub release from its release notes and attach `release-manifest.json` and its Sigstore bundle `release-manifest.sigstore.json` |

@@ -4,6 +4,9 @@ namespace App\Models;
 
 use App\Enums\UserType;
 use App\Models\Concerns\BindsIntegerRouteKeys;
+use App\Support\Protection\Freeze;
+use App\Support\Protection\ProtectedAction;
+use App\Support\Protection\Protection;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
@@ -32,6 +35,11 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public const MAX_ACTIVE_TOKENS = 50;
 
+    protected static function booted(): void
+    {
+        static::deleting(fn () => Protection::authorize(ProtectedAction::DeleteUser));
+    }
+
     /** False when the request authenticates with a token limited to other domains. */
     public function tokenCoversDomain(Domain $domain): bool
     {
@@ -56,9 +64,10 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
      * @param  list<string>  $abilities
      * @param  list<int>  $domainIds
      */
-    public function createTokenWithinLimit(string $name, string $field = 'name', array $abilities = ['*'], ?\DateTimeInterface $expiresAt = null, array $domainIds = []): NewAccessToken
+    /** @param  list<string>  $networks  CIDR networks the token works from; empty for anywhere */
+    public function createTokenWithinLimit(string $name, string $field = 'name', array $abilities = ['*'], ?\DateTimeInterface $expiresAt = null, array $domainIds = [], array $networks = []): NewAccessToken
     {
-        return DB::transaction(function () use ($name, $field, $abilities, $expiresAt, $domainIds): NewAccessToken {
+        return DB::transaction(function () use ($name, $field, $abilities, $expiresAt, $domainIds, $networks): NewAccessToken {
             $user = self::query()->lockForUpdate()->findOrFail($this->getKey());
             abort_if($user->isDisabled(), 403, 'This account is disabled.');
             if ($user->tokens()->count() >= self::MAX_ACTIVE_TOKENS) {
@@ -68,7 +77,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             }
 
             $created = $user->createToken($name, $abilities, $expiresAt ?? now()->addDays(ApiToken::DEFAULT_LIFETIME_DAYS));
-            $created->accessToken->forceFill(['token_last_six' => substr($created->plainTextToken, -6)])->save();
+            $created->accessToken->forceFill(['token_last_six' => substr($created->plainTextToken, -6), 'allowed_networks' => $networks ?: null])->save();
             $created->accessToken->domains()->attach($domainIds);
 
             return $created;
@@ -82,9 +91,11 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public function saveAppAuthenticationSecret(?string $secret): void
     {
-        $this->forceFill(['app_authentication_secret' => $secret])->save();
+        // A person securing or recovering their own account is not stopped by a freeze.
+        Freeze::allow(fn () => $this->forceFill(['app_authentication_secret' => $secret])->save());
         // Turning two-step sign-in on or off changes how the account proves itself: end every API session.
         $this->tokens()->delete();
+        AuditLog::record($this, $secret === null ? 'auth.two_factor_removed' : 'auth.two_factor_enabled', $this, [], request()->ip());
     }
 
     public function getAppAuthenticationHolderName(): string
