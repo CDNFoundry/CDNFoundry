@@ -893,9 +893,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          notes="docs/operations/releases/${TAG}.md"
-          test -f "${notes}" || { echo "Missing ${notes}; every release tag needs its release notes." >&2; exit 1; }
-          awk '/^---$/ { count++; next } count >= 2' "${notes}" > release-notes.md
+          python3 scripts/ci/release_notes.py "${TAG}" > release-notes.md
           if gh release view "${TAG}" > /dev/null 2>&1; then
             echo "Release ${TAG} already exists."
             exit 0

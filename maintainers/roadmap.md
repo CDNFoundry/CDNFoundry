@@ -60,11 +60,12 @@ settings browser spec.
 
 ### FIX-2: a DNS-only node gets its zones with the default zone transfers
 
-Status: **open**. Found on 2026-12-24 by reading the code; no run on real hosts. The edge agent installs the transfer key and
-the catalog zone on a DNS node, and the `dns` role runs no edge agent, so such a node gets no new zones. The gap is older than
-2.11.0. In 2.11.0 Fleet refuses to add a `dns` node or to change a node to that role unless Lightning Stream is on, and
-suggests `dns-edge`. Still to do: run what configures the zones on a `dns` host too, refuse or repair such a host in a first
-installation, and prove it with a real transfer in `tests/e2e/fleet_quickstart.py`.
+Status: **implemented on `dev`** (2026-12-24), planned for 2.12.0. Found on 2026-12-24 by reading the code: the edge agent
+installs the transfer key and the catalog zone on a DNS node, and the `dns` role ran no edge agent, so such a node got no new
+zones. The gap is older than 2.11.0, and 2.11.0 refused to add such a node unless Lightning Stream is on. The agent now has a
+DNS-only mode, Fleet enrolls and starts it on a `dns` host on installation and on upgrade, and a regional hub refuses the
+identity of a DNS node. `tests/e2e/fleet_dns_node.py` covers the transfer to a DNS-only node on installation and on
+upgrade, on disposable containers. **Not tested yet:** real hosts.
 
 ## Open features
 
@@ -650,8 +651,11 @@ types; nothing on a host is set up by hand.
 
 ### FEAT-18: every Fleet action in Fleet web
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23 and moved to 2.12.0 by the owner on 2026-12-24,
-so that 2.11.0 is released sooner.
+Status: **implemented on `dev`** (2026-12-24), planned for 2.12.0. Admitted by the owner on 2026-12-23. Every command and
+option has a control in Fleet web or a written reason, and a test that reads the command parser enforces it. The forms run the
+same command line, so plans, refusals and the journal are the same. The unit tests and the Fleet browser specs pass in both
+themes and widths. The commands of later features, such as the database restore of FEAT-22, bring their own forms.
+**Not tested yet:** the forms against real hosts.
 
 | Field | Content |
 | --- | --- |
