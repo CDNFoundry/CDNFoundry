@@ -228,6 +228,15 @@ def main() -> None:
                     tls_failures += 1
 
             traffic("up")
+            # Rows are delivered at least once: a batch that ClickHouse is saving when it stops is sent again and stored twice. The
+            # outage below is about what is sent during it, so everything sent before it must be stored first.
+            stored = "SELECT countIf(event_type = 'request'), countIf(event_type = 'tls') FROM cdnf.edge_events"
+            for _ in range(60):
+                if clickhouse(stored).split() == [str(len(statuses)), str(tls_failures)]:
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError(f"stored before the outage: {clickhouse(stored)}, sent {len(statuses)} requests and {tls_failures} failed handshakes")
             # The second half is sent while ClickHouse is down: Vector keeps it in its buffer until ClickHouse is back.
             run("docker", "stop", names["ch"])
             traffic("down")
