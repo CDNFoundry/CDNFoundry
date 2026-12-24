@@ -7,12 +7,15 @@ use App\Models\Domain;
 use App\Models\Edge;
 use App\Models\EdgeArtifact;
 use App\Models\EdgePool;
+use App\Models\EdgeRevision;
+use App\Models\OriginPool;
 use App\Models\User;
 use App\Support\OriginPoolData;
 use App\Support\PlatformSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class OriginPoolTest extends TestCase
@@ -165,6 +168,74 @@ class OriginPoolTest extends TestCase
         $record->update(['mode' => 'dns_only', 'origin' => null]);
 
         $this->assertNull($record->refresh()->load_balancing);
+    }
+
+    public function test_a_rollback_restores_the_choice_of_pools_that_the_revision_served(): void
+    {
+        Queue::fake();
+        $this->turnOn();
+        [$owner, $domain, $record] = $this->proxiedRecord();
+        $url = "/api/domains/{$domain->id}/dns/records/{$record->id}/load-balancing";
+        $main = $this->actingAs($owner)->postJson("/api/domains/{$domain->id}/origin-pools", $this->pool())->json('data.id');
+        $asia = $this->actingAs($owner)->postJson("/api/domains/{$domain->id}/origin-pools", [...$this->pool(['9.9.9.9']), 'name' => 'asia'])->json('data.id');
+        $plain = $this->retained($domain);
+        $choice = ['pools' => [$main, $asia], 'countries' => ['SG' => $asia], 'affinity' => true];
+        $record->update(['load_balancing' => $choice]);
+        $pooled = $this->retained($domain);
+
+        $this->rollBack($owner, $domain, $plain)->assertAccepted();
+        $this->assertNull($record->refresh()->load_balancing);
+
+        $this->rollBack($owner, $domain, $pooled)->assertAccepted();
+        $this->assertEquals($choice, $record->refresh()->load_balancing);
+
+        // A pool left out of the snapshot because none of its origins was enabled is still named by its country.
+        OriginPool::query()->findOrFail($asia)->origins()->update(['enabled' => false]);
+        $partial = $this->retained($domain);
+        $record->update(['load_balancing' => null]);
+        $this->rollBack($owner, $domain, $partial)->assertAccepted();
+        $this->assertEquals($choice, $record->refresh()->load_balancing);
+    }
+
+    public function test_a_rollback_is_refused_when_its_pools_cannot_be_restored(): void
+    {
+        Queue::fake();
+        $this->turnOn();
+        [$owner, $domain, $record] = $this->proxiedRecord();
+        $id = $this->actingAs($owner)->postJson("/api/domains/{$domain->id}/origin-pools", $this->pool())->json('data.id');
+        $record->update(['load_balancing' => ['pools' => [$id]]]);
+        $pooled = $this->retained($domain);
+
+        $this->turnOn(false);
+        $record->update(['load_balancing' => null]);
+        $revision = $domain->refresh()->revision;
+        $this->rollBack($owner, $domain, $pooled)->assertConflict();
+        $this->assertNull($record->refresh()->load_balancing);
+
+        $this->turnOn();
+        OriginPool::query()->findOrFail($id)->delete();
+        $this->rollBack($owner, $domain, $pooled)->assertConflict();
+        $this->assertNull($record->refresh()->load_balancing);
+        $this->assertSame($revision, $domain->refresh()->revision, 'A refused rollback changes nothing.');
+    }
+
+    /** Compiles the domain and keeps the result as a validated revision, as a deployment would. */
+    private function retained(Domain $domain): int
+    {
+        $domain->refresh()->increment('revision');
+        $this->compiled($domain);
+        EdgeRevision::query()->where('domain_id', $domain->id)->where('revision', $domain->revision)->update(['status' => 'validated']);
+        $revision = $domain->revision;
+        $domain->increment('revision');
+
+        return $revision;
+    }
+
+    private function rollBack(User $owner, Domain $domain, int $revision): TestResponse
+    {
+        $this->flushHeaders();
+
+        return $this->actingAs($owner)->postJson("/api/domains/{$domain->id}/rollback", ['revision' => $revision]);
     }
 
     private function turnOn(bool $enabled = true): void
