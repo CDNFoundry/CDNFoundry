@@ -27577,12 +27577,30 @@
                     }
                 ],
                 "requestBody": {
-                    "required": false,
+                    "required": true,
                     "content": {
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "action": {
+                                        "enum": [
+                                            "log",
+                                            "block"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "off": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "uniqueItems": true
+                                    }
+                                },
+                                "required": [
+                                    "action"
+                                ],
                                 "additionalProperties": true
                             }
                         }
