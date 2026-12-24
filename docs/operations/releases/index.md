@@ -16,7 +16,7 @@ Release notes record what was qualified at the time. They are not instructions f
 
 | Release | Date | Summary |
 | --- | --- | --- |
-| [v2.11.0](v2.11.0.md) | Not recorded | Safeguards against a mistake that stops the platform, protection for a stolen account, private links between nodes, automatic failover, and more optional parts for large fleets. |
+| [v2.11.0](v2.11.0.md) | Not recorded | Safeguards against platform-wide mistakes, stolen account protection, private links between nodes, automatic failover, and optional parts for large fleets. |
 | [v2.10.0](v2.10.0.md) | 2026-12-20 | Fixes found on staging after 2.9.0 (Horizon memory, mixed-version settings, GeoIP freshness) and a Rollout page in Fleet web. |
 | [v2.9.0](v2.9.0.md) | 2026-12-19 | Building blocks for very large fleets, all off by default, plus rollouts in waves, fixed backups, and settings moved to the panel. |
 | [v2.8.6](v2.8.6.md) | Not recorded | Security patch of v2.8.5: 4 fixed advisories, no database or configuration change. |
