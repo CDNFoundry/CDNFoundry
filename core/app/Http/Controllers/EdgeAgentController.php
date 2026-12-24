@@ -183,7 +183,7 @@ class EdgeAgentController extends Controller
                 ];
             }
             try {
-                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $edge->id);
+                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $edge->id, $edge->isDnsNode());
             } catch (RuntimeException $exception) {
                 throw ValidationException::withMessages(['certificate_request' => $exception->getMessage()]);
             }
@@ -233,7 +233,7 @@ class EdgeAgentController extends Controller
                     'identity_certificate_expires_at' => $locked->pending_identity_certificate_expires_at->toIso8601String()];
             }
             try {
-                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $locked->id);
+                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $locked->id, $locked->isDnsNode());
             } catch (RuntimeException $exception) {
                 throw ValidationException::withMessages(['certificate_request' => $exception->getMessage()]);
             }

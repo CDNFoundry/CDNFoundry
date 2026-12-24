@@ -95,6 +95,16 @@ class DnsNodeAgentTest extends TestCase
         $this->assertSame(0, Edge::withHubs()->count());
     }
 
+    public function test_only_the_certificate_of_a_dns_node_carries_the_mark_a_hub_refuses(): void
+    {
+        $node = $this->enrol('dns-1');
+        $this->assertSame(0, Artisan::call('cdnf:edges:enroll', ['name' => 'pop-1', '--country' => 'DE', '--continent' => 'EU']));
+        $pop = json_decode(trim(Artisan::output()), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame('URI:urn:cdnfoundry:dns-node', $this->alternativeName($this->register($node)->assertCreated()->json('data.identity_certificate')));
+        $this->assertNull($this->alternativeName($this->register($pop)->assertCreated()->json('data.identity_certificate')));
+    }
+
     public function test_a_host_replaces_its_identity_only_once_the_previous_one_is_retired(): void
     {
         $old = $this->enrol('dns-1')['edge_id'];
@@ -117,6 +127,11 @@ class DnsNodeAgentTest extends TestCase
             'edge_id' => $enrollment['edge_id'], 'bootstrap_token' => $enrollment['bootstrap_token'], 'agent_version' => '2.12.0',
             'certificate_request' => $csr, 'previous_edge_id' => $previous,
         ]));
+    }
+
+    private function alternativeName(string $certificate): ?string
+    {
+        return openssl_x509_parse($certificate)['extensions']['subjectAltName'] ?? null;
     }
 
     /** @return array{edge_id: string, bootstrap_token: string, pool_id: ?string} */
