@@ -99,7 +99,8 @@ cdnfoundry-fleet database-recovery restore-point --name before-cleanup
 ```
 
 Fleet takes one by itself before an upgrade of the control plane and before `move-control-database`. If it cannot be
-stored, the upgrade or move does not start. Repair the repository, or turn the feature off with
+stored, the upgrade or move does not start. A restore point does not wait for a backup or a trial restore that is
+running. Repair the repository, or turn the feature off with
 `cdnfoundry-fleet database-recovery disable`. Moving to a remote database turns the feature off.
 
 ## Restore a chosen minute
@@ -117,8 +118,12 @@ Give the time with a zone. Use `--point before-cleanup` for a restore point. The
 2. shows what switching would lose: domains created, changed or deleted since, and counts of changed records, rules,
    users, tokens and edges;
 3. asks once;
-4. stops the panels and workers, switches, applies the schema of the installed release, starts them again, and publishes
-   to DNS and the edges.
+4. stops the panels, the API and the workers on the control node and on every
+   [application node](./application-nodes.md), switches, applies the schema of the installed release, starts them again,
+   and publishes to DNS and the edges.
+
+An enabled application node that cannot be reached stops the command before anything changes. Repair the node, or
+[take it out of service](./application-nodes.md), and run it again.
 
 Say no and the copy is removed. With `--non-interactive` and without `--yes`, the copy is kept and nothing is switched;
 `database-recovery switch --database <name>` switches later.
@@ -133,9 +138,47 @@ Some things must not go back in time:
 
 - Revisions and zone serials move **past** every value already sent out, so edges and DNS accept the restored settings.
 - The audit log, change log and usage history.
-- Passwords, two-factor settings, disabled accounts and revoked tokens.
-- Edge identities, and what DNS and the edges hold now.
+- What DNS and the edges hold now.
 - Domains created after the chosen minute return only to be removed from DNS and the edges.
+
+**Who can get in is decided by the live database, not by the chosen minute:**
+
+| Changed since the chosen minute | After the switch |
+| --- | --- |
+| A user was deleted | The user is back, **disabled**. If another account has the address now, the returned one gets an address ending in `@restored.invalid` |
+| A user's address, role (administrator or not), password, two-factor setting or disabled state | As it is today |
+| A user was assigned to, or removed from, a domain that still exists | As it is today |
+| A domain was deleted | It returns with the assignments it had at the chosen minute |
+| An API token was revoked, or its user was deleted | The token stays gone |
+| An API token's abilities, expiry or networks | As they are today |
+| An edge was deleted | The edge is back, **disabled and revoked**. Enroll it again to use it |
+| An edge renewed or lost its identity | As it is today |
+| Sign-ins and password reset links | Those stored in the database are removed |
+
+The plan names the users and edges that come back. Enable a user, or enroll an edge, only when that is what you want.
+Users and API tokens created after the chosen minute are lost and have to be created again.
+
+Platform settings, such as the requirement for two-factor sign-in, go back with everything else. Check them after a
+switch.
+
+### A switch that was cut off
+
+A switch is cut off when the connection to the host drops, the command is stopped, or the database host or the backup
+service restarts in the middle of it. Nothing is lost: each step is recorded in the database server before it is taken.
+The panels and workers can stay stopped, and `status` shows `switch` with the step it stopped at. Choose one:
+
+```console
+cdnfoundry-fleet database-recovery finish
+cdnfoundry-fleet database-recovery undo
+```
+
+- `finish` completes the switch from where it stopped, applies the schema, starts the services and publishes.
+- `undo` gives the live database its name back, unchanged, and starts the services. It is refused when the new database
+  had already taken the live name: run `finish`, then `switch --database cdnf_before_…` to go back.
+
+Until you choose, `prepare`, `restore`, `switch`, `domain` and `remove` are refused. While the switch is still running
+beside the database (it may be waiting for a backup to end), Fleet changes nothing and starts no service: wait, then look
+at `status` again. When a later step fails after the databases were exchanged, repair the cause and run `finish` too.
 
 ### When the database host is lost
 
@@ -143,8 +186,11 @@ On a replacement control node installed from the same vault, run `database-recov
 newest stored state, then switch. There is no live platform to compare with, so revisions move forward by a very large
 step. Restore the [encryption and signing keys](./backup-and-recovery.md#recovery-set) first.
 
-If the live database is damaged and cannot be read, add `--without-live` to `switch`. The audit log and everything else
-then come from the restored copy.
+**Without a live database, access is as it was at the chosen minute.** Users, roles and tokens removed after it are active
+again. Right after the switch, review the users, their roles and domain assignments, the API tokens and the edges.
+
+If the live database is damaged and cannot be read, add `--without-live` to `switch`. The audit log and everything else,
+access included, then come from the restored copy, so review it the same way.
 
 Change log segments that were published after the last stored log cannot be recovered. If you use the change log to serve
 hubs or edges, check the Control plane dashboard after the restore and see [Regional hubs](./regional-hubs.md).
@@ -162,9 +208,11 @@ hubs or edges, check the Control plane dashboard after the restore and see [Regi
 3. Run it again without `--plan-only` and confirm.
 4. Check that the domain is in the panel again, that its DNS answers, and that its operations succeed.
 
-Only that domain changes. Its DNS records, rules, certificates and user assignments come back as they were at 14:04, and
-it is published with a revision above anything sent out before. The same command repairs a domain that was damaged rather
-than deleted. Changes made to that domain after 14:04 are lost.
+Only that domain changes. Its DNS records, rules and certificates come back as they were at 14:04. A domain that was
+deleted also gets the user assignments it had then; a domain that is still there keeps the users assigned to it now. It
+is refused when the domain was already being deleted at the chosen minute: choose an earlier one. It is published with a
+revision above anything sent out before. The same command repairs a domain that was damaged rather than deleted. Changes
+made to that domain after 14:04 are lost.
 
 To put back several domains from one copy, prepare it once with `database-recovery prepare --time …` and pass its name as
 `--database` to each `domain` command. Remove the copy afterwards.
@@ -188,6 +236,8 @@ settings until the numbers pass them. Fleet has no command that moves the number
 | `database-recovery prepare [--time T \| --point NAME]` | Restore into a new database and show what a switch would lose |
 | `database-recovery restore [--time T \| --point NAME]` | Prepare, ask, and switch |
 | `database-recovery switch --database NAME` | Make a prepared or kept database the live one |
+| `database-recovery finish` | Complete a switch that was cut off |
+| `database-recovery undo` | Return to the database as it was before a cut-off switch |
 | `database-recovery publish` | Publish the live database to DNS and the edges again |
 | `database-recovery domain --domain NAME` | Put one domain back from a copy |
 | `database-recovery remove --database NAME` | Remove a prepared or kept database |
