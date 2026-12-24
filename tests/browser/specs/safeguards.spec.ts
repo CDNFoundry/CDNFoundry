@@ -15,15 +15,18 @@ test('a new platform rule records first and enforcing it at once asks for the ru
     await settle(page);
     await page.getByRole('button', { name: 'Add rule' }).click();
     const sheet = page.locator('.fi-modal-window:visible');
+    // Only an action that can stop a request has a mode, and a new rule starts by recording.
+    await sheet.getByRole('combobox', { name: /^Action/ }).selectOption({ label: 'Block' });
     const mode = sheet.getByRole('combobox', { name: /^Mode/ });
-    await expect(mode).toHaveValue('shadow');
+    await expect(mode).toContainText('Shadow');
     await sheet.getByRole('combobox', { name: /^Field/ }).selectOption('path');
     await settle(page);
     await sheet.getByRole('textbox', { name: 'Value', exact: true }).fill('/probe');
     await sheet.getByRole('textbox', { name: 'Value', exact: true }).press('Tab');
     await settle(page);
     await expect(sheet.getByTestId('safeguard-confirm-name')).toHaveCount(0);
-    await mode.selectOption('enforce');
+    await mode.click();
+    await page.getByRole('option', { name: /^Enforce/ }).click();
     await settle(page);
     await expect(sheet.getByTestId('safeguard-confirm-name')).toBeVisible();
     await expectAccessible(page);
@@ -53,8 +56,9 @@ test('a pool returns to the values it had before a change', async ({ page }) => 
     await settle(page);
     await page.getByRole('button', { name: 'Earlier values' }).click();
     const modal = page.locator('.fi-modal-window:visible');
-    await modal.getByRole('button', { name: /Values as they were before/ }).click();
-    await page.getByRole('option').first().click();
+    await modal.getByRole('combobox', { name: /Values as they were before/ }).click();
+    // The page also holds closed selects, whose options exist but are not shown.
+    await page.getByRole('option').filter({ visible: true }).first().click();
     await settle(page);
     await expect(modal).toContainText('Maximum Domains Per Cell');
     await expectAccessible(page);
