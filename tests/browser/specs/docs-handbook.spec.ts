@@ -21,7 +21,7 @@ type Scene = {
     // Capture only this element, instead of the window.
     clip?: (page: Page) => ReturnType<Page['locator']>;
     // A platform setting that is off by default and that the screen needs. It is turned off again after the capture.
-    needs?: { group: string; field: RegExp };
+    needs?: { group: string; fields: RegExp[] };
     // Removes what the scene created.
     undo?: (page: Page) => Promise<void>;
 };
@@ -48,14 +48,20 @@ async function hubPage(page: Page): Promise<string> {
     return new URL(href!, page.url()).pathname;
 }
 
-async function setPlatform(browser: Browser, { group, field }: NonNullable<Scene['needs']>, on: boolean): Promise<void> {
+async function setPlatform(browser: Browser, { group, fields }: NonNullable<Scene['needs']>, on: boolean): Promise<void> {
     const page = await browser.newPage();
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
     await page.goto(`/admin/platform-settings#settings-${group}`);
     await settle(page);
-    const permission = page.getByRole('switch', { name: field });
-    if (await permission.getAttribute('aria-checked') !== String(on)) {
-        await permission.click();
+    let changed = false;
+    for (const field of fields) {
+        const permission = page.getByRole('switch', { name: field });
+        if (await permission.getAttribute('aria-checked') !== String(on)) {
+            await permission.click();
+            changed = true;
+        }
+    }
+    if (changed) {
         await page.getByTestId('settings-save-button').click();
         await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible();
     }
@@ -97,9 +103,10 @@ async function deletePool(page: Page): Promise<void> {
     await expect(page.locator('table tbody tr').filter({ hasText: 'singapore' })).toHaveCount(0);
 }
 
-const investigate = { group: 'investigate', field: /Investigate is available/ };
-const crawlers = { group: 'crawlers', field: /Verify crawlers/ };
-const virtualPatches = { group: 'virtual_patches', field: /Offer virtual patches/ };
+const investigate = { group: 'investigate', fields: [/Investigate is available/] };
+const crawlers = { group: 'crawlers', fields: [/Verify crawlers/] };
+const virtualPatches = { group: 'virtual_patches', fields: [/Offer virtual patches/] };
+const listedNetworks = { group: 'threat-lists', fields: [/Spamhaus DROP/, /Let domains act on listed networks/] };
 
 const domainPage = (page: Page) => firstLink(page, '/app/domains', /\/app\/domains\/\d+$/);
 const adminDomainPage = (page: Page) => firstLink(page, '/admin/domains', /\/admin\/domains\/\d+$/);
@@ -207,8 +214,9 @@ const scenes: Scene[] = [
     },
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
     { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7', needs: investigate },
-    { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { group: 'load_balancing', field: /Offer origin pools/ }, act: addPool, undo: deletePool },
+    { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { group: 'load_balancing', fields: [/Offer origin pools/] }, act: addPool, undo: deletePool },
     { name: 'app-verified-crawlers', panel: 'app', path: domainPage, needs: crawlers, act: (page) => openOverviewAction(page, 'crawlers') },
+    { name: 'app-listed-networks', panel: 'app', path: domainPage, needs: listedNetworks, act: (page) => openOverviewAction(page, 'listed-networks') },
     { name: 'app-virtual-patches', panel: 'app', path: domainPage, needs: virtualPatches, act: (page) => openOverviewAction(page, 'virtual-patches') },
     { name: 'app-api-tokens', panel: 'app', path: '/app/tokens' },
     { name: 'app-notifications', panel: 'app', path: '/app/notifications' },
