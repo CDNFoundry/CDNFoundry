@@ -189,6 +189,7 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/domains` | List domains | Required | No | `get.domains` |
 | `POST` | `/domains` | Create domain | Required | Supported | `post.domains` |
 | `GET` | `/log-exports/{operation}/download` | Download a log export | Required | No | `get.log-exports.operation.download` |
+| `POST` | `/me/confirm` | Confirm it is you before a dangerous action | Required | Supported | `post.me.confirm` |
 | `PUT` | `/me/password` | Change your password | Required | Supported | `put.me.password` |
 | `DELETE` | `/me/tokens/{token}` | Revoke an API token | Required | Supported | `delete.me.tokens.token` |
 | `GET` | `/me/tokens` | List your API tokens | Required | No | `get.me.tokens` |
@@ -215,6 +216,7 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/admin/analytics/volume/countries` | Get traffic volume by country | Required | No | `get.admin.analytics.volume.countries` |
 | `GET` | `/admin/analytics/volume/domains` | Get traffic volume by domain | Required | No | `get.admin.analytics.volume.domains` |
 | `GET` | `/admin/analytics/volume/edges` | Get traffic volume by edge | Required | No | `get.admin.analytics.volume.edges` |
+| `GET` | `/admin/audit-logs/chain` | Get the state of the audit chain | Required | No | `get.admin.audit-logs.chain` |
 | `GET` | `/admin/audit-logs` | Get audit logs | Required | No | `get.admin.audit-logs` |
 | `POST` | `/admin/backups/{backup}/restore` | Restore backup | Required | Supported | `post.admin.backups.backup.restore` |
 | `DELETE` | `/admin/backups/{backup}` | Delete backup | Required | Supported | `delete.admin.backups.backup` |
@@ -315,6 +317,9 @@ for authentication, pagination, response, and retry behaviour.
 | `PATCH` | `/admin/platform-rulesets/{ruleset}` | Update platform ruleset | Required | Supported | `patch.admin.platform-rulesets.ruleset` |
 | `GET` | `/admin/platform-rulesets` | List platform rulesets | Required | No | `get.admin.platform-rulesets` |
 | `POST` | `/admin/platform-rulesets` | Create platform ruleset | Required | Supported | `post.admin.platform-rulesets` |
+| `DELETE` | `/admin/protection/freeze` | Lift the freeze | Required | Supported | `delete.admin.protection.freeze` |
+| `GET` | `/admin/protection/freeze` | Get the freeze | Required | No | `get.admin.protection.freeze` |
+| `POST` | `/admin/protection/freeze` | Freeze every change | Required | Supported | `post.admin.protection.freeze` |
 | `POST` | `/admin/reconcile/{scope}` | Reconcile a runtime scope | Required | Supported | `post.admin.reconcile.scope` |
 | `GET` | `/admin/reports/{report}/download` | Download a report | Required | No | `get.admin.reports.report.download` |
 | `GET` | `/admin/reports` | List reports | Required | No | `get.admin.reports` |

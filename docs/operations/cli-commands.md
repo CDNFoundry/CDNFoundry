@@ -11,6 +11,8 @@ environment file, host role, and database endpoint. Never paste secrets into
 command arguments or run maintenance commands against an assumed context.
 :::
 
+For example, nobody can sign in to the panel because there is no administrator yet. You run one command on the control host and create one. You need this page for jobs that have no screen, and to see what runs on a schedule. Most days you use the panel instead.
+
 These are the Artisan commands CDNFoundry adds. Most run by themselves on the scheduler. You run the others by hand. Run commands from the Laravel application directory, or through the repository's `core` Docker Compose service. List only CDNFoundry commands with:
 
 ```sh
@@ -63,7 +65,19 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:api:openapi --c
 | `cdnf:updates {action} {id?} {--status=} {--release=} {--manifest=} {--detail=} {--ruleset=} {--image=} {--hosts=} {--data=}` | Used by Fleet. `list` prints the unfinished security update requests as JSON; `report` records what Fleet did with one; `available` records the newest upstream releases Fleet read; `patched` records a security patch install Fleet reported (`--data` holds the release, result, mode, detail, and time; the last 50 are kept). It never deploys anything. | No |
 | `cdnf:usage:migrate` | Migrates the dedicated usage database when `USAGE_DB_HOST` is set; with usage on the control database it reports that there is nothing to migrate. | No |
 | `cdnf:security-events:prune {--batch=5000}` | Permanently deletes one bounded batch of security events older than `security_event_retention_days`. | Daily at 03:20 |
-| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. It checks each entry against the audit chain first and deletes nothing while the chain is broken. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:audit:seal` | Chains the audit entries that have no link yet. The platform does this by itself every minute. | No |
+| `cdnf:audit:verify {--accept-break=}` | Checks every audit entry against the chain and prints the head hash to compare with a copy kept outside. Fails when an entry was removed or changed. `--accept-break="reason"`, after you examined the break, chains what is left again and records that in the audit log. | No |
+
+## Account protection
+
+Run these on the control host. They work when the panel is not trusted. See [Account protection](../guides/account-protection.md).
+
+| Command and syntax | Purpose and effects | Scheduled |
+| --- | --- | --- |
+| `cdnf:platform:freeze {--reason=}` | Stops every change to desired state. A freeze set here, or set again here, can only be lifted here. | No |
+| `cdnf:platform:unfreeze` | Lifts the freeze, wherever it was set. | No |
+| `cdnf:admin:recover {email} {--password} {--reset-two-factor} {--enable} {--disable} {--allow-password-only}` | Recovers or shuts an administrator account. It always revokes every API token of the account. `--password` asks for a new password without echo and ends the account's browser sessions. `--reset-two-factor` removes the second factor and its recovery codes. `--allow-password-only` stops requiring two-factor sign-in for every administrator. | No |
 
 ## Backups
 
@@ -229,6 +243,7 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:reports:build usage` | Monthly on the 2nd at 03:40 | Build last month's usage report |
 | `cdnf:reports:build operations` | Mondays at 06:00 | Build last week's operations report |
 | `cdnf:audit:prune` | Daily at 03:10 | Delete one expired audit batch |
+| `SealAuditChain` (a job, not a command) | Every minute | Chain new audit entries, copy them to the logs when asked, and check the next part of the chain |
 | `cdnf:security-events:prune` | Daily at 03:20 | Delete one expired security event batch |
 | `cdnf:operations:prune` | Daily at 03:30 | Close stale operations and delete one batch of expired ones |
 | `cdnf:backups:create` | Daily at 01:30 when configured | Queue the control-plane backup |

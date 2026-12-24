@@ -9,6 +9,8 @@ pageClass: cdnf-wide
 **Where:** **Domains**, open a domain, then a tab under the page title.
 **Who:** every user assigned to the domain, and administrators.
 
+For example, to block a path you use **Firewall**, and to send `/old-page` to `/new-page` you use **Rules**.
+
 Each tab has its own address, so you can bookmark or share it:
 `/app/domains/<number>?relation=<key>`. The keys are listed with each tab.
 Before the nameservers are verified, only **DNS records** and **History** are

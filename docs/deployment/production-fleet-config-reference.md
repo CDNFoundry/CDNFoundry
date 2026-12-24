@@ -7,6 +7,8 @@ description: Reference for the Fleet setup JSON, node objects, feature settings,
 
 This page lists every field of the Fleet setup file and what a rendered bundle contains. For the steps, see the [Fleet operator guide](production-fleet-operator-guide.md). For every command and option, see the generated [Fleet CLI reference](../reference/fleet-cli.md).
 
+For example, to add a second PoP you add one entry to the setup file with its name, role, and address, and render again. You need this page only if you write that file yourself.
+
 ```mermaid
 flowchart LR
   accTitle: From the Fleet setup file to one bundle per host

@@ -11,6 +11,8 @@ Laravel. If a scheduled job fails, check the recorded health and job state
 first. Do not add per-domain timers.
 :::
 
+For example, to find the command that creates a backup, start with the first row below.
+
 Use these pages to find a command.
 
 | You want | Read |

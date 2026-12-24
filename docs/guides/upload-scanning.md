@@ -8,6 +8,17 @@ description: Scan files uploaded to chosen paths with a local ClamAV scanner bef
 The edge can scan files sent to paths you name, with a ClamAV scanner on the same host, before the request reaches your
 server. It is off for every domain until someone turns it on. Files are not stored or logged.
 
+**The problem it solves:** a form on `www.example.com` lets visitors upload
+files, and one of them is a known virus. In Block mode the edge refuses it, so it
+never reaches your server.
+
+**When it fails:** if the scanner is stopped or too slow, **Block** mode refuses
+uploads with `503` and **Observe** forwards them. Other requests are not
+affected.
+
+**Who needs it:** sites that accept files from people they do not trust. It uses
+about 1 GiB of memory on each edge host, so leave it off if nothing is uploaded.
+
 ## Prepare the platform {#prepare}
 
 1. In Fleet, turn the scanner on and deploy:

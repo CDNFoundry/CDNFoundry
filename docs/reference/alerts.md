@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 103 alerts.
+There are 106 alerts.
 
 ## Team: noc
 
@@ -128,8 +128,11 @@ There are 103 alerts.
 
 | Alert | Severity | Fires after | What it means | Runbook | Dashboard |
 | --- | --- | --- | --- | --- | --- |
+| `AuditChainBroken` | critical | 1m | An audit entry was removed or changed | [Runbook](../operations/runbooks.md#audit-chain-broken) | Access and audit |
 | `EmergencyModeEnabled` | critical | 1m | Emergency mode is switched on for a domain, pool, or the platform | [Runbook](../operations/runbooks.md#emergency-mode) | Security overview |
+| `ManyDestructiveActions` | critical | 1m | Administrators deleted many things or overrode several safeguards within ten minutes | [Runbook](../operations/runbooks.md#many-destructive-actions) | Access and audit |
 | `RequestFloodOnEdge` | critical | 3m | One PoP receives over four times its recent request rate | [Runbook](../operations/runbooks.md#request-flood) | L7 attack and flood |
+| `AccountProtectionWeakened` | warning | 1m | A setting that protects administrator accounts or backups was weakened | [Runbook](../operations/runbooks.md#account-protection-weakened) | Access and audit |
 | `AdminLoginFromNewNetwork` | warning | 1m | An administrator signed in from a network they have not used in 30 days | [Runbook](../operations/runbooks.md#admin-login-from-new-network) | Access and audit |
 | `CacheAbuseDetectedSpike` | warning | 5m | Requests that look like cache abuse are running at over three times their recent rate | [Runbook](../operations/runbooks.md#cache-abuse) | L7 attack and flood |
 | `DnsNxdomainFlood` | warning | 5m | Over half of authoritative DNS answers are NXDOMAIN, which looks like a random-subdomain flood | [Runbook](../operations/runbooks.md#dns-flood) | DNS abuse |

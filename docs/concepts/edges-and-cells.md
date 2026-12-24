@@ -5,6 +5,18 @@ description: Understand CDNFoundry edge enrollment, runtime cells, placement, an
 
 # Edges, pools, and cells
 
+An **edge** is a server that receives your visitors. Inside it run a few small
+web servers called **cells**, each with its own limits. A **pool** is a group of
+cells, on several edge hosts, that serves a set of domains.
+
+For example, one site is attacked and uses all the memory it can. You move it to
+the quarantine pool. It is now in other cells, and the sites in the shared pool
+keep their own memory and processor share.
+
+If a cell stops, the domains it serves are affected on that host only. Every
+installation has a shared and a quarantine pool. Add more pools only when some
+domains need their own capacity.
+
 ```mermaid
 flowchart TB
     accTitle: Stable placement of a domain on cells

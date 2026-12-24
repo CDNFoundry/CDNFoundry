@@ -9,6 +9,12 @@ description: How zones reach the DNS nodes, how convergence is reported, and how
 
 CDNFoundry answers DNS queries on DNS nodes. Laravel never talks to them. It writes each zone (the records of one domain) to one private PowerDNS primary on the control host. Each DNS node is a PowerDNS secondary that pulls the zones it serves. This page explains the flow, how to register the primary and a node, how to check that nodes are current, and what happens when one is lost.
 
+For example, you change the address of `www.example.com` to `192.0.2.10`. Laravel writes the change to the primary, and each DNS node pulls it. A resolver can ask any node and gets the new address once that node has it.
+
+**When it fails:** if one node stops, resolvers ask the others. If the primary stops, the nodes keep answering with the zones they already have, and new changes wait. See [Lose a node, or the primary](#lose-a-node-or-the-primary).
+
+**Who needs this page:** every installation has these parts. Fleet sets them up, so read the manual steps only when you add them by hand.
+
 **You need:** a running control host, administrator access, and for a node, a PoP host that runs the edge agent.
 
 The primary is hidden: it answers no public queries. The control plane never calls a node, and a node needs no API gateway, no certificate, and no `dns-api-N` name.

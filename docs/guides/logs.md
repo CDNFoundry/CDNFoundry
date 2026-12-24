@@ -7,6 +7,17 @@ description: Find stored requests with typed filters, narrow a time window from 
 
 This page shows how to find the requests behind a problem. **You need:** access to the domain. Administrators use `/admin` to search every domain.
 
+**The problem it solves:** a visitor says "I got an error at 14:05". You filter
+that time window for status 500 and above, and see the path, the status, and
+whether the edge or your origin answered.
+
+**When it fails:** if the log store is unreachable, the page says the data is
+unavailable and your website keeps serving. Events can be missing after a
+telemetry outage.
+
+**Who needs it:** anyone who answers questions about single requests. For totals
+and trends use [Analytics](analytics.md).
+
 Open **Request logs** under **Observe** in either panel. The page reads the request events that edges stored in ClickHouse. It has no live mode. To receive events as they happen, use [log push](./log-push.md). DNS queries are not on this page; read them in [Analytics](./analytics.md) or through the DNS log API.
 
 ## Choose the window

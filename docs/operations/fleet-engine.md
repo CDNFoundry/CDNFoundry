@@ -13,6 +13,12 @@ Fleet has a command line (`cdnfoundry-fleet`) and a local web page. Both run the
 (`scripts/cdnfoundry_fleet/engine.py`). Neither has logic of its own. Use whichever you prefer. This page explains
 what the engine does. For every command and option, see the [Fleet CLI reference](../reference/fleet-cli.md).
 
+For example, you want a new edge host in Singapore. Without Fleet you install Docker, copy the right secrets and certificates, and start the services by hand. With Fleet you add the host to the plan and run one install. Fleet gives that host only what its role needs.
+
+**When an action fails:** Fleet stops and keeps a journal. Fix the cause and run the same command again, and it resumes. If you lose your workstation, the hosts keep serving, and you restore the vault from its backup.
+
+**Who needs it:** everyone who uses the guided or bundle install. If you install [by hand with Compose](../deployment/manual-compose.md), you do these jobs yourself.
+
 ## The vault
 
 Fleet keeps all its state in one SQLite file called the vault. The default path is

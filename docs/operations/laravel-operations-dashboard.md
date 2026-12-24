@@ -10,6 +10,8 @@ description: Architecture, data sources, refresh behavior, limits, and failure s
 The **Overview** page in the admin panel (`/admin`) shows platform health at a glance. It answers three
 questions: is the platform healthy, is traffic flowing, and what needs attention now.
 
+For example, a customer says their site is slow. You open **Overview** and see whether the platform is healthy, whether errors went up, and whether an edge stopped reporting. Every administrator uses it. For long history, use [Grafana](grafana.md).
+
 It is a normal Filament page in the existing admin panel. It has no database of its own. PostgreSQL holds the
 authoritative state. ClickHouse hourly aggregates, Vector probes, Redis/Horizon queue data, and health checks
 add read-only evidence. If the page fails, DNS, edge runtime, TLS, cache, and security state do not change.

@@ -122,7 +122,6 @@ class SeedDevelopmentDemo extends Command
         $users = User::query()->where('email', 'like', 'customer-%@demo.invalid')->pluck('id');
         foreach ($domains->chunk(200) as $ids) {
             Operation::query()->whereIn('domain_id', $ids)->delete();
-            AuditLog::query()->where('subject_type', (new Domain)->getMorphClass())->whereIn('subject_id', $ids)->delete();
             UsageRollup::query()->whereIn('domain_id', $ids)->delete();
             Domain::withTrashed()->whereIn('id', $ids)->forceDelete();
         }
@@ -304,7 +303,9 @@ class SeedDevelopmentDemo extends Command
             Operation::query()->create(['type' => ['dns.zone_reconcile', 'edge.domain_reconcile', 'cache.purge', 'domain.nameservers_verify', 'dns.zone_import'][($n + $i) % 5], 'status' => $failed ? 'failed' : 'succeeded',
                 'input' => ['domain_id' => $domain->id], 'domain_id' => $domain->id, 'actor_id' => $owner->id, 'error' => $failed ? 'A demo failure: the PoP refused the revision and kept the previous one.' : null,
                 'created_at' => $at, 'started_at' => $at->copy()->addSecond(), 'finished_at' => $at->copy()->addSeconds(2 + $i)]);
-            AuditLog::record($owner, ['domain.updated', 'tls.mode_updated', 'cache.purged'][($n + $i) % 3], $domain, ['revision' => $i], '192.0.2.10')->forceFill(['created_at' => $at])->save();
+            // Written with its past time: an entry is never changed after it is written, or the audit chain reports it.
+            AuditLog::query()->forceCreate(['actor_id' => $owner->id, 'action' => ['domain.updated', 'tls.mode_updated', 'cache.purged'][($n + $i) % 3], 'subject_type' => $domain->getMorphClass(),
+                'subject_id' => $domain->id, 'metadata' => ['revision' => $i], 'ip_address' => '192.0.2.10', 'created_at' => $at]);
         }
         $rows = [];
         foreach (range(1, 60) as $day) {

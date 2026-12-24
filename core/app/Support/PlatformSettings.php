@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Operation;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Support\Protection\SignInSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Facades\DB;
@@ -214,6 +215,7 @@ final class PlatformSettings
             if ($current === $values) {
                 return ['setting' => $setting, 'operation' => null];
             }
+            SignInSettings::guard($group, $current, $values, $setting, $actor, $ipAddress);
             $setting->update(['values' => [...$setting->values, ...$values], 'revision' => $setting->revision + 1]);
             if ($group === 'origin_monitoring' && ($current['enabled'] ?? false) === true && $values['enabled'] === false) {
                 // Turning monitoring off stops every queued or running check in the same transaction, so no probe leaves an edge afterwards.

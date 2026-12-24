@@ -188,7 +188,10 @@ test('editing a DNS record opens a grouped single-column sheet', async ({ page }
 test('Geo-DNS preview shows the selected DNS answer for an IP', async ({ page }) => {
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
     await page.goto('/admin/domains/1');
+    await settle(page);
     await page.getByRole('tab', { name: /DNS records/ }).click();
+    // The table loads when it is scrolled into view, which on a phone is below the first screen.
+    await settle(page);
     await page.locator('.fi-ta input[type=search]').first().fill('geo-routed');
     await page.locator('tr', { hasText: 'geo-routed' }).getByRole('button', { name: 'Preview', exact: true }).click();
     const sheet = page.locator('.fi-modal-window:visible');

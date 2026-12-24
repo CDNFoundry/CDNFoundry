@@ -5,6 +5,8 @@ description: How the latest release gets automatic security patches, and how Fle
 
 # Automated security patches
 
+For example, a serious flaw is published in a library that the latest release uses, and a fixed version exists. The project's daily run can publish it as a patch release such as `v2.9.1`, and you install it from Fleet. If no fix can be installed yet, the run reports the finding and publishes nothing for it. Everyone who runs the latest release benefits. Installing by itself is off until you turn it on.
+
 Only the latest release receives security patches. The latest release is the highest stable tag `vX.Y.Z` (numeric order,
 no prerelease suffix) whose GitHub release is published, whose tag is a signed annotated tag that GitHub shows as
 **Verified** and that an allowed signer signed, and whose `release-manifest.json`, `release-manifest.sigstore.json`, and
@@ -129,6 +131,30 @@ The release is not at fault, and `--accept-unverified-release` does not skip thi
 names, then retry. See
 [Fleet cannot verify a release](../troubleshooting/by-symptom.md#fleet-cannot-verify-a-release).
 
+## Findings with and without a fix {#without-a-fix}
+
+The checks act on what can be fixed. A finding nobody can fix yet is shown, and it stops nothing. Nobody writes an
+ignore entry for it.
+
+For example, a package at version 4.32.0 has an advisory that covers every release up to 5.16.0. There is no fixed 4.x
+release, so CI prints a warning, lists it in the run summary as "fixed only in the new major version 5", and passes. The
+day a fixed 4.x release appears, the same CI check fails until the package is updated, and the daily run makes the patch.
+
+| Check | Fails on | Only reports |
+| --- | --- | --- |
+| PHP dependency audit (every advisory) | A newer stable version in the same major version is not affected | No such release |
+| JavaScript dependency audits (moderate and up for the application, high and up for the documentation) | npm can install a fix without a major version change | No fix, or only with a major version change |
+| Image scan (High and Critical) | A fixed operating system package, or a fixed version of a library in the same major version | No fixed version, or only in a new major version |
+
+When a check cannot run, or a registry does not answer, the CI check fails and says so. It never reports "clean". An
+abandoned package and an end-of-life base system also still fail.
+
+On a security patch branch `autopatch/X.Y` and on a patch tag, the dependency audits and the image scan only report.
+Those revisions hold what the daily run could install, and every other test must still pass.
+
+This has a cost: a High or Critical finding without a fix no longer stops a release. Read the warnings in the run
+summary. Operators who must not run such a component have to decide that themselves.
+
 ## How a patch is made {#how-patches-are-made}
 
 A daily run in the project's CI looks for fixed advisories in what the latest release ships: the PHP, JavaScript, and Go
@@ -136,6 +162,11 @@ dependencies and every pinned image. When a fix of high severity or above exists
 line, the run applies the smallest change on the release tag, qualifies it with the full release CI, and tags the patch
 `vX.Y.(Z+1)` on the branch `autopatch/X.Y`. The same fixes are then forwarded to the next normal release. A day without a
 qualifying fix publishes nothing.
+
+The run ends successfully when there is nothing it can fix. A finding without a fix stays in the feed as blocked. A fix
+the package manager cannot install beside the other requirements is left out, listed as blocked, and the other fixes are
+still patched. When any source or registry does not answer, the run publishes no patch and reports `not-fully-checked`.
+It tries again the next day. The run fails only on a real error, such as a patch that breaks the content rule above.
 
 ### The status feed {#status-feed}
 
@@ -149,7 +180,7 @@ blocked, or a release is superseded. It never makes a release trusted: Fleet che
 | `no-fix` | Every source answered and nothing qualifies. |
 | `fix-available` | A candidate was planned. |
 | `not-fully-checked` | A source did not answer. It is never reported as a day without fixes. |
-| `blocked-fixes` | Findings qualify by severity but cannot be fixed automatically. They ship in a normal release. |
+| `blocked-fixes` | Findings qualify by severity but cannot be fixed automatically. They stay listed until a fix can be installed. |
 | `blocked` | The latest release failed a check, or its series conflicts with a newer normal release. |
 | `published` | A patch tag, its release, both assets, and every image are confirmed. |
 | `publish-failed` | That confirmation failed. Fleet refuses the tag. |

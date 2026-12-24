@@ -7,6 +7,18 @@ description: A memory-mapped store on each edge host that cells read on demand, 
 
 The runtime store is an optional, memory-mapped database on each edge host. The edge agent writes every cell's hostnames, certificates, and IP lists into it. OpenResty cells read the one record a request needs, when it needs it. It is off by default. With it off, every cell loads its whole JSON runtime file exactly as before.
 
+**The problem it solves:** a host that serves 10,000 hostnames keeps a copy of all
+of them in the memory of every worker process, even if visitors ask for only a
+few. With the store, a worker reads the record of `www.example.com` when the
+first request for it arrives.
+
+**When it fails:** a cell keeps the last state that was good. A cell that never
+had one answers `421` for every hostname and stays up.
+
+**Who needs it:** hosts whose cells carry thousands of hostnames or run short of
+memory. With a few hundred hostnames, leave it off. It is also required before
+[host network mode](../operations/edge-host-network.md).
+
 ## What it changes
 
 Without the store, each worker of a cell decodes the whole runtime file into memory. One worker spends about 1.2 CPU-seconds and 112 MiB on 10,000 hostnames, and the 64 MiB file limit holds about 10,900 TLS hostnames per cell. With the store, a worker holds only the records it recently served, so a cell can carry many more hostnames. The records stay in the operating system page cache, which every worker and cell on the host shares.

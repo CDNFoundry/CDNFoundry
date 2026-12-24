@@ -10,6 +10,10 @@ are bounded: hourly rows become daily rows after the hourly retention window and
 daily window. For a large fleet you can move them to a separate PostgreSQL server so that reporting history never competes
 with desired state.
 
+For example, a month-end report over thousands of domains reads a lot of history. On its own server, that read does not slow the database that records your next DNS change.
+
+**When the usage server is down:** usage pages and reports say the data is unavailable. Serving and configuration keep working. **Who needs it:** large fleets whose usage history competes with control work. A small fleet leaves it where it is.
+
 To use a server you operate for usage, the control database or both, see [Remote PostgreSQL](remote-databases.md).
 
 Nothing changes unless you set `USAGE_DB_HOST`. A single-node install keeps usage on the control database.

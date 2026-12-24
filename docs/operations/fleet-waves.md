@@ -9,6 +9,10 @@ A rollout in waves moves a release to many hosts without putting a bad release o
 host first, then the rest of its PoP, then more hosts in steps, and checks the hosts it changed before it goes on. When a
 step fails or a limit is passed, Fleet stops and every later host keeps the release it runs.
 
+For example, you have 50 edge hosts and the new release answers errors on real traffic. With monitoring on, Fleet upgrades one host, waits, and reads its error rate. The rate is above the limit, so Fleet returns that host to the old release and leaves the other 49 as they were.
+
+**Who needs it:** fleets with many hosts, where upgrading one host at a time takes too long. A small fleet can keep the default, `serial`, which changes one host at a time.
+
 This is a Fleet feature. It never edits CDN state. Domains, DNS records, pools, and TLS stay in the panels.
 
 **You need:** a running fleet, a signed release as for any [upgrade](../deployment/upgrade.md), and the Fleet tool on your

@@ -7,6 +7,8 @@ description: Run the qualification runner, collect evidence from real infrastruc
 
 This page shows how to qualify a release before you run it in production. You run the automated checks, add evidence from real infrastructure, rehearse failures, and read the report's decision.
 
+For example, all local tests pass, but the firewall at your provider blocks DNS over TCP. Only a test against real hosts finds that. Do this before you put a release in front of customers. A lab install does not need it.
+
 **You need:** the persistent development stack running and migrated, a production-like test environment (see [Required environment](#required-environment)), and the release you want to qualify.
 
 ::: danger Qualification requires real infrastructure

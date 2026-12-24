@@ -11,6 +11,7 @@ use App\Models\Operation;
 use App\Models\PlatformRuleset;
 use App\Models\PlatformRulesetRule;
 use App\Models\User;
+use App\Support\Protection\Protection;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -219,7 +220,7 @@ final class PlatformRulesets
             self::remember($ruleset, $earlier);
             self::audit($actor, $rule->wasRecentlyCreated ? 'platform_ruleset.rule_created' : 'platform_ruleset.rule_updated', $ruleset, ['rule_id' => $rule->getKey()], $ipAddress);
             if ($unrecorded) {
-                AuditLog::record($actor, 'platform.safeguard_overridden', $ruleset, ['name' => $ruleset->name, 'rule_id' => $rule->getKey(), 'domains' => $domains], $ipAddress);
+                Protection::override($actor, $ruleset, ['name' => $ruleset->name, 'rule_id' => $rule->getKey(), 'domains' => $domains], $ipAddress);
             }
 
             return $rule;
@@ -306,7 +307,7 @@ final class PlatformRulesets
             $rules->each(fn (array $rule) => $ruleset->rules()->create($rule));
             self::audit($actor, 'platform_ruleset.restored', $ruleset, ['rules' => $rules->count()], $ipAddress);
             if ($unrecorded) {
-                AuditLog::record($actor, 'platform.safeguard_overridden', $ruleset, ['name' => $ruleset->name, 'domains' => $reached], $ipAddress);
+                Protection::override($actor, $ruleset, ['name' => $ruleset->name, 'domains' => $reached], $ipAddress);
             }
             self::remember($ruleset, $earlier);
         });

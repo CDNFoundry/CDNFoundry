@@ -11,6 +11,13 @@ A domain is the unit you own and manage: its DNS records, proxied hostnames,
 certificates, and settings all belong to it. This page shows how to add one,
 prove you control it, turn it on, and remove it.
 
+**The problem it solves:** anyone could type `example.com` into a panel. You
+prove it is yours by setting its nameservers at your registrar, and only then
+can it be activated.
+
+**When it fails:** the domain stays in pending verification and nothing changes
+for your current website. An unverified claim expires after seven days.
+
 **Role:** domain owner or administrator.
 
 **You need:** a domain name, and access to the registrar (or the parent zone, for

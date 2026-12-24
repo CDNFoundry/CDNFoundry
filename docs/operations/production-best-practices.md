@@ -69,6 +69,11 @@ TLS, origin reachability, telemetry, and failure behavior over IPv6 first.
 - Rotate identity through the documented workflow and prove both new success
   and old credential rejection.
 
+- Turn on [account protection](../guides/account-protection.md#turn-it-on): required two-factor sign-in, confirming
+  again, protected backups, and the audit copy in the logs. Use [object lock](backup-and-recovery.md#object-lock) for
+  the backup bucket.
+- Give each API token an end date and, where the caller has fixed addresses, allowed networks.
+
 ## Desired state and changes
 
 - Make changes through the panel, API, supported CLI, or migrations, not by

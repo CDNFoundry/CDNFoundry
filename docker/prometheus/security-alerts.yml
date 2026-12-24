@@ -121,6 +121,30 @@ groups:
           summary: An administrator signed in from a network they have not used in 30 days
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#admin-login-from-new-network
           dashboard_url: /d/cdnf-access-audit
+      - alert: ManyDestructiveActions
+        expr: cdnfoundry_destructive_actions_recent{kind="deletion"} > 25 or cdnfoundry_destructive_actions_recent{kind="override"} > 3
+        for: 1m
+        labels: { team: soc, severity: critical, dashboard: cdnf-access-audit }
+        annotations:
+          summary: Administrators deleted many things or overrode several safeguards within ten minutes
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#many-destructive-actions
+          dashboard_url: /d/cdnf-access-audit
+      - alert: AccountProtectionWeakened
+        expr: cdnfoundry_protection_weakened_recent > 0
+        for: 1m
+        labels: { team: soc, severity: warning, dashboard: cdnf-access-audit }
+        annotations:
+          summary: A setting that protects administrator accounts or backups was weakened
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#account-protection-weakened
+          dashboard_url: /d/cdnf-access-audit
+      - alert: AuditChainBroken
+        expr: cdnfoundry_audit_chain_broken > 0
+        for: 1m
+        labels: { team: soc, severity: critical, dashboard: cdnf-access-audit }
+        annotations:
+          summary: An audit entry was removed or changed
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#audit-chain-broken
+          dashboard_url: /d/cdnf-access-audit
       - alert: TelemetryEventsRejected
         expr: sum(increase(vector_component_discarded_events_total{component_id=~"safe_.*|decoded_.*"}[10m])) > 100
         for: 5m

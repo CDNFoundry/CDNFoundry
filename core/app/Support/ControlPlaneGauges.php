@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\UserType;
 use App\Models\AuditLog;
 use App\Models\CachePurge;
 use App\Models\DnsDeployment;
@@ -20,6 +21,8 @@ use App\Models\TlsOrder;
 use App\Models\UpdateRequest;
 use App\Models\UsageCounterProducer;
 use App\Models\UsageRollup;
+use App\Support\Audit\AuditChain;
+use App\Support\Protection\Freeze;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -292,6 +295,7 @@ class ControlPlaneGauges
         $lines[] = '# HELP cdnfoundry_admin_logins_new_network_recent Administrator sign-ins in the last 15 minutes from a network that administrator had not used in the previous 30 days.';
         $lines[] = '# TYPE cdnfoundry_admin_logins_new_network_recent gauge';
         $lines[] = 'cdnfoundry_admin_logins_new_network_recent '.$this->newNetworkAdminLogins();
+        array_push($lines, ...$this->protectionLines());
         $lines[] = '# HELP cdnfoundry_waf_scoring_failures_recent Requests the managed WAF could not score in the last 15 minutes, so inline inspection with unadjusted rules decided them.';
         $lines[] = '# TYPE cdnfoundry_waf_scoring_failures_recent gauge';
         $lines[] = 'cdnfoundry_waf_scoring_failures_recent '.$this->recentScoringFailures();
@@ -420,6 +424,31 @@ class ControlPlaneGauges
         }
 
         return $count;
+    }
+
+    /** @return list<string> */
+    private function protectionLines(): array
+    {
+        // Only the newest entries are looked at, so a scrape costs the same however long the audit log is.
+        $floor = (int) AuditLog::query()->max('id') - 20000;
+        $recent = fn () => AuditLog::query()->where('id', '>', $floor)->where('created_at', '>=', now()->subMinutes(10))
+            ->whereHas('actor', fn ($query) => $query->where('type', UserType::Admin));
+
+        return [
+            '# HELP cdnfoundry_destructive_actions_recent Deletions and typed overrides by administrators in the last 10 minutes.',
+            '# TYPE cdnfoundry_destructive_actions_recent gauge',
+            'cdnfoundry_destructive_actions_recent{kind="deletion"} '.$recent()->where('action', 'like', '%delete%')->count(),
+            'cdnfoundry_destructive_actions_recent{kind="override"} '.$recent()->where('action', 'platform.safeguard_overridden')->count(),
+            '# HELP cdnfoundry_protection_weakened_recent Times an account protection setting was weakened in the last 15 minutes.',
+            '# TYPE cdnfoundry_protection_weakened_recent gauge',
+            'cdnfoundry_protection_weakened_recent '.AuditLog::query()->where('action', 'protection.weakened')->where('created_at', '>=', now()->subMinutes(15))->count(),
+            '# HELP cdnfoundry_audit_chain_broken Whether a check found a removed or changed audit entry.',
+            '# TYPE cdnfoundry_audit_chain_broken gauge',
+            'cdnfoundry_audit_chain_broken '.(int) AuditChain::isBroken(),
+            '# HELP cdnfoundry_platform_frozen Whether changes to desired state are frozen.',
+            '# TYPE cdnfoundry_platform_frozen gauge',
+            'cdnfoundry_platform_frozen '.(int) Freeze::active(),
+        ];
     }
 
     /** A value safe inside a Prometheus label: one line, with quotes and backslashes escaped. */

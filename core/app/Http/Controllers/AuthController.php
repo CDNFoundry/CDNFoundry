@@ -7,6 +7,8 @@ use App\Http\Resources\UserResource;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Support\ControlPlaneMetrics;
+use App\Support\Protection\Freeze;
+use App\Support\Protection\Protection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -44,8 +46,14 @@ class AuthController extends Controller
             }
         }
 
+        if (Protection::mustSetUpTwoFactor($user)) {
+            return response()->json(['message' => 'Two-factor sign-in is required. Sign in to the panel and set it up first.', 'code' => 'two_factor_setup_required', 'details' => (object) []], 403);
+        }
+
         $token = DB::transaction(function () use ($request, $user): string {
             $created = $user->createTokenWithinLimit($request->string('device_name')->value() ?: 'api', 'device_name', expiresAt: now()->addDays(30));
+            // The password, and the code when the account has one, were just checked.
+            $created->accessToken->forceFill(['confirmed_at' => now()])->save();
             AuditLog::record($user, 'auth.login', $user, [], $request->ip());
 
             return $created->plainTextToken;
@@ -105,7 +113,7 @@ class AuthController extends Controller
             'current_password' => ['required', 'current_password'],
             'password' => ['required', 'confirmed', Password::defaults()],
         ]);
-        $request->user()->forceFill(['password' => Hash::make($validated['password'])])->save();
+        Freeze::allow(fn () => $request->user()->forceFill(['password' => Hash::make($validated['password'])])->save());
         $currentToken = $request->user()->currentAccessToken();
         $tokens = $request->user()->tokens();
         if ($currentToken instanceof PersonalAccessToken) {

@@ -7,6 +7,8 @@ description: Recover DNS, edge, origin, TLS, cache, telemetry, and security inci
 
 Use this page when something is failing. Find the section that matches the symptom, then follow its steps. Each alert in Grafana links to its section in [Alert runbooks](#alert-runbooks). Most runbooks tell you to open a screen in the admin panel, such as **Infrastructure → Edges**, or a Grafana dashboard.
 
+For example, the `CDNFoundryCertificateExpiry` alert fires. Find it under [Alert runbooks](#alert-runbooks), read what to check, and follow the steps. Keep this page at hand if you are on call.
+
 ::: danger Preserve the last valid state
 During diagnosis, do not delete the agent identity, reset revisions, edit derived runtime files, remove zones by hand, or erase named volumes. Capture evidence. Then repair the desired state or the failed external dependency.
 :::
@@ -336,7 +338,7 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **What it means:** each hourly usage row can hold two measurements. The analytics path (cells, Vector, ClickHouse) fills `requests`, `bytes_in`, `bytes_out` and `cache_hits`. The counter path (cells, edge agent, PostgreSQL) fills the `counted_*` columns from sequenced five-minute reports. When the counters cover the whole hour and agree within 1 percent the row becomes `reconciled`. When they differ the row keeps its analytics values, records the measured ratio in `reconciliation`, and stays `finalized`: nothing is resolved silently.
 
-**Likely causes:** a cell restart (its first bucket is partial and the bucket before it is lost), events dropped by a full telemetry buffer ([ClickHouse or Vector outage](#clickhouse-or-vector-outage)), a gateway or kernel refusal that only one path sees, or a retried delivery counted twice by the analytics path. Hours built before the `edge_usage_hourly` rollup existed read the general hourly rollup, which also counts blocked requests, so a domain with blocked requests in those hours shows the analytics value higher by exactly its blocked requests. A Vector that still runs a pipeline from before an upgrade can also write events into `edge_events` that the current pipeline keeps out (origin probe results, for example); restart that Vector.
+**Likely causes:** a cell restart (its first bucket is partial and the bucket before it is lost), a cell whose [counter memory is full](../guides/edges.md#usage-counters) (it logs `usage memory is full`, and the domains that do not fit are unattributed), events dropped by a full telemetry buffer ([ClickHouse or Vector outage](#clickhouse-or-vector-outage)), a gateway or kernel refusal that only one path sees, or a retried delivery counted twice by the analytics path. Hours built before the `edge_usage_hourly` rollup existed read the general hourly rollup, which also counts blocked requests, so a domain with blocked requests in those hours shows the analytics value higher by exactly its blocked requests. A Vector that still runs a pipeline from before an upgrade can also write events into `edge_events` that the current pipeline keeps out (origin probe results, for example); restart that Vector.
 
 **First action:** read `reconciliation.differences` on the row. If `counter_state` is `partial` the counters cannot prove the hour and nothing was compared. `cdnfoundry_usage_counter_open_gaps` above zero for a long time means a producer never delivered some sequences; check the edge agent journal and the control plane reachability. Usage stays an operational measure, not an invoice-grade record.
 
@@ -534,6 +536,54 @@ The Logs explorer also holds one saved template for each class of event (errors,
 **Likely causes:** An administrator traveling, a new VPN, or a stolen credential.
 
 **First action:** Contact the administrator. If unconfirmed, disable the account and revoke its tokens.
+
+## Many destructive actions {#many-destructive-actions}
+
+**Open:** Access and audit.
+
+**Likely causes:** A planned cleanup or script, or a stolen administrator account.
+
+**First action:** Ask the administrator named in the audit log. If nobody planned it, follow [An administrator account was stolen](#stolen-administrator-account).
+
+## Account protection weakened {#account-protection-weakened}
+
+**Open:** Access and audit.
+
+**Likely causes:** An administrator changed an account protection setting or raised the sign-in limit. The audit entry **Account protection weakened** names the fields.
+
+**First action:** Ask who did it and why. If nobody did, follow [An administrator account was stolen](#stolen-administrator-account).
+
+## Audit chain broken {#audit-chain-broken}
+
+**Open:** Access and audit.
+
+**Likely causes:** Someone changed or removed audit entries in the database, or the database was restored under another application key. A backup restored with its own `APP_KEY`, an upgrade, audit retention, and several application nodes do not report a break.
+
+**First action:** Treat it as an intrusion until you know otherwise. [Freeze every change](../guides/account-protection.md#freeze-every-change) from the control host, run `php artisan cdnf:audit:verify`, and compare the entry it names with the copy in Loki or in a backup. When you have the explanation, run `cdnf:audit:verify --accept-break="reason"`. Pruning of the audit log stops until then.
+
+## An administrator account was stolen {#stolen-administrator-account}
+
+Work from the control host: the panel may be in the intruder's hands. Traffic keeps serving throughout.
+
+1. Freeze every change:
+
+   ```sh
+   docker compose --env-file .env.prod -f compose.prod.yml exec core php artisan cdnf:platform:freeze --reason="account taken"
+   ```
+
+2. Shut the account and set a new password. This revokes its API tokens and ends its browser sessions:
+
+   ```sh
+   docker compose --env-file .env.prod -f compose.prod.yml exec core php artisan cdnf:admin:recover admin@example.com --disable --password
+   ```
+
+3. Read **Audit logs** for that account and for new users, promoted users, changed passwords, new API tokens, and weakened protection. Run `php artisan cdnf:audit:verify`.
+4. Run the same recovery command for every other account the intruder could have touched.
+5. Change back what was changed. **Earlier values** covers platform settings, the DNS identity, pools, and platform rulesets. For deleted data, [restore a backup](backup-and-recovery.md).
+6. Lift the freeze on the control host: `php artisan cdnf:platform:unfreeze`.
+7. Enable the account with `--enable`, have its owner set up two-factor sign-in, and turn on [account protection](../guides/account-protection.md#turn-it-on).
+
+If the control host itself may be taken, this is not enough: rebuild it from a backup and replace the keys.
 
 ## Telemetry integrity {#telemetry-integrity}
 

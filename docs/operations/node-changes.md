@@ -12,6 +12,8 @@ Fleet changes one node at a time with the `node` commands, or from the node's pa
 3. Fleet takes the old service out of DNS or out of the hub lists, and waits until clients stop using it.
 4. Fleet stops the old service last.
 
+For example, you replace an old edge host in Frankfurt. Fleet brings the new one into service before it takes the old one out, so visitors are not left without a host. Use this page when your set of servers changes.
+
 Run [`topology review`](review-your-topology.md) first to see which node the design needs next. Fleet refuses a change that would leave a role below its safe minimum. A refusal changes nothing. If a step fails after the change started, Fleet puts the previous inventory back and activates it again.
 
 You need:

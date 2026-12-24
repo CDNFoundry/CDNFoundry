@@ -8,6 +8,10 @@ description: Ask for an update of the managed WAF or the upload scanner in the A
 An administrator asks for an update in the Admin panel. An operator deploys it with Fleet. The panel never deploys: it has
 no access to a host, a container, or a signing key.
 
+For example, a new release of the upload scanner fixes a flaw. An administrator requests it in the panel, an operator deploys it with Fleet, and only the scanner's image changes.
+
+**When it fails:** Fleet stops and returns the hosts it changed to the previous release, and the request shows **Failed**. **Who needs it:** fleets that use the managed WAF or upload scanning.
+
 This page is about security components: the managed WAF (ModSecurity and the OWASP rules) and the upload scanner. Each can
 be updated on its own: only that component's image changes, and the platform stays on the release it runs. The platform
 itself is upgraded only with Fleet and its Compose files, and cannot be requested here.

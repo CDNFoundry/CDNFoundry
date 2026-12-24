@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\EdgeOperationsController;
 use App\Http\Controllers\Admin\EdgePoolController;
 use App\Http\Controllers\Admin\FailedJobController;
 use App\Http\Controllers\Admin\FleetRolloutController;
+use App\Http\Controllers\Admin\FreezeController;
 use App\Http\Controllers\Admin\LogController as AdminLogController;
 use App\Http\Controllers\Admin\PlatformDnsSettingsController;
 use App\Http\Controllers\Admin\PlatformRulesetController;
@@ -34,6 +35,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CacheController;
 use App\Http\Controllers\ClientReputationSharingController;
 use App\Http\Controllers\ClientSecurityController;
+use App\Http\Controllers\ConfirmationController;
 use App\Http\Controllers\CredentialCheckController;
 use App\Http\Controllers\DnsDeploymentController;
 use App\Http\Controllers\DnsRecordController;
@@ -72,10 +74,11 @@ Route::get('/ready', [HealthController::class, 'ready']);
 Route::get('/nameservers', NameserverController::class);
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
-Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:account', 'throttle:domain-changes', 'domain.verified'])->group(function (): void {
+Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'freeze', 'throttle:account', 'throttle:domain-changes', 'domain.verified'])->group(function (): void {
     Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('idempotent');
     Route::get('/me', [AuthController::class, 'me']);
     Route::patch('/me', [AuthController::class, 'update'])->middleware('idempotent');
+    Route::post('/me/confirm', ConfirmationController::class)->middleware('idempotent');
     Route::put('/me/password', [AuthController::class, 'password'])->middleware('idempotent');
     Route::get('/me/tokens', [TokenController::class, 'index']);
     Route::post('/me/tokens', [TokenController::class, 'store'])->middleware('idempotent');
@@ -293,6 +296,10 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'throttle:ac
         Route::post('/users/{user}/enable', [UserController::class, 'enable'])->middleware('idempotent');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->middleware('idempotent');
         Route::get('/audit-logs', AuditLogController::class);
+        Route::get('/audit-logs/chain', [AuditLogController::class, 'chain']);
+        Route::get('/protection/freeze', [FreezeController::class, 'show']);
+        Route::post('/protection/freeze', [FreezeController::class, 'store'])->middleware('idempotent');
+        Route::delete('/protection/freeze', [FreezeController::class, 'destroy'])->middleware('idempotent');
         Route::get('/domains/{domain}/users', [DomainUserController::class, 'index']);
         Route::post('/domains/{domain}/users', [DomainUserController::class, 'store'])->middleware('idempotent');
         Route::delete('/domains/{domain}/users/{user}', [DomainUserController::class, 'destroy'])->middleware('idempotent');

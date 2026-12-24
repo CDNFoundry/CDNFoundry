@@ -5,7 +5,13 @@ description: Where the signed change log is stored, and how to add, remove and r
 
 # The object store
 
-The object store is an optional, private S3-compatible store for the [change log](../architecture/change-log.md): signed segments and the objects they name. Laravel writes to it through the standard S3 filesystem driver, the `change_log` disk, and serves the log to hubs and agents from it. Nothing else reads or writes it. **It is off by default.**
+The object store is an optional, private S3-compatible store. Its main job is to hold the [change log](../architecture/change-log.md): signed segments and the objects they name. Laravel writes them through the standard S3 filesystem driver, the `change_log` disk, and serves the log to hubs and agents from it. Nothing else reads or writes the change log's bucket. A second, separate [DNS bucket](#the-dns-bucket) is used only when you turn on Lightning Stream DNS distribution. **The store is off by default.**
+
+For example, ten regional hubs read every change from the control plane. Without a store, each read is answered from PostgreSQL. With a store, the reads come from files in the store, and the database has less work.
+
+**When the store is down:** visitors are served as before. New changes wait in PostgreSQL and are published when the store returns.
+
+**Who needs it:** fleets with regional hubs whose reads load the database, or that run [Lightning Stream for DNS](dns-nodes.md#distribute-zones-with-lightning-stream). Everyone else leaves it off.
 
 The store holds **derived data**. PostgreSQL has every segment and object, so a lost store is rebuilt from PostgreSQL, not restored from a backup. All its dependencies are open source and free: SeaweedFS (Apache 2.0) for the services Fleet runs, and Caddy (Apache 2.0) for the balancer.
 

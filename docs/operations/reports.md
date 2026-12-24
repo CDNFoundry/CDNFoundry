@@ -9,6 +9,8 @@ CDNFoundry builds two reports for you on a schedule. Each comes as a CSV file an
 a PDF. They are built from the stored rollups, not from raw logs, so they are
 fast and match the Grafana dashboards.
 
+For example, on the 2nd of the month you need each domain's bandwidth to prepare invoices. Download the usage report for the finished month. If you do not bill or review usage, you can ignore these files.
+
 **You need:** an administrator account or API token.
 
 | Report | Covers | Built | Contains |

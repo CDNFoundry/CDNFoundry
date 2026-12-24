@@ -10,6 +10,16 @@ Two optional parts of the control database, each off by default. A fleet that do
 - **Automatic failover** keeps a synchronous copy of the control database on a second host. When the primary is lost, the copy takes over by itself and no committed change is lost.
 - **Connection pooling** puts PgBouncer in transaction mode between the application and PostgreSQL on every control and application node.
 
+## The problem it solves
+
+At 14:00 the PostgreSQL data disk on your control host fails. With one database, you restore the last backup and lose every change made since it was taken. With automatic failover, the copy on a second host already holds every committed change and becomes the primary. In a test on one machine, writes paused for about 20 seconds.
+
+Connection pooling solves a different problem. PostgreSQL accepts 100 connections by default, and several application hosts with many workers can use them all. A pooler lets them share a small number.
+
+**When it fails:** if only the copy is lost, writes continue on the primary, but nothing can take over until the copy has caught up. DNS and HTTP traffic never use this database, so visitors are not affected.
+
+**Who needs it:** failover suits a fleet that cannot afford to lose recent changes and can run two more hosts. Pooling suits a fleet that is near the connection limit. A small fleet with good backups needs neither.
+
 Both run from one image, `control-db`, which holds [Patroni](https://github.com/patroni/patroni), [HAProxy](https://www.haproxy.org/), and [PgBouncer](https://www.pgbouncer.org/) on the same PostgreSQL image as the single database. etcd runs from its own image. All are free open source.
 
 ::: info What failover protects, and what it does not

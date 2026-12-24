@@ -5,6 +5,8 @@ description: Every field, operator, action, and rate-limit setting of a custom s
 
 # Firewall rule reference
 
+A firewall rule decides what happens to requests that look a certain way. For example: block `/admin` for visitors outside Germany, Austria, and Switzerland.
+
 A firewall rule has up to **five conditions** that must all match, and **one action**. Every condition is a field from the
 list below, an operator from a fixed list, and a value. There are no regular expressions and no expression language. The
 [Security guide](../guides/security.md#firewall-rules) explains where rules fit; this page lists every item with examples.

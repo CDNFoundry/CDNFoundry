@@ -1139,13 +1139,16 @@ end
 
 -- Counter-backed usage (accounting path B). Each request adds to a fixed key per domain and measure in a shared dictionary; a timer closes
 -- UTC-aligned five-minute buckets into a small ring the agent reads. A key is never built per bucket. Memory is bounded by the domains
--- this cell counts times seven measures: a domain that no longer fits, and a request without a domain, adds to one unattributed key set
--- and never evicts another domain's count. The request path makes no network call and a failure here never changes a response.
+-- this cell counts times seven measures. A domain's seven counters are reserved before its first count and no write here ever evicts an
+-- entry: a domain that no longer fits, and a request without a domain, adds to one unattributed key set reserved at start. The request
+-- path makes no network call and a failure here never changes a response.
 -- Definitions match the analytics path: requests are allowed requests, bytes in are the request length, bytes out are the bytes sent
 -- (headers included), cache-served requests are cache hits, and a mitigation is a request the cell refused.
 do
     local USAGE = {BUCKET = 300, -- the production width; EDGE_USAGE_BUCKET_SECONDS (10 to 300) exists only so the cell test does not wait five minutes
-         KEEP = 6, MAXIMUM_DOMAINS = 50000, NAMES = {"r", "bi", "bo", "ch", "cb", "or", "m"}, KEYS = {}, SEEN = {}, SEEN_COUNT = 0}
+         -- The control plane refuses a report with more domains than this (UsageCounterLedger::MAXIMUM_DOMAINS).
+         KEEP = 6, MAXIMUM_DOMAINS = 20000, PENDING_SECONDS = 5, NAMES = {"r", "bi", "bo", "ch", "cb", "or", "m"}, KEYS = {}, SEEN = {},
+         REFUSED = {}, REFUSED_COUNT = 0, REFUSED_SECONDS = 60, logged_at = 0}
     for index, name in ipairs(USAGE.NAMES) do USAGE.KEYS[index] = "u:0:" .. name end
     -- EDGE_USAGE_COUNTERS_DISABLED=true stops counting and rotating on this cell; the listing then reports no generation, so the agent sends nothing.
     USAGE.DISABLED = (os.getenv("EDGE_USAGE_COUNTERS_DISABLED") or "") == "true"
@@ -1165,25 +1168,83 @@ do
         return keys
     end
 
+    -- Every counter exists before it is added to, so adding never allocates and never evicts.
     local function usage_add(dictionary, keys, index, amount)
-        if amount > 0 and not dictionary:incr(keys[index], amount, 0) then dictionary:incr(USAGE.KEYS[index], amount, 0) end
+        if amount > 0 and not dictionary:incr(keys[index], amount) then dictionary:incr(USAGE.KEYS[index], amount) end
     end
 
-    -- A domain joins the list the rotation walks the first time any worker counts it. Past the bound it is counted as unattributed.
-    -- Entries are numbered, never appended to one string, so two workers registering at once cannot lose a domain.
+    local function usage_full(what)
+        if ngx.now() - USAGE.logged_at < 60 then return end
+        USAGE.logged_at = ngx.now()
+        ngx.log(ngx.ERR, "usage memory is full: ", what)
+    end
+
+    -- Writes to usage_buckets without evicting anything. When there is no room the oldest closed bucket gives way, which the
+    -- agent sees as a lost sequence; the numbering and the list of counted domains are never dropped.
+    local function usage_keep(buckets, method, key, value, ttl)
+        while true do
+            local ok, err = buckets[method](buckets, key, value, ttl)
+            if ok or err ~= "no memory" then return ok, err end
+            local highest = buckets:get("highest") or 0
+            local oldest
+            for sequence = math.max(1, highest - USAGE.KEEP + 1), highest - 1 do
+                if buckets:get("b:" .. sequence) then oldest = sequence; break end
+            end
+            if not oldest then return false, err end
+            buckets:delete("b:" .. oldest)
+            usage_full("dropped closed bucket " .. oldest)
+        end
+    end
+
+    -- Reserves a domain's counters and lists it for the rotation. Returns true when both are done, false when they do not fit,
+    -- and nil while another worker is still listing it.
+    local function usage_reserve(dictionary, domain)
+        for _, key in ipairs(usage_keys(domain)) do
+            local ok, err = dictionary:safe_add(key, 0)
+            if not ok and err ~= "exists" then return false end
+        end
+        local buckets = ngx.shared.usage_buckets
+        local seen = "seen:" .. domain
+        -- False while one worker lists the domain; it expires, so a worker that dies here does not block the domain.
+        local claimed, err = usage_keep(buckets, "safe_add", seen, false, USAGE.PENDING_SECONDS)
+        if not claimed then
+            if err ~= "exists" then return false end
+            if buckets:get(seen) then return true end
+            return nil
+        end
+        -- Entries are numbered without gaps and never removed. Taking a number and storing the name is one atomic add, so
+        -- two workers cannot lose each other's domain; the count is only where the search for a free number starts.
+        for index = (buckets:get("domain_count") or 0) + 1, USAGE.MAXIMUM_DOMAINS do
+            local stored, refused = usage_keep(buckets, "safe_add", "d:" .. index, domain)
+            if stored then
+                buckets:incr("domain_count", 1)
+                buckets:safe_set(seen, true)
+                return true
+            end
+            if refused ~= "exists" then break end
+        end
+        buckets:delete(seen)
+        return false
+    end
+
+    -- A domain joins the list the rotation walks the first time any worker counts it. Past the bound, or when memory is full,
+    -- it is counted as unattributed, and the worker tries again a minute later.
     local function usage_domain(dictionary, domain)
         if USAGE.SEEN[domain] then return true end
-        local buckets = ngx.shared.usage_buckets
-        if buckets:add("seen:" .. domain, true) then
-            local index = buckets:incr("domain_count", 1, 0)
-            if not index or index > USAGE.MAXIMUM_DOMAINS or not buckets:set("d:" .. index, domain) then
-                buckets:delete("seen:" .. domain)
-                if index then buckets:incr("domain_count", -1) end
-                return false
-            end
+        local refused = USAGE.REFUSED[domain]
+        if refused and refused > ngx.now() then return false end
+        local reserved = usage_reserve(dictionary, domain)
+        if reserved then
+            USAGE.SEEN[domain] = true
+            return true
         end
-        USAGE.SEEN[domain] = true
-        return true
+        if reserved == nil then return false end
+        if USAGE.REFUSED_COUNT >= 4096 then USAGE.REFUSED, USAGE.REFUSED_COUNT = {}, 0; refused = nil end
+        if not refused then USAGE.REFUSED_COUNT = USAGE.REFUSED_COUNT + 1 end
+        USAGE.REFUSED[domain] = ngx.now() + USAGE.REFUSED_SECONDS
+        -- Only counted here: a request ends in a location that discards its error log, so the rotation timer reports it.
+        ngx.shared.usage_buckets:incr("refused", 1)
+        return false
     end
 
     function M.usage_count()
@@ -1239,7 +1300,7 @@ do
         local boundary = buckets:get("next_boundary")
         if not boundary or ngx.time() < boundary then return end
         -- One worker closes the bucket; the claim expires so a worker that died holding it cannot stop the next attempt.
-        if not buckets:add("closing:" .. boundary, true, 30) then return end
+        if not usage_keep(buckets, "safe_add", "closing:" .. boundary, true, 30) then return end
         local base = buckets:get("base")
         local first = true
         while boundary <= ngx.time() do
@@ -1247,20 +1308,28 @@ do
             local report = {sequence = sequence, bucket_start = boundary - USAGE.BUCKET, domains = {}}
             if sequence == 1 and buckets:get("partial_first") then report.partial = true end
             if first then
-                for index = 1, buckets:get("domain_count") or 0 do
-                    -- An entry a worker has numbered but not stored yet is read by the next bucket; its counts stay in the dictionary.
-                    local domain = buckets:get("d:" .. index)
-                    local values = domain and usage_take(dictionary, domain)
+                local index = 1
+                local domain = buckets:get("d:1")
+                while domain do
+                    local values = usage_take(dictionary, domain)
                     if values then report.domains[domain] = values end
                     if index % 2000 == 0 then ngx.sleep(0) end
+                    index = index + 1
+                    domain = buckets:get("d:" .. index)
                 end
                 local unattributed = usage_take(dictionary, "0")
                 if unattributed then report.unattributed = unattributed end
                 first = false
+                local refused = buckets:get("refused") or 0
+                if refused > 0 then
+                    buckets:incr("refused", -refused)
+                    usage_full("the domains that do not fit are counted as unattributed")
+                end
             end
             if next(report.domains) == nil then report.domains = cjson.empty_array end
-            buckets:set("b:" .. sequence, cjson.encode(report))
             buckets:delete("b:" .. (sequence - USAGE.KEEP))
+            -- A bucket that does not fit at all is skipped: the agent sees the gap and reports it as lost, never as zero.
+            if not usage_keep(buckets, "safe_set", "b:" .. sequence, cjson.encode(report)) then usage_full("closed bucket " .. sequence .. " did not fit") end
             buckets:set("highest", sequence)
             boundary = boundary + USAGE.BUCKET
             buckets:set("next_boundary", boundary)
@@ -1272,6 +1341,10 @@ do
         if USAGE.DISABLED then return end
         local dictionary, buckets = ngx.shared.usage_counters, ngx.shared.usage_buckets
         if not dictionary or not buckets then return end
+        -- Reserved first, so there is always somewhere to count what does not fit.
+        for _, key in ipairs(USAGE.KEYS) do dictionary:safe_add(key, 0) end
+        buckets:safe_add("domain_count", 0)
+        buckets:safe_add("refused", 0)
         -- The first worker of a cell process starts a generation. A reload keeps the dictionaries and so the generation; a restart does not.
         if buckets:add("generation", ngx.md5(tostring(ngx.now()) .. ":" .. tostring(ngx.worker.pid()) .. ":" .. tostring(math.random(1, 2147483647)))) then
             local now = ngx.time()
@@ -4424,7 +4497,8 @@ end
 -- Capacity and free space of the dictionaries that hold counters, markers and events.
 local function shared_memory_report()
     local report = {}
-    for _, name in ipairs({"rate_rules", "security_limits", "client_events", "client_reputation", "domain_limits", "traffic_limits", "runtime_limits"}) do
+    for _, name in ipairs({"rate_rules", "security_limits", "client_events", "client_reputation", "domain_limits", "traffic_limits", "runtime_limits",
+        "usage_counters", "usage_buckets"}) do
         local dictionary = ngx.shared[name]
         if dictionary and dictionary.capacity and dictionary.free_space then
             report[name] = {capacity_bytes = dictionary:capacity(), free_bytes = dictionary:free_space()}

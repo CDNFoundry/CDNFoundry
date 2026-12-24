@@ -9,6 +9,7 @@ use App\Http\Resources\DomainResource;
 use App\Http\Resources\UserResource;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\Protection\Freeze;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -54,14 +55,15 @@ class UserController extends Controller
     public function disable(Request $request, User $user): UserResource
     {
         abort_if($user->is($request->user()), 422, 'You cannot disable your own account.');
-        DB::transaction(function () use ($request, $user): void {
+        // Disabling an account is how an intruder is put out, so a freeze does not stop it.
+        Freeze::allow(fn () => DB::transaction(function () use ($request, $user): void {
             $locked = User::query()->lockForUpdate()->findOrFail($user->getKey());
             if (! $locked->isDisabled()) {
                 $locked->forceFill(['disabled_at' => now()])->save();
                 $locked->tokens()->delete();
                 AuditLog::record($request->user(), 'user.disabled', $locked, [], $request->ip());
             }
-        });
+        }));
 
         return UserResource::make($user->refresh());
     }

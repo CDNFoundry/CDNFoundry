@@ -11,6 +11,8 @@ recommendations. Do not remove them to solve load; measure the constrained
 resource and add bounded capacity instead.
 :::
 
+For example, one upload or one very large purge request must not use all the memory of a host, so each has a ceiling. Look here when a request is refused for its size or count.
+
 These limits are enforced by application validation or the shipped runtime.
 [Platform settings](platform-settings.md) can make some limits stricter within
 their documented bounds. The per-user and per-domain caps are under
@@ -249,6 +251,9 @@ objects until it fits.
 | Count records per request to the collector | 100, at most 20 requests each second |
 | Vector dnstap frame | 102,400 bytes |
 | Vector dnstap connections | 32 |
+| Domains with their own [usage counters](../guides/edges.md#usage-counters) in one cell, until it restarts | 20,000; further domains are counted as unattributed |
+| Usage counter memory of one cell | 24 MiB for counters and 16 MiB for closed buckets, fixed |
+| Usage report request from an edge | At most 24 reports, and about 1 MiB unless one report alone is larger; the control plane accepts 4 MiB |
 | Raw event TTL | 7 days |
 | Hourly aggregate TTL | 400 days |
 | Daily aggregate TTL | 3 years |

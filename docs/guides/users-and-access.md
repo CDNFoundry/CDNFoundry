@@ -12,6 +12,15 @@ sign-in, and issue API tokens.
 **You need:** an administrator account for the user steps. Any user can manage
 their own profile and tokens.
 
+**The problem it solves:** a customer should manage `example.com` and see
+nothing else. You create a domain user and assign only that domain.
+
+**When it fails:** a user who is not assigned to a domain gets "not found" for
+it. If a password or token leaks, disable the account: its tokens stop working.
+
+**Who needs it:** every installation has administrators. Domain users are only
+needed when someone else manages a domain.
+
 | Concern | Implemented boundary |
 | --- | --- |
 | Human identity | `users.type` is `admin` or `user` |
@@ -187,6 +196,10 @@ POST /api/me/tokens
 ```
 
 An administrator should issue each integration its own narrow token.
+
+`allowed_networks` limits a token to IPv4 or IPv6 networks. An administrator can
+also require two-factor sign-in, ask to confirm again before dangerous actions,
+and close them to tokens: see [Account protection](account-protection.md).
 
 ### Bootstrap tokens and proxies
 

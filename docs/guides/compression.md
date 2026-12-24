@@ -13,6 +13,16 @@ qualified reserved or dedicated WAF-capable image after measuring CPU,
 latency, response mix, and fallback behavior under pressure.
 :::
 
+**The problem it solves:** a 200 KiB text file takes noticeably longer on a slow
+phone connection. Compressed, it is often a fraction of that size, and the
+browser unpacks it by itself.
+
+**When it fails:** if a host is busy, it sends the file uncompressed. The visitor
+gets the same page, only larger.
+
+**Who needs it:** almost every site with text, so **Standard** is the default.
+Choose **Off** if your content is already compressed, such as images and video.
+
 An administrator chooses the profile on a service pool. It goes into the edge artifact of each assigned domain. It does not create a process, cache directory, timer, or Nginx configuration per domain.
 
 | Profile | Algorithms | Concurrent compression ceiling | Pool kinds |

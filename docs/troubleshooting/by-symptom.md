@@ -332,6 +332,8 @@ different menus. Check the condition before you suspect a fault:
 | **Theme** button in Fleet web | The menu is fully shown. On a phone it is at the end of the menu strip that runs along the top |
 | **First-run setup** in the admin panel | The install is untouched (one user, no domains, no edges, no recorded change) and setup was never finished or skipped |
 | **Earlier values** on **Platform settings**, **System DNS identity**, a service pool, or a platform ruleset | Something there has been changed since the upgrade that added it, within the last 90 days |
+| **Freeze changes** on **Platform settings** | Changes are not frozen. While they are, **Lift freeze** is shown instead, and a banner appears on every page of both panels |
+| **Confirm** on a **Confirm it is you** message | You are in the admin panel and **Ask again before dangerous actions** is on, or you are lifting a freeze |
 | **Enforce** on a platform rule | The rule is enabled, has not ended, and its **Mode** is **Shadow** |
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |

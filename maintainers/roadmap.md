@@ -62,7 +62,10 @@ settings browser spec.
 
 ### FEAT-1: automated daily security patches for the latest release
 
-Status: **done**. Released in 2.8.0 and refined through 2.8.5. The one-time GitHub setup is complete: machine user, GitHub App,
+Status: **done**. On 2026-12-24 the owner replaced the ignore lists by a rule: a finding with an
+installable fix fails CI or is patched by the daily run, and one without a fix is reported and passes, whatever its severity.
+Implemented with automated tests and documentation; **not tested yet** in a real GitHub Actions run, which needs it on `main`.
+Released in 2.8.0 and refined through 2.8.5. The one-time GitHub setup is complete: machine user, GitHub App,
 `security-release` environment, variables with `SECURITY_PATCHES_LIVE=true`, rulesets for `autopatch/`, `security/`,
 both status branches, the forward branches and `v*` tags, and public images. Live drill: the workflows built, qualified
 and tagged `v2.8.6` on 2026-12-17 (signed by the machine user, **Verified**, manifest signed by CI), forwarded its fix
@@ -628,7 +631,8 @@ types; nothing on a host is set up by hand.
 
 ### FEAT-18: every Fleet action in Fleet web
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23 and moved to 2.12.0 by the owner on 2026-12-24,
+so that 2.11.0 is released sooner.
 
 | Field | Content |
 | --- | --- |
@@ -657,12 +661,12 @@ Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23.
 | Field | Content |
 | --- | --- |
 | Requirement | A reader who is new to a CDN understands each feature from its page: what it does, the problem it solves, one worked example, what happens when it fails, and who needs it. |
-| Overview | The existing page [How CDNFoundry works](../docs/concepts/how-cdnfoundry-works.md) is rewritten in plain words for the whole system: control, DNS, edge, hub, several hosts in one location, the shared cache and the cache tier, private connections and their ports, database failover, monitoring and log storage. Each part links to its own page. |
+| Overview | The existing page [How CDNFoundry works](../docs/concepts/how-cdnfoundry-works.md) is rewritten in plain words for the whole system: control, DNS, edge, hub, several hosts in one location, the shared cache, private connections and their ports, database failover, monitoring and log storage. Each part links to its own page. |
 | Every page | The opening of every concept, guide and operations page follows [Explain it simply first](../docs/contributing/documentation.md#explain-it-simply-first). Existing pages are changed too, not only the ones of this release. |
 | Examples | Copyable, with documentation addresses and names only, and with the expected result. |
 | Check | A list of all pages with the result of the review. A reader test: questions a new operator asks (how do hosts share a file, which port, what is a hub for, what happens when one stops) are answered from the site alone. |
 | First questions | Asked by the owner, each needs a simple answer with an example: How do I run several edge hosts in one location, and how are visitors split between them? How do they share one file, and is an object store used? Do all edge hosts connect to each other, by tunnel or public address, and on which port? What is a hub for, and do I need one? Why more than one control database? What must I do by hand, and what does Fleet do? My origin is down: since when? The list grows with every question a reader asks, and the FAQ links each to its page. |
-| Order | After the last feature lane is merged, together with FEAT-19, so that nothing is described before it exists. |
+| Order | After the last feature lane of 2.11.0 is merged, together with FEAT-19, so that nothing is described before it exists. |
 
 ### FEAT-21: the panel and API refuse a change that would stop the platform
 
@@ -690,7 +694,8 @@ disabled in turn until none was left.
 
 ### FEAT-22: return the control database to any minute
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. Today one full backup is made each day, so up to a
+Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23 and moved to 2.12.0 by the owner on 2026-12-24,
+so that 2.11.0 is released sooner. Today one full backup is made each day, so up to a
 day of changes can be lost. A standby database does not help after a mistake, because it copies the mistake at once.
 
 | Field | Content |
@@ -709,8 +714,10 @@ day of changes can be lost. A standby database does not help after a mistake, be
 
 ### FEAT-23: a stolen account cannot destroy the platform
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. Today two-factor sign-in exists but is a choice of
-each administrator, and an administrator session or token can also delete backups.
+Status: **implemented for 2.11.0, browser qualification open** (24 December 2026). Admitted by the owner on 2026-12-23. The
+PHP tests of the area, PHPStan, promtool and a PostgreSQL concurrency and restore test passed. Open: the browser specs in
+both themes and widths, and the documentation screenshots. Not tested yet: object lock against a real storage provider,
+and a freeze on staging during a certificate renewal.
 
 | Field | Content |
 | --- | --- |
@@ -1344,6 +1351,8 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 
 ##### PERF-25: a regional cache tier (origin shield)
 
+Status: **open, planned for 2.12.0**. It was moved to 2.12.0 by the owner on 2026-12-24, so that 2.11.0 is released sooner.
+
 - **Files:** `runtime.lua` (`origin_access`, `balance`), domain and pool settings, the data model, both panels.
 - **Change:** a miss at a PoP goes to the upper tier of its region (the regional hubs, or chosen large PoPs) before the
   origin, over mutual TLS between PoPs; a domain may pin one shield near its origin. The upper tier applies the same
@@ -1786,7 +1795,7 @@ which staging runs since 10 December. Short post-upgrade checks passed; this is 
 | Item | Status | Commits | Qualification |
 | --- | --- | --- | --- |
 | PERF-1 | done | `b2bcc1d3` | Fleet and sizing calculator tests passed. Not measured: no throttled periods and first byte at 60 % load |
-| PERF-5 | in progress | `d301c1fe`..`90322c17`, `3ac878da` | Security suites passed (10 of 10) for the first commits. For `3ac878da` the local runs `openresty_runtime.py`, `edge_security.py`, `rate_limit_isolation.py`, `security_report_fairness.py`, `client_reputation_report.py`, `ip_lists_cell.py` and `origin_destinations.py` passed. Cell totals now count per worker and flush every second, the drained flag and emergency actions are a per-worker copy refreshed every 0.5 s, and the allowed method set is built once per loaded security table. Benchmark host, 11 December, median of 5 runs of CPU per cached request: 384 µs at 1 worker, 344 at 4, 377 at 8 (the production cap), 426 at 16 and 497 at 32; growth from 1 to 32 workers is 29 %, above the 10 % target, and the 250 µs exit condition is not met. Local measurement only (18 December, 32-CPU Xeon E5-2697 v4 shared with other work, cell limited to 4 CPUs, 15 s runs, median of 3, not the benchmark host): before and after the change 427 and 422 µs per request at 1 worker, 491 and 476 at 4, 879 and 859 at 16 (throttled, 4 CPUs for 16 workers), 1,061 and 1,009 at 32. The acceptance figures on the benchmark host stay an open gate. Left for PERF-27: the per-worker flush of the per-domain usage counters into the per-minute aggregates, and the resizing of `usage_counters` and `domain_limits` at 1,000,000 domains |
+| PERF-5 | in progress | `d301c1fe`..`90322c17`, `3ac878da` | Security suites passed (10 of 10) for the first commits. For `3ac878da` the local runs `openresty_runtime.py`, `edge_security.py`, `rate_limit_isolation.py`, `security_report_fairness.py`, `client_reputation_report.py`, `ip_lists_cell.py` and `origin_destinations.py` passed. Cell totals now count per worker and flush every second, the drained flag and emergency actions are a per-worker copy refreshed every 0.5 s, and the allowed method set is built once per loaded security table. Benchmark host, 11 December, median of 5 runs of CPU per cached request: 384 µs at 1 worker, 344 at 4, 377 at 8 (the production cap), 426 at 16 and 497 at 32; growth from 1 to 32 workers is 29 %, above the 10 % target, and the 250 µs exit condition is not met. Local measurement only (18 December, 32-CPU Xeon E5-2697 v4 shared with other work, cell limited to 4 CPUs, 15 s runs, median of 3, not the benchmark host): before and after the change 427 and 422 µs per request at 1 worker, 491 and 476 at 4, 879 and 859 at 16 (throttled, 4 CPUs for 16 workers), 1,061 and 1,009 at 32. The acceptance figures on the benchmark host stay an open gate. Left for PERF-27: the per-worker flush of the per-domain usage counters into the per-minute aggregates, and the resizing of `usage_counters` and `domain_limits` at 1,000,000 domains 24 December 2026, `22af607d`..`921193c7`: a cell's usage counters never evict a count and cover at most 20,000 domains, the rest unattributed; large usage reports are accepted from a verified edge. The local runtime security suites passed. Per-worker usage counters were not adopted. The benchmark targets are not met and were not measured again: not tested yet. |
 | PERF-7 | done | `9d32f8f7`, `e2a39443` | `openresty_runtime.py` and `origin_destinations.py` passed |
 | PERF-8 (keep-alive) | done | `f994bb94` | `openresty_runtime.py` passed. Not measured: miss CPU below 500 µs |
 | PERF-13 | done | `d6404a09`, `7219c0da` | `cache_area_sizes.py` and the Fleet tests passed |

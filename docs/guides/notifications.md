@@ -9,6 +9,16 @@ CDNFoundry sends messages to Telegram, Discord, Slack, and (for administrators) 
 generic webhook. One `notifier` container delivers every message, so it is the only
 container that needs outbound access to these providers.
 
+**The problem it solves:** a certificate for `www.example.com` cannot be renewed
+at night. Without a channel you find out when visitors complain. With a Telegram
+channel you get a message.
+
+**When it fails:** a channel that fails 10 times in a row is paused and shows the
+last error. Alerts still show in Prometheus, and your websites are not affected.
+
+**Who needs it:** every production administrator. Domain users need it only if
+they want to be told about their own domains.
+
 **You need:** an administrator account to add platform channels, or a domain-user
 account while an administrator has turned domain-user channels on.
 

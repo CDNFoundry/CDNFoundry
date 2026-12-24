@@ -3,12 +3,16 @@
 namespace Tests\Unit;
 
 use App\Support\ResticBackupRepository;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class ResticStaleLockTest extends TestCase
 {
+    // Pruning reads the protected period of backups from the platform settings.
+    use RefreshDatabase;
+
     private string $directory;
 
     protected function setUp(): void

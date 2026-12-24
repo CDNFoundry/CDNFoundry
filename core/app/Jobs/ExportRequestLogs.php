@@ -13,6 +13,7 @@ use App\Support\AnalyticsStore;
 use App\Support\Cluster;
 use App\Support\LogFilters;
 use App\Support\PlatformSettings;
+use App\Support\Protection\Freeze;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Bus\Queueable;
@@ -84,6 +85,12 @@ class ExportRequestLogs implements ShouldQueue
      * @param  array{from: CarbonImmutable, to: CarbonImmutable}  $window
      */
     public static function request(User $user, ?array $domainIds, ?int $singleDomainId, array $window, LogFilters $filters, string $format, bool $internal, ?string $ipAddress = null): Operation
+    {
+        // Copying logs out during an incident is evidence, so a freeze does not stop it.
+        return Freeze::allow(fn (): Operation => self::accept($user, $domainIds, $singleDomainId, $window, $filters, $format, $internal, $ipAddress));
+    }
+
+    private static function accept(User $user, ?array $domainIds, ?int $singleDomainId, array $window, LogFilters $filters, string $format, bool $internal, ?string $ipAddress): Operation
     {
         abort_unless(isset(self::FORMATS[$format]), 422, 'The export format must be csv or ndjson.');
         self::closeStalled($user);

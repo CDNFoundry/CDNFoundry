@@ -8,13 +8,17 @@ the cell's private `/usage` listing. It checks that
   2. cache hits, origin requests and mitigations are counted, and a request for an unknown host is unattributed, never given to a domain,
   3. sequences are contiguous, buckets are aligned to their width and only a generation's first bucket can be partial,
   4. a reload keeps the generation and its counts, and a restart starts a new generation, so the agent can tell a lost counter from a quiet one,
-  5. the listing refuses a wrong secret.
+  5. the listing refuses a wrong secret,
+  6. with the counter memory too small for the domains served, no count is lost: a domain that fits keeps its own exact count, the
+     rest are counted as unattributed, earlier counts are never evicted, and the cell reports it.
 It waits for a real five-minute boundary, so a run takes up to about six minutes. The development stack is not touched.
 """
 
+import concurrent.futures
 import http.client
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import time
@@ -26,6 +30,7 @@ NETWORK = "cdnfoundry-dev_dns"
 CELL, ORIGIN = "cdnf-e2e-usage-counters", "cdnf-e2e-usage-counters-origin"
 TOKEN = "usage-counter-token"
 DOMAIN_ID = 841
+FULL_DOMAINS = 200
 BUCKET = 10  # the cell's EDGE_USAGE_BUCKET_SECONDS for this test; production uses 300 and the control plane requires it
 
 
@@ -83,7 +88,8 @@ def main() -> None:
             item.chmod(0o644)
         mounts = {"docker/openresty/runtime.lua": "/etc/cdnfoundry/runtime.lua", "docker/nginx/openresty.conf": "/usr/local/openresty/nginx/conf/nginx.conf",
                   "docker/nginx/edge-runtime.conf": "/etc/nginx/conf.d/default.conf", "docker/nginx/proxy-cache.conf": "/etc/nginx/proxy-cache.conf",
-                  "docker/nginx/cache-upstream.conf": "/etc/nginx/cache-upstream.conf"}
+                  "docker/nginx/cache-upstream.conf": "/etc/nginx/cache-upstream.conf",
+                  "docker/openresty/domain_budget.lua": "/etc/cdnfoundry/domain_budget.lua"}
         arguments: list[str] = []
         for source, target in mounts.items():
             arguments += ["-v", f"{root / source}:{target}:ro"]
@@ -144,8 +150,9 @@ def main() -> None:
             run("docker", "rm", "-f", CELL)
             ip = start()
             restarted = usage(0)
-            assert restarted["generation"] != generation and restarted["highest"] == 0, "a restart must start a new generation"
-            report["restart"] = "new generation, sequence 0"
+            # At most one bucket has closed: a boundary of the ten-second width can pass while the cell starts.
+            assert restarted["generation"] != generation and restarted["highest"] <= 1, ("a restart must start a new generation", restarted)
+            report["restart"] = "new generation, numbered from the start"
             # The kill switch: a cell started with counting disabled still serves, has no generation, and closes no bucket.
             run("docker", "rm", "-f", CELL)
             ip = start("-e", "EDGE_USAGE_COUNTERS_DISABLED=true")
@@ -155,6 +162,45 @@ def main() -> None:
             switched = usage(0)
             assert switched["generation"] is None and switched["highest"] == 0 and switched["buckets"] == [], switched
             report["kill_switch"] = "serving, no generation, no bucket"
+            # Counter memory far too small for the domains served.
+            run("docker", "rm", "-f", CELL)
+            names = [f"full-{index}.test" for index in range(FULL_DOMAINS)]
+            hosts = {name: {**config, "domain": name, "domain_id": 1000 + index} for index, name in enumerate(names)}
+            runtime.write_text(json.dumps({"schema_version": 1, "sequence": 2, "generation_id": "e2e-usage-full", "certificates": {}, "hosts": {**hosts, "counted.test": config}}))
+            small = temporary / "small.conf"
+            text, replaced = re.subn(r"lua_shared_dict usage_counters \w+;", "lua_shared_dict usage_counters 64k;", (root / "docker/nginx/edge-runtime.conf").read_text())
+            assert replaced == 1
+            small.write_text(text)
+            small.chmod(0o644)
+            arguments[arguments.index(f"{root / 'docker/nginx/edge-runtime.conf'}:/etc/nginx/conf.d/default.conf:ro")] = f"{small}:/etc/nginx/conf.d/default.conf:ro"
+            ip = start()
+            polls = 1
+            # The first domain is counted before the memory fills and again after it, so an eviction would show as a smaller count.
+            sent = [names[0]] + names[1:] + [names[0], names[0]]
+            assert get(ip, "/", hostname=names[0]) == 200
+            # Concurrent first requests, so several workers register domains at once while memory runs out.
+            with concurrent.futures.ThreadPoolExecutor(16) as pool:
+                assert set(pool.map(lambda name: get(ip, "/", hostname=name), names[1:])) == {200}
+            for name in (names[0], names[0]):
+                assert get(ip, "/", hostname=name) == 200
+            boundary = (int(time.time()) // BUCKET + 1) * BUCKET
+            while time.time() < boundary + 2:
+                time.sleep(1)
+            per_domain: dict[str, int] = {}
+            overflow = 0
+            for bucket in usage(0)["buckets"]:
+                for domain, values in (bucket["domains"] or {}).items():
+                    per_domain[domain] = per_domain.get(domain, 0) + values.get("r", 0)
+                overflow += (bucket.get("unattributed") or {}).get("r", 0)
+            allowed = [row for row in access_log() if row["security_action"] == "allow" and row["domain_id"]]
+            assert sum(per_domain.values()) + overflow == len(allowed) >= len(sent) + polls, (sum(per_domain.values()), overflow, len(allowed))
+            assert overflow > 0 and 1 < len(per_domain) < FULL_DOMAINS, (overflow, len(per_domain))
+            for domain, counted in per_domain.items():
+                assert counted == sum(1 for row in allowed if str(row["domain_id"]) == domain), (domain, counted)
+            assert per_domain["1000"] == 3, per_domain.get("1000")
+            logs = run("docker", "logs", CELL, check=False).stderr
+            assert "usage memory is full" in logs, logs[-600:]
+            report["full"] = {"domains_counted": len(per_domain), "of": FULL_DOMAINS, "unattributed_requests": overflow, "requests": len(allowed)}
         finally:
             run("docker", "rm", "-f", CELL, ORIGIN, check=False)
     for name, value in report.items():

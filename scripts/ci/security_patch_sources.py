@@ -6,6 +6,7 @@ fakes that read a local file.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -30,6 +31,10 @@ class SourceUnavailable(Exception):
     """A source did not answer; the run records it and does not claim the day was checked."""
 
 
+# What a source that is down, or answers with something else than it documents, raises.
+UNREADABLE = (SourceUnavailable, FileNotFoundError, ValueError, KeyError, TypeError)
+
+
 def request(url: str, *, data: bytes | None = None, headers: dict[str, str] | None = None, method: str | None = None,
             timeout: int = 60) -> tuple[bytes, dict[str, str]]:
     req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "cdnfoundry-security-patches", **(headers or {})})
@@ -41,7 +46,7 @@ def request(url: str, *, data: bytes | None = None, headers: dict[str, str] | No
         if exc.code == 404:
             raise FileNotFoundError(url) from exc
         raise SourceUnavailable(f"{urllib.parse.urlsplit(url).hostname} answered {exc.code}") from exc
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         raise SourceUnavailable(f"{urllib.parse.urlsplit(url).hostname} could not be reached: {exc}") from exc
     if len(body) > MAXIMUM_ANSWER_BYTES:
         raise SourceUnavailable(f"{urllib.parse.urlsplit(url).hostname} answered with too much data")
@@ -172,21 +177,46 @@ class Osv:
 
 # -- Packagist ----------------------------------------------------------------------------------------------------------------
 
-def affected_until(constraint: str, version: str) -> tuple[bool, list[str]]:
-    """Whether a Composer constraint such as ">=2.6.0,<2.11.1|>=3.0,<3.0.4" holds `version`, and the first fixed version
-    of each of its ranges. A range that ends with "<=" names no fixed version."""
+STABLE = re.compile(r"v?\d+(\.\d+)*")
+
+
+def affects(constraint: str, version: str) -> bool:
+    """Whether a Composer constraint such as ">=2.6.0,<2.11.1|>=3.0,<3.0.4" or ">=3.4.0,<=5.16.0" holds `version`."""
     compare = {">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, "<": lambda a, b: a < b,
                "!=": lambda a, b: a != b, "=": lambda a, b: a == b, "==": lambda a, b: a == b, "": lambda a, b: a == b}
-    affected, fixed = False, []
     for part in re.split(r"\s*\|\|?\s*", constraint.strip()):
         terms = re.findall(r"(>=|<=|!=|==|>|<|=|)\s*(v?\d[^\s,]*)", part)
-        affected |= part == "*" or bool(terms) and all(compare[op](version_key(version), version_key(bound)) for op, bound in terms)
-        fixed += [bound for op, bound in terms if op == "<"]
-    return affected, fixed
+        if part == "*" or terms and all(compare[op](version_key(version), version_key(bound)) for op, bound in terms):
+            return True
+    return False
 
 
 class Packagist:
-    """The advisory feed `composer audit` reads. It can hold an advisory days before GitHub reviews it, or one GitHub never lists."""
+    """The advisory feed `composer audit` reads, and the releases Packagist offers. The feed can hold an advisory days
+    before GitHub reviews it, or one GitHub never lists."""
+
+    def __init__(self) -> None:
+        self._releases: dict[str, list[str]] = {}
+
+    def releases(self, package: str) -> list[str]:
+        """Every stable version Packagist offers. A package it cannot list is a source that did not answer."""
+        if package not in self._releases:
+            if not re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+", package):
+                raise SourceUnavailable(f"{package!r} is not a Packagist package name")
+            try:
+                body, _ = request(f"https://repo.packagist.org/p2/{package}.json")
+                # The minified format drops unchanged keys between entries; the version differs in each, so it is always there.
+                versions = [str(entry["version"]) for entry in json.loads(body)["packages"][package]]
+            except (FileNotFoundError, ValueError, KeyError, TypeError) as exc:
+                raise SourceUnavailable(f"repo.packagist.org did not list the releases of {package}") from exc
+            self._releases[package] = [v for v in versions if STABLE.fullmatch(v)]
+        return self._releases[package]
+
+    def releases_without(self, package: str, constraint: str, current: str) -> list[str]:
+        """Stable releases newer than `current` that an advisory with this affected range does not hold, oldest first.
+        The CI audit (dependency_audit.py) and the daily planner both decide "can this be fixed" with this list, so a
+        range that ends in "<=" and names no fixed version is answered the same way by both."""
+        return sorted((v for v in self.releases(package) if version_key(v) > version_key(current) and not affects(constraint, v)), key=version_key)
 
     def advisories(self, ecosystem: str, packages: dict[str, str]) -> list[Advisory]:
         if ecosystem != "composer":
@@ -197,9 +227,10 @@ class Packagist:
         # PHP writes an empty map as [].
         for name, entries in (answer if isinstance(answer, dict) else {}).items():
             for entry in entries if name in packages else []:
-                affected, fixed = affected_until(str(entry.get("affectedVersions", "")), packages[name])
-                if not affected:
+                constraint = str(entry.get("affectedVersions", ""))
+                if not affects(constraint, packages[name]):
                     continue
+                fixed = self.releases_without(name, constraint, packages[name])
                 known = [str(s.get("remoteId")) for s in entry.get("sources") or [] if str(s.get("remoteId", "")).startswith("GHSA-")]
                 names = [*known, entry["advisoryId"], *([entry["cve"]] if entry.get("cve") else [])]
                 found.append(Advisory(names[0], ecosystem, name, str(entry.get("severity") or "UNKNOWN"), fixed, entry.get("link") or "", names[1:], {"Packagist"}))
@@ -255,9 +286,12 @@ class Trivy:
 
     def scan(self, reference: str) -> list[dict[str, Any]]:
         self.cache.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(["docker", "run", "--rm", "-v", f"{self.cache}:/root/.cache", TRIVY_IMAGE, "image", "--quiet", "--scanners", "vuln",
-                                 "--format", "json", "--exit-code", "0", reference], capture_output=True, text=True, check=False, timeout=1200,
-                                env={**os.environ})
+        try:
+            result = subprocess.run(["docker", "run", "--rm", "-v", f"{self.cache}:/root/.cache", TRIVY_IMAGE, "image", "--quiet", "--scanners", "vuln",
+                                     "--format", "json", "--exit-code", "0", reference], capture_output=True, text=True, check=False, timeout=1200,
+                                    env={**os.environ})
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SourceUnavailable(f"Trivy could not scan {reference}: {exc}") from exc
         if result.returncode != 0:
             raise SourceUnavailable(f"Trivy could not scan {reference}: {result.stderr.strip()[-200:]}")
         findings = []

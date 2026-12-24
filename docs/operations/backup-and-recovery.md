@@ -15,6 +15,14 @@ Restic is optional at deploy time. Leave `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_F
 A snapshot listing is not proof that you can recover. Restore into an isolated environment, keep the encryption, signing, and PKI keys, rebuild the derived runtimes, and record your measured RPO (how much data you lose) and RTO (how long recovery takes).
 :::
 
+## The problem it solves
+
+The disk of your control host dies on a Tuesday afternoon. The DNS and edge hosts keep serving, but the list of domains, records, certificates, and users was on that disk. With a backup and the keys below, you restore it on a new host. Changes made after the last backup are lost and you make them again.
+
+**When a backup fails:** serving is not affected. You lose only the newer copy, so fix the cause soon.
+
+**Who needs it:** every installation with sites you care about. A test machine that you can rebuild from nothing does not.
+
 ## Recovery set
 
 A database snapshot alone is not enough. Keep all of these:
@@ -232,6 +240,28 @@ Restic also supports SFTP, REST, Azure, Google Cloud Storage, and other
 backends, but their provider variables, identity files, and mounts are not
 present in the default production Compose contract. Add and qualify that wiring
 explicitly instead of entering placeholder S3 credentials.
+
+## Object lock {#object-lock}
+
+[Backup protection](../guides/account-protection.md#protected-backups) stops the panel and the API from deleting a
+backup. Someone who takes the control host still holds the repository key. Object lock makes the storage itself keep
+every file.
+
+Use an S3-compatible store that supports versioning and object lock. It is set on the bucket, outside CDNFoundry:
+
+1. Create the bucket with **object lock** on. This also turns on versioning.
+2. Set a default retention in **compliance** mode, at least as long as **Backup protection (days)**.
+3. Give the control host a key that may only list the bucket, read objects, and write objects. It may also delete
+   without naming a version, which only hides a file behind a marker: restic needs this for its own lock files.
+   It must **not** be allowed to delete an object version, change retention, or change the bucket.
+4. Add a lifecycle rule that removes hidden (noncurrent) versions only after your recovery window, for example 30
+   days.
+
+With this key, pruning still works, and a stolen control host can hide backups but cannot remove them. To bring hidden
+files back, remove the delete markers with a second key that you keep offline, then run `restic check`.
+
+The exact policy names differ between providers. This procedure has not been tested against a real provider yet: do a
+[restore drill](#restore-preflight) after you set it up, including removing a delete marker.
 
 ## Restore preflight
 

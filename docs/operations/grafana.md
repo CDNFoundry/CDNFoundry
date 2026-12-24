@@ -12,6 +12,8 @@ roles. Grafana never changes desired state and never takes part in DNS, HTTP,
 security, or telemetry ingestion.
 :::
 
+For example, a visitor in Singapore reports errors. Grafana shows which PoP and which domain had them, and when they started. Operators and support teams need it. Domain owners use the domain panel instead. If Grafana is down, serving is not affected.
+
 Grafana gives each audience its own folder, its own team, and its own home
 dashboard. Everything is provisioned from the repository: dashboards, library
 panels, data sources, alert rules, folders, teams, and permissions. Edit the

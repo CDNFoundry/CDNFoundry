@@ -7,6 +7,18 @@ description: Set cache rules for a domain, bypass the cache while developing, pu
 
 This page shows how to set the cache rules of a domain, bypass the cache for a short time, and purge cached content. **You need:** a proxied hostname on the domain. See [Proxy and origins](proxy-and-origins.md).
 
+**The problem it solves:** 500 visitors ask for `photo.jpg` and your web server
+sends it 500 times. With the cache, an edge host asks your server a few times,
+keeps the copy, and sends that. When you replace the photo, you purge it.
+
+**When it fails:** if your server is down, a stored copy may still be served
+for a while, under the stale settings. A purge that has not reached a host is
+retried and shows as waiting.
+
+**Who needs it:** sites with files that are the same for every visitor, such as
+images, scripts, and downloads. Pages made for one signed-in person should not
+be cached: a request with a cookie or `Authorization` skips the cache by default.
+
 A cache keeps copies of origin responses on the edge. A hit is served from the copy. A miss goes to your origin. A purge makes the copies unreachable, so the next request fetches a fresh one.
 
 | Concern | How it works |
