@@ -814,6 +814,8 @@ local function enforce_challenge(config, incident, client, trusted)
     for _, allowed_method in ipairs(incident.challenge_bypass_methods or {}) do
         if allowed_method == method then return nil end
     end
+    -- Named here because a refusal ends the request: nothing after this function runs for a challenged visitor.
+    if ngx.ctx.false_crawler then record_security_event("crawler_false_challenge") end
     -- Only a person's page load gets the challenge; every other request without a token is refused, so a script never reaches the origin.
     local accepts_html = (method == "GET" or method == "HEAD") and (ngx.var.http_accept or ""):find("text/html", 1, true)
     if not accepts_html then
@@ -3773,6 +3775,7 @@ function M.access()
         if security.crawlers.false_action == "block" then return security_reject(403, "crawler_false_block") end
         if security.crawlers.false_action == "challenge" then
             crawler_challenge = true
+            ngx.ctx.false_crawler = true
         else
             M.note_crawler("crawler_false")
         end
@@ -3783,8 +3786,7 @@ function M.access()
         local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
         local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
         if challenged then
-            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge")
-            elseif crawler_challenge then record_security_event("crawler_false_challenge") end
+            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge") end
             return challenged
         end
     end
@@ -4308,7 +4310,8 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        and ((ngx.var.cdn_security_reason or "") == "" or ngx.var.cdn_security_reason:sub(1, 8) == "crawler_")
+        -- The two crawler notes let the request through, so a 403 after them is still the WAF's; a crawler refusal is not.
+        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true})[ngx.var.cdn_security_reason or ""]
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return
