@@ -23,7 +23,7 @@ ROLE_PROFILES = {
                 "database-etcd", "database-member", "database-router", "db-pooler", "database-recovery"},
     "application": {"application", "octane", "db-pooler"},
     "database": {"database-etcd", "database-member", "database-recovery"},
-    "dns": {"dns", "packet-filter"},
+    "dns": {"dns", "dns-agent", "packet-filter"},
     "edge": {"edge", "packet-filter"},
     "dns-edge": {"dns", "edge", "packet-filter"},
     "monitoring": {"telemetry"},

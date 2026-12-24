@@ -29,6 +29,7 @@ use App\Support\ChallengeKeys;
 use App\Support\ClientReputation;
 use App\Support\ControlPlane;
 use App\Support\ControlPlaneGauges;
+use App\Support\Crawlers\CrawlerRanges;
 use App\Support\EdgeCertificateAuthority;
 use App\Support\EdgeKeyEnvelope;
 use App\Support\EdgeRejectionReasons;
@@ -148,16 +149,24 @@ class EdgeAgentController extends Controller
         $data = $request->validate([
             'edge_id' => ['required', 'uuid'], 'bootstrap_token' => ['required', 'string', 'size:64'],
             'agent_version' => ['required', 'string', 'max:40'], 'certificate_request' => ['required', 'string', 'max:8192'],
+            // Sent when the host's state volume holds another identity, after a role change enrolled it again.
+            'previous_edge_id' => ['sometimes', 'uuid'],
         ]);
         $newlyRegistered = false;
-        $hub = false;
-        $identity = DB::transaction(function () use ($data, &$newlyRegistered, &$hub): array {
+        $serving = true;
+        $identity = DB::transaction(function () use ($data, &$newlyRegistered, &$serving): array {
             $edge = Edge::withHubs()->lockForUpdate()->findOrFail($data['edge_id']);
             $tokenMatches = $edge->bootstrap_token_hash !== null
                 && hash_equals($edge->bootstrap_token_hash, hash('sha256', $data['bootstrap_token']));
             abort_unless($tokenMatches, 401, 'The bootstrap token is invalid or already used.');
             // A used token may still be replayed for ten minutes (below); only an unused one expires.
             abort_if($edge->bootstrap_consumed_at === null && $edge->bootstrap_expires_at?->isPast(), 401, 'The bootstrap token has expired. Rotate the identity to get a new one.');
+            // The agent replaces its stored identity only when told it is retired, so a live one is never lost.
+            $confirmed = [];
+            if (($data['previous_edge_id'] ?? $edge->id) !== $edge->id) {
+                abort_if(Edge::withHubs()->whereKey($data['previous_edge_id'])->whereNull('identity_revoked_at')->exists(), 409, 'The previous identity of this host is still active. Retire it before the host registers another.');
+                $confirmed = ['previous_identity_retired' => 'true'];
+            }
             $csrHash = hash('sha256', $data['certificate_request']);
             if ($edge->bootstrap_consumed_at !== null) {
                 $replayable = $edge->bootstrap_consumed_at->gte(now()->subMinutes(10))
@@ -171,11 +180,11 @@ class EdgeAgentController extends Controller
                     'edge_id' => $edge->id, 'identity_certificate' => $edge->identity_certificate,
                     'identity_certificate_serial' => $edge->identity_certificate_serial,
                     'identity_certificate_expires_at' => $edge->identity_certificate_expires_at->toIso8601String(),
-                    'signing_public_key' => ArtifactSigner::publicKey(),
+                    'signing_public_key' => ArtifactSigner::publicKey(), ...$confirmed,
                 ];
             }
             try {
-                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $edge->id);
+                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $edge->id, $edge->isDnsNode());
             } catch (RuntimeException $exception) {
                 throw ValidationException::withMessages(['certificate_request' => $exception->getMessage()]);
             }
@@ -187,17 +196,17 @@ class EdgeAgentController extends Controller
                 'identity_revoked_at' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
             ]);
             $newlyRegistered = true;
-            $hub = $edge->isHub();
+            $serving = $edge->isServing();
 
             return [
                 'edge_id' => $edge->id, 'identity_certificate' => $signed['certificate'],
                 'identity_certificate_serial' => $signed['serial'], 'identity_certificate_expires_at' => $signed['expires_at'],
-                'signing_public_key' => ArtifactSigner::publicKey(),
+                'signing_public_key' => ArtifactSigner::publicKey(), ...$confirmed,
             ];
         });
 
-        // A hub serves no domain, so enrolling one changes no artifact.
-        if ($newlyRegistered && ! $hub) {
+        // A hub or DNS node serves no domain, so enrolling one changes no artifact.
+        if ($newlyRegistered && $serving) {
             $operation = Operation::query()->where('type', 'edge.global_reconcile')->whereIn('status', ['pending', 'running'])->first()
                 ?? Operation::query()->create(['actor_id' => null, 'type' => 'edge.global_reconcile', 'status' => 'pending', 'input' => ['reason' => 'edge_registered']]);
             ReconcileAllEdgeDomains::dispatch($operation->id)->afterCommit();
@@ -225,7 +234,7 @@ class EdgeAgentController extends Controller
                     'identity_certificate_expires_at' => $locked->pending_identity_certificate_expires_at->toIso8601String()];
             }
             try {
-                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $locked->id);
+                $signed = EdgeCertificateAuthority::sign($data['certificate_request'], $locked->id, $locked->isDnsNode());
             } catch (RuntimeException $exception) {
                 throw ValidationException::withMessages(['certificate_request' => $exception->getMessage()]);
             }
@@ -245,6 +254,16 @@ class EdgeAgentController extends Controller
      * @return array<int, array<string, mixed>>
      */
     public const MAXIMUM_SECURITY_ENTRIES = 200;
+
+    /** What an agent that drives a DNS node reports about it, beside the PoP heartbeat or on its own. */
+    private const DNS_REPORT_RULES = [
+        'dns.cursor' => ['required_with:dns', 'integer', 'min:0'],
+        'dns.catalog_serial' => ['sometimes', 'integer', 'min:0'],
+        'dns.latest' => ['sometimes', 'integer', 'min:0'],
+        'dns.zones' => ['sometimes', 'integer', 'min:0'],
+        'dns.pending' => ['sometimes', 'integer', 'min:0'],
+        'dns.error' => ['sometimes', 'nullable', 'string', 'max:500'],
+    ];
 
     private function advisoryEntries(mixed $entries, array $rules, int &$dropped): array
     {
@@ -270,6 +289,25 @@ class EdgeAgentController extends Controller
         return Str::isUuid($reported) && Edge::withHubs()->whereKey($reported)->where('kind', Edge::KIND_HUB)->exists()
             ? $reported
             : Edge::CHANGE_LOG_SOURCE_UNKNOWN;
+    }
+
+    /** A DNS-only node reports that it lives and how far it has followed the zone feed. */
+    public function dnsHeartbeat(Request $request): JsonResponse
+    {
+        /** @var Edge $edge */
+        $edge = $request->attributes->get('edge');
+        $data = $request->validate([
+            'agent_version' => ['required', 'string', 'max:40'],
+            'dns' => ['required', 'array', 'max:8'],
+            ...self::DNS_REPORT_RULES,
+        ]);
+        $edge->update([
+            'last_heartbeat_at' => now(), 'agent_version' => $data['agent_version'],
+            'bootstrap_token_hash' => null, 'bootstrap_consumed_at' => null,
+            'capacity' => ['dns' => [...Arr::only($data['dns'], ['cursor', 'catalog_serial', 'latest', 'zones', 'pending', 'error']), 'reported_at' => now()->toIso8601String()]],
+        ]);
+
+        return response()->json(['data' => ['accepted' => true]]);
     }
 
     public function heartbeat(Request $request): JsonResponse
@@ -316,12 +354,7 @@ class EdgeAgentController extends Controller
             'identity_expires_at' => ['sometimes', 'integer', 'min:0'],
             'control_addresses_checksum' => ['sometimes', 'string', 'size:64'],
             'dns' => ['sometimes', 'array', 'max:8'],
-            'dns.cursor' => ['required_with:dns', 'integer', 'min:0'],
-            'dns.catalog_serial' => ['sometimes', 'integer', 'min:0'],
-            'dns.latest' => ['sometimes', 'integer', 'min:0'],
-            'dns.zones' => ['sometimes', 'integer', 'min:0'],
-            'dns.pending' => ['sometimes', 'integer', 'min:0'],
-            'dns.error' => ['sometimes', 'nullable', 'string', 'max:500'],
+            ...self::DNS_REPORT_RULES,
             'gateway' => ['sometimes', 'array', 'max:12'],
             'gateway.ready' => ['required_with:gateway', 'boolean'],
             'gateway.active_revision' => ['sometimes', 'integer', 'min:0'],
@@ -545,6 +578,26 @@ class EdgeAgentController extends Controller
             'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
             'expires_at' => $expiresAt,
             'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::ORIGIN_POLICY_SCOPE, $checksum, 0, $expiresAt),
+        ]);
+    }
+
+    /**
+     * The verified crawler data set, one signed document per PoP and empty while the feature is off. Like the origin policy it
+     * is sent once, not copied into each domain snapshot, and only when the agent's checksum differs.
+     */
+    public function crawlerRanges(Request $request, CrawlerRanges $ranges): JsonResponse
+    {
+        $encoded = ArtifactSigner::encode($ranges->document());
+        $checksum = hash('sha256', $encoded);
+        if (hash_equals($checksum, (string) $request->query('checksum', ''))) {
+            return response()->json(['unchanged' => true, 'checksum' => $checksum]);
+        }
+        $expiresAt = now()->addMinutes(5)->timestamp;
+
+        return response()->json([
+            'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
+            'expires_at' => $expiresAt,
+            'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::CRAWLER_RANGES_SCOPE, $checksum, 0, $expiresAt),
         ]);
     }
 

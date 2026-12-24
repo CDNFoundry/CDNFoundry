@@ -76,7 +76,7 @@ If you announce the PoP's addresses with [Simple Anycast](simple-anycast.md), wi
 
 </div>
 
-A host with DNS only, the `dns` role, needs the [Lightning Stream distribution](dns-nodes.md#distribute-zones-with-lightning-stream). With the default zone transfers, the edge agent on the host sets up its zones, and a `dns` host runs no edge agent. Fleet refuses to add such a node or to change a node to that role.
+A host with DNS only uses the `dns` role: add it with `add-node --role dns`, then run `node add --node dns-3`. It needs no country. With the default zone transfers, Fleet also enrolls the host's DNS agent on the control node and starts it, and the host then shows under **Infrastructure → Edges** with the kind *DNS node*. See [DNS nodes](dns-nodes.md#add-a-node).
 
 A new DNS node does not take over `ns1` or `ns2`. Fleet keeps both names on the nodes that hold them. To move a name to the new node, see [Move ns1 or ns2](#move-ns1-or-ns2).
 
@@ -203,6 +203,8 @@ Fleet changes these roles in place:
 ```sh
 ./scripts/cdnfoundry-fleet node change-role --node edge-tokyo --role dns-edge
 ```
+
+A change between `dns` and `dns-edge` enrolls the host again. Its agent replaces the stored identity once the control plane confirms that the old one is retired; you do not remove any volume.
 
 Only the services of that node change. Any other role change is a remove and an add: add the new node first, then remove the old one.
 

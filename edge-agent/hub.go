@@ -426,7 +426,27 @@ func (h *hub) handler() http.Handler {
 	mux.HandleFunc("GET /edge/v1/change-log/segments/{first}", h.serveSegment)
 	mux.HandleFunc("GET /edge/v1/change-log/objects/{digest}", h.serveObject)
 	mux.HandleFunc("GET /edge/v1/purge-log", h.servePurges)
-	return http.MaxBytesHandler(mux, 4096)
+	return http.MaxBytesHandler(refuseDNSNodes(mux), 4096)
+}
+
+// dnsNodeMark is the certificate name control gives a DNS-only node. The identity authority signs hubs' readers and
+// DNS nodes alike, and a DNS node only pulls zones: it must not read the change or purge log.
+const dnsNodeMark = "urn:cdnfoundry:dns-node"
+
+func refuseDNSNodes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil {
+			for _, certificate := range r.TLS.PeerCertificates {
+				for _, name := range certificate.URIs {
+					if name.String() == dnsNodeMark {
+						http.Error(w, "a DNS node reads no log", http.StatusForbidden)
+						return
+					}
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func queryUint(r *http.Request, name string, fallback uint64) uint64 {

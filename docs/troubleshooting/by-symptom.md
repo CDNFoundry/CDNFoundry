@@ -100,6 +100,18 @@ The site answers `403`, `415` or `503` to a file upload on a domain that uses up
 **Fix:** switch the domain to Observe while you find out why, or change the path's settings.
 Details: [Upload scanning](../guides/upload-scanning.md#refusals).
 
+## A search or AI crawler is challenged or blocked
+
+1. Open the domain and read the **Verified crawlers** row on the **Protection** card. The crawler's group must be on. If the row
+   says **Not turned on by the administrator**, an administrator turns on **Verify crawlers** under **Platform settings**.
+2. Check that the crawler is [offered](../guides/security.md#verified-crawlers). Google's crawler is not.
+3. An administrator reads **Address lists** under **Platform settings → Verified crawlers**. A list that says **not read yet** has
+   no address to match. **Last try refused** names why; the control node needs outbound HTTPS to the operator.
+4. Check the visitor's address. The lists hold IPv4 networks only, so a visit over IPv6 is not verified. A new address may not be
+   on the list the platform holds.
+5. Find the request on the **Security events** tab. A block by your firewall rules, the WAF, or a rate limit applies to a verified
+   crawler too. Change that rule, or add an `allow` rule for an [IP list](../guides/security.md#ip-lists).
+
 ## Fleet waits at Show the plan
 
 After you choose **Show the plan for vX**, Fleet may need to download Cosign to verify
@@ -142,6 +154,31 @@ PY
 
 When you see `Verified and cached`, run `python3 scripts/fleet-web.py` and choose
 **Show the plan for vX** again. You can review the plan before applying the upgrade.
+
+## A Fleet command says No module named {#fleet-no-module}
+
+`./scripts/cdnfoundry-fleet` stops with `ModuleNotFoundError: No module named 'cryptography'`. Nothing has changed on any
+host. Your system Python lacks a library that Fleet needs. Fleet web still works, because it installs its libraries in its
+own Python environment.
+
+**Fix:** on macOS or Linux, run the command with that Python, from the checkout:
+
+```sh
+~/.config/cdnfoundry-fleet/venv/bin/python ./scripts/cdnfoundry-fleet upgrade --plan-only
+```
+
+The same start works for every Fleet command. If the file does not exist, run `python3 scripts/fleet-web.py` once, stop it
+with Ctrl+C, and try again.
+
+## Fleet cannot pull an image
+
+An upgrade stops at `HOST:prepull` with `could not pull REPOSITORY@sha256:DIGEST`. No host has changed. The end of the
+message gives the reason:
+
+- **`403 Forbidden`:** the registry refuses this host. If the same image pulls on another machine, follow
+  [Airgap upgrade](../deployment/upgrade.md#airgap-upgrade).
+- **A timeout or `connection refused`:** the host cannot reach the registry or its name server. Fix the network or DNS,
+  then [run the upgrade again](../deployment/upgrade.md#rerun). If the host must stay offline, use the airgap upgrade.
 
 ## Fleet cannot verify a release
 
@@ -324,6 +361,9 @@ different menus. Check the condition before you suspect a fault:
 | Missing | Shown when |
 | --- | --- |
 | **Request logs** in either panel | **Platform settings → Request logs** is on |
+| **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |
+| **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. DuckDuckGo does today |
+| **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |

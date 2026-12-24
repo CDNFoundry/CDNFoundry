@@ -478,13 +478,45 @@ The section says the release "has no known vulnerabilities in its scan", or list
 rows. Before the first release is recorded, it says so. A finding with no patch
 is fixed by upgrading to a newer release on [Upgrade](#upgrade).
 
+## Network
+
+**Where:** **Nodes**, **Network**. **Who:** whoever runs Fleet web on the workstation.
+
+The page has forms for the [private network](node-connections.md) (show the plan, set it up, check the
+links, renew keys, undo, turn off), [host network mode](edge-host-network.md) and HTTP/3 on an edge host, the
+[packet filter](fleet-engine.md#packet-filter), and one [cache per PoP](peer-cache.md). Changes that cut open
+connections ask you to type a word.
+
+## Databases
+
+**Where:** **Operate**, **Databases**. **Who:** whoever runs Fleet web on the workstation.
+
+The page has forms for [automatic database failover and pooling](database-failover.md) (show the state and
+a plan, turn on, turn off, switch over, add, remove or replace a member, undo), for using a
+[database server you run](remote-databases.md), and for moving the control database to it. A step that
+pauses database writes says so and asks you to type a word. Fleet never starts one by itself.
+
+## Clusters
+
+**Where:** **Operate**, **Clusters**. **Who:** whoever runs Fleet web on the workstation.
+
+The page has forms for the [object store](object-store.md), the optional [monitoring members](monitoring-cluster.md), and the
+[ClickHouse cluster](clickhouse-cluster.md): show the state, show a plan, change, and undo.
+
+The **Overview** page lists **Next steps** when the nodes a feature needs are in the plan and the feature is
+still off, such as database failover once a standby and a witness exist. Each entry links to its form.
+
 ## Private network links
 
-While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it with the command line. This section has no screenshot yet.
+While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it on the [Network](#network) page. This section has no screenshot yet.
 
 ## Config
 
 Use this when you changed fleet settings and want hosts to match.
+
+Under **Commands**, the page also sets where the change log is stored, how zones reach the DNS nodes, telemetry
+through the hubs, and the whole list of management networks, renders or checks the bundles, and applies the origin
+check setting.
 
 **Features** sets the same four things as `configure-monitoring`, `configure-logs`, `configure-backups`, and `configure-origin-probe`:
 
@@ -561,6 +593,9 @@ each action: planned switchover, demote the active node, promote the standby,
 rejoin the former active node, remove the standby, and refresh the standby's
 control certificate. Each one asks you to type its name in capitals.
 
+Under **Commands**, each of these actions also has a form with its options, such as the SSH user, the wait for the
+edges, and, for a new standby, its IPv6 address, region, and certificate files.
+
 See [Control-plane high availability](control-plane-high-availability.md) for when
 to use each action.
 
@@ -572,7 +607,9 @@ telemetry token, the edge proxy secret, or the log authentication token. Type
 deploys it to the nodes that use it.
 
 Application keys, the backup password, and the database passwords are not in this
-list. They rotate only through the guided command-line procedures.
+list. Under **Commands**, **Store a secret you have** and **Rotate any supported secret** run `set-secret` and
+`rotate-secret`. They change the vault only and refuse what the command line refuses; follow the guided
+procedure for the secret you change, then deploy.
 
 ## Inventory
 
@@ -624,7 +661,7 @@ as token, secret, and password are hidden, and only containers the host reported
 <Screenshot name="fleet-map" alt="The fleet map for a fleet with every role: region rows, role columns, a host with a stale probe, a host that is unreachable, and a counted box for hosts over the bound, with the line legend under the map." />
 
 The map draws every host you recorded. Rows are regions, and columns are roles: **Control** (the standby sits beside it),
-**DNS** (the `dns` and `dns-edge` roles), **Hubs**, **Edges**, and **Services** (object store, usage, and monitoring).
+**DNS** (the `dns` and `dns-edge` roles), **Hubs**, **Edges**, and **Services** (object store, database, usage, and monitoring). Application nodes are in **Control**.
 Each box shows the host name, its role and PoP, and a dot with its health. A line is drawn only for a relation Fleet
 already knows from your plan:
 
@@ -686,6 +723,7 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 
 | In Fleet web | On the command line |
 | --- | --- |
+| A form under **Commands** or **More for this node** | The command of the same purpose, with the same options |
 | Set up your fleet | `cdnfoundry-fleet setup` (with no arguments, choose the terminal wizard) |
 | Save a login for hosts without one | `ssh-defaults --ssh-user root --ssh-port 22`, or `node-ssh` per host |
 | Test connections | `test-connection` |

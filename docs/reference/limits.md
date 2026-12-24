@@ -105,6 +105,19 @@ These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
 | Samples of a difference in the heartbeat | 5, each at most 300 characters; the rejection text at most 500 |
 | A difference counts as one after | 30 seconds, while the log is fully applied |
 
+## Verified crawlers
+
+| Limit | Value |
+| --- | --- |
+| One downloaded address file | 1 MiB, 5,000 networks, 10 seconds, no redirects |
+| Widest network accepted | IPv4 `/12`, IPv6 `/24`; a private or reserved network refuses the whole file |
+| Sudden size change that is refused | Under half or over twice the networks (by more than 10), or under a quarter or over four times the IPv4 addresses |
+| Data set on an edge | One signed document, at most 16 crawlers and 20,000 networks |
+| Download | Every six hours, on the `bulk_maintenance` queue; edges ask for the data set once a minute |
+| User agent read for a crawler name | The first 512 bytes |
+
+See [Verified crawlers](../guides/security.md#verified-crawlers).
+
 ## Regional hubs
 
 | Limit | Value |

@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => page.route('**/assets/season.js', (route) =>
 const pages = [
     ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['topology', '/topology'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
     ['config', '/config'], ['rollback', '/rollback'], ['backups', '/backups'], ['ha', '/ha'], ['secrets', '/secrets'], ['history', '/history'],
-    ['node-detail', '/nodes/pop-singapore-a'],
+    ['node-detail', '/nodes/pop-singapore-a'], ['network', '/network'], ['databases', '/databases'], ['clusters', '/clusters'],
 ] as const;
 
 function collect(page: Page): string[] {
@@ -60,7 +60,7 @@ test('backup history refresh shows full snapshot IDs and remains usable on a pho
 
 test('navigation reaches every page and marks the current one', async ({ page }) => {
     await page.goto('/');
-    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
+    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Network', '/network'], ['Databases', '/databases'], ['Clusters', '/clusters'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
         ['Backups', '/backups'], ['HA', '/ha'], ['Secrets', '/secrets'], ['History', '/history'], ['Overview', '/']] as const) {
         await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}$`));
@@ -131,7 +131,8 @@ test('node page shows the plan with the PoP enrollment step and asks for its loc
 
 test('destructive actions cannot be submitted without their typed confirmation', async ({ page }) => {
     await page.goto('/secrets');
-    const field = page.getByLabel(/Type ROTATE to confirm/);
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Rotate and deploy' }) });
+    const field = form.getByLabel(/Type ROTATE to confirm/);
     await field.fill('yes');
     await page.getByRole('button', { name: 'Rotate and deploy' }).click();
     await expect(page).toHaveURL(/\/secrets$/);
@@ -162,7 +163,8 @@ test('upgrade offers the release of the checkout with one button, and refuses an
     await expect(page.getByRole('button', { name: /^Use release .* for the first install$/ })).toBeVisible();
     await expect(page.getByLabel('Release public key (PEM)')).toBeHidden();
     await page.getByText('I sign releases myself').click();
-    await page.getByLabel('Signed release manifest (JSON)').fill('{"manifest": {"release": "v9"}}');
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Use this manifest' }) });
+    await form.getByLabel('Signed release manifest (JSON)').fill('{"manifest": {"release": "v9"}}');
     await page.getByRole('button', { name: 'Use this manifest' }).click();
     await expect(page.getByRole('alert')).toContainText(/signed|release/);
     await expectAccessible(page);
@@ -601,4 +603,27 @@ test('the deploy page lists its steps, and the navigation has four groups', asyn
     await expect(page.locator('details.step[data-state="open"]').first()).toHaveAttribute('open', '');
     await expect(page.locator('.nav-label')).toHaveText(['Set up', 'Nodes', 'Operate', 'Security']);
     await expectAccessible(page);
+});
+
+test('a command form opens with the keyboard, runs, and shows its output', async ({ page }) => {
+    await page.goto('/nodes');
+    const form = page.getByTestId('command-show-start-order');
+    await form.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('command-show-start-order-submit').click();
+    await expect(page).toHaveURL(/\/jobs\//);
+    await expect(page.getByTestId('job-state')).toContainText('Finished', { timeout: 30_000 });
+    await expect(page.getByTestId('job-log')).toContainText('pop-singapore-a');
+});
+
+test('an open command form is accessible, fits the width, and asks for its word', async ({ page }) => {
+    await page.goto('/databases');
+    await page.getByTestId('command-database-switchover').locator('summary').click();
+    await page.getByTestId('command-configure-database').locator('summary').click();
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page).toHaveScreenshot('databases-open.png', { fullPage: true });
+    await page.getByTestId('command-database-switchover-submit').click();
+    await expect(page).toHaveURL(/\/databases$/);
+    await expect(page.getByTestId('command-database-switchover-confirm')).toBeFocused();
 });

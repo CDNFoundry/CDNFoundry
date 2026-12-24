@@ -168,6 +168,7 @@ class Renderer:
             application_listeners=application.enabled(state),
             octane=octane.enabled(node),
             database_profiles=database_cluster.profiles(state, node) | database_recovery.profiles(state, node),
+            dns_agent=dns_module.agent_runs(state, node),
         )
         if database_cluster.active(state) and node["role"] == "control":
             filtered["services"].pop("control-db", None)
@@ -713,7 +714,7 @@ class Renderer:
                 values["CLICKHOUSE_COLD_ACCESS_KEY"] = self._secret("clickhouse-cold-access-key")
                 values["CLICKHOUSE_COLD_SECRET_KEY"] = self._secret("clickhouse-cold-secret-key")
         values.update(explicit_env)
-        if node["role"] in {"edge", "dns-edge", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
+        if node["role"] in {"edge", "dns-edge", "dns", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
             raise RenderError(
                 f"Node {node['name']} has an edge bootstrap token but no EDGE_ID; configure both credentials together"
             )
@@ -1690,6 +1691,8 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("dns-lightning-primary")
         if dns_module.lightning_enabled(state) and node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns-lightning-node")
+        if dns_module.agent_runs(state, node):
+            profiles.append("dns-agent")
         if node["role"] == "control" and object_store_enabled(state):
             profiles.append("object-store")
         if node["role"] == "control" and store_module.kind(state) == "distributed":

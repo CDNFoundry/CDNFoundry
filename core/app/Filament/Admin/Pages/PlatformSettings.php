@@ -4,14 +4,17 @@ namespace App\Filament\Admin\Pages;
 
 use App\Filament\Admin\Pages\Concerns\BuildsSettingFields;
 use App\Filament\Shared\EarlierValuesAction;
+use App\Support\Crawlers\CrawlerRanges;
 use App\Support\PlatformSettings as SettingsRegistry;
 use App\Support\Protection\Freeze;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -73,11 +76,35 @@ class PlatformSettings extends Page
         $sections = collect($settings->definitions())->map(function (array $definition, string $group): Section {
             $fields = collect($definition['fields'])->map(fn (array $field, string $key) => $this->field("{$group}.{$key}", $field))->all();
 
+            if ($group === 'crawlers') {
+                $fields[] = $this->crawlerLists();
+            }
+
             return Section::make($definition['label'])->description($definition['description'])->schema($fields)->columns(1)->compact()
                 ->extraAttributes(['data-settings-section' => 'settings-'.str_replace('_', '-', $group)]);
         })->values()->all();
 
         return $schema->statePath('data')->components($sections);
+    }
+
+    /** What the platform last read from each operator, shown once the feature is on. */
+    private function crawlerLists(): TextEntry
+    {
+        $reasons = [
+            'unreachable' => 'the operator could not be reached', 'http_status' => 'the operator refused the request', 'too_large' => 'the file is too large',
+            'malformed' => 'the file is not a valid list', 'empty' => 'the list is empty', 'too_many' => 'the list has too many networks',
+            'too_broad' => 'a network is too wide', 'unsafe_network' => 'the list holds a private or reserved network', 'size_change' => 'the list changed size suddenly',
+        ];
+
+        return TextEntry::make('crawler_lists')->label('Address lists')->inlineLabel()->listWithLineBreaks()
+            ->visible(fn (): bool => app(CrawlerRanges::class)->enabled())
+            ->state(fn (): array => array_map(function (array $crawler) use ($reasons): string {
+                $held = $crawler['read_at'] === null ? 'not read yet' : $crawler['networks'].' networks, read '.Carbon::parse($crawler['read_at'])->diffForHumans();
+                $refused = $crawler['failure'] === null ? '' : '. Last try refused: '.($reasons[$crawler['failure']] ?? $crawler['failure']);
+
+                return $crawler['label'].': '.$held.($crawler['read_at'] !== null && ! $crawler['current'] ? ' (stale)' : '').$refused;
+            }, app(CrawlerRanges::class)->status()))
+            ->extraEntryWrapperAttributes(['data-testid' => 'crawler-lists']);
     }
 
     /** @return list<array{id: string, label: string, count: int}> */

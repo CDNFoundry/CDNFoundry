@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
-from . import actions, databases, impact, manifest as mf, provision as tmpfs_material, release_trust as trust, rollout as ro
+from . import actions, databases, dns_distribution, impact, manifest as mf, provision as tmpfs_material, release_trust as trust, rollout as ro
 from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .actions import sync_script
@@ -483,7 +483,7 @@ class FleetEngine:
     # -- actions ----------------------------------------------------------------------------------------
     def _needs_enrollment(self, state: dict[str, Any], name: str) -> bool:
         node = state["nodes"][name]
-        return node["role"] in {"edge", "dns-edge", "hub"} and "EDGE_ID" not in node.get("extra_env", {})
+        return (node["role"] in {"edge", "dns-edge", "hub"} or dns_distribution.needs_agent(state, node)) and "EDGE_ID" not in node.get("extra_env", {})
 
     def bootstrap_plan(self, name: str) -> actions.Plan:
         state = self.state()
@@ -497,7 +497,7 @@ class FleetEngine:
         self.sync_network(log)
         plan = self.bootstrap_plan(name)
         state = self.state()
-        if any(s.kind == "enroll" for s in plan.steps) and not (country and continent):
+        if any(s.kind == "enroll" for s in plan.steps) and state["nodes"][name]["role"] != "dns" and not (country and continent):
             raise ValidationError("A PoP needs its country and continent codes (they place it in Geo-DNS): pass --country and --continent")
         release = self.release_manifest()
         if release is None:
@@ -557,7 +557,7 @@ class FleetEngine:
         return r.ok, "" if r.ok else (r.stderr or r.stdout).strip()[-200:]
 
     def _enroll(self, name: str) -> tuple[bool, str]:
-        """Register the PoP in the control plane, put its cells in the shared pool, and give the node its identity."""
+        """Register the PoP, hub or DNS node in the control plane (a PoP's cells join the shared pool) and give the node its identity."""
         state = self.state()
         control = next((n for n, v in sorted(state["nodes"].items()) if v["role"] == "control"), None)
         targets = self.targets(state)
@@ -568,7 +568,10 @@ class FleetEngine:
         if state["nodes"][name].get("region"):
             # The same region label decides which hubs Fleet offers the PoP, so the panel can count a hub's region.
             command += f" --region={shlex.quote(state['nodes'][name]['region'])}"
-        if state["nodes"][name]["role"] == "hub":
+        if state["nodes"][name]["role"] == "dns":
+            # A DNS node only pulls zones: no cells, pool, service address, or location.
+            command += " --dns"
+        elif state["nodes"][name]["role"] == "hub":
             # A hub relays the change log. It has no cells, no pool, and no service address.
             command += " --hub"
         else:
@@ -589,6 +592,22 @@ class FleetEngine:
         self.store.write_secret("edge-bootstrap-token", token, node=name)
         self._render(state)
         return True, f"enrolled as {edge_id}"
+
+    def enroll_dns_nodes(self, log: Callable[[str], None] | None = None) -> list[str]:
+        """Give an identity to every installed DNS-only host that has none, so its agent can start: the upgrade of a host
+        installed before the agent. A control plane that cannot enroll it yet is reported and nothing else changes."""
+        if self.store.dry_run:
+            return []
+        state, say = self.state(), log or self.say
+        installed, done = self.installed(), []
+        for name, node in sorted(state["nodes"].items()):
+            if name in installed and node.get("enabled", True) and dns_distribution.needs_agent(state, node) and "EDGE_ID" not in node.get("extra_env", {}):
+                self._geo = (None, None)
+                ok, detail = self._enroll(name)
+                say(f"{name}: " + (f"{detail}; its agent starts with the next activation" if ok else f"not enrolled, so it gets no new zones yet ({detail})"))
+                if ok:
+                    done.append(name)
+        return done
 
     def config_plan(self) -> tuple[actions.Plan, dict[str, tuple[str, str]]]:
         state = self.state()
@@ -615,10 +634,12 @@ class FleetEngine:
         changed = {n for n, (old, new) in digests.items() if deployed.get(n, old) != new} | {s.node for s in plan.steps}
         return plan, self.service_plan(changed)
 
-    def apply_config(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
+    def apply_config(self, *, log: Callable[[str], None] | None = None, dns_agents: bool = True) -> actions.Outcome:
         if self.held_rollout():
             raise ValidationError("A rollout in waves is held; resume it with `rollout resume`, or return its hosts with `rollout rollback`, before a config change")
         self.sync_network(log)
+        if dns_agents:
+            self.enroll_dns_nodes(log)
         plan, _ = self.config_plan()
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
@@ -1092,6 +1113,11 @@ class FleetEngine:
             if waves:
                 self.rollout_record().clear()
                 self._rollout_manifest_file().unlink(missing_ok=True)
+            # The control plane now runs the new release, so it can enroll a DNS node that predates the agent.
+            if self.enroll_dns_nodes(say):
+                followed = self.apply_config(log=say, dns_agents=False)
+                if not followed.ok:
+                    say(f"The DNS agent was not started on {followed.failed}: {followed.detail}. Run apply-config after you fix it")
         elif manifest["release"] == old_release:
             # A failed component update leaves the recorded images as they were.
             self.store._write(state)
