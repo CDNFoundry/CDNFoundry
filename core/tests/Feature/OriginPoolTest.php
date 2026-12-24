@@ -128,6 +128,24 @@ class OriginPoolTest extends TestCase
         $this->assertSame(['EU' => $main], $compiled['continents']);
     }
 
+    public function test_a_health_check_is_bounded_and_compiled_with_its_pool(): void
+    {
+        Queue::fake();
+        $this->turnOn();
+        [$owner, $domain, $record] = $this->proxiedRecord();
+        $url = "/api/domains/{$domain->id}/origin-pools";
+        $check = ['path' => '/healthz', 'interval_seconds' => 30, 'failure_threshold' => 3, 'recovery_threshold' => 2, 'hold_down_seconds' => 30];
+
+        foreach ([['path' => "/a\r\nHost: evil"], ['path' => 'healthz'], ['interval_seconds' => 9], ['failure_threshold' => 0], ['hold_down_seconds' => 3601]] as $bad) {
+            $this->actingAs($owner)->postJson($url, [...$this->pool(), 'health_check' => [...$check, ...$bad]])
+                ->assertUnprocessable()->assertJsonValidationErrors('health_check.'.array_key_first($bad));
+        }
+        $id = $this->actingAs($owner)->postJson($url, [...$this->pool(), 'health_check' => $check])->assertCreated()->json('data.id');
+        $record->update(['load_balancing' => ['pools' => [$id]]]);
+
+        $this->assertSame($check, $this->compiled($domain)['load_balancing']['pools'][0]['health_check']);
+    }
+
     public function test_a_record_that_stops_being_proxied_loses_its_pools(): void
     {
         Queue::fake();

@@ -79,6 +79,20 @@ class OriginPoolsRelationManager extends RelationManager
                         Toggle::make('websocket')->label('WebSocket')->default(false),
                     ]),
                 ]),
+            Section::make('Health check')->compact()->description('The edges request a path from every origin and leave out one that fails, before visitors reach it. A 2xx or 3xx answer is healthy.')
+                ->columns(['default' => 1, 'sm' => 2])->schema([
+                    Toggle::make('health_check_enabled')->label('Check the origins')->live()->columnSpanFull(),
+                    TextInput::make('health_check.path')->label('Path')->required()->maxLength(1024)->regex('/^\/[!-~]*$/D')->default('/')
+                        ->visible(fn (Get $get): bool => (bool) $get('health_check_enabled')),
+                    ...array_map(fn (array $field): TextInput => TextInput::make('health_check.'.$field[0])->label(FilamentHelp::label($field[1], $field[2]))
+                        ->integer()->required()->minValue($field[3])->maxValue($field[4])->default($field[5])
+                        ->visible(fn (Get $get): bool => (bool) $get('health_check_enabled')), [
+                            ['interval_seconds', 'Interval (seconds)', 'How often each edge cell asks.', 10, 3600, 30],
+                            ['failure_threshold', 'Failures to leave out', 'Failed checks or requests in a row.', 1, 20, 3],
+                            ['recovery_threshold', 'Successes to return', 'Good checks in a row.', 1, 20, 2],
+                            ['hold_down_seconds', 'Hold-down (seconds)', 'An origin stays out at least this long.', 5, 3600, 30],
+                        ]),
+                ]),
         ]);
     }
 
@@ -122,7 +136,9 @@ class OriginPoolsRelationManager extends RelationManager
     /** @return array<string, mixed> */
     private function formState(OriginPool $pool): array
     {
-        return ['origins' => $pool->origins->map(fn ($origin): array => [...$origin->endpoint, 'weight' => $origin->weight, 'enabled' => $origin->enabled])->all()];
+        return ['health_check_enabled' => $pool->health_check !== null, 'health_check' => $pool->health_check ?? [
+            'path' => '/', 'interval_seconds' => 30, 'failure_threshold' => 3, 'recovery_threshold' => 2, 'hold_down_seconds' => 30,
+        ], 'origins' => $pool->origins->map(fn ($origin): array => [...$origin->endpoint, 'weight' => $origin->weight, 'enabled' => $origin->enabled])->all()];
     }
 
     private function save(?OriginPool $pool, array $data): OriginPool
@@ -137,6 +153,8 @@ class OriginPoolsRelationManager extends RelationManager
 
             return $origin;
         }, $data['origins'] ?? []));
+        $data['health_check'] = ($data['health_check_enabled'] ?? false) ? $data['health_check'] : null;
+        unset($data['health_check_enabled']);
         try {
             [$saved] = LoadBalancing::savePool($this->domain(), $pool, $data, auth()->user(), request()->ip());
         } catch (ValidationException $exception) {

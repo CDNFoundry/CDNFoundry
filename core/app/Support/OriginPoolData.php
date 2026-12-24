@@ -26,7 +26,7 @@ final class OriginPoolData
 
     public const NAME_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}$/';
 
-    /** @return array{name: string, origins: list<array{weight: int, enabled: bool, endpoint: array<string, mixed>}>} */
+    /** @return array{name: string, health_check: array<string, int|string>|null, origins: list<array{weight: int, enabled: bool, endpoint: array<string, mixed>}>} */
     public static function validate(array $input): array
     {
         $data = Validator::make($input, [
@@ -35,6 +35,13 @@ final class OriginPoolData
             'origins.*' => ['array'],
             'origins.*.weight' => ['required', 'integer', 'between:1,100'],
             'origins.*.enabled' => ['sometimes', 'boolean'],
+            'health_check' => ['sometimes', 'nullable', 'array'],
+            // Written into the request line, so only visible ASCII is accepted.
+            'health_check.path' => ['required_with:health_check', 'string', 'regex:/^\/[!-~]*$/D', 'max:1024'],
+            'health_check.interval_seconds' => ['required_with:health_check', 'integer', 'between:10,3600'],
+            'health_check.failure_threshold' => ['required_with:health_check', 'integer', 'between:1,20'],
+            'health_check.recovery_threshold' => ['required_with:health_check', 'integer', 'between:1,20'],
+            'health_check.hold_down_seconds' => ['required_with:health_check', 'integer', 'between:5,3600'],
         ])->validate();
         $origins = [];
         $errors = [];
@@ -64,7 +71,12 @@ final class OriginPoolData
             throw ValidationException::withMessages($errors);
         }
 
-        return ['name' => $data['name'], 'origins' => $origins];
+        $check = is_array($input['health_check'] ?? null) ? [
+            'path' => $data['health_check']['path'],
+            ...array_map(intval(...), Arr::only($data['health_check'], ['interval_seconds', 'failure_threshold', 'recovery_threshold', 'hold_down_seconds'])),
+        ] : null;
+
+        return ['name' => $data['name'], 'health_check' => $check, 'origins' => $origins];
     }
 
     /**
@@ -123,7 +135,7 @@ final class OriginPoolData
             $pool = $pools->get($id);
             $origins = $pool?->origins->where('enabled', true)->map(fn (OriginPoolOrigin $origin): array => [...$origin->endpoint, 'weight' => $origin->weight])->values()->all() ?? [];
             if ($origins !== []) {
-                $compiled[] = ['id' => $pool->id, 'origins' => $origins];
+                $compiled[] = ['id' => $pool->id, ...($pool->health_check === null ? [] : ['health_check' => $pool->health_check]), 'origins' => $origins];
             }
         }
 
@@ -134,7 +146,7 @@ final class OriginPoolData
     public static function present(OriginPool $pool): array
     {
         return [
-            'id' => $pool->id, 'name' => $pool->name,
+            'id' => $pool->id, 'name' => $pool->name, 'health_check' => $pool->health_check,
             'origins' => $pool->origins->map(fn ($origin): array => [...$origin->endpoint, 'weight' => $origin->weight, 'enabled' => $origin->enabled])->values()->all(),
             'created_at' => $pool->created_at, 'updated_at' => $pool->updated_at,
         ];
