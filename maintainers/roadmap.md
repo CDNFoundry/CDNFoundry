@@ -630,9 +630,12 @@ A cached request costs about 344 to 384 µs of CPU on the benchmark host, which 
 Two of six sample normal paths matched the combined pattern, because some texts are as short as `/api/`. Those requests also pay for the
 full comparison, which was not measured.
 
-### FEAT-16: OpenTelemetry export of logs and traces
+### FEAT-16: OpenTelemetry export of logs
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs are built first, traces second.
+Status: **the export of logs is implemented on `dev`, off by default; traces are dropped** (25 December 2026). Planned for
+2.12.0. Admitted by the owner on 2026-12-23. A traced request cost 17.0 to 20.5 microseconds more cell CPU against a budget of
+15, so the owner's rule removed traces; the numbers are in the [trace export budget](records/trace-export-budget.md). The rows
+about traces below describe what was planned and is not built.
 
 | Field | Content |
 | --- | --- |
