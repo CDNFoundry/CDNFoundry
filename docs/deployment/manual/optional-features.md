@@ -45,6 +45,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Private links between hosts](#private-links) | All | WireGuard |
 | [Your own management certificate](#own-certificates) | Control, monitoring | Override |
 | [Row sampling](#row-sampling) | Panel | Nothing to install |
+| [ClickHouse cluster and hub telemetry](#clickhouse-cluster) | Monitoring, hubs, edges | Needs Fleet |
 | [Octane mode](#octane) | Control, application | Extra Compose file and profile |
 
 ::: warning Checked against the files, not run
@@ -335,7 +336,9 @@ services:
   scheduler: *pooled
 ```
 
-Then `dc --profile db-pooler --profile control up -d --wait`. On an application node use `--profile application` instead of `control`, add `db-pooler: { extra_hosts: ["control-db=10.213.0.1"] }` to the override. The five services are the ones that connect to the database; check after an upgrade that no new one was added. **Check:** `dc --profile db-pooler exec -T db-pooler pg_isready -h 127.0.0.1` reports accepting, and the panel loads. **Off:** remove the override and recreate.
+Then `dc --profile db-pooler --profile control up -d --wait`. On an application node use `--profile application` instead of `control`, add `db-pooler: { extra_hosts: ["control-db=10.213.0.1"] }` to the override. The five services are the ones that connect to the database; check after an upgrade that no new one was added. **Check:** `dc --profile db-pooler exec -T db-pooler pg_isready -h 127.0.0.1` reports accepting, and the panel loads. **Off:** remove the override, recreate with `dc --profile control up -d --wait`, then stop the pooler with `dc --profile db-pooler stop db-pooler`.
+
+Both changes recreate the application containers, and the panels do not answer for a minute or two. If `up` stops with `web` reported as unhealthy, run the same command again once `core` is healthy.
 
 ## Private links between hosts {#private-links}
 
@@ -365,6 +368,12 @@ Name each file after the name it serves: `control-`, `telemetry-`, or `grafana-`
 The panels and the API answer faster, at the price of about 1 GB more memory on the host. [Octane mode](../../operations/octane.md) says who needs it and what happens when it fails.
 
 By hand it differs from the other features: you add `compose.octane.yml` and the `octane` profile to the `dc` shortcut, and you start it with two `up` commands, not one. Use [the commands for a manual installation](../../operations/octane.md#a-manual-compose-installation). Do one control or application host at a time.
+
+## ClickHouse cluster and hub telemetry {#clickhouse-cluster}
+
+One ClickHouse server is one copy of your request logs, and every edge writes to it directly. Two options change that: edges send their records through the regional hubs, and ClickHouse runs as a replicated cluster.
+
+**Both need Fleet.** `compose.prod.yml` has no services for them, and these pages give no manual steps. Fleet renders the configuration, converts the tables, and moves replicas. A manual installation keeps one ClickHouse server and works without either option. To use them, run your hosts with Fleet, as described in [telemetry through hubs and a ClickHouse cluster](../../operations/clickhouse-cluster.md).
 
 ## Row sampling {#row-sampling}
 

@@ -564,7 +564,7 @@ On the control node set `CLICKHOUSE_URL` to `http://clickhouse:8123` (same host)
 
 **Check:** Grafana shows every data source working, and in Prometheus **Status → Targets** all targets are up. [Monitoring](../../operations/monitoring.md) lists the alerts.
 
-<!-- ClickHouse cluster: the manual steps for a ClickHouse cluster belong here, after that feature is merged. -->
+A replicated ClickHouse cluster and telemetry through hubs [need Fleet](optional-features.md#clickhouse-cluster). By hand you run one ClickHouse server.
 
 ## Monitoring members {#monitoring-members}
 
