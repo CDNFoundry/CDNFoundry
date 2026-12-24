@@ -38,7 +38,7 @@ from the collector's own settings and never reads them from the event.
 | `origin_role` | `primary` or `backup` (8 characters) |
 | `origin_transition` | stable reason, 32 characters; `none` when the request stayed on its origin, and on TLS events. Rows written by older collectors can hold an empty value instead, so the failover views and the `OriginFailover` alert count neither |
 | `security_action` | low-cardinality string, 24 characters |
-| `security_reason` | low-cardinality string, 64 characters; a request let through can name one too, such as `crawler_challenge_skipped` or `crawler_false` |
+| `security_reason` | low-cardinality string, 64 characters; a request let through can name one too, such as `crawler_challenge_skipped` `crawler_false`, or `virtual_patch_log`. For a virtual patch match, `security_rule` holds the CVE |
 | `request_rule` | Up to eight comma-separated `redirect:id`, `rewrite:id`, `header:id`, or `cache:id` entries; at most 256 characters. Empty when no rule acted or the value failed validation |
 | `shadow_rule` | Up to eight comma-separated references (`r3` for a domain rule, `5` for a platform rule) of the shadow rules that matched the request; at most 128 characters. Empty when none matched or the value failed validation. The hourly table `rule_matches_hourly` counts these and the enforced `security_rule` by rule and mode |
 | `challenge_stage` | `page` when the request was answered with the browser check page, `solved` when it was an accepted answer to the check, empty otherwise and on rows written before the column existed. Anything else fails validation and is emptied |

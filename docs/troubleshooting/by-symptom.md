@@ -100,6 +100,17 @@ The site answers `403`, `415` or `503` to a file upload on a domain that uses up
 **Fix:** switch the domain to Observe while you find out why, or change the path's settings.
 Details: [Upload scanning](../guides/upload-scanning.md#refusals).
 
+## A normal request is recorded as a virtual patch match
+
+1. Open the domain's **Security events** and find the reason **Virtual patch matched, logged**. The rule is the CVE. In this release the
+   request was not refused: patches only log.
+2. If you do not run the software named for that CVE on the [patch list](../reference/virtual-patches.md), or your software is
+   already updated, open the **Virtual patches** sheet, tick that CVE under **Turn off patches**, and choose **Save**.
+3. Report the match to whoever runs your platform, with the CVE, the method, and the path. A patch that matches normal requests
+   should be removed from the next release.
+4. If you see a refusal (status 403) and no patch match, look at **Security events** for the reason: it comes from another
+   control, such as a firewall rule or the managed WAF.
+
 ## A search or AI crawler is challenged or blocked
 
 1. Open the domain and read the **Verified crawlers** row on the **Protection** card. The crawler's group must be on. If the row
@@ -339,6 +350,7 @@ different menus. Check the condition before you suspect a fault:
 | **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |
 | **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. None does today |
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
+| **Virtual patches** button on a domain | **Platform settings → Virtual patches** is on, or the domain already has a choice |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |

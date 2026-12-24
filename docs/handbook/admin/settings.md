@@ -23,7 +23,7 @@ The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
 logs, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
-Active origin monitoring, Verified crawlers, Public response headers, and Proxy defaults. **Search
+Active origin monitoring, Verified crawlers, Virtual patches, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
 1. Change the fields you need. A value outside its limits is refused, with the
@@ -65,6 +65,14 @@ platform serves while you examine an incident.
 
 See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
 [settings reference](../../reference/platform-settings.md#verified-crawlers).
+
+**Virtual patches** lets domains run narrow rules against known vulnerabilities. It is off at first.
+
+1. Turn on **Offer virtual patches** and choose **Save changes**.
+2. It took effect when a domain's **Protection** card offers **Set up** on the **Virtual patches** row.
+3. Turning it off stops every patch once the edges have the new configuration, within about a minute.
+
+See [Virtual patches](../../guides/security.md#virtual-patches).
 
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per

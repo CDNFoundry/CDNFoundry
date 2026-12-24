@@ -579,6 +579,17 @@ and `POST /api/admin/crawlers/refresh` queues a download now.
 If a list really did become much smaller or larger, check it at the operator, then accept it with
 `cdnf:crawlers:refresh --accept-size-change=<crawler>`, such as `--accept-size-change=bingbot`.
 
+## Virtual patches
+
+Narrow rules against known vulnerabilities. See [Virtual patches](../guides/security.md#virtual-patches).
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+
+With `enabled` off, no patch runs on any domain, whatever the domain chose. A change sends new configuration to the edges. The
+domain's choice is kept and applies again when you turn the switch on.
+
 ## Public response headers
 
 | Field | Default | Allowed |

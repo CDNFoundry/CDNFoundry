@@ -610,6 +610,62 @@ acts after your own rules, so a client that an `allow` rule trusts is not touche
 **Privacy and load.** The edge compares the address only when the user agent names one of the crawlers. No request waits for a
 download or a DNS lookup, and no visitor address is sent to any operator.
 
+### Virtual patches
+
+**You need:** an administrator to turn it on for the platform, then edit rights on the domain.
+
+A virtual patch is one narrow rule that recognizes a request trying one known software vulnerability (a CVE). It buys time
+until you update the software. It does not fix the software.
+
+**Example.** Your shop in Frankfurt runs a GitLab server behind the CDN, and a flaw is published that one crafted request can
+use. You cannot update before the weekend. With virtual patches on, a request that has the shape of that attack is recorded
+under **Security events** with its CVE, so you can see whether anyone is trying it. Other requests are not touched.
+
+**What happens when it fails.** A patch can miss an attack written in another way, so a quiet log does not mean the software
+is safe. If the data set in an edge image cannot be used, that image fails to build. A cell that still cannot load it serves
+your site without patches. It never stops serving because of a patch.
+
+**Who needs it.** A domain that runs software on the [patch list](../reference/virtual-patches.md) and cannot always update
+it at once. Leave it off for a static site or for software that is not on the list: it can protect nothing there.
+
+**In this release a match is only logged.** The request still reaches your origin. **Block** is built but refused with
+`virtual_patch_block_not_approved` until accuracy limits for blocking are approved.
+
+**Turn it on.**
+
+1. An administrator turns on **Offer virtual patches** under **Platform settings → Virtual patches**.
+2. On the domain, choose **Set up** on the **Virtual patches** row of the **Protection** card.
+3. Choose **Save**. All patches in the release then run. Under **Turn off patches** you can tick the ones you do not want.
+4. It took effect when the row reads *Logging* and **Latest change** shows *Live*.
+
+To stop, open the sheet and choose **Turn off**. To stop every patch on every domain, an administrator turns off **Offer
+virtual patches**. Edges follow within about a minute.
+
+The API is `GET`, `PUT`, and `DELETE /api/domains/{domain}/security/virtual-patches`:
+
+```sh
+curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/security/virtual-patches" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"action": "log", "off": []}'
+```
+
+**What a patch reads.** A patch looks at the path first. Only when the path has the fixed text of some patch does the edge
+look further, at the query, some headers, or the body, as that patch needs. The body is read only when it is complete, not
+compressed, and within the domain's WAF body limit (at most 1 MiB). It reads form fields, JSON strings and booleans, and the
+fields of a file upload, never the files. A larger or compressed body is not inspected.
+
+**Order.** Patches run after your firewall rules and rate limits. A request that an `allow` rule trusts, or that a
+`skip_managed` rule takes out of managed inspection, is not checked. Patches work with the managed WAF on or off.
+
+**Telemetry.** A match is a security event with the reason `virtual_patch_log` and the CVE as its rule. It never leads to an
+automatic block of an address.
+
+**Where the rules come from.** They are converted from the CrowdSec Hub and ship inside each release. Edges never download
+rules, so a new patch arrives with a new release. A rule that cannot be converted exactly is left out, and so are rules for
+products that are not usually put behind a CDN, and rules that were likely to match normal requests. A vulnerability whose
+attack has no fixed path text is not covered.
+
 ### Platform reputation (shadow)
 
 A domain can opt in to platform reputation in the domain's Security section, or with `PUT /api/domains/{id}/reputation-sharing` and `{"enabled": true}`. In this stage it records and never acts: no cell receives a list, and no request to any domain is challenged or blocked because of it.
