@@ -13,9 +13,16 @@ single source of truth; `make version-check` enforces it.
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
   you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+- **Everything Fleet can do, in Fleet web.** Every command and option of the command line now has a form in Fleet web: database
+  failover, the private network, host network mode, the packet filter, the clusters, upgrades and more. The few options that
+  cannot have a form, such as a path on your computer, are left out with a written reason. A form that changes something asks you to type a word first.
+  After you add the nodes for a feature, the Overview offers the next step. See [Fleet web](docs/operations/fleet-web.md).
 
 ### Fixed
 
+- **A DNS-only node gets its zones with the default zone transfers.** Nothing set up the transfers on such a node, so it
+  received no new zones, and 2.11.0 refused to add one. Fleet now installs a small zone agent on it, on a new installation and
+  on an upgrade. See [Node changes](docs/operations/node-changes.md).
 - **Stopped background work shows on the health page.** A stopped scheduler, usage builds that stopped, and a backup that
   is too old now show as degraded. Before, these three checks stayed healthy whatever the age was.
 - **Notices reach the bell of the admin panel.** Notices about certificates that failed or expire soon waited on a queue that
