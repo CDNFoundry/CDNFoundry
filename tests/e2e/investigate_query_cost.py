@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""What the Investigate queries cost over 10 million stored requests, on a disposable ClickHouse.
+"""What the Investigate report costs over 10 million stored requests, on a disposable ClickHouse.
 
-Starts a throwaway ClickHouse (1 GB) on its own network, applies docker/clickhouse/init.sql, stores generated requests of
-1,000 domains spread over 7 days, and runs the AnalyticsStore queries of one report through PHP with the shipped limits.
-It reads rows, time and memory from ClickHouse's query log. It requires that the searches for one address and one request
-ID read under a tenth of the table through their indexes, and that no query fails. On 2 CPUs and 1 GB this is not met
-yet: some searches of all domains over 7 days reach the 3 second limit and the report says that part is unavailable. The development stack is only used for
-the core image; no development data is read or written.
+Starts a throwaway ClickHouse (1 GB, 2 CPUs) on its own network, applies docker/clickhouse/init.sql, stores generated requests
+of 1,000 domains spread over 7 days, and builds real reports through App\\Support\\Investigate\\Investigation with the shipped
+limits, as an administrator and as a domain user. The report decides which cases exist: a domain user's address is widened to
+the masked network, a URL or domain is read in one domain, and a network or AS number over all domains is cut to 24 hours.
+Each query's rows, time and memory come from ClickHouse's query log. It requires that every part of every report answers, and
+that the searches for one address or one request ID read under a tenth of the table per query. The development stack is only
+used for the core image; no development data is read or written.
 
-    python3 tests/e2e/investigate_query_cost.py [--rows 10000000]
+    python3 tests/e2e/investigate_query_cost.py [--rows 10000000] [--index-granularity N]
 """
 from __future__ import annotations
 
@@ -28,37 +29,40 @@ BATCH = 200_000
 
 PHP = r"""
 use App\Models\Domain;
-use App\Support\AnalyticsStore;
+use App\Models\User;
+use App\Support\Investigate\Investigation;
 use App\Support\Investigate\Subject;
-use Carbon\CarbonImmutable;
+use App\Support\PlatformSettings;
 if (config('database.default') !== 'sqlite' || config('database.connections.sqlite.database') !== ':memory:') {
     throw new RuntimeException('Refusing to run outside in-memory SQLite.');
 }
 Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+app(PlatformSettings::class)->row('investigate')->update(['values' => ['enabled' => true, 'searches_per_minute' => 100000]]);
 Domain::query()->insert(['id' => 7, 'name' => 'd7.example', 'display_name' => 'd7.example', 'revision' => 1, 'lifecycle_state' => 'active',
     'created_at' => now()->subYear(), 'updated_at' => now()]);
-$one = Domain::query()->findOrFail(7);
-$store = app(AnalyticsStore::class);
-$now = CarbonImmutable::now('UTC');
-$subjects = ['address' => '%(address)s', 'network' => '%(network)s', 'asn' => 'AS64500', 'url' => 'https://d7.example/p1', 'request' => '%(request)s', 'domain' => 'd7.example'];
-foreach (['24h' => 1, '7d' => 7] as $window => $days) {
-    $range = ['from' => $now->subDays($days), 'to' => $now->addMinute(), 'raw' => true];
-    foreach ($subjects as $type => $value) {
-        $subject = Subject::parse($value);
-        foreach ($type === 'domain' ? ['domain' => [$one]] : ['platform' => null, 'one domain' => [$one]] as $scope => $domains) {
-            $domains = $type === 'domain' ? $one : $domains;
-            foreach (['totals' => fn () => $store->subjectTotals($domains, $range, $subject), 'paths' => fn () => $store->subjectBreakdown($domains, $range, $subject, 'path'),
-                'decisions' => fn () => $store->subjectDecisions($domains, $range, $subject), 'requests' => fn () => $store->subjectRequests($domains, $range, $subject)] as $query => $run) {
-                $comment = "{$type}|{$window}|{$scope}|{$query}";
-                $started = hrtime(true);
-                try {
-                    $run();
-                    $ok = true;
-                } catch (App\Exceptions\AnalyticsUnavailableException) {
-                    $ok = false;
-                }
-                echo 'QUERY '.json_encode(['case' => $comment, 'ok' => $ok, 'ms' => intdiv(hrtime(true) - $started, 1000000)])."\n";
+$account = fn (string $type): User => User::query()->forceCreate(['name' => $type, 'email' => $type.'@example.test', 'password' => bcrypt(Illuminate\Support\Str::random(32)), 'type' => $type]);
+$admin = $account('admin');
+$user = $account('user');
+Illuminate\Support\Facades\DB::table('domain_user')->insert(['domain_id' => 7, 'user_id' => $user->id, 'created_at' => now()]);
+$subjects = ['address' => '%(address)s', 'network' => '%(network)s', 'asn' => 'AS64500', 'request' => '%(request)s', 'url' => 'https://d7.example/p1', 'domain' => 'd7.example'];
+foreach (['24h', '7d'] as $asked) {
+    foreach (['admin' => $admin, 'domain user' => $user] as $role => $viewer) {
+        foreach ($subjects as $type => $value) {
+            // A URL or domain reads one domain for anyone, so it is measured once.
+            if ($role === 'admin' && ($type === 'url' || $type === 'domain')) {
+                continue;
             }
+            $started = microtime(true);
+            $report = app(Investigation::class)->report($viewer, Subject::parse($value), $asked);
+            $ended = microtime(true);
+            $states = [];
+            foreach (['traffic', 'decisions', 'requests', 'dns'] as $part) {
+                $states[$part] = $report[$part]['state'];
+            }
+            echo 'CASE '.json_encode(['case' => "{$type}|{$asked}|{$role}", 'type' => $report['subject']['type'], 'window' => $report['window'],
+                'states' => $states, 'ms' => (int) (($ended - $started) * 1000), 'started' => $started, 'ended' => $ended])."\n";
+            // A query the report gave up on may still be running; it must not slow the next case.
+            usleep(in_array('unavailable', $states, true) ? 3500000 : 50000);
         }
     }
 }
@@ -97,7 +101,8 @@ def seed(rows: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--rows', type=int, default=10_000_000)
-    rows = parser.parse_args().rows
+    parser.add_argument('--index-granularity', type=int, help='rebuild the two search indexes with this granularity, to compare')
+    options = parser.parse_args()
     try:
         run('docker', 'network', 'create', NETWORK)
         run('docker', 'run', '-d', '--name', CLICKHOUSE, '--network', NETWORK, '--memory', '1g', '--cpus', '2', '--ulimit', 'nofile=262144:262144',
@@ -107,34 +112,44 @@ def main() -> None:
                 break
             time.sleep(1)
         clickhouse('', stdin=(ROOT / 'docker/clickhouse/init.sql').read_text())
+        if options.index_granularity:
+            for index, column in (('client_address', 'client_ip'), ('request_identity', 'request_id')):
+                clickhouse(f'ALTER TABLE cdnf.edge_events DROP INDEX {index}')
+                clickhouse(f'ALTER TABLE cdnf.edge_events ADD INDEX {index} {column} TYPE bloom_filter(0.01) GRANULARITY {options.index_granularity}')
         # The report reads the stored events only, so the rollup views are dropped to seed within the memory limit.
         for view in clickhouse("SELECT name FROM system.tables WHERE database = 'cdnf' AND engine = 'MaterializedView'").split():
             clickhouse(f'DROP VIEW cdnf.{view}')
-        seed(rows)
+        seed(options.rows)
         stored = int(clickhouse('SELECT count() FROM cdnf.edge_events'))
-        address, request = clickhouse('SELECT client_ip, request_id FROM cdnf.edge_events WHERE domain_id = 7 LIMIT 1 FORMAT TabSeparated').split('\t')
+        print('index|granularity|size bytes|table bytes on disk')
+        print(clickhouse("SELECT name, granularity, data_compressed_bytes, (SELECT sum(bytes_on_disk) FROM system.parts WHERE database = 'cdnf' AND table = 'edge_events' AND active) "
+                         "FROM system.data_skipping_indices WHERE table = 'edge_events' AND name IN ('client_address', 'request_identity') FORMAT TabSeparated").replace('\t', '|'))
+        address, request = clickhouse('SELECT client_ip, request_id FROM cdnf.edge_events WHERE domain_id = 7 ORDER BY request_id LIMIT 1 FORMAT TabSeparated').split('\t')
         network = address.rsplit('.', 1)[0] + '.0/24'
         run(*COMPOSE, 'run', '-d', '--no-deps', '--name', CORE, '-e', f'CLICKHOUSE_URL=http://{CLICKHOUSE}:8123', '-e', 'CLICKHOUSE_USER=cdnf',
             '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_CLUSTER=', '--entrypoint', 'sleep', 'core', '600')
         run('docker', 'update', '--memory', '768m', '--memory-swap', '768m', '--cpus', '2', CORE)
         run('docker', 'network', 'connect', NETWORK, CORE)
-        clickhouse('SYSTEM FLUSH LOGS; TRUNCATE TABLE system.query_log')
-        result = run('docker', 'exec', CORE, 'php', 'artisan', 'tinker', '--execute', PHP % {'address': address, 'network': network, 'request': request}, check=False)
-        cases = [json.loads(line.removeprefix('QUERY ')) for line in result.stdout.splitlines() if line.startswith('QUERY ')]
-        assert cases, (result.stdout[-3000:], result.stderr[-3000:])
         clickhouse('SYSTEM FLUSH LOGS')
-        log = [json.loads(row) for row in clickhouse(
-            "SELECT read_rows, query_duration_ms, memory_usage, exception_code FROM system.query_log WHERE type != 'QueryStart' "
-            "AND query LIKE '%edge_events%' AND query_kind = 'Select' AND query NOT LIKE '%system.query_log%' ORDER BY event_time_microseconds FORMAT JSONEachRow").splitlines()]
-        assert len(log) == len(cases), (len(log), len(cases))
-        print(f'stored rows: {stored}\nsearch|range|scope|query|answered|read rows|ms|memory MiB')
+        result = run('docker', 'exec', CORE, 'php', 'artisan', 'tinker', '--execute', PHP % {'address': address, 'network': network, 'request': request}, check=False)
+        cases = [json.loads(line.removeprefix('CASE ')) for line in result.stdout.splitlines() if line.startswith('CASE ')]
+        assert len(cases) == 20, (len(cases), result.stdout[-3000:], result.stderr[-3000:])
+        clickhouse('SYSTEM FLUSH LOGS')
+        print(f'stored rows: {stored}\nsearch|asked|viewer|read window|report ms|unavailable parts|queries|most rows one query read|most memory MiB')
         failed = []
-        for case, entry in zip(cases, log):
-            print(f"{case['case']}|{'yes' if case['ok'] else 'NO'}|{entry['read_rows']}|{entry['query_duration_ms']}|{int(entry['memory_usage']) / 1048576:.0f}")
-            indexed = case['case'].split('|')[0] in ('address', 'request')
-            if not case['ok'] or (indexed and int(entry['read_rows']) > stored / 10):
-                failed.append(case['case'])
-        assert not failed, f'unanswered, or an indexed search that read more than a tenth of the table: {failed}'
+        for case in cases:
+            entry = json.loads(clickhouse(
+                "SELECT count() AS queries, max(read_rows) AS rows, max(memory_usage) AS memory FROM system.query_log WHERE type != 'QueryStart' AND query_kind = 'Select' "
+                "AND has(tables, 'cdnf.edge_events') AND toUnixTimestamp64Micro(query_start_time_microseconds) BETWEEN "
+                f"{int(case['started'] * 1e6)} AND {int(case['ended'] * 1e6)} FORMAT JSONEachRow"))
+            missing = [part for part, state in case['states'].items() if state == 'unavailable']
+            print(f"{case['case']}|{case['window']}|{case['ms']}|{','.join(missing) or 'none'}|{entry['queries']}|{entry['rows']}|{int(entry['memory']) / 1048576:.0f}")
+            indexed = case['type'] in ('address', 'request')
+            if missing:
+                failed.append(f"{case['case']}: {','.join(missing)} unavailable")
+            if int(entry['queries']) == 0 or (indexed and int(entry['rows']) > stored / 10):
+                failed.append(f"{case['case']}: {entry['queries']} queries, {entry['rows']} rows read by one")
+        assert not failed, 'not met:\n' + '\n'.join(failed)
         print('e2e investigate query cost passed')
     finally:
         run('docker', 'rm', '-f', CORE, CLICKHOUSE, check=False)
