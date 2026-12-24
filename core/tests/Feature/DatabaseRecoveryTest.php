@@ -52,6 +52,8 @@ class DatabaseRecoveryTest extends TestCase
 
     public function test_the_recorded_facts_are_exported_and_age_when_the_service_stops(): void
     {
+        // Ages are whole seconds: the clock must not move between writing the facts and reading them.
+        $this->freezeSecond();
         DB::table('database_recovery_status')->insert(['id' => 1, 'updated_at' => now(), 'data' => json_encode([
             'log_stored_at' => now()->subSeconds(30)->timestamp, 'newest_copy_at' => now()->subSeconds(120)->timestamp, 'copies' => 4,
             'waiting_log_bytes' => 16777216, 'trial_at' => now()->subSeconds(600)->timestamp, 'trial_ok' => false, 'trial_seconds' => 12.5,
