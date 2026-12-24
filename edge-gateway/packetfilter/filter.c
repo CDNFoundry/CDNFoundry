@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0 OR Apache-2.0
+//go:build ignore
+
+// The line above keeps this BPF source out of the Go build, which refuses C files next to Go files; the image compiles it with clang.
 // Early packet filter for edge and DNS hosts. It drops packets that no correct stack sends and limits new TCP
 // connections and UDP packets per source (IPv4 address, IPv6 /64). Everything else reaches the kernel unchanged.
 // It cannot absorb a flood larger than the uplink, and sources spread over many addresses are not held back.
