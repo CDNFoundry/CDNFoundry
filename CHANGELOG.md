@@ -59,9 +59,9 @@ single source of truth; `make version-check` enforces it.
 - **An optional Octane mode**, off by default: `cdnfoundry-fleet update-node --node NAME --application-server octane`
   serves the panels and the API of a control or application node from a loaded application, using more memory. See
   [Octane mode](docs/operations/octane.md).
-- **An optional packet filter for edge and DNS hosts**, off by default: `cdnfoundry-fleet packet-filter`. It drops
+- **An optional XDP packet filter for edge and DNS hosts**, off by default: `cdnfoundry-fleet packet-filter`. It drops
   malformed packets and limits new connections and UDP packets per source. It does not absorb a flood larger than the
-  uplink. See [Fleet engine](docs/operations/fleet-engine.md).
+  uplink. See [Packet filter](docs/operations/fleet-engine.md#packet-filter).
 - **An optional purge log**, off by default. Edges can read URL and domain purges from one signed log and keep them in
   their runtime store, instead of receiving one task for each purge. See [Cache](docs/guides/cache.md).
 - **Optional application nodes**, off by default. Run the panels, the API and the workers on more hosts behind the control
@@ -71,7 +71,7 @@ single source of truth; `make version-check` enforces it.
   serve their pool's addresses directly, without the gateway relay, which lowers the CPU cost of each request. See
   [Edge host network mode](docs/operations/edge-host-network.md).
 - **Optional automatic database failover and connection pooling**, off by default: `cdnfoundry-fleet database`. A
-  synchronous standby takes over when the primary PostgreSQL fails, with three voting members so two hosts never both
+  synchronous standby takes over when the primary PostgreSQL fails (Patroni and etcd, with PgBouncer for pooling), with three voting members so two hosts never both
   accept writes. See [Database failover](docs/operations/database-failover.md).
 - **Optional request row sampling per domain**, off by default. An administrator can keep every error and security event
   and only a share of the other request rows. Totals, analytics and usage still count every request; log push and exports
