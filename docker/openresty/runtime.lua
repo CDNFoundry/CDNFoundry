@@ -816,6 +816,10 @@ local function enforce_challenge(config, incident, client, trusted)
     end
     -- Named here because a refusal ends the request: nothing after this function runs for a challenged visitor.
     if ngx.ctx.false_crawler then record_security_event("crawler_false_challenge") end
+    if ngx.ctx.challenge_rule then
+        ngx.var.cdn_security_rule = ngx.ctx.challenge_rule
+        record_security_event(ngx.ctx.challenge_rule_reason)
+    end
     -- Only a person's page load gets the challenge; every other request without a token is refused, so a script never reaches the origin.
     local accepts_html = (method == "GET" or method == "HEAD") and (ngx.var.http_accept or ""):find("text/html", 1, true)
     if not accepts_html then
@@ -3784,11 +3788,14 @@ function M.access()
         and (security_has_challenge_rule(rules) or M.crawler_challenges(security))) then
         -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
         local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
-        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
-        if challenged then
-            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge") end
-            return challenged
+        -- Named for enforce_challenge: a refusal ends the request there, so nothing after the call runs for a challenged visitor.
+        if rule_challenge then
+            ngx.ctx.challenge_rule = rule_ref(rule_challenge)
+            ngx.ctx.challenge_rule_reason = rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge"
         end
+        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
+        if challenged then return challenged end
+        ngx.ctx.challenge_rule = nil
     end
     if incident and incident.challenge == true then
         if crawler and crawler.verdict == "verified" and security.crawlers[crawler.group] == true then

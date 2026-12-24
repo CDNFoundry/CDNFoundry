@@ -129,6 +129,8 @@ DOMAINS = {
     # No incident: the two sides of the processor comparison.
     "off.crawler.test": (807, None),
     "on.crawler.test": (808, {"search": True, "ai": True, "false_action": "log"}),
+    # No crawlers and no incident: what a challenge rule records. A domain's heartbeat keeps five reasons, so it has its own.
+    "events.crawler.test": (809, None),
 }
 INCIDENT = [801, 802, 803, 804, 805, 806]
 
@@ -144,6 +146,9 @@ def configuration(origin: str) -> dict:
             config["security"]["crawlers"] = choice
         if identifier == 806:
             config["security"]["rules"] = [rule(1, "/blocked", "block"), rule(2, "/proof", "challenge"), rule(3, "/limited", "block", 3)]
+        if identifier == 809:
+            config["security"]["rules"] = [rule(2, "/proof", "challenge")]
+            config["security"]["platform_rules"] = [rule(9, "/platform-proof", "challenge") | {"id": "p9"}]
         if identifier == 802:
             config["security"]["rules"] = [rule(4, "/allowed", "allow")]
         hosts[name] = config
@@ -234,6 +239,11 @@ def check_family(visitors: Visitors, family: int) -> None:
     assert get("rules.crawler.test", True, SEARCH)["status"] == 200
     assert get("rules.crawler.test", True, SEARCH, "/blocked")["status"] == 403
     assert challenged(get("rules.crawler.test", True, SEARCH, "/proof")), "the domain's own challenge rule applies to a crawler"
+    # A challenge rule names itself in the events, though its refusal ends the request.
+    assert challenged(get("events.crawler.test", False, BROWSER, "/proof"))
+    assert challenged(get("events.crawler.test", False, BROWSER, "/platform-proof"))
+    named_events = (gained(809, "custom_rule_challenge"), gained(809, "platform_rule_challenge"))
+    assert named_events == (1, 1), (named_events, visitors.events(809))
     source = visitors.source(True, family)
     limited = [get("rules.crawler.test", True, SEARCH, "/limited", source)["status"] for _ in range(5)]
     assert limited[:3] == [404, 404, 404] and set(limited[3:]) == {429}, limited
@@ -340,6 +350,9 @@ def main() -> None:
             assert skipped and all(row["status"] in (200, 404) and row["security_action"] == "allow" for row in skipped), skipped[:3]
             refused = [row for row in rows if row.get("security_reason") == "crawler_false_block"]
             assert refused and all(row["status"] == 403 and row["security_action"] == "block" for row in refused), refused[:3]
+
+            named = {(row["path"], row.get("security_rule")) for row in rows if row.get("security_reason") == "challenge_required"}
+            assert {("/proof", "r2"), ("/platform-proof", "p9")} <= named, named
 
             if os.environ.get("CDNF_COMPARE") == "1":
                 compare(visitors)
