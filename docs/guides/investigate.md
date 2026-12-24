@@ -50,6 +50,13 @@ it. The part after `?` is compared with public lists and is not stored or shown.
 The time range is 1 hour, 24 hours or 7 days. The default is 24 hours, and 7 days
 for a request ID.
 
+One case is shorter. When an administrator searches all domains for a network or an
+AS number, the report covers at most the last 24 hours, because a longer search can
+run past the query time limit. If you choose 7 days, the page says that it was cut to
+24 hours, and the API answers `"window": "24h"` with the reason in `window_note`. A
+single address, a request ID, a domain, a URL and every search by a domain user keep
+7 days.
+
 ## Who sees what
 
 A domain user sees only their own domains. Client addresses are masked the same way
@@ -122,8 +129,12 @@ the platform's own names are refused. A name that resolves to a private, loopbac
 other internal address goes no further than DNS. If DNS gives no answer, nothing
 else is asked.
 
-The lookup runs in the background and takes up to a minute. If the registry or
-crt.sh does not answer, that part says so and the rest is shown.
+The lookup runs in the background. DNS, the registry and crt.sh together get about
+30 seconds. A part that did not answer in that time says so and the rest is shown.
+
+The platform runs one lookup at a time, so that a slow outside service never holds up
+domain verification. Others wait their turn. One that waited 2 minutes fails with
+*Other lookups were running. Try again in a few minutes.*
 
 ## API
 
@@ -144,7 +155,8 @@ who asked and administrators can read it. See the
 ## Limits
 
 - Events older than the [telemetry retention](../reference/platform-settings.md#telemetry)
-  are gone, and a search reaches back at most 7 days.
+  are gone, and a search reaches back at most 7 days. A search of all domains for a
+  network or an AS number reaches back 24 hours.
 - A very broad search over a busy platform can reach the query limits of the
   analytics store. That part then says it is unavailable. Choose a shorter range or
   a narrower value.
