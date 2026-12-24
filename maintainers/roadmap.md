@@ -40,6 +40,17 @@ tests that need hardware or a staging fleet this repository does not have: line-
 the benchmark host targets and the live fleet checks. They are **not tested yet**. They do not block the release, they stay
 listed as open gates on their items, and they are never reported as passed. Every test that can run here still has to pass.
 
+**Release 2.13.0, planned content (owner decision, 24 December 2026).** Work starts after 2.12.0 is released.
+
+| Order | Content | Items |
+| --- | --- | --- |
+| 1 | Topologies and node lifecycle: Fleet proposes where each server goes, and adds or removes it without interruption | FEAT-24, and what is left of FEAT-4 |
+| 2 | Open checks of built items that the staging fleet can close | The open gates listed on each item |
+| 3 | The performance items that are partly built | PERF-5 first, because CPU per cached request is above its target, then what is left of PERF-2, PERF-3, PERF-4, PERF-21, PERF-30, PERF-31 and PERF-34 |
+
+The [final acceptance](#final-acceptance) with 1,000,000 domains is not part of 2.13.0. It has no release until a
+qualification fleet exists.
+
 ## Open fixes
 
 ### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
@@ -147,7 +158,7 @@ admitted.
 
 ### FEAT-4: change any production node without interrupting traffic or the control plane
 
-Status: **open**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
+Status: **open, the rest is planned for 2.13.0**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
 (hub, object store node, ClickHouse node, application node) lands with its Fleet lifecycle, and the rest is built
 with PERF-34. The owner extended it on 2026-12-20 to the monitoring roles of PERF-29 and PERF-32: a ClickHouse shard
 or replica, a ClickHouse Keeper node, a regional Prometheus pair, an Alertmanager member, a Loki node, and a Grafana
@@ -765,7 +776,7 @@ and a freeze on staging during a certificate renewal.
 
 ### FEAT-24: Fleet proposes a topology and builds it step by step
 
-Status: **open**, no release chosen. Admitted by the owner on 2026-12-24. It builds on the topology review (FEAT-7), the node
+Status: **open, planned for 2.13.0**. Admitted by the owner on 2026-12-24. It builds on the topology review (FEAT-7), the node
 lifecycle (FEAT-4), private links (FEAT-17) and the Fleet web forms (FEAT-18), and adds no second way to install a node.
 
 Today Fleet reviews the servers you already added and names one next node. It does not help before that: an owner has to know
