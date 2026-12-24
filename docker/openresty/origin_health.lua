@@ -105,6 +105,11 @@ function M.record(health, target, ok, latency)
         end
     end
     health:set("state:" .. key, cjson.encode(state), lifetime)
+    -- A smoothed latency, so one slow or fast answer does not move traffic.
+    if ok and latency then
+        local previous = tonumber(health:get("latency:" .. key))
+        health:set("latency:" .. key, previous and previous * 0.7 + latency * 0.3 or latency, lifetime)
+    end
     if state.out then health:set("out:" .. key, true, lifetime) else health:delete("out:" .. key) end
 end
 

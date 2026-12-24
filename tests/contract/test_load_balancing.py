@@ -97,6 +97,47 @@ clock = clock + 31
 result(true)
 assert(host() == "a", "it returns after the hold-down")
 assert(lb.check_key({}, origin("a", 1)) == nil)
+
+-- Latency steering: the fastest healthy origin, moving only for a clearly faster one and not before the hold-down.
+lb.now = function() return clock end
+first.steering = "latency"
+local function latency(index, value) store:set("latency:" .. lb.check_key(first, first.origins[index]), value) end
+latency(1, 100)
+assert(lb.choose(checked, 0.9, at(nil, nil), store).host == "b", "an unknown latency falls back to the weights")
+latency(2, 50)
+assert(host() == "b", "the faster origin is preferred")
+latency(1, 45)
+clock = clock + 100
+assert(host() == "b", "a slightly faster origin does not move traffic")
+latency(1, 10)
+assert(host() == "a")
+latency(2, 1)
+assert(host() == "a" or clock < 0, "not before the hold-down")
+clock = clock + 31
+assert(host() == "b")
+store:set("out:" .. lb.check_key(first, first.origins[2]), true)
+assert(host() == "a", "an unhealthy origin is left at once")
+first.steering = nil
+
+-- Affinity: one visitor, one origin, while it is healthy.
+lb.hash = function(value)
+    local h = 5381
+    for i = 1, #value do h = (h * 33 + value:byte(i)) % 4294967296 end
+    return (h % 100003 + 1) / 100005
+end
+local sticky = {load_balancing = {affinity = true, pools = {pool(9, origin("x", 1), origin("y", 1), origin("z", 1))}}}
+local seen, kept = {}, memory()
+for n = 1, 300 do
+    local function who() return "192.0.2." .. n end
+    local chosen = lb.choose(sticky, 0, at(nil, nil), kept, who).host
+    assert(lb.choose(sticky, 0.99, at(nil, nil), kept, who).host == chosen, "a visitor keeps the origin")
+    seen[chosen] = (seen[chosen] or 0) + 1
+    kept:set("down:" .. lb.key(sticky.load_balancing.pools[1], origin("x", 1)), true)
+    local after = lb.choose(sticky, 0, at(nil, nil), kept, who).host
+    assert(after ~= "x" and (chosen == "x" or after == chosen), "only the visitors of a failed origin move")
+    kept:delete("down:" .. lb.key(sticky.load_balancing.pools[1], origin("x", 1)))
+end
+assert(seen.x and seen.y and seen.z, "visitors are spread")
 -- A hostname without pools is left to its own origin.
 for _, other in ipairs({{}, {load_balancing = {}}, {load_balancing = {pools = {}}}, {load_balancing = {pools = {{id = 1, origins = {}}}}}, {load_balancing = "x"}}) do
     assert(lb.choose(other, 0.5) == nil)

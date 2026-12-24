@@ -12,6 +12,16 @@ local M = {}
 M.FAILURES = 3
 M.HOLD_DOWN_SECONDS = 30
 local FAILURE_WINDOW_SECONDS = 60
+-- A pool that steers by latency moves to another origin only when it is faster by this share and by this much, and not
+-- before its hold-down, so two similar origins do not take turns.
+M.FASTER_BY = 0.2
+M.FASTER_BY_MS = 10
+local CHOICE_SECONDS = 600
+
+function M.now() return ngx.now() end
+
+-- A number in (0, 1) that is the same for the same text on every cell.
+function M.hash(value) return (tonumber(ngx.md5(value):sub(1, 8), 16) + 0.5) / 4294967296 end
 
 -- The origin at `point`, a number in [0, 1), of the weighted line of `indexes`.
 local function weighted(origins, indexes, point)
@@ -79,8 +89,53 @@ local function healthy(pool, health)
     return indexes
 end
 
+-- Weighted rendezvous: a visitor keeps one origin, and when origins come or go only the visitors of those move.
+local function sticky(pool, indexes, visitor)
+    local best, chosen
+    for _, index in ipairs(indexes) do
+        local origin = pool.origins[index]
+        local score = -(tonumber(origin.weight) or 1) / math.log(M.hash(visitor .. "|" .. M.key(pool, origin)))
+        if not best or score > best then best, chosen = score, index end
+    end
+    return chosen
+end
+
+-- The origin a latency pool currently prefers, or nil while the latency of any candidate is unknown.
+local function fastest(pool, indexes, health)
+    if not health or type(pool.health_check) ~= "table" then return nil end
+    local choice = "fastest:" .. tostring(pool.id)
+    local held, since = tostring(health:get(choice) or ""):match("^(.*)\n([%d.]+)$")
+    local quickest, quickest_latency, current, current_latency
+    for _, index in ipairs(indexes) do
+        local key = M.check_key(pool, pool.origins[index])
+        local latency = tonumber(health:get("latency:" .. key))
+        if not latency then return nil end
+        if not quickest_latency or latency < quickest_latency then quickest, quickest_latency = index, latency end
+        if key == held then current, current_latency = index, latency end
+    end
+    local now = M.now()
+    if current and not (quickest_latency <= current_latency * (1 - M.FASTER_BY)
+        and current_latency - quickest_latency >= M.FASTER_BY_MS
+        and now - tonumber(since) >= (tonumber(pool.health_check.hold_down_seconds) or M.HOLD_DOWN_SECONDS)) then
+        return current
+    end
+    health:set(choice, M.check_key(pool, pool.origins[quickest]) .. "\n" .. now, CHOICE_SECONDS)
+    return quickest
+end
+
+local function within(pool, indexes, point, health, visitor)
+    if pool.steering == "latency" then
+        local index = fastest(pool, indexes, health)
+        if index then return index end
+    elseif visitor then
+        return sticky(pool, indexes, visitor)
+    end
+    return weighted(pool.origins, indexes, point)
+end
+
 -- The chosen origin and the reference that finds it again in a later phase, or nil when the hostname uses no pool.
-function M.choose(config, point, locate, health)
+-- `visitor` answers the key a visitor is kept on one origin by, and is asked only when the hostname asks for that.
+function M.choose(config, point, locate, health, visitor)
     local pools = pools_of(config)
     if not pools or not usable_pool(pools[1]) then return nil end
     local first = picked(config.load_balancing, pools, locate)
@@ -89,16 +144,17 @@ function M.choose(config, point, locate, health)
     for _, pool in ipairs(pools) do
         if pool ~= first and usable_pool(pool) then order[#order + 1] = pool end
     end
+    local key = config.load_balancing.affinity == true and visitor and visitor() or nil
     for _, pool in ipairs(order) do
         local indexes = healthy(pool, health)
         if indexes[1] then
-            local index = weighted(pool.origins, indexes, point)
+            local index = within(pool, indexes, point, health, key)
             return pool.origins[index], tostring(pool.id) .. ":" .. index
         end
     end
     local all = {}
     for index = 1, #first.origins do all[index] = index end
-    local index = weighted(first.origins, all, point)
+    local index = key and sticky(first, all, key) or weighted(first.origins, all, point)
     return first.origins[index], tostring(first.id) .. ":" .. index
 end
 

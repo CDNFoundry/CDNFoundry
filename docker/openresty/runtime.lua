@@ -3973,7 +3973,8 @@ function M.origin_access()
     local origin = role == "backup" and primary.backup or primary
     -- A hostname with origin pools is served by them instead of its own origin and backup.
     local pooled, pool_reference = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
-        function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health)
+        function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health,
+        function() return client_limit_key(ngx.var.http_x_cdn_client_address or "") end)
     if pooled then
         origin, role, failover = pooled, "pool", nil
         M.ORIGIN_HEALTH.watch(config, host, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
