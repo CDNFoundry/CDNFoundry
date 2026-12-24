@@ -373,7 +373,7 @@ Automatic database failover and connection pooling: show the cluster (`status`),
 
 ## database-recovery
 
-Return the control database to any minute, off by default: show it (`status`), turn it on or off (`configure`, `disable`), take a backup or a restore point now (`backup`, `restore-point`), try a restore (`trial`), restore into a new database and switch to it (`restore`, `prepare`, `switch`, `publish`, `remove`), or put one domain back (`domain`).
+Return the control database to any minute, off by default: show it (`status`), turn it on or off (`configure`, `disable`), take a backup or a restore point now (`backup`, `restore-point`), try a restore (`trial`), restore into a new database and switch to it (`restore`, `prepare`, `switch`, `publish`, `remove`), end a switch that was cut off (`finish`, `undo`), or put one domain back (`domain`).
 
 | Option | Meaning |
 | --- | --- |
