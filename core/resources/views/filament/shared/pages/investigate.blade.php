@@ -22,6 +22,7 @@
                 description="The report shows the stored requests, firewall decisions and lists for it. A URL is compared, never opened." />
         @else
             @include('filament.shared.pages.investigate-report')
+            @include('filament.shared.pages.investigate-outside')
         @endif
     </div>
 </x-filament-panels::page>

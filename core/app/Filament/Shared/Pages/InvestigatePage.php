@@ -4,11 +4,13 @@ namespace App\Filament\Shared\Pages;
 
 use App\Models\Domain;
 use App\Models\IpList;
+use App\Models\Operation;
 use App\Support\DomainIpLists;
 use App\Support\DomainSecurityRules;
 use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
 use App\Support\Investigate\Investigation;
+use App\Support\Investigate\OutsideLookup;
 use App\Support\Investigate\Subject;
 use App\Support\Investigate\Viewer;
 use App\Support\IpListData;
@@ -58,6 +60,10 @@ abstract class InvestigatePage extends Page
     #[Locked]
     public ?string $asked = null;
 
+    /** The operation of the outside lookup asked for on this report. */
+    #[Locked]
+    public ?string $lookup = null;
+
     public ?string $problem = null;
 
     public static function canAccess(): bool
@@ -77,6 +83,7 @@ abstract class InvestigatePage extends Page
         $this->problem = null;
         $this->report = null;
         $this->asked = null;
+        $this->lookup = null;
         try {
             $subject = Subject::parse($this->q);
             $this->report = app(Investigation::class)->report(auth()->user(), $subject, $this->window, request()->ip());
@@ -86,6 +93,29 @@ abstract class InvestigatePage extends Page
         } catch (ThrottleRequestsException $exception) {
             $this->problem = $exception->getMessage();
         }
+    }
+
+    /** True when the report is about a name that can be looked up outside the platform. */
+    public function canLookUp(): bool
+    {
+        return OutsideLookup::enabled() && in_array($this->report['subject']['type'] ?? null, ['domain', 'url'], true);
+    }
+
+    public function lookUp(): void
+    {
+        abort_unless($this->canLookUp() && $this->asked !== null, 404);
+        try {
+            $this->lookup = app(OutsideLookup::class)->request(auth()->user(), Subject::parse($this->asked), request()->ip())->id;
+        } catch (ValidationException $exception) {
+            Notification::make()->warning()->title('This name is not looked up')->body(collect($exception->errors())->flatten()->first())->send();
+        } catch (ThrottleRequestsException $exception) {
+            Notification::make()->warning()->title('Too many lookups')->body($exception->getMessage())->send();
+        }
+    }
+
+    public function lookupOperation(): ?Operation
+    {
+        return $this->lookup === null ? null : Operation::query()->where('type', OutsideLookup::TYPE)->where('input->user_id', auth()->id())->find($this->lookup);
     }
 
     public function updatedWindow(): void

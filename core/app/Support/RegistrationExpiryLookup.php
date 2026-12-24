@@ -51,6 +51,49 @@ class RegistrationExpiryLookup
         }
     }
 
+    /**
+     * What the registry publishes about a registration: registrar, dates, status and nameservers. Contacts are not read.
+     * Throws nothing; a registry that does not answer is reported as unknown.
+     *
+     * @return array<string, mixed>
+     */
+    public function details(string $name): array
+    {
+        $labels = explode('.', DomainName::normalize($name));
+        try {
+            $base = $this->registryBase(end($labels));
+            if ($base === null) {
+                return ['state' => 'unsupported'];
+            }
+            for ($attempt = 0; $attempt < 3 && count($labels) >= 2; $attempt++, array_shift($labels)) {
+                $registered = implode('.', $labels);
+                $response = Http::timeout(8)->withoutRedirecting()->accept('application/rdap+json')->get($base.'domain/'.$registered);
+                if ($response->status() === 404) {
+                    continue;
+                }
+                if (! $response->successful() || strlen($response->body()) > 262144 || ! is_array($response->json())) {
+                    break;
+                }
+                $events = collect((array) $response->json('events', []))->filter(fn (mixed $event): bool => is_array($event) && is_string($event['eventAction'] ?? null) && is_string($event['eventDate'] ?? null))
+                    ->pluck('eventDate', 'eventAction');
+                $registrar = collect((array) $response->json('entities', []))->first(fn (mixed $entity): bool => in_array('registrar', (array) ($entity['roles'] ?? []), true));
+                $fullName = collect((array) ($registrar['vcardArray'][1] ?? []))->first(fn (mixed $field): bool => ($field[0] ?? null) === 'fn')[3] ?? null;
+                $text = fn (mixed $value): ?string => is_string($value) && $value !== '' ? mb_substr($value, 0, 200) : null;
+
+                return [
+                    'state' => 'found', 'name' => $registered, 'registrar' => $text($fullName),
+                    'created' => $text($events->get('registration')), 'changed' => $text($events->get('last changed')), 'expires' => $text($events->get('expiration')),
+                    'statuses' => collect((array) $response->json('status', []))->map($text)->filter()->take(10)->values()->all(),
+                    'nameservers' => collect((array) $response->json('nameservers', []))->map(fn (mixed $server): ?string => $text(is_array($server) ? strtolower((string) ($server['ldhName'] ?? '')) : null))->filter()->take(12)->values()->all(),
+                ];
+            }
+        } catch (Throwable) {
+            // Reported below.
+        }
+
+        return ['state' => 'unknown'];
+    }
+
     /** The registry's HTTPS base URL for the TLD, or null when it publishes no RDAP service. */
     private function registryBase(string $tld): ?string
     {

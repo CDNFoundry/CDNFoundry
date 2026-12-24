@@ -10,7 +10,7 @@ return new class extends Migration
     {
         DB::table('system_settings')->insertOrIgnore([
             'group' => 'investigate', 'revision' => 1, 'created_at' => now(), 'updated_at' => now(),
-            'values' => json_encode(['enabled' => false, 'searches_per_minute' => 20], JSON_THROW_ON_ERROR),
+            'values' => json_encode(['enabled' => false, 'searches_per_minute' => 20, 'outside_lookups' => false, 'lookups_per_minute' => 5], JSON_THROW_ON_ERROR),
         ]);
     }
 

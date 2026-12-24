@@ -86,6 +86,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'freeze', 't
     Route::delete('/me/tokens/{token}', [TokenController::class, 'destroy'])->middleware('idempotent');
     Route::get('/operations/{operation}', [OperationController::class, 'show']);
     Route::get('/investigate', [InvestigateController::class, 'show']);
+    Route::post('/investigate/lookup', [InvestigateController::class, 'lookup'])->middleware('idempotent');
     Route::get('/domains/{domain}/reputation-sharing', [ClientReputationSharingController::class, 'show']);
     Route::put('/domains/{domain}/reputation-sharing', [ClientReputationSharingController::class, 'update'])->middleware('idempotent');
     Route::get('/domains/{domain}/incident', [IncidentProfileController::class, 'show']);
