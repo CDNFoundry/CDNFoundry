@@ -633,7 +633,9 @@ your site without patches. It never stops serving because of a patch.
 it at once. Leave it off for a static site or for software that is not on the list: it can protect nothing there.
 
 **In this release a match is only logged.** The request still reaches your origin. **Block** is built but refused with
-`virtual_patch_block_not_approved` until accuracy limits for blocking are approved.
+`virtual_patch_block_unavailable`. Before a patch may block, all three of these must be true: it stops every one of its
+attack samples, it matches none of the normal samples, and it has logged on your domain for at least 7 days without matching
+a normal request. This release cannot yet check the third rule for each patch and domain, so every patch stays on log.
 
 **Turn it on.**
 
@@ -656,8 +658,8 @@ curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/security/virtual-patches" \
 
 **What a patch reads.** A patch looks at the path first. Only when the path has the fixed text of some patch does the edge
 look further, at the query, some headers, or the body, as that patch needs. The body is read only when it is complete, not
-compressed, and within the domain's WAF body limit (at most 1 MiB). It reads form fields, JSON strings and booleans, and the
-fields of a file upload, never the files. A larger or compressed body is not inspected.
+compressed, and within the domain's WAF body limit (at most 1 MiB). It reads form fields, JSON strings and booleans (of numbers
+and empty values only the names), and the fields of a file upload, never the files. A larger or compressed body is not inspected.
 
 **Order.** Patches run after your firewall rules and rate limits. A request that an `allow` rule trusts, or that a
 `skip_managed` rule takes out of managed inspection, is not checked. Patches work with the managed WAF on or off.
@@ -667,8 +669,18 @@ automatic block of an address.
 
 **Where the rules come from.** They are converted from the CrowdSec Hub and ship inside each release. Edges never download
 rules, so a new patch arrives with a new release. A rule that cannot be converted exactly is left out, and so are rules for
-products that are not usually put behind a CDN, and rules that were likely to match normal requests. A vulnerability whose
-attack has no fixed path text is not covered.
+products that are not usually put behind a CDN, and rules that were likely to match normal requests.
+
+**What is not covered.** Three widely known vulnerabilities have no virtual patch:
+
+| Vulnerability | CVE |
+| --- | --- |
+| React2Shell (React Server Components) | CVE-2025-55182 |
+| Next.js middleware bypass | CVE-2025-29927 |
+| Spring4Shell (Spring Framework) | CVE-2022-22965 |
+
+Their rules name no fixed text in the path, so the edge would have to inspect every request of every domain that runs
+patches. Update the software. Nothing on this page protects you from these three.
 
 ### Platform reputation (shadow)
 
