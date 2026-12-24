@@ -237,6 +237,7 @@ class FleetWeb:
         def work_fn() -> None:
             started = time.time()
             detail: dict[str, Any] = {"operator": self.operator, "title": title}
+            state, text = "failed", ""
             try:
                 with self.vault.session() as work:
                     engine = self._engine(work, job.line, job)
@@ -248,10 +249,9 @@ class FleetWeb:
                     text = "" if result is None or hasattr(result, "ok") else str(result)[:2000]
                     if hasattr(result, "ok") and not ok:
                         text = f"Stopped at {result.failed}: {result.detail}"[:2000]
-                    job.finish("ok" if ok else "failed", text)
+                state = "ok" if ok else "failed"
             except Exception as exc:  # the job page reports it; nothing is sealed
-                detail["error"] = str(exc)[:1000]
-                job.finish("failed", detail["error"])
+                text = detail["error"] = str(exc)[:1000]
             finally:
                 detail["seconds"] = round(time.time() - started, 1)
                 detail["log"] = job.lines[-HISTORY_LOG_LINES:]
@@ -259,7 +259,10 @@ class FleetWeb:
                 try:
                     self.vault.record(kind, json.dumps(detail, sort_keys=True))
                 finally:
-                    held.close()
+                    try:
+                        held.close()
+                    finally:  # last, so that a finished action is saved, in the history, and does not refuse the next one
+                        job.finish(state, text)
 
         threading.Thread(target=work_fn, daemon=True).start()
         return job
