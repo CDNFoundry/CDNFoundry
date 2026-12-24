@@ -58,6 +58,23 @@ class BackupApiTest extends TestCase
         $this->assertSame('deleting', $backup->refresh()->status);
     }
 
+    public function test_deleting_a_backup_ends_the_preflights_that_wait_for_it(): void
+    {
+        $backup = Backup::query()->create(['status' => 'deleting', 'snapshot_id' => str_repeat('a', 64)]);
+        $passed = ['status' => 'running', 'type' => 'backup.restore', 'result' => ['preflight' => 'passed']];
+        $waiting = Operation::query()->create($passed + ['input' => ['backup_id' => $backup->id]]);
+        $other = Operation::query()->create($passed + ['input' => ['backup_id' => (string) Str::uuid()]]);
+        $delete = Operation::query()->create(['type' => 'backup.delete', 'status' => 'pending', 'input' => ['backup_id' => $backup->id]]);
+        $repository = $this->mock(ResticBackupRepository::class, fn (MockInterface $mock) => $mock->shouldReceive('forget')->once());
+
+        (new DeleteControlBackup($backup->id, $delete->id))->handle($repository);
+
+        $this->assertSame(['cancelled', 'backup_deleted'], [$waiting->refresh()->status, $waiting->result['preflight']]);
+        $this->assertNotNull($waiting->finished_at);
+        $this->assertSame('running', $other->refresh()->status);
+        $this->assertSame('succeeded', $delete->refresh()->status);
+    }
+
     public function test_backup_job_records_verified_snapshot_and_operation_receipt(): void
     {
         $backup = Backup::query()->create(['status' => 'pending']);

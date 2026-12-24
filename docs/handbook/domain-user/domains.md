@@ -78,8 +78,8 @@ A new domain opens on its **Overview** with a **Delegation** card.
 
 **How you know it worked:** **Status** at the top of the page changes from
 *Pending verification* to *Active*, **Nameservers** in the list reads
-*Verified*, and you get a notification if you set up a
-[channel](account.md#notifications). The other tabs and the delivery, TLS,
+*Verified*, and the [bell](account.md#the-bell) shows **Nameservers verified**.
+If you set up a [channel](account.md#notifications), it gets a message too. The other tabs and the delivery, TLS,
 cache, and protection cards appear.
 
 **If it does not verify:** ask the parent zone directly, for example
@@ -94,7 +94,8 @@ publishes every saved record.
 
 An active domain is checked again every 12 hours. If the registrar shows
 different nameservers on three checks in a row, an hour apart, the domain goes
-back to *Pending verification* with a "nameservers changed" notice. Its records
+back to *Pending verification*, and the [bell](account.md#the-bell) shows
+**Nameservers changed**. Its records
 and settings stay in place. Set the assigned nameservers again and it activates
 by itself.
 

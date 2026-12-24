@@ -92,6 +92,10 @@ final class AnalyticsStore
         return $store;
     }
 
+    #[RequestFields([
+        'from' => ['date', 'description:Start of the time range. The default is one day before the end, and one hour for raw logs.'],
+        'to' => ['date', 'description:End of the time range. The default is now. A range is at most 90 days, and 24 hours for raw logs.'],
+    ])]
     public function range(Request $request, bool $raw = false): array
     {
         try {

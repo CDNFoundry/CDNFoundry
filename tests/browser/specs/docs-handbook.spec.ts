@@ -154,6 +154,13 @@ const scenes: Scene[] = [
     { name: 'app-assistant', panel: 'app', path: '/app/assistant' },
     { name: 'app-profile', panel: 'app', path: '/app/profile' },
     {
+        name: 'app-notices', panel: 'app', path: '/app/domains',
+        act: async (page) => {
+            await page.locator('.fi-topbar-database-notifications-btn').click();
+            await expect(page.getByRole('dialog', { name: /Notifications/ }).getByRole('listitem')).toHaveCount(3);
+        },
+    },
+    {
         name: 'app-user-menu', panel: 'app', path: '/app/domains',
         act: async (page) => {
             await page.locator('.fi-user-menu button, .fi-user-menu-trigger').first().click();

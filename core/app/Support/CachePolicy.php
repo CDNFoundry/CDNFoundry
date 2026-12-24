@@ -49,6 +49,7 @@ final class CachePolicy
         return [...self::defaults(), ...$settings];
     }
 
+    #[RequestFields(['status_ttl_seconds' => ['required', 'map', 'description:Seconds to keep a response, by HTTP status code.']])]
     public static function rules(): array
     {
         return [
