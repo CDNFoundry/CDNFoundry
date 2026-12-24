@@ -52,7 +52,7 @@ An empty `RESTIC_REPOSITORY` means **there is no backup**.
 
 Read the [upgrade notes](../upgrade.md) of every release between yours and the new one, and take a [backup](#back-up). Then:
 
-1. On every host, check out the new tag and write the new images into `.env.prod`, the same way as in [step 2 of the small installation](small-installation.md). Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`.
+1. On every host, check out the new tag and write the new images into `.env.prod`, the same way as in [step 2 of the small installation](small-installation.md). Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`. An `.env.prod` you wrote by hand for an older release needs the [`EDGE_ANYCAST_*` values](prepare-hosts.md#anycast-values) on every host.
 2. Compare your `compose.override.yml` with the new `compose.prod.yml`.
 3. A control or application host in [Octane mode](../../operations/octane.md#a-manual-compose-installation) keeps the extra file, the profile, and the two `up` commands on every `up`, here and in a rollback.
 4. On every host, run `dc config --quiet`, then pull the images of that host's profiles, for example `dc --profile dns --profile edge pull`. Do not restart anything yet.
@@ -122,6 +122,13 @@ The drain is refused with `last_published_endpoint` when the host is the last on
 A plain `down` selects no profile and stops nothing. Never use `down -v`: it deletes the volumes. When you are sure the host is not coming back, delete the host or its disks, remove its addresses from `generated/allowlists/` and the firewall, and reload the gateway with `dc kill -s USR1 caddy`. For a DNS host, remove its nameserver from your registrar first.
 
 Removing a database, object store, or application node changes a cluster. Read the page of that feature first.
+
+## Safeguards and account protection {#safeguards}
+
+These are part of the control plane, so a manual installation has them too.
+
+- **[What protects the platform from a mistake](../../operations/safeguards.md)** refuses an action that would leave your sites with nothing to serve them. With one edge host, that includes draining it.
+- **[Account protection](../../guides/account-protection.md)** is off until an administrator turns it on. Its recovery commands run on the control host: put `docker compose --env-file .env.prod -f compose.prod.yml` in front, as the guide shows.
 
 ## When something fails
 

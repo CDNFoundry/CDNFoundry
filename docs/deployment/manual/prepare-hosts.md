@@ -154,6 +154,23 @@ Every host has one `.env.prod` next to `compose.prod.yml`, mode `0600`. Start fr
 - Keep a JSON value on one line. A value that contains `$` must be quoted with single quotes.
 - After a change, recreate the service: `docker compose --env-file .env.prod -f compose.prod.yml --profile PROFILE up -d SERVICE`. A restart does not read the file again.
 
+### The `EDGE_ANYCAST_*` values {#anycast-values}
+
+Every `.env.prod` must contain these, also on hosts that never use anycast. A copy of `.env.prod.example` has them. A file you wrote yourself, or kept from an older release, must add them:
+
+```ini
+EDGE_ANYCAST_HEALTH=false
+EDGE_ANYCAST_ADDRESSES=
+EDGE_ANYCAST_STORE_LAG_SECONDS=60
+EDGE_ANYCAST_HOLD_SECONDS=30
+EDGE_ANYCAST_DISK_MIN_FREE_PERCENT=5
+EDGE_ANYCAST_UPLINK_MBPS=0
+EDGE_ANYCAST_UPLINK_SATURATED_PERCENT=95
+EDGE_ANYCAST_UPLINK_SOURCE=/dev/null
+```
+
+These values leave the [anycast health signal](optional-features.md#anycast) off. Without them, `config` stops, because Compose mounts the file that `EDGE_ANYCAST_UPLINK_SOURCE` names.
+
 The address lists (`MANAGEMENT_NETWORKS`, `*_ALLOWLIST`) are different: gateways read them from files. After you change one, run `./scripts/write-allowlists.sh .env.prod` and then `docker compose --env-file .env.prod -f compose.prod.yml kill -s USR1 caddy telemetry-gateway`.
 
 Check the file before you start anything:

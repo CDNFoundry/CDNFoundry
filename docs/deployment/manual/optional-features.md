@@ -45,7 +45,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Private links between hosts](#private-links) | All | WireGuard |
 | [Your own management certificate](#own-certificates) | Control, monitoring | Override |
 | [Row sampling](#row-sampling) | Panel | Nothing to install |
-| [Octane mode](../../operations/octane.md#a-manual-compose-installation) | Control, application | Extra Compose file and profile |
+| [Octane mode](#octane) | Control, application | Extra Compose file and profile |
 
 ## Runtime store {#runtime-store}
 
@@ -266,18 +266,7 @@ With `PACKET_FILTER_CONFIRM_SECONDS=180`, the filter detaches by itself unless y
 
 The edge writes a small signed statement that your router software reads to announce or withdraw an address. It does not route anything itself. Read [anycast](../../operations/simple-anycast.md#route-health), including how to check the statement and connect BIRD.
 
-The `.env.prod` of every host must contain all these values, because `compose.prod.yml` mounts `EDGE_ANYCAST_UPLINK_SOURCE` and refuses to start without it. The defaults in `.env.prod.example` leave the signal off:
-
-```ini
-EDGE_ANYCAST_HEALTH=false
-EDGE_ANYCAST_ADDRESSES=
-EDGE_ANYCAST_STORE_LAG_SECONDS=60
-EDGE_ANYCAST_HOLD_SECONDS=30
-EDGE_ANYCAST_DISK_MIN_FREE_PERCENT=5
-EDGE_ANYCAST_UPLINK_MBPS=0
-EDGE_ANYCAST_UPLINK_SATURATED_PERCENT=95
-EDGE_ANYCAST_UPLINK_SOURCE=/dev/null
-```
+The `.env.prod` of every host already holds the [`EDGE_ANYCAST_*` values](prepare-hosts.md#anycast-values), which leave the signal off.
 
 Each value is described in [configuration](../../reference/configuration.md). To turn it on, follow [turn it on for one host](../../operations/simple-anycast.md#route-health), then recreate `edge-agent`.
 
@@ -366,6 +355,12 @@ services:
 ```
 
 Name each file after the name it serves: `control-`, `telemetry-`, or `grafana-`. Keep the certificate's key at mode `0600`, owned by root, and renew it yourself before it expires. **Check:** `curl -v https://control.ops.example.com/api/health` shows your certificate's issuer.
+
+## Octane mode {#octane}
+
+The panels and the API answer faster, at the price of about 1 GB more memory on the host. [Octane mode](../../operations/octane.md) says who needs it and what happens when it fails.
+
+By hand it differs from the other features: you add `compose.octane.yml` and the `octane` profile to the `dc` shortcut, and you start it with two `up` commands, not one. Use [the commands for a manual installation](../../operations/octane.md#a-manual-compose-installation). Do one control or application host at a time.
 
 ## Row sampling {#row-sampling}
 
