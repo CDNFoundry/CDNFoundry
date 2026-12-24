@@ -56,6 +56,22 @@ local function check_condition(condition)
     return true
 end
 
+-- Every condition of a group must hold, so the order decides only the cost: the ones that need no header, query or body first.
+local function cheapest_first(group)
+    local first, rest = {}, {}
+    for _, condition in ipairs(group) do
+        local zone = #condition.z == 1 and condition.z[1]
+        if zone == "URI" or zone == "URI_FULL" then
+            condition.target = zone
+            condition.form = zone .. ":" .. table.concat(condition.t, ",")
+        end
+        local list = (condition.target or zone == "METHOD") and first or rest
+        list[#list + 1] = condition
+    end
+    for _, condition in ipairs(rest) do first[#first + 1] = condition end
+    return first
+end
+
 -- A compiled set from the document's text, or nil and why. A set with one unusable rule is not used at all.
 function M.compile(text)
     if type(text) ~= "string" or #text > MAXIMUM_BYTES then return nil, "too_large" end
@@ -67,11 +83,12 @@ function M.compile(text)
         if type(patch) ~= "table" or type(patch.id) ~= "string" or not patch.id:match("^CVE%-%d%d%d%d%-%d+$") or #patch.id > 24
             or ids[patch.id] or type(patch.groups) ~= "table" or #patch.groups == 0 or #patch.groups > 8 then return nil, "patch" end
         ids[patch.id] = true
-        for _, group in ipairs(patch.groups) do
+        for index, group in ipairs(patch.groups) do
             if type(group) ~= "table" or #group == 0 or #group > 12 then return nil, "patch" end
             for _, condition in ipairs(group) do
                 if not check_condition(condition) then return nil, "condition" end
             end
+            patch.groups[index] = cheapest_first(group)
             local anchor = anchor_of(group)
             if not anchor then return nil, "anchor" end
             if not seen[anchor] then
@@ -209,8 +226,13 @@ local function zone_values(zone, variables, request, out)
         elseif not variables then
             for _, value in ipairs(values) do out[#out + 1] = value end
         else
-            for index, name in ipairs(names) do
-                local lower = name:lower()
+            local lowered = request.lowered[names]
+            if not lowered then
+                lowered = {}
+                for index, name in ipairs(names) do lowered[index] = name:lower() end
+                request.lowered[names] = lowered
+            end
+            for index, lower in ipairs(lowered) do
                 for _, wanted in ipairs(variables) do
                     if lower == wanted then out[#out + 1] = values[index]; break end
                 end
@@ -219,8 +241,12 @@ local function zone_values(zone, variables, request, out)
     end
 end
 
-local function matches(condition, value)
+local function transformed(condition, value)
     for _, transform in ipairs(condition.t) do value = TRANSFORMS[transform](value) end
+    return value
+end
+
+local function matches(condition, value)
     local kind, pattern = condition.m, condition.p
     if kind == "equals" then return value == pattern end
     if kind == "contains" then return value:find(pattern, 1, true) ~= nil end
@@ -230,10 +256,19 @@ local function matches(condition, value)
 end
 
 local function holds(condition, request)
+    if condition.target then
+        -- Most patches read the path in one of a few forms, so each form is made once for a request.
+        local value = request.forms[condition.form]
+        if not value then
+            value = transformed(condition, condition.target == "URI" and request.path or request.uri)
+            request.forms[condition.form] = value
+        end
+        return matches(condition, value)
+    end
     local values = {}
     for _, zone in ipairs(condition.z) do zone_values(zone, condition.v, request, values) end
     for _, value in ipairs(values) do
-        if matches(condition, value) then return true end
+        if matches(condition, transformed(condition, value)) then return true end
     end
     return false
 end
@@ -244,6 +279,7 @@ function M.match(set, request, off)
     local uri = request.uri
     if not M.might_match(set, uri) then return nil end
     request.path = decode_path(uri:match("^[^?#]*"))
+    request.forms, request.lowered = {}, {}
     for _, patch in ipairs(set.patches) do
         if not (off and off[patch.id]) then
             for _, group in ipairs(patch.groups) do
