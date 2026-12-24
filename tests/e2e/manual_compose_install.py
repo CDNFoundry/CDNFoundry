@@ -8,7 +8,7 @@ without the comment fails the run, so a new command cannot go untested.
 
 Each host is a privileged docker:dind container on a private network of its own. A registry on that network holds locally
 built release images, so `pull` works as written. A small DNS server stands in for the operator's DNS provider. Every
-container, volume, and network this script creates carries its own name prefix and is removed at the end.
+container, network, and data directory this script creates carries its own name prefix and is removed at the end.
 
 What differs from a real installation:
   - the documentation addresses become addresses of the private network, because the control plane refuses them;
@@ -27,6 +27,7 @@ import pathlib
 import pty
 import re
 import select
+import shutil
 import subprocess
 import sys
 import time
@@ -39,6 +40,8 @@ COMPONENTS = ("core", "web", "edge-control", "edge-runtime", "edge-agent", "edge
 # Images the manifest must name although no host of this layout pulls them.
 UNUSED = ("lightning-stream", "control-db")
 PREFIX = "cdnf-manual-" + uuid.uuid4().hex[:8]
+# The inner Docker and the registry keep their data here, not in Docker volumes, so the run leaves no volume behind.
+DATA = pathlib.Path(os.environ.get("CDNF_MANUAL_DATA", "/var/tmp")) / PREFIX
 SUBNET = os.environ.get("CDNF_MANUAL_SUBNET", "11.213.77")
 ADDRESSES = {"control": f"{SUBNET}.10", "dns": f"{SUBNET}.20", "edge": f"{SUBNET}.30"}
 RESOLVER, REGISTRY = f"{SUBNET}.5", f"{SUBNET}.6"
@@ -125,7 +128,7 @@ def start_hosts(images: dict[str, str]) -> None:
         "apk add --no-cache dnsmasq >/dev/null && exec dnsmasq -k --user=root " + " ".join(records + blocked))
     for host, address in ADDRESSES.items():
         run("docker", "run", "-d", "--privileged", "--name", f"{PREFIX}-{host}", "--hostname", HOSTNAMES[host], "--network", PREFIX,
-            "--ip", address, "-e", "DOCKER_TLS_CERTDIR=", "docker:29-dind", "dockerd", "--host=unix:///var/run/docker.sock",
+            "--ip", address, "-e", "DOCKER_TLS_CERTDIR=", "-v", f"{DATA / host}:/var/lib/docker", "docker:29-dind", "dockerd", "--host=unix:///var/run/docker.sock",
             f"--insecure-registry={REGISTRY}:5000", f"--dns={RESOLVER}")
     swap = len(pathlib.Path("/proc/swaps").read_text().splitlines()) > 1
     files = run("git", "-C", str(ROOT), "ls-files", "-z").stdout
@@ -151,7 +154,8 @@ def start_hosts(images: dict[str, str]) -> None:
 
 
 def publish_images() -> dict[str, str]:
-    run("docker", "run", "-d", "--name", f"{PREFIX}-registry", "--network", PREFIX, "--ip", REGISTRY, "-p", "127.0.0.1::5000", "registry:2")
+    run("docker", "run", "-d", "--name", f"{PREFIX}-registry", "--network", PREFIX, "--ip", REGISTRY, "-p", "127.0.0.1::5000",
+        "-v", f"{DATA / 'registry'}:/var/lib/registry", "registry:2")
     port = run("docker", "port", f"{PREFIX}-registry", "5000/tcp").stdout.strip().rsplit(":", 1)[1]
     time.sleep(3)
     images = {}
@@ -221,8 +225,9 @@ def main() -> int:
 
 def cleanup() -> None:
     for name in ("control", "dns", "edge", "resolver", "registry"):
-        run("docker", "rm", "-f", "-v", f"{PREFIX}-{name}", check=False)
+        run("docker", "rm", "-f", f"{PREFIX}-{name}", check=False)
     run("docker", "network", "rm", PREFIX, check=False)
+    shutil.rmtree(DATA, ignore_errors=True)
 
 
 if __name__ == "__main__":
