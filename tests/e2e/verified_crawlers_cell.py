@@ -38,6 +38,7 @@ SOURCES = 12
 SEARCH = "Mozilla/5.0 (compatible; ExampleBot/2.1; +https://example.com/bot)"
 AI = "Mozilla/5.0 (compatible; ExampleAI/1.0)"
 STALE = "StaleBot/1.0"
+IPV4_ONLY = "FourBot/1.0"
 BROWSER = "Browser/1"
 
 # The client container answers one JSON line per request, so a test chooses the source address of every request.
@@ -160,7 +161,8 @@ def data_set() -> dict:
 
     return {"crawlers": {"crawlers": [crawler("examplebot", "search", True, now + 3600),
                                       crawler("exampleai", "ai", False, now + 3600),
-                                      crawler("stalebot", "search", True, now - 60)]}}
+                                      crawler("stalebot", "search", True, now - 60),
+                                      {**crawler("fourbot", "search", True, now + 3600), "v6": []}]}}
 
 
 def challenged(answer: dict) -> bool:
@@ -229,6 +231,11 @@ def check_family(visitors: Visitors, family: int) -> None:
         assert challenged(answer), (agent, answer["status"], answer["body"][:200])
         assert get("block.crawler.test", True, agent)["status"] == 200
     assert gained(802, "crawler_false_block") == 1
+
+    # A complete list with IPv4 networks only names a false crawler over IPv4 and says nothing about an IPv6 visitor.
+    answer = get("block.crawler.test", False, IPV4_ONLY)
+    assert answer["status"] == 403 and challenged(answer) == (family == 6), (family, answer["status"], answer["body"][:200])
+    assert gained(802, "crawler_false_block") == (2 if family == 4 else 1)
 
     # Only the challenge is skipped: firewall blocks, custom challenges, rate limits and the WAF still apply.
     assert get("rules.crawler.test", True, SEARCH)["status"] == 200
