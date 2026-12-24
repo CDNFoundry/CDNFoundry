@@ -733,6 +733,9 @@ NETWORKS = (
     command("peer-cache-status", "/network", "Show the PoP caches", "What each PoP has for one shared cache.", "peer-cache status", button="Show"),
     command("peer-cache-enable", "/network", "Turn on one cache for a PoP", "The hosts of the PoP share one cache. Deploy the changes afterwards.", "peer-cache enable", _pop(), button="Turn on"),
     command("peer-cache-disable", "/network", "Turn off the PoP cache", "Each host caches for itself again. Deploy the changes afterwards.", "peer-cache disable", _pop(), button="Turn off"),
+    command("cache-tier-status", "/network", "Show the regional cache tier", "Which hosts fetch from the origin for the PoPs of each region.", "cache-tier status", button="Show"),
+    command("cache-tier-add", "/network", "Add a host to the regional cache tier", "PoPs of its region ask this host before the origin. Deploy the changes afterwards.", "cache-tier add", node_field("Edge host", "edge,dns-edge", "node"), button="Add"),
+    command("cache-tier-remove", "/network", "Remove a host from the regional cache tier", "PoPs ask the other tier hosts of the region, or the origin. Deploy the changes afterwards.", "cache-tier remove", node_field("Edge host", "edge,dns-edge", "node"), button="Remove"),
     command("peer-cache-address", "/network", "Enter a host's private address for PoP caches", "Only when the private network does not choose it. Empty fields remove both.", "peer-cache address",
             node_field("Edge host", "edge,dns-edge", "target"), Field("--ipv4", "Private IPv4", placeholder="10.20.0.21"), Field("--ipv6", "Private IPv6", placeholder="2001:db8:20::21"), button="Save"),
 )

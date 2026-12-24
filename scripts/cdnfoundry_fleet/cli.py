@@ -489,6 +489,9 @@ def parser() -> argparse.ArgumentParser:
     pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
     pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
     pc.add_argument("--ipv6", help="The host's private IPv6 address")
+    ct = sub.add_parser("cache-tier", parents=[command_common], help="the regional cache tier (origin shield), off by default: make an edge host part of the tier of its region (`add`), take it out (`remove`), or show the tier of each region (`status`). `apply-config` deploys the change")
+    ct.add_argument("cache_tier_action", choices=["add", "remove", "status"])
+    ct.add_argument("node", nargs="?", help="Edge host for `add` and `remove`")
     hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
     hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
@@ -1009,6 +1012,23 @@ def _peer_cache(args: argparse.Namespace, store: FleetState) -> int:
     return EXIT_OK
 
 
+def _cache_tier(args: argparse.Namespace, store: FleetState) -> int:
+    from . import cache_tier
+
+    state = store.load()
+    if args.cache_tier_action == "status":
+        print(json.dumps(cache_tier.status(state), indent=2))
+        return EXIT_OK
+    if not args.node:
+        raise ValidationError(f"{args.cache_tier_action} needs the name of an edge host")
+    candidate = cache_tier.change(state, args.node, args.cache_tier_action == "add")
+    store.validate(candidate, require_secrets=False)
+    store._write(candidate)
+    print(json.dumps(cache_tier.status(candidate), indent=2))
+    print("Run `apply-config` to deploy the change.", file=sys.stderr)
+    return EXIT_OK
+
+
 def execute(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir)
     output_dir = Path(args.output_dir)
@@ -1045,6 +1065,8 @@ def execute(args: argparse.Namespace) -> int:
             return _setup(args, store, output_dir, config)
         if args.command == "peer-cache":
             return _peer_cache(args, store)
+        if args.command == "cache-tier":
+            return _cache_tier(args, store)
         if args.command == "init":
             values = config.get("global", config)
             operator = args.operator_domain or values.get("operator_domain")

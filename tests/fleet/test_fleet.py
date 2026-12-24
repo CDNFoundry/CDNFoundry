@@ -738,6 +738,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "management-networks",
         "host-network",
         "peer-cache",
+        "cache-tier",
         "watch",
         "public-key",
         "set-release",
