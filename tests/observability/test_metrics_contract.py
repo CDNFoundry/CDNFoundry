@@ -277,6 +277,8 @@ class SecurityClassContractTest(unittest.TestCase):
             "custom_rule_block", "custom_rule_rate_limited", "platform_rule_block",
             # A false crawler refused by the domain's own choice is a plain block.
             "crawler_false_block",
+            # A virtual patch that blocks is a plain block. One that only logs marks an allowed request, which has no class.
+            "virtual_patch_block", "virtual_patch_log",
             # A client the cell is temporarily containing is a plain block.
             "client_temporarily_blocked",
             # A request body that is not complete within the maximum request duration is a plain block.

@@ -4372,8 +4372,8 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        -- The two crawler notes let the request through, so a 403 after them is still the WAF's; a crawler refusal is not.
-        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true})[ngx.var.cdn_security_reason or ""]
+        -- The crawler notes and a logged virtual patch let the request through, so a 403 after them is still the WAF's.
+        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true, virtual_patch_log = true})[ngx.var.cdn_security_reason or ""]
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return

@@ -209,7 +209,12 @@ def check_choices(client: Client, family: int) -> None:
     # Beside the managed WAF: the patch logs and the WAF still decides on its own.
     assert client.get(family, "waf.patch.test", "/?q=%3Cscript%3Ealert(1)%3C/script%3E")["status"] == 403
     client.get(family, "waf.patch.test", target, f"check/{family}/waf")
-    assert rows_by_agent()[f"check/{family}/waf"].get("security_rule") == FIRST
+    # A request that both match: the patch logs, the WAF refuses, and the refusal is recorded as the WAF's.
+    assert client.get(family, "waf.patch.test", target + "?q=%3Cscript%3Ealert(1)%3C/script%3E", f"check/{family}/both")["status"] == 403
+    rows = rows_by_agent()
+    assert rows[f"check/{family}/waf"].get("security_rule") == FIRST
+    both = rows[f"check/{family}/both"]
+    assert (both["security_action"], both["security_reason"], both["waf_action"], both["security_rule"]) == ("block", "waf_block", "block", FIRST), both
     # A body over the limit is not inspected and is not refused because of the patches.
     big = {"method": "POST", "target": "/api/v1/validate/code", "headers": {"Content-Type": "application/json"},
            "body": json.dumps({"code": "@exec(1)", "pad": "a" * 1100000})}
