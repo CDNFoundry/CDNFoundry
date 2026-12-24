@@ -82,6 +82,9 @@ jobs:
       - name: Qualify isolated PostgreSQL edge task receipts
         working-directory: .
         run: python3 tests/e2e/postgres_edge_tasks.py
+      - name: Qualify the audit chain and the freeze on isolated PostgreSQL
+        working-directory: .
+        run: python3 tests/e2e/postgres_account_protection.py
       - name: Qualify isolated assistant provider, queue, and telemetry
         working-directory: .
         run: |
