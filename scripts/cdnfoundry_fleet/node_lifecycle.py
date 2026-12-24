@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, object_store
+from . import application, clickhouse_cluster, database_cluster, dns_distribution, hub_telemetry, monitoring_cluster, object_store
 from .management import nameserver_holders, shared_addresses, shared_addresses_of
 from .object_store import LifecyclePlan, PlanStep
 
@@ -22,6 +22,14 @@ MINIMUM_DNS_NODES = 2
 MINIMUM_SHARED_SERVERS = 2
 # Parent zones commonly hand out nameserver glue with a two-day TTL: a resolver may keep asking the old address that long.
 GLUE_HOLD_SECONDS = 172_800
+
+
+def dns_only_refusal(state: dict[str, Any], name: str) -> str | None:
+    """With zone transfers the edge agent gives a DNS node its transfer key and its zones, and a `dns` host runs no agent."""
+    if dns_distribution.lightning_enabled(state):
+        return None
+    return (f"{name} would get no new zones as a dns node: with zone transfers the edge agent on the host sets them up, and the dns role runs no edge agent. "
+            "Use the role dns-edge, or the Lightning Stream DNS distribution")
 
 
 def _refuse(plan: LifecyclePlan, reason: str) -> LifecyclePlan:
@@ -134,6 +142,8 @@ def plan_add(state: dict[str, Any], name: str, *, installed: set[str] | frozense
         steps += [PlanStep("release its endpoint", "the gateway binds the addresses and acknowledges them, then DNS publishes the PoP"),
                   PlanStep("wait until DNS publishes it and the platform zone is on the DNS primary")]
     elif role == "dns":
+        if (reason := dns_only_refusal(state, name)):
+            return _refuse(plan, reason)
         steps += [PlanStep(f"wait until {name} answers the platform zone with the same serial as a serving DNS node"),
                   PlanStep("leave ns1 and ns2 where they are", "the new node answers only the resolvers your routing or a nameserver change sends to it")]
     elif role == "hub":
@@ -244,6 +254,8 @@ def plan_role(state: dict[str, Any], name: str, role: str, *, journal: dict[str,
         return _refuse(plan, f"{name} already has the role {role}")
     if (current, role) not in ROLE_CHANGES:
         return _refuse(plan, f"{current} to {role} is not a role change Fleet makes in place: remove {name} and add a new node with the role {role}")
+    if role == "dns" and (reason := dns_only_refusal(state, name)):
+        return _refuse(plan, reason)
     steps: list[PlanStep] = []
     if current in EDGE_ROLES:
         if not _enabled(state, EDGE_ROLES, without=name):
