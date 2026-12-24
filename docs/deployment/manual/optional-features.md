@@ -159,14 +159,14 @@ chmod 0755 /usr/local/sbin/cdnf-host-network
    dc --profile edge up -d --wait
    ```
 
-4. **Check:** every cell holds addresses, and the gateway holds none:
+4. **Check:** one cell of each pool holds its addresses, and the gateway holds none:
 
    ```bash
    for n in 1 2 3 4 5 6 7 8; do curl -s http://127.0.0.1:$((19080 + n))/listeners; echo; done
    curl -s http://127.0.0.1:9105/metrics | grep '^cdnfoundry_gateway_listeners '
    ```
 
-   The second command prints `0`. A cell that holds no address prints `e3b0c442...b855`.
+   The second command prints `0`. In the first output, a cell that holds addresses prints its own digest. A cell that holds none, including the standby cells of a pool, prints `e3b0c442...b855`.
 
 For HTTP/3, first open UDP 443 for IPv4 and IPv6 in every firewall in front of the host, then run `cdnf-host-network active http3 > compose.override.yml` and `dc --profile edge up -d --wait`. Add the matching UDP limit:
 
