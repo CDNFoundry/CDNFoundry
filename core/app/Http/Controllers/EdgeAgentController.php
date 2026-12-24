@@ -150,8 +150,8 @@ class EdgeAgentController extends Controller
             'agent_version' => ['required', 'string', 'max:40'], 'certificate_request' => ['required', 'string', 'max:8192'],
         ]);
         $newlyRegistered = false;
-        $hub = false;
-        $identity = DB::transaction(function () use ($data, &$newlyRegistered, &$hub): array {
+        $serving = true;
+        $identity = DB::transaction(function () use ($data, &$newlyRegistered, &$serving): array {
             $edge = Edge::withHubs()->lockForUpdate()->findOrFail($data['edge_id']);
             $tokenMatches = $edge->bootstrap_token_hash !== null
                 && hash_equals($edge->bootstrap_token_hash, hash('sha256', $data['bootstrap_token']));
@@ -187,7 +187,7 @@ class EdgeAgentController extends Controller
                 'identity_revoked_at' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
             ]);
             $newlyRegistered = true;
-            $hub = $edge->isHub();
+            $serving = $edge->isServing();
 
             return [
                 'edge_id' => $edge->id, 'identity_certificate' => $signed['certificate'],
@@ -196,8 +196,8 @@ class EdgeAgentController extends Controller
             ];
         });
 
-        // A hub serves no domain, so enrolling one changes no artifact.
-        if ($newlyRegistered && ! $hub) {
+        // A hub or DNS node serves no domain, so enrolling one changes no artifact.
+        if ($newlyRegistered && $serving) {
             $operation = Operation::query()->where('type', 'edge.global_reconcile')->whereIn('status', ['pending', 'running'])->first()
                 ?? Operation::query()->create(['actor_id' => null, 'type' => 'edge.global_reconcile', 'status' => 'pending', 'input' => ['reason' => 'edge_registered']]);
             ReconcileAllEdgeDomains::dispatch($operation->id)->afterCommit();
@@ -246,6 +246,16 @@ class EdgeAgentController extends Controller
      */
     public const MAXIMUM_SECURITY_ENTRIES = 200;
 
+    /** What an agent that drives a DNS node reports about it, beside the PoP heartbeat or on its own. */
+    private const DNS_REPORT_RULES = [
+        'dns.cursor' => ['required_with:dns', 'integer', 'min:0'],
+        'dns.catalog_serial' => ['sometimes', 'integer', 'min:0'],
+        'dns.latest' => ['sometimes', 'integer', 'min:0'],
+        'dns.zones' => ['sometimes', 'integer', 'min:0'],
+        'dns.pending' => ['sometimes', 'integer', 'min:0'],
+        'dns.error' => ['sometimes', 'nullable', 'string', 'max:500'],
+    ];
+
     private function advisoryEntries(mixed $entries, array $rules, int &$dropped): array
     {
         $valid = [];
@@ -270,6 +280,25 @@ class EdgeAgentController extends Controller
         return Str::isUuid($reported) && Edge::withHubs()->whereKey($reported)->where('kind', Edge::KIND_HUB)->exists()
             ? $reported
             : Edge::CHANGE_LOG_SOURCE_UNKNOWN;
+    }
+
+    /** A DNS-only node reports that it lives and how far it has followed the zone feed. */
+    public function dnsHeartbeat(Request $request): JsonResponse
+    {
+        /** @var Edge $edge */
+        $edge = $request->attributes->get('edge');
+        $data = $request->validate([
+            'agent_version' => ['required', 'string', 'max:40'],
+            'dns' => ['required', 'array', 'max:8'],
+            ...self::DNS_REPORT_RULES,
+        ]);
+        $edge->update([
+            'last_heartbeat_at' => now(), 'agent_version' => $data['agent_version'],
+            'bootstrap_token_hash' => null, 'bootstrap_consumed_at' => null,
+            'capacity' => ['dns' => [...Arr::only($data['dns'], ['cursor', 'catalog_serial', 'latest', 'zones', 'pending', 'error']), 'reported_at' => now()->toIso8601String()]],
+        ]);
+
+        return response()->json(['data' => ['accepted' => true]]);
     }
 
     public function heartbeat(Request $request): JsonResponse
@@ -316,12 +345,7 @@ class EdgeAgentController extends Controller
             'identity_expires_at' => ['sometimes', 'integer', 'min:0'],
             'control_addresses_checksum' => ['sometimes', 'string', 'size:64'],
             'dns' => ['sometimes', 'array', 'max:8'],
-            'dns.cursor' => ['required_with:dns', 'integer', 'min:0'],
-            'dns.catalog_serial' => ['sometimes', 'integer', 'min:0'],
-            'dns.latest' => ['sometimes', 'integer', 'min:0'],
-            'dns.zones' => ['sometimes', 'integer', 'min:0'],
-            'dns.pending' => ['sometimes', 'integer', 'min:0'],
-            'dns.error' => ['sometimes', 'nullable', 'string', 'max:500'],
+            ...self::DNS_REPORT_RULES,
             'gateway' => ['sometimes', 'array', 'max:12'],
             'gateway.ready' => ['required_with:gateway', 'boolean'],
             'gateway.active_revision' => ['sometimes', 'integer', 'min:0'],
