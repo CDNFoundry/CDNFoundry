@@ -38,6 +38,23 @@ func TestApplyOriginPolicyReachesEveryOriginAndItsBackup(t *testing.T) {
 	}
 }
 
+func TestApplyOriginPolicyReachesEveryOriginOfAPool(t *testing.T) {
+	origins := []any{map[string]any{"host": "one.example"}, map[string]any{"host": "two.example"}}
+	other := []any{map[string]any{"host": "three.example"}}
+	runtime := map[string]any{"hosts": map[string]any{"a.test": map[string]any{
+		"origin":         map[string]any{"host": "origin.example"},
+		"load_balancing": map[string]any{"pools": []any{map[string]any{"id": 1.0, "origins": origins}, map[string]any{"id": 2.0, "origins": other}}},
+	}}}
+	applyOriginPolicy(runtime, originPolicy{BlockedAddresses: []string{"192.0.2.55"}})
+
+	for _, value := range append(origins, other...) {
+		origin := value.(map[string]any)
+		if got, _ := origin["blocked_addresses"].([]string); len(got) != 1 {
+			t.Fatalf("blocked addresses missing: %v", origin)
+		}
+	}
+}
+
 func TestOriginPolicyIsVerifiedStoredAndFetchedOnlyWhenItChanges(t *testing.T) {
 	control := newFakeControl(t)
 	requests := 0

@@ -603,6 +603,19 @@ and `POST /api/admin/crawlers/refresh` queues a download now.
 If a list really did become much smaller or larger, check it at the operator, then accept it with
 `cdnf:crawlers:refresh --accept-size-change=<crawler>`, such as `--accept-size-change=bingbot`.
 
+## Origin load balancing
+
+Offers [origin pools](../guides/proxy-and-origins.md#origin-pools) to domains.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+
+With `enabled` off, no pool can be created or assigned, edges receive no pools, and
+every hostname uses its own origin. Pools and choices are kept. Changing the field
+starts one platform-wide edge reconcile. Upgrade the edges first: an edge without
+this release keeps using the hostname's own origin.
+
 ## Public response headers
 
 | Field | Default | Allowed |

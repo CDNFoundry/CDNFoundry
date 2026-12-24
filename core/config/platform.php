@@ -306,6 +306,13 @@ return [
                 'stale_after_days' => ['type' => 'integer', 'label' => 'List is stale after (days)', 'default' => 7, 'description' => 'A list that could not be read for this long no longer marks a visitor as a false crawler. It still recognizes real crawlers, and it never blocks anyone by being old.', 'rules' => ['required', 'integer', 'between:1,30']],
             ],
         ],
+        'load_balancing' => [
+            'label' => 'Origin load balancing',
+            'description' => 'Lets a proxied hostname spread requests over pools of origins. It is off for new installations. Turning it off makes every hostname use its own origin again and keeps the pools.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Offer origin pools', 'default' => false, 'description' => 'When off, no pool can be created or assigned, and edges receive no pools.', 'rules' => ['required', 'boolean']],
+            ],
+        ],
         'public_headers' => [
             'label' => 'Public response headers',
             'description' => 'Visitor references, cache decisions and the serving location.',

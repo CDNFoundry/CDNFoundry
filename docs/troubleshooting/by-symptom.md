@@ -353,6 +353,18 @@ removed; check with `curl` without following redirects. See
 **Fix:** reconcile the smallest affected scope, for one domain rather than all.
 Details: [Revisions and operations](../concepts/revisions-and-operations.md).
 
+## Visitors do not reach the origin pool you expect
+
+1. Check that **Offer origin pools** is on and that the record's **Load balancing**
+   has a **Default pool**. Without one the record uses its own origin.
+2. The pool is chosen by the visitor's country as the edge's GeoIP data sees it. An
+   unknown location uses the default pool.
+3. An origin that fails its health check or recent requests is left out. Request the
+   health path yourself with the origin's Host header: it must answer 2xx or 3xx
+   within 3 seconds.
+4. An answer from the cache does not reach any origin.
+5. Request logs filtered by **Origin used** = pool show the requests a pool served.
+
 ## A page, tab, or button is missing
 
 Many screens appear only when their feature is on, so two people can see
@@ -365,6 +377,8 @@ different menus. Check the condition before you suspect a fault:
 | **Look up** on an Investigate report | Outside domain lookups are on, and the report is about a domain or a URL |
 | **Block**, **Challenge**, or **Add to IP list** on Investigate | The searched value can be used in a rule: an address, network or AS number, or a URL of a domain you manage. **Add to IP list** takes only an address or network |
 | **Public threat lists** on an Investigate report | A list that covers the searched kind of value is on |
+| **Origin pools** tab on a domain | **Platform settings → Origin load balancing** is on, or the domain still has a pool |
+| **Load balancing** on a proxied record | The domain has a pool and pools are offered, or the record still uses pools |
 | **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |
 | **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. DuckDuckGo does today |
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |

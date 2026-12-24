@@ -120,6 +120,8 @@ COPY docker/openresty/crawler.lua /etc/cdnfoundry/crawler.lua
 COPY docker/openresty/request_counts.lua /etc/cdnfoundry/request_counts.lua
 COPY docker/openresty/tls_cache.lua /etc/cdnfoundry/tls_cache.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
+COPY docker/openresty/load_balancing.lua /etc/cdnfoundry/load_balancing.lua
+COPY docker/openresty/origin_health.lua /etc/cdnfoundry/origin_health.lua
 COPY docker/openresty/peer_cache.lua /etc/cdnfoundry/peer_cache.lua
 COPY docker/openresty/peer_ring.lua /etc/cdnfoundry/peer_ring.lua
 COPY docker/nginx/peer-http.conf /etc/nginx/peer/peer-http.conf
