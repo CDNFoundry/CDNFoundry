@@ -125,7 +125,9 @@ checks. Filter by **Source** to separate people from the platform.
 
 Shown when the platform allows domain users to push logs, or when the domain
 already has a destination. **Add destination** sends this domain's request logs
-to your own HTTPS endpoint or storage bucket; **Send test** checks it. Procedure:
+to your own HTTPS endpoint or storage bucket, and, when the administrator allows it, as
+[OpenTelemetry logs or traces](../../guides/log-push.md#opentelemetry-logs); **Send test** checks it. The **Status** column
+reads *Rows missed* or *Rows rejected* for a day after rows were lost. Procedure:
 [Log push](../../guides/log-push.md).
 
 ## WAF exclusions

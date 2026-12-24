@@ -22,7 +22,7 @@ For example, you want alerts in your own chat service: you add a notification ch
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
+logs, Log push, Trace export, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
 Active origin monitoring, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
@@ -80,7 +80,8 @@ are kept. The GeoIP database stale threshold is under **Telemetry retention and
 privacy**.
 
 Some settings switch whole screens on or off for domain users: **Request logs**
-shows the **Request logs** page, **Log push** shows the **Log push** tab, and
+shows the **Request logs** page, **Log push** shows the **Log push** tab, its
+OpenTelemetry switch and **Trace export** add the OpenTelemetry choices there, and
 domain-user channels under **Notifications** show the **Notifications** page.
 Every field, its default, its limits, and its effect:
 [Platform settings reference](../../reference/platform-settings.md).
