@@ -40,6 +40,23 @@ function M.key(pool, origin)
     return table.concat({tostring(pool.id), tostring(origin.scheme), tostring(origin.host), tostring(origin.port), tostring(origin.host_header)}, "|")
 end
 
+-- What one health check is: the same destination, request and thresholds share one, whichever domain asks. Nil for a pool
+-- without a check.
+function M.check_key(pool, origin)
+    local check = pool.health_check
+    if type(check) ~= "table" then return nil end
+    return table.concat({tostring(origin.scheme), tostring(origin.host), tostring(origin.port), tostring(origin.host_header),
+        tostring(origin.sni), tostring(origin.verify_tls), tostring(check.path), tostring(check.interval_seconds),
+        tostring(check.failure_threshold), tostring(check.recovery_threshold), tostring(check.hold_down_seconds)}, "|")
+end
+
+local function left_out(health, pool, origin)
+    if not health then return false end
+    if health:get("down:" .. M.key(pool, origin)) then return true end
+    local check = M.check_key(pool, origin)
+    return check ~= nil and health:get("out:" .. check) == true
+end
+
 -- The pool a visitor's location picks. `locate` answers the country and continent, and is asked only when the hostname
 -- steers by either.
 local function picked(balancing, pools, locate)
@@ -57,7 +74,7 @@ end
 local function healthy(pool, health)
     local indexes = {}
     for index, origin in ipairs(pool.origins) do
-        if not (health and health:get("down:" .. M.key(pool, origin))) then indexes[#indexes + 1] = index end
+        if not left_out(health, pool, origin) then indexes[#indexes + 1] = index end
     end
     return indexes
 end
@@ -102,8 +119,10 @@ function M.outcome(config, reference, failed, health)
         return
     end
     local failures = health:incr("failures:" .. key, 1, 0, FAILURE_WINDOW_SECONDS)
-    if failures and failures >= M.FAILURES then
-        health:set("down:" .. key, true, M.HOLD_DOWN_SECONDS)
+    -- A pool with a health check counts failed requests against the same threshold and hold-down as failed checks.
+    local check = type(pool.health_check) == "table" and pool.health_check or {}
+    if failures and failures >= (tonumber(check.failure_threshold) or M.FAILURES) then
+        health:set("down:" .. key, true, tonumber(check.hold_down_seconds) or M.HOLD_DOWN_SECONDS)
         health:delete("failures:" .. key)
     end
 end

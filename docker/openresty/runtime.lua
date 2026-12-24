@@ -104,6 +104,7 @@ function M.present(value)
     return value
 end
 M.LOAD_BALANCING = require "load_balancing"
+M.ORIGIN_HEALTH = require "origin_health"
 local telemetry_proof
 local state = { hosts = {}, certificates = {}, sequence = 0, generation_id = "bootstrap" }
 local path = os.getenv("EDGE_RUNTIME_FILE") or "/var/lib/cdnfoundry/runtime/active.json"
@@ -3973,7 +3974,10 @@ function M.origin_access()
     -- A hostname with origin pools is served by them instead of its own origin and backup.
     local pooled, pool_reference = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
         function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health)
-    if pooled then origin, role, failover = pooled, "pool", nil end
+    if pooled then
+        origin, role, failover = pooled, "pool", nil
+        M.ORIGIN_HEALTH.watch(config, host, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
+    end
     ngx.var.cdn_pool_origin = pool_reference or ""
     local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or "none"
     if not failover then

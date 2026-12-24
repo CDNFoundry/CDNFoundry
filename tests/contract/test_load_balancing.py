@@ -69,6 +69,34 @@ for _, down in ipairs({{2, "asia"}, {3, "europe"}}) do
 end
 assert(lb.choose(steered, 0, at("SG", "AS"), health).host == "asia", "with everything down the picked pool serves as configured")
 assert(lb.choose(steered, 0, at(nil, nil), health).host == "default-a")
+
+-- Health checks: thresholds, hold-down, and marks that only the check of that origin can set.
+package.loaded["cjson.safe"] = {encode = function(value) return value end, decode = function(value) if value == "" then return nil end return value end}
+package.loaded["origin_resolver"] = {}
+local clock = 1000
+ngx = {now = function() return clock end}
+local checks = require "origin_health"
+local check = {path = "/", interval_seconds = 10, failure_threshold = 3, recovery_threshold = 2, hold_down_seconds = 30}
+local checked = {load_balancing = {pools = {{id = 5, health_check = check, origins = {origin("a", 1), origin("b", 1)}}}}}
+local store = memory()
+local rawget_ = store.get
+store.get = function(self, key) local value = rawget_(self, key) if value == nil and key:match("^state:") then return "" end return value end
+local first = checked.load_balancing.pools[1]
+local target = {key = lb.check_key(first, first.origins[1]), check = check}
+local function result(ok) checks.record(store, target, ok, 5) end
+local function host() return lb.choose(checked, 0, at(nil, nil), store).host end
+result(false) result(false)
+assert(host() == "a", "two failures are below the threshold")
+result(true) result(false) result(false)
+assert(host() == "a", "a success starts the count again")
+result(false)
+assert(host() == "b", "three failures in a row take the origin out")
+result(true) result(true)
+assert(host() == "b", "the hold-down keeps it out although it answers again")
+clock = clock + 31
+result(true)
+assert(host() == "a", "it returns after the hold-down")
+assert(lb.check_key({}, origin("a", 1)) == nil)
 -- A hostname without pools is left to its own origin.
 for _, other in ipairs({{}, {load_balancing = {}}, {load_balancing = {pools = {}}}, {load_balancing = {pools = {{id = 1, origins = {}}}}}, {load_balancing = "x"}}) do
     assert(lb.choose(other, 0.5) == nil)
