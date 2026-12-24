@@ -201,6 +201,18 @@ return [
                 'domain_changes_per_minute' => ['type' => 'integer', 'label' => 'API changes per domain per minute', 'default' => 120, 'description' => 'Most write requests to one domain through the API each minute, across every user and token. A request over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,5000']],
             ],
         ],
+        'protection' => [
+            'label' => 'Account protection',
+            'description' => 'What a stolen password, session or API token may do to the platform. Everything here is off until an administrator turns it on.',
+            'fields' => [
+                'require_two_factor' => ['type' => 'boolean', 'label' => 'Require two-factor sign-in for administrators', 'default' => false, 'description' => 'When on, an administrator without two-factor sign-in must set it up before using the panel or the admin API from a browser session. Turning it on needs your own two-factor sign-in.', 'rules' => ['required', 'boolean']],
+                'confirm_dangerous_actions' => ['type' => 'boolean', 'label' => 'Ask again before dangerous actions', 'default' => false, 'description' => 'When on, typed overrides, deleting a user, edge or backup, a new full-access token and changes to these settings need your password or code, entered within the last few minutes.', 'rules' => ['required', 'boolean']],
+                'confirmation_minutes' => ['type' => 'integer', 'label' => 'A confirmation lasts (minutes)', 'default' => 10, 'description' => 'How long after entering the password or code a dangerous action runs without asking again.', 'rules' => ['required', 'integer', 'between:1,60']],
+                'tokens_run_dangerous_actions' => ['type' => 'boolean', 'label' => 'API tokens may run dangerous actions', 'default' => true, 'description' => 'When off, no API token can run a dangerous action; an administrator does it in the panel.', 'rules' => ['required', 'boolean']],
+                'backup_protection_days' => ['type' => 'integer', 'label' => 'Backup protection (days)', 'default' => 0, 'description' => 'A backup younger than this cannot be deleted from the panel or the API, and pruning keeps it. 0 protects nothing.', 'rules' => ['required', 'integer', 'between:0,3650']],
+                'export_audit_entries' => ['type' => 'boolean', 'label' => 'Copy audit entries to the operational logs', 'default' => false, 'description' => 'Writes each audit entry, with its chain position and hash and without addresses or details, to the application log, so that the log path keeps a copy outside the control database.', 'rules' => ['required', 'boolean']],
+            ],
+        ],
         'rate_limits' => [
             'label' => 'API rate limits',
             'description' => 'Per-identity request limits that protect interactive and runtime API lanes.',
