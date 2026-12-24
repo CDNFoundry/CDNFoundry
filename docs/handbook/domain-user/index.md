@@ -41,9 +41,10 @@ platform turns their feature on, so your menu can be shorter than this list.
 | **Assistant** | Account | When an administrator turns it on for domain users | Ask questions about your domains | [Your account](account.md#assistant) |
 
 Press `Ctrl+K` (`Cmd+K` on a Mac) on any page to search your domains. The
-round button with your initials at the top right opens your profile, the
-theme buttons, and **Sign out**. The domain
-page itself, with its tabs, is described in [A domain page](domain-page.md) and
+[bell](account.md#the-bell) at the top right holds notices about your domains'
+nameservers and registration. The round button with your initials next to it
+opens your profile, the theme buttons, and **Sign out**. The domain page itself,
+with its tabs, is described in [A domain page](domain-page.md) and
 [Domain tabs](domain-tabs.md).
 
 ## Dashboard

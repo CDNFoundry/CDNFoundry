@@ -31,7 +31,8 @@ in here is refused; domain users work at `/app`.
 The menu keeps the four everyday screens at the top. The other screens are in
 four groups that start collapsed; the group of the page you are on opens by
 itself. Press `Ctrl+K` (`Cmd+K` on a Mac) on any page to search for a domain,
-user, edge, or page.
+user, edge, or page. The bell at the top right shows certificates that could not
+be issued or expire soon.
 
 <Screenshot name="admin-menu" alt="The admin menu with all four groups expanded: Monitoring, Infrastructure, Security and access, and Settings, with every entry." caption="Every entry of the admin menu, with the groups opened." :width="260" :height="836" />
 

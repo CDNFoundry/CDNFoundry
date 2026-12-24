@@ -10,6 +10,7 @@ use App\Models\Domain;
 use App\Models\Operation;
 use App\Support\CacheDecisionExplanation;
 use App\Support\CachePolicy;
+use App\Support\RequestFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -59,6 +60,7 @@ class CacheController extends Controller
         return response()->json(['data' => CacheDecisionExplanation::explain($domain, $data['method'] ?? 'GET', $data['url'], Arr::except($data, ['url', 'method', 'response']), $data['response'] ?? null)]);
     }
 
+    #[RequestFields(['include_query_string' => ['boolean', 'description:Shorthand for query_policy: true is include_all, false is ignore_all.']], partial: true)]
     public function update(Request $request, Domain $domain): JsonResponse
     {
         Gate::authorize('update', $domain);

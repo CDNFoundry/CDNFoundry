@@ -1004,7 +1004,7 @@ class ViewDomain extends ViewRecord
                     }
                 }),
             Action::make('importZone')->icon('phosphor-upload-simple')->label('Import zone')->schema([
-                Textarea::make('zone')->label(FilamentHelp::label('Zone file', 'A BIND zone file. SOA and NS records are managed by the platform and skipped.'))->required()->maxLength(BindZone::MAX_BYTES)->rows(12)->placeholder('www 300 IN A 192.0.2.10'),
+                Textarea::make('zone')->label(FilamentHelp::label('Zone file', 'A BIND zone file. The SOA record and the NS records of the domain itself are managed by the platform and skipped.'))->required()->maxLength(BindZone::MAX_BYTES)->rows(12)->placeholder('www 300 IN A 192.0.2.10'),
                 Toggle::make('replace_existing')->label(FilamentHelp::label('Replace existing records', 'Off adds the imported records to the current ones. On removes every current record first.'))->default(false),
             ])->action(function (array $data): void {
                 if (strlen($data['zone']) > 65536 || substr_count($data['zone'], "\n") + 1 > 100) {

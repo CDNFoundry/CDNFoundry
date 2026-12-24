@@ -32,7 +32,7 @@ final class BindZone
                 if (count($tokens) !== 2) {
                     throw new InvalidArgumentException("Invalid ORIGIN directive on line $lineNumber.");
                 }
-                $origin = self::absoluteName($tokens[1], $origin);
+                $origin = strtolower(self::absoluteName($tokens[1], $origin));
                 if ($origin !== $zone && ! str_ends_with($origin, '.'.$zone)) {
                     throw new InvalidArgumentException("ORIGIN escapes the managed zone on line $lineNumber.");
                 }
@@ -50,7 +50,8 @@ final class BindZone
 
             $typeIndex = null;
             foreach ($tokens as $index => $token) {
-                if (in_array(strtoupper($token), [...DnsRecordData::TYPES, 'SOA'], true)) {
+                // The first word of a line that is not indented is the owner, also when it reads like a type, such as "mx".
+                if (($index > 0 || $ownerOmitted) && in_array(strtoupper($token), [...DnsRecordData::TYPES, 'SOA'], true)) {
                     $typeIndex = $index;
                     break;
                 }
@@ -70,7 +71,8 @@ final class BindZone
                 }
                 $ttl = self::ttl($token, $lineNumber);
             }
-            if ($type === 'SOA') {
+            // The platform publishes the SOA record and the domain's own NS records.
+            if ($type === 'SOA' || ($type === 'NS' && strtolower(self::absoluteName($owner, $origin)) === $zone)) {
                 continue;
             }
             if ($rdata === []) {
@@ -98,7 +100,8 @@ final class BindZone
             $content = match ($record->type) {
                 'MX' => $record->priority.' '.$record->content,
                 'SRV' => implode(' ', [$record->priority, $record->weight, $record->port, $record->content]),
-                'TXT' => '"'.addcslashes($record->content, '"\\').'"',
+                // One quoted string holds at most 255 characters, so a longer value is several strings.
+                'TXT' => implode(' ', array_map(fn (string $part): string => '"'.addcslashes($part, '"\\').'"', str_split($record->content, 255))),
                 default => $record->content,
             };
             $lines[] = implode("\t", [$owner, $record->ttl, 'IN', $record->type, $content]);
@@ -109,7 +112,7 @@ final class BindZone
 
     private static function recordInput(string $type, string $owner, array $rdata, int $ttl, string $origin, int $line): array
     {
-        $input = ['type' => $type, 'name' => self::absoluteName($owner, $origin), 'ttl' => $ttl];
+        $input = ['type' => $type, 'name' => self::absoluteName($owner, $origin).'.', 'ttl' => $ttl];
         if ($type === 'MX') {
             if (count($rdata) !== 2) {
                 throw new InvalidArgumentException("MX requires priority and target on line $line.");
@@ -150,16 +153,13 @@ final class BindZone
         $depth = 0;
         foreach (preg_split('/\R/', $text) ?: [] as $offset => $raw) {
             $lineNumber = $offset + 1;
-            $clean = self::stripComment($raw);
+            [$clean, $change] = self::unwrap($raw, $lineNumber, $depth);
             if ($buffer === '' && trim($clean) !== '') {
                 $start = $lineNumber;
                 $omitted = preg_match('/^\s/', $clean) === 1;
             }
-            $depth += substr_count($clean, '(') - substr_count($clean, ')');
-            if ($depth < 0) {
-                throw new InvalidArgumentException("Unbalanced parentheses on line $lineNumber.");
-            }
-            $buffer .= ' '.str_replace(['(', ')'], ' ', trim($clean));
+            $depth += $change;
+            $buffer .= ' '.trim($clean);
             if ($depth === 0 && trim($buffer) !== '') {
                 $result[] = [$start, trim($buffer), $omitted];
                 $buffer = '';
@@ -172,27 +172,42 @@ final class BindZone
         return $result;
     }
 
-    private static function stripComment(string $line): string
+    /**
+     * The line without its comment and its grouping parentheses, and how much it changes the depth of the group. Characters
+     * inside quotes, or after a backslash, belong to the value.
+     *
+     * @return array{string, int}
+     */
+    private static function unwrap(string $line, int $lineNumber, int $depth): array
     {
+        $clean = '';
+        $change = 0;
         $quoted = false;
-        $escaped = false;
         for ($index = 0, $length = strlen($line); $index < $length; $index++) {
             $character = $line[$index];
-            if ($escaped) {
-                $escaped = false;
+            if ($character === '\\') {
+                $clean .= $character.($line[++$index] ?? '');
 
                 continue;
             }
-            if ($character === '\\') {
-                $escaped = true;
-            } elseif ($character === '"') {
+            if ($character === '"') {
                 $quoted = ! $quoted;
-            } elseif ($character === ';' && ! $quoted) {
-                return substr($line, 0, $index);
+            } elseif (! $quoted && $character === ';') {
+                break;
+            } elseif (! $quoted && ($character === '(' || $character === ')')) {
+                $change += $character === '(' ? 1 : -1;
+                if ($depth + $change < 0) {
+                    throw new InvalidArgumentException("Unbalanced parentheses on line $lineNumber.");
+                }
+                $character = ' ';
             }
+            $clean .= $character;
+        }
+        if ($quoted) {
+            throw new InvalidArgumentException("A quote is not closed on line $lineNumber.");
         }
 
-        return $line;
+        return [$clean, $change];
     }
 
     private static function tokens(string $line): array
@@ -236,12 +251,13 @@ final class BindZone
         return $ttl;
     }
 
+    /** A backslash with three digits is a character by its decimal code; with anything else it is that character. */
     private static function unquote(string $value): string
     {
-        if (str_starts_with($value, '"') && str_ends_with($value, '"')) {
-            return stripcslashes(substr($value, 1, -1));
+        if (strlen($value) > 1 && str_starts_with($value, '"') && str_ends_with($value, '"')) {
+            $value = substr($value, 1, -1);
         }
 
-        return $value;
+        return (string) preg_replace_callback('/\\\\(\d{3}|.)/s', fn (array $match): string => strlen($match[1]) === 3 ? chr((int) $match[1] % 256) : $match[1], $value);
     }
 }

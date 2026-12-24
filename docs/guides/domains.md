@@ -154,11 +154,12 @@ CDNFoundry already hosts is not published, so it cannot hide the parent's record
 You do not have to keep clicking **Verify nameservers**. The scheduler checks a pending domain
 by itself, at 1, 2, 5, 10, 15, and 30 minutes after the last attempt, then hourly for the
 first day, then every six hours until the claim expires. When the nameservers match,
-the domain verifies and activates, and you get a notification.
+the domain verifies and activates, and the
+[bell](../handbook/domain-user/account.md#the-bell) of the domain panel says so.
 
 An active domain is checked again every 12 hours. If the parent zone shows different
 nameservers on three checks in a row, an hour apart, the domain becomes **Pending
-verification** with a "nameservers changed" notice. Its zone and edge settings stay in
+verification** and the bell shows **Nameservers changed**. Its zone and edge settings stay in
 place, and it is never removed for this. Set the assigned nameservers again and it
 verifies and activates on its own. A lookup failure never counts as a change.
 

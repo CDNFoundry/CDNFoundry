@@ -29,6 +29,18 @@ final class JwtValidationData
      * @param  array<string, mixed>  $input
      * @return array{paths: list<string>, issuer: string|null, audience: string|null, leeway_seconds: int, keys: list<array{kid: string|null, alg: string, pem: string, expires_at: string|null}>}
      */
+    #[RequestFields([
+        'paths' => ['required', 'list', 'min:1', 'max:'.self::MAXIMUM_PATHS],
+        'paths.*' => ['string', 'max:200', 'description:A path prefix, such as /api/.'],
+        'keys' => ['required', 'list', 'min:1', 'max:'.self::MAXIMUM_KEYS],
+        'keys.*.alg' => ['required', self::ALGORITHMS],
+        'keys.*.pem' => ['required', 'string', 'max:'.self::MAXIMUM_PEM_BYTES, 'description:A public key in PEM form.'],
+        'keys.*.kid' => ['nullable', 'string', 'max:64'],
+        'keys.*.expires_at' => ['nullable', 'date'],
+        'issuer' => ['nullable', 'string', 'max:253'],
+        'audience' => ['nullable', 'string', 'max:253'],
+        'leeway_seconds' => ['integer', 'between:0,'.self::MAXIMUM_LEEWAY],
+    ])]
     public static function validate(array $input): array
     {
         $paths = $input['paths'] ?? null;
