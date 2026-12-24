@@ -31,6 +31,8 @@ test('turn on under attack mode and read its banner', async ({ page }) => {
     // Leave the seeded domain as it was found: end it from the banner.
     await page.getByTestId('incident-banner-end').click();
     await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Confirm', exact: true }).click();
+    // Closing the page before the answer would leave the profile on for the next test.
+    await expect(page.getByTestId('incident-banner')).toHaveCount(0);
 });
 
 test('the start dialog lets the domain choose what skips the browser check', async ({ page }) => {
@@ -57,6 +59,8 @@ test('the start dialog lets the domain choose what skips the browser check', asy
     await expect(banner).toBeVisible();
     await page.getByTestId('incident-banner-end').click();
     await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Confirm', exact: true }).click();
+    // Closing the page before the answer would leave the profile on for the next test.
+    await expect(page.getByTestId('incident-banner')).toHaveCount(0);
 });
 
 test('ending the profile clears the banner without a reload', async ({ page }) => {
