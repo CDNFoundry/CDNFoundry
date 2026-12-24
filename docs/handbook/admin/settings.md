@@ -67,6 +67,8 @@ platform serves while you examine an incident.
    to a few minutes; reload the page.
 3. A line that ends in **Last try refused** names why, and the earlier list is kept.
 
+<Screenshot name="admin-settings-crawlers" alt="The Verified crawlers settings group with the Verify crawlers switch on and the address lists below it, in the seeded test stack." caption="Verified crawlers. The address lists show only while the feature is on." />
+
 See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
 [settings reference](../../reference/platform-settings.md#verified-crawlers).
 

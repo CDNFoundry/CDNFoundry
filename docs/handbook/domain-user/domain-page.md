@@ -99,7 +99,9 @@ the administrator*.
 2. Turn on **Search engines**, **AI crawlers**, or both, and choose **Save**.
 3. It took effect when the row reads your choice and **Latest change** shows *Live*.
 
-This sheet has no screenshot yet. A verified crawler skips the challenge only. To stop using the setting, open the sheet and choose **Turn off**. See
+<Screenshot name="app-verified-crawlers" alt="The verified crawlers sheet of a domain with switches for search engines and AI crawlers, and the action for false crawlers." caption="Verified crawlers. Search engines and AI crawlers are separate choices." />
+
+A verified crawler skips the challenge only. To stop using the setting, open the sheet and choose **Turn off**. See
 [Verified crawlers](../../guides/security.md#verified-crawlers).
 
 ## Is my change live?

@@ -66,6 +66,8 @@ shown in the **TLS** card. Procedures: [DNS](../../guides/dns.md),
 shows while **Platform settings → Origin load balancing** is on, or while the
 domain still has a pool.
 
+<Screenshot name="app-origin-pools" alt="The Origin pools tab with one pool of two weighted origins, in the seeded test stack." caption="Origin pools. The numbers after the origins are their weights." />
+
 | Column | What it shows |
 | --- | --- |
 | **Pool** | The pool's name |

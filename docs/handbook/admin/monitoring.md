@@ -73,7 +73,7 @@ very large 24-hour window can reach the query row limit; narrow it.
 **Where:** **Monitoring → Investigate**, at `/admin/investigate`.
 **Who:** administrators, when **Investigate** is on in Platform settings.
 
-This screen has no screenshot yet.
+<Screenshot name="admin-investigate" alt="The Investigate page in the admin panel with the report for one address, in the seeded test stack." caption="Investigate. One search, one report about the value." />
 
 1. Type an address, network, AS number, domain, URL or request ID, pick the time
    range, and choose **Search**.
