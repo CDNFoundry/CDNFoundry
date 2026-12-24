@@ -106,7 +106,7 @@ class LogPushRelationManager extends RelationManager
                     ->formatStateUsing(fn ($state): string => $state === null ? 'None' : Number::format((int) $state).' s')->alignEnd(),
                 $columns::make('consecutive_failures')->label(FilamentHelp::label('Failures', 'Deliveries that failed in a row. It returns to 0 after a success. The last error appears on hover.'))
                     ->tooltip(fn ($record): ?string => $record->last_error)->alignEnd(),
-                $columns::make('bytes_pushed')->label(FilamentHelp::label('Sent', 'Compressed bytes delivered so far.'))->formatStateUsing(fn ($state): string => Number::fileSize((int) $state))->alignEnd()->toggleable(isToggledHiddenByDefault: true),
+                $columns::make('bytes_pushed')->label(FilamentHelp::label('Sent', 'Bytes delivered so far.'))->formatStateUsing(fn ($state): string => Number::fileSize((int) $state))->alignEnd()->toggleable(isToggledHiddenByDefault: true),
             ])->headerActions([
                 Action::make('addDestination')->label('Add destination')->icon('phosphor-plus')->visible(fn (): bool => self::enabled())->modalWidth('lg')
                     ->modalDescription('Rows of this domain only. Delivery starts with the next new row.')
