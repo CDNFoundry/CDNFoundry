@@ -208,6 +208,13 @@ def patroni_config(state: dict[str, Any], node: dict[str, Any]) -> str:
     etcd = ", ".join("'etcd:2379'" if voter["name"] == node["name"] else f"'{bracketed(address(state, voter))}:{ETCD_PORT}'"
                      for voter in voters(state))
     tags = "tags:\n  nofailover: true\n  nosync: true\n" if node.get("database_member") == "replica" else ""
+    from . import database_recovery
+
+    # The same log storage as the single database; a promoted standby stores to the same repository.
+    archive = ""
+    if database_recovery.enabled(state):
+        archive = (f"    archive_mode: 'on'\n    archive_command: '{database_recovery.ARCHIVE_COMMAND}'\n"
+                   f"    archive_timeout: {database_recovery.ARCHIVE_TIMEOUT}\n")
     return f"""# Rendered by cdnfoundry-fleet. Do not edit.
 scope: {SCOPE}
 name: {node['name']}
@@ -246,7 +253,7 @@ postgresql:
     - host replication replicator ::/0 scram-sha-256
   parameters:
     unix_socket_directories: /var/run/postgresql
-watchdog:
+{archive}watchdog:
   mode: 'off'
 {tags}"""
 

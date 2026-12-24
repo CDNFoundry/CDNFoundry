@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application, clickhouse_cluster, clickhouse_render, database_cluster, hub_telemetry, monitoring_cluster, monitoring_render, network, octane
+from . import application, clickhouse_cluster, clickhouse_render, database_cluster, database_recovery, hub_telemetry, monitoring_cluster, monitoring_render, network, octane
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -167,12 +167,13 @@ class Renderer:
             dns_lightning=dns_module.lightning_enabled(state),
             application_listeners=application.enabled(state),
             octane=octane.enabled(node),
-            database_profiles=database_cluster.profiles(state, node),
+            database_profiles=database_cluster.profiles(state, node) | database_recovery.profiles(state, node),
             dns_agent=dns_module.agent_runs(state, node),
         )
         if database_cluster.active(state) and node["role"] == "control":
             filtered["services"].pop("control-db", None)
         database_cluster.apply_compose(state, node, filtered["services"])
+        database_recovery.apply_compose(state, node, filtered)
         if node["role"] == application.ROLE and "db-pooler" in filtered["services"]:
             filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
         if node["role"] == "control":
@@ -375,6 +376,14 @@ class Renderer:
         """Empty unless the control database runs as a cluster."""
         return self._secret(name) if database_cluster.active(state) else ""
 
+    def _recovery_secret(self, state: dict[str, Any], name: str) -> str:
+        """Empty unless the control database can be returned to any minute; the S3 keys are empty for a directory repository."""
+        if not database_recovery.enabled(state):
+            return ""
+        if name != database_recovery.CIPHER_SECRET and database_recovery.section(state)["repository"]["type"] != "s3":
+            return ""
+        return self._secret(name)
+
     def _write_database_cluster(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any], destination: Path) -> None:
         generated = destination / "generated" / "database"
         if "database-member" in services:
@@ -568,6 +577,9 @@ class Renderer:
             "DB_URL": "",
             "CONTROL_REPLICATION_PASSWORD": self._cluster_secret(state, "control-replication-password"),
             "PATRONI_RESTAPI_PASSWORD": self._cluster_secret(state, "database-restapi-password"),
+            "DATABASE_RECOVERY_CIPHER_PASS": self._recovery_secret(state, database_recovery.CIPHER_SECRET),
+            "DATABASE_RECOVERY_S3_KEY": self._recovery_secret(state, database_recovery.ACCESS_SECRET),
+            "DATABASE_RECOVERY_S3_SECRET": self._recovery_secret(state, database_recovery.KEY_SECRET),
             "DB_HOST": "control-db",
             "DB_PORT": "5432",
             "DB_SSLMODE": "prefer",
@@ -1661,7 +1673,7 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("application")
         if octane.enabled(node):
             profiles.append(octane.PROFILE)
-        profiles += sorted(database_cluster.profiles(state, node))
+        profiles += sorted(database_cluster.profiles(state, node) | database_recovery.profiles(state, node))
         if node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns")
         if node["role"] == "usage":

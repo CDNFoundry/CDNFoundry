@@ -20,9 +20,9 @@ from .common import ValidationError
 
 ROLE_PROFILES = {
     "control": {"control", "octane", "telemetry", "object-store", "object-store-balancer", "application-listeners",
-                "database-etcd", "database-member", "database-router", "db-pooler"},
+                "database-etcd", "database-member", "database-router", "db-pooler", "database-recovery"},
     "application": {"application", "octane", "db-pooler"},
-    "database": {"database-etcd", "database-member"},
+    "database": {"database-etcd", "database-member", "database-recovery"},
     "dns": {"dns", "dns-agent", "packet-filter"},
     "edge": {"edge", "packet-filter"},
     "dns-edge": {"dns", "edge", "packet-filter"},

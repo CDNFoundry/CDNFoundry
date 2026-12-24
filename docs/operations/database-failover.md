@@ -194,6 +194,9 @@ Each port is bound to the node's private address only.
 
 ## Related pages
 
+- [Return the database to any minute](./database-recovery.md): failover keeps the database running; this returns it to
+  a moment before a mistake. With both on, the primary stores the log and takes the backups.
+
 - [Application nodes](application-nodes.md)
 - [Two-node control plane](control-plane-high-availability.md)
 - [Fleet command reference](../reference/fleet-cli.md)
