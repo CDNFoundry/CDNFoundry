@@ -63,7 +63,7 @@ delivered, protected, or cached yet.
 | **Delivery** | Placement, revisions, proxy settings, last failure. **Request rows** appears when your administrator keeps a [sample of request rows](../../guides/logs.md#which-requests-are-kept) | **Proxy settings**, **Maintenance**, and in a menu **Roll back** | [Proxy and origins](../../guides/proxy-and-origins.md) |
 | **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, verified crawlers, listed networks, virtual patches, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
 | **TLS** | Mode, certificate status, names, expiry, fingerprint, managed order | **Mode**, **Upload certificate**, and in a menu **Renew**, **Reissue**, **Remove custom certificate** | [TLS](../../guides/tls.md) |
-| **Cache** | Cache policy, purge epoch, development mode | **Settings**, **Explain**, **Purge**, **Development mode** | [Cache](../../guides/cache.md) |
+| **Cache** | Cache policy, purge epoch, development mode, and the region chosen as [origin shield](../../guides/cache.md#origin-shield) | **Settings**, **Explain**, **Purge**, **Development mode** | [Cache](../../guides/cache.md) |
 
 A button opens a sheet that slides in from the right. Nothing changes until you
 choose the sheet's save button; **Cancel** or `Esc` closes it without a change.

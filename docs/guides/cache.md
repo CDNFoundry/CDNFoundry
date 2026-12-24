@@ -47,7 +47,7 @@ flowchart LR
     e3@{ animate: true }
 ```
 
-By default each edge host caches on its own. An operator can let the hosts of one PoP share their caches: see [One cache per PoP](../operations/peer-cache.md). The key and the purge below are the same either way.
+By default each edge host caches on its own. An operator can let the hosts of one PoP share their caches: see [One cache per PoP](../operations/peer-cache.md). A few hosts can also fetch for a whole region: see [Origin shield](#origin-shield). The key and the purge below are the same either way.
 
 Code path: `docker/openresty/runtime.lua` (`request_cache_key`) for the key in the cell, and `core/app/Support/CacheKey.php` for the same key in the control plane.
 
@@ -109,11 +109,31 @@ Open the domain and choose **Cache settings**, or use `GET` and `PATCH` on `/api
 | stale while revalidate | 0–86,400 seconds |
 | serving mode | normal, cache-only, or stale-only |
 | variants | 1–128 distinct variants per resource/minute |
+| origin shield (**Fetch from the origin through**) | a region that has a cache tier, or empty for automatic |
 
 Defaults are enabled, 3,600-second edge TTL, 300-second browser TTL, 100 MiB
 maximum object, origin-header respect, query inclusion, no ignored cookies (every request with a cookie bypasses the cache),
 approved status TTLs, two-request admission, 60 seconds of stale-if-error,
 30 seconds of stale-while-revalidate, normal serving, and 32 variants.
+
+### Origin shield
+
+**Example:** your web server is in Frankfurt and visitors come from ten cities. Normally each city fetches a new file from
+your server itself. If you choose the region `eu`, all cities ask the edge hosts there, and your server sends the file once.
+
+1. Open the domain and choose **Settings** in the **Cache** section.
+2. Under **Origin shield**, set **Fetch from the origin through** to the region nearest to your server. **Automatic: the
+   region of each location** lets each region fetch once for itself.
+3. Save.
+
+**Expected result:** the **Cache** section shows the region next to **Origin shield**. A new file asked for in two cities reaches
+your server once.
+
+The section is shown only when the operator runs a [regional cache tier](../operations/cache-tier.md). Through the API, send
+`{"origin_shield": "eu"}` to `PATCH /api/domains/{domain}/cache`, or `null` for automatic. A region without a tier is refused with
+`422`. If the operator later removes the tier of your region, your choice stays saved and each region fetches for itself.
+
+If the chosen region cannot be reached, each city asks your server directly.
 
 ### Analytics cookies
 

@@ -1522,7 +1522,13 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 
 ##### PERF-25: a regional cache tier (origin shield)
 
-Status: **open, planned for 2.12.0**. It was moved to 2.12.0 by the owner on 2026-12-24, so that 2.11.0 is released sooner.
+Status: **implemented on `dev`, off by default** (25 December 2026, for 2.12.0). Fleet chooses the tier hosts
+(`cdnfoundry-fleet cache-tier`), and a domain can choose one region in its cache settings. In the container test
+(`tests/e2e/cache_tier.py`) with 150 simulated PoPs in 6 regions, a new object reached the origin 6 times, and once for a
+domain with a chosen region. With the tier host stopped the slowest request took 86 ms, and with a tier host that hangs
+3,046 ms, inside the origin timeout. **Not tested yet:** real hosts in real regions. Differences from the plan below: the tier
+is made of chosen edge hosts, not regional hubs, because a hub serves no visitors; the choice is per domain, with no pool
+setting.
 
 - **Files:** `runtime.lua` (`origin_access`, `balance`), domain and pool settings, the data model, both panels.
 - **Change:** a miss at a PoP goes to the upper tier of its region (the regional hubs, or chosen large PoPs) before the
@@ -2230,5 +2236,4 @@ Moved from the previous roadmap, still not admitted:
   [thresholds](security/security-acceptance-thresholds.md) in a new owner-admitted proposal.
 - Scheduled or automatic security updates, and previewing an update in the panel.
 - Bot scoring and shared reputation enforcement beyond FEAT-13, and an interactive CAPTCHA.
-- Origin shield and HTTP/3. Both are proposed for admission as PERF-25 and PERF-36 in the performance programme.
 - A rewrite of the documentation site or of all dashboards.

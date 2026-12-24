@@ -527,6 +527,10 @@ The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-passwo
 | `EDGE_PEER_CACHE` | cells | `true` shares one cache among the edge hosts of a PoP. Default off. Fleet sets it for the PoPs named with `peer-cache enable`. See [One cache per PoP](../operations/peer-cache.md) |
 | `EDGE_PEER_HOT_REQUESTS` | cells | Requests, at most a second apart, after which an object another host owns is also stored on this host. Default `5`, from `1` to `10000`. Applies only with `EDGE_PEER_CACHE` |
 | `EDGE_PEER_LISTEN` | cells | Addresses and ports of the peer listener inside the cell, comma separated. Default `8445,[::]:8445`. Required in host network mode, where each cell needs its own port on a private address |
+| `EDGE_CACHE_TIER` | cells | `true` lets a miss ask the [regional cache tier](../operations/cache-tier.md) before the origin. Default off. Fleet sets it on every edge host while the tier has a host |
+| `EDGE_TIER_LISTEN` | cells | Addresses and ports of the tier listener inside the cell, comma separated. Set only on a tier host; without it a cell only asks. Fleet sets `8446,[::]:8446`, or the host's own addresses in host network mode |
+| `EDGE_TIER_LIST_DIR` | cells | Directory of `tier.json`, the list of tier hosts. Default `/run/cache-tier-list`. Read again every five seconds |
+| `EDGE_CACHE_TIER_REGIONS` | control | Regions with a cache tier, comma separated. A domain can choose one of them as its origin shield. Default empty, which hides the choice. Fleet sets it |
 | `EDGE_AGENT_CPUS` | edge agent | CPU limit of the edge agent in production Compose. Default `1` |
 | `EDGE_AGENT_MEMORY` | edge agent | Memory limit of the edge agent in production Compose. Default `1g` |
 | `EDGE_GATEWAY_CPUS` | edge gateway | CPU limit of the edge gateway in production Compose. Default `2` |

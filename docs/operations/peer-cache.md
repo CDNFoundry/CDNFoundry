@@ -154,6 +154,8 @@ Several requests that arrive together for one object the receiving host does not
 
 The private network now carries the misses: size it for the cache miss traffic of the PoP, not only for control traffic.
 
+To fetch a file once for all PoPs of a region, add a [regional cache tier](cache-tier.md).
+
 ## Without Fleet
 
 A cell turns the option on with `EDGE_PEER_CACHE=true` (on the host network it also needs `EDGE_PEER_LISTEN` with its own private address and port) and reads `/run/peer-cache` (see [Configuration](../reference/configuration.md)). The directory holds `ca.crt`, `node.crt` and `node.key` (both server and client use, with the name `peer.cdnfoundry.internal`) and `peers.json`:

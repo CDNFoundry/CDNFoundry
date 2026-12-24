@@ -67,6 +67,16 @@ Details: [Edge and origin](edge-and-origin.md).
 **Fix:** change the cache setting, or change what the origin sends. Details:
 [TLS and cache](tls-and-cache.md#expected-response-is-not-cached).
 
+## Every PoP still fetches from the origin with a cache tier on
+
+1. Run `scripts/cdnfoundry-fleet cache-tier status`. The region of the PoPs must be under `regions`, not under `regions_without_tier`.
+2. Check that `apply-config` ran on every edge host. A cell without its files says `serving without the cache tier` in its log when it starts.
+3. From a PoP, check that the tier host accepts a connection on TCP `18611`. A firewall in front of the host must admit it too.
+4. Check that the domain is on the same cell number on both hosts. A cell asks only the cell with its own number.
+5. Check that the request can be cached at all: see [The cache is not hit](#the-cache-is-not-hit).
+
+**Fix:** add a tier host to the region, deploy, or open the port. Details: [Regional cache tier](../operations/cache-tier.md#when-the-tier-does-not-answer).
+
 ## HTTPS shows the wrong certificate
 
 1. Confirm the name you request matches a hostname on the domain.
@@ -414,6 +424,7 @@ different menus. Check the condition before you suspect a fault:
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
 | **Listed networks** button on a domain | **Spamhaus DROP** and **Let domains act on listed networks** are on under **Platform settings → Public threat lists**, or the domain already has a choice |
 | **Matched in the last 7 days** in the **Listed networks** sheet | The domain has a saved choice |
+| **Origin shield** in a domain's **Cache settings** | The operator runs a [regional cache tier](../operations/cache-tier.md), or the domain already chose a region |
 | **Virtual patches** button on a domain | **Platform settings → Virtual patches** is on, or the domain already has a choice |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
