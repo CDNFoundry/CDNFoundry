@@ -3975,7 +3975,7 @@ function M.origin_access()
     if failover and active_role == "backup" and now >= failback_at then role = "primary" end
     local origin = role == "backup" and primary.backup or primary
     -- A hostname with origin pools is served by them instead of its own origin and backup.
-    local pooled, pool_reference = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
+    local pooled, pool_reference, pool_transition = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
         function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health,
         function() return client_limit_key(ngx.var.http_x_cdn_client_address or "") end)
     if pooled then
@@ -3983,7 +3983,7 @@ function M.origin_access()
         M.ORIGIN_HEALTH.watch(config, host, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
     end
     ngx.var.cdn_pool_origin = pool_reference or ""
-    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or "none"
+    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or pool_transition or "none"
     if not failover then
         local circuit_key = "security:origin:open:" .. tostring(config.domain)
         local open_until = tonumber(dictionary:get(circuit_key)) or 0
@@ -4307,6 +4307,11 @@ function M.record_passive_failure()
         M.origin_done()
         return
     end
+    -- The control plane records a passive failure against the record's own origin, which a pool request never used.
+    if ngx.var.cdn_origin_role == "pool" then
+        M.origin_done()
+        return
+    end
     local dictionary = ngx.shared.runtime_limits
     dictionary:incr("passive:" .. host, 1, 0)
     dictionary:set("passive-status:" .. host, status or 0)
@@ -4405,7 +4410,7 @@ function M.origin_done()
     end
     local failed = ngx.ctx.origin_failed == true or status >= 500 or status == 0
     local failover = (config and config.origin and M.present(config.origin.backup) and M.present(config.origin.failover)) or M.present(ngx.ctx.origin_failover)
-    if failover and host ~= "" and role ~= "pool" then
+    if failover and host ~= "" then
         local prefix = "origin:failover:" .. host
         local failures_key = prefix .. ":" .. role .. ":failures"
         local recovery_key = prefix .. ":primary:recoveries"

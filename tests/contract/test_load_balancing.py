@@ -63,12 +63,15 @@ fail(steered, "default-a", 1)
 assert(lb.choose(steered, 0, at(nil, nil), health).host == "default-b", "a failed origin is left out")
 fail(steered, "default-b", lb.FAILURES)
 assert(lb.choose(steered, 0, at(nil, nil), health).host == "asia", "a pool that is down gives way to the next in order")
+assert(select(3, lb.choose(steered, 0, at(nil, nil), health)) == "pool_fallback")
+assert(select(3, lb.choose(steered, 0, at("DE", "EU"), health)) == nil, "the picked pool itself raises no transition")
 assert(lb.choose(steered, 0, at("DE", "EU"), health).host == "europe")
 for _, down in ipairs({{2, "asia"}, {3, "europe"}}) do
     health:set("down:" .. lb.key({id = down[1]}, origin(down[2], 1)), true)
 end
 assert(lb.choose(steered, 0, at("SG", "AS"), health).host == "asia", "with everything down the picked pool serves as configured")
 assert(lb.choose(steered, 0, at(nil, nil), health).host == "default-a")
+assert(select(3, lb.choose(steered, 0, at(nil, nil), health)) == "pool_down")
 
 -- Health checks: thresholds, hold-down, and marks that only the check of that origin can set.
 package.loaded["cjson.safe"] = {encode = function(value) return value end, decode = function(value) if value == "" then return nil end return value end}

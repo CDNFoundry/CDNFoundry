@@ -133,7 +133,8 @@ local function within(pool, indexes, point, health, visitor)
     return weighted(pool.origins, indexes, point)
 end
 
--- The chosen origin and the reference that finds it again in a later phase, or nil when the hostname uses no pool.
+-- The chosen origin and the reference that finds it again in a later phase, or nil when the hostname uses no pool. A third
+-- value says that the picked pool could not serve: "pool_fallback" for another pool, "pool_down" when none could.
 -- `visitor` answers the key a visitor is kept on one origin by, and is asked only when the hostname asks for that.
 function M.choose(config, point, locate, health, visitor)
     local pools = pools_of(config)
@@ -149,13 +150,13 @@ function M.choose(config, point, locate, health, visitor)
         local indexes = healthy(pool, health)
         if indexes[1] then
             local index = within(pool, indexes, point, health, key)
-            return pool.origins[index], tostring(pool.id) .. ":" .. index
+            return pool.origins[index], tostring(pool.id) .. ":" .. index, pool ~= first and "pool_fallback" or nil
         end
     end
     local all = {}
     for index = 1, #first.origins do all[index] = index end
     local index = key and sticky(first, all, key) or weighted(first.origins, all, point)
-    return first.origins[index], tostring(first.id) .. ":" .. index
+    return first.origins[index], tostring(first.id) .. ":" .. index, "pool_down"
 end
 
 function M.origin(config, reference)
