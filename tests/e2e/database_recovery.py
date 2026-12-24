@@ -596,7 +596,7 @@ def phase_rendered(stack: Stack) -> None:
             print(subprocess.run(["sh", "-c", f"{compose} logs --tail 40"], cwd=bundle, env=environment, capture_output=True, text=True).stdout[-4000:])
             raise
         finally:
-            subprocess.run(["sh", "-c", f"{compose} down -v --remove-orphans"], cwd=bundle, env=environment, capture_output=True, text=True, timeout=300)
+            subprocess.run(["sh", "-c", f"{compose} --profile control down -v --remove-orphans"], cwd=bundle, env=environment, capture_output=True, text=True, timeout=300)
             run("docker", "run", "--rm", "--user", "0", "--memory", "256m", "-v", f"{repository}:/repository", "--entrypoint", "sh",
                 stack.image, "-c", "rm -rf /repository/*", check=False)
 
