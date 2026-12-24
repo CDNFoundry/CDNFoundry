@@ -240,6 +240,7 @@ local ESCALATION_EXEMPT = {
     schema_body_too_large = true, schema_invalid_body = true, schema_unknown_field = true, jwt_invalid = true,
     upload_detected = true, upload_unsupported = true, upload_scan_unavailable = true,
     crawler_challenge_skipped = true, crawler_false = true, crawler_false_challenge = true, crawler_false_block = true,
+    virtual_patch_log = true, virtual_patch_block = true,
 }
 
 -- One client that causes this many escalating events in a minute is blocked on this cell for CLIENT_BAN_SECONDS, whatever the
@@ -821,6 +822,10 @@ local function enforce_challenge(config, incident, client, trusted)
     end
     -- Named here because a refusal ends the request: nothing after this function runs for a challenged visitor.
     if ngx.ctx.false_crawler then record_security_event("crawler_false_challenge") end
+    if ngx.ctx.challenge_rule then
+        ngx.var.cdn_security_rule = ngx.ctx.challenge_rule
+        record_security_event(ngx.ctx.challenge_rule_reason)
+    end
     -- Only a person's page load gets the challenge; every other request without a token is refused, so a script never reaches the origin.
     local accepts_html = (method == "GET" or method == "HEAD") and (ngx.var.http_accept or ""):find("text/html", 1, true)
     if not accepts_html then
@@ -3546,6 +3551,34 @@ function M.admission(cache, limits, cache_key, cache_resource)
     return allowed, per_second < math.huge and per_second or 50
 end
 
+-- Virtual patches for known vulnerabilities: one set from the image, checked at build time, chosen per domain.
+M.VIRTUAL_PATCHES = require "virtual_patches"
+M.patch_set = M.VIRTUAL_PATCHES.load("/etc/cdnfoundry/virtual-patches.json")
+
+-- Returns the refusal when the domain blocks a matching request, otherwise nil. Works with or without the managed WAF.
+function M.virtual_patch(config, security)
+    local chosen = security.virtual_patches
+    if type(chosen) ~= "table" or not M.patch_set then return nil end
+    local off = {}
+    for _, id in ipairs(chosen.off or {}) do off[tostring(id)] = true end
+    local headers
+    local id = M.VIRTUAL_PATCHES.match(M.patch_set, {
+        method = ngx.req.get_method(), uri = ngx.var.request_uri or "/", query = ngx.var.args,
+        content_type = ngx.var.http_content_type,
+        headers = function() headers = headers or ngx.req.get_headers(200); return headers end,
+        -- Read only when a patch needs it, within the limit the managed WAF keeps. A larger or encoded body is not inspected.
+        read_body = function()
+            local outcome, body = waf_body.get(waf_body_limit(config.waf or {}))
+            if outcome == "complete" then return body end
+        end,
+    }, off)
+    if not id then return nil end
+    ngx.var.cdn_security_rule = id
+    if chosen.action == "block" then return security_reject(403, "virtual_patch_block") end
+    ngx.var.cdn_security_reason = "virtual_patch_log"
+    record_security_event("virtual_patch_log")
+end
+
 -- What a domain that chose verified crawlers does about this request: nil when it did not choose, when the platform delivers
 -- no data set, or when the user agent names no crawler. Only the challenge is skipped for a verified one.
 M.CRAWLER = require "crawler"
@@ -3773,6 +3806,11 @@ function M.access()
             return security_reject(403, "waf_block")
         end
     end
+    -- A client the domain's rules allow, or a request they take out of managed inspection, is not patched either.
+    if not trusted and not skip_managed then
+        local patched = M.virtual_patch(config, security)
+        if patched then return patched end
+    end
     -- A false crawler is acted on only after the domain's own rules had their say: a client they allow is not touched.
     local crawler = M.crawler_claim(security, client)
     local crawler_challenge = false
@@ -3789,11 +3827,14 @@ function M.access()
         and (security_has_challenge_rule(rules) or M.crawler_challenges(security))) then
         -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
         local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
-        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
-        if challenged then
-            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge") end
-            return challenged
+        -- Named for enforce_challenge: a refusal ends the request there, so nothing after the call runs for a challenged visitor.
+        if rule_challenge then
+            ngx.ctx.challenge_rule = rule_ref(rule_challenge)
+            ngx.ctx.challenge_rule_reason = rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge"
         end
+        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
+        if challenged then return challenged end
+        ngx.ctx.challenge_rule = nil
     end
     if incident and incident.challenge == true then
         if crawler and crawler.verdict == "verified" and security.crawlers[crawler.group] == true then
@@ -4331,8 +4372,8 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        -- The two crawler notes let the request through, so a 403 after them is still the WAF's; a crawler refusal is not.
-        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true})[ngx.var.cdn_security_reason or ""]
+        -- The crawler notes and a logged virtual patch let the request through, so a 403 after them is still the WAF's.
+        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true, virtual_patch_log = true})[ngx.var.cdn_security_reason or ""]
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return

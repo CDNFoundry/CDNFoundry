@@ -65,6 +65,8 @@ class GenerateOpenApi extends Command
         'PUT /domains/{domain}/dns/records/{record}/load-balancing' => 'Choose the origin pools of a record',
         'DELETE /domains/{domain}/dns/records/{record}/load-balancing' => 'Return a record to its own origin',
         'GET /domains/{domain}/security/crawlers' => 'Get the verified crawler choice', 'PUT /domains/{domain}/security/crawlers' => 'Choose verified crawlers',
+        'GET /domains/{domain}/security/virtual-patches' => 'Get the virtual patch choice', 'PUT /domains/{domain}/security/virtual-patches' => 'Choose virtual patches',
+        'DELETE /domains/{domain}/security/virtual-patches' => 'Turn virtual patches off',
         'DELETE /domains/{domain}/security/crawlers' => 'Turn verified crawlers off', 'GET /admin/crawlers' => 'List crawler address lists',
         'POST /admin/crawlers/refresh' => 'Download the crawler address lists',
         'POST /admin/edge-pools/{pool}/edges/{edge}/endpoint' => 'Add an edge endpoint to a pool',

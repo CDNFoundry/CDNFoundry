@@ -99,6 +99,7 @@ async function deletePool(page: Page): Promise<void> {
 
 const investigate = { group: 'investigate', field: /Investigate is available/ };
 const crawlers = { group: 'crawlers', field: /Verify crawlers/ };
+const virtualPatches = { group: 'virtual_patches', field: /Offer virtual patches/ };
 
 const domainPage = (page: Page) => firstLink(page, '/app/domains', /\/app\/domains\/\d+$/);
 const adminDomainPage = (page: Page) => firstLink(page, '/admin/domains', /\/admin\/domains\/\d+$/);
@@ -208,6 +209,7 @@ const scenes: Scene[] = [
     { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7', needs: investigate },
     { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { group: 'load_balancing', field: /Offer origin pools/ }, act: addPool, undo: deletePool },
     { name: 'app-verified-crawlers', panel: 'app', path: domainPage, needs: crawlers, act: (page) => openOverviewAction(page, 'crawlers') },
+    { name: 'app-virtual-patches', panel: 'app', path: domainPage, needs: virtualPatches, act: (page) => openOverviewAction(page, 'virtual-patches') },
     { name: 'app-api-tokens', panel: 'app', path: '/app/tokens' },
     { name: 'app-notifications', panel: 'app', path: '/app/notifications' },
     { name: 'app-assistant', panel: 'app', path: '/app/assistant' },

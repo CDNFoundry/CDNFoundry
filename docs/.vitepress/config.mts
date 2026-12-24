@@ -316,6 +316,7 @@ const reference = [
       { text: 'Telemetry schema', link: '/reference/telemetry-schema' },
       { text: 'Grafana dashboards', link: '/reference/grafana-dashboards' },
       { text: 'Alerts', link: '/reference/alerts' },
+      { text: 'Virtual patch list', link: '/reference/virtual-patches' },
       { text: 'Glossary', link: '/reference/glossary' }
     ]
   },

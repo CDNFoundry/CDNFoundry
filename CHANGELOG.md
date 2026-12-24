@@ -13,6 +13,10 @@ single source of truth; `make version-check` enforces it.
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
   you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+- **Virtual patches.** 54 narrow rules recognize requests that try a known vulnerability (CVE) in common software, such as
+  WordPress plugins, Grafana, GitLab and Confluence. A match is recorded with its CVE and the request is still served; blocking is
+  not offered yet. A domain can turn single patches off. Off by default. See
+  [Virtual patches](docs/guides/security.md#virtual-patches).
 - **Investigate page.** One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
   decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
   (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose

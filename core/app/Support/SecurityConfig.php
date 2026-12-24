@@ -196,6 +196,7 @@ final class SecurityConfig
             'ip_lists' => IpListData::compileUsed($domain),
             // Absent while the domain has not chosen, so its snapshot is what it was before the feature existed.
             ...($domain->crawlers === null ? [] : ['crawlers' => $domain->crawlers]),
+            ...(($patches = VirtualPatches::forEdge($domain->virtual_patches)) === null ? [] : ['virtual_patches' => $patches]),
             // How many cells serve the domain, so a rule in shared scope can hold each cell to its share of the threshold.
             'cells_serving' => max(1, $domain->exists ? DomainEdgeCell::query()->where('domain_id', $domain->id)->where(fn ($cells) => $cells->whereNotNull('active_cell_id')->orWhereNotNull('target_cell_id'))->count() : 1),
             'platform_rules' => PlatformRulesets::forDomain($domain),

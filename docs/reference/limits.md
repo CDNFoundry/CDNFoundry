@@ -121,6 +121,18 @@ These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
 
 See [Verified crawlers](../guides/security.md#verified-crawlers).
 
+## Virtual patches
+
+| Limit | Value |
+| --- | --- |
+| Data set in an edge image | At most 256 KiB and 500 patches; a patch has at most 8 alternatives of 12 conditions |
+| Values read from one query or body | At most 1,000 |
+| Nesting read in a JSON body | 32 levels |
+| Request headers read | The first 200 |
+| Body inspected | Complete, not compressed, and within the domain's WAF body limit, at most 1 MiB |
+
+See [Virtual patches](../guides/security.md#virtual-patches).
+
 ## Origin pools
 
 | Limit | Value |
