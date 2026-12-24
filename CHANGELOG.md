@@ -18,6 +18,17 @@ single source of truth; `make version-check` enforces it.
 
 - **Stopped background work shows on the health page.** A stopped scheduler, usage builds that stopped, and a backup that
   is too old now show as degraded. Before, these three checks stayed healthy whatever the age was.
+- **Notices reach the bell of the admin panel.** Notices about certificates that failed or expire soon waited on a queue that
+  nothing read, so they were never shown, and after months they could fill the queue store. They are now written at once. The
+  upgrade removes the old ones.
+- **A site behind another proxy or CDN no longer has all its visitors limited as one.** The request and connection limits of
+  the edge now count the visitor that a domain's trusted proxy forwards. Set the trusted proxy networks of the domain. See
+  [Traffic limits](docs/reference/limits.md#what-a-client-sees-at-a-limit).
+- **The panel, the API and the edges keep working when the cache service is down.** Every API call answered 500 before.
+  `/api/ready` now also names the cache.
+- **Security events are counted correctly after an edge cell restarts** or stops reporting for a while. New events could be
+  missed, and old ones counted twice. Upgrade the control plane and the edge nodes.
+- The API lists the newest backup first.
 
 ## [2.11.0] - 2026-12-24
 
