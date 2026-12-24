@@ -541,6 +541,63 @@ NETWORKS = (
             node_field("Edge host", "edge,dns-edge", "target"), Field("--ipv4", "Private IPv4", placeholder="10.20.0.21"), Field("--ipv6", "Private IPv6", placeholder="2001:db8:20::21"), button="Save"),
 )
 
-_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS]
+# -- clusters -------------------------------------------------------------------------------------------------
+def _store_node(label: str, option: str = "--node", required: bool = True) -> Field:
+    return node_field(label, "object-store", option, required)
+
+
+def _monitoring_fields(member: bool = True, required: bool = True) -> tuple[Field, ...]:
+    found = [Field("--service", "Service", "select", ("prometheus", "central", "alertmanager", "loki", "grafana"), True)]
+    if member:
+        found.append(node_field("Node", "observability,monitoring", "--member", required))
+    found.append(Field("--region", "Region of the Prometheus pair", hint="Empty: the node's region.", placeholder="eu"))
+    return tuple(found)
+
+
+def _ch_member(label: str, option: str = "--member", required: bool = True) -> Field:
+    return node_field(label, "clickhouse,clickhouse-keeper", option, required)
+
+
+CLUSTERS = (
+    command("object-store-status", "/clusters", "Object store: show", "Masters, nodes and replication.", "object-store status", button="Show"),
+    command("object-store-plan", "/clusters", "Object store: show a change plan", "Nothing runs.", "object-store plan", Field("--change", "Change", "select", ("add", "remove", "replace"), True),
+            _store_node("Node"), _store_node("Node that takes its place", "--with-node", False), button="Show plan"),
+    command("object-store-add", "/clusters", "Object store: add a node", "Data is copied to the new node while the store keeps serving.", "object-store add", _store_node("Node"), confirm="ADD", button="Add"),
+    command("object-store-remove", "/clusters", "Object store: remove a node", "Its copies move to the other nodes first.", "object-store remove", _store_node("Node"), confirm="REMOVE", button="Remove"),
+    command("object-store-replace", "/clusters", "Object store: replace a node", "The new node must already be in the plan.", "object-store replace", _store_node("Node to replace"), _store_node("Node that takes its place", "--with-node"),
+            Field("--failed", "The old node is dead: do not contact it", "check"), confirm="REPLACE", button="Replace"),
+    command("object-store-rollback", "/clusters", "Object store: undo the last change", "Restores the inventory from before the last change and activates it.", "object-store rollback", confirm="ROLLBACK", button="Undo"),
+    command("monitoring-status", "/clusters", "Monitoring: show the members", "Which members each monitoring service has.", "monitoring status", button="Show"),
+    command("monitoring-plan", "/clusters", "Monitoring: show a change plan", "Nothing runs.", "monitoring plan", Field("--change", "Change", "select", ("add", "remove", "replace", "disable"), True),
+            *_monitoring_fields(required=False), node_field("Node that takes its place", "observability,monitoring", "--with-node", False), button="Show plan"),
+    command("monitoring-add", "/clusters", "Monitoring: add a member", "Adds a regional Prometheus pair member, a second central Prometheus, or a copy of Alertmanager, Loki or Grafana.", "monitoring add", *_monitoring_fields(), confirm="ADD", button="Add"),
+    command("monitoring-remove", "/clusters", "Monitoring: remove a member", "Stops one monitoring member.", "monitoring remove", *_monitoring_fields(), confirm="REMOVE", button="Remove"),
+    command("monitoring-replace", "/clusters", "Monitoring: replace a member", "The new node must be installed.", "monitoring replace", *_monitoring_fields(),
+            node_field("Node that takes its place", "observability,monitoring", "--with-node"), confirm="REPLACE", button="Replace"),
+    command("monitoring-disable", "/clusters", "Monitoring: back to one instance", "Turns a service back into one instance.", "monitoring disable", *_monitoring_fields(member=False), confirm="DISABLE", button="Back to one"),
+    command("monitoring-configure", "/clusters", "Monitoring: size the Prometheus members", "Run Deploy the changes afterwards.", "monitoring configure",
+            Field("--retention-days", "Days of detail in a region", "number", placeholder="15"), Field("--retention-gb", "Most disk in a region (GB)", "number", placeholder="50"),
+            Field("--regional-memory-mb", "Memory of a regional Prometheus (MB)", "number", placeholder="4096"), Field("--central-memory-mb", "Memory of a central Prometheus (MB)", "number", placeholder="2048"), button="Save"),
+    command("monitoring-rollback", "/clusters", "Monitoring: undo the last change", "Undoes a change that did not finish.", "monitoring rollback", confirm="ROLLBACK", button="Undo"),
+    command("clickhouse-status", "/clusters", "ClickHouse: show servers and Keeper", "The servers, shards and Keeper members.", "clickhouse status", button="Show"),
+    command("clickhouse-plan", "/clusters", "ClickHouse: show a change plan", "Nothing runs.", "clickhouse plan", Field("--change", "Change", "select", ("enable", "disable", "add", "remove", "replace"), True),
+            _ch_member("Node", required=False), _ch_member("Node that takes its place", "--with-node", False), Field("--shard", "Shard", "number", placeholder="1"),
+            Field("--keeper", "Keeper nodes (three)", "lines", placeholder="keeper-1 keeper-2 keeper-3"), Field("--failed", "The old node is dead", "check"), button="Show plan"),
+    command("clickhouse-enable", "/clusters", "ClickHouse: turn on the cluster", "Converts the single server in place. Telemetry is buffered at the sources while it restarts.", "clickhouse enable",
+            Field("--keeper", "Keeper nodes (three)", "lines", placeholder="keeper-1 keeper-2 keeper-3"), confirm="ENABLE", button="Turn on"),
+    command("clickhouse-disable", "/clusters", "ClickHouse: return to one server", "Possible while there is one shard.", "clickhouse disable", confirm="DISABLE", button="Return"),
+    command("clickhouse-add", "/clusters", "ClickHouse: add a server or Keeper member", "A new shard number starts a new shard, after which one server cannot be restored.", "clickhouse add", _ch_member("Node"),
+            Field("--shard", "Shard", "number", placeholder="1"), confirm="ADD", button="Add"),
+    command("clickhouse-remove", "/clusters", "ClickHouse: remove a member", "Removes a server or a Keeper member.", "clickhouse remove", _ch_member("Node"), Field("--failed", "The node is dead: do not contact it", "check"), confirm="REMOVE", button="Remove"),
+    command("clickhouse-replace", "/clusters", "ClickHouse: replace a member", "The new node must be installed.", "clickhouse replace", _ch_member("Node to replace"), _ch_member("Node that takes its place", "--with-node"),
+            Field("--failed", "The old node is dead: do not contact it", "check"), confirm="REPLACE", button="Replace"),
+    command("clickhouse-cold-storage", "/clusters", "ClickHouse: move old data to S3", "Turns the S3 volume on or off.", "clickhouse cold-storage", Field("--cold-mode", "S3 volume", "select", ("enabled", "disabled"), True),
+            Field("--endpoint", "S3 URL with the bucket", placeholder="https://s3.example.test/telemetry"), Field("--region", "S3 region", placeholder="us-east-1"),
+            Field("--after-days", "Move data older than (days)", "number", placeholder="30"), confirm="STORAGE", button="Apply"),
+    command("clickhouse-configure", "/clusters", "ClickHouse: server memory", "The memory limit of each server. Run Deploy the changes afterwards.", "clickhouse configure", Field("--memory-mb", "Memory (MB)", "number", required=True, placeholder="4096"), button="Save"),
+    command("clickhouse-rollback", "/clusters", "ClickHouse: undo the last change", "Undoes a change that did not finish.", "clickhouse rollback", confirm="ROLLBACK", button="Undo"),
+)
+
+_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS, CLUSTERS]
 COMMANDS = _build()
 BY_KEY = {c.key: c for c in COMMANDS}

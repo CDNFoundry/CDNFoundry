@@ -55,11 +55,11 @@ SEASON_ASSETS = Path(__file__).resolve().parents[2] / "core/resources/season"
 SEASON_FILES = {"season.css": "text/css", "season.js": "text/javascript", "new-year.svg": "image/svg+xml", "lunar-new-year.svg": "image/svg+xml", "nowruz.svg": "image/svg+xml"}
 LOOPBACK = "127.0.0.1"
 PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
-         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/databases", "Databases"), ("/network", "Network"), ("/secrets", "Secrets"), ("/history", "History")]
+         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/databases", "Databases"), ("/network", "Network"), ("/clusters", "Clusters"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls"]),
     ("Nodes", ["/nodes", "/inventory", "/topology", "/network"]),
-    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history", "/databases"]),
+    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history", "/databases", "/clusters"]),
     ("Security", ["/security", "/secrets"]),
 ]
 MAX_KEPT_JOBS = 20
@@ -68,6 +68,7 @@ HISTORY_LOG_LINES = 200
 COMMAND_PAGES: dict[str, list[tuple[str, str, str]]] = {
     "/databases": [("database", "database_ops", "database-rollback")],
     "/network": [("private network", "network_ops", "network-rollback")],
+    "/clusters": [("object store", "object_store_ops", "object-store-rollback"), ("monitoring", "monitoring_ops", "monitoring-rollback"), ("ClickHouse", "clickhouse_ops", "clickhouse-rollback")],
 }
 ROTATABLE = ["metrics-token", "telemetry-token", "edge-proxy-secret", "log-auth-token"]
 
@@ -88,6 +89,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/ha": ("Add and manage the standby control node.", "A standby lets the control plane survive the loss of one host. First point the DNS names and addresses, prepare the host, then deploy the standby. Add it after the first deploy works."),
     "/databases": ("Where the databases run, and automatic failover.", "Add a standby and a witness node first, then turn failover on. A change that pauses database writes says so and asks you to type a word. Show the plan before you run a change."),
     "/network": ("The private network between hosts and the options of their public interface.", "Show a plan or a status first. A change that cuts open connections says so and asks you to type a word. Fleet never starts one by itself."),
+    "/clusters": ("Optional clusters: object store, monitoring and ClickHouse.", "Add the nodes on the Nodes page first. Show the plan before you run a change."),
     "/secrets": ("Rotate fleet secrets.", "Rotate one secret at a time. Hosts that use it are updated for you."),
     "/history": ("Everything Fleet has done, who did it, and the result.", "Use it to find out what changed before a problem started."),
 }

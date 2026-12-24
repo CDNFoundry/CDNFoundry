@@ -20,7 +20,6 @@ from cdnfoundry_fleet.state import ROLES  # noqa: E402
 SOURCES = Path(__file__).resolve().parents[2] / "scripts/cdnfoundry_fleet"
 # Commands whose forms are not written yet. It only shrinks, and it is gone when every command has its control.
 PENDING: set[str] = {
-    "clickhouse",
     "control add-standby",
     "control check",
     "control demote",
@@ -31,8 +30,6 @@ PENDING: set[str] = {
     "control status",
     "control switchover",
     "dns-names",
-    "monitoring",
-    "object-store",
     "patches",
     "rollback",
     "rollout",
