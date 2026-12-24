@@ -241,6 +241,7 @@ local ESCALATION_EXEMPT = {
     upload_detected = true, upload_unsupported = true, upload_scan_unavailable = true,
     crawler_challenge_skipped = true, crawler_false = true, crawler_false_challenge = true, crawler_false_block = true,
     virtual_patch_log = true, virtual_patch_block = true,
+    listed_network_log = true, listed_network_challenge = true, listed_network_block = true,
 }
 
 -- One client that causes this many escalating events in a minute is blocked on this cell for CLIENT_BAN_SECONDS, whatever the
@@ -822,6 +823,10 @@ local function enforce_challenge(config, incident, client, trusted)
     end
     -- Named here because a refusal ends the request: nothing after this function runs for a challenged visitor.
     if ngx.ctx.false_crawler then record_security_event("crawler_false_challenge") end
+    if ngx.ctx.listed_network then
+        ngx.var.cdn_security_rule = ngx.ctx.listed_network
+        record_security_event("listed_network_challenge")
+    end
     if ngx.ctx.challenge_rule then
         ngx.var.cdn_security_rule = ngx.ctx.challenge_rule
         record_security_event(ngx.ctx.challenge_rule_reason)
@@ -3588,12 +3593,22 @@ function M.crawler_claim(security, client)
     return M.CRAWLER.judge(state.ip_lists.crawlers, ngx.var.http_user_agent, packed_address(client) or nil, ngx.time())
 end
 
-function M.crawler_challenges(security)
-    return type(security.crawlers) == "table" and security.crawlers.false_action == "challenge"
+-- Whether a data set the domain chose can ask a visitor for the challenge, so its answer has to be accepted.
+function M.data_set_challenges(security)
+    return (type(security.crawlers) == "table" and security.crawlers.false_action == "challenge")
+        or (type(security.listed_networks) == "table" and security.listed_networks.action == "challenge")
 end
 
--- A skip or a logged false crawler changes nothing about the answer, so it names the reason without changing the action.
-function M.note_crawler(reason)
+-- The public list that holds the visitor's network, for a domain that chose to act on it. A list stops matching when it expires.
+M.LISTED_NETWORKS = require "listed_networks"
+
+function M.listed_network(security, client)
+    if type(security.listed_networks) ~= "table" or not state.ip_lists then return nil end
+    return M.LISTED_NETWORKS.find(state.ip_lists.listed_networks, packed_address(client) or nil, ngx.time())
+end
+
+-- A skipped challenge or a logged visitor changes nothing about the answer, so it names the reason without changing the action.
+function M.note_allowed(reason)
     ngx.var.cdn_security_reason = reason
     record_security_event(reason)
 end
@@ -3648,7 +3663,7 @@ function M.access()
     -- Method allowlists protect origin traffic. The internal proof endpoint needs POST even on a GET-only site;
     -- it still passes body limits, client containment, firewall rules and proof validation, and never reaches the origin.
     local challenge_submission = method == "POST" and ((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
-        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)) or M.crawler_challenges(security))
+        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)) or M.data_set_challenges(security))
     if incident and not challenge_submission then
         local incident_allows = false
         for _, allowed_method in ipairs(incident.methods or {}) do
@@ -3820,11 +3835,24 @@ function M.access()
             crawler_challenge = true
             ngx.ctx.false_crawler = true
         else
-            M.note_crawler("crawler_false")
+            M.note_allowed("crawler_false")
         end
     end
-    if rule_challenge or crawler_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
-        and (security_has_challenge_rule(rules) or M.crawler_challenges(security))) then
+    local listed_challenge = false
+    local listed = not trusted and not (crawler and crawler.verdict == "verified") and M.listed_network(security, client)
+    if listed then
+        local action = security.listed_networks.action
+        if action == "challenge" then
+            listed_challenge = true
+            ngx.ctx.listed_network = listed
+        else
+            ngx.var.cdn_security_rule = listed
+            if action == "block" then return security_reject(403, "listed_network_block") end
+            M.note_allowed("listed_network_log")
+        end
+    end
+    if rule_challenge or crawler_challenge or listed_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
+        and (security_has_challenge_rule(rules) or M.data_set_challenges(security))) then
         -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
         local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
         -- Named for enforce_challenge: a refusal ends the request there, so nothing after the call runs for a challenged visitor.
@@ -3838,7 +3866,7 @@ function M.access()
     end
     if incident and incident.challenge == true then
         if crawler and crawler.verdict == "verified" and security.crawlers[crawler.group] == true then
-            if not trusted then M.note_crawler("crawler_challenge_skipped") end
+            if not trusted then M.note_allowed("crawler_challenge_skipped") end
         else
             local challenged = enforce_challenge(config, incident, client, trusted)
             if challenged then return challenged end
@@ -4372,8 +4400,8 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        -- The crawler notes and a logged virtual patch let the request through, so a 403 after them is still the WAF's.
-        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true, virtual_patch_log = true})[ngx.var.cdn_security_reason or ""]
+        -- These reasons only note a request that goes on, so a 403 after them is still the WAF's.
+        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true, virtual_patch_log = true, listed_network_log = true})[ngx.var.cdn_security_reason or ""]
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return

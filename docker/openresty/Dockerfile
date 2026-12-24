@@ -117,6 +117,7 @@ COPY docker/openresty/domain_budget.lua /etc/cdnfoundry/domain_budget.lua
 COPY docker/openresty/client_key.lua /etc/cdnfoundry/client_key.lua
 COPY docker/openresty/ip_list.lua /etc/cdnfoundry/ip_list.lua
 COPY docker/openresty/crawler.lua /etc/cdnfoundry/crawler.lua
+COPY docker/openresty/listed_networks.lua /etc/cdnfoundry/listed_networks.lua
 COPY docker/openresty/virtual_patches.lua /etc/cdnfoundry/virtual_patches.lua
 COPY core/resources/contracts/virtual-patches.json /etc/cdnfoundry/virtual-patches.json
 COPY docker/openresty/request_counts.lua /etc/cdnfoundry/request_counts.lua
