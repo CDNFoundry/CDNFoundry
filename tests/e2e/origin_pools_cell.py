@@ -252,7 +252,8 @@ def scenario() -> None:
     # A stopped origin, checked over IPv6: it is left out before the next visitors arrive.
     until("checked.pool.test", {"a", "b"})
     run("docker", "stop", "-t", "1", f"{RUN_ID}-b")
-    time.sleep(6)
+    # Two failed checks. A stopped origin answers nothing, and each round of checks waits its 3 seconds for every such one.
+    time.sleep(15)
     assert answers("checked.pool.test", 40) == {"a": 40}
     run("docker", "start", f"{RUN_ID}-b")
     until("checked.pool.test", {"a", "b"})
