@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Admin\Pages\PlatformSettings as PlatformSettingsPage;
+use App\Filament\Domain\Resources\Domains\Pages\ViewDomain;
 use App\Jobs\ReconcileEdgeDomain;
 use App\Jobs\RefreshCrawlerRanges;
 use App\Models\CrawlerRange;
@@ -16,9 +18,11 @@ use App\Support\Crawlers\CrawlerRanges;
 use App\Support\EdgeCertificateAuthority;
 use App\Support\PlatformSettings;
 use App\Support\SecurityConfig;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class VerifiedCrawlersTest extends TestCase
@@ -219,6 +223,30 @@ class VerifiedCrawlersTest extends TestCase
             $this->assertContains($crawler['group'], ['search', 'ai']);
         }
         $this->assertFalse(SystemSetting::query()->findOrFail('crawlers')->values['enabled']);
+    }
+
+    public function test_the_domain_page_offers_the_choice_only_after_the_administrator_and_the_settings_page_shows_the_lists(): void
+    {
+        Queue::fake();
+        [$user, $domain] = $this->ownedDomain();
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $this->actingAs($user);
+
+        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertSee('Not turned on by the administrator')->assertActionHidden('crawlers');
+        $this->turnOn();
+        $this->actingAs($user);
+        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertActionVisible('crawlers')
+            ->callAction('crawlers', ['search' => false, 'ai' => false])->assertHasActionErrors(['search']);
+        Livewire::test(ViewDomain::class, ['record' => $domain->id])
+            ->callAction('crawlers', ['search' => true, 'ai' => true])->assertHasNoActionErrors()->assertNotified('Verified crawlers saved');
+        $this->assertSame(['search' => true, 'ai' => true, 'false_action' => 'log'], $domain->refresh()->crawlers);
+        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertSee('Search engines and AI crawlers')
+            ->callAction(['crawlers', 'turnOff'])->assertNotified('Verified crawlers turned off');
+        $this->assertNull($domain->refresh()->crawlers);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->admin()->create());
+        Livewire::test(PlatformSettingsPage::class)->assertSee('Verify crawlers')->assertSee('ExampleBot: not read yet');
     }
 
     private function enrolledHeaders(): array
