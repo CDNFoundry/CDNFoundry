@@ -1,0 +1,67 @@
+import { expect, test, type Page } from '@playwright/test';
+import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+
+// The Investigate page in both panels. It is off by default, so each test turns it on and off again,
+// which keeps the menus of every other spec unchanged.
+
+test.describe.configure({ mode: 'serial' });
+
+async function setInvestigate(page: Page, on: boolean): Promise<void> {
+    await signIn(page, 'admin', 'admin@browser.test', adminPassword);
+    await page.goto('/admin/platform-settings#settings-investigate');
+    await settle(page);
+    const enabled = page.getByRole('switch', { name: /Investigate is available/ });
+    if ((await enabled.getAttribute('aria-checked')) !== String(on)) {
+        await enabled.click();
+        await page.getByTestId('settings-save-button').click();
+        await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible();
+    }
+}
+
+test.afterEach(async ({ page }) => {
+    await page.context().clearCookies();
+    await setInvestigate(page, false);
+});
+
+test('the page is missing while the feature is off', async ({ page }) => {
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    const response = await page.goto('/app/investigate');
+    expect(response?.status()).toBe(403);
+});
+
+test('an administrator searches, reads the report and is told what an input lacks', async ({ page }) => {
+    await setInvestigate(page, true);
+    await page.goto('/admin/investigate');
+    await settle(page);
+    await expect(page.getByTestId('investigate-empty')).toBeVisible();
+    await expectAccessible(page);
+    await expect(page).toHaveScreenshot('admin-investigate-empty.png', { fullPage: true });
+
+    await page.getByTestId('investigate-query').fill('not a value');
+    await page.getByTestId('investigate-search').click();
+    await expect(page.getByTestId('investigate-invalid')).toBeVisible();
+
+    await page.getByTestId('investigate-query').fill('198.51.100.7');
+    await page.getByTestId('investigate-search').click();
+    await expect(page.getByTestId('investigate-subject')).toContainText('198.51.100.7');
+    await expect(page.getByRole('button', { name: 'Block', exact: true })).toBeVisible();
+    // Wide tables scroll inside their own box and never widen the page.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await expectAccessible(page);
+
+    await page.getByTestId('investigate-block').first().click();
+    const modal = page.locator('.fi-modal-window:visible');
+    await expect(modal.getByRole('heading', { name: 'Block 198.51.100.7' })).toBeVisible();
+    await expectAccessible(page);
+});
+
+test('a domain user sees the masked network for one address', async ({ page }) => {
+    await setInvestigate(page, true);
+    await page.context().clearCookies();
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/investigate?q=198.51.100.7');
+    await settle(page);
+    await expect(page.getByTestId('investigate-widened')).toBeVisible();
+    await expect(page.getByTestId('investigate-subject')).toContainText('198.51.100.0/24');
+    await expectAccessible(page);
+});
