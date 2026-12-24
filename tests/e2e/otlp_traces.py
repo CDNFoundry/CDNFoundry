@@ -20,6 +20,7 @@ import base64
 import itertools
 import json
 import pathlib
+import random
 import secrets
 import shutil
 import statistics
@@ -128,7 +129,14 @@ def main() -> None:
         (directory / "collector.yaml").write_text(otlp.COLLECTOR_CONFIG)
         (directory / "step.php").write_text(otlp.STEP)
         (directory / "origin.py").write_text(ORIGIN)
-        run("docker", "network", "create", "--ipv6", "--subnet", f"172.29.{third}.0/24", "--subnet", f"fd00:cdf:{secrets.token_hex(2)}::/64", otlp.RUN)
+        # The cell trusts 172.16.0.0/12, and Docker hands out whole /16 ranges of it to other networks, so try each until one is free.
+        for second in random.sample(range(16, 32), 16):
+            created = subprocess.run(["docker", "network", "create", "--ipv6", "--subnet", f"172.{second}.{third}.0/24",
+                                      "--subnet", f"fd00:cdf:{secrets.token_hex(2)}::/64", otlp.RUN], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            if created.returncode == 0:
+                break
+        else:
+            raise RuntimeError(f"no free range for the test network: {created.stderr[-500:]}")
         run("docker", "run", "-d", "--name", name("clickhouse"), "--network", otlp.RUN, "--network-alias", "clickhouse", "--memory", "1g", "--cpus", "2",
             "-e", "CLICKHOUSE_DB=cdnf", "-e", "CLICKHOUSE_USER=cdnf", "-e", "CLICKHOUSE_PASSWORD=cdnf-dev-only", "-e", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1",
             "-e", "GRAFANA_CLICKHOUSE_PASSWORD=cdnf-grafana-dev-only", "-e", "CLICKHOUSE_INGEST_PASSWORD=cdnf-ingest-dev-only",
