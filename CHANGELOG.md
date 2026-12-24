@@ -13,6 +13,10 @@ single source of truth; `make version-check` enforces it.
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
   you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+- **Origin pools.** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
+  leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
+  pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
+  of pools. Off by default. See [Proxy and origins](docs/guides/proxy-and-origins.md).
 - **Everything Fleet can do, in Fleet web.** Every command and option of the command line now has a form in Fleet web: database
   failover, the private network, host network mode, the packet filter, the clusters, upgrades and more. The few options that
   cannot have a form, such as a path on your computer, are left out with a written reason. A form that changes something asks you to type a word first.

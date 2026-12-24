@@ -487,7 +487,11 @@ a diagram.
 
 ### FEAT-11: origin load balancing with pools, steering and health-based failover
 
-Status: **open, planned for 2.12.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23. All
+four steps, the pool screens and API, and the failover reporting are built. The real-cell test `origin_pools_cell.py` passed
+over IPv4 and IPv6, with country steering, origin certificate checks and failover. Open gates: the browser specs and
+screenshots, and the latency budget on the benchmark host. The panel shows no health per origin, and an origin that fails
+inside a pool which can still serve raises no event.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
 failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
