@@ -127,6 +127,8 @@ class SecurityEventsRelationManager extends RelationManager
             'crawler_false' => 'False crawler, logged',
             'crawler_false_challenge' => 'False crawler challenged',
             'crawler_false_block' => 'False crawler blocked',
+            'virtual_patch_log' => 'Virtual patch matched, logged',
+            'virtual_patch_block' => 'Virtual patch blocked',
             '' => 'Logged',
             default => ucfirst(str_replace('_', ' ', $reason)),
         };

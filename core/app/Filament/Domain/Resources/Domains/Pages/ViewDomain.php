@@ -26,6 +26,7 @@ use App\Http\Controllers\RawRequestRowsController;
 use App\Http\Controllers\SafeUploadController;
 use App\Http\Controllers\SecurityAlertController;
 use App\Http\Controllers\SensitiveDataController;
+use App\Http\Controllers\VirtualPatchSettingsController;
 use App\Http\Controllers\WafController;
 use App\Jobs\EnsureManagedCertificates;
 use App\Jobs\ImportDnsZone;
@@ -60,6 +61,7 @@ use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
 use App\Support\SensitiveDataCheckData;
 use App\Support\UploadedCertificate;
+use App\Support\VirtualPatches;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\CheckboxList;
@@ -718,6 +720,32 @@ class ViewDomain extends ViewRecord
                     $this->record->refresh();
                     Notification::make()->success()->title('Verified crawlers saved')->body('The edges apply the choice within a few minutes.')->send();
                 }),
+            Action::make('virtualPatches')->label('Virtual patches')->icon('phosphor-bandaids')->extraAttributes(['data-testid' => 'virtual-patches-action'])
+                ->visible(fn (): bool => VirtualPatches::enabled() || $this->domain()->virtual_patches !== null)
+                ->modalHeading('Watch for requests that exploit known vulnerabilities')
+                ->modalDescription(fn (): string => (VirtualPatches::enabled() ? '' : 'The administrator has turned virtual patches off, so this choice has no effect now. ')
+                    .(VirtualPatches::blockAllowed() ? 'A virtual patch matches the requests that exploit one known vulnerability. ' : 'A match is recorded in security events and the request continues. Blocking is not offered yet. ')
+                    .'Allow rules and rules that skip managed protection also skip the patches. A patch does not replace updating your application.')
+                ->extraModalFooterActions(fn (): array => $this->turnOffAction('virtual_patches', VirtualPatchSettingsController::class, 'Virtual patches turned off', 'Turn off'))
+                ->schema([
+                    Select::make('action')->label('A match')->required()->selectablePlaceholder(false)
+                        ->options(fn (): array => VirtualPatches::blockAllowed() ? ['log' => 'Log', 'block' => 'Block'] : ['log' => 'Log']),
+                    CheckboxList::make('off')->label(FilamentHelp::label('Turn off patches', 'A checked patch does not run for this domain. Use it when a patch matches a normal request of your application.'))
+                        ->searchable()->columns(1)->options(fn (): array => array_map(
+                            fn (array $patch): string => $patch['id'].', '.$patch['product'].($patch['exploited_since'] === null ? '' : ' (exploited in the wild)'), VirtualPatches::catalog())),
+                ])->fillForm(fn (): array => $this->record->virtual_patches ?? ['action' => 'log', 'off' => []])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(VirtualPatchSettingsController::class)->update(request()->merge($data), $this->domain());
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn (array $messages, string $field): array => ["mountedActions.0.data.$field" => $messages])->all());
+                    } catch (HttpException $exception) {
+                        Notification::make()->danger()->title('Nothing was changed')->body($exception->getMessage())->persistent()->send();
+                        $action->halt();
+                    }
+                    $this->record->refresh();
+                    Notification::make()->success()->title('Virtual patches saved')->body('The edges apply the choice within a few minutes.')->send();
+                }),
             Action::make('apiSchema')->label('API schema')->icon('phosphor-brackets-curly')->extraAttributes(['data-testid' => 'api-schema-action'])
                 ->modalHeading('Check requests against an OpenAPI schema')
                 ->modalDescription(fn (): string => 'Paste an OpenAPI 3 document as JSON. The control plane keeps only a table of paths, methods, and parameters, up to '.ApiSchemaData::MAXIMUM_OPERATIONS.' operations. The cell sets API schema violation on requests that do not fit it; add a rule on that field to log or block them.'
@@ -1004,13 +1032,13 @@ class ViewDomain extends ViewRecord
             }),
         ];
         // Long forms open as a right-side sheet; a form of one or two fields opens as a small centered dialog.
-        $sheets = ['explainCache', 'importZone', 'proxyDefaults', 'cacheSettings', 'uploadCertificate', 'securitySettings', 'wafProfile', 'safeUpload', 'credentialCheck', 'sensitiveDataCheck', 'aiProtection', 'apiSchema', 'jwtValidation', 'clientSecurity'];
+        $sheets = ['explainCache', 'importZone', 'proxyDefaults', 'cacheSettings', 'uploadCertificate', 'securitySettings', 'wafProfile', 'safeUpload', 'credentialCheck', 'sensitiveDataCheck', 'aiProtection', 'apiSchema', 'jwtValidation', 'clientSecurity', 'virtualPatches'];
         $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'crawlers', 'startIncident', 'startMaintenance', 'rollbackProxy'];
 
         // Every form names what its button does; a generic "Submit" never shows.
         $submit = ['importZone' => 'Import', 'uploadCertificate' => 'Upload', 'tlsMode' => 'Save', 'developmentMode' => 'Turn on', 'startMaintenance' => 'Start maintenance',
             'moveEdgePool' => 'Move', 'rollbackProxy' => 'Roll back', 'proxyDefaults' => 'Save', 'cacheSettings' => 'Save', 'securitySettings' => 'Save', 'wafProfile' => 'Save', 'safeUpload' => 'Save',
-            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'crawlers' => 'Save', 'rawRequestRows' => 'Save'];
+            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'crawlers' => 'Save', 'virtualPatches' => 'Save', 'rawRequestRows' => 'Save'];
 
         // Before the nameservers are verified only the delegation, the DNS records, and the domain itself can be changed.
         $beforeVerification = ['verifyNameservers', 'forceVerifyNameservers', 'importZone', 'exportZone', 'activate', 'disable', 'deleteDomain'];
