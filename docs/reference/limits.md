@@ -11,6 +11,8 @@ recommendations. Do not remove them to solve load; measure the constrained
 resource and add bounded capacity instead.
 :::
 
+For example, one upload or one very large purge request must not use all the memory of a host, so each has a ceiling. Look here when a request is refused for its size or count.
+
 These limits are enforced by application validation or the shipped runtime.
 [Platform settings](platform-settings.md) can make some limits stricter within
 their documented bounds. The per-user and per-domain caps are under

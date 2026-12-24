@@ -5,6 +5,8 @@ description: Reference every CDNFoundry deployment, edge-agent, development, and
 
 # Configuration reference
 
+For example, a key in `.env.prod` on the control host decides where backups go. Fleet writes these files for you, so read this page when you install by hand or need to know what one key does.
+
 ::: danger Environment files contain production secrets
 Keep `.env.prod` mode `0600`, outside version control, and accessible only to
 the owning host administrators. Share individual cross-host values through a

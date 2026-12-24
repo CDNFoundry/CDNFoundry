@@ -11,6 +11,8 @@ Do not put tokens, request bodies, certificate material, raw customer data, or
 unbounded headers into labels, logs, dashboards, or incident evidence.
 :::
 
+For example, each request to `www.example.com` becomes one event with its status and timing, but without cookies or the query string. Read this if you query the data directly or need to know what is stored about visitors.
+
 Vector cleans every event before it reaches ClickHouse. It cuts each field to
 the length below and removes control characters. Vector drops an event it cannot
 transform and counts the drop in its metrics. Vector sets `pop` and `region`
