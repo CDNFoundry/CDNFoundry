@@ -496,6 +496,14 @@ a plan, turn on, turn off, switch over, add, remove or replace a member, undo), 
 [database server you run](remote-databases.md), and for moving the control database to it. A step that
 pauses database writes says so and asks you to type a word. Fleet never starts one by itself.
 
+The same page has forms for [return to any minute](database-recovery.md): show its state and the plan to
+turn it on, turn it on or off, take a backup or a restore point, try a restore, show what a restore would
+lose, restore and switch, switch to or remove a restored copy, publish again, and put one domain back.
+Turning it on or off, restoring, switching, removing and putting a domain back ask you to type a word.
+Store the two repository keys on the **Secrets** page first (`database-recovery-access-key` and
+`database-recovery-secret-key`); they are never shown again. **Restore a chosen minute and switch to it**
+does not stop to ask after the restore, so use **Show what a restore would lose** first.
+
 ## Clusters
 
 **Where:** **Operate**, **Clusters**. **Who:** whoever runs Fleet web on the workstation.

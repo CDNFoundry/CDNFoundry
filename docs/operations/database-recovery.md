@@ -79,6 +79,8 @@ Run `configure` again with only the options that change.
 | [Database failover](./database-failover.md) | Yes | S3 only. The primary stores log and takes backups; after a failover the new primary continues |
 | [External database](./remote-databases.md) | No | See [an external database](#an-external-database) |
 
+Each command on this page also has a form on the **Databases** page of [Fleet web](./fleet-web.md#databases).
+
 ## When the repository does not answer
 
 Log waits on the database host. When more than the limit waits, pgBackRest drops the oldest and writes a warning to the
