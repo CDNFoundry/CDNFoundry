@@ -702,7 +702,7 @@ class ViewDomain extends ViewRecord
                 ->schema([
                     Toggle::make('search')->label(FilamentHelp::label('Search engines', self::crawlerNames('search'))),
                     Toggle::make('ai')->label(FilamentHelp::label('AI crawlers', self::crawlerNames('ai'))),
-                    Select::make('false_action')->label(FilamentHelp::label('False crawlers', 'A visitor that uses a crawler name from an address that is not on a complete list.'))
+                    Select::make('false_action')->label(FilamentHelp::label('False crawlers', 'A visitor that uses the name of a crawler from an address its operator does not list. Only crawlers with a complete list count, today those of DuckDuckGo over IPv4. Start with Log and read Security events before you choose Challenge or Block.'))
                         ->options(['log' => 'Log', 'challenge' => 'Challenge', 'block' => 'Block'])->required()->selectablePlaceholder(false)
                         ->visible(fn (): bool => CrawlerRanges::falseCrawlerAvailable()),
                 ])->fillForm(fn (): array => $this->record->crawlers ?? ['search' => true, 'ai' => false, 'false_action' => 'log'])

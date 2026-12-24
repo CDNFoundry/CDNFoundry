@@ -39,8 +39,9 @@ test('the address lists and the domain choice appear only when the platform turn
     const modal = page.locator('.fi-modal-window:visible');
     await expect(modal.getByRole('heading', { name: 'Let verified crawlers skip the challenge' })).toBeVisible();
     await expect(modal.getByText('It skips the challenge only')).toBeVisible();
-    // No offered operator calls its list complete, so there is no false-crawler action to choose.
-    await expect(modal.getByText('False crawlers')).toBeHidden();
+    // DuckDuckGo calls its list full, so a false crawler can be named. Nothing but a log entry happens until someone chooses more.
+    await expect(modal.getByText('False crawlers')).toBeVisible();
+    await expect(modal.getByText('Log', { exact: true })).toBeVisible();
     await expect(modal.getByRole('switch', { name: /Search engines/ })).toHaveAttribute('aria-checked', 'true');
     await expect(modal.getByRole('switch', { name: /AI crawlers/ })).toHaveAttribute('aria-checked', 'false');
     await expectAccessible(page);
