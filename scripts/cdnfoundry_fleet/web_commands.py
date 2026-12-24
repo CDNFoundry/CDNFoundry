@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .common import ValidationError
-from .state import ROLES
+from .state import GLOBAL_SECRET_NAMES, NODE_SECRET_NAMES, OPTIONAL_GLOBAL_SECRET_NAMES, ROLES
 
 MAX_LINES = 64
 MAX_TEXT = 64 * 1024
@@ -598,6 +598,81 @@ CLUSTERS = (
     command("clickhouse-rollback", "/clusters", "ClickHouse: undo the last change", "Undoes a change that did not finish.", "clickhouse rollback", confirm="ROLLBACK", button="Undo"),
 )
 
-_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS, CLUSTERS]
+# -- releases, secrets, updates -------------------------------------------------------------------------------
+def _upgrade_fields() -> tuple[Field, ...]:
+    return (
+        Field("--manifest", "Signed release manifest (JSON)", "file", hint="Empty: Fleet builds it for the release your checkout is on."),
+        Field("--key-file", "Verify with this public key instead of the trusted one", "file", placeholder="-----BEGIN PUBLIC KEY-----"),
+        Field("--accept-unverified-release", "Reason to accept an unverified release", hint="Only for releases published before verified releases. The reason is recorded."),
+        Field("--request", "Update request this answers", hint="Needs the image below."),
+        Field("--component", "Only this component", "select", ("managed_waf", "upload_scanner"), hint="Needs the image below."),
+        Field("--image", "Component image with digest", placeholder="registry.example.com/waf@sha256:..."),
+        Field("--canary", "Only this edge host first", "select", "nodes:edge,dns-edge"),
+        Field("--waves", "Roll out in waves", "check"), Field("--no-waves", "Update one host at a time", "check"),
+        Field("--image-archive", "Image archives on this computer", "lines", hint="Paths of docker save archives, for hosts without a registry.", placeholder="/srv/images/release.tar"),
+    )
+
+
+_SECRETS = tuple(sorted(GLOBAL_SECRET_NAMES | OPTIONAL_GLOBAL_SECRET_NAMES | NODE_SECRET_NAMES))
+
+RELEASES = (
+    command("set-release", "/upgrade", "Set the first release with options", "Adopts a signed manifest for the first install. Deploys nothing.", "set-release",
+            Field("--manifest", "Signed release manifest (JSON)", "file", hint="Empty: Fleet builds it for the release your checkout is on."),
+            Field("--key-file", "Verify with this public key instead of the trusted one", "file", placeholder="-----BEGIN PUBLIC KEY-----"),
+            Field("--accept-unverified-release", "Reason to accept an unverified release"), button="Set release"),
+    command("upgrade-plan", "/upgrade", "Show an upgrade plan with options", "Lists what would change. Nothing runs.", "upgrade --plan-only", *_upgrade_fields(), button="Show plan"),
+    command("upgrade", "/upgrade", "Upgrade with options", "Updates the fleet. A host that fails its check is rolled back. Show the plan first.", "upgrade", *_upgrade_fields(), confirm="UPGRADE", button="Upgrade"),
+    command("rollout-status", "/rollout", "Show the rollout", "The waves and why a rollout halted.", "rollout status", button="Show"),
+    command("rollout-groups", "/rollout", "Show the groups of hosts", "Enabled hosts by region and PoP.", "rollout groups", button="Show"),
+    command("rollback", "/rollback", "Roll back with options", "Returns chosen hosts to the previous release, or abandons a held canary.", "rollback",
+            Field("--node", "Only these hosts (space separated)", "lines", placeholder="edge-1"), Field("--request", "Update request to mark rolled back", hint="Whole fleet only."),
+            Field("--canary", "Abandon the held canary", "check"), confirm="ROLLBACK", button="Roll back"),
+    command("security", "/security", "Check fixes in a newer manifest", "Lists known vulnerabilities and which ones a newer signed manifest fixes.", "security",
+            Field("--available-manifest", "Newer signed manifest (JSON)", "file"), button="Check"),
+    command("patch-check-local", "/security", "Check for patches without fetching", "Uses the tags already in the checkout.", "patches check", Field("--no-fetch", "Do not fetch from origin", "check"), button="Check"),
+    command("updates-list", "/security", "Update requests from the Admin panel", "Lists the requests recorded there.", "updates list", button="Show"),
+    command("updates-check", "/security", "Report newer component releases", "Reads upstream releases and shows them in the Admin panel.", "updates check", button="Check"),
+    command("updates-reject", "/security", "Reject an update request", "The reason is shown to administrators.", "updates reject", Field("request", "Request", required=True),
+            Field("--reason", "Reason", required=True), confirm="REJECT", button="Reject"),
+    command("set-secret", "/secrets", "Store a secret you have", "Replaces one secret with the value you give. It is not shown again. Deploy the changes afterwards.", "set-secret",
+            Field("--secret", "Secret", "select", _SECRETS, True), node_field("Only for this node", required=False), Field("--from-file", "Value", "secret", required=True), confirm="STORE", button="Store"),
+    command("rotate-secret", "/secrets", "Rotate any supported secret", "Makes a new value in the vault. It does not deploy. The PowerDNS database password on the control node has three phases.", "rotate-secret",
+            Field("--secret", "Secret", "select", _SECRETS, True), node_field("Only for this node", required=False),
+            Field("--phase", "Phase", "select", ("prepare", "commit", "abort"), hint="Only for pdns-db-password."), confirm="ROTATE", button="Rotate"),
+    command("dns-names-standby", "/ha", "Records to set before adding a standby", "Lists the DNS names for a planned standby and checks them.", "dns-names",
+            Field("--standby-address", "Standby public IPv4", required=True, placeholder="203.0.113.11"), Field("--standby-name", "Standby name", placeholder="control-2"),
+            Field("--check", "Ask 1.1.1.1", "check"), button="List"),
+)
+
+
+# -- control node high availability ---------------------------------------------------------------------------
+def _ha_command(action: str, title: str, about: str, *fields: Field, confirm: str = "", button: str = "Run") -> Command:
+    return command(f"control-{action}", "/ha", title, about, f"control {action}", *fields,
+                   Field("--ssh-user", "SSH user", placeholder="root"), Field("--deploy-dir", "Deployment directory", placeholder="/opt/cdnfoundry"), confirm=confirm, button=button)
+
+
+_EDGE_TIMEOUT = Field("--edge-timeout", "Longest wait for the edges (seconds)", "number")
+
+CONTROL = (
+    _ha_command("status", "Show high availability state", "The state of both control nodes.", button="Show"),
+    _ha_command("check", "Compare both control nodes", "Compares secrets and replication and records the result.", button="Check"),
+    _ha_command("add-standby", "Add a standby with every option", "Copies the control node to a new host and keeps it warm.",
+             Field("host", "Address of the new node", required=True, placeholder="203.0.113.11"), Field("--name", "Name", placeholder="control-2"),
+             Field("--public-ipv4", "Public IPv4", placeholder="203.0.113.11"), Field("--public-ipv6", "Public IPv6", placeholder="2001:db8::11"),
+             Field("--region", "Region", placeholder="eu"), Field("--bind-ipv4", "Bind IPv4", placeholder="0.0.0.0"), Field("--bind-ipv6", "Bind IPv6", placeholder="::"),
+             Field("--control-address-family", "Edges dial", "select", ("4", "6")), Field("--extra-env", "Extra environment settings", "lines", placeholder="KEY=VALUE"),
+             Field("--replication-address", "Standby private address", placeholder="10.20.0.12"), Field("--active-replication-address", "Active node private address", placeholder="10.20.0.11"),
+             Field("--ingress-certificate", "Certificate file on this computer", placeholder="/etc/cdnf/control.crt"), Field("--ingress-key", "Key file on this computer", placeholder="/etc/cdnf/control.key"),
+             Field("--ssh-port", "SSH port", "number", placeholder="22"), _EDGE_TIMEOUT, confirm="ADD STANDBY", button="Add standby"),
+    _ha_command("promote", "Promote the standby", "Makes the standby active after the active node is lost or demoted.",
+             Field("--old-active-is-powered-off", "I have powered off the old active node", "check"), _EDGE_TIMEOUT, confirm="PROMOTE", button="Promote"),
+    _ha_command("refresh-ingress", "Copy the control certificate again", "Reads the certificate from the active node and deploys it to the standby.", confirm="REFRESH", button="Refresh"),
+    _ha_command("demote", "Demote the active node", "Stops the application services and makes its databases read-only. Changes are paused.", confirm="DEMOTE", button="Demote"),
+    _ha_command("switchover", "Switch over to the standby", "Demotes the active node and promotes the standby without losing a committed write. Changes pause.", _EDGE_TIMEOUT, confirm="SWITCHOVER", button="Switch over"),
+    _ha_command("rejoin", "Rejoin the former active node", "Rebuilds it as the new standby.", confirm="REJOIN", button="Rejoin"),
+    _ha_command("remove-standby", "Remove the standby", "Returns to a single control node.", _EDGE_TIMEOUT, confirm="REMOVE", button="Remove"),
+)
+
+_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS, DATABASES, NETWORKS, CLUSTERS, RELEASES, CONTROL]
 COMMANDS = _build()
 BY_KEY = {c.key: c for c in COMMANDS}

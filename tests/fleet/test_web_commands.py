@@ -19,29 +19,7 @@ from cdnfoundry_fleet.state import ROLES  # noqa: E402
 
 SOURCES = Path(__file__).resolve().parents[2] / "scripts/cdnfoundry_fleet"
 # Commands whose forms are not written yet. It only shrinks, and it is gone when every command has its control.
-PENDING: set[str] = {
-    "control add-standby",
-    "control check",
-    "control demote",
-    "control promote",
-    "control refresh-ingress",
-    "control rejoin",
-    "control remove-standby",
-    "control status",
-    "control switchover",
-    "dns-names",
-    "patches",
-    "rollback",
-    "rollout",
-    "rotate-secret",
-    "security",
-    "set-release",
-    "set-secret",
-    "updates",
-    "upgrade",
-    "setup",
-    "vault-restore",
-}
+PENDING: set[str] = set()
 
 
 def leaves(node: argparse.ArgumentParser | None = None, name: str = "") -> dict[str, argparse.ArgumentParser]:
@@ -154,7 +132,7 @@ def test_every_form_is_on_its_page_with_each_of_its_fields(served) -> None:
             path = command.page
         if path not in bodies:
             code, bodies[path], _ = get(port, path)
-            assert code == 200, path
+            assert code == 200, (path, bodies[path][-900:])
         body = bodies[path]
         found = re.search(rf'<details class="help" data-testid="command-{command.key}">.*?</details>', body, re.S)
         assert found, (command.key, path)
