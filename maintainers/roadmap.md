@@ -714,8 +714,10 @@ day of changes can be lost. A standby database does not help after a mistake, be
 
 ### FEAT-23: a stolen account cannot destroy the platform
 
-Status: **open, planned for 2.11.0**. Admitted by the owner on 2026-12-23. Today two-factor sign-in exists but is a choice of
-each administrator, and an administrator session or token can also delete backups.
+Status: **implemented for 2.11.0, browser qualification open** (24 December 2026). Admitted by the owner on 2026-12-23. The
+PHP tests of the area, PHPStan, promtool and a PostgreSQL concurrency and restore test passed. Open: the browser specs in
+both themes and widths, and the documentation screenshots. Not tested yet: object lock against a real storage provider,
+and a freeze on staging during a certificate renewal.
 
 | Field | Content |
 | --- | --- |
