@@ -441,6 +441,27 @@ NODES = (
     command("test-connection", "node", "Test the connection", "Logs in over SSH and changes nothing.", "test-connection", node_option="--node", button="Test"),
 )
 
-_GROUPS: list[tuple[Command, ...]] = [NODES]
+# -- settings -------------------------------------------------------------------------------------------------
+SETTINGS = (
+    command("configure-object-store", "/config", "Change log storage", "Where the change log is stored. Run Deploy the changes afterwards.", "configure-object-store",
+            Field("--mode", "Mode", "select", ("auto", "enabled", "disabled", "distributed", "external"), True, "auto runs one service on the control node while a hub node exists. distributed needs three or more object-store nodes. external uses your own S3 service."),
+            Field("--endpoint", "External endpoint", placeholder="https://s3.example.com"), Field("--bucket", "External bucket", placeholder="cdnfoundry-change-log"),
+            Field("--region", "External region", placeholder="us-east-1"), Field("--virtual-host-style", "Address the bucket as BUCKET.endpoint", "check"), button="Save"),
+    command("configure-dns-distribution", "/config", "Zone distribution to DNS nodes", "How zones reach the DNS nodes, and the DNSdist packet cache. Run Deploy the changes afterwards.", "configure-dns-distribution",
+            Field("--mode", "Mode", "select", ("axfr", "lightning_stream"), hint="axfr keeps the catalog zone and signed transfers. lightning_stream needs a distributed or external object store."),
+            Field("--packet-cache-entries", "Packet cache entries", "number", hint="0 turns the cache off.", placeholder="0"),
+            Field("--packet-cache-max-ttl", "Longest cached answer (seconds)", "number", placeholder="3"), button="Save"),
+    command("configure-hub-telemetry", "/config", "Telemetry through the hubs", "Sends edge and DNS telemetry through the hubs of its region, or straight to ClickHouse. Run Deploy the changes afterwards.", "configure-hub-telemetry",
+            Field("--mode", "Mode", "select", ("enabled", "draining", "disabled"), True, "Choose draining before disabled, so the hubs deliver what they hold."), button="Save"),
+    command("management-networks-replace", "/config", "Replace the management networks", "Sets the whole list of networks allowed to reach the panels. An empty field removes the restriction.", "management-networks",
+            Field("--networks", "Networks (CIDR, space or comma separated)", "csv", placeholder="203.0.113.0/24"), confirm="REPLACE", button="Replace"),
+    command("render", "/config", "Render the bundles", "Writes the host bundles on this computer. Nothing is sent to a host.", "render",
+            node_field("Only this node", required=False), button="Render"),
+    command("validate", "/config", "Check the bundles", "Renders into a temporary directory to check them, and replaces nothing.", "validate",
+            node_field("Only this node", required=False), button="Check"),
+    command("reconcile-origin-probe", "/config", "Apply the origin check setting now", "Starts or stops only the origin check workers, without a full deploy.", "reconcile-origin-probe", button="Apply"),
+)
+
+_GROUPS: list[tuple[Command, ...]] = [NODES, SETTINGS]
 COMMANDS = _build()
 BY_KEY = {c.key: c for c in COMMANDS}
