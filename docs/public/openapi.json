@@ -18974,12 +18974,43 @@
                     }
                 ],
                 "requestBody": {
-                    "required": false,
+                    "required": true,
                     "content": {
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "pools": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 4,
+                                        "items": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        },
+                                        "uniqueItems": true
+                                    },
+                                    "countries": {
+                                        "type": "array",
+                                        "maxItems": 64,
+                                        "items": {
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "continents": {
+                                        "type": "array",
+                                        "maxItems": 7,
+                                        "items": {
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "affinity": {
+                                        "type": "boolean"
+                                    }
+                                },
+                                "required": [
+                                    "pools"
+                                ],
                                 "additionalProperties": true
                             }
                         }
@@ -20937,12 +20968,80 @@
                     }
                 ],
                 "requestBody": {
-                    "required": false,
+                    "required": true,
                     "content": {
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "origins": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 8,
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "weight": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 100
+                                                },
+                                                "enabled": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "weight"
+                                            ]
+                                        }
+                                    },
+                                    "steering": {
+                                        "enum": [
+                                            "weighted",
+                                            "latency"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "health_check": {
+                                        "type": [
+                                            "object",
+                                            "null"
+                                        ],
+                                        "properties": {
+                                            "path": {
+                                                "type": "string",
+                                                "maxLength": 1024
+                                            },
+                                            "interval_seconds": {
+                                                "type": "integer",
+                                                "minimum": 10,
+                                                "maximum": 3600
+                                            },
+                                            "failure_threshold": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 20
+                                            },
+                                            "recovery_threshold": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 20
+                                            },
+                                            "hold_down_seconds": {
+                                                "type": "integer",
+                                                "minimum": 5,
+                                                "maximum": 3600
+                                            }
+                                        }
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "origins"
+                                ],
                                 "additionalProperties": true
                             }
                         }
@@ -21116,12 +21215,80 @@
                     }
                 ],
                 "requestBody": {
-                    "required": false,
+                    "required": true,
                     "content": {
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "maxProperties": 100,
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "origins": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 8,
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "weight": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 100
+                                                },
+                                                "enabled": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "weight"
+                                            ]
+                                        }
+                                    },
+                                    "steering": {
+                                        "enum": [
+                                            "weighted",
+                                            "latency"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "health_check": {
+                                        "type": [
+                                            "object",
+                                            "null"
+                                        ],
+                                        "properties": {
+                                            "path": {
+                                                "type": "string",
+                                                "maxLength": 1024
+                                            },
+                                            "interval_seconds": {
+                                                "type": "integer",
+                                                "minimum": 10,
+                                                "maximum": 3600
+                                            },
+                                            "failure_threshold": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 20
+                                            },
+                                            "recovery_threshold": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 20
+                                            },
+                                            "hold_down_seconds": {
+                                                "type": "integer",
+                                                "minimum": 5,
+                                                "maximum": 3600
+                                            }
+                                        }
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "origins"
+                                ],
                                 "additionalProperties": true
                             }
                         }
