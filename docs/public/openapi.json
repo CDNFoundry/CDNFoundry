@@ -1250,7 +1250,8 @@
                                             "properties": {
                                                 "status": {
                                                     "type": "string"
-                                                }
+                                                },
+                                                "operation_id": {}
                                             }
                                         },
                                         "meta": {
@@ -1281,7 +1282,8 @@
                                             "properties": {
                                                 "status": {
                                                     "type": "string"
-                                                }
+                                                },
+                                                "operation_id": {}
                                             }
                                         },
                                         "meta": {
