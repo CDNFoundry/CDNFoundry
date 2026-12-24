@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func event(domain int, reason string, count int, clients int) map[string]any {
 	return map[string]any{"domain_id": float64(domain), "hostname": "d.test", "reason_code": reason, "count": float64(count), "occurred_at": float64(100), "clients": float64(clients)}
@@ -115,5 +118,65 @@ func TestDomainsReportedLongestAgoGoFirstSoEveryNoisyDomainIsReportedWithinTwoHe
 	}
 	if len(reported) != 200 {
 		t.Fatalf("200 domains with changing totals must all be reported within two heartbeats, got %d", len(reported))
+	}
+}
+
+// A cell's count that began at a given second.
+func counted(domain, count int, since float64) map[string]any {
+	entry := event(domain, "waf_block", count, 1)
+	entry["counted_since"] = since
+	return entry
+}
+
+func TestATotalKeepsGrowingWhenACellRestartsOrStopsReporting(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := &client{securityStarted: now}
+	report := func(cells map[string]map[string]any) map[string]any {
+		events := []map[string]any{}
+		for cell, entry := range cells {
+			c.countSecurityEvents(cell, []map[string]any{entry}, now)
+			events = append(events, entry)
+		}
+		return c.totalSecurityEvents(mergeSecurityEvents(events))[0]
+	}
+	if got := number(report(map[string]map[string]any{"a": counted(1, 8, 1001), "b": counted(1, 2, 1001)})["count"]); got != 10 {
+		t.Fatalf("two cells add up: %v", got)
+	}
+	// Cell b has nothing recent to report. The total must not drop, or the control plane would take it for a restart.
+	if got := number(report(map[string]map[string]any{"a": counted(1, 9, 1001)})["count"]); got != 11 {
+		t.Fatalf("a silent cell keeps its part: %v", got)
+	}
+	// Cell a restarted and has already counted as many events as before.
+	if got := number(report(map[string]map[string]any{"a": counted(1, 9, 1050)})["count"]); got != 20 {
+		t.Fatalf("a restarted cell's events are all new: %v", got)
+	}
+	if got := number(report(map[string]map[string]any{"a": counted(1, 9, 1050), "b": counted(1, 3, 1001)})["count"]); got != 21 {
+		t.Fatalf("a cell that returns continues its count: %v", got)
+	}
+}
+
+func TestANewAgentSaysWhatItsPredecessorMayHaveReported(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := &client{securityStarted: now}
+	old, fresh := counted(1, 7, 900), counted(1, 3, 1001)
+	c.countSecurityEvents("a", []map[string]any{old}, now)
+	c.countSecurityEvents("b", []map[string]any{fresh}, now)
+	entry := c.totalSecurityEvents(mergeSecurityEvents([]map[string]any{old, fresh}))[0]
+	if number(entry["count"]) != 10 || number(entry["inherited"]) != 7 || number(entry["counted_since"]) != 1000000 {
+		t.Fatalf("unexpected entry %v", entry)
+	}
+}
+
+func TestForgottenTotalsStartAgainAndAreSentAgain(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := &client{securityStarted: now}
+	first := counted(1, 5, 1001)
+	c.countSecurityEvents("a", []map[string]any{first}, now)
+	c.markSecurityReported(c.totalSecurityEvents(mergeSecurityEvents([]map[string]any{first})))
+	later := now.Add(securityTotalLifetime + time.Minute)
+	again := counted(1, 5, float64(later.Unix()))
+	c.countSecurityEvents("a", []map[string]any{again}, later)
+	if got := c.pendingSecurityEvents(c.totalSecurityEvents(mergeSecurityEvents([]map[string]any{again}))); len(got) != 1 || number(got[0]["count"]) != 5 {
+		t.Fatalf("five new events must be sent: %v", got)
 	}
 }
