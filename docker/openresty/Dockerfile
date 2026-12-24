@@ -127,9 +127,14 @@ COPY docker/openresty/load_balancing.lua /etc/cdnfoundry/load_balancing.lua
 COPY docker/openresty/origin_health.lua /etc/cdnfoundry/origin_health.lua
 COPY docker/openresty/peer_cache.lua /etc/cdnfoundry/peer_cache.lua
 COPY docker/openresty/peer_ring.lua /etc/cdnfoundry/peer_ring.lua
+COPY docker/openresty/cache_tier.lua /etc/cdnfoundry/cache_tier.lua
 COPY docker/nginx/peer-http.conf /etc/nginx/peer/peer-http.conf
 COPY docker/nginx/peer-hop.conf /etc/nginx/peer/peer-hop.conf
 COPY docker/nginx/peer-cache.conf /etc/nginx/peer/peer-cache.conf
+COPY docker/nginx/peer-server.conf /etc/nginx/peer/peer-server.conf
+COPY docker/nginx/peer-headers.conf /etc/nginx/peer/peer-headers.conf
+COPY docker/nginx/tier-http.conf /etc/nginx/peer/tier-http.conf
+COPY docker/nginx/tier-hop.conf /etc/nginx/peer/tier-hop.conf
 COPY docker/openresty/challenge_solver.js /etc/cdnfoundry/challenge_solver.js
 COPY --chmod=755 docker/openresty/entrypoint.sh /usr/local/bin/cdnfoundry-edge-entrypoint
 COPY --chmod=755 docker/openresty/host-network.sh /usr/local/bin/cdnfoundry-edge-host-network
