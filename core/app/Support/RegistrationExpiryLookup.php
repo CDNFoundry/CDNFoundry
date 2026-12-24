@@ -53,21 +53,26 @@ class RegistrationExpiryLookup
 
     /**
      * What the registry publishes about a registration: registrar, dates, status and nameservers. Contacts are not read.
-     * Throws nothing; a registry that does not answer is reported as unknown.
+     * Throws nothing; a registry that does not answer is reported as unknown. `$deadline`, on the monotonic clock in
+     * nanoseconds, ends the reading.
      *
      * @return array<string, mixed>
      */
-    public function details(string $name): array
+    public function details(string $name, ?int $deadline = null): array
     {
+        $left = fn (): float => $deadline === null ? 8.0 : min(8.0, ($deadline - hrtime(true)) / 1_000_000_000);
         $labels = explode('.', DomainName::normalize($name));
         try {
-            $base = $this->registryBase(end($labels));
+            $base = $this->registryBase(end($labels), max(1.0, $left()));
             if ($base === null) {
                 return ['state' => 'unsupported'];
             }
             for ($attempt = 0; $attempt < 3 && count($labels) >= 2; $attempt++, array_shift($labels)) {
+                if ($left() < 0.5) {
+                    break;
+                }
                 $registered = implode('.', $labels);
-                $response = Http::timeout(8)->withoutRedirecting()->accept('application/rdap+json')->get($base.'domain/'.$registered);
+                $response = Http::timeout($left())->withoutRedirecting()->accept('application/rdap+json')->get($base.'domain/'.$registered);
                 if ($response->status() === 404) {
                     continue;
                 }
@@ -95,10 +100,10 @@ class RegistrationExpiryLookup
     }
 
     /** The registry's HTTPS base URL for the TLD, or null when it publishes no RDAP service. */
-    private function registryBase(string $tld): ?string
+    private function registryBase(string $tld, float $timeout = 10): ?string
     {
-        $services = Cache::remember('rdap-bootstrap', now()->addDay(), function (): array {
-            $json = Http::timeout(10)->get(self::BOOTSTRAP_URL)->throw()->json('services');
+        $services = Cache::remember('rdap-bootstrap', now()->addDay(), function () use ($timeout): array {
+            $json = Http::timeout(min(10, $timeout))->get(self::BOOTSTRAP_URL)->throw()->json('services');
 
             return is_array($json) ? $json : [];
         });

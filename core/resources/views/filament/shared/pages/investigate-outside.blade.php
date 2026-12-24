@@ -11,7 +11,7 @@
         @elseif (in_array($operation->status, ['pending', 'running'], true))
             <x-ui.widget-state state="delayed" title="Asking the outside services" description="This can take up to a minute." data-testid="investigate-lookup-running" />
         @elseif ($operation->status !== 'succeeded')
-            <x-ui.widget-state state="unavailable" title="The lookup did not finish" description="Search again, then ask once more." data-testid="investigate-lookup-failed" />
+            <x-ui.widget-state state="unavailable" title="The lookup did not finish" :description="$operation->error === \App\Jobs\LookupOutsideDomain::BUSY ? $operation->error : 'Search again, then ask once more.'" data-testid="investigate-lookup-failed" />
         @elseif ($operation->result['state'] === 'dns_unavailable')
             <x-ui.widget-state state="unavailable" title="DNS gave no answer" description="Nothing else was asked, because the name could not be checked." data-testid="investigate-lookup-refused" />
         @elseif ($operation->result['state'] === 'internal_address')
@@ -19,6 +19,9 @@
         @else
             @php($registration = $operation->result['registration'])
             <p class="cdn-row-meta cdn-investigate-note" data-testid="investigate-lookup-result">{{ $operation->result['name'] }}, read {{ $this->formatTime($operation->result['read_at']) }}.</p>
+            @if ($operation->result['dns_partial'])
+                <p class="cdn-row-meta cdn-investigate-note">Some record types gave no answer in time and are missing.</p>
+            @endif
             <x-ui.data-table caption="DNS records">
                 <x-slot name="header">{!! $head(['Type', 'Value', 'TTL']) !!}</x-slot>
                 @forelse ($operation->result['dns'] as $record)

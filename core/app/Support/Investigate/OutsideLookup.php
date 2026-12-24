@@ -37,6 +37,12 @@ class OutsideLookup
 
     private const DNS_SECONDS = 5;
 
+    /** One lookup, all services together. A single resolver wait that is already running can end a little later. */
+    public const TOTAL_SECONDS = 30;
+
+    /** When the lookup in progress must end, on the monotonic clock. */
+    private int $deadline = 0;
+
     /** Endings that name private networks or are never registered publicly. */
     private const INTERNAL_ENDINGS = ['arpa', 'corp', 'home', 'internal', 'intranet', 'invalid', 'lan', 'local', 'localdomain', 'localhost', 'onion', 'private', 'test'];
 
@@ -99,9 +105,17 @@ class OutsideLookup
     public function read(string $name): array
     {
         $result = ['name' => $name, 'state' => 'ok', 'read_at' => CarbonImmutable::now()->toIso8601String()];
+        $this->deadline = hrtime(true) + self::TOTAL_SECONDS * 1_000_000_000;
         $records = [];
+        $partial = false;
         foreach (['A' => DNS_A, 'AAAA' => DNS_AAAA, 'CNAME' => DNS_CNAME, 'NS' => DNS_NS, 'MX' => DNS_MX] as $type => $flag) {
-            $rows = $this->resolve($name, $flag);
+            $rows = $this->secondsLeft() > 0 ? $this->resolve($name, $flag) : null;
+            if ($rows === null && ! in_array($type, ['A', 'AAAA'], true) && $records !== []) {
+                // The addresses are known and checked, so what else did not answer is only missing from the list.
+                $partial = true;
+
+                continue;
+            }
             if ($rows === null) {
                 // Without an answer the name cannot be told apart from an internal one, so nothing else is sent.
                 return [...$result, 'state' => 'dns_unavailable'];
@@ -119,7 +133,11 @@ class OutsideLookup
             }
         }
 
-        return [...$result, 'dns' => $records, 'registration' => app(RegistrationExpiryLookup::class)->details($name), 'certificates' => $this->certificates($name)];
+        return [
+            ...$result, 'dns' => $records, 'dns_partial' => $partial,
+            'registration' => $this->secondsLeft() > 0 ? app(RegistrationExpiryLookup::class)->details($name, $this->deadline) : ['state' => 'unknown'],
+            'certificates' => $this->secondsLeft() > 0 ? $this->certificates($name) : ['state' => 'unavailable', 'entries' => []],
+        ];
     }
 
     /** @return list<array<string, mixed>>|null null when the resolver gave no answer in time */
@@ -128,7 +146,9 @@ class OutsideLookup
         $previousAsync = pcntl_async_signals(true);
         $previousHandler = pcntl_signal_get_handler(SIGALRM);
         pcntl_signal(SIGALRM, fn () => throw new \RuntimeException('DNS resolution timed out.'));
-        pcntl_alarm(self::DNS_SECONDS);
+        // The queue worker ends an overrunning job with the same alarm, so what is left of it is set again afterwards.
+        $started = time();
+        $outer = pcntl_alarm((int) max(1, min(self::DNS_SECONDS, ceil($this->secondsLeft()))));
         try {
             // The trailing dot stops the resolver from appending a local search domain.
             $records = @dns_get_record("{$name}.", $type);
@@ -139,8 +159,16 @@ class OutsideLookup
         } finally {
             pcntl_alarm(0);
             pcntl_signal(SIGALRM, $previousHandler);
+            if ($outer > 0) {
+                pcntl_alarm(max(1, $outer - (time() - $started)));
+            }
             pcntl_async_signals($previousAsync);
         }
+    }
+
+    private function secondsLeft(): float
+    {
+        return $this->deadline === 0 ? (float) self::TOTAL_SECONDS : max(0, $this->deadline - hrtime(true)) / 1_000_000_000;
     }
 
     private function belongsToPlatform(string $host): bool
@@ -162,14 +190,15 @@ class OutsideLookup
     {
         $none = fn (string $state): array => ['state' => $state, 'entries' => []];
         try {
-            $response = Http::connectTimeout(5)->timeout(20)->withoutRedirecting()->withOptions(['stream' => true])->withHeaders(['User-Agent' => 'CDNFoundry'])
+            $seconds = min(20, $this->secondsLeft());
+            $response = Http::connectTimeout(min(5, $seconds))->timeout($seconds)->withoutRedirecting()->withOptions(['stream' => true])->withHeaders(['User-Agent' => 'CDNFoundry'])
                 ->get(self::CERTIFICATE_LOG, ['q' => $name, 'output' => 'json', 'exclude' => 'expired', 'deduplicate' => 'Y']);
             if ($response->status() !== 200) {
                 return $none('unavailable');
             }
             $stream = $response->toPsrResponse()->getBody();
             $body = '';
-            $deadline = hrtime(true) + 20 * 1_000_000_000;
+            $deadline = hrtime(true) + (int) ($this->secondsLeft() * 1_000_000_000);
             while (! $stream->eof()) {
                 $body .= $stream->read(65536);
                 if (strlen($body) > self::CERTIFICATE_BYTES) {

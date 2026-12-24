@@ -13,6 +13,7 @@ use App\Support\PlatformSettings;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -158,6 +159,68 @@ class OutsideLookupTest extends TestCase
 
         $this->assertSame('failed', $operation->refresh()->status);
         $this->assertSame(0, Operation::query()->unresolvedFailures()->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_one_lookup_runs_at_a_time_and_a_waiting_one_runs_afterwards(): void
+    {
+        $this->resolver([]);
+        Http::fake(['data.iana.org/*' => Http::response(['services' => []]), 'crt.sh/*' => Http::response([])]);
+        Queue::fake();
+        $operation = app(OutsideLookup::class)->request(User::factory()->create(), Subject::parse('example.com'), null);
+        $running = Cache::lock(LookupOutsideDomain::LOCK, 60);
+        $this->assertTrue($running->get());
+
+        $job = (new LookupOutsideDomain($operation->id))->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+
+        $job->assertReleased(LookupOutsideDomain::RETRY_SECONDS);
+        $this->assertSame('pending', $operation->refresh()->status);
+        Http::assertNothingSent();
+
+        $running->release();
+        app()->call([(new LookupOutsideDomain($operation->id))->withFakeQueueInteractions(), 'handle']);
+
+        $this->assertSame('succeeded', $operation->refresh()->status);
+        $this->assertTrue($running->get(), 'the lock is given back');
+    }
+
+    public function test_a_lookup_that_waited_too_long_ends_with_a_clear_message(): void
+    {
+        Queue::fake();
+        Http::fake();
+        $operation = app(OutsideLookup::class)->request(User::factory()->create(), Subject::parse('example.com'), null);
+        $this->assertTrue(Cache::lock(LookupOutsideDomain::LOCK, 600)->get());
+        $this->travel(LookupOutsideDomain::WAIT_SECONDS + 1)->seconds();
+
+        $job = (new LookupOutsideDomain($operation->id))->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+
+        $job->assertNotReleased();
+        $this->assertSame(['failed', LookupOutsideDomain::BUSY], [$operation->refresh()->status, $operation->error]);
+        Http::assertNothingSent();
+    }
+
+    public function test_one_time_limit_covers_all_services_and_what_was_not_read_is_unavailable(): void
+    {
+        Http::fake();
+        $this->app->instance(OutsideLookup::class, $slow = new class extends OutsideLookup
+        {
+            protected function resolve(string $name, int $type): ?array
+            {
+                if ($type !== DNS_AAAA) {
+                    return $type === DNS_A ? [['ip' => '45.9.9.9', 'ttl' => 60]] : [];
+                }
+                // The second question uses up the whole limit.
+                (new \ReflectionProperty(OutsideLookup::class, 'deadline'))->setValue($this, hrtime(true) - 1);
+
+                return [];
+            }
+        });
+
+        $result = $slow->read('example.com');
+
+        $this->assertSame(['ok', true, 'unknown', 'unavailable'], [$result['state'], $result['dns_partial'], $result['registration']['state'], $result['certificates']['state']]);
         Http::assertNothingSent();
     }
 
