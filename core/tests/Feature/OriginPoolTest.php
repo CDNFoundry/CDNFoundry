@@ -107,6 +107,27 @@ class OriginPoolTest extends TestCase
         $this->actingAs($owner)->deleteJson("$pools/$id")->assertNoContent();
     }
 
+    public function test_countries_and_continents_name_one_of_the_chosen_pools(): void
+    {
+        Queue::fake();
+        $this->turnOn();
+        [$owner, $domain, $record] = $this->proxiedRecord();
+        $pools = "/api/domains/{$domain->id}/origin-pools";
+        $url = "/api/domains/{$domain->id}/dns/records/{$record->id}/load-balancing";
+        $main = $this->actingAs($owner)->postJson($pools, $this->pool())->json('data.id');
+        $asia = $this->actingAs($owner)->postJson($pools, [...$this->pool(['9.9.9.9']), 'name' => 'asia'])->json('data.id');
+
+        $this->actingAs($owner)->putJson($url, ['pools' => [$main], 'countries' => ['SG' => $asia]])->assertUnprocessable()->assertJsonValidationErrors('countries.SG');
+        $this->actingAs($owner)->putJson($url, ['pools' => [$main, $asia], 'countries' => ['QQ' => $asia]])->assertUnprocessable()->assertJsonValidationErrors('countries');
+        $this->actingAs($owner)->putJson($url, ['pools' => [$main, $asia], 'continents' => ['XX' => $asia]])->assertUnprocessable()->assertJsonValidationErrors('continents');
+        $this->actingAs($owner)->putJson($url, ['pools' => [$main, $asia], 'countries' => ['sg' => $asia], 'continents' => ['EU' => $main]])->assertAccepted();
+
+        $compiled = $this->compiled($domain)['load_balancing'];
+        $this->assertSame([$main, $asia], array_column($compiled['pools'], 'id'));
+        $this->assertSame(['SG' => $asia], $compiled['countries']);
+        $this->assertSame(['EU' => $main], $compiled['continents']);
+    }
+
     public function test_a_record_that_stops_being_proxied_loses_its_pools(): void
     {
         Queue::fake();

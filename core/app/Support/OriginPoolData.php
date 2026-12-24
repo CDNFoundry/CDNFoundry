@@ -6,6 +6,7 @@ use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\OriginPool;
 use App\Models\OriginPoolOrigin;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -67,20 +68,45 @@ final class OriginPoolData
     }
 
     /**
-     * @return array{pools: list<int>}
+     * `pools` is the fallback order and its first entry is the default pool. A country or continent names one of them.
+     *
+     * @return array{pools: list<int>, countries?: array<string, int>, continents?: array<string, int>}
      */
     public static function validateAssignment(Domain $domain, array $input): array
     {
         $data = Validator::make($input, [
             'pools' => ['required', 'array', 'list', 'min:1', 'max:'.self::MAX_POOLS_PER_RECORD],
             'pools.*' => ['required', 'integer', 'min:1', 'distinct'],
+            'countries' => ['sometimes', 'array', 'max:'.GeoDnsConfig::MAX_COUNTRIES],
+            'countries.*' => ['required', 'integer'],
+            'continents' => ['sometimes', 'array', 'max:'.GeoDnsConfig::MAX_CONTINENTS],
+            'continents.*' => ['required', 'integer'],
         ])->validate();
         $pools = array_map(intval(...), $data['pools']);
         if ($domain->originPools()->whereIn('id', $pools)->count() !== count($pools)) {
             throw ValidationException::withMessages(['pools' => 'Every pool must belong to this domain.']);
         }
 
-        return ['pools' => $pools];
+        $assignment = ['pools' => $pools];
+        foreach (['countries' => GeoVocabulary::countryOptions(), 'continents' => GeoVocabulary::continentOptions()] as $field => $known) {
+            $map = [];
+            foreach ($data[$field] ?? [] as $code => $pool) {
+                $code = strtoupper((string) $code);
+                if (! array_key_exists($code, $known)) {
+                    throw ValidationException::withMessages([$field => "$code is not a known code."]);
+                }
+                if (! in_array((int) $pool, $pools, true)) {
+                    throw ValidationException::withMessages(["$field.$code" => 'The pool must be one of the chosen pools.']);
+                }
+                $map[$code] = (int) $pool;
+            }
+            if ($map !== []) {
+                ksort($map);
+                $assignment[$field] = $map;
+            }
+        }
+
+        return $assignment;
     }
 
     /**
@@ -101,7 +127,7 @@ final class OriginPoolData
             }
         }
 
-        return $compiled === [] ? null : ['pools' => $compiled];
+        return $compiled === [] ? null : ['pools' => $compiled, ...Arr::only($record->load_balancing, ['countries', 'continents'])];
     }
 
     /** @return array<string, mixed> */
