@@ -106,6 +106,31 @@ since then. Times are as exact as the scheduled check interval. The API returns
 `failing_since` from `GET /api/domains/{domain}/dns/records/{record}/origin/health`.
 See [How long an origin has been down](../guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
 
+### Can one wrong click take every site offline?
+
+Not by itself. If you drain the last edge host that serves a pool, the panel
+refuses, says how many domains depend on it, and asks you to type its name. See
+[what protects the platform from a mistake](../operations/safeguards.md).
+
+### I cannot sign in as administrator any more. What now?
+
+Recover the account on the control host. For example, after a lost phone:
+
+```sh
+docker compose --env-file .env.prod -f compose.prod.yml exec core \
+  php artisan cdnf:admin:recover admin@example.com --reset-two-factor
+```
+
+Use `--password` for a forgotten password. Every API token of that account is
+revoked. See [Account protection](../guides/account-protection.md).
+
+### Do I need a ClickHouse cluster?
+
+Not to start. One ClickHouse server is the normal setup, and if it stops,
+websites and DNS keep serving while analytics say the data is unavailable. A
+cluster keeps a second copy of request logs and traffic history. See
+[Telemetry through hubs and a ClickHouse cluster](../operations/clickhouse-cluster.md).
+
 ## Trying and installing
 
 ### Do I need many servers to try it?
