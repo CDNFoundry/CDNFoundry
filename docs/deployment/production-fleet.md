@@ -7,6 +7,8 @@ description: "How a CDNFoundry production fleet fits together: which service run
 
 This page explains how a production fleet is built. Read it before you plan hosts, open firewall ports, or rotate a secret. For the commands, see the [Fleet operator guide](production-fleet-operator-guide.md). For every option and JSON field, see the [Fleet configuration reference](production-fleet-config-reference.md).
 
+For example, an edge host gets only what it needs to serve visitors, and never the database password. If that host is broken into, the control plane's secrets are not on it.
+
 ## How the fleet is built
 
 A fleet is a set of hosts. Each host has one role. A starter fleet uses `control` and `dns-edge` (DNS and edge together). Larger fleets also use `dns`, `edge`, `monitoring`, and the optional `hub`, `usage`, `object-store`, `application`, `database`, and `observability` roles. [Fleet](../operations/fleet-engine.md), the infrastructure tool, runs on your workstation. It keeps the plan, the secrets, and the certificate authorities in an encrypted vault. For each host it writes one private bundle that holds only what that role needs. Docker Compose runs the bundle on the host.

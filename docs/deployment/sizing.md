@@ -5,6 +5,8 @@ description: Plan host counts and sizes for a small, medium, or large private CD
 
 # Sizing guide
 
+For example, a few sites with light traffic fit on three small hosts, while a busy video site needs more edge hosts for its bandwidth. Read this before you order servers. To only try the product, one machine is enough.
+
 CDNFoundry's scoped measurements come from a performance audit and a request-rule
 qualification, both run in November 2026.
 They describe specific hosts, quotas, workloads, and revisions, not a capacity

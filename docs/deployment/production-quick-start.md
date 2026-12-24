@@ -7,6 +7,8 @@ description: Install CDNFoundry on one control node and two combined DNS and edg
 
 This page installs the smallest practical production fleet by hand from Fleet bundles. You use a JSON file that describes your hosts. Fleet, the infrastructure tool, turns it into one deployment bundle per host. You then start each bundle, configure DNS and edges in the admin panel (or the API), and prove that traffic works.
 
+For example, you end with one control host and two hosts that answer DNS and serve sites in two places. If one of those two stops, the other keeps answering.
+
 This is the explicit **setup, render, transfer, and start** workflow. For the
 guided SSH installation, start with [Fleet web](../operations/fleet-web.md#deploy)
 or the [Fleet engine](../operations/fleet-engine.md). Guided bootstrap prepares
