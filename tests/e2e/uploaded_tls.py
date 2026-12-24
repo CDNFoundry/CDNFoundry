@@ -140,7 +140,7 @@ def main() -> None:
                                 'http://127.0.0.1:9080/passive-failures').stdout)
                             logs = run('docker', 'logs', instance).stderr
                             for reason in ('ca key too small', 'ca md too weak',
-                                           'SSL_add0_chain_cert() failed', 'SSL_use_certificate() failed'):
+                                           'SSL_add1_chain_cert() failed', 'SSL_use_certificate() failed'):
                                 if (receipt['cell']['capacity']['active_revision'] == sequence
                                         and logs.count(reason) > logs_before.count(reason)):
                                     return 'OpenResty certificate installation failed: ' + reason
