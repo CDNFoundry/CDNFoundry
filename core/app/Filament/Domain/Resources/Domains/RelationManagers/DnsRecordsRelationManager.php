@@ -22,8 +22,10 @@ use App\Support\FilamentHelp;
 use App\Support\GeoDnsConfig;
 use App\Support\GeoIpClassifier;
 use App\Support\GeoVocabulary;
+use App\Support\LoadBalancing;
 use App\Support\OriginHealth;
 use App\Support\OriginMonitoring;
+use App\Support\OriginPoolData;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -49,6 +51,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Illuminate\Validation\ValidationException;
 
 class DnsRecordsRelationManager extends RelationManager
@@ -332,6 +335,14 @@ class DnsRecordsRelationManager extends RelationManager
                     $operation = $record->requestOriginTest(auth()->user(), 'backup');
                     Notification::make()->info()->title('Backup origin test queued')->body("Operation {$operation->id} will run on qualified edges.")->send();
                 }),
+            Action::make('loadBalancing')->label('Load balancing')->icon('phosphor-arrows-split')
+                ->visible(fn (DnsRecord $record): bool => $record->mode === 'proxied' && ($record->load_balancing !== null
+                    || (LoadBalancing::enabled() && $this->getOwnerRecord()->originPools()->exists())))
+                ->slideOver()->modalHeading(fn (DnsRecord $record): string => 'Load balancing for '.$this->relativeName($record->name))
+                ->modalDescription('With a default pool the record is served by its pools instead of its own origin. Leave the default pool empty to return to the record\'s origin.')
+                ->modalSubmitActionLabel('Save')->fillForm(fn (DnsRecord $record): array => $this->loadBalancingForm($record))
+                ->schema(fn (): array => $this->loadBalancingSchema())
+                ->action(fn (DnsRecord $record, array $data) => $this->saveLoadBalancing($record, $data)),
             Action::make('previewGeo')->icon('phosphor-eye')->label('Preview')->visible(fn (DnsRecord $record): bool => $record->mode === 'geo_dns')
                 ->slideOver()->modalHeading('Geo-DNS preview')->modalSubmitActionLabel('Preview route')
                 ->schema([TextInput::make('ip')->label('IP address')->ip()->required()])
@@ -384,6 +395,41 @@ class DnsRecordsRelationManager extends RelationManager
             str_ends_with($name, '.'.$zone) => substr($name, 0, -strlen('.'.$zone)),
             default => $name,
         };
+    }
+
+    /** @return array<int, mixed> */
+    private function loadBalancingSchema(): array
+    {
+        $pools = $this->getOwnerRecord()->originPools()->orderBy('name')->pluck('name', 'id')->all();
+
+        return [
+            Select::make('default_pool')->label('Default pool')->options($pools)->placeholder('None: use the record\'s origin')->live(),
+            Select::make('fallback_pools')->label(FilamentHelp::label('Fallback pools', 'Used in the order chosen when the pool before them cannot serve.'))
+                ->multiple()->options($pools)->maxItems(OriginPoolData::MAX_POOLS_PER_RECORD - 1)->visible(fn (Get $get): bool => filled($get('default_pool'))),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function loadBalancingForm(DnsRecord $record): array
+    {
+        $pools = $record->load_balancing['pools'] ?? [];
+
+        return ['default_pool' => $pools[0] ?? null, 'fallback_pools' => array_slice($pools, 1)];
+    }
+
+    private function saveLoadBalancing(DnsRecord $record, array $data): void
+    {
+        $default = (int) ($data['default_pool'] ?? 0);
+        $input = $default === 0 ? null : ['pools' => array_values(array_unique([$default, ...array_map(intval(...), $data['fallback_pools'] ?? [])]))];
+        try {
+            $operation = LoadBalancing::assign($this->getOwnerRecord(), $record, $input, auth()->user(), request()->ip());
+        } catch (HttpException $exception) {
+            Notification::make()->danger()->title('Load balancing was not saved')->body($exception->getMessage())->send();
+
+            return;
+        }
+        Notification::make()->success()->title($input === null ? 'The record uses its own origin' : 'Load balancing saved')
+            ->body($operation === null ? 'Nothing changed.' : 'An edge update is queued.')->send();
     }
 
     private function originTestingUnavailableReason(): ?string
