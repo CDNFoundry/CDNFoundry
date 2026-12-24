@@ -89,7 +89,7 @@ $run = function (string $class, ...$arguments): void {
 };
 if ($argv[1] === 'setup') {
     Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-    $set('origin_safety', ['private_origin_allowlist' => [$input['collector'].'/32']]);
+    $set('origin_safety', ['private_origin_allowlist' => [$input['collector'].'/32', ...(isset($input['collector6']) ? [$input['collector6'].'/128'] : [])]]);
     $set('log_push', ['domain_user_log_push' => true, 'otlp_export' => true, 'ingest_margin_seconds' => 5]);
     $set('tracing', ['enabled' => true, 'max_sample_percent' => 100]);
     app()->forgetInstance(App\Support\PlatformSettings::class);
@@ -158,7 +158,11 @@ def insert(domain_id: int, path: str, count: int) -> list[str]:
 def step(name: str, payload: dict) -> dict:
     encoded = base64.b64encode(json.dumps(payload).encode()).decode()
     out = run("docker", "exec", f"{RUN}-core", "php", "/srv/step.php", name, encoded)
-    return json.loads(out.splitlines()[-1])
+    # An exception a command does not catch is printed to standard output with exit code 0.
+    try:
+        return json.loads(out.splitlines()[-1])
+    except (IndexError, ValueError):
+        raise RuntimeError(f"step {name} printed no result: {out[-2000:]}") from None
 
 
 def received(directory: pathlib.Path, kind: str, scope: str) -> list[dict]:
@@ -172,7 +176,8 @@ def received(directory: pathlib.Path, kind: str, scope: str) -> list[dict]:
 
 
 def attributes(record: dict) -> dict:
-    return {item["key"]: next(iter(item["value"].values())) for item in record.get("attributes", [])}
+    # The Collector writes a zero value as an empty object.
+    return {item["key"]: next(iter(item["value"].values()), None) for item in record.get("attributes", [])}
 
 
 def delivered(directory: pathlib.Path) -> list[dict]:
