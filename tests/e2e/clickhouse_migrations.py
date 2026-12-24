@@ -35,7 +35,7 @@ def main() -> None:
         work = Path(directory)
         run('docker', 'network', 'create', '--internal', name)
         try:
-            run('docker', 'run', '-d', '--name', name, '--network', name, '--network-alias', 'clickhouse', '--memory', '2g',
+            run('docker', 'run', '-d', '--name', name, '--network', name, '--network-alias', 'clickhouse', '--memory', '1g',
                 '-e', 'CLICKHOUSE_DB=cdnf', '-e', 'CLICKHOUSE_USER=cdnf', '-e', f'CLICKHOUSE_PASSWORD={password}',
                 '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
                 '-e', 'GRAFANA_CLICKHOUSE_PASSWORD=isolated-grafana', '-e', 'CLICKHOUSE_INGEST_PASSWORD=isolated-ingest',
