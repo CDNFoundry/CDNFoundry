@@ -2,7 +2,7 @@
 
 ## Purpose
 
-How customer origins behave from the edge's point of view: response time percentiles, failures, failovers to a backup origin, and the slowest and failing hostnames.
+How customer origins behave from the edge's point of view: response time percentiles, failures, failovers to a backup origin or past an origin pool, and the slowest and failing hostnames.
 
 ## Reader
 
@@ -13,7 +13,7 @@ The NOC, when 5xx or latency rises and the cause may be an origin rather than th
 - Are origins slower than usual, and at which percentile?
 - How many origin attempts fail, as a rate and as a share?
 - Which hostnames have the slowest or most failing origins?
-- Did requests move to a backup origin?
+- Did requests move to a backup origin, or past an origin pool that could not serve?
 
 ## Empty panels
 
@@ -25,7 +25,7 @@ Origin measures exist only for requests that went to an origin. A domain served 
 
 1. In **Failing origins**, find the hostname with the most failures.
 2. Set **Hostname** to it and compare **Origin latency percentiles**: rising p99 before failures suggests an overloaded origin; failures without latency change suggest refused connections or TLS errors.
-3. Check **Failover events**: if the hostname has a backup origin, requests should move to it.
+3. Check **Failover events**: if the hostname has a backup origin, requests should move to it. For a hostname with [origin pools](../../guides/proxy-and-origins.md#origin-pools), `pool_fallback` means the visitor's pool had no usable origin and another pool served, and `pool_down` means no pool had one. One origin left out inside a pool that can still serve raises no event.
 4. Open [Logs explorer](logs-explorer.md) and read **Origin connectivity and TLS** for that period.
 
 **Conclusion it supports:** failures limited to one hostname are that customer's origin; follow the [origin failure runbook](../../operations/runbooks.md#origin-failure) and tell the domain owner, who sees the same on the domain's **Analytics and logs** page.

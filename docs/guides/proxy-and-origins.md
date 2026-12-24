@@ -189,7 +189,9 @@ an origin makes earlier evidence stale at once and queues the next scheduled
 check immediately. Turning scheduled checks off clears the scheduled result and
 leaves passive detection and runtime failover unchanged: health state is
 reporting only and never decides where a request goes. Absent evidence is never
-shown as unhealthy. Passive failures are attributed to the primary origin.
+shown as unhealthy. Passive failures are attributed to the primary origin. A
+hostname served by [origin pools](#origin-pools) sends none, and its **Origin**
+status reports the record's own origin, not the pools.
 
 #### How long an origin has been down
 
@@ -367,6 +369,18 @@ Each edge cell checks the origins it sends visitors to. It asks for the path wit
   minutes after the last one. A quiet hostname therefore has no checks running.
 - Each cell keeps its own result, so cells can differ for a short time. A cell
   that restarts starts with every origin healthy.
+
+### Seeing what the edges do
+
+The panel does not show the health of pool origins: each edge cell keeps its own
+result. You can see the effect:
+
+- **Request logs**: filter **Origin used** by `pool`.
+- [Origin health in Grafana](../reference/grafana/origin-health.md), for
+  operators: **Failover events** counts `pool_fallback` (the visitor's pool had no
+  usable origin and another pool served) and `pool_down` (no pool had one). The
+  same events raise the [origin failover alert](../operations/runbooks.md#origin-failover).
+- One origin left out inside a pool that can still serve raises no event.
 
 ### Fastest origin and keeping a visitor on one origin
 

@@ -692,9 +692,9 @@ If the control host itself may be taken, this is not enough: rebuild it from a b
 
 **Open:** Origin health.
 
-**Likely causes:** The primary origin failed and traffic moved to the backup.
+**Likely causes:** The primary origin failed and traffic moved to the backup. With [origin pools](../guides/proxy-and-origins.md#origin-pools), every origin of the visitor's pool is failing: the event reads `pool_fallback` when another pool served, and `pool_down` when no pool could.
 
-**First action:** Repair the primary origin. Traffic returns when it is healthy.
+**First action:** Repair the failing origin or pool. Traffic returns when it is healthy.
 
 ## Monitoring member down {#monitoring-member-down}
 
