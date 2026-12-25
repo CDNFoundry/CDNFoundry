@@ -1,18 +1,48 @@
 {
- "blocked": [
+ "blocked": [],
+ "excepted": [],
+ "fixes": [
+  {
+   "ecosystem": "composer",
+   "from": "4.3.5",
+   "id": "GHSA-x2qr-f49m-x39g",
+   "package": "kirschbaum-development/eloquent-power-joins",
+   "severity": "HIGH",
+   "source": "Packagist",
+   "to": "4.4.1",
+   "url": "https://github.com/kirschbaum-development/eloquent-power-joins/security/advisories/GHSA-x2qr-f49m-x39g"
+  },
   {
    "ecosystem": "composer",
    "from": "v4.32.0",
    "id": "GHSA-84qc-g7hh-cwgg",
    "package": "openspout/openspout",
-   "reason": "the fix exists only in a new major version",
    "severity": "HIGH",
    "source": "Packagist",
+   "to": "v4.33.1",
    "url": "https://github.com/openspout/openspout/security/advisories/GHSA-84qc-g7hh-cwgg"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v3.8.1",
+   "id": "GHSA-694h-p8j6-pw4j",
+   "package": "predis/predis",
+   "severity": "MEDIUM",
+   "source": "Packagist",
+   "to": "v3.8.2",
+   "url": "https://github.com/predis/predis/security/advisories/GHSA-694h-p8j6-pw4j"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v3.8.1",
+   "id": "GHSA-wq5p-q267-q2qv",
+   "package": "predis/predis",
+   "severity": "LOW",
+   "source": "Packagist",
+   "to": "v3.8.2",
+   "url": "https://github.com/predis/predis/security/advisories/GHSA-wq5p-q267-q2qv"
   }
  ],
- "excepted": [],
- "fixes": [],
  "latest_patch": null,
  "latest_release": {
   "commit": "25a7f01864dd6cb1ab0268efe3ad5bb82c5c2bd4",
@@ -22,7 +52,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "not-fully-checked",
- "run_at": "2026-12-24T12:36:49Z",
+ "run_at": "2026-12-25T10:49:17Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.11",
  "sources": {
