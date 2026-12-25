@@ -17,10 +17,10 @@ final class LogDatasets
 
     public const ALL = [self::HTTP_REQUESTS => 'HTTP requests', self::SECURITY_EVENTS => 'Security events', self::DNS_QUERIES => 'DNS queries'];
 
-    private const REQUEST_FIELDS = ['request_id', 'hostname', 'method', 'path', 'query_hash', 'status', 'bytes_in', 'bytes_sent', 'cache_status', 'request_time_ms',
+    private const REQUEST_FIELDS = ['request_id', 'hostname', 'requested_hostname', 'method', 'path', 'query_hash', 'status', 'bytes_in', 'bytes_sent', 'cache_status', 'request_time_ms',
         'client_ip', 'country', 'continent', 'asn', 'user_agent', 'referrer', 'scheme', 'server_protocol', 'ssl_protocol', 'ip_version', 'compression_encoding'];
 
-    private const SECURITY_FIELDS = ['request_id', 'hostname', 'method', 'path', 'status', 'client_ip', 'country', 'continent', 'asn', 'user_agent',
+    private const SECURITY_FIELDS = ['request_id', 'hostname', 'requested_hostname', 'method', 'path', 'status', 'client_ip', 'country', 'continent', 'asn', 'user_agent',
         'security_action', 'security_reason', 'waf_profile', 'waf_action', 'waf_rule_id', 'waf_score', 'waf_body_limit', 'waf_engine',
         'upload_verdict', 'upload_reason', 'upload_engine'];
 

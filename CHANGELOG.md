@@ -13,6 +13,11 @@ single source of truth; `make version-check` enforces it.
   whichever control node is active: `control promote` and `switchover` move them, and the gateway uses a node only after it
   was deployed against the new active one. `control follow` moves a node a promotion could not reach. See
   [Application nodes beside the pair](docs/operations/control-plane-high-availability.md#application-nodes-beside-the-pair).
+- **Wildcard DNS records.** An administrator can allow records such as `*.example.com`, which answer every name below that
+  point that has no record of its own: `anna.example.com` answers, while `www.example.com` keeps its own record. DNS only,
+  Geo-DNS, and proxied records. A proxied wildcard serves one label (`anna.example.com`, not `a.anna.example.com`), needs
+  every enabled edge to run this release, and request log rows gain `requested_hostname`. Off by default. See
+  [Wildcard records](docs/reference/dns-records.md#wildcard-records).
 - **Move the monitoring host with a plan and a rollback.** `cdnfoundry-fleet monitoring move` starts and checks the new host,
   waits until the Grafana and telemetry names point at it, and only then stops the old one. History is not copied; it stays
   on the old host. Also on the Clusters page of Fleet web. See

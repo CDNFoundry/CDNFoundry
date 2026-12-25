@@ -27,6 +27,7 @@ Needs a release or a signed candidate on the staging hosts, which only the owner
 | FEAT-22 | Backup and restore to any minute against a real storage provider |
 | FEAT-23 | Object lock against a real storage provider, and a freeze while a certificate renews |
 | FEAT-24 | Build one proposed topology on real hosts, step by step |
+| FEAT-25 | Wildcard records through public resolvers over IPv4 and IPv6; a real certificate authority issues `*.example.com` and a deeper wildcard through DNS-01; a proxied wildcard is refused while one edge still runs 2.11 |
 | PERF-18 | The time of one client report read (100 domains, 30 minutes of stored events) on a fleet with real traffic; a slow read is the reason to add a rollup |
 | PERF-24 | The shared cache of a PoP over a real PoP network |
 | PERF-25 | The regional cache tier with hosts in real regions |

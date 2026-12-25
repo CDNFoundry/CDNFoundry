@@ -9,6 +9,7 @@ use App\Models\Edge;
 use App\Models\EdgeTask;
 use App\Models\Operation;
 use App\Support\ArtifactSigner;
+use App\Support\DnsRecordData;
 use App\Support\OriginHealth;
 use App\Support\OriginMonitoring;
 use App\Support\OriginProbePlanner;
@@ -148,7 +149,7 @@ class DispatchOriginTest implements ShouldQueue
             foreach ($edges as $edge) {
                 EdgeTask::query()->create(['id' => (string) Str::uuid(), 'edge_id' => $edge->id, 'type' => 'origin_test', 'status' => 'pending', 'payload' => [
                     'operation_id' => $operation->id, 'domain_id' => $record->domain_id, 'record_id' => $record->id, 'destination' => OriginMonitoring::destination($origin), 'probe_expires_at' => OriginMonitoring::taskExpiry(($operation->input['scheduled'] ?? false) === true),
-                    'origin_role' => $role, 'origin' => $origin, 'addresses' => $operation->input['addresses'],
+                    'origin_role' => $role, 'origin' => self::probeOrigin($record->name, $origin), 'addresses' => $operation->input['addresses'],
                     'origin_checksum' => OriginHealth::checksum($origin), 'probe_signal' => $scheduled ? 'active' : 'manual',
                     'address_family' => $family, 'probe_group' => OriginProbePlanner::group($edge),
                     'private_allowlist' => app(PlatformSettings::class)->get('origin_safety', 'private_origin_allowlist'),
@@ -165,5 +166,20 @@ class DispatchOriginTest implements ShouldQueue
             'result' => ['tasks' => $tasks->count(), 'completed' => $completed->count(), 'edges' => $completed->map(fn (EdgeTask $task) => $task->result)->values()->all()],
             'finished_at' => $terminal ? now() : null,
         ]);
+    }
+
+    /**
+     * A wildcard origin that takes the visitor's hostname is probed with a name under the wildcard. The stored origin and
+     * its checksum stay as they are.
+     */
+    private static function probeOrigin(string $record, array $origin): array
+    {
+        foreach (['host_header', 'sni'] as $field) {
+            if (DnsRecordData::isWildcard($record) && ($origin[$field] ?? null) === $record) {
+                $origin[$field] = 'origin-check'.substr($record, 1);
+            }
+        }
+
+        return $origin;
     }
 }

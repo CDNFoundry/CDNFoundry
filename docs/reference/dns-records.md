@@ -54,6 +54,74 @@ name. A proxied name that is not the apex is published as a CNAME, and it must
 be the only record at that name. A proxied apex can share its name with other
 types such as MX and TXT.
 
+## Wildcard records
+
+A wildcard record answers for names that you have not added one by one. Its name
+starts with `*`, a label of its own.
+
+For example, `*.example.com` with the address `192.0.2.10` answers for
+`anna.example.com` and `ben.example.com`. `www.example.com` has its own record,
+so it keeps its own answer.
+
+Wildcard records are off until an administrator turns on **Wildcard records** in
+[Platform settings](platform-settings.md#dns-records). While they are off, the
+panel, the API, bulk changes, and zone imports refuse a wildcard name, for
+administrators too. Records that already exist keep answering and can be
+deleted, but not changed.
+
+- `*` must be the whole first label. `*.example.com` and `*.shop.example.com` are
+  valid. `a*.example.com` and `www.*.example.com` are not.
+- A wildcard can be `dns_only`, `geo_dns`, or `proxied`. A Geo-DNS wildcard picks the
+  answer by the visitor's location in the same way as any other Geo-DNS record. `NS`
+  and `SRV` records cannot use a wildcard.
+- Matching follows [RFC 4592](https://www.rfc-editor.org/rfc/rfc4592). A name that
+  has a record of its own, of any type, is not answered by the wildcard. Neither is
+  a name that has names below it: with a record at `a.shop.example.com`,
+  `shop.example.com` is not answered by `*.example.com`.
+- In DNS, a wildcard answers names at any depth below its point, so `*.example.com`
+  also answers `a.b.example.com`. A proxied wildcard serves less, as described below.
+- A subdomain added to CDNFoundry as its own domain answers for itself. The
+  wildcard of the parent never answers below it.
+- A wildcard counts as one record in the [account limits](limits.md).
+
+### Proxied wildcards
+
+A proxied wildcard sends the traffic of every name it answers through the edges.
+For example, a proxied `*.example.com` serves `anna.example.com` from the origin of
+that record.
+
+- **It serves one label.** `anna.example.com` is served. `a.b.example.com` is not:
+  its HTTPS connection fails, and a plain HTTP request gets status 421, although DNS
+  answers the name. Add a record for that name, or a second wildcard `*.b.example.com`.
+- **An exact name wins.** A proxied record for `www.example.com` keeps its own origin
+  and settings.
+- **A name that exists is left out.** The edges do not serve a name under the wildcard
+  that has other records, or names below it: its HTTPS connection fails, and a plain
+  HTTP request gets status 421. For example, a `TXT` record at `note.example.com`, or
+  an alias `blog.example.com` that points at another name under the wildcard, is not
+  served by `*.example.com`. Give that name a proxied record of its own.
+- **A separately added subdomain is left alone.** When `shop.example.com` is its own
+  domain, the parent's wildcard does not serve it.
+- **Host header and SNI.** Set them to the record name, `*.example.com`, to send the
+  origin the name the visitor asked for. Any other value is sent as written. A new
+  record in the panel uses the record name. Origins in an origin pool keep their own
+  fixed Host header. Origin tests and health checks use `origin-check.example.com`.
+- **One record at the name.** A proxied wildcard publishes a CNAME, so no other record,
+  such as MX, can share `*.example.com`.
+- **Every edge must support it.** The record is refused while an enabled edge runs a
+  release that cannot serve wildcards. An edge that later reports such a release, for
+  example after a rollback, is sent the domain without its wildcard names, so those
+  names are not served on that edge. Delete the proxied wildcard records before you
+  roll an edge back. An edge that takes its configuration from the change log has no
+  such filter.
+- **Certificates.** Managed issuance adds `*.example.com` through DNS-01. A deeper
+  wildcard such as `*.shop.example.com` gets its own certificate name. An uploaded
+  certificate must name the wildcard.
+- **Cache, rules, and purge** work on the name the visitor asked for. A purge URL names
+  one hostname, such as `https://anna.example.com/logo.png`, never `*`.
+- **Logs and analytics** group the names of one wildcard under `*.example.com`. The
+  [raw request row](telemetry-schema.md) keeps the requested name.
+
 ## Zone-wide validation
 
 Zones are currently unsigned. CDNFoundry does not publish a DNSSEC signing-key

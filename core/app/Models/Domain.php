@@ -10,6 +10,7 @@ use App\Support\DomainName;
 use App\Support\DomainNameserverVerification;
 use App\Support\NameserverPairs;
 use App\Support\PlatformSettings;
+use App\Support\WildcardHosts;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -450,5 +451,12 @@ class Domain extends Model
                 $domain->revision_changed_at = now();
             }
         });
+        // A subdomain that is verified, retired or removed changes what a parent's wildcard may serve.
+        static::updated(function (Domain $domain): void {
+            if ($domain->wasChanged(['nameservers_verified_at', 'lifecycle_state'])) {
+                WildcardHosts::refreshParents($domain);
+            }
+        });
+        static::deleted(fn (Domain $domain) => WildcardHosts::refreshParents($domain));
     }
 }

@@ -9,12 +9,14 @@ use App\Models\DnsCluster;
 use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Support\DnsRecordData;
 use App\Support\GeoDnsConfig;
 use App\Support\GeoIpClassifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class GeoDnsController extends Controller
 {
@@ -30,6 +32,9 @@ class GeoDnsController extends Controller
     {
         $this->authorizeRecord($domain, $record, 'update');
         abort_unless($record->mode === 'geo_dns', 404);
+        if (DnsRecordData::isWildcard($record->name) && ($refusal = DnsRecordData::wildcardRefusal($record->type, $record->mode)) !== null) {
+            throw ValidationException::withMessages(['name' => $refusal]);
+        }
         $config = GeoDnsConfig::validate($request->all(), $record->type, $domain->name);
         DB::transaction(function () use ($request, $domain, $record, $config): void {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
