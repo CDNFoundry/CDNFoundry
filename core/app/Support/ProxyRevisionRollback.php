@@ -42,7 +42,7 @@ final class ProxyRevisionRollback
                     continue;
                 }
                 // With the switch off a wildcard record may stay as it is or be removed, never appear or change.
-                $current = $locked->dnsRecords()->where('name', $record['name'])->where('mode', 'proxied')->first();
+                $current = DnsRecord::query()->where('domain_id', $locked->id)->where('name', $record['name'])->where('mode', 'proxied')->first();
                 $unchanged = $current !== null && $current->type === $record['type'] && (int) $current->ttl === $record['ttl'] && $current->origin == $record['origin'];
                 $refusal = $unchanged ? null : DnsRecordData::wildcardRefusal($record['type'], 'proxied');
                 abort_if($refusal !== null, 409, "The revision would restore {$record['name']}. {$refusal}");
