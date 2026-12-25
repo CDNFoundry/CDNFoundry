@@ -73,7 +73,7 @@ SEQUENCE_STEP, BLIND_SEQUENCE_STEP = 1_000, 10_000_000
 
 # History of what was delivered, and records that must survive a restore: taken from the replaced database as they are.
 HISTORY_TABLES = ("audit_logs", "audit_chain_state", "platform_freezes", "change_log_objects", "change_log", "change_log_heads",
-                  "change_log_segments", "dns_zone_changes", "usage_counter_producers", "usage_coverages")
+                  "change_log_segments", "change_log_snapshots", "dns_zone_changes", "usage_counter_producers", "usage_coverages")
 # What DNS holds now. Restoring the older record would leave records added since in PowerDNS for ever.
 DELIVERED_TABLES = ("dns_deployments", "platform_dns_deployments")
 # Who may get in is what the live database says today, not what it said at the restored moment: a restore does not undo
