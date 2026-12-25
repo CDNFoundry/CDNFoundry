@@ -204,8 +204,11 @@ refusals below the safe minimum, and unit tests. **Open:**
 - **Usage node.** `node add` and `node remove` refuse it. `cdnf:usage:copy` copies from the control database to a usage
   database and not back, so there is no tested way to remove a usage node without losing history.
   **Decision, 25 December 2026:** not in 2.12.0.
-- **The monitoring or logs host itself** cannot be removed until its feature is moved with `configure-monitoring` or
-  `configure-logs`; that move has no plan or rollback of its own.
+- **The monitoring or logs host** moves with `monitoring move` (25 December 2026): a plan that names the history that is not
+  copied, the new host started and checked before the old one stops, a wait for the Grafana and telemetry DNS records,
+  refusals, a safe re-run, `monitoring rollback`, and `--failed` for a dead host. The old host keeps its volumes. Tests run:
+  `tests/fleet/test_monitoring_move.py` and the Fleet suites of the changed areas. **Open:** no move has run on real
+  containers, and the Fleet web captures of the two new forms are not taken.
 
 | Field | Content |
 | --- | --- |

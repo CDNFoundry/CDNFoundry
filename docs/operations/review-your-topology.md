@@ -110,7 +110,7 @@ Every role can be installed with Fleet. Eight roles go through `add-node` and th
 | `hub` | `add-node --draining`, then `node add` | Draining keeps the hub out of the edges' lists until it holds the change log |
 | `object-store` | `add-node`, then `node add` (which runs `object-store add`) | |
 | `application` | `add-node`, then `node add`. With the [private network](node-connections.md) off, also `--private-address` on the new node and on the control node | A new application node is held out of the gateway until it answers its health check |
-| `monitoring` | `add-node`, then `node add`, then `configure-monitoring --mode dedicated --host NAME` | |
+| `monitoring` | `add-node`, then `monitoring move --member NAME` | Save the login with `node-ssh` first. See [Move the monitoring host](node-changes.md#move-the-monitoring-host) |
 | `observability` | `add-node --private-address`, then `node add`, then `monitoring add` | The host runs nothing until it has a [monitoring member](monitoring-cluster.md) |
 | `clickhouse` | `add-node --private-address`, then `node add`, then `clickhouse add` | The host runs nothing until it holds a copy of a [shard](clickhouse-cluster.md) |
 | `clickhouse-keeper` | `add-node --private-address`, then `node add`, then `clickhouse enable` | The host runs nothing until the cluster names it as a Keeper member |
