@@ -401,6 +401,18 @@ def test_add_standby_moves_the_listeners_off_the_replication_ports_first(store: 
     assert env_values(tmp_path / "bundles/app-1/.env.prod")["DB_PORT"] == "15432"
 
 
+def test_add_standby_changes_nothing_while_an_application_node_does_not_answer(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    runner = FakeRunner()
+    runner.unreachable = "app-1"
+    with pytest.raises(ValidationError, match="app-1 does not answer.*Nothing was changed"):
+        pair_with_application(store, repo, tmp_path, certificate, runner)
+
+    state = store.load()
+    assert not ha.enabled(state)
+    assert "control-2" not in state["nodes"]
+    assert [command for _, command in runner.calls] == ["true"]
+
+
 def test_a_switchover_stops_the_application_nodes_before_the_demotion_and_moves_them_after(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
     instance, runner = pair_with_application(store, repo, tmp_path, certificate)
     runner.calls.clear()

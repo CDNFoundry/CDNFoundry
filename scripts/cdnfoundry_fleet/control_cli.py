@@ -310,6 +310,12 @@ class Control:
             ha.validate_replication_address(active_replication_address)
             certificate_text, key_text = self._validate_ingress_certificate(state, certificate, key)
             active = controls[0]
+            # The listeners change ports for a pair, so every application node has to be deployed again. Ask each one before anything changes.
+            for node in application.nodes(state):
+                try:
+                    self.runner.run(node, "true", timeout=60)
+                except (FleetError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
+                    raise ValidationError(f"The application node {node['name']} does not answer ({exc}). Nothing was changed; add the standby when it does") from exc
             ha_dir = self.store.state_dir / "ha"
             ha_dir.mkdir(mode=0o700, exist_ok=True)
             atomic_write(ha_dir / "ingress.crt", certificate_text, 0o644)
