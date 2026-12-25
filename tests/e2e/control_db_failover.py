@@ -105,7 +105,7 @@ class Cluster:
 
     def destroy(self) -> None:
         for container in self.containers:
-            run("docker", "rm", "-f", "-v", container, check=False)
+            run("docker", "rm", "-fv", "-v", container, check=False)
         for network in (self.cluster_net, self.client_net):
             run("docker", "network", "rm", network, check=False)
 

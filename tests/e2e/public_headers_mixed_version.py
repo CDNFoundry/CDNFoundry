@@ -62,7 +62,7 @@ def snapshot(name: str, identifier: int, origin_ip: str, diagnostics: bool) -> d
 
 def main() -> None:
     build_old_image()
-    run("docker", "rm", "-f", CELL, ORIGIN, check=False)
+    run("docker", "rm", "-fv", CELL, ORIGIN, check=False)
     run("docker", "run", "-d", "--name", ORIGIN, "--network", NETWORK, "nginx:1.30.3-alpine")
     with tempfile.TemporaryDirectory(prefix="cdnf-e2e-mixed-headers-") as directory:
         temporary = pathlib.Path(directory)
@@ -72,7 +72,7 @@ def main() -> None:
         (temporary / "runtime.json").write_text(json.dumps({"schema_version": 1, "sequence": 4, "generation_id": "e2e-mixed-headers-1", "certificates": {}, "hosts": hosts}))
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=mixed.test", "-keyout", str(temporary / "tls.key"), "-out", str(temporary / "tls.crt"))
         main_conf = run("docker", "run", "--rm", "--entrypoint", "cat", OLD_IMAGE, "/usr/local/openresty/nginx/conf/nginx.conf").stdout
-        logged = main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json;", "access_log /dev/stdout edge_json;")
+        logged = main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json if=$cdn_log_weight;", "access_log /dev/stdout edge_json;")
         assert logged != main_conf
         (temporary / "nginx.conf").write_text(logged)
         for item in temporary.iterdir():
@@ -103,7 +103,7 @@ def main() -> None:
             assert "attempt to" not in logs.stdout + logs.stderr and "[error]" not in logs.stderr, logs.stderr[-800:]
             print("mixed version verified: an old cell serves the new snapshot and follows the old diagnostics field")
         finally:
-            run("docker", "rm", "-f", CELL, ORIGIN, check=False)
+            run("docker", "rm", "-fv", CELL, ORIGIN, check=False)
     print("e2e public headers mixed-version qualification passed")
 
 

@@ -5,7 +5,7 @@ description: The numbers a new inspection engine must meet before it may block o
 
 # Security acceptance thresholds
 
-**Version 3, 24 December 2026.** Every engine in the [roadmap](../roadmap.md) is judged against these numbers. Changing a
+**Version 4, 25 December 2026.** Every engine in the [roadmap](../roadmap.md) is judged against these numbers. Changing a
 number needs the owner's approval and a reason recorded in the table at the end. A failed threshold is never lowered to make
 a test pass.
 
@@ -84,6 +84,14 @@ meet all three stays log only.
 | Normal samples | No match |
 | Time in log mode on that domain | At least 7 days without a false match |
 
+A domain that turns patches on may cost this much more cell CPU per request:
+
+| Request | At most |
+| --- | --- |
+| A path that no patch names | 3% |
+| A path that a patch names | 150 µs |
+| The same with a 4 KB form of 340 fields, the most expensive case measured | 600 µs |
+
 The samples are `tests/e2e/fixtures/virtual-patch-samples.json`. Block is not offered until the control plane enforces these
 rows for each patch on each domain; see the [virtual patches record](virtual-patches-record.md). A new patch ships with a
 normal release only, never as a security patch release.
@@ -104,3 +112,4 @@ normal release only, never as a security patch release.
 | 1 | First set | Set before engine work, from the 2026-11-26 baseline | Owner, 8 December 2026 |
 | 2 | Added the traffic score limits | FEAT-13 admits a visitor score. Set by judgement before any measurement, stricter the more an action hurts a visitor | Owner, 23 December 2026 |
 | 3 | Added the limits before a virtual patch may block | FEAT-15 step 2. A patch can refuse a real request, so it first has to prove itself on samples and on the domain's own traffic | Owner, 24 December 2026 |
+| 4 | Added the CPU budget of virtual patches | FEAT-15 ships in log mode. The measured cost was 94 and 454 µs, so the limits leave room for noise and not for a slower engine | Set by the maintainer on 25 December 2026, after the owner asked for the recommended choice |

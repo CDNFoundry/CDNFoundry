@@ -5,7 +5,7 @@ description: What was measured for the virtual patches, the limits before a patc
 
 # Virtual patches record
 
-For FEAT-15 in the [roadmap](../roadmap.md). Virtual patches are off by default, and a match is only logged.
+For [FEAT-15](../records/completed-items-2-12.md). Virtual patches are off by default, and a match is only logged.
 
 ## Set
 
@@ -117,5 +117,6 @@ cell with two CPUs, median of seven rounds of 2,000 requests, in microseconds of
 - Many small form fields are the most expensive case. The body limit and the limit of 1,000 values bound it.
 - The two workers held 171 MB after the runs with the set, and 162 MB in a fresh cell without one. Part of the difference is
   the load itself.
-- No budget for a domain that turns patches on has been set. It needs an owner decision. The 3 % limit for a domain that
+- The budget is in the [thresholds](security-acceptance-thresholds.md#virtual-patches) since 25 December 2026, and these
+  measurements are within it. The 3 % limit for a domain that
   leaves them off needs the benchmark host.

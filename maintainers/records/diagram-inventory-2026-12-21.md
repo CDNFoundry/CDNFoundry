@@ -114,7 +114,7 @@ None of these was drawn as intended behavior.
 1. **Documentation defect, corrected.** Four pages said that disabling a domain starts the deprovision delay. The code starts
    it when the domain is deleted (`DomainController::destroy`); `disable` only changes the state. Fixed in the lifecycle
    diagram, the domain guide, the concepts page, and the setting description.
-2. **Code defect, open.** `minimum_ready_percent` and `maximum_error_percent` of a fleet rollout are validated and
+2. **Code defect, fixed on 25 December 2026: both limits are applied.** At the time of the review, `minimum_ready_percent` and `maximum_error_percent` of a fleet rollout are validated and
    stored, but `AdvanceFleetRollout` never reads them. A wave advances only when every earlier edge succeeded, and any
    failed edge pauses the rollout. The pages list the fields as inputs and do not claim an effect. The fields need a
    decision: apply them, or remove them.

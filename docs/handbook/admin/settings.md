@@ -94,9 +94,15 @@ per user, DNS records, proxied records, firewall rules, and request rules per
 domain, and API writes to one domain each minute. A lowered cap keeps what a
 domain already has and refuses only new items.
 
-**Change log** holds one field, **Recompile chunk (domains)**: how many domains one job writes to the
+**Change log** holds **Recompile chunk (domains)**: how many domains one job writes to the
 [change log](../../architecture/change-log.md) at a time when the record format changes. It is 1,000 by default and
 accepts 500 to 2,000. Saving it changes no runtime state, and a recompile that is already running keeps its plan.
+
+It also holds two switches, both off by default. **Write full snapshots** writes a signed
+[full snapshot](../../architecture/change-log.md#full-snapshots) every 6 hours and after many changes, which new and
+far-behind hosts start from. **Remove old change log entries** keeps the last 3 revisions of each object and
+[removes older history](../../architecture/change-log.md#retention) that no host needs; it needs snapshots. Turn it on
+only after every edge agent and hub runs a release that loads snapshots.
 
 **Purge log** holds **Deliver purges on the log**, off by default, and **Purges per response**, 1,000 by default
 and accepting 100 to 5,000. With the switch on, edges that have purge markers turned on read purges from the

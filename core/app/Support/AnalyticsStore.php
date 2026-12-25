@@ -818,7 +818,18 @@ final class AnalyticsStore
             $convert = $subject->family() === 4 ? 'toIPv4' : 'toIPv6';
             $inside = "ifNull({$convert}OrNull(client_ip) BETWEEN {$convert}({subject_first:String}) AND {$convert}({subject_last:String}), 0)";
 
-            return [$subject->family() === 6 ? "(position(client_ip, ':') > 0 AND {$inside})" : $inside, ['subject_first' => $first, 'subject_last' => $last]];
+            $bounds = ['subject_first' => $first, 'subject_last' => $last];
+            if ($subject->family() === 6) {
+                return ["(position(client_ip, ':') > 0 AND {$inside})", $bounds];
+            }
+            // Comparing the first numbers as text is far cheaper than reading every stored address, and exact when the prefix ends there.
+            $octets = intdiv($subject->prefix(), 8);
+            $start = ['subject_start' => implode('.', array_slice(explode('.', $first), 0, $octets)).'.'];
+            if ($subject->prefix() % 8 === 0) {
+                return ['startsWith(client_ip, {subject_start:String})', $start];
+            }
+
+            return ["(startsWith(client_ip, {subject_start:String}) AND {$inside})", [...$start, ...$bounds]];
         }
 
         return match ($subject->type) {

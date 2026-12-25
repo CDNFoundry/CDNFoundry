@@ -126,6 +126,7 @@ def select_services(
     octane: bool = False,
     database_profiles: set[str] | None = None,
     dns_agent: bool = False,
+    retired_monitoring: bool = False,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
         raise ValidationError(f"Unsupported role: {role}")
@@ -134,6 +135,8 @@ def select_services(
         raise RenderError("Compose file has no services mapping")
 
     active_profiles = set(ROLE_PROFILES[role])
+    if retired_monitoring:
+        active_profiles.discard("telemetry")
     if monitoring_host:
         active_profiles.add("telemetry")
     if logs_enabled:

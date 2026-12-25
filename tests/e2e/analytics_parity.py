@@ -219,8 +219,8 @@ def main() -> None:
         print(f'windows compared: {compared} {json.dumps(kinds)}, Grafana on {grafana_compared}')
         print('e2e analytics parity passed')
     finally:
-        run('docker', 'rm', '-f', app, check=False)
-        run('docker', 'rm', '-f', name, check=False)
+        run('docker', 'rm', '-fv', app, check=False)
+        run('docker', 'rm', '-fv', name, check=False)
         run('docker', 'network', 'rm', name, check=False)
 
 

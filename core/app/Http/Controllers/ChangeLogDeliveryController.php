@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\PublishChangeLogSegments;
 use App\Models\ChangeLogObject;
 use App\Models\ChangeLogSegment;
+use App\Models\ChangeLogSnapshot;
 use App\Models\Edge;
 use App\Support\ArtifactSigner;
 use Illuminate\Http\JsonResponse;
@@ -67,6 +68,19 @@ class ChangeLogDeliveryController extends Controller
         abort_if($segment === null, 404, 'The segment is not published.');
 
         return $this->immutable($request, $segment->digest, $segment->objectKey(), fn (): string => PublishChangeLogSegments::segmentFile($segment));
+    }
+
+    /** The newest published full snapshot, signed. 404 while the platform writes none. */
+    public function snapshot(Request $request): Response|JsonResponse
+    {
+        $snapshot = ChangeLogSnapshot::query()->whereNotNull('published_at')->orderByDesc('sequence')->first();
+        abort_if($snapshot === null, 404, 'No snapshot is published.');
+        $tag = '"'.$snapshot->digest.'"';
+        if ($request->header('If-None-Match') === $tag) {
+            return response('', 304)->header('ETag', $tag);
+        }
+
+        return response($snapshot->file(), 200, ['Content-Type' => 'application/json', 'ETag' => $tag]);
     }
 
     /** One object, named by its digest. The reader checks the digest of what it receives. */

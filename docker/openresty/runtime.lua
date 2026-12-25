@@ -912,25 +912,27 @@ end
 -- are read once per worker; a value that is refused is logged and the default applies.
 local limit_key_function
 
-client_limit_key = function(address)
-    if not limit_key_function then
-        local prefix, refused_prefix = client_keys.prefix(os.getenv("EDGE_IPV6_RATE_PREFIX"))
-        if refused_prefix then ngx.log(ngx.ERR, "EDGE_IPV6_RATE_PREFIX must be a whole number from 32 to 128; using ", client_keys.DEFAULT_PREFIX) end
-        local exceptions, refused = client_keys.exceptions(os.getenv("EDGE_IPV6_EXACT_CIDRS"), packed_address)
-        if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
-        local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
-        -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
-        local memo = require("resty.lrucache").new(4096)
-        limit_key_function = function(value)
-            if value == nil then return compute(value) end
-            local key = memo:get(value)
-            if key == nil then
-                key = compute(value)
-                memo:set(value, key)
-            end
-            return key
+local function build_limit_key_function()
+    local prefix, refused_prefix = client_keys.prefix(os.getenv("EDGE_IPV6_RATE_PREFIX"))
+    if refused_prefix then ngx.log(ngx.ERR, "EDGE_IPV6_RATE_PREFIX must be a whole number from 32 to 128; using ", client_keys.DEFAULT_PREFIX) end
+    local exceptions, refused = client_keys.exceptions(os.getenv("EDGE_IPV6_EXACT_CIDRS"), packed_address)
+    if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
+    local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
+    -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
+    local memo = require("resty.lrucache").new(4096)
+    return function(value)
+        if value == nil then return compute(value) end
+        local key = memo:get(value)
+        if key == nil then
+            key = compute(value)
+            memo:set(value, key)
         end
+        return key
     end
+end
+
+client_limit_key = function(address)
+    if not limit_key_function then limit_key_function = build_limit_key_function() end
     return limit_key_function(address)
 end
 
@@ -1007,7 +1009,8 @@ end
 -- The runtime store (docker/openresty/runtime_store.lua). When the cell file points at it, state.hosts,
 -- state.certificates and state.ip_lists are lookups into the store, so every place that reads
 -- state.hosts[name] works unchanged. Each worker keeps decoded records in bounded least-recently-used caches
--- and drops them when the cell file names new content. A record that cannot be read or does not verify is never
+-- and drops them when the cell file names new content; when the file says keep_unchanged, a decoded record whose
+-- digest is still the one in the store is kept instead of read again. A record that cannot be read or does not verify is never
 -- served in place of another: the worker keeps the last record it verified for that name, or serves none.
 M.STORE = {
     root = os.getenv("EDGE_STORE_ROOT") or "/var/lib/cdnfoundry/store",
@@ -1093,13 +1096,18 @@ function M.store_attach(decoded)
     end
     S.active, S.cell = true, info.cell
     S.epoch = S.epoch + 1
+    local keep_unchanged = info.keep_unchanged == true
     local function lookup(kind, reader)
         return function(_, key)
             if not S.active or type(key) ~= "string" or #key > 253 then return nil end
             local cache = S[kind]
             local entry = cache:get(key)
             if entry and entry.epoch == S.epoch then return entry.value end
-            local value, read_error = reader(key)
+            local value, read_error, digest, unchanged = reader(key, keep_unchanged and entry and entry.digest or nil)
+            if unchanged then
+                entry.epoch = S.epoch
+                return entry.value
+            end
             if read_error then
                 M.store_error(read_error)
                 return entry and entry.value or nil
@@ -1108,13 +1116,13 @@ function M.store_attach(decoded)
                 if entry then cache:delete(key) end
                 return nil
             end
-            cache:set(key, {epoch = S.epoch, value = value})
+            cache:set(key, {epoch = S.epoch, value = value, digest = digest})
             return value
         end
     end
-    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key) return S.handle:host(S.cell, key) end)})
-    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key) return S.handle:certificate(key) end)})
-    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key) return S.handle:ip_list(key) end)})
+    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key, known) return S.handle:host(S.cell, key, known) end)})
+    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key, known) return S.handle:certificate(key, known) end)})
+    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key, known) return S.handle:ip_list(key, known) end)})
     return true
 end
 
@@ -1433,7 +1441,13 @@ do
     end
 end
 
+-- LuaJIT's default limits are too small for the request path: traces through the access and log phases ended as "too long"
+-- or ran out of constants and machine code, so much of a cached request ran in the interpreter. The machine code of one worker
+-- stays at 8 MiB at most.
+M.JIT_LIMITS = {"maxrecord=16000", "maxirconst=2000", "loopunroll=60", "maxmcode=8192", "sizemcode=64"}
+
 function M.start()
+    require("jit.opt").start(unpack(M.JIT_LIMITS))
     refresh(false)
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
     if os.getenv("EDGE_CACHE_TIER") == "true" then require("cache_tier").start(M) end
@@ -3045,6 +3059,13 @@ local function apply_header_changes(changes, apply, budget)
     return budget
 end
 
+-- A function that creates a closure cannot be compiled by LuaJIT, so the two appliers exist once.
+function M.set_request_header(name, value)
+    if value then ngx.req.set_header(name, value) else ngx.req.clear_header(name) end
+end
+
+function M.set_response_header(name, value) ngx.header[name] = value end
+
 local function request_header_rules(rules, request)
     local list = type(rules) == "table" and rules.headers
     if type(list) ~= "table" then return end
@@ -3054,9 +3075,7 @@ local function request_header_rules(rules, request)
         if index > REQUEST_RULES_PER_TYPE or budget <= 0 then break end
         local action = type(rule) == "table" and rule.action
         if type(action) == "table" and request_rule_matches(rule, request, true) then
-            budget = apply_header_changes(action.request, function(name, value)
-                if value then ngx.req.set_header(name, value) else ngx.req.clear_header(name) end
-            end, budget)
+            budget = apply_header_changes(action.request, M.set_request_header, budget)
             if type(action.response) == "table" and #action.response > 0 then responding[#responding + 1] = tostring(rule.id) end
             note_request_rule("header", rule.id)
         end
@@ -3082,7 +3101,7 @@ function M.response_header_rules()
     for index, rule in ipairs(list) do
         if index > REQUEST_RULES_PER_TYPE or budget <= 0 then break end
         if type(rule) == "table" and wanted[tostring(rule.id)] and type(rule.action) == "table" then
-            budget = apply_header_changes(rule.action.response, function(name, value) ngx.header[name] = value end, budget)
+            budget = apply_header_changes(rule.action.response, M.set_response_header, budget)
         end
     end
 end
@@ -3400,6 +3419,10 @@ function M.receive_body_within_limit(limits)
     if length and length > (tonumber(limits.maximum_request_body_size) or 8388608) then return true end
     local remaining = duration - (ngx.now() - ngx.req.start_time())
     if remaining <= 0 then return false end
+    return M.read_body_within(remaining)
+end
+
+function M.read_body_within(remaining)
     local reader = ngx.thread.spawn(function() ngx.req.read_body(); return true end)
     -- A request whose body has already arrived, or that has none, needs no timer.
     if coroutine.status(reader) == "zombie" then return ngx.thread.wait(reader) end
@@ -3602,6 +3625,10 @@ M.patch_set = M.VIRTUAL_PATCHES.load("/etc/cdnfoundry/virtual-patches.json")
 function M.virtual_patch(config, security)
     local chosen = security.virtual_patches
     if type(chosen) ~= "table" or not M.patch_set then return nil end
+    return M.apply_virtual_patches(config, chosen)
+end
+
+function M.apply_virtual_patches(config, chosen)
     local off = {}
     for _, id in ipairs(chosen.off or {}) do off[tostring(id)] = true end
     local headers
@@ -3649,6 +3676,11 @@ end
 function M.note_allowed(reason)
     ngx.var.cdn_security_reason = reason
     record_security_event(reason)
+end
+
+-- One field of the internal cache-rule header: a whole number of seconds within a year, or empty.
+function M.seconds_field(value)
+    return tonumber(value) and tostring(math.max(0, math.min(31536000, math.floor(tonumber(value))))) or ""
 end
 
 function M.access()
@@ -4026,7 +4058,7 @@ function M.access()
     if type(cache_override.respect_origin) == "boolean" then respect_origin = cache_override.respect_origin end
     ngx.var.cdn_cache_respect_origin = respect_origin and "1" or "0"
     if cache_rule and cache_rule.action.mode == "override" then
-        local function part(value) return tonumber(value) and tostring(math.max(0, math.min(31536000, math.floor(tonumber(value))))) or "" end
+        local part = M.seconds_field
         local respect = type(cache_override.respect_origin) == "boolean" and (cache_override.respect_origin and "1" or "0") or ""
         ngx.req.set_header("X-CDN-Cache-Rule", part(cache_override.edge_ttl_seconds) .. "|" .. part(cache_override.browser_ttl_seconds) .. "|" .. respect)
     end
@@ -4464,8 +4496,10 @@ end
 -- A failure falls back to the address itself, so a key problem can only weaken the grouping, never stop a request.
 -- Nginx evaluates this before any request phase of the runtime. Behind a domain's own trusted proxies the client is the address those
 -- proxies forward, so their visitors are not counted as one client; for every other connection it is the connection address.
+function M.served_config() return (M.lookup(M.request_host())) end
+
 function M.client_limit_key(address)
-    local resolved, config = pcall(function() return (M.lookup(M.request_host())) end)
+    local resolved, config = pcall(M.served_config)
     local security = resolved and config and config.security
     if type(security) == "table" then
         local found, client = pcall(client_address, security)

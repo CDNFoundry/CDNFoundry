@@ -96,10 +96,18 @@ local function decode_component(raw)
     return table.concat(out)
 end
 
+-- The replacer and the order below exist once: a function that creates a closure cannot be compiled by LuaJIT.
+local function percent_encode(character)
+    return string.format("%%%02X", character:byte())
+end
+
 local function encode_component(value)
-    return (value:gsub("[^%w%-%._~]", function(character)
-        return string.format("%%%02X", character:byte())
-    end))
+    return (value:gsub("[^%w%-%._~]", percent_encode))
+end
+
+local function by_name_then_position(left, right)
+    if left[1] ~= right[1] then return left[1] < right[1] end
+    return left[3] < right[3]
 end
 
 -- Pairs sort by name only; repeated names keep the order the client sent.
@@ -128,10 +136,7 @@ function M.target(raw_target, policy, parameters)
             or (policy == "ignore_selected" and not selected[name])
         if include then pairs_[#pairs_ + 1] = {name, value, #pairs_ + 1} end
     end
-    table.sort(pairs_, function(left, right)
-        if left[1] ~= right[1] then return left[1] < right[1] end
-        return left[3] < right[3]
-    end)
+    table.sort(pairs_, by_name_then_position)
     local encoded = {}
     for _, pair in ipairs(pairs_) do
         encoded[#encoded + 1] = encode_component(pair[1]) .. "=" .. encode_component(pair[2])

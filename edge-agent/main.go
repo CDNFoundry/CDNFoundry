@@ -149,6 +149,9 @@ type client struct {
 	logApply *logApplyState
 	// purges is set only with EDGE_PURGE_MARKERS: the agent then follows the purge log and writes markers into the store.
 	purges *purgeFollower
+	// memo is set only when the store is filled from the change log: an activation then compiles and encodes only
+	// the domains that changed.
+	memo *activationMemo
 	// routes is set only with EDGE_ANYCAST_HEALTH: it publishes the signed serve or withdraw statement for the route speaker.
 	routes *routeHealth
 }
@@ -1515,13 +1518,15 @@ func (c *client) activate(s state) error {
 		return err
 	}
 	c.pruneCertificateKeys(keys)
+	c.memo.sweep(keys)
 	return nil
 }
 
 func (c *client) activateWithKeys(s state, keys map[string]string) error {
 	logger.Info("runtime generation activation started", "event", "runtime_generation_activation_started", "edge_id", c.id.EdgeID, "revision_id", s.Sequence)
 	manifest, err := replaceGeneration(c.runtimeDir, c.gatewayActiveRevision(s.Sequence), func(candidate, generationID string) error {
-		runtime, pools, err := compileRuntime(c.effectiveState(s), keys)
+		c.memo.begin(c.originPolicy)
+		runtime, pools, err := compileRuntimeWith(c.effectiveState(s), keys, c.memo)
 		if err != nil {
 			return candidateError{err}
 		}
@@ -1617,7 +1622,7 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 	cells := make([]storeCell, 0, len(names))
 	for _, cellName := range names {
 		runtime := pools[cellName]
-		identity, err := cellRuntimeIdentity(runtime, true)
+		identity, err := c.cellIdentity(runtime)
 		if err != nil {
 			return err
 		}
@@ -1629,7 +1634,7 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 		}
 		cells = append(cells, storeCell{Name: cellName, Identity: identity, Sequence: changedAt, Runtime: runtime})
 	}
-	plan, err := buildStorePlan(cells)
+	plan, err := buildStorePlanWith(cells, c.memo)
 	if err != nil {
 		return candidateError{err}
 	}
@@ -1652,7 +1657,12 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 				_ = os.Remove(runtimeStampPath(file))
 			}
 		}
-		body, err := json.Marshal(storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount))
+		pointer := storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount)
+		if c.memo != nil {
+			// The cell may keep the decoded form of every record that is still the same (runtime_store.lua).
+			pointer["store"].(map[string]any)["keep_unchanged"] = true
+		}
+		body, err := json.Marshal(pointer)
 		if err != nil {
 			return err
 		}
@@ -1767,7 +1777,177 @@ func validCellName(name string) bool {
 	return err == nil && slot >= 1 && slot <= 32 && fmt.Sprintf("cell-%02d", slot) == name
 }
 
+// compiledHost is the record of one hostname, and the certificate it presents.
+type compiledHost struct {
+	name          string
+	config        map[string]any
+	certificateID string
+}
+
+// compiledDomain is everything one domain document contributes to a runtime.
+type compiledDomain struct {
+	id           string
+	cells, pools []string
+	listRanges   int
+	lists        any
+	hosts        []compiledHost
+}
+
+// compileDomain validates and compiles one domain document. It adds the certificates the domain has a key for to
+// certificates and the ones it has none for to unassigned, and reads nothing from any other domain.
+func compileDomain(raw json.RawMessage, keys map[string]string, certificates map[string]any, unassigned map[string]bool) (*compiledDomain, error) {
+	var domain struct {
+		SchemaVersion int            `json:"schema_version"`
+		Domain        string         `json:"domain"`
+		DomainID      uint64         `json:"domain_id"`
+		Revision      uint64         `json:"revision"`
+		Settings      map[string]any `json:"settings"`
+		Cache         map[string]any `json:"cache"`
+		Compression   map[string]any `json:"compression"`
+		Security      map[string]any `json:"security"`
+		WAF           map[string]any `json:"waf"`
+		SafeUpload    map[string]any `json:"safe_upload"`
+		RawLog        map[string]any `json:"raw_log"`
+		Rules         map[string]any `json:"rules"`
+		TLS           map[string]any `json:"tls"`
+		Pools         []string       `json:"pools"`
+		Cells         []string       `json:"cells"`
+		Hostnames     []struct {
+			Hostname         string         `json:"hostname"`
+			Origin           map[string]any `json:"origin"`
+			LoadBalancing    map[string]any `json:"load_balancing"`
+			TLSCertificateID string         `json:"tls_certificate_id"`
+			// A wildcard lying wholly inside a subdomain added as its own domain, and the names under it that
+			// are the apex of one.
+			Shadowed bool     `json:"shadowed"`
+			Excluded []string `json:"excluded"`
+		} `json:"hostnames"`
+	}
+	if err := json.Unmarshal(raw, &domain); err != nil {
+		return nil, err
+	}
+	if domain.SchemaVersion != 1 || domain.Domain == "" || len(domain.Hostnames) > 10000 {
+		return nil, errors.New("invalid runtime domain")
+	}
+	if domain.Settings == nil {
+		domain.Settings = map[string]any{}
+	}
+	if domain.Cache == nil {
+		domain.Cache = map[string]any{}
+	}
+	if domain.Security == nil {
+		domain.Security = map[string]any{}
+	}
+	if domain.Compression == nil {
+		domain.Compression = map[string]any{}
+	}
+	if domain.WAF == nil {
+		domain.WAF = map[string]any{}
+	}
+	// A snapshot without request rules carries no rules.
+	if domain.Rules == nil {
+		domain.Rules = map[string]any{}
+	}
+	if err := validateRequestRules(domain.Rules); err != nil {
+		return nil, err
+	}
+	// Lists are carried once per domain beside the hosts, not copied into every hostname of the domain.
+	domainLists := domain.Security["ip_lists"]
+	delete(domain.Security, "ip_lists")
+	listRanges, err := validateIPLists(domainLists)
+	if err != nil {
+		return nil, err
+	}
+	if domain.TLS == nil {
+		domain.TLS = map[string]any{}
+	}
+	tlsReference := map[string]any{"mode": domain.TLS["mode"]}
+	var certificateID string
+	if certificateList, ok := domain.TLS["certificates"].([]any); ok {
+		if len(certificateList) > 100 {
+			return nil, errors.New("too many runtime certificates for domain")
+		}
+		for _, item := range certificateList {
+			certificate, ok := item.(map[string]any)
+			if !ok {
+				return nil, errors.New("invalid runtime certificate")
+			}
+			id, _ := certificate["id"].(string)
+			if id == "" || certificate["certificate_pem"] == nil {
+				return nil, errors.New("invalid runtime certificate")
+			}
+			key, available := keys[id]
+			if !available {
+				unassigned[id] = true
+				continue
+			}
+			certificate["private_key_pem"] = key
+			certificates[id] = certificate
+		}
+	}
+	if certificate, ok := domain.TLS["certificate"].(map[string]any); ok && certificate != nil {
+		certificateID, _ = certificate["id"].(string)
+		if certificateID == "" || certificate["certificate_pem"] == nil {
+			return nil, errors.New("invalid runtime certificate")
+		}
+		if key, available := keys[certificateID]; available {
+			certificate["private_key_pem"] = key
+			certificates[certificateID] = certificate
+			tlsReference["certificate_id"] = certificateID
+		} else {
+			unassigned[certificateID] = true
+			certificateID = ""
+		}
+	}
+	var compiledDomainHosts []compiledHost
+	for _, host := range domain.Hostnames {
+		name := strings.ToLower(strings.TrimSuffix(host.Hostname, "."))
+		if host.Shadowed {
+			continue
+		}
+		if name == "" || host.Origin["host"] == nil {
+			return nil, errors.New("invalid or duplicate runtime hostname")
+		}
+		hostTLS := map[string]any{"mode": domain.TLS["mode"]}
+		hostCertificateID := host.TLSCertificateID
+		if hostCertificateID == "" {
+			hostCertificateID = certificateID
+		}
+		if hostCertificateID != "" && unassigned[hostCertificateID] {
+			hostCertificateID = ""
+		}
+		if hostCertificateID != "" {
+			if certificates[hostCertificateID] == nil {
+				return nil, errors.New("runtime hostname references an unavailable certificate")
+			}
+			hostTLS["certificate_id"] = hostCertificateID
+		}
+		compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
+		if len(host.Excluded) > 0 {
+			compiled["wildcard_excluded"] = host.Excluded
+		}
+		// The origin pools of a hostname; absent when its own origin serves it.
+		if host.LoadBalancing != nil {
+			compiled["load_balancing"] = host.LoadBalancing
+		}
+		if domain.SafeUpload != nil {
+			compiled["safe_upload"] = domain.SafeUpload
+		}
+		if domain.RawLog != nil {
+			compiled["raw_log"] = domain.RawLog
+		}
+		compiledDomainHosts = append(compiledDomainHosts, compiledHost{name: name, config: compiled, certificateID: hostCertificateID})
+	}
+	return &compiledDomain{id: strconv.FormatUint(domain.DomainID, 10), cells: domain.Cells, pools: domain.Pools, listRanges: listRanges, lists: domainLists, hosts: compiledDomainHosts}, nil
+}
+
 func compileRuntime(s state, keys map[string]string) (map[string]any, map[string]map[string]any, error) {
+	return compileRuntimeWith(s, keys, nil)
+}
+
+// compileRuntimeWith compiles a state. With a memo, a domain whose document and keys did not change is not compiled
+// again; without one, every domain is.
+func compileRuntimeWith(s state, keys map[string]string, memo *activationMemo) (map[string]any, map[string]map[string]any, error) {
 	hosts := map[string]any{}
 	poolHosts := map[string]map[string]any{}
 	certificates := map[string]any{}
@@ -1780,125 +1960,24 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 	cellLists := map[string]map[string]any{}
 	cellListRanges := map[string]int{}
 	for _, raw := range s.Domains {
-		var domain struct {
-			SchemaVersion int            `json:"schema_version"`
-			Domain        string         `json:"domain"`
-			DomainID      uint64         `json:"domain_id"`
-			Revision      uint64         `json:"revision"`
-			Settings      map[string]any `json:"settings"`
-			Cache         map[string]any `json:"cache"`
-			Compression   map[string]any `json:"compression"`
-			Security      map[string]any `json:"security"`
-			WAF           map[string]any `json:"waf"`
-			SafeUpload    map[string]any `json:"safe_upload"`
-			RawLog        map[string]any `json:"raw_log"`
-			Rules         map[string]any `json:"rules"`
-			TLS           map[string]any `json:"tls"`
-			Pools         []string       `json:"pools"`
-			Cells         []string       `json:"cells"`
-			Hostnames     []struct {
-				Hostname         string         `json:"hostname"`
-				Origin           map[string]any `json:"origin"`
-				LoadBalancing    map[string]any `json:"load_balancing"`
-				TLSCertificateID string         `json:"tls_certificate_id"`
-				// A wildcard lying wholly inside a subdomain added as its own domain, and the names under it that
-				// are the apex of one.
-				Shadowed bool     `json:"shadowed"`
-				Excluded []string `json:"excluded"`
-			} `json:"hostnames"`
-		}
-		if err := json.Unmarshal(raw, &domain); err != nil {
-			return nil, nil, err
-		}
-		if domain.SchemaVersion != 1 || domain.Domain == "" || len(domain.Hostnames) > 10000 {
-			return nil, nil, errors.New("invalid runtime domain")
-		}
-		if domain.Settings == nil {
-			domain.Settings = map[string]any{}
-		}
-		if domain.Cache == nil {
-			domain.Cache = map[string]any{}
-		}
-		if domain.Security == nil {
-			domain.Security = map[string]any{}
-		}
-		if domain.Compression == nil {
-			domain.Compression = map[string]any{}
-		}
-		if domain.WAF == nil {
-			domain.WAF = map[string]any{}
-		}
-		// A snapshot without request rules carries no rules.
-		if domain.Rules == nil {
-			domain.Rules = map[string]any{}
-		}
-		if err := validateRequestRules(domain.Rules); err != nil {
-			return nil, nil, err
-		}
-		// Lists are carried once per domain beside the hosts, not copied into every hostname of the domain.
-		domainLists := domain.Security["ip_lists"]
-		delete(domain.Security, "ip_lists")
-		listRanges, err := validateIPLists(domainLists)
+		domain, err := memo.compile(raw, keys, certificates, unassigned)
 		if err != nil {
 			return nil, nil, err
 		}
-		if listRanges > 0 {
-			combinedLists[strconv.FormatUint(domain.DomainID, 10)] = domainLists
+		if domain.listRanges > 0 {
+			combinedLists[domain.id] = domain.lists
 		}
-		if domain.TLS == nil {
-			domain.TLS = map[string]any{}
-		}
-		tlsReference := map[string]any{"mode": domain.TLS["mode"]}
-		var certificateID string
-		if certificateList, ok := domain.TLS["certificates"].([]any); ok {
-			if len(certificateList) > 100 {
-				return nil, nil, errors.New("too many runtime certificates for domain")
-			}
-			for _, item := range certificateList {
-				certificate, ok := item.(map[string]any)
-				if !ok {
-					return nil, nil, errors.New("invalid runtime certificate")
-				}
-				id, _ := certificate["id"].(string)
-				if id == "" || certificate["certificate_pem"] == nil {
-					return nil, nil, errors.New("invalid runtime certificate")
-				}
-				key, available := keys[id]
-				if !available {
-					unassigned[id] = true
-					continue
-				}
-				certificate["private_key_pem"] = key
-				certificates[id] = certificate
-			}
-		}
-		if certificate, ok := domain.TLS["certificate"].(map[string]any); ok && certificate != nil {
-			certificateID, _ = certificate["id"].(string)
-			if certificateID == "" || certificate["certificate_pem"] == nil {
-				return nil, nil, errors.New("invalid runtime certificate")
-			}
-			if key, available := keys[certificateID]; available {
-				certificate["private_key_pem"] = key
-				certificates[certificateID] = certificate
-				tlsReference["certificate_id"] = certificateID
-			} else {
-				unassigned[certificateID] = true
-				certificateID = ""
-			}
-		}
-		for _, host := range domain.Hostnames {
-			name := strings.ToLower(strings.TrimSuffix(host.Hostname, "."))
-			if host.Shadowed {
-				continue
-			}
+		for _, host := range domain.hosts {
+			name, compiled, hostCertificateID := host.name, host.config, host.certificateID
 			// Until a parent is recompiled after its subdomain was added, both can carry one wildcard. The
 			// subdomain answers for it, as in DNS.
 			if previous, ok := hosts[name].(map[string]any); ok && strings.HasPrefix(name, "*.") {
 				other, _ := previous["domain"].(string)
-				if len(other) > len(domain.Domain) {
+				current, _ := compiled["domain"].(string)
+				if len(other) > len(current) {
 					continue
 				}
-				if len(other) < len(domain.Domain) {
+				if len(other) < len(current) {
 					delete(hosts, name)
 					for _, assigned := range cellHosts {
 						delete(assigned, name)
@@ -1908,39 +1987,11 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 					}
 				}
 			}
-			if name == "" || host.Origin["host"] == nil || hosts[name] != nil {
+			if hosts[name] != nil {
 				return nil, nil, errors.New("invalid or duplicate runtime hostname")
 			}
-			hostTLS := map[string]any{"mode": domain.TLS["mode"]}
-			hostCertificateID := host.TLSCertificateID
-			if hostCertificateID == "" {
-				hostCertificateID = certificateID
-			}
-			if hostCertificateID != "" && unassigned[hostCertificateID] {
-				hostCertificateID = ""
-			}
-			if hostCertificateID != "" {
-				if certificates[hostCertificateID] == nil {
-					return nil, nil, errors.New("runtime hostname references an unavailable certificate")
-				}
-				hostTLS["certificate_id"] = hostCertificateID
-			}
-			compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
-			if len(host.Excluded) > 0 {
-				compiled["wildcard_excluded"] = host.Excluded
-			}
-			// The origin pools of a hostname; absent when its own origin serves it.
-			if host.LoadBalancing != nil {
-				compiled["load_balancing"] = host.LoadBalancing
-			}
-			if domain.SafeUpload != nil {
-				compiled["safe_upload"] = domain.SafeUpload
-			}
-			if domain.RawLog != nil {
-				compiled["raw_log"] = domain.RawLog
-			}
 			hosts[name] = compiled
-			for _, cell := range domain.Cells {
+			for _, cell := range domain.cells {
 				if !validCellName(cell) {
 					return nil, nil, errors.New("invalid runtime cell name")
 				}
@@ -1952,12 +2003,12 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 					return nil, nil, errors.New("duplicate runtime cell hostname")
 				}
 				cellHosts[cell][name] = compiled
-				if listRanges > 0 && cellLists[cell][strconv.FormatUint(domain.DomainID, 10)] == nil {
+				if domain.listRanges > 0 && cellLists[cell][domain.id] == nil {
 					if cellLists[cell] == nil {
 						cellLists[cell] = map[string]any{}
 					}
-					cellLists[cell][strconv.FormatUint(domain.DomainID, 10)] = domainLists
-					cellListRanges[cell] += listRanges
+					cellLists[cell][domain.id] = domain.lists
+					cellListRanges[cell] += domain.listRanges
 					if cellListRanges[cell] > maximumIPListRangesPerCell {
 						return nil, nil, errors.New("ip lists exceed the cell budget")
 					}
@@ -1966,18 +2017,18 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 					cellCertificates[cell][hostCertificateID] = certificates[hostCertificateID]
 				}
 			}
-			for _, pool := range domain.Pools {
+			for _, pool := range domain.pools {
 				if !validPoolName(pool) {
 					return nil, nil, errors.New("invalid runtime pool name")
 				}
-				if len(domain.Cells) > 0 {
+				if len(domain.cells) > 0 {
 					continue
 				}
-				if listRanges > 0 {
+				if domain.listRanges > 0 {
 					if poolLists[pool] == nil {
 						poolLists[pool] = map[string]any{}
 					}
-					poolLists[pool][strconv.FormatUint(domain.DomainID, 10)] = domainLists
+					poolLists[pool][domain.id] = domain.lists
 				}
 				if poolHosts[pool] == nil {
 					poolHosts[pool] = map[string]any{}

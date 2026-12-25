@@ -30,6 +30,7 @@ enabled edge.
 | `GET` | `/control-addresses?checksum=` | Fetch the signed list of control-plane addresses. Returns only `unchanged` while the checksum matches |
 | `GET` | `/change-log/segments?after=&wait=` | Fetch up to 50 signed segments after the sequence `after`, oldest first. With `wait` (seconds, at most 20) and nothing new, the request waits, then answers `304` with the head digest as `ETag`. A pop and a hub may call it |
 | `GET` | `/change-log/segments/{first}` | Fetch one signed segment (`digest`, `signature`, `document`). Immutable: `ETag` and `If-None-Match` answer `304` |
+| `GET` | `/change-log/snapshot` | Fetch the newest signed [full snapshot](../../architecture/change-log.md#full-snapshots) (`digest`, `signature`, `document`). `404` while the platform has published none. A pop and a hub may call it |
 | `GET` | `/change-log/objects/{digest}` | Fetch one object body by digest. Immutable, same caching |
 | `POST` | `/hub/heartbeat` | A [hub](../../architecture/regional-hubs.md) reports its version and the last change log sequence it verified |
 | `GET` | `/purge-log?after=&wait=&limit=` | Fetch one signed batch of purges after the sequence `after` (`entries_json`, `after`, `first`, `last`, `count`, `floor`, `digest`, `signature`, `head`, and `key_rotation`). With `wait` (seconds, at most 20) and nothing new, the request waits, then answers `304`. It also answers while the setting is off. A pop and a hub may call it |

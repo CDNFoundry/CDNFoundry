@@ -800,7 +800,20 @@ class FleetEngine:
 
     def monitoring_ops(self) -> "MonitoringOps":
         """The members of the monitoring cluster, wired to this engine's deploys and SSH logins."""
-        return MonitoringOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed, say=self.say)
+        def install(name: str) -> None:
+            outcome = self.bootstrap(name, log=self.say)
+            if not outcome.ok:
+                raise FleetError(f"Installing {name} stopped at {outcome.failed}: {outcome.detail}")
+
+        def check_render(candidate: dict[str, Any]) -> None:
+            for node in candidate["nodes"].values():
+                self.store._ensure_node_secrets(node)
+            Renderer(self.repo_root, self.store, self.output_dir, dry_run=True,
+                     origin_probe_allowed=self._origin_probe_allowed(candidate)).render(candidate)
+
+        return MonitoringOps(self.store, self.work, run=self.run_on, push=self.push_bundle, apply_config=self.apply_config, installed=self.installed,
+                             say=self.say, install=install, reachable=lambda: set(self.targets()), check_render=check_render,
+                             check_dns=self.check_dns, held=lambda: bool(self.held_rollout()))
 
     def clickhouse_ops(self) -> "ClickHouseOps":
         """The ClickHouse cluster, wired to this engine's deploys and SSH logins."""

@@ -513,8 +513,12 @@ new input. Other unknown stored fields still fail validation.
 | Field | Default | Allowed |
 | --- | --- | --- |
 | `recompile_chunk_domains` | 1,000 | 500–2,000 |
+| `snapshots_enabled` | Off | On or off |
+| `retention_enabled` | Off | On or off |
 
 - `recompile_chunk_domains`: how many domains one job compiles and writes to the [change log](../architecture/change-log.md) in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer. A smaller chunk spreads the work over more workers. A change applies to the next recompile plan, not to one in flight. Saving it changes no runtime state.
+- `snapshots_enabled`: **Write full snapshots**. Every 6 hours, and after many changes, writes a signed [full snapshot](../architecture/change-log.md#full-snapshots) that a new or far-behind host starts from.
+- `retention_enabled`: **Remove old change log entries**. Keeps the last 3 revisions of each object and [removes older history](../architecture/change-log.md#retention) that no reader needs. It does nothing unless snapshots are on. Turn it on only after every edge agent and hub runs a release that loads snapshots.
 
 ## Purge log
 

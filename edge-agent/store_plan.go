@@ -98,6 +98,11 @@ func encodeStoreBody(value any) ([]byte, error) {
 // buildStorePlan validates the runtime documents of every cell and returns the records they need. Nothing is
 // written here, so a document that fails validation leaves the store untouched.
 func buildStorePlan(cells []storeCell) (storePlan, error) {
+	return buildStorePlanWith(cells, nil)
+}
+
+// buildStorePlanWith is buildStorePlan with the records a memo already holds for unchanged domains.
+func buildStorePlanWith(cells []storeCell, memo *activationMemo) (storePlan, error) {
 	if len(cells) > maximumStoreCells {
 		return storePlan{}, errors.New("too many cells for the runtime store")
 	}
@@ -116,11 +121,10 @@ func buildStorePlan(cells []storeCell) (storePlan, error) {
 			if name == "" || len(name) > 253 {
 				return storePlan{}, errors.New("invalid runtime store hostname")
 			}
-			body, err := encodeStoreBody(config)
+			record, err := memo.record(storeHostsDatabase, name, config)
 			if err != nil {
 				return storePlan{}, fmt.Errorf("host %s: %w", name, err)
 			}
-			record := storeRecord(storeHostsDatabase, name, body)
 			if previous, ok := plan.Hosts[name]; ok && string(previous) != string(record) {
 				return storePlan{}, errors.New("two cells carry different records for one hostname")
 			}
@@ -128,11 +132,10 @@ func buildStorePlan(cells []storeCell) (storePlan, error) {
 			index[name] = storeRecordDigest(record)
 		}
 		for id, certificate := range certificates {
-			body, err := encodeStoreBody(certificate)
+			record, err := memo.record(storeCertsDatabase, id, certificate)
 			if err != nil {
 				return storePlan{}, fmt.Errorf("certificate %s: %w", id, err)
 			}
-			record := storeRecord(storeCertsDatabase, id, body)
 			if previous, ok := plan.Certs[id]; ok && string(previous) != string(record) {
 				return storePlan{}, errors.New("two cells carry different records for one certificate")
 			}

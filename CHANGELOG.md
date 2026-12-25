@@ -14,6 +14,10 @@ single source of truth; `make version-check` enforces it.
   Geo-DNS, and proxied records. A proxied wildcard serves one label (`anna.example.com`, not `a.anna.example.com`), needs
   every enabled edge to run this release, and request log rows gain `requested_hostname`. Off by default. See
   [Wildcard records](docs/reference/dns-records.md#wildcard-records).
+- **Move the monitoring host with a plan and a rollback.** `cdnfoundry-fleet monitoring move` starts and checks the new host,
+  waits until the Grafana and telemetry names point at it, and only then stops the old one. History is not copied; it stays
+  on the old host. Also on the Clusters page of Fleet web. See
+  [Move the monitoring host](docs/operations/node-changes.md#move-the-monitoring-host).
 - **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
   list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
   Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
@@ -64,8 +68,18 @@ single source of truth; `make version-check` enforces it.
   or the registration ends soon. These notices were written before, but only administrators had a bell. See
   [The bell](docs/handbook/domain-user/account.md#the-bell).
 
+### Changed
+
+- **A cached request costs an edge less CPU.** More of the request path now runs as compiled code, because a few inline callbacks
+  were moved out of it and each worker raises the limits of the Lua compiler. Behaviour, headers and logs are unchanged. In a
+  local comparison on a shared host a cached 10 KB request used about 15 % less cell CPU. One worker's compiled code stays within
+  8 MiB.
+
 ### Fixed
 
+- **Rollout limits through the API.** `maximum_error_percent` and `minimum_ready_percent` of an edge rollout were accepted but had no
+  effect: any failed edge paused it. Failures up to the limit now let it go on, a failed canary always pauses it, and it waits or
+  pauses while too few edges are ready. See [Bounded fleet rollouts](docs/operations/fleet-rollouts.md).
 - **Old history is deleted as fast as it grows.** The daily cleanup of audit events, operations, security events and delivery
   history deleted one batch a day, for example 1,000 audit events, so the tables of a busy platform kept growing. It now repeats
   until nothing expired is left.
@@ -117,6 +131,15 @@ single source of truth; `make version-check` enforces it.
 - The links on a GitHub release page work. They pointed to files next to the notes, which that page does not have.
 - The text of the **Heartbeat freshness** setting said that a silent edge leaves DNS. It does not. The documentation now
   also says that a fleet of two PoPs needs you to drain a dead PoP. See [Health probes](docs/operations/health-probes.md).
+- With the store filled from the change log (`EDGE_STORE_FROM_CHANGE_LOG=true`, off by default), an edge agent compiles and encodes only the domains that changed, and a cell keeps the decoded records that did not change. On a test host with 10,000 domains, one changed domain went from about 7 s to about 1 s, for about 250 MiB more agent memory.
+- **An edge's page shows the change log it serves**: the served sequence and how many published entries follow it, also
+  in `GET /admin/edges/{edge}` as `change_log_position`. See
+  [Infrastructure](docs/handbook/admin/infrastructure.md#an-edges-page).
+- **Full snapshots of the change log.** Optional, off by default. A new or far-behind host and an empty hub start from a
+  signed snapshot and read only what followed. A bad snapshot changes nothing. See
+  [Full snapshots](docs/architecture/change-log.md#full-snapshots).
+- **Change log retention.** Optional, off by default. Keeps the last 3 revisions of each object and removes older history
+  in bounded runs, never anything a connected host has not read. See [Retention](docs/architecture/change-log.md#retention).
 
 ## [2.11.0] - 2026-12-24
 
