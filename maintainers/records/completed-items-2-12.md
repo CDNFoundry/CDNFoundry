@@ -407,8 +407,8 @@ This is not a monitoring screen: charts and history stay in Grafana.
 
 ### FEAT-10: accurate, interactive Mermaid diagrams with animated traffic flows
 
-Status: **implemented on `dev`, two gates open**. Recorded and admitted on 2026-12-21.
-Implementation: done. `MermaidDiagram.vue` has zoom, a large view with focus return, step mode (Play, Pause, Step, Reset), a main path animation that starts only on a button and runs only while the diagram is on screen, and reduced-motion handling; one shared diagram style for both themes and phone width. Documentation: done. All 50 diagrams were checked against the code (18 correct, 28 fixed, 4 merged or removed) and 6 were added, so there are 52 on 32 pages, each changed page names its code path, and `docs/contributing/documentation.md` has the diagram rules; the inventory is `maintainers/records/diagram-inventory-2026-12-21.md`. The earlier count of 100 diagrams on 60 pages double counted the built Markdown copies under `docs/.vitepress/dist`. A documentation defect found on the way (the deprovision delay starts at delete, not disable) was corrected. Automated: `make docs-check` and `tests/docs/check_built_site.py` passed with 52 diagrams. Browser: `documentation.spec.ts` passed 52 of 52 across four projects with recaptured snapshots; the panel suite was not run. Mermaid: stay on 11.16.1. 11.17.2 and 13.0.0 both rendered all 32 pages in a trial (13.0.0 passed the built-site check and cut total JavaScript 4.2 percent), but the snapshots were taken on 11.16.1. The theme chunk grew 11.8 percent (7,104 bytes). Open gates: bump Mermaid with recaptured snapshots; two code findings recorded and not drawn as intended: `minimum_ready_percent` and `maximum_error_percent` on a fleet rollout are stored but never read by `AdvanceFleetRollout`, and the certificate order state `creating` is listed as open but never assigned. Unverified: whether DNSdist writes dnstap for a packet-cache hit.
+Status: **done on `dev`**. Recorded and admitted on 2026-12-21.
+Implementation: done. `MermaidDiagram.vue` has zoom, a large view with focus return, step mode (Play, Pause, Step, Reset), a main path animation that starts only on a button and runs only while the diagram is on screen, and reduced-motion handling; one shared diagram style for both themes and phone width. Documentation: done. All 50 diagrams were checked against the code (18 correct, 28 fixed, 4 merged or removed) and 6 were added, so there are 52 on 32 pages, each changed page names its code path, and `docs/contributing/documentation.md` has the diagram rules; the inventory is `maintainers/records/diagram-inventory-2026-12-21.md`. The earlier count of 100 diagrams on 60 pages double counted the built Markdown copies under `docs/.vitepress/dist`. A documentation defect found on the way (the deprovision delay starts at delete, not disable) was corrected. Automated: `make docs-check` and `tests/docs/check_built_site.py` passed with 52 diagrams. Browser: `documentation.spec.ts` passed 52 of 52 across four projects with recaptured snapshots; the panel suite was not run. Mermaid: stay on 11.16.1. 11.17.2 and 13.0.0 both rendered all 32 pages in a trial (13.0.0 passed the built-site check and cut total JavaScript 4.2 percent), but the snapshots were taken on 11.16.1. The theme chunk grew 11.8 percent (7,104 bytes). Mermaid stays on 11.x, as the requirement allows. The fleet rollout finding (`minimum_ready_percent` and `maximum_error_percent` never read) is fixed. Known and harmless: the certificate order state `creating` is listed as open but never assigned. Known limit, read from `docker/dnsdist/dnsdist.conf` and not run: telemetry is written by a response rule, which DNSdist does not apply to packet-cache hits, so with the optional packet cache on (off by default) cached answers are missing from DNS analytics.
 
 **What exists today.** The documentation had 50 Mermaid diagrams on 30 pages (39 flowcharts, 6 sequence diagrams, 4
 state diagrams, and 1 entity diagram; an earlier count of 100 on 60 pages read the built copies as well). `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows
@@ -1082,8 +1082,8 @@ This stage removes the walls. Nothing else reaches the target without it.
   `tests/e2e/change_log_publish.py` on real PostgreSQL and the real object store: a segment was published and verified
   from the store alone 72 ms after the commit, 4 concurrent writers left no gap, a store outage kept the previous head
   and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
-  acceptance and the 50 GB bound ([staging checks](../staging-checks.md)); sealed certificates (PERF-26); edge agents applying the log
-  (PERF-3); and the rest of the object store choices the owner set on 2026-12-18. Done: the store is optional and off
+  acceptance and the 50 GB bound ([staging checks](../staging-checks.md)); none of the rest. Sealed certificates (PERF-26, off by default), edge agents applying the log (PERF-3) and
+  the object store choices of 2026-12-18 are built. Done: the store is optional and off
   by default, and with it off the control plane serves the log from PostgreSQL through the same endpoints.
 
   **Added (25 December 2026):** two Platform settings, both off by default. `change_log.snapshots_enabled` writes a
@@ -1111,8 +1111,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   branch history under `feat: add the object-store ...`. Tests run: `tests/fleet/test_object_store_cluster.py`,
   `tests/fleet/test_object_store_lifecycle.py` and the full Fleet suite; `tests/e2e/object_store_cluster.py` on the
   real images, measured on 19 December 2026 on one Docker host (three nodes, one balancer, a disposable PostgreSQL): a domain was published through the balancer 78 ms after its commit; while one node (a master and a volume server) was killed, one writer and two readers made 531 operations with 0 errors, no segment was lost (90 segments and 96 objects verified), and the node's volumes were back to two copies 49 s after the kill once it restarted; adding a fourth node took 47 s and removing it with 3 volumes of data on it took 54 s, with every volume left on two copies; replacing a failed master took 157 s and left three Raft voters; the whole log (125 segments) still verified; and an external S3 service over TLS published in 113 ms. **Open:** the traffic between the SeaweedFS processes (gRPC ports) is not encrypted, only the
-  S3 gateways use TLS and the firewall limits every port to fleet addresses; the Fleet web page can add the role but
-  not run `object-store add|remove|replace`; the master set stays three and does not grow with the cluster; volume
+  S3 gateways use TLS and the firewall limits every port to fleet addresses; Fleet web runs `object-store add|remove|replace|rollback` as the CLI does; the master set stays three and does not grow with the cluster; volume
   balancing moves data only when the imbalance is large, so a new node fills as new volumes are created; no run on
   hardware or at scale. See [the change log](../../docs/architecture/change-log.md) and
   [the object store](../../docs/operations/object-store.md).
@@ -1141,7 +1140,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   on. The owner accepted on 2026-12-18 that hubs are `edges` rows with a `kind`, that the hub port 8443 is open
   to fleet addresses only, and that the public edge identity CA certificate (never its key) is copied to edge and hub
   hosts. **Open:** hub revocation checks of agent certificates; encrypting a hub's identity
-  at rest; a Fleet web form for the object store mode (CLI only). See [Regional hubs](../../docs/architecture/regional-hubs.md)
+  at rest. The object store mode has a Fleet web form since FEAT-18. See [Regional hubs](../../docs/architecture/regional-hubs.md)
   and [Run a regional hub](../../docs/operations/regional-hubs.md).
 
 ##### PERF-2: a memory-mapped store on every edge host
@@ -1189,13 +1188,16 @@ This stage removes the walls. Nothing else reaches the target without it.
   IPv4 and IPv6 against the JSON path, certificate selection by SNI, change, older, corrupt, damaged and missing store,
   50,000 hostnames). **Open:** the 1,000,000-domain, 3,000,000-hostname acceptance, the 1 ms cold lookup, the 5 ms
   apply bound and the 4 GiB memory bound (all need hardware this repository does not have); one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
-  cells share (a compromised cell could write it; a per-cell volume is open); a Fleet setting (the switch is a host
-  `.env` value); a revoked host's key issuance rule; and the status and metrics of the store in the cell report. See
+  cells share (a compromised cell could write it; a per-cell volume is open); a field of its own in Fleet (the switch is a host
+  `.env` value, set with `update-node --extra-env`). A revoked host opens no key issued after its revocation (PERF-26). See
   [the runtime store](../../docs/architecture/runtime-store.md).
   **Added (25 December 2026):** with `EDGE_STORE_FROM_CHANGE_LOG` on, a cell keeps a decoded record whose digest did not
   change instead of reading it again (`keep_unchanged` in the pointer file), and the agent encodes only the records of
   changed domains (see PERF-3). `tests/e2e/runtime_store.py` covers the kept and the changed record. Without that mode
   every pointer change still makes the whole worker cache stale.
+  **Added (25 December 2026):** the heartbeat reports the store's size, refused writes and refused records, the control
+  plane exports them as metrics without domain labels, and three alerts watch them. An agent without the report is
+  unchanged. Go unit tests and `EdgeRuntimeStoreReportTest` passed; not run against a live fleet.
 
 #### Stage: edge host and request path
 
