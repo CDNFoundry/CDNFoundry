@@ -1398,7 +1398,13 @@ do
     end
 end
 
+-- LuaJIT's default limits are too small for the request path: traces through the access and log phases ended as "too long"
+-- or ran out of constants and machine code, so much of a cached request ran in the interpreter. The machine code of one worker
+-- stays at 8 MiB at most.
+M.JIT_LIMITS = {"maxrecord=16000", "maxirconst=2000", "loopunroll=60", "maxmcode=8192", "sizemcode=64"}
+
 function M.start()
+    require("jit.opt").start(unpack(M.JIT_LIMITS))
     refresh(false)
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
     if os.getenv("EDGE_CACHE_TIER") == "true" then require("cache_tier").start(M) end
