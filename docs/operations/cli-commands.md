@@ -110,6 +110,7 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:edges:lifecycle {action} {name}` | Reads or changes one edge for a [node change](node-changes.md). `status` prints heartbeat, cell, domain, endpoint, routing, and change log state. `release` publishes a withdrawn endpoint. `drain` and `undrain` take the PoP out of DNS and put it back; `drain` refuses the last published PoP of a pool. `retire` deletes a drained edge. Prints one JSON line with `ok`. Fleet runs it. | On node changes |
 | `cdnf:control:fingerprints` | Prints a keyed fingerprint of each shared control secret as JSON. Never prints a value. | No |
 | `cdnf:control:manage {action}` | Changes high availability state in one transaction. `addresses --addresses=A,B` sets the ordered control addresses every edge dials (at most two); `record --name --role --address [--fingerprints --lag --valkey-linked]` records a node report (`--role` is `active` or `standby`); `promote --name` increments the epoch and records the node as active; `remove-standby` drops the standby and its address. | No |
+| `cdnf:control:republish {--domain=}` | Queues the publication of all desired state (DNS identity, zones, edge domains, certificates, purges) after the control database was restored, or of one domain that was put back. It clears the application cache first. Fleet runs it as part of a restore; see [Database recovery](database-recovery.md). | No |
 
 ## Development review
 
