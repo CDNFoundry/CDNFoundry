@@ -82,6 +82,8 @@ $run = function (string $class, ...$arguments): void {
     app()->call([new $class(...$arguments), 'handle']);
 };
 if ($argv[1] === 'setup') {
+    // The production image has no sqlite3 program, which migrate would use to load the baseline into a file.
+    Illuminate\Support\Facades\DB::connection()->getPdo()->exec(file_get_contents(database_path('schema/sqlite-schema.sql')));
     Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
     $set('origin_safety', ['private_origin_allowlist' => [$input['collector'].'/32']]);
     $set('log_push', ['domain_user_log_push' => true, 'otlp_export' => true, 'ingest_margin_seconds' => 5]);
