@@ -392,7 +392,7 @@ class FleetWeb:
             def choose(column: dict[str, Any]) -> str:
                 hidden = "".join(f'<input type="hidden" name="{k}" value="{esc(v)}">' for k, v in result["answers"].items() if k != "goal")
                 hidden += f'<input type="hidden" name="design" value="{esc(column["template"])}">'
-                return self.action_form("/design/choose", f'Choose {column["title"]}', primary=status is None, fields=hidden, confirm="REPLACE" if replaces else None)
+                return self.action_form("/design/choose", f'Choose {column["title"]}', fields=hidden, confirm="REPLACE" if replaces else None)
 
             parts.append(wd.comparison(result, table, choose))
         if status is not None:

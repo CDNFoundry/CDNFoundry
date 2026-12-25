@@ -147,7 +147,7 @@ def render_status(found: dict[str, Any]) -> list[str]:
     for stage in found["stages"]:
         current = " (current)" if stage["stage"] == found["current_stage"] else ""
         lines += ["", f"Stage {stage['stage']}: {stage['title']}{current}: {stage['in_service']} of {stage['places']} in service",
-                  f"  The platform can then: {' '.join(stage['can'])}"]
+                  f"  Works then: {' '.join(stage['can'])}" if stage["can"] else "  Nothing works yet."]
         if stage["missing"]:
             lines.append(f"  Still missing: {', '.join(stage['missing'])}.")
         for place in found["places"]:

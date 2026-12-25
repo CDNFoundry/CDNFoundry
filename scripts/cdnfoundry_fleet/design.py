@@ -651,4 +651,4 @@ def _can(places: list[dict[str, Any]]) -> list[str]:
         out.append(f"Serve websites from {', '.join(cities)}.")
     if any(p["purpose"] == "standby" for p in places if p["role"] == "control"):
         out.append("Survive the loss of the control host with a manual promotion.")
-    return out or ["Nothing yet."]
+    return out

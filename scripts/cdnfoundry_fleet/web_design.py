@@ -41,12 +41,15 @@ def questions(answers: dict[str, Any]) -> str:
 
 
 def _roles_table(rows: list[dict[str, Any]], table: Any) -> str:
-    body = []
+    """Three columns fit a card, so the size stands under its role and the sources in a box below."""
+    body, sources = [], []
     for row in rows:
         hw = row["hardware"]
         size = f"{hw['vcpu']} vCPU, {hw['memory_gb']} GB, {hw['disk_gb']} GB disk" if hw else "As installed"
-        body.append([esc(row["title"]), str(row["needed"]), str(row["total"]), esc(size), esc(row["source"])])
-    return table(["Role", "Needed", "With optional", "Each server", "Where the number comes from"], body, numeric={1, 2}, label="Servers of each role").replace('class="tablewrap"', 'class="tablewrap roomy"', 1)
+        body.append([f'{esc(row["title"])}<br><span class="hint">{esc(size)}</span>', str(row["needed"]), str(row["total"])])
+        sources.append(f'<li><b>{esc(row["title"])}.</b> {esc(row["source"])}</li>')
+    return (table(["Role", "Needed", "With optional"], body, numeric={1, 2}, label="Servers of each role").replace('class="tablewrap"', 'class="tablewrap roomy"', 1)
+            + f'<details class="help"><summary>Where the numbers come from</summary><ul>{"".join(sources)}</ul></details>')
 
 
 def _survival(design_column: dict[str, Any]) -> str:
@@ -81,8 +84,9 @@ def stages(found: dict[str, Any]) -> str:
         done = not stage["missing"]
         word = state_word("ok", "Complete") if done else state_word("warn", "Now") if current else state_word("", "Later")
         missing = f'<span class="hint">Still missing: {esc(", ".join(stage["missing"]))}.</span>' if stage["missing"] else ""
+        works = "Works then: " + esc(" ".join(stage["can"])) if stage["can"] else "Nothing works yet."
         rows.append(f'<li data-testid="stage-{stage["stage"]}">{word} <b>Stage {stage["stage"]}: {esc(stage["title"])}</b> '
-                    f'<span>{stage["in_service"]} of {stage["places"]} in service. The platform can then: {esc(" ".join(stage["can"]))}</span>{missing}</li>')
+                    f'<span>{stage["in_service"]} of {stage["places"]} in service. {works}</span>{missing}</li>')
     return '<ol class="roadmap">' + "".join(rows) + "</ol>"
 
 
