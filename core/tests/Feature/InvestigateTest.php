@@ -34,9 +34,7 @@ class InvestigateTest extends TestCase
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
             $this->queries[] = ['sql' => $request->body(), 'query' => $query];
 
-            return Http::response(str_contains($request->body(), 'AS first_seen')
-                ? '{"requests":"3","blocked":"1","errors":"0","sent_bytes":"10","addresses":"1","first_seen":"2026-01-01 00:00:00.000","last_seen":"2026-01-01 00:01:00.000"}'
-                : (str_contains($request->body(), 'toString(client_ip) AS value') ? '{"value":"198.51.100.7","requests":"2","blocked":"0"}'."\n".'{"value":"198.51.100.9","requests":"1","blocked":"1"}' : ''));
+            return Http::response(str_contains($request->body(), 'AS kind') ? $this->traffic($request->body()) : '');
         });
     }
 
@@ -133,6 +131,30 @@ class InvestigateTest extends TestCase
         // A domain user reads only their own domains, so the week stays, also for the network one address widens to.
         foreach (['198.51.100.0/24', 'AS64500', '198.51.100.7'] as $value) {
             $this->actingAs($user)->getJson("/api/investigate?q={$value}&window=7d")->assertJsonPath('data.window', '7d')->assertJsonPath('data.window_note', null);
+        }
+    }
+
+    public function test_one_read_gives_the_totals_and_only_the_breakdowns_that_say_something(): void
+    {
+        [$admin] = $this->accounts();
+        $this->enable();
+        $this->actingAs($admin);
+
+        foreach ([
+            '198.51.100.7' => ['domain_id', 'country', 'asn', 'path'],
+            '0123456789abcdef0123' => ['domain_id', 'country', 'asn', 'path', 'client_ip'],
+            '198.51.100.0/24' => ['domain_id', 'country', 'asn', 'path'],
+            'AS64500' => ['domain_id', 'country', 'path', 'client_ip'],
+            'https://mine.example.test/a' => ['country', 'asn', 'client_ip'],
+        ] as $value => $columns) {
+            $this->queries = [];
+            $this->getJson('/api/investigate?q='.urlencode((string) $value))->assertOk()->assertJsonPath('data.traffic.totals.requests', 3);
+            $reads = array_values(array_filter($this->queries, fn (array $query): bool => str_contains($query['sql'], 'AS kind')));
+            $this->assertCount(1, $reads, (string) $value);
+            preg_match_all("/\('([a-z_]+)', toString/", $reads[0]['sql'], $asked);
+            $this->assertSame($columns, $asked[1], (string) $value);
+            // A group-by on many addresses and paths spills instead of running out of the query's memory.
+            $this->assertLessThan((int) $reads[0]['query']['max_memory_usage'], (int) $reads[0]['query']['max_bytes_before_external_group_by']);
         }
     }
 
@@ -238,6 +260,19 @@ class InvestigateTest extends TestCase
         $this->getJson('/api/investigate?q=AS1')->assertOk();
         $this->getJson('/api/investigate?q=AS1')->assertStatus(429)->assertJsonPath('code', 'too_many_requests')->assertHeader('Retry-After');
         $this->actingAs($user)->getJson('/api/investigate?q=AS1')->assertOk();
+    }
+
+    /** The one answer that carries the totals and every asked breakdown, as ClickHouse returns it. */
+    private function traffic(string $sql): string
+    {
+        $row = fn (string $kind, string $value, int $requests, int $blocked): string => json_encode(['kind' => $kind, 'value' => $value, 'requests' => (string) $requests, 'blocked' => (string) $blocked,
+            'errors' => '0', 'sent_bytes' => '10', 'addresses' => '1', 'first_seen' => '2026-01-01 00:00:00.000', 'last_seen' => '2026-01-01 00:01:00.000']);
+        $rows = [$row('', '', 3, 1)];
+        if (str_contains($sql, "('client_ip',")) {
+            array_push($rows, $row('client_ip', '198.51.100.7', 2, 0), $row('client_ip', '198.51.100.9', 1, 1));
+        }
+
+        return implode("\n", $rows);
     }
 
     private function enable(array $values = []): void

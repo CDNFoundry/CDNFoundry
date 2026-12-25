@@ -150,17 +150,19 @@ final class Investigation
             }
         };
         $traffic = $part(function () use ($store, $scope, $range, $subject): array {
-            $result = ['totals' => $store->subjectTotals($scope, $range, $subject)];
-            foreach (['domains' => 'domain_id', 'countries' => 'country', 'asns' => 'asn', 'paths' => 'path', 'addresses' => 'client_ip'] as $name => $column) {
-                // A breakdown of the subject's own value would only repeat it.
-                $repeats = match ($column) {
-                    'domain_id' => $scope instanceof Domain,
-                    'asn' => $subject->type === 'asn',
-                    'path' => $subject->type === 'url',
-                    'client_ip' => $subject->isNetwork(),
-                    default => false,
-                };
-                $result[$name] = $repeats || $result['totals']['requests'] === 0 ? [] : $store->subjectBreakdown($scope, $range, $subject, $column);
+            $columns = ['domains' => 'domain_id', 'countries' => 'country', 'asns' => 'asn', 'paths' => 'path', 'addresses' => 'client_ip'];
+            // A breakdown of the subject's own value would only repeat it.
+            $asked = array_values(array_filter($columns, fn (string $column): bool => ! match ($column) {
+                'domain_id' => $scope instanceof Domain,
+                'asn' => $subject->type === 'asn',
+                'path' => $subject->type === 'url',
+                'client_ip' => $subject->isNetwork(),
+                default => false,
+            }));
+            ['totals' => $totals, 'breakdowns' => $breakdowns] = $store->subjectTraffic($scope, $range, $subject, $asked);
+            $result = ['totals' => $totals];
+            foreach ($columns as $name => $column) {
+                $result[$name] = $breakdowns[$column] ?? [];
             }
             $names = $this->domainNames(array_column($result['domains'], 'value'));
             $result['domains'] = array_map(fn (array $row): array => ['domain_id' => (int) $row['value'], 'name' => $names[(int) $row['value']] ?? 'Removed domain', 'requests' => $row['requests'], 'blocked' => $row['blocked']], $result['domains']);

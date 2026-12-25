@@ -694,50 +694,57 @@ final class AnalyticsStore
     /** Columns an investigation breaks its requests down by. */
     public const SUBJECT_BREAKDOWNS = ['domain_id', 'country', 'asn', 'path', 'client_ip'];
 
-    /**
-     * Totals of the requests one investigated subject made or received, in one bounded window of stored events. The
-     * domains are the viewer's scope: null for the whole platform, an empty list for none.
-     *
-     * @param  Domain|array<int, Domain>|null  $domain
-     * @return array{requests: int, blocked: int, errors: int, bytes_sent: int, addresses: int, first_seen: ?string, last_seen: ?string}
-     */
-    public function subjectTotals(Domain|array|null $domain, array $range, Subject $subject): array
-    {
-        [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
-        $row = $this->query('SELECT '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked, '
-            .RawRequestRows::count($weighted, 'status >= 500').' AS errors, '.RawRequestRows::sum($weighted, 'bytes_sent').' AS sent_bytes, uniq(client_ip) AS addresses, '
-            ."toString(min(occurred_at)) AS first_seen, toString(max(occurred_at)) AS last_seen FROM {$source}", $parameters)[0] ?? [];
-        $requests = (int) ($row['requests'] ?? 0);
+    /** Addresses read before they are masked and added together. */
+    private const SUBJECT_ADDRESSES = 200;
 
-        return ['requests' => $requests, 'blocked' => (int) ($row['blocked'] ?? 0), 'errors' => (int) ($row['errors'] ?? 0), 'bytes_sent' => (int) ($row['sent_bytes'] ?? 0),
-            'addresses' => (int) ($row['addresses'] ?? 0), 'first_seen' => $requests > 0 ? (string) $row['first_seen'] : null, 'last_seen' => $requests > 0 ? (string) $row['last_seen'] : null];
-    }
+    /** A grouping of more distinct addresses and paths than this memory holds spills to disk instead of failing. */
+    private const SUBJECT_SPILL_BYTES = 67_108_864;
 
     /**
-     * The most frequent values of one column among a subject's requests. Client addresses are masked before they are
-     * returned, and addresses of one masked network are added together.
+     * Totals of the requests one investigated subject made or received in one bounded window of stored events, and the most
+     * frequent values of the asked columns, from one read of those events. The domains are the viewer's scope: null for the
+     * whole platform, an empty list for none. Client addresses are masked before they are returned, and addresses of one
+     * masked network are added together.
      *
      * @param  Domain|array<int, Domain>|null  $domain
-     * @param  value-of<self::SUBJECT_BREAKDOWNS>  $column
-     * @return list<array{value: string, requests: int, blocked: int}>
+     * @param  list<value-of<self::SUBJECT_BREAKDOWNS>>  $columns
+     * @return array{totals: array{requests: int, blocked: int, errors: int, bytes_sent: int, addresses: int, first_seen: ?string, last_seen: ?string}, breakdowns: array<string, list<array{value: string, requests: int, blocked: int}>>}
      */
-    public function subjectBreakdown(Domain|array|null $domain, array $range, Subject $subject, string $column): array
+    public function subjectTraffic(Domain|array|null $domain, array $range, Subject $subject, array $columns): array
     {
-        abort_unless(in_array($column, self::SUBJECT_BREAKDOWNS, true), 422);
+        abort_unless(array_diff($columns, self::SUBJECT_BREAKDOWNS) === [], 422);
         [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
-        $addresses = $column === 'client_ip';
-        $rows = $this->query("SELECT toString({$column}) AS value, ".RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked '
-            ."FROM {$source} GROUP BY value ORDER BY requests DESC, value LIMIT {limit:UInt16}", [...$parameters, 'limit' => $addresses ? 200 : self::SUBJECT_TOP]);
-        $merged = [];
+        // Every request is counted once under the empty kind, which is the totals, and once under each asked column.
+        $entries = implode(', ', ["('', '')", ...array_map(fn (string $column): string => "('{$column}', toString({$column}))", $columns)]);
+        $total = "tupleElement(entry, 1) = ''";
+        $weight = $weighted ? ' * sample_weight' : '';
+        $rows = $this->query('SELECT tupleElement(entry, 1) AS kind, tupleElement(entry, 2) AS value, '.RawRequestRows::count($weighted).' AS requests, '
+            .RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked, '.RawRequestRows::count($weighted, "{$total} AND status >= 500").' AS errors, '
+            ."sumIf(bytes_sent{$weight}, {$total}) AS sent_bytes, uniqIf(client_ip, {$total}) AS addresses, toString(min(occurred_at)) AS first_seen, toString(max(occurred_at)) AS last_seen "
+            .'FROM (SELECT occurred_at, security_action, status, bytes_sent, client_ip, '.($weighted ? 'sample_weight, ' : '')."arrayJoin([{$entries}]) AS entry FROM {$source}) "
+            .'GROUP BY kind, value ORDER BY requests DESC, value LIMIT {limit:UInt16} BY kind',
+            [...$parameters, 'limit' => self::SUBJECT_ADDRESSES], ['max_bytes_before_external_group_by' => self::SUBJECT_SPILL_BYTES, 'max_bytes_before_external_sort' => self::SUBJECT_SPILL_BYTES]);
+
+        $totals = ['requests' => 0, 'blocked' => 0, 'errors' => 0, 'bytes_sent' => 0, 'addresses' => 0, 'first_seen' => null, 'last_seen' => null];
+        $breakdowns = array_fill_keys($columns, []);
         foreach ($rows as $row) {
-            $value = $addresses ? $this->maskAddress((string) $row['value']) : (string) $row['value'];
-            $merged[$value] ??= ['value' => $value, 'requests' => 0, 'blocked' => 0];
-            $merged[$value]['requests'] += (int) $row['requests'];
-            $merged[$value]['blocked'] += (int) $row['blocked'];
-        }
-        usort($merged, fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
+            if ($row['kind'] === '') {
+                $totals = ['requests' => (int) $row['requests'], 'blocked' => (int) $row['blocked'], 'errors' => (int) $row['errors'], 'bytes_sent' => (int) $row['sent_bytes'],
+                    'addresses' => (int) $row['addresses'], 'first_seen' => (string) $row['first_seen'], 'last_seen' => (string) $row['last_seen']];
 
-        return array_slice($merged, 0, self::SUBJECT_TOP);
+                continue;
+            }
+            $value = $row['kind'] === 'client_ip' ? $this->maskAddress((string) $row['value']) : (string) $row['value'];
+            $breakdowns[$row['kind']][$value] ??= ['value' => $value, 'requests' => 0, 'blocked' => 0];
+            $breakdowns[$row['kind']][$value]['requests'] += (int) $row['requests'];
+            $breakdowns[$row['kind']][$value]['blocked'] += (int) $row['blocked'];
+        }
+
+        return ['totals' => $totals, 'breakdowns' => array_map(function (array $values): array {
+            usort($values, fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
+
+            return array_slice($values, 0, self::SUBJECT_TOP);
+        }, $breakdowns)];
     }
 
     /**
