@@ -338,16 +338,18 @@ final class AnalyticsStore
             return array_map(fn (array $row): array => [...$row, 'share' => round(100 * $row['requests'] / $total, 1)], $rows);
         };
 
+        $breakdowns = $view === 'traffic' ? $this->trafficBreakdowns($scope, $status, $this->parameters($range, $domain)) : [];
+
         return match ($view) {
             'traffic' => [
                 ['key' => 'hostnames', 'title' => 'Busiest hostnames', 'description' => "Requests and egress by hostname over {$window}.", 'columns' => ['hostname' => 'Hostname', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
-                    'rows' => $aggregate('hostname, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'hostname', 'sum(requests) DESC', "hostname != '' AND {$status}")],
+                    'rows' => $breakdowns['hostnames']],
                 ['key' => 'status_codes', 'title' => 'Status codes', 'description' => "Responses by HTTP status over {$window}.", 'columns' => ['status' => 'Status', 'requests' => 'Requests'],
-                    'rows' => $aggregate('status, sum(requests) AS requests', 'status', 'sum(requests) DESC', $status)],
+                    'rows' => $breakdowns['status_codes']],
                 ['key' => 'countries', 'title' => 'Countries', 'description' => "Where requests came from over {$window}.", 'columns' => ['country' => 'Country', 'continent' => 'Continent', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
-                    'rows' => $aggregate('country, continent, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'country, continent', 'sum(requests) DESC', $status)],
+                    'rows' => $breakdowns['countries']],
                 ['key' => 'edges', 'title' => 'Edges', 'description' => "Requests served by each edge over {$window}.", 'columns' => ['edge_id' => 'Edge', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
-                    'rows' => $aggregate('edge_id, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'edge_id', 'sum(requests) DESC', $status)],
+                    'rows' => $breakdowns['edges']],
                 ['key' => 'paths', 'title' => 'Most requested paths', 'description' => "Paths by request count in {$rawWindow}.", 'columns' => ['hostname' => 'Hostname', 'path' => 'Path', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
                     'rows' => $raw('hostname, path, '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::sum($weighted, 'bytes_out').' AS bytes_out', 'hostname, path', 'requests DESC', "event_type = 'request' AND {$status}")],
             ],
@@ -381,6 +383,35 @@ final class AnalyticsStore
             ],
             default => throw ValidationException::withMessages(['view' => 'The analytics view is invalid.']),
         };
+    }
+
+    /**
+     * The four rollup tables of the traffic drill-down from one read of the hours: one grouping set per table, the busiest 15 of
+     * each. Four separate queries read the same rows four times.
+     *
+     * @return array{hostnames: list<array<string, mixed>>, status_codes: list<array<string, mixed>>, countries: list<array<string, mixed>>, edges: list<array<string, mixed>>}
+     */
+    private function trafficBreakdowns(string $scope, string $status, array $parameters): array
+    {
+        $columns = [
+            'hostnames' => ['hostname', 'requests', 'bytes_out'], 'status_codes' => ['status', 'requests'],
+            'countries' => ['country', 'continent', 'requests', 'bytes_out'], 'edges' => ['edge_id', 'requests', 'bytes_out'],
+        ];
+        // grouping() is 0 for a column of the row's own set. A request without a hostname is left out of the hostname table only.
+        $rows = $this->query("SELECT multiIf(grouping(hostname) = 0, 'hostnames', grouping(status) = 0, 'status_codes', grouping(country) = 0, 'countries', 'edges') AS breakdown,
+                hostname, status, country, continent, edge_id, sum(requests) AS requests, sum(bytes_out) AS bytes_out
+            FROM cdnf.edge_hourly WHERE {$scope} AND ({$status}) AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64}
+            GROUP BY GROUPING SETS ((hostname), (status), (country, continent), (edge_id))
+            HAVING grouping(hostname) = 1 OR hostname != ''
+            ORDER BY breakdown, sum(requests) DESC LIMIT 15 BY breakdown", $parameters);
+        $tables = array_fill_keys(array_keys($columns), []);
+        foreach ($rows as $row) {
+            if (isset($tables[$row['breakdown'] ?? ''])) {
+                $tables[$row['breakdown']][] = array_replace(array_fill_keys($columns[$row['breakdown']], null), array_intersect_key($row, array_flip($columns[$row['breakdown']])));
+            }
+        }
+
+        return $tables;
     }
 
     /** Breakdowns of response time and the event columns each one groups by. */
