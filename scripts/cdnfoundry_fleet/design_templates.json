@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "status": "proposed",
+  "place_limit": 330,
+  "stages": {"1": "Smallest set that serves", "2": "Spares and shared services", "3": "More locations and capacity"},
+  "hardware": {
+    "control": {"disk_gb": 80, "vcpu": 8, "memory_gb": 16},
+    "dns": {"disk_gb": 20, "vcpu": 4, "memory_gb": 4},
+    "edge": {"disk_gb": 50, "vcpu": 8, "memory_gb": 16},
+    "dns-edge": {"disk_gb": 50, "vcpu": 8, "memory_gb": 16},
+    "monitoring": {"disk_gb": 200, "vcpu": 8, "memory_gb": 16},
+    "hub": {"disk_gb": 20, "vcpu": 2, "memory_gb": 4},
+    "object-store": {"disk_gb": 120, "vcpu": 4, "memory_gb": 8},
+    "application": {"disk_gb": 40, "vcpu": 4, "memory_gb": 8},
+    "database": {"disk_gb": 40, "vcpu": 8, "memory_gb": 16},
+    "clickhouse": {"disk_gb": 200, "vcpu": 4, "memory_gb": 8},
+    "clickhouse-keeper": {"disk_gb": 20, "vcpu": 2, "memory_gb": 2}
+  },
+  "templates": [
+    {"id": "test", "title": "Test", "for": "One or a few servers. Not for production.", "production": false, "min_locations": 1,
+     "compare": ["small", "regional-ha"],
+     "accepts": {"dns-node-count": "One DNS node: ns1 and ns2 answer from the same host.", "nameservers-locations": "ns1 and ns2 are in one location.", "edge-pops": "One PoP location serves every site."},
+     "not_covered": ["Losing any one server stops part of the platform."],
+     "groups": [
+       {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Hardware requirements: one control node."},
+       {"key": "dns-edge", "role": "dns-edge", "per": "fleet", "min": 1, "rec": 2, "stage": 1, "source": "Hardware requirements: smallest useful setup. Review rule dns-node-count for the second node."}
+     ]},
+    {"id": "small", "title": "Small production", "for": "One control node and two hosts that serve DNS and sites, in two locations.", "production": true, "min_locations": 2,
+     "compare": ["regional-ha", "multi-region"],
+     "not_covered": ["Losing the control host stops changes until you restore it. DNS and sites keep serving.", "No automatic failover."],
+     "groups": [
+       {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architecture A."},
+       {"key": "dns-edge", "role": "dns-edge", "per": "fleet", "min": 2, "rec": 2, "stage": 1, "source": "Reference architecture A. Review rules dns-node-count, edge-pops, nameservers-locations."},
+       {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role: monitoring off the edges."}
+     ]},
+    {"id": "regional-ha", "title": "One region, highly available", "for": "A spare for each role that would otherwise stop the platform, in one region.", "production": true, "min_locations": 2,
+     "compare": ["small", "multi-region"],
+     "not_covered": ["Losing the region stops the platform.", "A lost control host needs a manual promotion of the standby."],
+     "groups": [
+       {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architectures, Place each role."},
+       {"key": "control-standby", "role": "control", "purpose": "standby", "per": "fleet", "start": 1, "min": 1, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role: a warm standby in another failure domain. Review rule control-standby-location."},
+       {"key": "dns-edge", "role": "dns-edge", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rules dns-node-count and edge-pops; a third host is spare capacity (Capacity formulas, N+1)."},
+       {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role."}
+     ]},
+    {"id": "multi-region", "title": "Several regions", "for": "PoPs in many cities, regional hubs, and a control region with a standby.", "production": true, "min_locations": 2,
+     "compare": ["regional-ha", "many-domains"],
+     "not_covered": ["No automatic database failover.", "Traffic does not move between cities by itself beyond what DNS caches allow."],
+     "groups": [
+       {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architectures, Place each role."},
+       {"key": "control-standby", "role": "control", "purpose": "standby", "per": "fleet", "start": 1, "min": 1, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role. Review rule control-standby-location."},
+       {"key": "dns", "role": "dns", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rules dns-node-count and nameservers-locations; a third location lets a node leave (shared address minimum)."},
+       {"key": "edge", "role": "edge", "per": "city", "min": 1, "rec": 2, "stage": 1, "source": "Reference architectures: 2 or more PoPs. Capacity formulas: N+1 hosts in each PoP."},
+       {"key": "hub", "role": "hub", "per": "region", "min": 2, "rec": 2, "stage": 2, "source": "Review rule hub-per-region: two hubs in each region with PoPs."},
+       {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 1, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role: not on an edge."}
+     ]},
+    {"id": "many-domains", "title": "Many domains", "for": "Application nodes, database failover, a ClickHouse cluster and object storage first, PoPs second.", "production": true, "min_locations": 3,
+     "compare": ["multi-region", "regional-ha"],
+     "stages": {"1": "Smallest set that serves", "2": "Databases, application nodes and storage", "3": "More PoPs and capacity"},
+     "not_covered": ["No standby control node: database failover and a control standby exclude each other.", "Hubs are not included."],
+     "groups": [
+       {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architectures, Place each role."},
+       {"key": "dns", "role": "dns", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rules dns-node-count and nameservers-locations."},
+       {"key": "edge", "role": "edge", "per": "city", "min": 1, "rec": 2, "stage": 1, "spare_stage": 3, "source": "Reference architectures: 2 or more PoPs. Capacity formulas: N+1 hosts in each PoP."},
+       {"key": "database-standby", "role": "database", "purpose": "standby", "per": "fleet", "start": 1, "min": 1, "rec": 1, "stage": 2, "source": "Database failover: the standby in another location."},
+       {"key": "database-witness", "role": "database", "purpose": "witness", "per": "fleet", "start": 2, "min": 1, "rec": 1, "stage": 2, "source": "Database failover: the witness in a third location."},
+       {"key": "application", "role": "application", "per": "fleet", "min": 2, "rec": 4, "stage": 2, "source": "Estimate. Sizing for 1,000,000 domains: 3 application nodes and 1 spare; two keep serving when one fails."},
+       {"key": "object-store", "role": "object-store", "per": "fleet", "min": 3, "rec": 4, "stage": 2, "source": "The object store: 3 nodes for two copies. 4 or more from the sizing for 1,000,000 domains."},
+       {"key": "clickhouse", "role": "clickhouse", "per": "fleet", "min": 2, "rec": 4, "stage": 2, "source": "Review rule clickhouse-spare: two replicas. 2 shards with 2 replicas from the sizing for 1,000,000 domains (estimate)."},
+       {"key": "clickhouse-keeper", "role": "clickhouse-keeper", "per": "fleet", "min": 3, "rec": 3, "stage": 2, "source": "ClickHouse cluster: three Keeper members, each in its own location."},
+       {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 1, "rec": 1, "stage": 2, "source": "A ClickHouse cluster needs telemetry on a dedicated monitoring host when the database can move."}
+     ]},
+    {"id": "anycast", "title": "Anycast", "for": "Shared addresses that your own routing announces. CDNFoundry never announces a route.", "production": true, "min_locations": 2,
+     "compare": ["multi-region", "small"],
+     "not_covered": ["BGP, route health and convergence are yours.", "Record each shared address with node nameservers --address after you announce it."],
+     "groups": [
+       {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architectures, Place each role."},
+       {"key": "control-standby", "role": "control", "purpose": "standby", "per": "fleet", "start": 1, "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role."},
+       {"key": "dns-edge", "role": "dns-edge", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rule shared-address-locations: 2 locations. Fleet lets a node leave a shared address only while 2 others serve it, so 3 is recommended."},
+       {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role."}
+     ]},
+    {"id": "dns-only", "title": "DNS only", "for": "Nameservers in several locations, without PoPs.", "production": true, "min_locations": 2,
+     "compare": ["small"],
+     "not_applicable": {"edge-pops": "This design serves DNS only."},
+     "not_covered": ["No websites are served: there are no PoPs."],
+     "groups": [
+       {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architectures, Place each role."},
+       {"key": "control-standby", "role": "control", "purpose": "standby", "per": "fleet", "start": 1, "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role."},
+       {"key": "dns", "role": "dns", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rules dns-node-count and nameservers-locations."},
+       {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role."}
+     ]},
+    {"id": "expand", "title": "Expand what I have", "for": "Starts from the running fleet: another city, another region, more capacity, or a spare for a role that has none.", "production": true, "min_locations": 1,
+     "compare": [], "not_covered": [], "groups": []}
+  ]
+}
