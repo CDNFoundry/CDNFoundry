@@ -248,6 +248,30 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Check whether your routers still announce the prefixes. If hosts still serve and only the check is wrong, hold the announcements on the router or stop the route speaker's use of the check. For `store_stale` during a bulk change, raise `EDGE_ANYCAST_STORE_LAG_SECONDS` or set it to `0`.
 
+## Runtime store writes failing {#runtime-store-writes-failing}
+
+**Open:** PoP fleet, then the agent log of the host.
+
+**Likely causes:** The [runtime store](../architecture/runtime-store.md) volume is full or damaged, its map size is reached, or an older copy of the store was restored.
+
+**First action:** Read the refusal in the agent log. The cells keep serving the last records that were written. Free space or raise `EDGE_STORE_MAP_BYTES`. The store is derived data, so a damaged one can be removed with the agent stopped; the agent builds it again.
+
+## Runtime store nearly full {#runtime-store-nearly-full}
+
+**Open:** PoP fleet. The ratio is on the `cdnfoundry_edge_store_used_ratio` metric.
+
+**Likely causes:** The host carries more domains and certificates than the map was sized for.
+
+**First action:** Raise `EDGE_STORE_MAP_BYTES` on the host, check that the store volume has room for it, and redeploy the agent. A store that reaches its map size refuses every write.
+
+## Runtime store records refused {#runtime-store-records-refused}
+
+**Open:** PoP fleet, then the log of the named cell (`runtime store:`).
+
+**Likely causes:** A damaged page or record, a store replaced under a running cell, or a store the cell cannot open.
+
+**First action:** The cell serves the last record it verified, or none for that hostname, and never another name's record. Drain the cell if requests fail. Remove the store with the agent stopped so that it is built again, and check the disk and memory of the host.
+
 ## WAF scoring failing {#waf-scoring-failing}
 
 **Open:** Fleet → Edges → the edge → Cells, then the cell's container log.

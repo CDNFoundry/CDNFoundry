@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 109 alerts.
+There are 112 alerts.
 
 ## Team: noc
 
@@ -42,6 +42,7 @@ There are 109 alerts.
 | `UploadScannerUnavailable` | critical | 5m | An edge that offers upload scanning has no working scanner, so protected uploads are refused | [Runbook](../operations/runbooks.md#upload-scanner-unavailable) | Security overview |
 | `AcmeIssuanceFailing` | warning | 15m | Managed certificate orders are failing as often as they succeed | [Runbook](../operations/runbooks.md#acme-failure) | TLS posture |
 | `CellRulesetDiffers` | warning | 2m | A cell runs a WAF engine or rule set that differs from the pinned version, or does not report it | [Runbook](../operations/runbooks.md#cell-ruleset-differs) | Config & purge propagation |
+| `CellStoreRecordsRefused` | warning | 5m | A cell refused records of its runtime store, or could not read it | [Runbook](../operations/runbooks.md#runtime-store-records-refused) | PoP fleet |
 | `DNSLightningStreamLag` | warning | 3m | A DNS node is more than a minute behind the newest zone snapshot of the DNS primary | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `DnsSerialPropagationSlow` | warning | 2m | A DNS deployment has waited over five minutes to reach its desired serial | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `EdgeCacheHitCollapse` | warning | 15m | The cache hit ratio fell below half of its value at the same time yesterday | [Runbook](../operations/runbooks.md#cache-hit-collapse) | Cache |
@@ -53,6 +54,8 @@ There are 109 alerts.
 | `EdgeOriginFailureRatioHigh` | warning | 5m | More than 10 percent of requests that reached an origin failed there | [Runbook](../operations/runbooks.md#origin-failure) | Origin health |
 | `EdgePop5xxRatioHigh` | warning | 5m | More than 10 percent of one PoP's responses are 5xx | [Runbook](../operations/runbooks.md#edge-5xx-ratio-high) | PoP detail |
 | `EdgeRouteWithdrawn` | warning | 5m | An edge host has asked its route speaker to withdraw the site for over five minutes | [Runbook](../operations/runbooks.md#edge-route-withdrawn) | PoP fleet |
+| `EdgeStoreNearlyFull` | warning | 15m | The runtime store of an edge host is over 80 percent of its map size; a full map refuses every write | [Runbook](../operations/runbooks.md#runtime-store-nearly-full) | PoP fleet |
+| `EdgeStoreWriteFailing` | warning | 10m | The runtime store of an edge host has refused its writes for ten minutes, so the host keeps serving what it had | [Runbook](../operations/runbooks.md#runtime-store-writes-failing) | PoP fleet |
 | `PacketFilterNotAttached` | warning | 10m | A host that should run the packet filter has none attached, or its loader stopped reporting | [Runbook](../operations/runbooks.md#packet-filter-not-attached) | Hosts and containers |
 | `SLOBurnDnsAnswerSlow` | warning | 15m | DNS answer success is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#dns-answer-burn) | SLOs |
 | `SLOBurnEdge5xxSlow` | warning | 15m | Edge 5xx ratio is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-5xx-burn) | SLOs |
