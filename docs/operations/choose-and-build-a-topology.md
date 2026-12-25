@@ -15,8 +15,8 @@ You know what you want: a CDN in two cities that survives the loss of one. You d
 
 **Who needs it.** Anyone planning a new fleet, or adding a city or a spare to a running one. **Who does not.** A single test server, or a fleet you already plan by hand and check with [Review your topology](review-your-topology.md).
 
-::: warning The server counts are proposed
-The counts in the designs are not yet confirmed. Numbers marked as estimates come from the sizing calculator (see [Sizing](../deployment/sizing.md)) or from container limits, not from a load test. Check the hardware against [Hardware requirements](hardware-requirements.md) before you buy.
+::: warning Some numbers are estimates
+Numbers marked as estimates come from the sizing calculator (see [Sizing](../deployment/sizing.md)) or from container limits, not from a load test. Check the hardware against [Hardware requirements](hardware-requirements.md) before you buy.
 :::
 
 ## What Fleet will not do

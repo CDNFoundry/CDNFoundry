@@ -11,7 +11,7 @@ single source of truth; `make version-check` enforces it.
 
 - **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
   list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
-  The server counts in the designs are proposed and not yet confirmed. In the CLI as `topology suggest`, `choose`, `status`,
+  Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
   `propose`, `assign` and `skip`, and on the Design page of Fleet web. See
   [Choose and build a topology](docs/operations/choose-and-build-a-topology.md).
 - **Configuration changes in waves.** `apply-config` can roll a changed configuration out in the same waves as a release,
