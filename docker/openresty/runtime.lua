@@ -4852,6 +4852,8 @@ function M.passive_failures()
                 temporary_storage_usage = cjson.null,
                 telemetry_buffer_usage = cjson.null,
                 rejected_requests = ngx.shared.runtime_limits:get("capacity:rejected_requests") or 0,
+                -- Records of the runtime store this cell refused since it started; absent when the cell reads no store.
+                store_errors = state.store and (ngx.shared.runtime_limits:get("capacity:store_errors") or 0) or nil,
                 last_restart_at = ngx.shared.runtime_limits:get("control:last_restart_at"),
             },
         },

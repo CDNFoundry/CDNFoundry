@@ -412,6 +412,13 @@ class EdgeAgentController extends Controller
             'signatures' => ['sometimes', 'integer', 'min:0'],
             'signatures_at' => ['sometimes', 'integer', 'between:0,4102444800'],
         ], $advisoryDropped)[0] ?? null;
+        // The host's runtime store, when it has one. Advisory too, and absent from an agent that does not report it.
+        $store = $this->advisoryEntries(is_array($request->input('store')) ? [$request->input('store')] : [], [
+            'map_bytes' => ['required', 'integer', 'min:1'],
+            'data_bytes' => ['sometimes', 'integer', 'min:0'],
+            'write_failures' => ['required', 'integer', 'min:0'],
+            'last_write_failed' => ['required', 'boolean'],
+        ], $advisoryDropped)[0] ?? null;
         // Heavy keys of long-window shared rules, by cell. Advisory like the lists above: a malformed entry is skipped.
         $longRate = is_array($request->input('long_rate')) ? array_slice(array_values($request->input('long_rate')), 0, 32 * LongWindowRateLimits::MAXIMUM_REPORTED_KEYS) : [];
         // Clients with the most escalating events, by cell, for domains that opted in. Advisory too; the control plane drops the rest.
@@ -486,6 +493,7 @@ class EdgeAgentController extends Controller
                 'control_addresses_checksum' => $data['control_addresses_checksum'] ?? null,
                 'upload_scanner' => $scanner,
                 'route_health' => $data['route_health'] ?? null,
+                'store' => $store,
                 // What an agent whose store is filled from the log found when it compared the log with its artifacts.
                 ...(isset($data['change_log_shadow']) ? ['change_log_shadow' => [...$data['change_log_shadow'], 'reported_at' => now()->toIso8601String()]] : []),
             ]),

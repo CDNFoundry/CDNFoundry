@@ -239,3 +239,32 @@ func TestTurningTheStoreOffWritesWholeRuntimeFiles(t *testing.T) {
 		t.Fatalf("expected a whole runtime file after turning the store off: %s", body)
 	}
 }
+
+func TestStoreStatusReportsSizeAndRefusedWrites(t *testing.T) {
+	if (&client{}).storeStatus() != nil {
+		t.Fatal("a host without the store reports none")
+	}
+	directory := t.TempDir()
+	agent := &client{storeDir: directory, storeMapBytes: 64 << 20}
+	before := storeWriteFailures.Load()
+	plan := storePlan{Hosts: map[string][]byte{}, Certs: map[string][]byte{}, Lists: map[string][]byte{},
+		Meta: map[string]storeCellMeta{"cell-01": {SchemaVersion: storeSchemaVersion, Sequence: 5}}}
+	if _, _, err := applyRuntimeStore(directory, 64<<20, plan); err != nil {
+		t.Fatal(err)
+	}
+	status := agent.storeStatus()
+	if status["map_bytes"] != uint64(64<<20) || status["last_write_failed"] != false || status["write_failures"] != before {
+		t.Fatalf("status after a write: %v", status)
+	}
+	if size, _ := status["data_bytes"].(int64); size <= 0 {
+		t.Fatalf("data size: %v", status["data_bytes"])
+	}
+	plan.Meta["cell-01"] = storeCellMeta{SchemaVersion: storeSchemaVersion, Sequence: 4}
+	if _, _, err := applyRuntimeStore(directory, 64<<20, plan); err == nil {
+		t.Fatal("a lower sequence must be refused")
+	}
+	status = agent.storeStatus()
+	if status["last_write_failed"] != true || status["write_failures"] != before+1 {
+		t.Fatalf("status after a refused write: %v", status)
+	}
+}

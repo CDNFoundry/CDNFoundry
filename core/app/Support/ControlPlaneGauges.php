@@ -288,6 +288,7 @@ class ControlPlaneGauges
             }
         });
         array_push($lines, ...$this->routeHealthLines());
+        array_push($lines, ...$this->runtimeStoreLines());
         array_push($lines, ...$this->uploadScannerLines());
         $lines[] = '# HELP cdnfoundry_emergency_modes_active Emergency modes switched on and not yet expired.';
         $lines[] = '# TYPE cdnfoundry_emergency_modes_active gauge';
@@ -310,6 +311,39 @@ class ControlPlaneGauges
         $lines[] = 'cdnfoundry_tls_certificates_expiring '.TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))->count();
 
         return $lines;
+    }
+
+    /**
+     * The runtime store of the hosts that report one, while their heartbeat is fresh, and the records their cells refused.
+     * One series per host or cell, none per domain.
+     *
+     * @return list<string>
+     */
+    private function runtimeStoreLines(): array
+    {
+        $hosts = [];
+        $cells = [];
+        $fresh = now()->subSeconds(app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'));
+        Edge::query()->with('cells.pool')->where('enabled', true)->where('last_heartbeat_at', '>=', $fresh)->orderBy('id')->limit(1000)->get()->each(function (Edge $edge) use (&$hosts, &$cells): void {
+            $labels = sprintf('edge="%s",pop="%s"', $edge->id, $this->label($edge->name));
+            $store = $edge->capacity['store'] ?? null;
+            if (is_array($store)) {
+                if (is_numeric($store['data_bytes'] ?? null) && ($store['map_bytes'] ?? 0) > 0) {
+                    $hosts[] = sprintf('cdnfoundry_edge_store_used_ratio{%s} %.6f', $labels, $store['data_bytes'] / $store['map_bytes']);
+                }
+                $hosts[] = sprintf('cdnfoundry_edge_store_write_failed{%s} %d', $labels, $store['last_write_failed'] ? 1 : 0);
+                $hosts[] = sprintf('cdnfoundry_edge_store_write_failures_total{%s} %d', $labels, $store['write_failures']);
+            }
+            foreach ($edge->cells as $cell) {
+                /** @var EdgeCell $cell */
+                if (is_numeric($cell->capacity['store_errors'] ?? null)) {
+                    $cells[] = sprintf('cdnfoundry_cell_store_errors_total{%s,pool="%s",cell="%s"} %d', $labels, $this->label($cell->pool->name ?? 'unassigned'), $cell->name, $cell->capacity['store_errors']);
+                }
+            }
+        });
+        $lines = [...$hosts, ...$cells];
+
+        return $lines === [] ? [] : ['# HELP cdnfoundry_edge_store_write_failed Whether the last write to the runtime store of an edge host was refused.', '# TYPE cdnfoundry_edge_store_write_failed gauge', ...$lines];
     }
 
     /** Hosts that report route health, while their heartbeat is fresh. Hosts with it turned off have no series. */
