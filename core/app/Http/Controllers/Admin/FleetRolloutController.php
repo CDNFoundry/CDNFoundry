@@ -97,7 +97,7 @@ class FleetRolloutController extends Controller
     public function resume(Request $request, FleetRollout $rollout): JsonResponse
     {
         abort_unless($rollout->status === 'paused', 409, 'Only a paused rollout can resume.');
-        abort_if($rollout->edges()->where('status', 'failed')->exists(), 409, 'Resolve or roll back failed edges before resuming.');
+        abort_unless($rollout->toleratesFailures($rollout->edges()->get()), 409, 'Resolve or roll back failed edges before resuming.');
         $rollout->update(['status' => 'running', 'pause_reason' => null, 'operation_id' => Operation::receipt('fleet.rollout', ['fleet_rollout_id' => $rollout->id, 'action' => 'resume'], $request->user()->id)->id]);
         AuditLog::record($request->user(), 'fleet_rollout.resumed', $rollout, [], $request->ip());
         AdvanceFleetRollout::dispatch($rollout->id)->afterCommit();
