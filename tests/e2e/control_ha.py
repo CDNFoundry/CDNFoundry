@@ -29,6 +29,7 @@ import json
 import os
 import pathlib
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,33 @@ EDGE_NAME = "pop-ha"
 STATUS_PORT = 18099
 APPLICATION = "app-a"
 APPLICATION_ADDRESS = "10.77.0.3"
+
+
+def busy_listener_ports() -> str:
+    """The application listeners whose port something on this host already holds on every address, each with a port beside it.
+
+    A development stack publishes PowerDNS, Prometheus, or Alertmanager ports that way. Only the lab moves its listeners, the way
+    it moves the telemetry port; an application node of this lab does not use the services behind the moved ones."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from cdnfoundry_fleet.application import LISTENERS
+
+    moved = []
+    for name, (published, _) in LISTENERS.items():
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.2", published))  # fails only for a port held on every address
+            except OSError:
+                moved.append(f"{name}={published + 20000}")
+    return ",".join(moved)
+
+
+# The fleet command line, with the listener ports of busy_listener_ports() in place of the usual ones.
+MOVE_LISTENERS = (
+    "import os,sys; sys.path.insert(0,'scripts'); from cdnfoundry_fleet import application; "
+    "[application.LISTENERS.__setitem__(name, (int(port), application.LISTENERS[name][1])) "
+    "for name, port in (item.split('=') for item in os.environ.get('CDNF_LAB_LISTENER_PORTS', '').split(',') if item)]; "
+)
 
 
 def dial(node: str) -> str:
@@ -81,15 +109,15 @@ class Lab:
         return result
 
     def fleet(self, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-        return self.run(sys.executable, "scripts/cdnfoundry-fleet", "--state-dir", str(self.state), "--output-dir", str(self.bundles), "--repo-root", str(ROOT),
+        entry = MOVE_LISTENERS + "from cdnfoundry_fleet.cli import main; raise SystemExit(main(sys.argv[1:]))"
+        return self.run(sys.executable, "-c", entry, "--state-dir", str(self.state), "--output-dir", str(self.bundles), "--repo-root", str(ROOT),
                         "--non-interactive", "--yes", *arguments, check=check)
 
     def control(self, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         # This lab replaces SSH with local node directories. Use the same HA
         # actions directly; the public CLI requires real pinned vault logins.
-        harness = (
+        harness = MOVE_LISTENERS + (
             "import json,sys; from pathlib import Path; "
-            "sys.path.insert(0,'scripts'); "
             "from cdnfoundry_fleet.cli import parser; "
             "from cdnfoundry_fleet.control_cli import execute; "
             "from cdnfoundry_fleet.state import FleetState; "
@@ -172,6 +200,8 @@ class Lab:
     def add_application_node(self) -> None:
         self.fleet("add-node", "--node", APPLICATION, "--role", "application", "--region", "global", "--location", "site-a",
                    "--public-ipv4", APPLICATION_ADDRESS, "--private-address", APPLICATION_ADDRESS,
+                   # The nodes share this host, so each binds its own address.
+                   "--bind-ipv4", APPLICATION_ADDRESS,
                    "--extra-env", "FPM_NETWORK_SUBNET=10.88.35.0/29", "--extra-env", "EDGE_NETWORK_SUBNET=10.88.36.0/24", *image_environment())
         sys.path.insert(0, str(ROOT / "scripts"))
         from cdnfoundry_fleet.state import FleetState
@@ -375,6 +405,9 @@ def main() -> int:
     FAMILY = arguments.family
     lab = Lab(arguments.directory or pathlib.Path(tempfile.mkdtemp(prefix="cdnf-ha-")))
     lab.octane = arguments.octane
+    if arguments.application and (moved := busy_listener_ports()):
+        print(f"listeners moved off ports this host already uses: {moved}", flush=True)
+        lab.env["CDNF_LAB_LISTENER_PORTS"] = moved
     if arguments.no_host_firewall:
         lab.env["HA_LAB_SKIP_FIREWALL"] = "1"
     if arguments.resume_after_standby:
