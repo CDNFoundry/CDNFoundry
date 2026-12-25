@@ -71,12 +71,15 @@ $checks['regional_json_typed_and_bounded'] = $shape->kind === 'array' && $shape-
 $checks['regional_latest_replaces_history'] = $regions[0]['group'] === 'group:fixture-4|egress:4' && $regions[0]['state'] === 'healthy';
 $checks['regional_unknown_has_no_fake_time'] = $regions[1]['state'] === 'unknown' && $regions[1]['at'] === null && $regions[1]['age_seconds'] === null;
 
-$owned = Illuminate\Support\Facades\DB::table('migrations')->orderByDesc('id')->limit(2)->pluck('migration')->all();
-sort($owned);
-if ($owned !== ['2026_12_01_000800_add_origin_probe_worker_capabilities','2026_12_01_000900_add_origin_probe_family_cursors']) {
+// Only these two run down: a later migration in the same batch is outside the paths and is left alone.
+$owned = ['2026_12_01_000800_add_origin_probe_worker_capabilities', '2026_12_01_000900_add_origin_probe_family_cursors'];
+if (Illuminate\Support\Facades\DB::table('migrations')->whereIn('migration', $owned)->count() !== 2) {
     throw new RuntimeException('Refusing to roll back migrations outside this qualification');
 }
-Illuminate\Support\Facades\Artisan::call('migrate:rollback', ['--step'=>2, '--force'=>true]);
+$steps = Illuminate\Support\Facades\DB::table('migrations')->where('migration', '>=', $owned[0])->count();
+Illuminate\Support\Facades\Artisan::call('migrate:rollback', [
+    '--step' => $steps, '--force' => true, '--path' => array_map(fn (string $name): string => "database/migrations/{$name}.php", $owned),
+]);
 $checks['rollback_preserves_edge'] = App\Models\Edge::query()->whereKey($edge->id)->value('name') === 'worker-qualification';
 $checks['rollback_preserves_desired_dns'] = App\Models\DnsRecord::query()->whereKey($record->id)->value('content') === '198.51.100.1';
 $checks['rollback_preserves_regional_state'] = count($record->fresh()->origin_signals['primary']['active']['regions']) === 2;
@@ -131,6 +134,8 @@ def main() -> None:
             result = subprocess.run(['php', str(script)], env=env, capture_output=True, text=True, timeout=180)
             if result.returncode:
                 raise RuntimeError('Isolated worker schema qualification failed:\n'+result.stderr[-2000:])
+            if not result.stdout.lstrip().startswith('{'):
+                raise RuntimeError('Isolated worker schema qualification failed:\n'+result.stdout[-2000:])
             report = json.loads(result.stdout)
             print(json.dumps(report, sort_keys=True))
         finally:
