@@ -875,25 +875,27 @@ end
 -- are read once per worker; a value that is refused is logged and the default applies.
 local limit_key_function
 
-client_limit_key = function(address)
-    if not limit_key_function then
-        local prefix, refused_prefix = client_keys.prefix(os.getenv("EDGE_IPV6_RATE_PREFIX"))
-        if refused_prefix then ngx.log(ngx.ERR, "EDGE_IPV6_RATE_PREFIX must be a whole number from 32 to 128; using ", client_keys.DEFAULT_PREFIX) end
-        local exceptions, refused = client_keys.exceptions(os.getenv("EDGE_IPV6_EXACT_CIDRS"), packed_address)
-        if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
-        local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
-        -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
-        local memo = require("resty.lrucache").new(4096)
-        limit_key_function = function(value)
-            if value == nil then return compute(value) end
-            local key = memo:get(value)
-            if key == nil then
-                key = compute(value)
-                memo:set(value, key)
-            end
-            return key
+local function build_limit_key_function()
+    local prefix, refused_prefix = client_keys.prefix(os.getenv("EDGE_IPV6_RATE_PREFIX"))
+    if refused_prefix then ngx.log(ngx.ERR, "EDGE_IPV6_RATE_PREFIX must be a whole number from 32 to 128; using ", client_keys.DEFAULT_PREFIX) end
+    local exceptions, refused = client_keys.exceptions(os.getenv("EDGE_IPV6_EXACT_CIDRS"), packed_address)
+    if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
+    local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
+    -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
+    local memo = require("resty.lrucache").new(4096)
+    return function(value)
+        if value == nil then return compute(value) end
+        local key = memo:get(value)
+        if key == nil then
+            key = compute(value)
+            memo:set(value, key)
         end
+        return key
     end
+end
+
+client_limit_key = function(address)
+    if not limit_key_function then limit_key_function = build_limit_key_function() end
     return limit_key_function(address)
 end
 
@@ -3008,6 +3010,13 @@ local function apply_header_changes(changes, apply, budget)
     return budget
 end
 
+-- A function that creates a closure cannot be compiled by LuaJIT, so the two appliers exist once.
+function M.set_request_header(name, value)
+    if value then ngx.req.set_header(name, value) else ngx.req.clear_header(name) end
+end
+
+function M.set_response_header(name, value) ngx.header[name] = value end
+
 local function request_header_rules(rules, request)
     local list = type(rules) == "table" and rules.headers
     if type(list) ~= "table" then return end
@@ -3017,9 +3026,7 @@ local function request_header_rules(rules, request)
         if index > REQUEST_RULES_PER_TYPE or budget <= 0 then break end
         local action = type(rule) == "table" and rule.action
         if type(action) == "table" and request_rule_matches(rule, request, true) then
-            budget = apply_header_changes(action.request, function(name, value)
-                if value then ngx.req.set_header(name, value) else ngx.req.clear_header(name) end
-            end, budget)
+            budget = apply_header_changes(action.request, M.set_request_header, budget)
             if type(action.response) == "table" and #action.response > 0 then responding[#responding + 1] = tostring(rule.id) end
             note_request_rule("header", rule.id)
         end
@@ -3045,7 +3052,7 @@ function M.response_header_rules()
     for index, rule in ipairs(list) do
         if index > REQUEST_RULES_PER_TYPE or budget <= 0 then break end
         if type(rule) == "table" and wanted[tostring(rule.id)] and type(rule.action) == "table" then
-            budget = apply_header_changes(rule.action.response, function(name, value) ngx.header[name] = value end, budget)
+            budget = apply_header_changes(rule.action.response, M.set_response_header, budget)
         end
     end
 end
@@ -3363,6 +3370,10 @@ function M.receive_body_within_limit(limits)
     if length and length > (tonumber(limits.maximum_request_body_size) or 8388608) then return true end
     local remaining = duration - (ngx.now() - ngx.req.start_time())
     if remaining <= 0 then return false end
+    return M.read_body_within(remaining)
+end
+
+function M.read_body_within(remaining)
     local reader = ngx.thread.spawn(function() ngx.req.read_body(); return true end)
     -- A request whose body has already arrived, or that has none, needs no timer.
     if coroutine.status(reader) == "zombie" then return ngx.thread.wait(reader) end
@@ -3565,6 +3576,10 @@ M.patch_set = M.VIRTUAL_PATCHES.load("/etc/cdnfoundry/virtual-patches.json")
 function M.virtual_patch(config, security)
     local chosen = security.virtual_patches
     if type(chosen) ~= "table" or not M.patch_set then return nil end
+    return M.apply_virtual_patches(config, chosen)
+end
+
+function M.apply_virtual_patches(config, chosen)
     local off = {}
     for _, id in ipairs(chosen.off or {}) do off[tostring(id)] = true end
     local headers
@@ -4427,8 +4442,10 @@ end
 -- A failure falls back to the address itself, so a key problem can only weaken the grouping, never stop a request.
 -- Nginx evaluates this before any request phase of the runtime. Behind a domain's own trusted proxies the client is the address those
 -- proxies forward, so their visitors are not counted as one client; for every other connection it is the connection address.
+function M.served_config() return state.hosts[M.request_host()] end
+
 function M.client_limit_key(address)
-    local resolved, config = pcall(function() return state.hosts[M.request_host()] end)
+    local resolved, config = pcall(M.served_config)
     local security = resolved and config and config.security
     if type(security) == "table" then
         local found, client = pcall(client_address, security)
