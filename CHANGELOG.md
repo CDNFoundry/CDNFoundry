@@ -75,6 +75,8 @@ single source of truth; `make version-check` enforces it.
   `/api/ready` now also names the cache.
 - **Security events are counted correctly after an edge cell restarts** or stops reporting for a while. New events could be
   missed, and old ones counted twice. Upgrade the control plane and the edge nodes.
+- **A refusal by the managed WAF always names the WAF as its rule.** When the part of a cell that scores requests did not answer, a
+  request that the WAF then refused was recorded without a rule.
 - **DMARC and DKIM records can be added.** Every name with an underscore was refused, except for SRV records, so a domain could
   not publish `_dmarc` or `selector._domainkey`. TXT, CNAME and NS records now accept them. See
   [DNS records](docs/reference/dns-records.md#zone-wide-validation).

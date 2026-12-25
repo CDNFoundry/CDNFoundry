@@ -4419,6 +4419,8 @@ local function record_waf_outcome()
     ngx.var.cdn_waf_score = tostring(math.max(1, math.min(100, tonumber(waf.inbound_threshold) or 5)))
     ngx.var.cdn_security_action = "block"
     ngx.var.cdn_security_reason = "waf_block"
+    -- A patch or a list that only logged the request left its own name here; the refusal is the WAF's, as when the score decides.
+    ngx.var.cdn_security_rule = "waf"
 end
 
 -- The key Nginx's own per-client request and connection limits count under; it runs in the rewrite phase, before those limits.

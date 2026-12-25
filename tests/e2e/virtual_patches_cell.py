@@ -350,12 +350,28 @@ def main() -> None:
             output = run("docker", "logs", CELL).stderr
             assert "attempt to" not in output and "stack traceback" not in output, output[-4000:]
 
+            # The scoring listener is down: the patch logs, and the inline engine then refuses the same request. The refusal is the WAF's.
+            run("docker", "rm", "-f", CELL)
+            write_runtime(temporary / "active.json", configuration(origin), {}, "e2e-patches-inline", 3)
+            start_cell(temporary, ["-e", "EDGE_SCORE_SOCKET=unix:/tmp/no-such-listener.sock"])
+            wait_ready(client)
+            for family in (4, 6):
+                target = SAMPLES[FIRST]["attack"][0]["target"]
+                assert client.get(family, "waf.patch.test", target, f"check/{family}/inline-patch")["status"] != 403
+                assert client.get(family, "waf.patch.test", target + "?q=%3Cscript%3Ealert(1)%3C/script%3E", f"check/{family}/inline-both")["status"] == 403
+            rows = rows_by_agent()
+            for family in (4, 6):
+                patched, both = rows[f"check/{family}/inline-patch"], rows[f"check/{family}/inline-both"]
+                assert (patched["security_reason"], patched["waf_action"], patched["waf_body_limit"]) == ("virtual_patch_log", "pass", "scoring_failed"), patched
+                assert (both["security_action"], both["security_reason"], both["waf_action"], both["waf_rule_id"], both["security_rule"]) == ("block", "waf_block", "block", 949110, "waf"), both
+            print("with the scoring listener down, a refusal of the inline engine after a logged patch is recorded as the WAF's")
+
             # A set the cell cannot use is never half used: it serves without patches.
             run("docker", "rm", "-f", CELL)
             broken = temporary / "virtual-patches.json"
             broken.write_text('{"schema_version":1,"patches":[{"id":"CVE-2099-0001","groups":[[{"z":["URI"],"t":[],"m":"regex","p":"("}]]}]}')
             broken.chmod(0o644)
-            write_runtime(temporary / "active.json", configuration(origin), {}, "e2e-patches-3", 3)
+            write_runtime(temporary / "active.json", configuration(origin), {}, "e2e-patches-4", 4)
             start_cell(temporary, ["-v", f"{broken}:/etc/cdnfoundry/virtual-patches.json:ro"])
             wait_ready(client)
             assert client.request(4, "block.patch.test", SAMPLES[FIRST]["attack"][0])["status"] != 403
