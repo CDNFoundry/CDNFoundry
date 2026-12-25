@@ -490,7 +490,7 @@ a diagram.
 Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23. All
 four steps, the pool screens and API, and the failover reporting are built. The real-cell test `origin_pools_cell.py` passed
 over IPv4 and IPv6, with country steering, origin certificate checks and failover. The browser spec passed in both themes and
-widths (25 December 2026). Open gates: the handbook screenshot, and the latency budget on the benchmark host. The panel shows no health per origin, and an origin that fails
+widths (25 December 2026). Open gate: the latency budget on the benchmark host. The panel shows no health per origin, and an origin that fails
 inside a pool which can still serve raises no event.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
@@ -515,7 +515,7 @@ Status: **implemented on `dev`, off by default** (24 December 2026), planned for
 without URL scanning. Own data, public threat lists and outside domain lookups are built. By owner decision all stored-event
 parts of one search share one 4 s ClickHouse budget, so at 10 million rows an administrator's network search over all domains
 can show parts as unavailable; such a search reaches back 24 hours. The browser spec passed in both themes and widths
-(25 December 2026). Open gate: the handbook screenshot.
+(25 December 2026), and the handbook shows it.
 
 Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
 administrators read through the API only. No screen answers "who is this and what did it do".
@@ -584,7 +584,7 @@ block actions of FEAT-13, which depend on it. Admitted by the owner on 2026-12-2
   agent's Go tests, the contract tests, PHPStan and the documentation check. A local comparison of the cell CPU per request, off
   and on, showed no difference above the noise.
 - **Browser:** `verified-crawlers.spec.ts` passed in both themes and widths (24 December 2026).
-- **Not run:** the handbook screenshots, the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell
+- **Not run:** the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell
   together.
 
 | Field | Content |
