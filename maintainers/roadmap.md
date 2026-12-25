@@ -910,8 +910,23 @@ keeps its own answer.
 
 ### FEAT-26: the Investigate page opens with a summary
 
-Status: **in progress, planned for 2.12.0**. Admitted by the owner on 2026-12-24. The owner approved the drawing on 2026-12-25:
-three totals, and the top five client networks, hostnames, AS numbers and rules, without a table of countries. It extends FEAT-12.
+Status: **implemented on `dev`** (2026-12-25), planned for 2.12.0. Admitted by the owner on 2026-12-24. The owner approved the drawing on
+2026-12-25: three totals, and the top five client networks, hostnames, AS numbers and rules, without a table of countries. It extends
+FEAT-12. The summary reads a new ClickHouse rollup of refused requests by hour, `refused_hourly`, kept for 7 days.
+
+Tests passed on 2026-12-25: the Investigate PHP tests, PHPStan, Pint, `clickhouse_migrations.py`, `clickhouse_upgrade.py`,
+`clickhouse_roles.py`, `sampled_rows_parity.py`, `clickhouse_cluster.py`, and `investigate.spec.ts` in both themes and sizes. Cost with
+`investigate_query_cost.py`, 10 million requests, 2 % refused, ClickHouse with 1 GB and 2 CPUs, two queries for each viewer:
+
+| Requests spread over | Administrator | Domain user |
+| --- | --- | --- |
+| One day (`--one-day`) | 628 ms, 224,868 rows, 8 MiB | 81 ms, 24,576 rows, 6 MiB |
+| 7 days | 235 ms, 237,995 rows, 6 MiB | 102 ms, 36,478 rows, 5 MiB |
+
+The kept result answers without a query. Not measured: a day in which most requests are refused, which makes the rollup much larger.
+The 7-day run as a whole still fails on one search of FEAT-12, not on the summary: an administrator's search for a /24 over all
+domains takes 3.7 to 4.0 s against its budget of 4 s, so the newest requests and the DNS count can show as unavailable. The guide says
+so for very wide searches. Reading its breakdowns in one query instead of several is the likely fix.
 
 Today the Investigate page opens with a search box and one line of help. The rest is empty until you search, so you have to know
 already what to look for.
