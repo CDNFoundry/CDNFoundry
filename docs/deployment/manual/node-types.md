@@ -430,7 +430,7 @@ Then, on each edge of the region, set `EDGE_HUBS=<hub edge id>=https://192.0.2.4
 
 ## Object store {#object-store}
 
-An S3 store for the change log and, optionally, DNS snapshots. It is optional: without it the control plane serves the log from PostgreSQL. Read [object store](../../operations/object-store.md) for the choices. In all cases set on the control node `OBJECT_STORE_ENABLED=true`, `OBJECT_STORE_ENDPOINT`, `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY`, `OBJECT_STORE_BUCKET` (`cdnfoundry-change-log`), then run `dc exec core php artisan cdnf:change-log:republish` once.
+An S3 store for the change log and, optionally, DNS snapshots. It is optional: without it the control plane serves the log from PostgreSQL. Read [object store](../../operations/object-store.md) for the choices. In all cases set on the control node `OBJECT_STORE_ENABLED=true`, `OBJECT_STORE_ENDPOINT`, `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY`, `OBJECT_STORE_BUCKET` (`cdnfoundry-change-log`). Start the store first (below), then follow [the last two commands](#object-store-finish).
 
 **External service:** set the endpoint (`https://...`), bucket, region and keys. Run no store container.
 
@@ -483,6 +483,15 @@ dc --profile object-store-balancer up -d --wait      # each control node
 ```
 
 **Check:** `dc --profile object-store-node exec object-store-node wget -qO- http://127.0.0.1:9333/cluster/status` on a master lists a leader. Adding, removing, and replacing members changes replication; do it with the commands in [object store](../../operations/object-store.md), or repeat their steps with `weed shell`.
+
+### In every case, last {#object-store-finish}
+
+On a control node, recreate the control services so they read the `OBJECT_STORE_*` values, and write the existing log to the store once:
+
+```bash
+dc --profile control up -d --wait --wait-timeout 300
+dc --profile control exec -T core php artisan cdnf:change-log:republish
+```
 
 ## Usage database {#usage-database}
 
