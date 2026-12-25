@@ -482,7 +482,7 @@ is fixed by upgrading to a newer release on [Upgrade](#upgrade).
 
 **Where:** **Nodes**, **Network**. **Who:** whoever runs Fleet web on the workstation.
 
-The page has forms for the [private network](node-connections.md) (show the plan, set it up, check the
+The forms stand under headings. The page has forms for the [private network](node-connections.md) (show the plan, set it up, check the
 links, renew keys, undo, turn off), [host network mode](edge-host-network.md) and HTTP/3 on an edge host, the
 [packet filter](fleet-engine.md#packet-filter), one [cache per PoP](peer-cache.md), and the
 [regional cache tier](cache-tier.md) (show it, add a host, remove a host). Changes that cut open

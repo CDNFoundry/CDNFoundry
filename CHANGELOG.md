@@ -40,8 +40,8 @@ single source of truth; `make version-check` enforces it.
 - **Everything Fleet can do, in Fleet web.** Every command and option of the command line now has a form in Fleet web: database
   failover, the private network, host network mode, the packet filter, the clusters, upgrades and more. The few options that
   cannot have a form, such as a path on your computer, are left out with a written reason. A form that changes something asks you to type a word first.
-  After you add the nodes for a feature, the Overview offers the next step. The forms of the Databases page stand under
-  headings. See [Fleet web](docs/operations/fleet-web.md).
+  After you add the nodes for a feature, the Overview offers the next step. The forms of the Databases and Network
+  pages stand under headings. See [Fleet web](docs/operations/fleet-web.md).
 
 - **Logs to OpenTelemetry tools.** Log push can send a domain's logs in the OpenTelemetry format (OTLP over HTTPS) to a Collector
   or another tool that reads it, with up to ten headers for its API key. Off by default. See

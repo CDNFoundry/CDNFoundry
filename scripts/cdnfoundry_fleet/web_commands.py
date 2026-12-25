@@ -508,7 +508,7 @@ def on_page(page: str, role: str = "") -> list[Command]:
     return [c for c in COMMANDS if c.page == page and (not c.roles or role in c.roles)]
 
 
-# The Databases page has the most forms, so they stand under headings. Under each: look first, then change, then undo or turn off.
+# The Databases and Network pages have the most forms, so they stand under headings. Under each: look first, then change, then undo or turn off.
 DATABASE_GROUPS: dict[str, tuple[str, ...]] = {
     "Automatic failover and pooling": ("database-status", "database-plan", "database-enable", "database-disable", "database-switchover", "database-pooler", "database-rollback"),
     "Members of the database cluster": ("database-add-replica", "database-remove-replica", "database-replace"),
@@ -519,11 +519,20 @@ DATABASE_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 
+NETWORK_GROUPS: dict[str, tuple[str, ...]] = {
+    "Private network": ("network-status", "network-plan", "network-apply", "network-rotate", "network-rollback", "network-disable"),
+    "Host network mode and HTTP/3": ("host-network-status", "host-network-enable", "host-network-disable", "host-network-enable-http3", "host-network-disable-http3"),
+    "Packet filter": ("packet-filter-status", "packet-filter-enable", "packet-filter-disable"),
+    "One cache per PoP": ("peer-cache-status", "peer-cache-address", "peer-cache-enable", "peer-cache-disable"),
+    "Regional cache tier": ("cache-tier-status", "cache-tier-add", "cache-tier-remove"),
+}
+
+
 def under_headings(commands: list[Command]) -> list[tuple[str, list[Command]]]:
     """The forms of a page as (heading, forms). Forms that no heading names come first, without one."""
-    named = {key for keys in DATABASE_GROUPS.values() for key in keys}
+    named = {key for keys in (DATABASE_GROUPS | NETWORK_GROUPS).values() for key in keys}
     found = [("", [c for c in commands if c.key not in named])]
-    found += [(heading, [c for key in keys for c in commands if c.key == key]) for heading, keys in DATABASE_GROUPS.items()]
+    found += [(heading, [c for key in keys for c in commands if c.key == key]) for heading, keys in (DATABASE_GROUPS | NETWORK_GROUPS).items()]
     return [(heading, forms) for heading, forms in found if forms]
 
 
