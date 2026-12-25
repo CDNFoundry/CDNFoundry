@@ -93,8 +93,13 @@ that record.
 - **It serves one label.** `anna.example.com` is served. `a.b.example.com` is not:
   its HTTPS connection fails, and a plain HTTP request gets status 421, although DNS
   answers the name. Add a record for that name, or a second wildcard `*.b.example.com`.
-- **An exact name wins.** A record for `www.example.com` keeps its own origin and
-  settings.
+- **An exact name wins.** A proxied record for `www.example.com` keeps its own origin
+  and settings.
+- **A name that exists is left out.** The edges do not serve a name under the wildcard
+  that has other records, or names below it: its HTTPS connection fails, and a plain
+  HTTP request gets status 421. For example, a `TXT` record at `note.example.com`, or
+  an alias `blog.example.com` that points at another name under the wildcard, is not
+  served by `*.example.com`. Give that name a proxied record of its own.
 - **A separately added subdomain is left alone.** When `shop.example.com` is its own
   domain, the parent's wildcard does not serve it.
 - **Host header and SNI.** Set them to the record name, `*.example.com`, to send the

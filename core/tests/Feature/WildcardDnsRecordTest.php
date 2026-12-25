@@ -180,10 +180,15 @@ class WildcardDnsRecordTest extends TestCase
         $hostnames = fn (): array => collect(CompileDomainSnapshot::execute($domain->refresh()->load(['dnsRecords', 'activeTlsCertificate', 'tlsCertificates']), $domain->revision, null, [], $domain->dnsRecords->where('mode', 'proxied')->sortBy('name')->values())['hostnames'])
             ->mapWithKeys(fn (array $host): array => [$host['hostname'] => array_intersect_key($host, ['shadowed' => 1, 'excluded' => 1])])->all();
 
-        $this->assertSame([], array_filter($hostnames()));
+        // `*.shop` and `*.deep.shop` make `shop` and `deep.shop` names that exist, so the wildcard above leaves them out.
+        $before = [
+            '*.example.com' => ['excluded' => ['shop.example.com']],
+            '*.shop.example.com' => ['excluded' => ['deep.shop.example.com']],
+        ];
+        $this->assertSame($before, array_filter($hostnames()));
         $child = Domain::query()->create(['name' => 'shop.example.com', 'display_name' => 'shop.example.com', 'lifecycle_state' => 'pending_verification', 'revision' => 1]);
         // A claim nobody has proved yet takes nothing from the parent.
-        $this->assertSame([], array_filter($hostnames()));
+        $this->assertSame($before, array_filter($hostnames()));
         Queue::fake();
         $child->forceFill(['nameservers_verified_at' => now(), 'lifecycle_state' => 'active'])->save();
         Queue::assertPushed(ReconcileEdgeDomain::class, fn (ReconcileEdgeDomain $job): bool => $job->domainId === $domain->id);
@@ -192,6 +197,33 @@ class WildcardDnsRecordTest extends TestCase
             '*.deep.shop.example.com' => ['shadowed' => true], '*.example.com' => ['excluded' => ['shop.example.com']],
             '*.shop.example.com' => ['shadowed' => true], 'www.example.com' => [],
         ], $hostnames());
+    }
+
+    public function test_a_name_that_exists_is_not_served_by_a_proxied_wildcard(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $this->enableWildcards();
+        $records = "/api/domains/{$domain->id}/dns/records";
+        $this->actingAs($user)->postJson($records, $this->proxied('*'))->assertCreated();
+        $this->actingAs($user)->postJson($records, $this->proxied('www'))->assertCreated();
+        $this->actingAs($user)->postJson($records, ['type' => 'TXT', 'name' => 'note', 'content' => 'own', 'ttl' => 60])->assertCreated();
+        $this->actingAs($user)->postJson($records, ['type' => 'A', 'name' => 'a.branch', 'content' => '192.0.2.1', 'ttl' => 60])->assertCreated();
+        $excluded = function () use ($domain): array {
+            $domain->refresh()->load(['dnsRecords', 'activeTlsCertificate', 'tlsCertificates']);
+            $snapshot = CompileDomainSnapshot::execute($domain, $domain->revision, null, [], $domain->dnsRecords->where('mode', 'proxied')->sortBy('name')->values());
+
+            return collect($snapshot['hostnames'])->firstWhere('hostname', '*.example.com')['excluded'] ?? [];
+        };
+
+        // A name with a record and an empty non-terminal. The proxied name is served by its own entry.
+        $this->assertSame(['branch.example.com', 'note.example.com'], $excluded());
+
+        // An import reaches the edges too.
+        Queue::fake();
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/import", ['zone' => "\$ORIGIN example.com.\nimported 300 IN A 192.0.2.2\n"])->assertOk();
+        Queue::assertPushed(ReconcileEdgeDomain::class);
+        $this->assertContains('imported.example.com', $excluded());
     }
 
     public function test_certificates_and_purge_of_wildcard_hostnames(): void

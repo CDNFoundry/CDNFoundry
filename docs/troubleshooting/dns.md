@@ -61,6 +61,9 @@ causes:
   it is more than one label below the wildcard, such as `a.b.example.com` under
   `*.example.com`. Add a record for it.
 - *A \* can only be the whole first label*: use `*` or `*.shop`, not `a*`.
+- A name under a proxied wildcard has another record, or names below it, and fails
+  over HTTPS or gets status 421: the wildcard does not serve a name that exists. Add
+  a proxied record for it.
 - A name returns no answer although the wildcard exists: the name, or a name below
   it, has a record of its own. This is how DNS works
   ([RFC 4592](https://www.rfc-editor.org/rfc/rfc4592)). Add the missing record type

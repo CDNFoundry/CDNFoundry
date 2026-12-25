@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\DomainLifecycleState;
 use App\Jobs\ReconcileEdgeDomain;
+use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\Edge;
 
@@ -21,16 +22,45 @@ final class WildcardHosts
     }
 
     /**
-     * How subdomains limit one wildcard: `shadowed` when the whole of it lies inside one of them, otherwise the names
-     * under it that are the apex of one.
+     * The names that exist in the zone one label below each of the given points: a name with a record of its own, or
+     * with names below it. RFC 4592 keeps such a name from the wildcard. A proxied record is left out, because its exact
+     * name is served before any wildcard.
+     *
+     * @param  iterable<mixed>  $records  every record of the domain, as DnsRecord models
+     * @param  list<string>  $points
+     * @return array<string, list<string>>
+     */
+    public static function takenNames(iterable $records, array $points): array
+    {
+        $wanted = array_fill_keys($points, true);
+        $taken = [];
+        foreach ($records as $record) {
+            /** @var DnsRecord $record */
+            $labels = explode('.', $record->name);
+            for ($position = 0; $position < count($labels) - 1; $position++) {
+                $point = implode('.', array_slice($labels, $position + 1));
+                if (! isset($wanted[$point]) || $labels[$position] === '*' || ($position === 0 && $record->mode === 'proxied')) {
+                    continue;
+                }
+                $taken[$point][$labels[$position].'.'.$point] = true;
+            }
+        }
+
+        return array_map(array_keys(...), $taken);
+    }
+
+    /**
+     * What one wildcard does not serve: `shadowed` when the whole of it lies inside a subdomain, otherwise the names
+     * under it that already exist or are the apex of a subdomain.
      *
      * @param  list<string>  $childZones
+     * @param  list<string>  $takenNames
      * @return array{shadowed?: true, excluded?: list<string>}
      */
-    public static function limits(string $wildcard, array $childZones): array
+    public static function limits(string $wildcard, array $childZones, array $takenNames = []): array
     {
         $point = substr($wildcard, 2);
-        $excluded = [];
+        $excluded = $takenNames;
         foreach ($childZones as $child) {
             if ($point === $child || str_ends_with($point, '.'.$child)) {
                 return ['shadowed' => true];
@@ -39,6 +69,9 @@ final class WildcardHosts
                 $excluded[] = $child;
             }
         }
+
+        $excluded = array_values(array_unique($excluded));
+        sort($excluded);
 
         return $excluded === [] ? [] : ['excluded' => $excluded];
     }

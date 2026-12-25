@@ -116,8 +116,9 @@ local geoip = require "geoip"
 -- The configuration that serves a requested name, and the name it is served under: the exact hostname first, then the
 -- wildcard that covers its first label. Everything counted or remembered per hostname uses the served name, so a client
 -- that invents names under a wildcard adds no state of its own. Only rules, the cache key and the origin see the
--- requested name. A `*` from a client names nothing, and the apex of a subdomain added as its own domain is never
--- answered by the parent's wildcard.
+-- requested name. A `*` from a client names nothing. A name that has records of its own, or is the apex of a subdomain
+-- added as its own domain, is never answered by the wildcard.
+M.EXCLUDED = setmetatable({}, {__mode = "k"})
 function M.lookup(name)
     if not name or name == "" or name:find("*", 1, true) then return nil, name end
     -- Several phases of one request ask for the same invented name; the last wildcard answer is kept until the state changes.
@@ -130,8 +131,16 @@ function M.lookup(name)
     local wildcard = "*" .. rest
     config = state.hosts[wildcard]
     if not config then return nil, name end
-    for _, excluded in ipairs(config.wildcard_excluded or {}) do
-        if excluded == name then return nil, name end
+    local excluded = config.wildcard_excluded
+    if excluded then
+        -- A domain can have thousands of names of its own, so the list is turned into a set once per loaded record.
+        local set = M.EXCLUDED[config]
+        if not set then
+            set = {}
+            for _, taken in ipairs(excluded) do set[taken] = true end
+            M.EXCLUDED[config] = set
+        end
+        if set[name] then return nil, name end
     end
     M.LAST_WILDCARD = {state = state, name = name, config = config, served = wildcard}
     return config, wildcard
