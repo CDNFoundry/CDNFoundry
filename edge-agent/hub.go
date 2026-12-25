@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +30,8 @@ import (
 
 const (
 	hubIndexFile        = "hub-index.json"
+	hubBaseFile         = "hub-base.json"
+	hubSnapshotKeep     = 30 * time.Second
 	hubHeartbeatEvery   = 30 * time.Second
 	hubMaxWaiters       = 2000
 	hubUpstreamFetches  = 8
@@ -47,12 +51,17 @@ type hub struct {
 
 	purges *hubPurgeLog
 
-	mu          sync.Mutex
-	index       []segmentRange // verified segments, oldest first, bounded
-	indexKeep   int
-	rotation    json.RawMessage
-	changed     chan struct{}
-	certificate atomic.Pointer[tls.Certificate]
+	mu    sync.Mutex
+	index []segmentRange // verified segments, oldest first, bounded
+	// base is where the hub started when the log before it was removed: the position of a snapshot.
+	base chainPosition
+	// snapshot is the last snapshot list read from upstream and verified, served while upstream cannot be reached.
+	snapshotBody []byte
+	snapshotAt   time.Time
+	indexKeep    int
+	rotation     json.RawMessage
+	changed      chan struct{}
+	certificate  atomic.Pointer[tls.Certificate]
 
 	verifyMu       sync.Mutex
 	waiters        atomic.Int64
@@ -98,7 +107,17 @@ func (h *hub) indexPath() string {
 	return filepath.Join(env("EDGE_HUB_CACHE_DIR", "/var/lib/cdnfoundry/hub"), hubIndexFile)
 }
 
+func (h *hub) basePath() string {
+	return filepath.Join(filepath.Dir(h.indexPath()), hubBaseFile)
+}
+
 func (h *hub) loadIndex() {
+	if stored, err := os.ReadFile(h.basePath()); err == nil {
+		var base chainPosition
+		if json.Unmarshal(stored, &base) == nil && hexDigest.MatchString(base.Digest) {
+			h.base = base
+		}
+	}
 	body, err := os.ReadFile(h.indexPath())
 	if err != nil {
 		return
@@ -123,7 +142,7 @@ func (h *hub) position() chainPosition {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.index) == 0 {
-		return chainPosition{}
+		return h.base
 	}
 	last := h.index[len(h.index)-1]
 	return chainPosition{Sequence: last.Last, Digest: last.Digest}
@@ -251,6 +270,9 @@ func (h *hub) pollOnce(ctx context.Context) (bool, error) {
 		}
 	}
 	for _, descriptor := range list.Data {
+		if checkChain(h.position(), descriptor) != nil && h.startFromSnapshot(ctx) {
+			return true, nil
+		}
 		if err := h.fetchAndAccept(ctx, descriptor); err != nil {
 			h.refused.Add(1)
 			return false, err
@@ -286,6 +308,77 @@ func (h *hub) fetchAndAccept(ctx context.Context, descriptor segmentRange) error
 		return fmt.Errorf("refused segment %d: %w", descriptor.First, err)
 	}
 	return h.accept(segment, response.Body)
+}
+
+// startFromSnapshot moves the hub past segments that retention removed: it drops its index and follows from the
+// position of a newer snapshot. Readers behind it load that snapshot too.
+func (h *hub) startFromSnapshot(ctx context.Context) bool {
+	body, err := h.snapshot(ctx, true)
+	if err != nil {
+		return false
+	}
+	snapshot, err := h.verifySnapshot(body)
+	if err != nil || snapshot.Sequence <= h.position().Sequence {
+		return false
+	}
+	base := snapshot.position()
+	if atomicJSON(h.basePath(), base) != nil || atomicJSON(h.indexPath(), []segmentRange{}) != nil {
+		return false
+	}
+	h.mu.Lock()
+	h.base, h.index = base, nil
+	h.mu.Unlock()
+	logger.Info("hub follows the change log from a snapshot", "event", "hub_snapshot_base", "edge_id", h.c.id.EdgeID, "sequence", base.Sequence)
+	return true
+}
+
+// snapshot returns the newest signed snapshot list, read from upstream at most every half minute.
+func (h *hub) snapshot(ctx context.Context, fresh bool) ([]byte, error) {
+	h.mu.Lock()
+	body, at := h.snapshotBody, h.snapshotAt
+	h.mu.Unlock()
+	if !fresh && body != nil && time.Since(at) < hubSnapshotKeep {
+		return body, nil
+	}
+	read, err := h.readThrough(ctx, "snapshot", func() ([]byte, error) {
+		fetchContext, cancel := context.WithTimeout(ctx, relayRequestTimeout)
+		defer cancel()
+		response, err := h.upstream.get(fetchContext, snapshotPath, maxListBytes)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := h.verifySnapshot(response.Body); err != nil {
+			return nil, err
+		}
+		h.mu.Lock()
+		h.snapshotBody, h.snapshotAt = response.Body, time.Now()
+		h.mu.Unlock()
+		return response.Body, nil
+	})
+	var status *httpStatusError
+	if err != nil && body != nil && !(errors.As(err, &status) && status.Code == http.StatusNotFound) {
+		return body, nil
+	}
+	return read, err
+}
+
+func (h *hub) verifySnapshot(body []byte) (verifiedSnapshot, error) {
+	h.verifyMu.Lock()
+	defer h.verifyMu.Unlock()
+	return parseSnapshot(body, h.c.trustedSigningKeys())
+}
+
+func (h *hub) serveSnapshot(w http.ResponseWriter, r *http.Request) {
+	body, err := h.snapshot(r.Context(), false)
+	sum := sha256.Sum256(body)
+	if err == nil {
+		// It changes when a newer one is written, so a reader may not keep it.
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
+		_, _ = w.Write(body)
+		return
+	}
+	h.writeImmutable(w, r, nil, err, nil)
 }
 
 // runPrefetch warms the cache with the objects of each new segment, a few at a time, so agents hit the cache.
@@ -423,6 +516,7 @@ func (h *hub) tlsConfig() *tls.Config {
 func (h *hub) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /edge/v1/change-log/segments", h.serveList)
+	mux.HandleFunc("GET "+snapshotPath, h.serveSnapshot)
 	mux.HandleFunc("GET /edge/v1/change-log/segments/{first}", h.serveSegment)
 	mux.HandleFunc("GET /edge/v1/change-log/objects/{digest}", h.serveObject)
 	mux.HandleFunc("GET /edge/v1/purge-log", h.servePurges)

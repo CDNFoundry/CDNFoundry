@@ -36,7 +36,8 @@ const (
 )
 
 type logApplier struct {
-	store *runtimeStore
+	store     *runtimeStore
+	directory string
 	// hostID is this host: of the host locations in the log it needs only its own.
 	hostID string
 	// sharedGeneration changes whenever a shared object (anything but a domain) changes, so a reader holding
@@ -115,7 +116,7 @@ func openLogApplier(directory, hostID string) (*logApplier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &logApplier{store: store, hostID: hostID, sharedGeneration: 1}, nil
+	return &logApplier{store: store, directory: directory, hostID: hostID, sharedGeneration: 1}, nil
 }
 
 func (a *logApplier) close() { a.store.close() }

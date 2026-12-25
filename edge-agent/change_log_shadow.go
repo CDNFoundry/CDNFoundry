@@ -123,7 +123,11 @@ func (c *client) configureLogApply() error {
 	if !c.changeLog.enabled() {
 		return errors.New("EDGE_STORE_FROM_CHANGE_LOG requires EDGE_HUBS, because the agent follows the log it applies")
 	}
-	applier, err := openLogApplier(filepath.Join(c.dir, "change-log-state"), c.id.EdgeID)
+	directory := filepath.Join(c.dir, logStateDirectory)
+	if err := recoverLogState(directory); err != nil {
+		return err
+	}
+	applier, err := openLogApplier(directory, c.id.EdgeID)
 	if err != nil {
 		return err
 	}
