@@ -10,6 +10,11 @@ The scenario follows the phase exit list: single node, add-standby on a running 
 active node, promote, refusal while the old node serves, return of the old node, rejoin, planned
 switchover, a mismatched key, and removal.
 
+With `--application` one application node (10.77.0.3) joins before the standby, and every promotion also checks that
+it followed the active node: its services run against the new database, one scheduler holds the lease, and the gateway
+sends it requests again. `--no-host-firewall` replaces the firewall step of each bundle with a no-op, for a lab on a
+host whose own firewall must not change.
+
 Needs: Docker with Compose, root, `ip`, `openssl`, and images tagged ghcr.io/cdnfoundry/cdnfoundry-*:ha-test
 (`docker buildx bake -f docker-bake.hcl core web edge-control edge-agent mmdb-updater --load` with those tags).
 The pinned third-party images are pulled when missing. Nothing is removed from any existing Docker volume;
@@ -38,6 +43,8 @@ RELEASE = "ha-test"
 OPERATOR = "ha.test"
 EDGE_NAME = "pop-ha"
 STATUS_PORT = 18099
+APPLICATION = "app-a"
+APPLICATION_ADDRESS = "10.77.0.3"
 
 
 def dial(node: str) -> str:
@@ -57,6 +64,7 @@ class Lab:
         self.token = ""
         self.edge_id = ""
         self.status_server: http.server.HTTPServer | None = None
+        self.application = APPLICATION in ADDRESS
 
     # -- process helpers ---------------------------------------------------------------------------------
 
@@ -109,6 +117,9 @@ class Lab:
             base = index * 10
             networks = {name: {"ipam": {"config": [{"subnet": f"10.88.{base + offset}.0/24"}]}} for offset, name in enumerate(("control", "ingress", "dns-private", "telemetry", "egress"))}
             (self.directory / node).mkdir(parents=True, exist_ok=True)
+            if node == APPLICATION:
+                (self.directory / node / "compose.override.yml").write_text(json.dumps({"networks": networks}))
+                continue
             # Caddy also publishes 8444 for telemetry; the development stack on this host already holds it.
             ports = [f"{ADDRESS[node]}:80:80/tcp", f"{ADDRESS[node]}:443:443/tcp"]
             if FAMILY == 6:
@@ -130,7 +141,8 @@ class Lab:
         self.fleet("add-node", "--node", "control-a", "--role", "control", "--region", "global", "--location", "site-a", "--public-ipv4", ADDRESS["control-a"],
                    *(["--public-ipv6", ADDRESS6["control-a"], "--bind-ipv6", ADDRESS6["control-a"]] if FAMILY == 6 else []),
                    "--bind-ipv4", ADDRESS["control-a"], "--extra-env", f"EDGE_CONTROL_BIND={ADDRESS['control-a']}:8443", "--extra-env", f"CONTROL_BIND={ADDRESS['control-a']}:18080",
-                   "--extra-env", f"APP_URL=http://control.{OPERATOR}:18080", "--extra-env", "FPM_NETWORK_SUBNET=10.88.15.0/29", "--extra-env", "EDGE_NETWORK_SUBNET=10.88.16.0/24", *image_environment())
+                   "--extra-env", f"APP_URL=http://control.{OPERATOR}:18080", "--extra-env", "FPM_NETWORK_SUBNET=10.88.15.0/29", "--extra-env", "EDGE_NETWORK_SUBNET=10.88.16.0/24", *image_environment(),
+                   *(["--private-address", ADDRESS["control-a"]] if self.application else []))
 
     def single_node_up(self) -> None:
         self.fleet("render")
@@ -144,6 +156,66 @@ class Lab:
         node = self.state_json()["nodes"]["control-a"]
         runner.push(node, self.bundles / "control-a")
         self.on("control-a", "./start.sh", timeout=3600)
+
+    # -- the application node ----------------------------------------------------------------------------
+
+    def deploy(self, node: str) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from cdnfoundry_fleet import control_cli
+
+        os.environ.update({key: self.env[key] for key in ("HA_LAB_ROOT", "HA_LAB_NODES", "HA_LAB_PROJECT", "HA_LAB_SKIP_FIREWALL") if key in self.env})
+        control_cli.Runner((sys.executable, str(SHELL))).push(self.state_json()["nodes"][node], self.bundles / node)
+        self.on(node, "./start.sh", timeout=3600)
+
+    def add_application_node(self) -> None:
+        self.fleet("add-node", "--node", APPLICATION, "--role", "application", "--region", "global", "--location", "site-a",
+                   "--public-ipv4", APPLICATION_ADDRESS, "--private-address", APPLICATION_ADDRESS,
+                   "--extra-env", "FPM_NETWORK_SUBNET=10.88.35.0/29", "--extra-env", "EDGE_NETWORK_SUBNET=10.88.36.0/24", *image_environment())
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from cdnfoundry_fleet.state import FleetState
+
+        store = FleetState(self.state)
+        with store.locked():
+            # What `add` does once the node answers: it gets requests, and the schedulers elect one of them.
+            with store.transaction() as candidate:
+                candidate["nodes"][APPLICATION]["draining"] = False
+                candidate["features"]["application"] = {"cluster": True}
+        self.fleet("render")
+        self.deploy("control-a")
+        self.run(sys.executable, str(SHELL), f"root@{APPLICATION_ADDRESS}", "true")
+        self.deploy(APPLICATION)
+        self.on("control-a", "docker compose --env-file .env.prod kill -s USR1 caddy")
+
+    def application_php(self, node: str, code: str) -> str:
+        php = 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap(); ' + code
+        return self.on(node, f"docker compose --env-file .env.prod exec -T core php -r {shlex.quote(php)}").stdout.strip().splitlines()[-1]
+
+    def verify_application(self, active: str) -> None:
+        running = set(self.on(APPLICATION, "docker compose --env-file .env.prod ps --services --status running").stdout.split())
+        assert {"core", "web", "horizon", "scheduler"} <= running, running
+        # Its application reaches the database of the active node, and may run workers there.
+        assert self.application_php(APPLICATION, 'echo App\\Models\\ControlPlaneState::current()->active_node ?? "none";') in {active, "none"}
+        assert self.application_php(APPLICATION, 'echo Illuminate\\Support\\Facades\\DB::selectOne("select inet_server_addr() is not null as tcp")->tcp ? "ok" : "no";') == "ok"
+        self.artisan(APPLICATION, "cdnf:control:guard")
+        holder = self.lease(active)
+        assert holder in {active, APPLICATION}, f"the scheduler lease is held by {holder!r}"
+        # The gateway of the active node sends it requests.
+        before = self.web_requests()
+        for _ in range(30):
+            self.run("curl", "-sk", "--max-time", "10", "-o", "/dev/null", "--resolve", f"control.{OPERATOR}:443:{ADDRESS[active]}", f"https://control.{OPERATOR}/api/health")
+        self.wait("the application node to get requests from the gateway", 30, lambda: self.web_requests() > before)
+
+    def lease(self, active: str) -> str:
+        """The holder of the scheduler lease, read from the Valkey instance that holds the locks."""
+        password = self.on(active, "sed -n 's/^requirepass //p' secrets/valkey.conf").stdout.strip()
+        for service in ("redis", "cache"):
+            cli = f"docker compose --env-file .env.prod exec -T -e REDISCLI_AUTH={shlex.quote(password)} {service} valkey-cli"
+            for key in self.on(active, f"{cli} --scan --pattern '*scheduler:leader'").stdout.split():
+                return self.on(active, f"{cli} get {shlex.quote(key)}").stdout.strip().strip('"')
+        return ""
+
+    def web_requests(self) -> int:
+        return self.on(APPLICATION, "docker compose --env-file .env.prod logs --no-color web").stdout.count("GET /api/health")
 
     def create_edge(self) -> None:
         php = (
@@ -231,7 +303,7 @@ class Lab:
         if self.status_server:
             self.status_server.shutdown()
         for node in ADDRESS:
-            self.run(sys.executable, str(SHELL), f"root@{ADDRESS[node]}", "cd /opt/cdnfoundry 2>/dev/null && docker compose --env-file .env.prod --profile control down --remove-orphans", check=False)
+            self.run(sys.executable, str(SHELL), f"root@{ADDRESS[node]}", "cd /opt/cdnfoundry 2>/dev/null && docker compose --env-file .env.prod --profile '*' down --remove-orphans", check=False)
         for address in ADDRESS.values():
             self.run("ip", "addr", "del", f"{address}/32", "dev", "lo", check=False)
         for address in ADDRESS6.values():
@@ -278,13 +350,19 @@ def main() -> int:
     parser.add_argument("--directory", type=pathlib.Path, help="lab directory (default: a new temporary directory)")
     parser.add_argument("--resume-after-standby", metavar="PROJECT", help="continue a kept lab whose standby is already ready (its Compose project prefix)")
     parser.add_argument("--from-step", default="refuse", choices=[name for name, _ in STEPS], help="with --resume-after-standby, the first scenario step to run")
+    parser.add_argument("--application", action="store_true", help="add one application node and check that it follows every promotion")
+    parser.add_argument("--no-host-firewall", action="store_true", help="replace the firewall step of every bundle with a no-op")
     arguments = parser.parse_args()
+    if arguments.application:
+        ADDRESS[APPLICATION] = APPLICATION_ADDRESS
     if arguments.build_images:
         from production_observability import build_images
         build_images(RELEASE)
     global FAMILY
     FAMILY = arguments.family
     lab = Lab(arguments.directory or pathlib.Path(tempfile.mkdtemp(prefix="cdnf-ha-")))
+    if arguments.no_host_firewall:
+        lab.env["HA_LAB_SKIP_FIREWALL"] = "1"
     if arguments.resume_after_standby:
         lab.project = arguments.resume_after_standby
         lab.env["HA_LAB_PROJECT"] = lab.project
@@ -333,6 +411,12 @@ def single_node_and_standby(lab: Lab) -> None:
     lab.start_agent()
     lab.wait("the edge heartbeat", 180, lambda: lab.edge_heartbeat_age("control-a") is not None)
 
+    if lab.application:
+        step("an application node joins the single control node")
+        lab.add_application_node()
+        lab.wait("the application node", 240, lambda: lab.on(APPLICATION, "docker compose --env-file .env.prod exec -T core curl -sf http://web:8080/api/health", check=False).returncode == 0)
+        lab.wait("the application node", 180, lambda: lab.verify_application("control-a") is None)
+
     step("add-standby on a running installation reaches ha: ready")
     started = time.monotonic()
     lab.control("add-standby", ADDRESS["control-b"], "--name", "control-b", "--replication-address", ADDRESS["control-b"], "--active-replication-address", ADDRESS["control-a"],
@@ -345,6 +429,9 @@ def single_node_and_standby(lab: Lab) -> None:
     assert json.loads(lab.control("status").stdout)["ha"] == "ready"
     held = lab.agent_state()
     assert held.get("addresses") == [dial("control-a"), dial("control-b")], held
+    if lab.application:
+        step("the application node moved with the listeners to the ports beside replication")
+        lab.wait("the application node", 180, lambda: lab.verify_application("control-a") is None)
 
 
 
@@ -389,6 +476,9 @@ def step_failover(lab: Lab) -> None:
     state = lab.agent_state()
     assert state["last_good"] == dial("control-b") and state["epoch"] >= 2, state
     assert lab.status("control-b")["edges"]["recent_heartbeat"] == 1
+    if lab.application:
+        step("the application node followed the promoted node")
+        lab.wait("the application node", 180, lambda: lab.verify_application("control-b") is None)
 
 
 def step_old_node_returns(lab: Lab) -> None:
@@ -434,6 +524,9 @@ def step_switchover(lab: Lab) -> None:
     epoch = lab.sql("control-a", "select epoch from control_plane_state")
     assert int(epoch) >= 3, epoch
     assert lab.sql("control-b", "show default_transaction_read_only") == "on"
+    if lab.application:
+        step("the application node followed the switchover")
+        lab.wait("the application node", 180, lambda: lab.verify_application("control-a") is None)
     lab.control("rejoin")
     assert lab.status("control-a")["ha"] == "ready", lab.status("control-a")
 
@@ -456,8 +549,11 @@ def step_remove(lab: Lab) -> None:
     step("remove-standby returns the installation to ha: none")
     lab.control("remove-standby", "--edge-timeout", "300")
     final = lab.state_json()
-    assert final["ha"]["mode"] == "none" and len(final["nodes"]) == 1
-    active = next(iter(final["nodes"]))
+    assert final["ha"]["mode"] == "none" and len(final["nodes"]) == (2 if lab.application else 1)
+    active = next(name for name, node in final["nodes"].items() if node["role"] == "control")
+    if lab.application:
+        step("the application node returned to the usual listener ports")
+        lab.wait("the application node", 180, lambda: lab.verify_application(active) is None)
     assert lab.status(active)["ha"] == "none"
     lab.wait("the agent holds one address", 120, lambda: len(lab.agent_state().get("addresses", [])) == 1)
 
