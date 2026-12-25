@@ -31,6 +31,10 @@ test('the cache form shows example placeholders and plain-words tooltips', async
     expect(await modal.locator('[x-tooltip]').count()).toBeGreaterThanOrEqual(8);
     await expectAccessible(page);
     await expect(modal).toHaveScreenshot('cache-settings-form.png');
+    // The origin shield is the last section of the sheet, below the picture above.
+    const section = modal.locator('.fi-section').filter({ hasText: 'Origin shield' }).last();
+    await section.scrollIntoViewIfNeeded();
+    await expect(section).toHaveScreenshot('cache-origin-shield.png');
 });
 
 // Saving and reading back the settings is proven server-side (FilamentWorkflowTest, CacheApiTest); these browser tests never submit a valid form, so the seeded domain stays unchanged.
