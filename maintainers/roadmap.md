@@ -1352,7 +1352,8 @@ This stage removes the walls. Nothing else reaches the target without it.
   tables, and stored job exceptions cut to 8 KiB. **Not tested yet:** failover across real hosts and two sites, the 10 ms
   target for log and heartbeat queries, and replication lag during a platform-wide recompile. **Not built:** monthly
   partitions. The operations table has a unique partial index and incoming foreign keys that a partitioned table cannot
-  keep, so this needs a planned table rewrite and an owner decision.
+  keep, so this needs a planned table rewrite. **Decision, 25 December 2026:** not in 2.12.0; retention keeps deleting old rows in
+  bounded batches, and partitions return with the qualification fleet that can show they are needed.
 
 ##### PERF-37: compile work in batches
 
