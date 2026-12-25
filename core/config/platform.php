@@ -214,7 +214,7 @@ return [
             'label' => 'DNS records',
             'description' => 'Which names a DNS record may have.',
             'fields' => [
-                'wildcard_records' => ['type' => 'boolean', 'label' => 'Wildcard records', 'default' => false, 'description' => 'Allows names that start with *, such as *.example.com, which answer every name below that point that has no record of its own. Turning it off refuses new and changed wildcard records. Existing ones keep serving and can be deleted.', 'rules' => ['required', 'boolean']],
+                'wildcard_records' => ['type' => 'boolean', 'label' => 'Wildcard records', 'default' => false, 'description' => 'Allows names that start with *, such as *.example.com, which answer every name below that point that has no record of its own. A proxied wildcard serves one label only. Turning it off refuses new and changed wildcard records. Existing ones keep serving and can be deleted.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'account_limits' => [
