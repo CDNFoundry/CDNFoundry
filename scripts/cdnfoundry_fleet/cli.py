@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import control_cli, octane, rollout
+from . import control_cli, design_cli, octane, rollout
 from .rollout import ROLLOUT_MODES
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
@@ -495,10 +495,8 @@ def parser() -> argparse.ArgumentParser:
     hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
     hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
-    topo = sub.add_parser("topology", parents=[command_common], help="review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something")
-    topo.add_argument("topology_action", choices=["review"], help="review lists each rule the design breaks, the change that fixes it, and the next node to add")
-    topo.add_argument("--json", action="store_true", help="Print the result as JSON")
-    topo.add_argument("--offline", action="store_true", help="Do not read the control plane; skip the rules that need its nameserver addresses")
+    topo = sub.add_parser("topology", parents=[command_common], help="review the fleet against the documented placement rules (`review`), compare and choose a design (`suggest`, `choose`), and fill its places (`status`, `propose`, `assign`, `skip`). Nothing is installed or removed. `review` exits 0 when every rule passes, 7 when any rule finds something")
+    design_cli.add_arguments(topo)
     watch = sub.add_parser("watch", parents=[command_common], help="a live table of every host: state, load, memory, disk, and containers")
     watch.add_argument("--interval", type=int, default=10, help="Seconds between readings (minimum 5)")
     watch.add_argument("--once", action="store_true", help="Read once, print, and exit")
@@ -1058,7 +1056,8 @@ def execute(args: argparse.Namespace) -> int:
             print(json.dumps(control_cli.execute(args, store, output_dir, runner=runner), indent=2))
         return EXIT_OK
 
-    with store.locked(exclusive=args.command not in {"list-nodes", "show-start-order", "status", "security", "topology"}):
+    reads = args.command in {"list-nodes", "show-start-order", "status", "security"} or (args.command == "topology" and args.topology_action in design_cli.READ_ONLY)
+    with store.locked(exclusive=not reads):
         if args.command in ENGINE_COMMANDS:
             return _engine_command(args, store, output_dir)
         if args.command == "setup":
@@ -1950,6 +1949,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return EXIT_OK
     if args.command == "network":
         return _network(args, engine)
+    if args.command == "topology" and args.topology_action != "review":
+        return design_cli.run(args, engine, _confirm)
     if args.command == "topology":
         from . import topology
 
