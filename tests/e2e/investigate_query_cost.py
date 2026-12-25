@@ -14,13 +14,18 @@ events hold, and answer again from the kept result without a query. With --one-d
 only the summary is measured, which is its worst case. A few domains and networks then send most requests, as in real traffic, and
 the day is filled with more memory than it is measured with, because merging one partition that fast needs more than 1 GB.
 
-    python3 tests/e2e/investigate_query_cost.py [--rows 10000000] [--index-granularity N] [--one-day]
+    python3 tests/e2e/investigate_query_cost.py [--rows 10000000] [--repeats 5] [--index-granularity N] [--one-day]
+
+Each report is built --repeats times. The table gives the median and the worst time and the load average of the machine, which
+is not reserved for the run. The background merges of the inserts finish before the first report. A report for an IPv4 /24, an IPv6 /48 or an AS number must finish under 4 seconds every time.
 """
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 from pathlib import Path
+import statistics
 import subprocess
 import time
 import uuid
@@ -59,8 +64,8 @@ foreach (['admin' => $admin, 'domain user' => $user] as $role => $viewer) {
         usleep(50000);
     }
 }
-$subjects = %(one_day)s ? [] : ['address' => '%(address)s', 'network' => '%(network)s', 'asn' => 'AS64500', 'request' => '%(request)s', 'url' => 'https://d7.example/p1', 'domain' => 'd7.example'];
-foreach (['24h', '7d'] as $asked) {
+$subjects = %(one_day)s ? [] : ['address' => '%(address)s', 'network' => '%(network)s', 'IPv6 network' => '%(network6)s', 'asn' => 'AS64500', 'request' => '%(request)s', 'url' => 'https://d7.example/p1', 'domain' => 'd7.example'];
+for ($turn = 0; $turn < %(repeats)d; $turn++) foreach (['24h', '7d'] as $asked) {
     foreach (['admin' => $admin, 'domain user' => $user] as $role => $viewer) {
         foreach ($subjects as $type => $value) {
             // A URL or domain reads one domain for anyone, so it is measured once.
@@ -75,7 +80,8 @@ foreach (['24h', '7d'] as $asked) {
                 $states[$part] = $report[$part]['state'];
             }
             echo 'CASE '.json_encode(['case' => "{$type}|{$asked}|{$role}", 'type' => $report['subject']['type'], 'window' => $report['window'],
-                'states' => $states, 'ms' => (int) (($ended - $started) * 1000), 'started' => $started, 'ended' => $ended])."\n";
+                'states' => $states, 'found' => $report['traffic']['totals']['requests'] ?? null, 'load' => sys_getloadavg()[0],
+                'ms' => (int) (($ended - $started) * 1000), 'started' => $started, 'ended' => $ended])."\n";
             // A query the report gave up on may still be running; it must not slow the next case.
             usleep(in_array('unavailable', $states, true) ? 3500000 : 50000);
         }
@@ -110,13 +116,17 @@ def seed(rows: int, seconds: int, skewed: bool = False) -> None:
 
     domain = pick(1000, 8) if skewed else 'cityHash64(number) % 1000'
     asn = f'intDiv({pick(500_000, 4)}, 500)' if skewed else pick(1000, 5)
+    # One address in five is IPv6: 256 of them in each /48, as the IPv4 ones fill each /24.
+    client = pick(500_000, 4)
+    address = (f"if({client} % 5 = 0, IPv6NumToString(IPv6StringToNum(concat('2001:db8:', lower(hex(intDiv({client}, 1280))), '::', lower(hex(intDiv({client}, 5) % 256 + 1))))), "
+               f"IPv4NumToString(toUInt32(754974720 + {client})))")
     for start in range(0, rows, BATCH):
         clickhouse(
             "INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, security_action, security_reason, security_rule, client_ip, country, asn, event_type, request_id, bytes_sent) "
             f"SELECT now64(3) - toIntervalSecond(cityHash64(number, 1) % {seconds}), d, concat('d', toString(d), '.example'), 'GET', concat('/p', toString(cityHash64(number, 2) % 500)), 200, "
             "if(cityHash64(number, 3) % 50 = 0, 'block', 'allow') AS action, "
             "multiIf(action = 'allow', '', cityHash64(number, 7) % 4 = 0, 'challenge_required', cityHash64(number, 7) % 4 = 1, 'client_rate_exceeded', 'waf_block') AS reason, "
-            f"if(reason = 'waf_block', 'waf', ''), IPv4NumToString(toUInt32(754974720 + {pick(500_000, 4)})), 'SG', 64496 + {asn}, 'request', "
+            f"if(reason = 'waf_block', 'waf', ''), {address}, 'SG', 64496 + {asn}, 'request', "
             f"lower(hex(cityHash64(number, 6))), 512 FROM (SELECT number, 1 + {domain} AS d FROM numbers({start}, {min(BATCH, rows - start)})) "
             'SETTINGS max_threads = 1, max_insert_threads = 1, max_block_size = 50000, max_insert_block_size = 50000')
 
@@ -129,11 +139,16 @@ def wait_for_clickhouse() -> None:
     raise AssertionError('ClickHouse did not start')
 
 
-def settle_and_limit() -> None:
-    """Let the background merges of the filled day finish, as they do between the inserts of a day, then measure within 1 GB."""
-    deadline = time.monotonic() + 300
+def settle() -> None:
+    """Wait for the background merges of the inserts to finish, as they do between the inserts of a day."""
+    deadline = time.monotonic() + 600
     while int(clickhouse('SELECT count() FROM system.merges')) > 0 and time.monotonic() < deadline:
         time.sleep(2)
+
+
+def settle_and_limit() -> None:
+    """Let the merges of the filled day finish, then measure within 1 GB."""
+    settle()
     run('docker', 'update', '--memory', '1g', '--memory-swap', '1g', CLICKHOUSE)
     run('docker', 'restart', CLICKHOUSE)
     wait_for_clickhouse()
@@ -159,7 +174,7 @@ def check_summaries(summaries: list[dict]) -> None:
         assert all(summary[part]['state'] == 'ok' for part in parts), summary
         assert int(cost['queries']) == (2 if entry['turn'] == 'read' else 0), cost
         # One domain of a thousand has only a few refused requests in a small run.
-        assert 1 <= len(summary['networks']['items']) <= 5 and all(row['value'].endswith('.0/24') for row in summary['networks']['items']), summary['networks']
+        assert 1 <= len(summary['networks']['items']) <= 5 and all(row['value'].endswith(('.0/24', '/48')) for row in summary['networks']['items']), summary['networks']
         rules = {row['label']: row for row in summary['rules']['items']}
         assert rules and set(rules) <= {'Managed WAF', 'Rate limit', 'Challenge'} and (entry['viewer'] != 'admin' or len(rules) == 3), rules
         # The tables and the totals cover the same hours.
@@ -173,6 +188,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--rows', type=int, default=10_000_000)
     parser.add_argument('--index-granularity', type=int, help='rebuild the two search indexes with this granularity, to compare')
+    parser.add_argument('--repeats', type=int, default=5, help='how often each report is built')
     parser.add_argument('--one-day', action='store_true', help='store every request in the last 24 hours and measure the summary only')
     options = parser.parse_args()
     try:
@@ -204,37 +220,55 @@ def main() -> None:
         assert rolled.split()[0] == raw.split()[0], (rolled, raw)
         if options.one_day:
             settle_and_limit()
+        else:
+            settle()
         stored = int(clickhouse('SELECT count() FROM cdnf.edge_events'))
         print('index|granularity|size bytes|table bytes on disk')
         print(clickhouse("SELECT name, granularity, data_compressed_bytes, (SELECT sum(bytes_on_disk) FROM system.parts WHERE database = 'cdnf' AND table = 'edge_events' AND active) "
                          "FROM system.data_skipping_indices WHERE table = 'edge_events' AND name IN ('client_address', 'request_identity') FORMAT TabSeparated").replace('\t', '|'))
         address, request = clickhouse('SELECT client_ip, request_id FROM cdnf.edge_events WHERE domain_id = 7 ORDER BY request_id LIMIT 1 FORMAT TabSeparated').split('\t')
+        while ':' in address:
+            address, request = clickhouse(f"SELECT client_ip, request_id FROM cdnf.edge_events WHERE domain_id = 7 AND request_id > '{request}' ORDER BY request_id LIMIT 1 FORMAT TabSeparated").split('\t')
         network = address.rsplit('.', 1)[0] + '.0/24'
+        address6 = clickhouse("SELECT client_ip FROM cdnf.edge_events WHERE domain_id = 7 AND position(client_ip, ':') > 0 ORDER BY request_id LIMIT 1")
+        network6 = str(ipaddress.ip_network(f'{address6}/48', strict=False))
         run(*COMPOSE, 'run', '-d', '--no-deps', '--name', CORE, '-e', f'CLICKHOUSE_URL=http://{CLICKHOUSE}:8123', '-e', 'CLICKHOUSE_USER=cdnf',
-            '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_CLUSTER=', '--entrypoint', 'sleep', 'core', '600')
+            '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_CLUSTER=', '--entrypoint', 'sleep', 'core', '1800')
         run('docker', 'update', '--memory', '768m', '--memory-swap', '768m', '--cpus', '2', CORE)
         run('docker', 'network', 'connect', NETWORK, CORE)
         clickhouse('SYSTEM FLUSH LOGS')
-        result = run('docker', 'exec', CORE, 'php', 'artisan', 'tinker', '--execute', PHP % {'address': address, 'network': network, 'request': request, 'one_day': 'true' if options.one_day else 'false'}, check=False)
+        result = run('docker', 'exec', CORE, 'php', 'artisan', 'tinker', '--execute', PHP % {'address': address, 'network': network, 'request': request, 'network6': network6, 'repeats': options.repeats,
+                                                                              'one_day': 'true' if options.one_day else 'false'}, check=False)
         cases = [json.loads(line.removeprefix('CASE ')) for line in result.stdout.splitlines() if line.startswith('CASE ')]
-        assert len(cases) == (0 if options.one_day else 20), (len(cases), result.stdout[-3000:], result.stderr[-3000:])
+        assert len(cases) == (0 if options.one_day else 24 * options.repeats), (len(cases), result.stdout[-3000:], result.stderr[-3000:])
         clickhouse('SYSTEM FLUSH LOGS')
         summaries = [json.loads(line.removeprefix('SUMMARY ')) for line in result.stdout.splitlines() if line.startswith('SUMMARY ')]
         check_summaries(summaries)
-        print(f'stored rows: {stored}\nsearch|asked|viewer|read window|report ms|unavailable parts|queries|most rows one query read|most memory MiB')
+        print(f'stored rows: {stored}\nsearch|asked|viewer|read window|requests found|median ms|worst ms|load average|unavailable parts|queries|most rows one query read|most memory MiB')
         failed = []
+        grouped: dict[str, list[dict]] = {}
         for case in cases:
-            entry = json.loads(clickhouse(
+            grouped.setdefault(case['case'], []).append(case)
+        for name, runs in grouped.items():
+            costs = [json.loads(clickhouse(
                 "SELECT count() AS queries, max(read_rows) AS rows, max(memory_usage) AS memory FROM system.query_log WHERE type != 'QueryStart' AND query_kind = 'Select' "
                 "AND has(tables, 'cdnf.edge_events') AND toUnixTimestamp64Micro(query_start_time_microseconds) BETWEEN "
-                f"{int(case['started'] * 1e6)} AND {int(case['ended'] * 1e6)} FORMAT JSONEachRow"))
-            missing = [part for part, state in case['states'].items() if state == 'unavailable']
-            print(f"{case['case']}|{case['window']}|{case['ms']}|{','.join(missing) or 'none'}|{entry['queries']}|{entry['rows']}|{int(entry['memory']) / 1048576:.0f}")
-            indexed = case['type'] in ('address', 'request')
+                f"{int(case['started'] * 1e6)} AND {int(case['ended'] * 1e6)} FORMAT JSONEachRow")) for case in runs]
+            times = [case['ms'] for case in runs]
+            loads = [case['load'] for case in runs]
+            missing = sorted({part for case in runs for part, state in case['states'].items() if state == 'unavailable'})
+            queries, rows_read = min(int(cost['queries']) for cost in costs), max(int(cost['rows']) for cost in costs)
+            print(f"{name}|{runs[0]['window']}|{runs[0]['found']}|{statistics.median(times):.0f}|{max(times)}|{min(loads):.1f} to {max(loads):.1f}|{','.join(missing) or 'none'}|"
+                  f"{queries}|{rows_read}|{max(int(cost['memory']) for cost in costs) / 1048576:.0f}")
+            kind = runs[0]['type']
             if missing:
-                failed.append(f"{case['case']}: {','.join(missing)} unavailable")
-            if int(entry['queries']) == 0 or (indexed and int(entry['rows']) > stored / 10):
-                failed.append(f"{case['case']}: {entry['queries']} queries, {entry['rows']} rows read by one")
+                failed.append(f"{name}: {','.join(missing)} unavailable")
+            if kind in ('network', 'asn') and max(times) >= 4000:
+                failed.append(f'{name}: {max(times)} ms')
+            # A wide search of all domains always has requests to add up, so an empty one would measure nothing.
+            empty = not missing and kind in ('network', 'asn') and name.endswith('|admin') and not runs[0]['found']
+            if empty or queries == 0 or (kind in ('address', 'request') and rows_read > stored / 10):
+                failed.append(f"{name}: {runs[0]['found']} requests found, {queries} queries, {rows_read} rows read by one")
         assert not failed, 'not met:\n' + '\n'.join(failed)
         print('e2e investigate query cost passed')
     finally:
