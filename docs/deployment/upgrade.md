@@ -212,6 +212,17 @@ are coming from a release older than 2.3.0.
 - **DNS-only hosts:** a host with the `dns` role now runs a small agent that sets up its transfer key and zones. The
   upgrade enrolls each `dns` host and starts the agent, so zones added while it had none arrive then. Compare its answer
   for a new domain with another DNS node after the upgrade. See [DNS nodes](../operations/dns-nodes.md#add-a-node).
+- **Fleet:** check out `v2.12.0` in the Fleet checkout first, then upgrade as usual.
+- **Database:** the migrations add columns, tables and settings, and remove notices that no worker delivered.
+- **ClickHouse:** three migrations add search indexes, an hourly table of refused requests and one column. The reader account
+  gets access to the new table.
+- **Control and edges together:** security event counts after a cell restart, and limits behind trusted proxies, need both
+  the control plane and the edge nodes on 2.12.0. A proxied wildcard record waits until every enabled edge can serve it.
+- **API tokens limited to domains:** review them. In 2.11.0 such a token could reach the other domains of its owner after
+  every domain it was limited to had been deleted.
+- **DNS records:** an NS record for the domain itself, a TXT value with a line break, and two redirects that send visitors in
+  a circle are now refused when you save them.
+- **New capabilities:** nothing optional is on after the upgrade. Turn each one on from its own page.
 
 ## From 2.10.0 to 2.11.0 {#from-2-10-0}
 
