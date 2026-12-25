@@ -53,6 +53,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Old history is deleted as fast as it grows.** The daily cleanup of audit events, operations, security events and delivery
+  history deleted one batch a day, for example 1,000 audit events, so the tables of a busy platform kept growing. It now repeats
+  until nothing expired is left.
 - **A full restore works when the backup was taken while the platform was frozen.** The step that publishes the restored state
   was refused by the freeze, so the restore stopped there.
 - **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because

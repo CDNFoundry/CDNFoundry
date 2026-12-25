@@ -91,8 +91,9 @@ those.
 ### Cleanup {#operation-cleanup}
 
 A daily job (`cdnf:operations:prune`, 03:30) keeps the list bounded. These are
-scheduled, batched cleanups, so a row can outlive its age by a day or more when
-there is a backlog.
+scheduled cleanups that delete in batches until nothing expired is left, for at most
+about 5 minutes a run, so a row can outlive its age by a day, or longer after a very
+large backlog.
 
 - An operation still pending or running 3 days after it was created is closed as
   failed with the result code `operation_stale`.
