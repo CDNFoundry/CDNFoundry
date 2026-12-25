@@ -1097,8 +1097,9 @@ This stage removes the walls. Nothing else reaches the target without it.
   `tests/e2e/change_log_publish.py` on real PostgreSQL and the real object store: a segment was published and verified
   from the store alone 72 ms after the commit, 4 concurrent writers left no gap, a store outage kept the previous head
   and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
-  acceptance and the 50 GB bound ([staging checks](../staging-checks.md)); none of the rest. Sealed certificates (PERF-26, off by default), edge agents applying the log (PERF-3) and
-  the object store choices of 2026-12-18 are built. Done: the store is optional and off
+  acceptance and the 50 GB bound ([staging checks](../staging-checks.md)). What this item once waited for is built: sealed
+  certificates (PERF-26, off by default), the agent applying the log (PERF-3, off by default, its scale gate open) and the
+  object store choices of 2026-12-18. Done: the store is optional and off
   by default, and with it off the control plane serves the log from PostgreSQL through the same endpoints.
 
   **Added (25 December 2026):** two Platform settings, both off by default. `change_log.snapshots_enabled` writes a
@@ -1204,15 +1205,19 @@ This stage removes the walls. Nothing else reaches the target without it.
   50,000 hostnames). **Open:** the 1,000,000-domain, 3,000,000-hostname acceptance, the 1 ms cold lookup, the 5 ms
   apply bound and the 4 GiB memory bound (all need hardware this repository does not have); one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
   cells share (a compromised cell could write it; a per-cell volume is open); a field of its own in Fleet (the switch is a host
-  `.env` value, set with `update-node --extra-env`). A revoked host opens no key issued after its revocation (PERF-26). See
+  `.env` value, set with `update-node --extra-env`). With shared key sealing on (PERF-26, off by default), a revoked host
+  opens no key sealed after its revocation. See
   [the runtime store](../../docs/architecture/runtime-store.md).
   **Added (25 December 2026):** with `EDGE_STORE_FROM_CHANGE_LOG` on, a cell keeps a decoded record whose digest did not
   change instead of reading it again (`keep_unchanged` in the pointer file), and the agent encodes only the records of
   changed domains (see PERF-3). `tests/e2e/runtime_store.py` covers the kept and the changed record. Without that mode
   every pointer change still makes the whole worker cache stale.
-  **Added (25 December 2026):** the heartbeat reports the store's size, refused writes and refused records, the control
-  plane exports them as metrics without domain labels, and three alerts watch them. An agent without the report is
-  unchanged. Go unit tests and `EdgeRuntimeStoreReportTest` passed; not run against a live fleet.
+  **Added (25 December 2026):** the heartbeat reports the store's size, the size of its volume, refused writes and refused
+  records, the control plane exports them as metrics without domain labels, and three alerts watch them. The used ratio is
+  measured against the map or the volume, whichever is smaller, because the default volume (2 GiB) is far below the
+  default map (64 GiB of address space). An agent without the report is unchanged. Go unit tests,
+  `EdgeRuntimeStoreReportTest`, the alert rule tests and `tests/e2e/runtime_store.py` passed (50,000 hostnames; a cell
+  reports its refused records, a cell without the store reports none); not run against a live fleet.
 
 #### Stage: edge host and request path
 
