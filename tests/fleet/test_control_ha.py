@@ -444,6 +444,31 @@ def test_follow_needs_a_standby_and_an_application_node(store: FleetState, repo:
         instance.follow()
 
 
+def test_follow_refuses_while_the_active_node_is_demoted(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    instance, runner = pair_with_application(store, repo, tmp_path, certificate)
+    with store.locked():
+        instance.demote(store.load())
+    runner.calls.clear()
+    with store.locked(), pytest.raises(ValidationError, match="is demoted"):
+        instance.follow()
+
+    assert not runner.calls
+    assert not ha.section(store.load()).get("application_pending")
+
+
+def test_remove_standby_moves_every_application_node_it_can_reach(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    instance, runner = pair_with_application(store, repo, tmp_path, certificate)
+    runner.calls.clear()
+    runner.edges_missing = [0]
+    runner.unreachable = "app-1"
+    with store.locked():
+        result = instance.remove_standby()
+
+    assert result["ha"] == "none"
+    assert result["application_nodes_not_deployed"] == ["app-1"]
+    assert ha.section(store.load())["mode"] == "none"
+
+
 def test_every_ha_script_that_stops_the_application_also_stops_what_only_some_bundles_have(tmp_path: Path) -> None:
     """Each optional service is stopped by its own command, so one that a bundle lacks does not keep the others running."""
     log = tmp_path / "docker.log"

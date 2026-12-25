@@ -205,6 +205,10 @@ class Control:
         active, _ = self._active_and_standby(state)
         if not application.enabled(state):
             raise ValidationError("This fleet has no application node")
+        demoted = ha.section(state).get("demoted") or {}
+        if demoted.get("node") == active["name"]:
+            # Its databases are read-only and its services are stopped on purpose; starting them would undo the demotion.
+            raise ValidationError(f"{active['name']} is demoted. Run `control promote` first; it moves the application nodes itself")
         # Until a node answers from its new bundle it gets no request.
         with self.store.transaction() as candidate:
             candidate["ha"]["application_pending"] = [node["name"] for node in application.nodes(state)]
@@ -487,9 +491,15 @@ class Control:
         moved = {node["name"] for node in application.nodes(state)}
         self._deploy_changed(state, digests, skip=moved)
         # The listeners take the database and Valkey ports back, so each application node is deployed against them again.
+        # The standby is already gone, so one node that does not answer must not leave the others on the old ports.
+        missed = []
         for node in application.nodes(state):
-            self._deploy(node)
-        return {"ha": "none", "active": active["name"], "removed": standby["name"]}
+            try:
+                self._deploy(node)
+            except (FleetError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
+                missed.append(node["name"])
+                self.say(f"{node['name']} was not moved ({exc}); run `bootstrap --node {node['name']}` when it answers")
+        return {"ha": "none", "active": active["name"], "removed": standby["name"], **({"application_nodes_not_deployed": missed} if missed else {})}
 
 
 def add_parser(sub: Any, common: Any) -> None:

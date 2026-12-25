@@ -274,7 +274,7 @@ cdnfoundry-fleet control follow
 ```
 
 `follow` deploys the active node and every application node again, and can be run again after a failure. In Fleet web it is
-**Move the application nodes to the active node**.
+**Move the application nodes to the active node**. It refuses while the active node is demoted: run `control promote` first.
 
 An application node asks both control nodes for the control epoch every minute, the way the control nodes ask each other,
 and stops its workers and scheduler when the node it uses was replaced. The [limit](#keeping-a-returning-node-out) of an old
@@ -295,6 +295,9 @@ cdnfoundry-fleet control remove-standby
 This drops the replication slots, removes the standby from the edges' address list and
 from every allowlist, stops the standby's services (its data stays on disk), and returns
 the installation to `ha: none` with no edge or DNS error.
+
+If an application node does not answer at the end, the command reports it under `application_nodes_not_deployed`. When the
+host answers again, run `cdnfoundry-fleet bootstrap --node NAME` for it.
 
 ## Alerts
 
