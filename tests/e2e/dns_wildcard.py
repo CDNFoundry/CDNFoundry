@@ -219,7 +219,11 @@ def platform(token: str) -> None:
 
 
 def add_domain(token: str, name: str) -> int:
-    domain = api("POST", "/api/domains", {"name": name}, token)["data"]["id"]
+    # Adding a domain over the API asks the real parent zone for its delegation, which a .test name has none of. The claim is
+    # made directly instead, with the pair a name without a delegation gets.
+    code = ("$domain = App\\Models\\Domain::createPendingFor(App\\Models\\User::query()->where('email', '" + EMAIL + "')->firstOrFail(), '"
+            + name + "'); $domain->reserveNameserverPair([]); echo 'id='.$domain->id;")
+    domain = int(docker("exec", f"{PREFIX}-core", "php", "artisan", "tinker", f"--execute={code}").split("id=")[1].split()[0])
     api("POST", f"/api/admin/domains/{domain}/force-verify", {}, token)
     api("POST", f"/api/domains/{domain}/activate", {}, token)
     return domain
@@ -302,6 +306,22 @@ def geo_dns(token: str, domain: int) -> None:
     nothing(f"fixed.geo.{ZONE}", "AAAA", "NOERROR")
 
 
+def proxied(token: str, domain: int) -> None:
+    """A proxied wildcard is published like any proxied subdomain: a CNAME to the pool's hostname."""
+    origin = {"host": "8.8.8.8", "port": 443, "scheme": "https", "host_header": f"*.cdn.{ZONE}", "sni": f"*.cdn.{ZONE}",
+              "verify_tls": True, "connect_timeout_ms": 1000, "response_timeout_ms": 5000, "retry_count": 0, "websocket": False}
+    record(token, domain, "A", "*.cdn", mode="proxied", origin=origin)
+    record(token, domain, "A", "exact.cdn", "192.0.2.70")
+    serve(ZONE)
+    target = wait("the proxied wildcard", lambda: query(f"anna.cdn.{ZONE}", "CNAME")[1])
+    assert len(target) == 1 and target[0].endswith(".cdnf.test."), target
+    for server in ("127.0.0.1", "::1"):
+        for kind in ("A", "AAAA"):
+            status, values = query(f"ben.cdn.{ZONE}", kind, server=server)
+            assert status == "NOERROR" and target[0] in values, (kind, status, values, target)
+    answers(f"exact.cdn.{ZONE}", "A", "192.0.2.70")
+
+
 def main() -> None:
     try:
         stack()
@@ -311,7 +331,8 @@ def main() -> None:
         child = add_domain(token, CHILD)
         dns_only(token, domain, child)
         geo_dns(token, domain)
-        print("dns_wildcard_e2e=passed dns_only=passed geo_dns=passed rfc4592=passed subdomain_zone=passed ipv4=passed ipv6=passed switch_off=passed")
+        proxied(token, domain)
+        print("dns_wildcard_e2e=passed dns_only=passed geo_dns=passed proxied_cname=passed rfc4592=passed subdomain_zone=passed ipv4=passed ipv6=passed switch_off=passed")
     except BaseException:
         for name in containers:
             log = subprocess.run(["docker", "logs", "--tail", "20", name], capture_output=True, text=True).stdout[-3000:]
