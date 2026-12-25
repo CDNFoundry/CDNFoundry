@@ -365,8 +365,9 @@ services:
     profiles: [control, application]
     # The start guard refuses a standby, a replica, and a node that a higher epoch replaced.
     command: [sh, -c, "php artisan cdnf:control:guard && exec php artisan horizon"]
-    # Every lane's workers, their supervisors, and the restic runs of bulk maintenance share this limit.
-    mem_limit: ${HORIZON_MEMORY:-1536m}
+    # Every lane's workers, their supervisors, and the restic runs of bulk maintenance share this limit. The idle workers
+    # alone hold about 2 GiB of memory.
+    mem_limit: ${HORIZON_MEMORY:-3072m}
     stop_grace_period: 120s
     healthcheck:
       # This host's own Horizon: `horizon:status` is satisfied by the Horizon of any application node.
