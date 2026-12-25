@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
+use App\Jobs\RefreshCrawlerRanges;
 use App\Models\AuditLog;
 use App\Models\Operation;
 use App\Models\SystemSetting;
@@ -206,7 +207,7 @@ final class PlatformSettings
     public function update(string $group, array $input, ?User $actor = null, ?string $ipAddress = null): array
     {
         $this->definition($group);
-        $runtimeGroups = ['edge_runtime', 'origin_safety', 'proxy_defaults', 'public_headers'];
+        $runtimeGroups = ['edge_runtime', 'load_balancing', 'origin_safety', 'proxy_defaults', 'public_headers', 'virtual_patches'];
         $result = DB::transaction(function () use ($group, $input, $actor, $ipAddress, $runtimeGroups): array {
             $setting = SystemSetting::query()->lockForUpdate()->find($group)
                 ?? throw new RuntimeException("Platform setting group '{$group}' is missing. Run the database migrations.");
@@ -234,6 +235,10 @@ final class PlatformSettings
         $this->loaded[$group] = $result['setting'];
         if ($result['operation'] !== null) {
             self::dispatchOperation($result['operation']);
+        }
+        if ($group === 'crawlers' && $result['setting']->wasChanged('values') && $result['setting']->getAttribute('values')['enabled'] === true) {
+            // The lists are wanted now, not at the next hourly run.
+            RefreshCrawlerRanges::dispatch()->afterCommit();
         }
 
         return $result;

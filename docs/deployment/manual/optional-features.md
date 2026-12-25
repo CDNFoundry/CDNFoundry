@@ -37,6 +37,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Fill the store from the change log, purge log](#change-log) | Edge | `.env.prod`, platform settings |
 | [Host network mode and HTTP/3](#host-network-and-http3) | Edge | Override, firewall |
 | [Shared cache per PoP](#peer-cache) | Edges of one PoP | Override, certificates, firewall |
+| [Regional cache tier](#cache-tier) | All edges, and control | Override, certificates, firewall |
 | [Packet filter](#packet-filter) | Edge, DNS | Override |
 | [Anycast health signal](#anycast) | Edge | `.env.prod` |
 | [Upload scanner and origin checks](#scanner-and-probe) | Edge | Profiles |
@@ -230,6 +231,55 @@ Edges in the same place ask each other before they ask your origin. Read [shared
 4. Admit TCP `18601` to `18608` from the other hosts of the PoP only, then run `dc --profile edge up -d --wait`.
 
 **Check:** request one object from `sin-1`, then from `sin-2`. The second answer says `HIT` and your origin saw one request. **Off:** remove the override entries and the files, and recreate. Remake the authority when a host leaves the PoP.
+
+## Regional cache tier {#cache-tier}
+
+A few edges fetch from your origins for all PoPs of their region. Read [regional cache tier](../../operations/cache-tier.md) first. No private network is needed.
+
+In this example `fra-1` (`203.0.113.11`, region `eu`) is the tier host, and `par-1` (`203.0.113.21`, region `eu`) asks it.
+
+1. Make one authority for the tier and one certificate for **every** edge, with the commands of step 1 of the [shared cache](#peer-cache). Use a new authority, not the one of a PoP. The name in the certificate is the same, `peer.cdnfoundry.internal`.
+
+2. On every edge, write the files of each cell. Change `self`, `region`, and the certificate names per host; `regions` is the same everywhere. On `par-1`:
+
+   ```bash
+   cd /opt/cdnfoundry
+   for n in 1 2 3 4 5 6 7 8; do
+     dir=secrets/cache-tier/cell-0$n
+     list=generated/cache-tier/cell-0$n
+     install -d -m 0750 "$dir"
+     install -d -m 0755 "$list"
+     install -m 0644 tier-ca.crt "$dir/ca.crt"
+     install -m 0644 par-1.crt "$dir/node.crt"
+     install -m 0640 par-1.key "$dir/node.key"
+     printf '{"schema_version":1,"self":"par-1","region":"eu","regions":{"eu":[{"name":"fra-1","addresses":["203.0.113.11"],"port":%s}]}}\n' \
+       $((18610 + n)) > "$list/tier.json"
+   done
+   ```
+
+3. Write the override. The `ports` line and `EDGE_TIER_LISTEN` belong **only** on a tier host. On `fra-1`:
+
+   ```bash
+   {
+     echo 'services:'
+     for n in 1 2 3 4 5 6 7 8; do
+       cat <<CELL
+     cell-0$n:
+       environment: { EDGE_CACHE_TIER: "true", EDGE_TIER_LISTEN: "8446,[::]:8446" }
+       ports: ["203.0.113.11:$((18610 + n)):8446/tcp"]
+       volumes: ["./secrets/cache-tier/cell-0$n:/run/cache-tier:ro", "./generated/cache-tier/cell-0$n:/run/cache-tier-list:ro"]
+   CELL
+     done
+   } > compose.override.yml
+   ```
+
+   In host network mode, do not publish ports. Instead set `EDGE_TIER_LISTEN: "203.0.113.11:1861N"` in each cell's environment.
+
+4. On the tier host, admit TCP `18611` to `18618` from the other edges only. Then run `dc --profile edge up -d --wait` on every edge, the tier host first.
+
+5. On control, add `EDGE_CACHE_TIER_REGIONS=eu` to the environment file and recreate the control services. Domains can then choose the region.
+
+**Check:** request one new object from two PoPs of the region. Your origin saw one request. **Off:** remove the override entries, the files, and the variable, and recreate. Remake the authority when an edge leaves the fleet.
 
 ## Packet filter {#packet-filter}
 

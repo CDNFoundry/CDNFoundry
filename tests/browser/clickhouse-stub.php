@@ -4,6 +4,56 @@
 // (long values, IPv6, an unknown rule) and honors the country, score, and request id filters. Every other query is
 // refused with a query error so browsers can show partial analytics without poisoning the shared outage cache.
 
+$sql = (string) file_get_contents('php://input');
+
+// The Investigate summary. An administrator reads a busy day with awkward values; a domain user a quiet one, except in the
+// documentation captures. No row falls in the running hour of the day before, so the change in words never moves with the clock.
+$quiet = isset($_GET['param_domain_ids']) && getenv('CDNF_BROWSER_ANALYTICS_DATA') !== 'true';
+$summary = match (true) {
+    str_contains($sql, 'AS outcome') => $quiet ? [['outcome' => 'passed', 'shown' => '18240', 'earlier' => '17900', 'partial' => '0']] : [
+        ['outcome' => 'passed', 'shown' => '1272830', 'earlier' => '1206400', 'partial' => '0'],
+        ['outcome' => 'blocked', 'shown' => '9412', 'earlier' => '3036', 'partial' => '0'], ['outcome' => 'challenged', 'shown' => '2068', 'earlier' => '2154', 'partial' => '0']],
+    str_contains($sql, 'AS is_challenge') => [
+        ['64500', 4433, 12, 'asn'], ['64511', 1902, 704, 'asn'], ['64496', 1117, 388, 'asn'], ['65536', 640, 0, 'asn'], ['65551', 301, 95, 'asn'],
+        ['198.51.100.0', 4018, 0, 'network'], ['2001:db8:abcd::', 1275, 310, 'network'], ['203.0.113.0', 844, 96, 'network'], ['192.0.2.0', 390, 41, 'network'],
+        ['alpha-browser.example', 5206, 1120, 'hostname'], ['a-very-long-subdomain-label-for-layout-checks.xn--bcher-kva.alpha-browser.example', 2731, 0, 'hostname'], ['www.alpha-browser.example', 902, 640, 'hostname'], ['login.alpha-browser.example', 377, 281, 'hostname'],
+        ['waf', 4120, 0, 'rule'], ['r1', 3377, 0, 'rule'], ['challenge', 0, 1760, 'rule'], ['rate_limit', 1204, 0, 'rule'], ['r999', 402, 0, 'rule']],
+    default => null,
+};
+if ($summary !== null) {
+    foreach ($summary as $row) {
+        echo json_encode(isset($row['outcome']) ? $row : ['value' => $row[0], 'blocked' => (string) $row[1], 'challenged' => (string) $row[2], 'owner' => '1', 'kind' => $row[3]], JSON_UNESCAPED_SLASHES)."\n";
+    }
+
+    return;
+}
+
+// Investigate: totals, the five breakdowns, the decisions and two requests of whatever subject was searched.
+$investigate = match (true) {
+    str_contains($sql, 'uniq(client_ip) AS addresses') => [['requests' => '4312', 'blocked' => '3980', 'errors' => '12', 'sent_bytes' => '7340032', 'addresses' => '1',
+        'first_seen' => gmdate('Y-m-d H:i:s.000', time() - 7200), 'last_seen' => gmdate('Y-m-d H:i:s.000', time() - 60)]],
+    preg_match('/^SELECT toString\((domain_id|country|asn|path|client_ip)\) AS value/', $sql, $column) === 1 => array_map(
+        fn (array $row): array => ['value' => $row[0], 'requests' => $row[1], 'blocked' => $row[2]],
+        ['domain_id' => [['1', '4300', '3980'], ['999999', '12', '0']], 'country' => [['DE', '4300', '3980'], ['ZZ', '12', '0']], 'asn' => [['64500', '4312', '3980']],
+            'path' => [['/wp-login.php', '3980', '3980'], ['/downloads/releases/2026/an-exceptionally-long-file-name-that-keeps-going-past-the-column-width.tar.zst', '332', '0']],
+            'client_ip' => [['198.51.100.7', '4312', '3980']]][$column[1]]),
+    str_contains($sql, 'SELECT security_action, security_reason, security_rule, shadow_rule, domain_id') => [
+        ['security_action' => 'block', 'security_reason' => 'custom_rule_block', 'security_rule' => 'r1', 'shadow_rule' => '', 'domain_id' => 1, 'requests' => '3980'],
+        ['security_action' => 'allow', 'security_reason' => '', 'security_rule' => '', 'shadow_rule' => 'r2', 'domain_id' => 1, 'requests' => '40']],
+    str_contains($sql, 'SELECT occurred_at, request_id, domain_id, hostname, method, path, status, security_action') => array_map(
+        fn (array $row): array => ['occurred_at' => gmdate('Y-m-d H:i:s.000', time() - $row[0]), 'request_id' => $row[1], 'domain_id' => 1, 'hostname' => 'alpha-browser.example', 'method' => $row[2], 'path' => $row[3],
+            'status' => $row[4], 'security_action' => $row[5], 'security_reason' => $row[6], 'security_rule' => $row[7], 'client_ip' => '198.51.100.7', 'country' => 'DE', 'asn' => 64500],
+        [[60, '4fa1c2d9e0b34a7d0001', 'POST', '/wp-login.php', 403, 'block', 'custom_rule_block', 'r1'], [95, '4fa1c2d9e0b34a7d0002', 'GET', '/', 200, 'allow', '', '']]),
+    default => null,
+};
+if ($investigate !== null) {
+    foreach ($investigate as $row) {
+        echo json_encode($row, JSON_UNESCAPED_SLASHES)."\n";
+    }
+
+    return;
+}
+
 // Documentation captures (CDNF_BROWSER_ANALYTICS_DATA=true) show analytics screens with data: every query gets the rich
 // deterministic rows of clickhouse-fixture.php instead of the refusals the suite uses to test partial analytics.
 if (getenv('CDNF_BROWSER_ANALYTICS_DATA') === 'true') {
@@ -12,7 +62,6 @@ if (getenv('CDNF_BROWSER_ANALYTICS_DATA') === 'true') {
     return;
 }
 
-$sql = (string) file_get_contents('php://input');
 if (getenv('CDNF_BROWSER_ASSISTANT_LIVE') === 'true' && isset($_GET['param_domain_id'])) {
     if (str_contains($sql, 'AS responses_502')) {
         echo json_encode(['requests' => 80, 'responses_502' => 12, 'cache_hits' => 30, 'cache_misses' => 50])."\n";

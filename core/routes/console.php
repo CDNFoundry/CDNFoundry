@@ -29,6 +29,8 @@ Schedule::command('model:prune', ['--model' => IdempotencyKey::class])->hourly()
 $run('cdnf:rate-limits:aggregate')->everyMinute()->withoutOverlapping();
 $run('cdnf:client-reputation:aggregate')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:challenge-keys:maintain')->everyFiveMinutes()->withoutOverlapping();
+// Queues the download of the crawler address lists; nothing happens while the feature is off.
+Schedule::command('cdnf:crawlers:refresh')->everySixHours()->withoutOverlapping();
 $run('cdnf:dns:deprovision-due')->everyMinute()->withoutOverlapping();
 $run('cdnf:analytics:publish-zones')->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:dns:repair-drift')->everyFiveMinutes()->withoutOverlapping();
@@ -62,13 +64,15 @@ $run('cdnf:log-push:dispatch')->everyMinute()->withoutOverlapping();
 $run('cdnf:health:publish')->everyMinute()->withoutOverlapping();
 $run('cdnf:metrics:snapshot')->everyMinute()->withoutOverlapping();
 $run('cdnf:waf:expire-exclusions')->everyMinute()->withoutOverlapping();
+// Public lists an administrator turned on; each source is read on its own interval.
+$run('cdnf:threat-lists:update')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('cdnf:usage:finalize')->hourlyAt(20)->withoutOverlapping();
 Schedule::command('cdnf:usage:reconcile')->hourlyAt(35)->withoutOverlapping();
-Schedule::command('cdnf:audit:prune')->dailyAt('03:10')->withoutOverlapping();
-Schedule::command('cdnf:security-events:prune')->dailyAt('03:20')->withoutOverlapping();
-Schedule::command('cdnf:operations:prune')->dailyAt('03:30')->withoutOverlapping();
+Schedule::command('cdnf:audit:prune', ['--batches' => 1000])->dailyAt('03:10')->withoutOverlapping();
+Schedule::command('cdnf:security-events:prune', ['--batches' => 1000])->dailyAt('03:20')->withoutOverlapping();
+Schedule::command('cdnf:operations:prune', ['--batches' => 1000])->dailyAt('03:30')->withoutOverlapping();
 Schedule::command('cdnf:assistant:publish-usage')->dailyAt('04:35')->withoutOverlapping();
-Schedule::command('cdnf:history:prune')->dailyAt('03:35')->withoutOverlapping();
+Schedule::command('cdnf:history:prune', ['--batches' => 1000])->dailyAt('03:35')->withoutOverlapping();
 Schedule::command('cdnf:usage:compact')->dailyAt('03:45')->withoutOverlapping();
 Schedule::command('queue:prune-failed', ['--hours' => 2160])->dailyAt('03:50')->withoutOverlapping();
 Schedule::command('sanctum:prune-expired', ['--hours' => 24])->dailyAt('03:55')->withoutOverlapping();

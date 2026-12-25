@@ -81,8 +81,10 @@ the control plane does not record it.
 
 An edge is one point of presence: a host that serves traffic through up to
 eight cells. The list also shows each [regional hub](../../architecture/regional-hubs.md),
-which relays the change log and serves no traffic. **Kind** says *PoP* or
-*Hub*, and the **Kind** filter narrows the list to one of them. The list shows
+which relays the change log and serves no traffic, and each
+[DNS-only node](../../operations/dns-nodes.md#add-a-node), which answers DNS and
+serves no HTTP. **Kind** says *PoP*, *Hub* or *DNS node*, and the **Kind** filter
+narrows the list to one of them. The list shows
 each edge's **Status**, where it **Reads from**, its **Location**, when the
 **Control last heard** from it, whether other PoPs see it **Serving**, its
 **Cells**, and **Version drift** between the versions it runs and the ones it
@@ -90,8 +92,8 @@ should run.
 
 | Column | Healthy looks like |
 | --- | --- |
-| **Kind** | *PoP* for a host that serves traffic, *Hub* for a regional hub |
-| **Reads from** | The hub's name when a hub answers, *Control* after a fallback to the control plane. *Not reported* until the agent sends its first source, and *Unknown* when it names a host that is not an enrolled hub. A hub shows *Not applicable* here and under **Serving** |
+| **Kind** | *PoP* for a host that serves traffic, *Hub* for a regional hub, *DNS node* for a host that serves DNS only |
+| **Reads from** | The hub's name when a hub answers, *Control* after a fallback to the control plane. *Not reported* until the agent sends its first source, and *Unknown* when it names a host that is not an enrolled hub. A hub or DNS node shows *Not applicable* here and under **Serving** |
 | **Status** | *Active* |
 | **Control last heard** | Seconds or a minute ago. An edge that stops sending heartbeats becomes stale and is taken out of new placements |
 | **Serving** | *Serving*: other PoPs reach it. *Not serving* or *Unknown* needs a look, whatever the heartbeat says |
@@ -163,6 +165,23 @@ group by continent.
 **How you know a change took effect:** the edge's **Status** changes, and on a
 domain moved off a drained edge the **Latest change** card no longer lists it.
 Procedures: [Edges and placement](../../guides/edges.md).
+
+### DNS nodes
+
+Select a DNS node to open its page. It has no cells, pool endpoints or serving
+state, and no **Edit**, **Drain** or identity rotation. **Location** says *Not
+set*. The **DNS node report** shows what its agent last sent:
+
+| Field | What it means |
+| --- | --- |
+| **Control last heard** | When the agent last reported. It reports every few seconds |
+| **Agent version** | The version of the DNS agent |
+| **Zone changes applied** | The last zone change this node serves |
+| **Newest zone change** | The newest change the control plane knows. A healthy node's applied number equals it |
+| **Zones waiting** | Zones the node has not pulled yet. Healthy is 0 |
+| **Last error** | Why the last synchronization failed, if it did |
+
+To remove a DNS node, use Fleet: see [Remove a DNS node](../../operations/node-changes.md#remove-a-dns-node).
 
 ### Hubs
 

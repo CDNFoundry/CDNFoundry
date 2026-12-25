@@ -36,6 +36,7 @@ class DomainPanelProvider extends PanelProvider
             ->favicon(asset('favicon.svg'))
             ->profile(EditProfile::class)
             ->readOnlyRelationManagersOnResourceViewPagesByDefault(false)
+            ->databaseNotifications()
             ->navigationGroups(['Domains', 'Observe', 'Account'])
             ->discoverResources(in: app_path('Filament/Domain/Resources'), for: 'App\\Filament\\Domain\\Resources')
             ->discoverPages(in: app_path('Filament/Domain/Pages'), for: 'App\\Filament\\Domain\\Pages')

@@ -136,6 +136,39 @@ class RequestRuleApiTest extends TestCase
         $this->assertSame(0, $domain->requestRules()->count());
     }
 
+    public function test_host_redirects_that_send_visitors_back_and_forth_are_refused(): void
+    {
+        Queue::fake();
+        [$user, $domain] = $this->ownedDomain();
+        $url = "/api/domains/{$domain->id}/request-rules";
+        $rule = fn (array $hosts, array $action, bool $enabled = true): array => ['type' => 'redirect', 'priority' => 10, 'enabled' => $enabled,
+            'conditions' => [['field' => 'hostname', 'operator' => 'in_list', 'value' => $hosts]], 'action' => [...$action, 'status_code' => 301, 'preserve_query' => true]];
+
+        $this->actingAs($user)->putJson("$url/presets/www_to_apex", ['status_code' => 301])->assertAccepted();
+        $revision = $domain->refresh()->revision;
+        $this->actingAs($user)->putJson("$url/presets/apex_to_www", ['status_code' => 301])->assertUnprocessable()->assertJsonValidationErrors('status_code');
+        $this->actingAs($user)->postJson($url, $rule(['example.test'], ['target' => 'host', 'host' => 'www.example.test']))->assertUnprocessable()->assertJsonValidationErrors('action.host');
+        $this->actingAs($user)->postJson($url, $rule(['example.test'], ['target' => 'url', 'url' => 'https://www.example.test/']))->assertUnprocessable()->assertJsonValidationErrors('action.url');
+        $this->assertSame($revision, $domain->refresh()->revision);
+        $this->assertSame(1, $domain->requestRules()->count());
+
+        // A disabled rule redirects nobody, but it cannot be enabled while the other rule is there.
+        $body = $rule(['example.test'], ['target' => 'host', 'host' => 'www.example.test'], false);
+        $id = $this->actingAs($user)->postJson($url, $body)->assertAccepted()->json('data.id');
+        $this->actingAs($user)->patchJson("$url/$id", [...$body, 'enabled' => true])->assertUnprocessable()->assertJsonValidationErrors('action.host');
+
+        // A chain that ends is fine, a longer circle is not, and a rule that matches less than a whole hostname is not followed.
+        $this->actingAs($user)->postJson($url, $rule(['example.test'], ['target' => 'host', 'host' => 'shop.example.test']))->assertAccepted();
+        $this->actingAs($user)->postJson($url, $rule(['shop.example.test'], ['target' => 'host', 'host' => 'www.example.test']))->assertUnprocessable();
+        $this->actingAs($user)->postJson($url, [...$rule(['shop.example.test'], ['target' => 'host', 'host' => 'www.example.test']),
+            'conditions' => [['field' => 'hostname', 'operator' => 'equals', 'value' => 'shop.example.test'], ['field' => 'path', 'operator' => 'equals', 'value' => '/old']]])->assertAccepted();
+
+        // The preset can be switched once the opposite one is gone.
+        $domain->requestRules()->where('preset', null)->delete();
+        $this->actingAs($user)->deleteJson("$url/presets/www_to_apex")->assertAccepted();
+        $this->actingAs($user)->putJson("$url/presets/apex_to_www", ['status_code' => 301])->assertAccepted();
+    }
+
     public function test_duplicates_and_the_per_type_limit_are_refused(): void
     {
         Queue::fake();

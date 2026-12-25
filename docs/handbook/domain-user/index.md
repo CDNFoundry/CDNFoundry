@@ -36,14 +36,16 @@ platform turns their feature on, so your menu can be shorter than this list.
 | **Domains** | Domains | Always | List your domains, add one, and open one to manage it | [Domains](domains.md) |
 | **Analytics and logs** | Observe | Always | See traffic, errors, cache, and latency for a domain | [Analytics and request logs](analytics-and-logs.md#analytics) |
 | **Request logs** | Observe | When the platform enables request logs | Search single requests and export them | [Analytics and request logs](analytics-and-logs.md#request-logs) |
+| **Investigate** | Observe | When the platform enables Investigate | Find out what an address, network, domain or URL did on your domains | [Analytics and request logs](analytics-and-logs.md#investigate) |
 | **API tokens** | Account | Always | Create tokens for scripts and the API | [Your account](account.md#api-tokens) |
 | **Notifications** | Account | When the platform lets domain users add channels | Send events for your domains to chat | [Your account](account.md#notifications) |
 | **Assistant** | Account | When an administrator turns it on for domain users | Ask questions about your domains | [Your account](account.md#assistant) |
 
 Press `Ctrl+K` (`Cmd+K` on a Mac) on any page to search your domains. The
-round button with your initials at the top right opens your profile, the
-theme buttons, and **Sign out**. The domain
-page itself, with its tabs, is described in [A domain page](domain-page.md) and
+[bell](account.md#the-bell) at the top right holds notices about your domains'
+nameservers and registration. The round button with your initials next to it
+opens your profile, the theme buttons, and **Sign out**. The domain page itself,
+with its tabs, is described in [A domain page](domain-page.md) and
 [Domain tabs](domain-tabs.md).
 
 ## Dashboard

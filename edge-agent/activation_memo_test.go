@@ -13,7 +13,8 @@ func memoDomainFixture(id int, cell, origin, tls string) json.RawMessage {
 	body, _ := json.Marshal(map[string]any{
 		"schema_version": 1, "domain_id": id, "domain": "d" + string(rune('0'+id)) + ".test", "revision": 1,
 		"pools": []string{"shared-default"}, "cells": []string{cell}, "tls": json.RawMessage(tls),
-		"hostnames": []any{map[string]any{"hostname": "www.d" + string(rune('0'+id)) + ".test", "origin": map[string]any{"host": origin}}},
+		"hostnames": []any{map[string]any{"hostname": "www.d" + string(rune('0'+id)) + ".test", "origin": map[string]any{"host": origin},
+			"load_balancing": map[string]any{"pools": []any{map[string]any{"origins": []any{map[string]any{"host": "pool." + origin}}}}}}},
 	})
 	return body
 }
@@ -79,7 +80,12 @@ func TestAnActivationThatReusesUnchangedDomainsWritesWhatAFullCompileWrites(t *t
 		t.Fatal("the certificate was not picked up once its key arrived")
 	}
 	policy = originPolicy{BlockedAddresses: []string{"192.0.2.9"}}
-	compare("the origin policy changes", first)
+	runtime = compare("the origin policy changes", first)
+	pools := runtime["cell-01"]["hosts"].(map[string]any)["www.d1.test"].(map[string]any)["load_balancing"].(map[string]any)["pools"].([]any)
+	pooled := pools[0].(map[string]any)["origins"].([]any)[0].(map[string]any)
+	if !reflect.DeepEqual(pooled["blocked_addresses"], []string{"192.0.2.9"}) {
+		t.Fatalf("an origin of a pool does not carry the new policy: %v", pooled)
+	}
 	changed := map[string]json.RawMessage{"1": first["1"], "2": memoDomainFixture(2, "cell-01", "other.example.com", `{"mode":"disabled"}`)}
 	compare("one domain changes", changed)
 	compare("one domain is removed", map[string]json.RawMessage{"1": first["1"]})

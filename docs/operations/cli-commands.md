@@ -56,16 +56,16 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:api:openapi --c
 
 | Command and syntax | Purpose and effects | Scheduled |
 | --- | --- | --- |
-| `cdnf:operations:prune {--batch=5000}` | First closes a bounded batch of operations still pending or running after 3 days as failed with the code `operation_stale`. Then permanently deletes one bounded batch of finished operations older than `operation_retention_days`, and failed operations 14 days after they finished, acknowledged or not. | Daily at 03:30 |
-| `cdnf:history:prune {--batch=5000}` | Permanently deletes one bounded batch each of finished edge tasks, finished cache purges, finished certificate orders (never the newest of a domain), and domain-name holds 30 days past their reclaim date. | Daily at 03:35 |
+| `cdnf:operations:prune {--batch=5000} {--batches=1}` | First closes a bounded batch of operations still pending or running after 3 days as failed with the code `operation_stale`. Then permanently deletes one bounded batch of finished operations older than `operation_retention_days`, and failed operations 14 days after they finished, acknowledged or not. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:30 |
+| `cdnf:history:prune {--batch=5000} {--batches=1}` | Permanently deletes one bounded batch each of finished edge tasks, finished cache purges, finished certificate orders (never the newest of a domain), and domain-name holds 30 days past their reclaim date. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:35 |
 | `cdnf:log-exports:prune` | Deletes request log export files past their 24 hour retention and partial files left by an export that did not finish, and marks those exports as no longer available. | Hourly |
 | `cdnf:usage:compact {--periods=40}` | Sums hourly usage older than `usage_hourly_retention_days` into daily rows, and daily usage older than `usage_daily_retention_days` into monthly rows. Totals are unchanged and each period is one transaction. | Daily at 03:45 |
 | `cdnf:telemetry:enforce-disk-budget` | Reads free space on the ClickHouse disk. When it is under `disk_minimum_free_percent`, drops whole partitions, oldest first, until free space is 5 points above the minimum, at most 100 per run. Order: ClickHouse's own logs, raw events and 1-minute rollups, hourly rollups, then daily rollups. Today's raw events and the current and previous month of every rollup are never dropped. Each drop is logged as `telemetry_partition_dropped`. | Every five minutes |
 | `cdnf:usage:copy {--verify} {--chunk=1000}` | Copies the usage tables from the control database to the dedicated usage database in chunks and verifies row counts and totals. With `--verify` it only compares both databases and changes nothing. Rerunning it is safe. | No |
 | `cdnf:updates {action} {id?} {--status=} {--release=} {--manifest=} {--detail=} {--ruleset=} {--image=} {--hosts=} {--data=}` | Used by Fleet. `list` prints the unfinished security update requests as JSON; `report` records what Fleet did with one; `available` records the newest upstream releases Fleet read; `patched` records a security patch install Fleet reported (`--data` holds the release, result, mode, detail, and time; the last 50 are kept). It never deploys anything. | No |
 | `cdnf:usage:migrate` | Migrates the dedicated usage database when `USAGE_DB_HOST` is set; with usage on the control database it reports that there is nothing to migrate. | No |
-| `cdnf:security-events:prune {--batch=5000}` | Permanently deletes one bounded batch of security events older than `security_event_retention_days`. | Daily at 03:20 |
-| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. It checks each entry against the audit chain first and deletes nothing while the chain is broken. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:security-events:prune {--batch=5000} {--batches=1}` | Permanently deletes one bounded batch of security events older than `security_event_retention_days`. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:20 |
+| `cdnf:audit:prune {--batch=1000} {--batches=1}` | Permanently deletes one bounded batch of audit events beyond configured retention. It checks each entry against the audit chain first and deletes nothing while the chain is broken. Increase the batch cautiously because deletion load grows with it. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:10 |
 | `cdnf:audit:seal` | Chains the audit entries that have no link yet. The platform does this by itself every minute. | No |
 | `cdnf:audit:verify {--accept-break=}` | Checks every audit entry against the chain and prints the head hash to compare with a copy kept outside. Fails when an entry was removed or changed. `--accept-break="reason"`, after you examined the break, chains what is left again and records that in the audit log. | No |
 
@@ -105,11 +105,12 @@ runs them through `cdnfoundry-fleet control ...` (see
 | `cdnf:control:enforce` | Asks Horizon to terminate when this node has been replaced, so the restart fails the start guard. | Every minute |
 | `cdnf:control:observe` | On the active node, records whether the standby is streaming PostgreSQL, its replay lag, and whether the Valkey replica is linked. Skips on a single node. | Every minute |
 | `cdnf:control:status` | Prints `ha` (`none`, `ready`, or `degraded`), the reasons, the epoch, the address list, and the fencing state as JSON. | No |
-| `cdnf:edges:enroll {name} {--country=} {--continent=} {--ipv4=} {--ipv6=} {--hub} {--withdrawn} {--region=}` | Registers a PoP (or, with `--hub`, a [regional hub](regional-hubs.md) with no cells and no pool), assigns every cell slot to the default shared pool, optionally adds its public service addresses, and prints its edge ID, pool ID, endpoint ID, and one-time bootstrap token as JSON. `--withdrawn` creates the service endpoint withdrawn, so DNS does not publish the PoP until it is released. `--region` stores the Fleet region, which the hub pages use to match a hub with its PoPs. Needs valid country and continent codes and an enabled shared pool. Fleet runs it when a PoP is added. | On PoP setup |
+| `cdnf:edges:enroll {name} {--country=} {--continent=} {--ipv4=} {--ipv6=} {--hub} {--dns} {--withdrawn} {--region=}` | Registers a PoP (or, with `--hub`, a [regional hub](regional-hubs.md) with no cells and no pool; or, with `--dns`, a [DNS-only node](dns-nodes.md#add-a-node) that only reads zones, which needs no country and can be repeated until the node has registered), assigns every cell slot to the default shared pool, optionally adds its public service addresses, and prints its edge ID, pool ID, endpoint ID, and one-time bootstrap token as JSON. `--withdrawn` creates the service endpoint withdrawn, so DNS does not publish the PoP until it is released. `--region` stores the Fleet region, which the hub pages use to match a hub with its PoPs. Needs valid country and continent codes and an enabled shared pool. Fleet runs it when a PoP is added. | On PoP setup |
 | `cdnf:dns:nameserver-addresses` | Prints the hostname, use (`platform` or `pair N`), and IPv4 and IPv6 addresses of every platform nameserver and customer nameserver pair as one JSON line. Reads only. Fleet runs it before a DNS node leaves. | On node changes |
 | `cdnf:edges:lifecycle {action} {name}` | Reads or changes one edge for a [node change](node-changes.md). `status` prints heartbeat, cell, domain, endpoint, routing, and change log state. `release` publishes a withdrawn endpoint. `drain` and `undrain` take the PoP out of DNS and put it back; `drain` refuses the last published PoP of a pool. `retire` deletes a drained edge. Prints one JSON line with `ok`. Fleet runs it. | On node changes |
 | `cdnf:control:fingerprints` | Prints a keyed fingerprint of each shared control secret as JSON. Never prints a value. | No |
 | `cdnf:control:manage {action}` | Changes high availability state in one transaction. `addresses --addresses=A,B` sets the ordered control addresses every edge dials (at most two); `record --name --role --address [--fingerprints --lag --valkey-linked]` records a node report (`--role` is `active` or `standby`); `promote --name` increments the epoch and records the node as active; `remove-standby` drops the standby and its address. | No |
+| `cdnf:control:republish {--domain=}` | Queues the publication of all desired state (DNS identity, zones, edge domains, certificates, purges) after the control database was restored, or of one domain that was put back. It clears the application cache first. Fleet runs it as part of a restore; see [Database recovery](database-recovery.md). | No |
 
 ## Development review
 
@@ -187,6 +188,8 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:platform:settin
 | --- | --- | --- |
 | `cdnf:security:reconcile-readiness {--limit=100}` | Expires emergency controls and advances quiet domains through bounded security recovery, producing reconciliation work. Limit is clamped to 1–1,000. | Every minute |
 | `cdnf:waf:expire-exclusions {--limit=100}` | Permanently removes due managed-WAF exclusions in bounded domain batches, increments revisions, records audit events, and queues signed edge artifacts. Limit is clamped to 1–1,000. | Every minute |
+| `cdnf:crawlers:refresh {--accept-size-change=*}` | Queues the download of the [verified crawler](../guides/security.md#verified-crawlers) address lists. Does nothing while the feature is off. `--accept-size-change` names a crawler whose much smaller or larger list you have checked; an unknown name is refused. | Every six hours |
+| `cdnf:threat-lists:update {source?} {--force}` | Queues a download of each [public threat list](../guides/investigate.md#public-threat-lists) that is on and due, or of one named source now. `--force` also accepts a list whose size changed far. Sources are `tor_exits`, `spamhaus_drop` and `phishing_database`. | Every 5 minutes |
 
 ## TLS
 
@@ -240,14 +243,16 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:tls:dispatch-maintenance --orders-only` | Every 5 minutes | Advance certificate orders and challenges |
 | `cdnf:security:reconcile-readiness` | Every minute | Advance bounded security recovery |
 | `cdnf:waf:expire-exclusions` | Every minute | Remove due WAF exclusions |
+| `cdnf:crawlers:refresh` | Every six hours | Download the verified crawler address lists |
+| `cdnf:threat-lists:update` | Every 5 minutes | Download public threat lists that are on and due |
 | `cdnf:usage:finalize` | Hourly at minute 20 | Queue the finalized usage hour |
 | `cdnf:usage:reconcile` | Hourly at minute 35 | Reconcile the counter and analytics usage paths |
 | `cdnf:reports:build usage` | Monthly on the 2nd at 03:40 | Build last month's usage report |
 | `cdnf:reports:build operations` | Mondays at 06:00 | Build last week's operations report |
-| `cdnf:audit:prune` | Daily at 03:10 | Delete one expired audit batch |
+| `cdnf:audit:prune` | Daily at 03:10 | Delete expired audit events in batches |
 | `SealAuditChain` (a job, not a command) | Every minute | Chain new audit entries, copy them to the logs when asked, and check the next part of the chain |
-| `cdnf:security-events:prune` | Daily at 03:20 | Delete one expired security event batch |
-| `cdnf:operations:prune` | Daily at 03:30 | Close stale operations and delete one batch of expired ones |
+| `cdnf:security-events:prune` | Daily at 03:20 | Delete expired security events in batches |
+| `cdnf:operations:prune` | Daily at 03:30 | Close stale operations and delete expired ones in batches |
 | `cdnf:backups:create` | Daily at 01:30 when configured | Queue the control-plane backup |
 | `cdnf:backups:maintain prune` | Daily at 04:10 when configured | Apply backup retention |
 | `cdnf:backups:maintain check` | Sundays at 05:00 when configured | Verify the backup repository |

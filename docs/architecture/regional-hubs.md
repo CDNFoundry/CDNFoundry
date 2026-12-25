@@ -66,10 +66,10 @@ A hub does not read the object store. It uses the same authorized edge endpoints
 | Link | Protection |
 | --- | --- |
 | Hub to control plane | The hub's edge identity certificate, over the edge-control listener |
-| Agent to hub | Mutual TLS. The hub accepts only certificates the edge identity authority signed. The agent accepts only the certificate of the hub it was configured with: it must come from the same authority and carry the hub's edge ID as its common name |
+| Agent to hub | Mutual TLS. The hub accepts only certificates the edge identity authority signed, and refuses the certificate of a [DNS node](../operations/dns-nodes.md). The agent accepts only the certificate of the hub it was configured with: it must come from the same authority and carry the hub's edge ID as its common name |
 | Content | A signature by the platform key over each segment, and a digest for each object. A hub or a network path cannot change either without being refused |
 
-A hub certificate is an ordinary edge identity certificate, so a hub renews it the same way an agent does. The authority issues client-authentication certificates only, so agents check the hub's certificate for that usage and for the hub's edge ID, not as a general web server certificate. A hub does not look up revocation: it admits any unexpired certificate from the authority, and revoking an edge takes effect at the control plane. The content a hub serves is signed, so this admits no forged data.
+A hub certificate is an ordinary edge identity certificate, so a hub renews it the same way an agent does. The authority issues client-authentication certificates only, so agents check the hub's certificate for that usage and for the hub's edge ID, not as a general web server certificate. A hub does not look up revocation: it admits any unexpired certificate from the authority, and revoking an edge takes effect at the control plane. The content a hub serves is signed, so this admits no forged data. A DNS node only pulls zones: the control plane marks its certificate, and a hub answers it `403`. Upgrade hubs with the control plane so that they know the mark.
 
 ## The hub list
 

@@ -5,7 +5,7 @@ description: Check that a Fleet design survives the loss of a host, a location, 
 
 # Review your topology
 
-Use the topology review before you build a design, and again after every node you add or remove. It reads the inventory Fleet already holds and tells you which placement rules the design breaks, with the change that fixes each one. It changes nothing.
+Use the topology review before you build a design, and again after every node you add or remove. To have Fleet propose the design and tell you where each new server goes, see [Choose and build a topology](choose-and-build-a-topology.md). When a chosen design has no PoPs, such as DNS only, the `edge-pops` rule is skipped. It reads the inventory Fleet already holds and tells you which placement rules the design breaks, with the change that fixes each one. It changes nothing.
 
 For example, your two nameserver hosts are both in one data centre. Everything works until that data centre fails, and then no domain resolves. The review finds this beforehand and prints the fix. Run it on any fleet with more than a test machine.
 
@@ -106,7 +106,7 @@ Every role can be installed with Fleet. Eight roles go through `add-node` and th
 | `control` | `setup` and `deploy`, then `control add-standby <address>` for the second node | The first control node starts the control plane. A second one is a warm standby that Fleet copies and switches over, so `node add` refuses it |
 | `usage` | `add-node`, then `bootstrap --node NAME`, then `configure-database` | A usage node holds a database. `node add` refuses it, and Fleet does not move its data |
 | `edge`, `dns-edge` | `add-node`, then `node add --country CC --continent XX` | The country and continent place the PoP in Geo-DNS |
-| `dns` | `add-node`, then `node add` | Only with the [Lightning Stream distribution](dns-nodes.md#distribute-zones-with-lightning-stream). Otherwise use `dns-edge`, whose edge agent sets up the zones |
+| `dns` | `add-node`, then `node add` | Serves DNS only. Fleet enrolls and starts its DNS agent |
 | `hub` | `add-node --draining`, then `node add` | Draining keeps the hub out of the edges' lists until it holds the change log |
 | `object-store` | `add-node`, then `node add` (which runs `object-store add`) | |
 | `application` | `add-node`, then `node add`. With the [private network](node-connections.md) off, also `--private-address` on the new node and on the control node | A new application node is held out of the gateway until it answers its health check |
@@ -136,6 +136,7 @@ If a finding is a trade you accept, for example one location in a lab, leave it.
 
 ## Related pages
 
+- [Choose and build a topology](choose-and-build-a-topology.md)
 - [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md)
 - [Production reference architectures](../architecture/production-reference-architectures.md)
 - [Fleet web guide](fleet-web.md#topology)

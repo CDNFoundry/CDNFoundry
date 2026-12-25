@@ -8,8 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, octane
-from . import databases, ha, host_network, network, packet_filter, peer_cache, rollout
+from . import application, clickhouse_cluster, database_cluster, database_recovery, hub_telemetry, monitoring_cluster, octane
+from . import cache_tier, databases, ha, host_network, network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
@@ -69,7 +69,7 @@ GLOBAL_SECRET_NAMES = {
 # `object-store-*` are created only while the optional object store is on.
 # `alert-fallback-url` is the operator's own address for alerts while the control plane is lost.
 # `object-store-external-*` are the keys of an external S3-compatible service, supplied by the operator.
-OPTIONAL_GLOBAL_SECRET_NAMES = {monitoring_cluster.FALLBACK_SECRET, *database_cluster.PASSWORD_SECRETS, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS, *clickhouse_cluster.SECRET_NAMES, *clickhouse_cluster.COLD_SECRETS}
+OPTIONAL_GLOBAL_SECRET_NAMES = {monitoring_cluster.FALLBACK_SECRET, *database_cluster.PASSWORD_SECRETS, *database_recovery.SECRET_NAMES, "usage-db-password", "object-store-access-key", "object-store-secret-key", *EXTERNAL_SECRETS, *READER_SECRETS, *clickhouse_cluster.SECRET_NAMES, *clickhouse_cluster.COLD_SECRETS}
 
 NODE_SECRET_NAMES = {
     "pdns-db-password",
@@ -318,12 +318,14 @@ class FleetState:
             if require_secrets:
                 self._validate_node_secrets(node)
 
+        cache_tier.validate(state)
         ha.validate(state)
         databases.validate(state)
         validate_object_store(state)
         application.validate(state)
         octane.validate(state)
         database_cluster.validate(state)
+        database_recovery.validate(state)
         monitoring_cluster.validate(state)
         clickhouse_cluster.validate(state)
         hub_telemetry.validate(state)
@@ -427,6 +429,8 @@ class FleetState:
             raise ValidationError(f"{name} is a monitoring member ({', '.join(duties)}). Remove it first with `monitoring remove --service {duties[0]} --member {name}`")
         candidate["features"].get("packet_filter", {}).get("hosts", {}).pop(name, None)
         candidate["features"].get("peer_cache", {}).get("addresses", {}).pop(name, None)
+        if name in cache_tier.named(candidate):
+            candidate["features"]["cache_tier"]["hosts"].remove(name)
         candidate["features"].get("host_network", {}).get("hosts", {}).pop(name, None)
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:
@@ -515,6 +519,13 @@ class FleetState:
                 "repository": config.get("repository"),
                 "region": config.get("region") or "us-east-1",
             }
+        elif feature == "database_recovery":
+            if config.get("enabled"):
+                candidate["features"][feature] = database_recovery.normalize(config)
+                if not self.dry_run:
+                    self.ensure_secret(database_recovery.CIPHER_SECRET)
+            else:
+                candidate["features"].pop(feature, None)
         elif feature == "network":
             candidate["features"][feature] = config
         elif feature == "rollout":

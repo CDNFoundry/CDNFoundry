@@ -144,6 +144,7 @@ Each of these is optional. A small fleet uses none of them.
 | --- | --- | --- |
 | Several edge hosts in a location | Each is enrolled on its own and has its own address. DNS splits the visitors | [Add a node](../operations/node-changes.md) |
 | Your origin to send a file once per location | The hosts of a location share their cache over their private network | [One cache per PoP](../operations/peer-cache.md) |
+| Your origin to send a file once per region, or once in all | A few chosen edge hosts fetch for the others | [Regional cache tier](../operations/cache-tier.md) |
 | Servers in places with no private network between them | Fleet connects those that must talk, with an encrypted tunnel (WireGuard, UDP 51830) | [How nodes connect](../operations/node-connections.md) |
 | Less load on control from many edge hosts | A **hub** relays the list of changes to the hosts near it | [Regional hubs](../architecture/regional-hubs.md) |
 | A place to keep that list outside PostgreSQL | A private **object store**. It does not hold your visitors' files | [The object store](../operations/object-store.md) |

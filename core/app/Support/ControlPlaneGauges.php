@@ -296,6 +296,7 @@ class ControlPlaneGauges
         $lines[] = '# TYPE cdnfoundry_admin_logins_new_network_recent gauge';
         $lines[] = 'cdnfoundry_admin_logins_new_network_recent '.$this->newNetworkAdminLogins();
         array_push($lines, ...$this->protectionLines());
+        array_push($lines, ...$this->databaseRecoveryLines());
         $lines[] = '# HELP cdnfoundry_waf_scoring_failures_recent Requests the managed WAF could not score in the last 15 minutes, so inline inspection with unadjusted rules decided them.';
         $lines[] = '# TYPE cdnfoundry_waf_scoring_failures_recent gauge';
         $lines[] = 'cdnfoundry_waf_scoring_failures_recent '.$this->recentScoringFailures();
@@ -403,6 +404,44 @@ class ControlPlaneGauges
         $lines[] = '# HELP cdnfoundry_acme_issuance_seconds_max Longest issuance of a managed certificate finished in the last 24 hours.';
         $lines[] = '# TYPE cdnfoundry_acme_issuance_seconds_max gauge';
         $lines[] = 'cdnfoundry_acme_issuance_seconds_max '.(int) $issued->map(fn (TlsOrder $order): int => $span($order->started_at, $order->finished_at))->max();
+
+        return $lines;
+    }
+
+    /**
+     * What the database recovery service last recorded. Without a record recovery is off, and no line is written, so its
+     * alerts stay quiet. Ages grow while the record stands still, so a stopped service is noticed.
+     *
+     * @return list<string>
+     */
+    private function databaseRecoveryLines(): array
+    {
+        $row = DB::table('database_recovery_status')->where('id', 1)->first();
+        if ($row === null) {
+            return [];
+        }
+        $status = json_decode((string) $row->data, true) ?: [];
+        $since = CarbonImmutable::parse($row->updated_at);
+        // What never happened is as old as the service's watching of it.
+        $age = fn (string $key): int => (int) max(0, now()->getTimestamp() - (int) (($status[$key] ?? 0) ?: ($status['watching_since'] ?? $since->getTimestamp())));
+        $lines = [];
+        foreach ([
+            'cdnfoundry_database_log_stored_age_seconds' => ['Seconds since the backup repository last confirmed new write-ahead log.', $age('log_stored_at')],
+            'cdnfoundry_database_log_waiting_bytes' => ['Write-ahead log waiting on the database host to be stored.', (int) ($status['waiting_log_bytes'] ?? 0)],
+            'cdnfoundry_database_copy_age_seconds' => ['Age of the newest backup of the control database in the repository.', $age('newest_copy_at')],
+            'cdnfoundry_database_copies' => ['Backups of the control database held in the repository.', (int) ($status['copies'] ?? 0)],
+        ] as $name => [$help, $value]) {
+            array_push($lines, "# HELP {$name} {$help}", "# TYPE {$name} gauge", "{$name} {$value}");
+        }
+        if (isset($status['trial_at'])) {
+            foreach ([
+                'cdnfoundry_database_trial_restore_success' => ['Whether the last trial restore of the control database succeeded.', ($status['trial_ok'] ?? false) ? 1 : 0],
+                'cdnfoundry_database_trial_restore_age_seconds' => ['Seconds since the last trial restore of the control database.', $age('trial_at')],
+                'cdnfoundry_database_trial_restore_duration_seconds' => ['How long the last trial restore of the control database took.', (float) ($status['trial_seconds'] ?? 0)],
+            ] as $name => [$help, $value]) {
+                array_push($lines, "# HELP {$name} {$help}", "# TYPE {$name} gauge", "{$name} {$value}");
+            }
+        }
 
         return $lines;
     }

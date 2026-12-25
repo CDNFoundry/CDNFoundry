@@ -17,7 +17,7 @@ final class DestinationData
 {
     /**
      * @param  array<string, mixed>  $input
-     * @return array{kind: string, name: string, datasets: list<string>, secrets: array<string, string>, hint: string, truncate: bool, signing_secret: ?string}
+     * @return array{kind: string, name: string, datasets: list<string>, secrets: array<string, mixed>, hint: string, truncate: bool, signing_secret: ?string}
      */
     public static function validate(array $input): array
     {
@@ -27,7 +27,8 @@ final class DestinationData
             'datasets' => ['required', 'array', 'min:1', 'max:3'],
             'datasets.*' => ['string', 'distinct', Rule::in(array_keys(LogDatasets::ALL))],
             'truncate_client_ip' => ['sometimes', 'boolean'],
-            'url' => ['required_if:kind,https', 'nullable', 'string', 'max:2048'],
+            'url' => ['required_if:kind,https', 'required_if:kind,otlp', 'nullable', 'string', 'max:2048'],
+            'headers' => ['sometimes', 'nullable', 'array', 'max:'.OtlpHeaders::MAX],
             'auth' => ['sometimes', 'nullable', Rule::in(['bearer', 'hmac'])],
             'bearer_token' => ['required_if:auth,bearer', 'nullable', 'string', 'min:8', 'max:512'],
             'endpoint' => ['required_if:kind,s3', 'nullable', 'string', 'max:2048'],
@@ -37,6 +38,7 @@ final class DestinationData
             'access_key' => ['required_if:kind,s3', 'nullable', 'string', 'min:8', 'max:128'],
             'secret_key' => ['required_if:kind,s3', 'nullable', 'string', 'min:8', 'max:256'],
         ])->validate();
+        $headers = $v['kind'] === 'otlp' ? OtlpHeaders::validate($v['headers'] ?? []) : [];
 
         $signing = null;
         try {
@@ -55,6 +57,11 @@ final class DestinationData
                 }
                 $host = parse_url($v['url'], PHP_URL_HOST);
                 $hint = "HTTPS to {$host}";
+            } elseif ($v['kind'] === 'otlp') {
+                $url = self::otlpUrl($v['url'], 'logs');
+                OutboundDestination::webhookTarget($url);
+                $secrets = ['url' => $url, 'headers' => $headers];
+                $hint = 'OTLP to '.parse_url($url, PHP_URL_HOST);
             } else {
                 OutboundDestination::webhookTarget($v['endpoint']);
                 $secrets = ['endpoint' => rtrim($v['endpoint'], '/'), 'bucket' => $v['bucket'], 'region' => $v['region'], 'prefix' => trim((string) ($v['prefix'] ?? ''), '/'),
@@ -62,11 +69,26 @@ final class DestinationData
                 $hint = "S3 bucket {$v['bucket']} on ".parse_url($v['endpoint'], PHP_URL_HOST);
             }
         } catch (RuntimeException $exception) {
-            throw ValidationException::withMessages([$v['kind'] === 'https' ? 'url' : 'endpoint' => $exception->getMessage()]);
+            throw ValidationException::withMessages([$v['kind'] === 's3' ? 'endpoint' : 'url' => $exception->getMessage()]);
         }
 
         return ['kind' => $v['kind'], 'name' => $v['name'], 'datasets' => array_values($v['datasets']), 'secrets' => $secrets, 'hint' => $hint,
             'truncate' => (bool) ($v['truncate_client_ip'] ?? false), 'signing_secret' => $signing];
+    }
+
+    /**
+     * The address of one signal under an OTLP base endpoint, as the OpenTelemetry exporter specification builds it. An endpoint
+     * that already ends with the signal path is used as it is.
+     */
+    private static function otlpUrl(string $endpoint, string $signal): string
+    {
+        $parts = parse_url($endpoint);
+        if ($parts === false || strtolower($parts['scheme'] ?? '') !== 'https' || isset($parts['query']) || isset($parts['fragment'])) {
+            throw new RuntimeException('The endpoint must be an https:// address without a query or fragment.');
+        }
+        $base = rtrim($endpoint, '/');
+
+        return str_ends_with($base, "/v1/{$signal}") ? $base : "{$base}/v1/{$signal}";
     }
 
     /** Checks the per-domain and platform bounds. Run it inside the transaction that creates the destination, after locking the domain. */

@@ -9,7 +9,7 @@ use App\Models\PlatformRulesetRule;
 final class MitigationRules
 {
     /**
-     * @param  list<string>  $refs  rule references from request events: "r12", "p5", or "waf"
+     * @param  list<string>  $refs  rule references from request events: "r12", "p5", "waf", or a CVE for a virtual patch
      * @return array<string, array{type: string, label: string, priority: ?int, action: ?string}>
      */
     public static function describe(Domain $domain, array $refs): array
@@ -23,6 +23,7 @@ final class MitigationRules
         foreach ($refs as $ref) {
             $described[$ref] = match (true) {
                 $ref === 'waf' => ['type' => 'managed', 'label' => 'Managed WAF', 'priority' => null, 'action' => null],
+                str_starts_with($ref, 'CVE-') => ['type' => 'virtual_patch', 'label' => 'Virtual patch '.$ref.(isset(VirtualPatches::catalog()[$ref]) ? ', '.VirtualPatches::catalog()[$ref]['product'] : ''), 'priority' => null, 'action' => null],
                 isset($domainRules[(int) substr($ref, 1)]) && $ref[0] === 'r' => (function () use ($domainRules, $ref): array {
                     $rule = $domainRules[(int) substr($ref, 1)];
 

@@ -738,6 +738,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "management-networks",
         "host-network",
         "peer-cache",
+        "cache-tier",
         "watch",
         "public-key",
         "set-release",
@@ -797,6 +798,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
         "monitoring",
         "clickhouse",
         "configure-hub-telemetry",
+            "database-recovery",
     }
     subparsers = next(action for action in cli._actions if isinstance(action, argparse._SubParsersAction))
     assert set(subparsers.choices) == commands
@@ -1619,6 +1621,8 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
                          "${EDGE_AGENT_CPUS:-1}", "${EDGE_AGENT_MEMORY:-1g}", "${HORIZON_MEMORY:-1536m}", "${EDGE_GATEWAY_CPUS:-2}", "${EDGE_GATEWAY_MEMORY:-1g}", "${EDGE_USAGE_COUNTERS_DISABLED:-false}", "${UPLOAD_SCANNER_CPUS:-1}", "${UPLOAD_SCANNER_MEMORY:-3g}",
                          # The pinned scanner, which a component update replaces on its own.
                          "${CDNF_UPLOAD_SCANNER_IMAGE:-clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83}",
+                         # Regions a domain can choose; empty hides the choice.
+                         "${EDGE_CACHE_TIER_REGIONS:-}",
                          # The dedicated usage database is optional: unset, usage stays on the control database.
                          "${USAGE_DB_HOST:-}", "${USAGE_DB_PORT:-5432}", "${USAGE_DB_DATABASE:-cdnfoundry_usage}", "${USAGE_DB_USERNAME:-cdnfoundry_usage}",
                          "${USAGE_DB_PASSWORD:-}", "${USAGE_DB_SSLMODE:-verify-full}", "${USAGE_DB_SSLROOTCERT:-/run/secrets/usage-db-ca.crt}",

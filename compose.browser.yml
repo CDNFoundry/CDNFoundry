@@ -24,6 +24,8 @@ services:
       QUEUE_CONNECTION: "null"
       # Only a page that names a season is decorated, so no snapshot depends on the day of the run.
       CDNF_SEASON: preview
+      # Regions a domain can choose as its origin shield; without them the setting is hidden.
+      EDGE_CACHE_TIER_REGIONS: asia,eu
       LOG_CHANNEL: stderr
       CLICKHOUSE_URL: http://127.0.0.1:8123
       PROMETHEUS_URL: http://127.0.0.1:1

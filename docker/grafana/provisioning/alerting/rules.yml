@@ -264,6 +264,6 @@ groups:
       severity: warning
       dashboard: cdnf-origin-health
     annotations:
-      summary: A domain's traffic moved to its backup origin
+      summary: A domain's traffic moved to its backup origin, or past an origin pool that could not serve
       runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#origin-failover
       dashboard_url: /d/cdnf-origin-health

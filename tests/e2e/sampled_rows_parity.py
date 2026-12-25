@@ -271,6 +271,9 @@ def main() -> None:
                     assert value == blocked > 0, f"{table} blocks of domain {domain}: {value}, full log {blocked}"
                 value = int(clickhouse(f"SELECT sum(requests) FROM cdnf.security_hourly WHERE domain_id = {domain} AND action = 'blocked'")[0][0])
                 assert value == blocked, f"security_hourly of domain {domain}: {value}, full log {blocked}"
+                value = int(clickhouse(f"SELECT sum(requests) FROM cdnf.refused_hourly WHERE domain_id = {domain}")[0][0])
+                expected = blocked - sum(lost(x) for x in lines if x["security_action"] == "block")
+                assert value == expected > 0, f"refused_hourly of domain {domain}: {value}, refused raw rows {expected}"
                 print(f"domain {domain}: rollups {totals[0]} requests, {totals[2]} bytes; usage {usage[0]} allowed; {blocked} blocked")
 
             # Raw rows, of what was sent while Vector ran.

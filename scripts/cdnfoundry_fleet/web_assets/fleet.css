@@ -110,6 +110,7 @@ ol.roadmap { list-style: none; padding: 0; margin: 0; display: grid; border-radi
 ol.roadmap li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; padding: 0.625rem 1rem; border-top: 1px solid var(--hairline); }
 ol.roadmap li:first-child { border-top: 0; }
 h3 { margin: 1.25rem 0 0.5rem; }
+h3.command-group { font-size: 0.875rem; font-weight: 600; color: var(--strong); }
 code { overflow-wrap: anywhere; }
 /* Inline code keeps to the line height of its text, so a change in the monospace font metrics never moves the lines around it. */
 :not(pre) > code { line-height: 1; }
@@ -290,3 +291,23 @@ ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: non
 .page-head > .cdn-season-banner .cdn-season-scene { width: 13rem; max-width: none; }
 .cdn-season-toggle { min-width: 2.75rem; padding: 0; margin-left: 0.5rem; box-shadow: none; }
 @media (max-width: 760px) { .page-head > .cdn-season-banner { display: none; } .cdn-season-toggle { margin-left: auto; } }
+
+/* The Design page: compared designs side by side, and the places of the chosen one by location. */
+.designs, .place-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 0.75rem; align-items: start; }
+.design { min-width: 0; padding: 1rem; background: var(--base); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line); }
+.design h3 { margin-top: 0; }
+.design h4 { margin: 0.75rem 0 0.25rem; }
+.design ul { margin: 0; padding-left: 1.1rem; }
+.design ul.plain { list-style: none; padding: 0; }
+.design form.stack { margin: 0.75rem 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+.design .tablewrap table { min-width: 0; }
+.design .tablewrap th { white-space: normal; }
+.design details.help { margin: 0.5rem 0 0; }
+.place-map section { min-width: 0; }
+.place-map h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; text-transform: none; }
+ul.places { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.place { display: grid; gap: 0.25rem; justify-items: start; min-width: 0; padding: 0.625rem 0.75rem; background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); }
+.place[data-state=free], .place[data-state=skipped] { background: var(--canvas); border-style: dashed; }
+.place span { min-width: 0; overflow-wrap: anywhere; }
+.place pre.log { margin: 0; width: 100%; }
+.place form.inline button { min-height: 2.75rem; }

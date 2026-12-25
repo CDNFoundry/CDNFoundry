@@ -9,9 +9,11 @@ use App\Models\EdgePool;
 use App\Models\TlsCertificate;
 use App\Support\CachePolicy;
 use App\Support\CompressionPolicy;
+use App\Support\LoadBalancing;
 use App\Support\ManagedCertificateNames;
 use App\Support\ManagedWaf;
 use App\Support\OriginPolicy;
+use App\Support\OriginPoolData;
 use App\Support\PlatformSettings;
 use App\Support\RawRequestRows;
 use App\Support\RequestRuleData;
@@ -59,11 +61,16 @@ final class CompileDomainSnapshot
             'expires_at' => $certificate->expires_at->timestamp, 'names' => OriginPolicy::sortedSet($certificate->names),
         ];
 
+        // Pools are read only for a domain that uses them while the platform offers them.
+        $originPools = LoadBalancing::enabled() && $records->contains(fn (Model $record): bool => $record->getAttribute('load_balancing') !== null)
+            ? $domain->originPools()->with('origins')->get()->keyBy('id')
+            : collect();
+
         return [
             'schema_version' => 1, 'domain_id' => $domain->id, 'domain' => $domain->name,
             'revision' => $revision, 'settings' => $proxySettings,
             'cache' => [
-                ...CachePolicy::normalize($domain->cache_settings),
+                ...CachePolicy::compile($domain->cache_settings),
                 'profile_name' => $targetPool === null ? 'standard' : $targetPool->cache_profile,
                 'profile' => $targetPool === null ? CachePolicy::profile('standard') : CachePolicy::profile($targetPool->cache_profile),
                 'epoch' => $domain->cache_epoch,
@@ -86,14 +93,18 @@ final class CompileDomainSnapshot
                 'certificates' => $tlsCertificates->sortBy('id')->map($certificatePayload)->values()->all(),
             ],
             'pools' => $poolNames,
-            'hostnames' => $records->map(function (Model $record) use ($tlsCertificates): array {
+            'hostnames' => $records->map(function (Model $record) use ($tlsCertificates, $originPools): array {
                 /** @var DnsRecord $record */
                 $origin = $record->origin;
                 $certificate = $tlsCertificates->first(fn ($candidate): bool => ManagedCertificateNames::coveredBy($record->name, $candidate->names));
 
+                $loadBalancing = $originPools->isEmpty() ? null : OriginPoolData::compile($record, $originPools);
+
                 return [
                     'hostname' => $record->name, 'type' => $record->type, 'ttl' => $record->ttl,
                     'tls_certificate_id' => $certificate?->id, 'origin' => $origin,
+                    // Present only when pools serve the hostname, so nothing changes for every other one.
+                    ...($loadBalancing === null ? [] : ['load_balancing' => $loadBalancing]),
                 ];
             })->all(),
         ];

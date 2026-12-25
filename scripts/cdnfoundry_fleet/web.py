@@ -14,6 +14,7 @@ import json
 import re
 import secrets
 import socketserver
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -21,10 +22,12 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable
 
+from . import design
 from . import manifest as mf
 from . import octane
 from .actions import Outcome, order_nodes
 from .checks import Check
+from .cli import EXIT_EXTERNAL, EXIT_OK
 from .common import FleetError, ValidationError
 from .engine import FleetEngine, StandbySetup, ha_action, ControlActions
 from . import management as mg
@@ -36,8 +39,10 @@ from .ssh import Target
 from . import inventory as inv
 from . import web_inventory as wv
 from . import web_patches as wp
+from . import web_design as wd
 from . import web_topology as wt
 from . import web_map as wm
+from . import web_commands as wc
 from . import topology as tp
 from . import network
 from .monitor import LiveHealth
@@ -51,16 +56,22 @@ ASSETS = Path(__file__).parent / "web_assets"
 SEASON_ASSETS = Path(__file__).resolve().parents[2] / "core/resources/season"
 SEASON_FILES = {"season.css": "text/css", "season.js": "text/javascript", "new-year.svg": "image/svg+xml", "lunar-new-year.svg": "image/svg+xml", "nowruz.svg": "image/svg+xml"}
 LOOPBACK = "127.0.0.1"
-PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
-         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/secrets", "Secrets"), ("/history", "History")]
+PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/design", "Design"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
+         ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/databases", "Databases"), ("/network", "Network"), ("/clusters", "Clusters"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls"]),
-    ("Nodes", ["/nodes", "/inventory", "/topology"]),
-    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history"]),
+    ("Nodes", ["/nodes", "/inventory", "/design", "/topology", "/network"]),
+    ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history", "/databases", "/clusters"]),
     ("Security", ["/security", "/secrets"]),
 ]
 MAX_KEPT_JOBS = 20
 HISTORY_LOG_LINES = 200
+# Pages made of command forms: the changes each one can leave unfinished, as (name, engine operations, form that undoes it).
+COMMAND_PAGES: dict[str, list[tuple[str, str, str]]] = {
+    "/databases": [("database", "database_ops", "database-rollback")],
+    "/network": [("private network", "network_ops", "network-rollback")],
+    "/clusters": [("object store", "object_store_ops", "object-store-rollback"), ("monitoring", "monitoring_ops", "monitoring-rollback"), ("ClickHouse", "clickhouse_ops", "clickhouse-rollback")],
+}
 ROTATABLE = ["metrics-token", "telemetry-token", "edge-proxy-secret", "log-auth-token"]
 
 HELP: dict[str, tuple[str, str]] = {
@@ -70,14 +81,18 @@ HELP: dict[str, tuple[str, str]] = {
     "/tls": ("Certificates for the control, Grafana, and telemetry names.", "By default Caddy asks Let's Encrypt for them when the control node starts. That fails if the names do not point at the host or ports 80 and 443 are closed. Upload your own certificate to skip that."),
     "/nodes": ("Your hosts and how Fleet logs in to them.", "Add a host here, or open one to change its SSH login or install it alone. Every host must accept the Fleet SSH key shown on the Deploy page."),
     "/inventory": ("The hardware and system of every host.", "Fleet reads each host over SSH: processor, memory, disks, kernel, Docker, time sync, and containers. Findings list what needs attention. Reading is read-only."),
+    "/design": ("Which design fits, and where each server goes.", "Answer a few questions, compare designs, and choose one. Fleet then shows its places, proposes where a new server fits, and shows the install command. Nothing is installed, moved, or removed from this page."),
     "/topology": ("Whether the design survives the loss of a host, a location, or a provider.", "Fleet checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation, lists each rule the design breaks with the change that fixes it, and names the next node to add. It changes nothing."),
     "/security": ("Security patches and known vulnerabilities of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look. A vulnerability without a patch is fixed by upgrading to a newer signed release."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
     "/rollout": ("How an upgrade moves through the fleet.", "One host at a time is the default. In waves, Fleet changes several hosts together, waits after each wave, and halts when the changed hosts pass a limit."),
-    "/config": ("Push changed configuration to hosts.", "Use after you change hosts or settings. Fleet shows which bundles changed and swaps them in one host at a time."),
+    "/config": ("Push changed configuration to hosts.", "Use after you change hosts or settings. Fleet shows which bundles changed and swaps them in one host at a time, or in waves when the rollout mode is waves."),
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
     "/backups": ("Back up the fleet and restore a control node.", "Back up before every upgrade. Restoring needs a snapshot ID and typing RESTORE with it."),
     "/ha": ("Add and manage the standby control node.", "A standby lets the control plane survive the loss of one host. First point the DNS names and addresses, prepare the host, then deploy the standby. Add it after the first deploy works."),
+    "/databases": ("Where the databases run, automatic failover, and return of the control database to any minute.", "Add a standby and a witness node first, then turn failover on. A change that pauses database writes says so and asks you to type a word. Show the plan before you run a change."),
+    "/network": ("The private network between hosts and the options of their public interface.", "Show a plan or a status first. A change that cuts open connections says so and asks you to type a word. Fleet never starts one by itself."),
+    "/clusters": ("Optional clusters: object store, monitoring and ClickHouse.", "Add the nodes on the Nodes page first. Show the plan before you run a change."),
     "/secrets": ("Rotate fleet secrets.", "Rotate one secret at a time. Hosts that use it are updated for you."),
     "/history": ("Everything Fleet has done, who did it, and the result.", "Use it to find out what changed before a problem started."),
 }
@@ -225,6 +240,7 @@ class FleetWeb:
         def work_fn() -> None:
             started = time.time()
             detail: dict[str, Any] = {"operator": self.operator, "title": title}
+            state, text = "failed", ""
             try:
                 with self.vault.session() as work:
                     engine = self._engine(work, job.line, job)
@@ -236,10 +252,9 @@ class FleetWeb:
                     text = "" if result is None or hasattr(result, "ok") else str(result)[:2000]
                     if hasattr(result, "ok") and not ok:
                         text = f"Stopped at {result.failed}: {result.detail}"[:2000]
-                    job.finish("ok" if ok else "failed", text)
+                state = "ok" if ok else "failed"
             except Exception as exc:  # the job page reports it; nothing is sealed
-                detail["error"] = str(exc)[:1000]
-                job.finish("failed", detail["error"])
+                text = detail["error"] = str(exc)[:1000]
             finally:
                 detail["seconds"] = round(time.time() - started, 1)
                 detail["log"] = job.lines[-HISTORY_LOG_LINES:]
@@ -247,7 +262,10 @@ class FleetWeb:
                 try:
                     self.vault.record(kind, json.dumps(detail, sort_keys=True))
                 finally:
-                    held.close()
+                    try:
+                        held.close()
+                    finally:  # last, so that a finished action is saved, in the history, and does not refuse the next one
+                        job.finish(state, text)
 
         threading.Thread(target=work_fn, daemon=True).start()
         return job
@@ -339,6 +357,88 @@ class FleetWeb:
             return '<p class="empty">Fleet has not read any host yet. Reading is read-only and takes a few seconds per host.</p>' + groups + refresh
         return head + groups + "<h2>Needs attention</h2>" + wv.findings_list(found, "Nothing needs attention across the fleet.") + "<h2>Hosts</h2>" + wv.inventory_table(data, table) + refresh
 
+    def _design_page(self, query: dict[str, list[str]]) -> str:
+        asked = {k: v[0] for k, v in query.items() if k in design.DEFAULT_ANSWERS and v and v[0] != ""}
+        status = self.read(lambda e: e.design_ops().status())
+        answers, problem = None, ""
+        parts = []
+        if status is not None:
+            answers = status["answers"]
+            parts.append(f'<h2>{esc(status["title"])}</h2>')
+            if status["proposed_counts"]:
+                parts.append('<p class="hint">The server counts are proposed and not yet confirmed.</p>')
+            parts.append(wd.stages(status))
+            parts += [f'<p class="hint">{esc(note)}</p>' for note in status["notes"]]
+            parts.append("<h2>Places</h2>" + wd.places_map(status, self.action_form))
+            if status["outside"]:
+                parts.append('<p class="hint">Nodes outside the design, which keep running: ' + wt.node_links(status["outside"]) + ".</p>")
+            if status["review"]:
+                parts.append("<h2>The finished design would still break</h2>" + wt.findings_list(status["review"]))
+            parts.append("<h2>Place a new server</h2><p>Add the Fleet key to the server first. It is shown on the <a href=\"/nodes\">Nodes</a> page.</p>" + wd.server_form(self.csrf))
+        try:
+            answers = design.normalize_answers({**(answers or {}), **asked})
+        except ValidationError as exc:
+            problem, answers = str(exc), design.normalize_answers({})
+        compare = status is None or bool(asked)
+        parts.append("<h2>Compare designs</h2>" + (f'<p class="empty" role="alert">{esc(problem)}</p>' if problem else ""))
+        if status is None:
+            parts.append(wd.questions(answers))
+        else:
+            parts.append(f'<details class="help"{" open" if compare else ""}><summary>Answer the questions again</summary>{wd.questions(answers)}</details>')
+        if compare and not problem:
+            result = self.read(lambda e: e.design_ops().suggest(answers))
+            replaces = status["title"] if status else None
+
+            def choose(column: dict[str, Any]) -> str:
+                hidden = "".join(f'<input type="hidden" name="{k}" value="{esc(v)}">' for k, v in result["answers"].items() if k != "goal")
+                hidden += f'<input type="hidden" name="design" value="{esc(column["template"])}">'
+                return self.action_form("/design/choose", f'Choose {column["title"]}', fields=hidden, confirm="REPLACE" if replaces else None)
+
+            parts.append(wd.comparison(result, table, choose))
+        if status is not None:
+            parts.append("<h2>Remove the design</h2><p>The design and its free places are forgotten. Installed nodes are not touched.</p>"
+                         + self.action_form("/design/remove", "Remove the design", confirm="REMOVE"))
+        return "".join(parts)
+
+    def _design_post(self, path: str, form: dict[str, str]) -> tuple[str, str]:
+        answers = {k: form[k] for k in design.DEFAULT_ANSWERS if form.get(k, "") != "" and k != "goal"}
+        if path == "/design/choose":
+            template = form["design"]
+            if self.read(lambda e: e.design_ops().load()) is not None and form.get("confirm") != "REPLACE":
+                raise ValidationError("Type exactly: REPLACE")
+            return self._sync("topology choose", lambda e: e.design_ops().choose(template, answers), "/design", "Design chosen. Nothing was installed, moved, or removed.")
+        if path == "/design/remove":
+            if form.get("confirm") != "REMOVE":
+                raise ValidationError("Type exactly: REMOVE")
+            return self._sync("topology choose", lambda e: e.design_ops().remove(), "/design", "Design removed. No node was touched.")
+        if path == "/design/skip":
+            undo = bool(form.get("undo"))
+            return self._sync("topology skip", lambda e: e.design_ops().skip(form["place"], not undo), "/design", "Place taken back" if undo else "Place skipped")
+        server = {k: form.get(k, "").strip() for k in ("address", "location", "region", "provider", "ssh_user", "ssh_port", "private_address", "public_ipv6")}
+        server = {k: v for k, v in server.items() if v}
+        for field, key in (("cores", "cpu_cores"), ("memory_gb", "memory_gb")):
+            if form.get(field, "").strip():
+                server[key] = int(form[field])
+        if path == "/design/propose":
+            server["name"] = form.get("name", "")
+            read = bool(form.get("read"))
+            with self.vault.read_session() as work:
+                ops = self._engine(work).design_ops()
+                result = ops.propose(server if read else {k: v for k, v in server.items() if k != "address"})
+                places = ops.status()["places"]
+            raise _Render(self.layout("/design", "Proposed place", wd.proposal(result, places, form, self.action_form), phase="confirm"))
+        if path == "/design/assign":
+            if "address" in server:
+                server["public_ipv4"] = server.pop("address")
+            place, name = form["place"], form["name"]
+            outcome: dict[str, Any] = {}
+            with self.exclusive(), self.vault.session() as work:
+                outcome = self._engine(work).design_ops().assign(place, name, server)
+            self.vault.record("topology assign", json.dumps({"operator": self.operator, "title": f"Placed {name} in {place}"}))
+            warned = f" Warning: {' '.join(outcome['warnings'])}" if outcome["warnings"] else ""
+            return "/design", f"{name} fills {place}. Run: {'; '.join(outcome['install'])}.{warned}"
+        raise ValidationError("Unknown action")
+
     def _topology_page(self, state: dict[str, Any]) -> str:
         if not state["nodes"]:
             return '<p class="empty">No nodes yet. Add the control node on the Nodes page, then the roles you plan to run, and this page reviews the design.</p>'
@@ -368,7 +468,7 @@ class FleetWeb:
         on = self.read(lambda e: e.rollout_settings()["mode"] == "waves")
         return f'<label class="check"><input type="checkbox" name="waves" value="1"{" checked" if on else ""}> Roll out in waves and halt on a failure or a limit</label>'
 
-    def _waves_preview(self, plan: Any) -> str:
+    def _waves_preview(self, plan: Any, *, config: bool = False) -> str:
         """The waves a rollout in waves would use for this plan; nothing when the release needs every host together."""
         try:
             state, settings = self.read(lambda e: (e.state(), e.rollout_settings()))
@@ -377,7 +477,7 @@ class FleetWeb:
             return ""
         rows = [[esc(str(i)), esc(w.name), esc(len(w.hosts)), esc(", ".join(w.hosts[:6]) + (f" and {len(w.hosts) - 6} more" if len(w.hosts) > 6 else ""))] for i, w in enumerate(waves, 1)]
         return ("<h2>Waves</h2>" + table(["Wave", "Name", "Hosts", "First hosts"], rows, numeric={0, 2}, label="Waves of a rollout")
-                + f'<p class="hint">Used when "Roll out in waves" is checked: up to {esc(settings["parallel_total"])} hosts at a time, {esc(settings["pop_share_percent"])} percent of a pool, '
+                + f'<p class="hint">{"The rollout mode is waves, so the deploy runs these" if config else "Used when &quot;Roll out in waves&quot; is checked"}: up to {esc(settings["parallel_total"])} hosts at a time, {esc(settings["pop_share_percent"])} percent of a pool, '
                   f'{esc(settings["soak_seconds"])} seconds of soak after each wave. Change them on <a href="/rollout">Rollout</a>.</p>')
 
     def _rollout_held(self) -> str:
@@ -388,7 +488,7 @@ class FleetWeb:
         halted = record.get("halted")
         why = f'<p class="empty" role="alert">Halted at the {esc(halted["wave"])} wave: {esc(halted["detail"])}</p>' if halted else '<p class="hint">The rollout stopped before it reached every host.</p>'
         return ("<h2>Rollout in waves</h2>" + why + table(["Wave", "Name", "State", "Hosts", "Detail"], rows, numeric={0, 3}, label="Waves of the held rollout")
-                + f'<p class="hint">{len(record["changed"])} host(s) run the new release; every later host is unchanged.</p>'
+                + f'<p class="hint">{len(record["changed"])} host(s) run the new {"configuration" if record.get("kind") == "config" else "release"}; every later host is unchanged.</p>'
                 + self.action_form("/rollout/resume", "Resume the rollout", primary=True)
                 + self.action_form("/rollout/rollback", "Return the changed hosts", confirm="ROLLBACK"))
 
@@ -568,9 +668,9 @@ class FleetWeb:
         active = nodes[controls[0]]
         plan = self.ha_plan
         name = plan.get("name") or self.read(lambda e: StandbySetup(e).next_name(state))
-        form = (f'<label>Standby name<input name="name" value="{esc(name)}" required pattern="[a-z0-9][a-z0-9-]*" autocomplete="off" placeholder="control-b"></label>'
+        form = (f'<label>Standby name<input name="name" value="{esc(name)}" required pattern="[a-z0-9][a-z0-9\\-]*" autocomplete="off" placeholder="control-b"></label>'
                 f'<label>Standby public IPv4<input name="host" value="{esc(plan.get("host", ""))}" required autocomplete="off" placeholder="203.0.113.11"></label>'
-                f'<label>SSH user<input name="ssh_user" value="{esc(plan.get("ssh_user", "root"))}" required pattern="[a-z_][a-z0-9_-]*" autocomplete="off" placeholder="root"><span class="tip"><span>Any user with passwordless sudo works.</span></span></label>'
+                f'<label>SSH user<input name="ssh_user" value="{esc(plan.get("ssh_user", "root"))}" required pattern="[a-z_][a-z0-9_\\-]*" autocomplete="off" placeholder="root"><span class="tip"><span>Any user with passwordless sudo works.</span></span></label>'
                 f'<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="{esc(plan.get("ssh_port", "22"))}" required placeholder="22"></label>'
                 f'<label>Standby private address<input name="replication_address" value="{esc(plan.get("replication_address", ""))}" autocomplete="off" placeholder="10.0.0.12"><span class="tip"><span>Optional. Fleet reads it from the host when there is exactly one private address.</span></span></label>'
                 f'<label>Active private address<input name="active_replication_address" value="{esc(plan.get("active_replication_address", ""))}" autocomplete="off" placeholder="10.0.0.11"><span class="tip"><span>Optional, same rule.</span></span></label>')
@@ -831,7 +931,7 @@ class FleetWeb:
         return f'<input type="hidden" name="csrf" value="{esc(self.csrf)}">'
 
     def action_form(self, action: str, label: str, *, primary: bool = False, fields: str = "", confirm: str | None = None, inline: bool = False) -> str:
-        typed = (f'<label>Type <b>{esc(confirm)}</b> to confirm<input name="confirm" required autocomplete="off" pattern="{esc(confirm)}" placeholder="{esc(confirm)}"></label>' if confirm else "")
+        typed = (f'<label><span>Type <b>{esc(confirm)}</b> to confirm</span><input name="confirm" required autocomplete="off" pattern="{esc(confirm)}" placeholder="{esc(confirm)}"></label>' if confirm else "")
         return (f'<form class="{"inline" if inline else "stack"}" method="post" action="{action}">{self.csrf_field()}{fields}{typed}'
                 f'<button{" class=primary" if primary else ""}>{esc(label)}</button></form>')
 
@@ -913,10 +1013,75 @@ class FleetWeb:
                 parts.append(f"<h3>Change the role to {esc(target)}</h3>" + self._lifecycle_plan(plan))
                 if not plan.refusal:
                     fields = f'<input type="hidden" name="role" value="{esc(target)}">' + (geo if target in nl.EDGE_ROLES and role not in nl.EDGE_ROLES else "")
+                    if role in nl.EDGE_ROLES:
+                        fields += '<label>Minimum drain (seconds)<input name="drain_seconds" type="number" min="0" max="86400" placeholder="300"><span class="tip"><span>Only used when the change stops a PoP.</span></span></label>'
                     parts.append(self.action_form(f"/nodes/{esc(name)}/lifecycle/change-role", f"Change the role to {target}", fields=fields, confirm=f"{target.upper()} {name}"))
         return "".join(parts)
 
     def page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
+        code, body = self._page(path, query)
+        extra = self._forms(path) if code == 200 else ""
+        return code, body.replace("</main>", extra + "</main>", 1) if extra else body
+
+    def _forms(self, path: str) -> str:
+        """The forms for the commands of this page; a host's page shows the ones for its role."""
+        name = path.removeprefix("/nodes/") if path.startswith("/nodes/") else ""
+        if name:
+            if "/" in name:
+                return ""
+            state = self.read(lambda e: e.state())
+            node = state["nodes"].get(name)
+            forms = wc.on_page("node", node["role"]) if node else []
+            heading = "More for this node"
+        else:
+            forms = wc.on_page(path)
+            state = self.read(lambda e: e.state()) if forms else {}
+            node, heading = None, "Commands"
+        if not forms:
+            return ""
+        return f'<h2 id="commands">{heading}</h2>' + "".join(
+            (f'<h3 class="command-group">{esc(name)}</h3>' if name else "") + "".join(wc.render(c, state, self.csrf, node) for c in found)
+            for name, found in wc.under_headings(forms))
+
+    def _unfinished(self, path: str) -> str:
+        """A change of this page that did not finish, with the form that undoes it. Running the same change again finishes it."""
+        def read(e: FleetEngine) -> list[tuple[str, dict[str, Any] | None, str]]:
+            return [(label, getattr(e, ops)().last_change(), key) for label, ops, key in COMMAND_PAGES[path]]
+
+        found = [(label, last, key) for label, last, key in self.read(read) if last and last.get("status") in {"running", "failed"}]
+        return "".join(f'<p class="hint" data-testid="unfinished-{esc(key)}">The last {esc(label)} change ({esc(last.get("action", ""))}) is {esc(last["status"])}. '
+                       f'Run it again to finish it, or undo it with "{esc(wc.BY_KEY[key].title)}" below.</p>' for label, last, key in found)
+
+    def _command_post(self, path: str, form: dict[str, str]) -> tuple[str, str]:
+        parts = path.split("/")
+        chosen, name = wc.BY_KEY.get(parts[2]), parts[3] if len(parts) > 3 else ""
+        if chosen is None or len(parts) > 4 or (chosen.page == "node") != bool(name):
+            raise ValidationError("Unknown action")
+        state = self.read(lambda e: e.state())
+        node = state["nodes"].get(name) if name else None
+        if name and (node is None or (chosen.roles and node["role"] not in chosen.roles)):
+            raise ValidationError("That action does not apply to this host")
+        word = chosen.confirm.format(node=name)
+        if word and form.get("confirm") != word:
+            raise ValidationError(f"Type exactly: {word}")
+        with tempfile.TemporaryDirectory(prefix="cdnf-check-") as scratch:  # refuse a bad value here, not in the job log
+            wc.parse(wc.build_argv(chosen, form, node, Path(scratch)))
+
+        def work(e: FleetEngine) -> Any:
+            code = wc.run(chosen, form, node, state_dir=e.work, repo_root=self.repo_root, output_dir=self.output_dir,
+                          transport=e.transport, tracker=e.progress, line=e.say)
+            if form.get("accept_unverified_release", "").strip():
+                self.vault.record("unverified-release", json.dumps({"command": chosen.argv[0], "reason": form["accept_unverified_release"].strip()[:500], "ok": code == EXIT_OK}))
+            if code == EXIT_OK:
+                return None
+            if code == EXIT_EXTERNAL:  # as on the command line: the journal and state are kept
+                return Outcome(False, [], failed=chosen.title, detail="it reported a problem; see the log")
+            raise ValidationError("Fleet refused this; see the log")
+
+        title = chosen.title + (f" ({name})" if name else "")
+        return f"/jobs/{self.run_job(title, work, ' '.join(chosen.argv)).id}", ""
+
+    def _page(self, path: str, query: dict[str, list[str]]) -> tuple[int, str]:
         flash = (query.get("msg") or [""])[0]
         if path.startswith("/jobs/"):
             job = self.jobs.get(path.split("/")[2])
@@ -954,7 +1119,8 @@ class FleetWeb:
                          + "</p>")
             probe = self.action_form("/live/refresh", "Probe now", inline=True)
             recent = [wv.history_entry(h) for h in self.vault.history(8)]
-            body = (self._roadmap(state, current) + kpis + '<h2>Fleet map</h2>' + self._topology(state) + '<div class="live-row">' + live_line + probe + "</div>"
+            offers = "".join(f'<li>{esc(text)} <a href="{page}#commands" data-testid="next-step-{key}">Open {esc(wc.BY_KEY[key].title)}</a></li>' for text, page, key in wc.next_steps(state))
+            body = (self._roadmap(state, current) + (f'<h2>Next steps</h2><ul class="attention">{offers}</ul>' if offers else "") + kpis + '<h2>Fleet map</h2>' + self._topology(state) + '<div class="live-row">' + live_line + probe + "</div>"
                     + "<h2>Needs attention</h2>" + needs + '<div class="actions">' + self.action_form("/check", "Run check of the whole stack", primary=True, inline=True) + "</div>"
                     + '<h2>Recent activity</h2>' + wv.activity(recent) + '<p><a href="/history">All history</a></p>')
             return 200, self.layout(path, "Overview", body, flash)
@@ -975,7 +1141,7 @@ class FleetWeb:
                              f'<a href="/nodes/{esc(n["name"])}">Open</a>'])
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
-                '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
+                '<label>Name<input name="name" required pattern="[a-z0-9\\-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
                 '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option><option>database</option><option>observability</option><option>clickhouse</option><option>clickhouse-keeper</option></select></label>'
                 '<label class="check"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it. An application node is always held.</span></span></label>'
                 '<label>Region<input name="region" value="global" required autocomplete="off" placeholder="eu"><span class="tip"><span>The area the host serves. Hubs are chosen per region.</span></span></label>'
@@ -1022,6 +1188,8 @@ class FleetWeb:
             return 200, self.layout(path, name, body, flash)
         if path == "/inventory":
             return 200, self.layout(path, "Inventory", self._inventory_page(nodes), flash)
+        if path == "/design":
+            return 200, self.layout(path, "Design", self._design_page(query), flash)
         if path == "/topology":
             return 200, self.layout(path, "Topology", self._topology_page(state), flash)
         if path == "/security":
@@ -1041,8 +1209,8 @@ class FleetWeb:
         if path == "/rollout":
             return 200, self.layout(path, "Rollout", self._rollout_settings_form(), flash)
         if path == "/config":
-            body = ("<h2>Features</h2>" + self._features_section(state) + "<h2>Management networks</h2>" + self._management_networks_section() + "<h2>Deploy changes</h2>"
-                    "<p>Compares the bundles Fleet would render now with what each node runs, validates them on the node, and swaps them in one node at a time.</p>"
+            body = (self._rollout_held() + "<h2>Features</h2>" + self._features_section(state) + "<h2>Management networks</h2>" + self._management_networks_section() + "<h2>Deploy changes</h2>"
+                    "<p>Compares the bundles Fleet would render now with what each node runs, validates them on the node, and swaps them in one node at a time, or in waves when the <a href=\"/rollout\">rollout mode</a> is waves.</p>"
                     + self.action_form("/config/plan", "Show the plan", primary=False)
                     + self.action_form("/config/apply", "Deploy the changes", primary=True))
             return 200, self.layout(path, "Config", body, flash)
@@ -1091,6 +1259,8 @@ class FleetWeb:
                                        [("switchover", "Planned switchover"), ("demote", "Demote the active node"), ("promote", "Promote the standby"),
                                         ("rejoin", "Rejoin the former active node"), ("remove-standby", "Remove the standby"), ("refresh-ingress", "Refresh the standby's control certificate")])
             return 200, self.layout(path, "HA", info + actions_html, flash)
+        if path in COMMAND_PAGES:
+            return 200, self.layout(path, dict(PAGES)[path], self._unfinished(path), flash)
         if path == "/secrets":
             options = "".join(f"<option>{esc(n)}</option>" for n in ROTATABLE)
             body = ("<p>Rotates a fleet secret, then deploys it to the nodes that use it. Application keys, the backup password, and the database passwords rotate only through the "
@@ -1115,6 +1285,8 @@ class FleetWeb:
         def job(title: str, fn: Callable[[FleetEngine], Any], kind: str) -> tuple[str, str]:
             return f"/jobs/{self.run_job(title, fn, kind).id}", ""
 
+        if path.startswith("/commands/"):
+            return self._command_post(path, form)
         if path == "/management-networks/add":
             return self._sync("management-networks", lambda e: e.change_management_networks(add=form.get("networks", "")), "/config", "Management networks updated")
         if path == "/management-networks/remove":
@@ -1122,6 +1294,8 @@ class FleetWeb:
         if path == "/live/refresh":
             threading.Thread(target=self.live.refresh, daemon=True).start()
             return "/", "Probing every host now. The numbers update in a few seconds."
+        if path.startswith("/design/"):
+            return self._design_post(path, form)
         if path == "/topology/refresh":
             def read_pairs(e: FleetEngine) -> str:
                 try:
@@ -1301,7 +1475,10 @@ class FleetWeb:
             if change == "change-role":
                 role = form.get("role", "")
                 need(f"{role.upper()} {name}")
-                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"))), "node-change-role")
+                seconds = int(form["drain_seconds"]) if form.get("drain_seconds") else None
+                if seconds is not None and not 0 <= seconds <= 86400:
+                    raise ValidationError("The minimum drain must be between 0 and 86400 seconds")
+                return job(f"Change {name} to {role}", lambda e: json.dumps(e.node_lifecycle_ops().change_role(name, role, country=form.get("country"), continent=form.get("continent"), drain_seconds=seconds)), "node-change-role")
             raise ValidationError("Unknown node change")
         if path.startswith("/nodes/") and path.endswith("/bootstrap"):
             name = path.split("/")[2]
@@ -1366,10 +1543,11 @@ class FleetWeb:
                                  label="Service-level impact") if rows else ""
             body = ("<h2>Plan</h2>" + steps + ("<h2>Service-level impact</h2><p class=\"hint\">The minimum safe action per service. A host whose change is only the firewall, only documentation and scripts, or only files that named services read "
                     "is activated narrowly (" + esc(", ".join(narrow.values())) + "); every other host is still activated as a whole.</p>" + impact_table if rows else "")
+                    + (self._waves_preview(plan, config=True) if plan.steps and self.read(lambda e: e.rollout_settings()["mode"] == "waves") else "")
                     + (self.action_form("/config/apply", "Deploy the changes", primary=True) if plan.steps else ""))
             raise _Render(self.layout("/config", "Config plan", body, phase="confirm"))
         if path == "/config/apply":
-            return job("Deploy changed configs", lambda e: e.apply_config(), "config")
+            return job("Deploy changed configs", lambda e: e.apply_config(waves=None), "config")
         if path == "/recover":
             return job("Recover enabled hosts", lambda e: e.recover(), "recover")
         if path.startswith("/nodes/") and path.endswith("/recover"):

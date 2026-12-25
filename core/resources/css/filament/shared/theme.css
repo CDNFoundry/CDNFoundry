@@ -2556,6 +2556,7 @@ a.cdn-stat-card:hover {
 
 .cdn-settings-nav {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--cdn-space-3);
     min-width: 0;
 }
@@ -2623,7 +2624,7 @@ a.cdn-stat-card:hover {
 
 @media (min-width: 64rem) {
     .cdn-settings {
-        grid-template-columns: 15rem minmax(0, 1fr);
+        grid-template-columns: 17rem minmax(0, 1fr);
     }
 
     .cdn-settings-nav {
@@ -2784,13 +2785,14 @@ a.cdn-stat-card:hover {
     color: var(--cdn-danger-text);
 }
 
-/* Counts (tabs, navigation) and entered values (tag chips) are not statuses: no dot, neutral fill. */
+/* Counts (tabs, navigation, the bell) and entered values (tag chips) are not statuses: no dot, neutral fill. */
 .fi-tabs-item .fi-badge.fi-color,
 .fi-sidebar-item .fi-badge.fi-color {
     background-color: var(--cdn-fill);
     color: var(--cdn-neutral-text);
 }
 
+.fi-icon-btn .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-tabs-item .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-sidebar-item .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-badge.fi-color:has(.fi-badge-delete-btn)::before,
@@ -3439,3 +3441,104 @@ button.cdn-outcome-bar:focus-visible {
 .cdn-topology-key[data-activity="unknown"] { border-top: 2px dotted var(--cdn-text-subtle); }
 .cdn-topology-kinds { display: flex; flex-wrap: wrap; gap: 0 var(--cdn-space-5); font-size: 0.875rem; }
 .cdn-topology-kinds label { display: inline-flex; align-items: center; gap: var(--cdn-space-2); min-height: 2.75rem; }
+
+/* ---------------------------------------------------------------- investigate: one search line, one report */
+
+.cdn-investigate-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2);
+}
+
+.cdn-investigate-query {
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
+.cdn-investigate-subject {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2);
+}
+
+.cdn-investigate-value {
+    color: var(--cdn-text-strong);
+    font-size: 1rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.cdn-investigate-grid {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: var(--cdn-space-4);
+}
+
+.cdn-investigate-cell {
+    max-width: 20rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cdn-investigate-table th {
+    text-align: start;
+}
+
+.cdn-investigate-table .cdn-widget-link {
+    display: inline;
+    margin-top: 0;
+}
+
+.cdn-investigate-table .cdn-investigate-number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
+.cdn-investigate-summary {
+    display: grid;
+    min-width: 0;
+    gap: var(--cdn-space-4);
+}
+
+.cdn-investigate-summary .cdn-investigate-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* Four tables make two rows of two; three in a row would leave the fourth alone and cut the names. */
+@media (min-width: 64rem) {
+    .cdn-investigate-summary .cdn-investigate-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.cdn-investigate-summary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--cdn-space-3);
+}
+
+.cdn-investigate-owner {
+    margin-inline-start: var(--cdn-space-2);
+}
+
+@media (max-width: 63.99rem) {
+    /* Three totals leave one place empty in two columns, so the first one takes the whole line. */
+    .cdn-investigate-summary .cdn-kpi:first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 639px) {
+    .cdn-investigate-owner {
+        display: none;
+    }
+}
+
+.cdn-investigate-note {
+    padding: var(--cdn-space-2) var(--cdn-space-4);
+}

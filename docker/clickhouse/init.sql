@@ -154,6 +154,32 @@ FROM cdnf.edge_events
 WHERE event_type = 'request'
 GROUP BY interval_start, domain_id, attack_band, action, reason, country, asn;
 
+-- Who was refused, by hour: the Investigate summary ranks the refused requests of a day without reading every stored event.
+-- It holds client addresses, so it is kept as long as the raw events and no longer. A name no domain serves is whatever the
+-- client sent, so it is not kept. A refused request always has its own raw row, also where the other rows are sampled.
+CREATE TABLE IF NOT EXISTS cdnf.refused_hourly
+(
+    interval_start DateTime('UTC'),
+    domain_id UInt64,
+    reason LowCardinality(String),
+    rule LowCardinality(String),
+    asn UInt32,
+    client_ip String,
+    hostname String,
+    requests UInt64
+)
+ENGINE = SummingMergeTree
+PARTITION BY toYYYYMMDD(interval_start)
+ORDER BY (domain_id, interval_start, reason, rule, asn, client_ip, hostname)
+TTL interval_start + INTERVAL 7 DAY DELETE;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS cdnf.refused_hourly_mv TO cdnf.refused_hourly DEFINER = cdnf SQL SECURITY DEFINER AS
+SELECT toStartOfHour(occurred_at) AS interval_start, domain_id, security_reason AS reason, security_rule AS rule, asn, client_ip,
+       if(domain_id = 0, '', hostname) AS hostname, count() AS requests
+FROM cdnf.edge_events
+WHERE event_type = 'request' AND security_action = 'block'
+GROUP BY interval_start, domain_id, reason, rule, asn, client_ip, hostname;
+
 -- One row per domain, hour, step, and solve time band. The band keeps the rollup small: no visitor, client, or path label.
 CREATE TABLE IF NOT EXISTS cdnf.challenge_hourly
 (
@@ -913,3 +939,10 @@ FROM cdnf.edge_events
 ARRAY JOIN range(toUInt32(greatest(toInt32(sample_weight) - 1, 0))) AS copy
 WHERE sample_weight > 1 AND event_type != 'tls'
 GROUP BY interval_start, domain_id, hostname, country, edge_id, cache_status;
+
+-- A search for one client address or one request ID reads only the blocks that can hold it, not every stored event of the
+-- window. Parts stored before this migration have no index and are read in full until they age out with the raw retention.
+ALTER TABLE cdnf.edge_events
+    ADD INDEX IF NOT EXISTS client_address client_ip TYPE bloom_filter(0.01) GRANULARITY 1;
+ALTER TABLE cdnf.edge_events
+    ADD INDEX IF NOT EXISTS request_identity request_id TYPE bloom_filter(0.01) GRANULARITY 1;

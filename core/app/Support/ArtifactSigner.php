@@ -18,6 +18,10 @@ final class ArtifactSigner
 
     public const CONTROL_ADDRESSES_SCOPE = 'control-addresses';
 
+    public const CRAWLER_RANGES_SCOPE = 'crawler-ranges';
+
+    public const LISTED_NETWORKS_SCOPE = 'listed-networks';
+
     /** What a delivery is for. The agent rebuilds this from the manifest entry it is applying. */
     public static function artifactScope(string $kind, int $domainId, int $revision): string
     {

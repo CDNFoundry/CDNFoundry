@@ -297,6 +297,10 @@ again.
 **Where:** **Nodes**, then a node's name, under **Change without interrupting traffic**. The section is not shown for a
 control node: the **HA** page changes those.
 
+<Screenshot name="fleet-node-add" alt="The plan of adding a DNS node that is in the plan and not installed yet, with the Add this node button" />
+
+<Screenshot name="fleet-node-change" alt="The plans of removing an installed edge node and of changing its role, each with its confirmation field" />
+
 Each change shows its plan as numbered steps. When Fleet would refuse the change, the plan is replaced by
 "Not possible now:" and the reason, and the button is not shown.
 
@@ -478,13 +482,59 @@ The section says the release "has no known vulnerabilities in its scan", or list
 rows. Before the first release is recorded, it says so. A finding with no patch
 is fixed by upgrading to a newer release on [Upgrade](#upgrade).
 
+## Network
+
+**Where:** **Nodes**, **Network**. **Who:** whoever runs Fleet web on the workstation.
+
+The forms stand under headings. The page has forms for the [private network](node-connections.md) (show the plan, set it up, check the
+links, renew keys, undo, turn off), [host network mode](edge-host-network.md) and HTTP/3 on an edge host, the
+[packet filter](fleet-engine.md#packet-filter), one [cache per PoP](peer-cache.md), and the
+[regional cache tier](cache-tier.md) (show it, add a host, remove a host). Changes that cut open
+connections ask you to type a word.
+
+## Databases
+
+**Where:** **Operate**, **Databases**. **Who:** whoever runs Fleet web on the workstation.
+
+The forms stand under six headings: **Automatic failover and pooling**, **Members of the database cluster**,
+**A database server you run**, **Return to any minute**, **Restore the whole control database**, and **Put one domain
+back**. Under each heading the forms that only show something come first.
+
+The page has forms for [automatic database failover and pooling](database-failover.md) (show the state and
+a plan, turn on, turn off, switch over, add, remove or replace a member, undo), for using a
+[database server you run](remote-databases.md), and for moving the control database to it. A step that
+pauses database writes says so and asks you to type a word. Fleet never starts one by itself.
+
+The same page has forms for [return to any minute](database-recovery.md): show its state and the plan to
+turn it on, turn it on or off, take a backup or a restore point, try a restore, show what a restore would
+lose, restore and switch, switch to or remove a restored copy, finish or undo a switch that was
+[cut off](database-recovery.md#a-switch-that-was-cut-off), publish again, and put one domain back.
+Turning it on or off, restoring, switching, finishing, undoing, removing and putting a domain back ask you to type a word.
+Store the two repository keys on the **Secrets** page first (`database-recovery-access-key` and
+`database-recovery-secret-key`); they are never shown again. **Restore a chosen minute and switch to it**
+does not stop to ask after the restore, so use **Show what a restore would lose** first.
+
+## Clusters
+
+**Where:** **Operate**, **Clusters**. **Who:** whoever runs Fleet web on the workstation.
+
+The page has forms for the [object store](object-store.md), the optional [monitoring members](monitoring-cluster.md), and the
+[ClickHouse cluster](clickhouse-cluster.md): show the state, show a plan, change, and undo.
+
+The **Overview** page lists **Next steps** when the nodes a feature needs are in the plan and the feature is
+still off, such as database failover once a standby and a witness exist. Each entry links to its form.
+
 ## Private network links
 
-While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it with the command line. This section has no screenshot yet.
+While the [private network](node-connections.md) is on, the **Topology** page lists every pair of nodes that talk under **Private network links**, with its path (`private`, `tunnel`, or `entered`), the addresses, the last handshake, and any problem, as the last check found them. Press **Check the links** to read the hosts again. Set the network up and change it on the [Network](#network) page. This section has no screenshot yet.
 
 ## Config
 
 Use this when you changed fleet settings and want hosts to match.
+
+Under **Commands**, the page also sets where the change log is stored, how zones reach the DNS nodes, telemetry
+through the hubs, and the whole list of management networks, renders or checks the bundles, and applies the origin
+check setting.
 
 **Features** sets the same four things as `configure-monitoring`, `configure-logs`, `configure-backups`, and `configure-origin-probe`:
 
@@ -496,7 +546,10 @@ Use this when you changed fleet settings and want hosts to match.
 Saving a feature changes the plan only. Nothing reaches a host until you deploy.
 
 Fleet renders the bundles it would send now, compares each one with the bundle that node last ran
-successfully, validates the new files on the node, and swaps them in, one node at a time. A change you
+successfully, validates the new files on the node, and swaps them in, one node at a time. When the
+[rollout mode](#rollout) is waves, the plan also lists the **Waves**, and the deploy runs
+[in waves](fleet-waves.md#deploy-a-configuration-change-in-waves); a halted one is shown at the top of this page, with
+**Resume the rollout** and **Return the changed hosts**. A change you
 saved earlier, even one saved by another command, is still found here until it is deployed.
 
 Choose **Show the plan** to read the changed hosts and, for each service, the minimum safe action,
@@ -561,6 +614,9 @@ each action: planned switchover, demote the active node, promote the standby,
 rejoin the former active node, remove the standby, and refresh the standby's
 control certificate. Each one asks you to type its name in capitals.
 
+Under **Commands**, each of these actions also has a form with its options, such as the SSH user, the wait for the
+edges, and, for a new standby, its IPv6 address, region, and certificate files.
+
 See [Control-plane high availability](control-plane-high-availability.md) for when
 to use each action.
 
@@ -572,7 +628,9 @@ telemetry token, the edge proxy secret, or the log authentication token. Type
 deploys it to the nodes that use it.
 
 Application keys, the backup password, and the database passwords are not in this
-list. They rotate only through the guided command-line procedures.
+list. Under **Commands**, **Store a secret you have** and **Rotate any supported secret** run `set-secret` and
+`rotate-secret`. They change the vault only and refuse what the command line refuses; follow the guided
+procedure for the secret you change, then deploy.
 
 ## Inventory
 
@@ -599,6 +657,24 @@ with a **Logs** link, **Check this host**, and **Read hardware again**. The log 
 last 300 lines of one container and can follow it every 5 seconds. Values after names such
 as token, secret, and password are hidden, and only containers the host reported can be read.
 
+## Design
+
+**Where:** **Nodes**, **Design**. **Who:** whoever runs Fleet web on the workstation.
+
+**Design** proposes a topology and keeps it as places that you fill with servers. It installs, moves, and removes nothing. The full walk-through is [Choose and build a topology](choose-and-build-a-topology.md).
+
+<Screenshot name="fleet-design" alt="The Fleet web Design page with a chosen design: its three stages, and its places by city, some filled by servers and some free." />
+
+1. Answer **Goal**, **Regions and cities**, **Must survive the loss of**, and the traffic questions, then press **Compare designs**.
+2. Read the designs side by side: servers of each role, what losing a host or a location does, and what is not covered. Press **Choose** under one. Replacing a design asks you to type `REPLACE`.
+3. The stages and the **Places** by location appear. Each place says **Free**, **Assigned**, **Installing**, **In service**, or **Skipped**. **Skip** leaves a free place out and **Take back** restores it.
+4. Under **Place a new server**, enter the node name, address, and location, then press **Propose a place**. Choose the **Place** and press **Add to this place**.
+5. Install the node with the command shown on its place, or on its node page.
+
+**Expected result:** the node is listed under **Nodes**, and its place reads **Assigned**, then **In service** after the install.
+
+**If it fails:** if Fleet cannot read the server's hardware, it says why; type **CPU cores** and **Memory in GB** instead. If saving the SSH login fails, add the Fleet key to the server, or untick **Read its hardware and save its login over SSH**.
+
 ## Topology
 
 **Where:** **Nodes**, **Topology**. **Who:** whoever runs Fleet web on the workstation.
@@ -624,7 +700,7 @@ as token, secret, and password are hidden, and only containers the host reported
 <Screenshot name="fleet-map" alt="The fleet map for a fleet with every role: region rows, role columns, a host with a stale probe, a host that is unreachable, and a counted box for hosts over the bound, with the line legend under the map." />
 
 The map draws every host you recorded. Rows are regions, and columns are roles: **Control** (the standby sits beside it),
-**DNS** (the `dns` and `dns-edge` roles), **Hubs**, **Edges**, and **Services** (object store, usage, and monitoring).
+**DNS** (the `dns` and `dns-edge` roles), **Hubs**, **Edges**, and **Services** (object store, database, usage, and monitoring). Application nodes are in **Control**.
 Each box shows the host name, its role and PoP, and a dot with its health. A line is drawn only for a relation Fleet
 already knows from your plan:
 
@@ -686,6 +762,7 @@ Everything here has a command. See the [Fleet CLI reference](../reference/fleet-
 
 | In Fleet web | On the command line |
 | --- | --- |
+| A form under **Commands** or **More for this node** | The command of the same purpose, with the same options |
 | Set up your fleet | `cdnfoundry-fleet setup` (with no arguments, choose the terminal wizard) |
 | Save a login for hosts without one | `ssh-defaults --ssh-user root --ssh-port 22`, or `node-ssh` per host |
 | Test connections | `test-connection` |
