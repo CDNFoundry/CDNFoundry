@@ -21,31 +21,39 @@ RAW = re.compile(r"cdnf\.(edge_events|dns_events)\b")
 SPAN = re.compile(r"([1-9]|1\d|2[0-4])h")
 CAPPED = re.compile(r"INTERVAL [1-7] (DAY|HOUR)|request_id = ")
 
-# (dashboard uid, panel title): why no rollup answers it.
+# (dashboard uid, panel title): why no rollup answers it with equal numbers. A panel moves only when a rollup gives the same
+# figures: the same rows counted, the same columns, and no coarser time than the panel shows. refused_hourly holds refused
+# requests only, so a panel that counts every request by client network cannot use it.
+TRANSITION = "no rollup has the origin transition; the traffic rollups hold the origin role that served, not the change of role"
+NETWORKS = "no rollup of all requests or queries has client addresses (refused_hourly holds refused requests only)"
+FRESHNESS = "the age in seconds of the newest event; the 1-minute rollup knows the minute only"
+WAF_TIME = "percentile over every inspected request, including those measured as 0; the latency rollup leaves the 0 samples out, is hourly, and merges an approximate digest"
+RULE_IDS = "no rollup has the managed WAF rule id"
+ONE_REQUEST = "lookup of one request by id"
 RECORDED = {
-    ("cdnf-origin-health", "Failover events (1h)"): "origin transition is not in any rollup",
-    ("cdnf-origin-health", "Failover events"): "origin transition is not in any rollup",
-    ("cdnf-dns-abuse", "Top client networks"): "client networks are not in any rollup",
-    ("cdnf-l7-flood", "Top client networks"): "client networks are not in any rollup",
-    ("cdnf-l7-flood", "Top user agents"): "user agents are not in any rollup",
-    ("cdnf-l7-flood", "Top paths"): "paths are not in any rollup",
-    ("cdnf-security-overview", "Client-side reports"): "client reports are not in any rollup",
-    ("cdnf-security-overview", "Firewall rules that matched"): "counts rule matches including the managed WAF; the rule rollup excludes it",
-    ("cdnf-telemetry-integrity", "Ingest delay"): "freshness of the newest raw event",
-    ("cdnf-telemetry-pipeline", "Slowest PoP delay"): "freshness of the newest raw event per PoP",
-    ("cdnf-telemetry-pipeline", "Ingest delay by PoP"): "freshness of the newest raw event per PoP",
-    ("cdnf-waf", "Processing time p95"): "WAF processing time is not in any rollup",
-    ("cdnf-waf", "WAF processing time"): "WAF processing time is not in any rollup",
-    ("cdnf-waf", "Top rules"): "managed WAF rule ids are not in any rollup",
-    ("cdnf-waf", "Top rules by domain"): "managed WAF rule ids are not in any rollup",
-    ("cdnf-waf", "Requests for the selected rule"): "a list of requests for one rule",
-    ("cdnf-waf", "Upload scanning"): "upload verdicts are not in any rollup",
-    ("cdnf-request-trace", "Edge log"): "lookup of one request by id",
-    ("cdnf-request-trace", "Edge time"): "lookup of one request by id",
-    ("cdnf-request-trace", "Origin time"): "lookup of one request by id",
-    ("cdnf-request-trace", "Status"): "lookup of one request by id",
-    ("cdnf-request-trace", "Cache"): "lookup of one request by id",
-    ("cdnf-query-samples", "Who triggered a WAF rule"): "client networks are not in any rollup",
+    ("cdnf-origin-health", "Failover events (1h)"): TRANSITION,
+    ("cdnf-origin-health", "Failover events"): TRANSITION,
+    ("cdnf-dns-abuse", "Top client networks"): NETWORKS,
+    ("cdnf-l7-flood", "Top client networks"): NETWORKS,
+    ("cdnf-l7-flood", "Top user agents"): "no rollup has user agents",
+    ("cdnf-l7-flood", "Top paths"): "no rollup has paths",
+    ("cdnf-security-overview", "Client-side reports"): "no rollup has client reports",
+    ("cdnf-security-overview", "Firewall rules that matched"): "the rule rollup leaves out the managed WAF, which this panel lists, and is hourly where the panel is a rolling 7 days to the second",
+    ("cdnf-telemetry-integrity", "Ingest delay"): FRESHNESS,
+    ("cdnf-telemetry-pipeline", "Slowest PoP delay"): FRESHNESS,
+    ("cdnf-telemetry-pipeline", "Ingest delay by PoP"): FRESHNESS,
+    ("cdnf-waf", "Processing time p95"): WAF_TIME,
+    ("cdnf-waf", "WAF processing time"): WAF_TIME,
+    ("cdnf-waf", "Top rules"): RULE_IDS,
+    ("cdnf-waf", "Top rules by domain"): RULE_IDS,
+    ("cdnf-waf", "Requests for the selected rule"): "a list of single requests with their path and request id",
+    ("cdnf-waf", "Upload scanning"): "no rollup has upload verdicts",
+    ("cdnf-request-trace", "Edge log"): ONE_REQUEST,
+    ("cdnf-request-trace", "Edge time"): ONE_REQUEST,
+    ("cdnf-request-trace", "Origin time"): ONE_REQUEST,
+    ("cdnf-request-trace", "Status"): ONE_REQUEST,
+    ("cdnf-request-trace", "Cache"): ONE_REQUEST,
+    ("cdnf-query-samples", "Who triggered a WAF rule"): "no rollup has both the managed WAF rule id and client addresses",
 }
 
 
