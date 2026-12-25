@@ -346,7 +346,7 @@ read-only filesystem in `test_live_activation`), host PHPUnit on SQLite for `Top
 pint, and phpstan with the baseline unchanged. Browser evidence: all four Fleet projects pass with refreshed
 snapshots; the panel `topology.spec.ts` passes in all four projects. The full panel suite was not run. Open gates:
 the 200-PoP timing is proved only as a PHP unit (build and layout under 1 second), not as a browser render of 200
-seeded edges; CPU, memory, and disk are shown only in Fleet web because the panel records no hardware; DNS and
+seeded edges (`topology-scale.spec.ts` for that render is written; it has not run yet); CPU, memory, and disk are shown only in Fleet web because the panel records no hardware; DNS and
 telemetry-pipeline links are shown as recorded, never animated, because they have no freshness window; no run
 against a live fleet.
 
