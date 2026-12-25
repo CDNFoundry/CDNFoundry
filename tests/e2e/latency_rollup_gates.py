@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import statistics
 import subprocess
 import sys
@@ -33,6 +34,9 @@ TRAFFIC = ('edge_traffic_hourly', 'edge_traffic_daily')
 SIZE_LIMIT = 0.25
 P95_LIMIT_MS = 1000
 CLICKHOUSE_MEMORY = '1g'
+CHUNK_ROWS = 50_000
+# Small blocks and one thread, so the seeding inserts and their materialized views stay inside that memory.
+INSERT_SETTINGS = ('--max_threads=1', '--max_block_size=8192', '--max_insert_block_size=65536', '--min_insert_block_size_bytes=33554432')
 
 PANEL = r"""
 ini_set('memory_limit', '1G');
@@ -80,6 +84,15 @@ def stored_bytes(query, table: str) -> tuple[int, int]:
     return int(values[0]), int(values[1])
 
 
+def chunks(sql: str) -> list[str]:
+    """The same rows in bounded inserts: an insert that reads `numbers(N)` is split into consecutive ranges of it."""
+    found = re.search(r'FROM numbers\((\d+)\)', sql)
+    if found is None:
+        return [sql]
+    total = int(found[1])
+    return [sql.replace(found[0], f'FROM numbers({start}, {min(CHUNK_ROWS, total - start)})') for start in range(0, total, CHUNK_ROWS)]
+
+
 def size(scale: int) -> float:
     statements: list[str] = []
     seed.clickhouse = statements.append
@@ -88,8 +101,9 @@ def size(scale: int) -> float:
         # Each repetition moves the hash inputs, so a larger scale adds different requests instead of repeating the same rows.
         for copy in range(scale):
             for sql in statements:
-                subprocess.run(['docker', 'exec', '-i', query.container, 'clickhouse-client', '--user', 'cdnf', '--password', PASSWORD, '--multiquery'],
-                               input=sql.replace('SELECT number AS n,', f'SELECT number + {copy * 10_000_000} AS n,'), text=True, check=True, timeout=600)
+                for chunk in chunks(sql.replace('SELECT number AS n,', f'SELECT number + {copy * 10_000_000} AS n,')):
+                    subprocess.run(['docker', 'exec', '-i', query.container, 'clickhouse-client', '--user', 'cdnf', '--password', PASSWORD, '--multiquery',
+                                    *INSERT_SETTINGS], input=chunk, text=True, check=True, timeout=600)
         print('table|rows|bytes on disk')
         sizes = {}
         for table in (*TRAFFIC, *PAIR):
@@ -104,6 +118,7 @@ def size(scale: int) -> float:
 def seed_history(query, domains: int) -> None:
     """One row per domain and hour in both hourly rollups for 31 days, three requests each; the daily views follow."""
     quantile = 'quantilesTDigestState(0.5, 0.95, 0.99)'
+    settings = ' SETTINGS ' + ', '.join(setting.removeprefix('--') for setting in INSERT_SETTINGS)
     for day in range(0, 31):
         source = (f'FROM (SELECT number, intDiv(number, 3) AS g, 1 + g % {domains} AS d, '
                   f'toStartOfDay(now()) - INTERVAL {day} DAY + toIntervalHour(intDiv(g, {domains})) AS hour FROM numbers({24 * domains * 3})) '
@@ -112,11 +127,11 @@ def seed_history(query, domains: int) -> None:
         value = lambda salt, modulus: f'{quantile}(toUInt32(cityHash64(number, {salt}) % {modulus}))'
         query('INSERT INTO cdnf.edge_traffic_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, protocol, status, requests, '
               'origin_latency_samples, edge_latency_q, origin_latency_q, ttfb_q) '
-              f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), 'h2', 200, count(), count(), {value(1, 2000)}, {value(2, 1500)}, {value(3, 1000)} {source}")
+              f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), 'h2', 200, count(), count(), {value(1, 2000)}, {value(2, 1500)}, {value(3, 1000)} {source}{settings}")
         query('INSERT INTO cdnf.edge_latency_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, ttfb_samples, processing_samples, '
               'transfer_samples, connect_samples, origin_ttfb_samples, waf_samples, edge_ttfb_q, edge_processing_q, content_transfer_q, origin_connect_q, waf_q) '
               f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), count(), count(), count(), count(), count(), count(), "
-              f'{value(4, 900)}, {value(5, 40)}, {value(6, 800)}, {value(7, 200)}, {value(8, 3000)} {source}')
+              f'{value(4, 900)}, {value(5, 40)}, {value(6, 800)}, {value(7, 200)}, {value(8, 3000)} {source}{settings}')
 
 
 def speed(domains: int, repeat: int) -> list[str]:
