@@ -6,6 +6,7 @@ use App\Enums\AssistantTopic;
 
 use App\Enums\UserType;
 use App\Models\AuditLog;
+use App\Models\ChangeLogEntry;
 use App\Models\ChangeLogSegment;
 use App\Models\AssistantConversation;
 use App\Models\AssistantSetting;
@@ -149,6 +150,12 @@ Edge::withHubs()->create([
 ]);
 $edges[0][0]->update(['change_log_source' => $singaporeHub->id, 'change_log_source_reported_at' => now()->addYear(), 'change_log_verified_sequence' => 120]);
 $edges[1][0]->update(['change_log_source' => 'control', 'change_log_source_reported_at' => now()->addYear(), 'change_log_verified_sequence' => 120]);
+// The first PoP serves two entries behind the published log, the second is level with it.
+foreach ([118, 119, 120] as $sequence) {
+    ChangeLogEntry::query()->insert(['sequence' => $sequence, 'kind' => 'domain', 'key' => "seed-{$sequence}.test", 'digest' => null, 'previous_digest' => null, 'tombstone' => true, 'created_at' => now()->subDays(2)]);
+}
+$edges[0][0]->update(['change_log_served_sequence' => 118]);
+$edges[1][0]->update(['change_log_served_sequence' => 120]);
 
 // Both German edges stay stale throughout long capture runs, keeping the inventory header stable.
 // Other PoPs still reach the fourth edge; the third remains unreachable.
