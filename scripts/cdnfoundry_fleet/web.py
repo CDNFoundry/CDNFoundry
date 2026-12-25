@@ -22,6 +22,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable
 
+from . import design
 from . import manifest as mf
 from . import octane
 from .actions import Outcome, order_nodes
@@ -38,6 +39,7 @@ from .ssh import Target
 from . import inventory as inv
 from . import web_inventory as wv
 from . import web_patches as wp
+from . import web_design as wd
 from . import web_topology as wt
 from . import web_map as wm
 from . import web_commands as wc
@@ -54,11 +56,11 @@ ASSETS = Path(__file__).parent / "web_assets"
 SEASON_ASSETS = Path(__file__).resolve().parents[2] / "core/resources/season"
 SEASON_FILES = {"season.css": "text/css", "season.js": "text/javascript", "new-year.svg": "image/svg+xml", "lunar-new-year.svg": "image/svg+xml", "nowruz.svg": "image/svg+xml"}
 LOOPBACK = "127.0.0.1"
-PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
+PAGES = [("/", "Overview"), ("/deploy", "Deploy"), ("/dns", "DNS names"), ("/tls", "Certificates"), ("/nodes", "Nodes"), ("/inventory", "Inventory"), ("/design", "Design"), ("/topology", "Topology"), ("/security", "Security"), ("/upgrade", "Upgrade"), ("/rollout", "Rollout"), ("/config", "Config"),
          ("/rollback", "Rollback"), ("/backups", "Backups"), ("/ha", "HA"), ("/databases", "Databases"), ("/network", "Network"), ("/clusters", "Clusters"), ("/secrets", "Secrets"), ("/history", "History")]
 NAV_GROUPS = [
     ("Set up", ["/", "/deploy", "/dns", "/tls"]),
-    ("Nodes", ["/nodes", "/inventory", "/topology", "/network"]),
+    ("Nodes", ["/nodes", "/inventory", "/design", "/topology", "/network"]),
     ("Operate", ["/upgrade", "/rollout", "/config", "/backups", "/ha", "/rollback", "/history", "/databases", "/clusters"]),
     ("Security", ["/security", "/secrets"]),
 ]
@@ -79,6 +81,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/tls": ("Certificates for the control, Grafana, and telemetry names.", "By default Caddy asks Let's Encrypt for them when the control node starts. That fails if the names do not point at the host or ports 80 and 443 are closed. Upload your own certificate to skip that."),
     "/nodes": ("Your hosts and how Fleet logs in to them.", "Add a host here, or open one to change its SSH login or install it alone. Every host must accept the Fleet SSH key shown on the Deploy page."),
     "/inventory": ("The hardware and system of every host.", "Fleet reads each host over SSH: processor, memory, disks, kernel, Docker, time sync, and containers. Findings list what needs attention. Reading is read-only."),
+    "/design": ("Which design fits, and where each server goes.", "Answer a few questions, compare designs, and choose one. Fleet then shows its places, proposes where a new server fits, and shows the install command. Nothing is installed, moved, or removed from this page."),
     "/topology": ("Whether the design survives the loss of a host, a location, or a provider.", "Fleet checks the roles, regions, locations, providers, and hardware you recorded against the placement rules in the documentation, lists each rule the design breaks with the change that fixes it, and names the next node to add. It changes nothing."),
     "/security": ("Security patches and known vulnerabilities of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look. A vulnerability without a patch is fixed by upgrading to a newer signed release."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
@@ -353,6 +356,88 @@ class FleetWeb:
         if not hardware:
             return '<p class="empty">Fleet has not read any host yet. Reading is read-only and takes a few seconds per host.</p>' + groups + refresh
         return head + groups + "<h2>Needs attention</h2>" + wv.findings_list(found, "Nothing needs attention across the fleet.") + "<h2>Hosts</h2>" + wv.inventory_table(data, table) + refresh
+
+    def _design_page(self, query: dict[str, list[str]]) -> str:
+        asked = {k: v[0] for k, v in query.items() if k in design.DEFAULT_ANSWERS and v and v[0] != ""}
+        status = self.read(lambda e: e.design_ops().status())
+        answers, problem = None, ""
+        parts = []
+        if status is not None:
+            answers = status["answers"]
+            parts.append(f'<h2>{esc(status["title"])}</h2>')
+            if status["proposed_counts"]:
+                parts.append('<p class="hint">The server counts are proposed and not yet confirmed.</p>')
+            parts.append(wd.stages(status))
+            parts += [f'<p class="hint">{esc(note)}</p>' for note in status["notes"]]
+            parts.append("<h2>Places</h2>" + wd.places_map(status, self.action_form))
+            if status["outside"]:
+                parts.append('<p class="hint">Nodes outside the design, which keep running: ' + wt.node_links(status["outside"]) + ".</p>")
+            if status["review"]:
+                parts.append("<h2>The finished design would still break</h2>" + wt.findings_list(status["review"]))
+            parts.append("<h2>Place a new server</h2><p>Add the Fleet key to the server first. It is shown on the <a href=\"/nodes\">Nodes</a> page.</p>" + wd.server_form(self.csrf))
+        try:
+            answers = design.normalize_answers({**(answers or {}), **asked})
+        except ValidationError as exc:
+            problem, answers = str(exc), design.normalize_answers({})
+        compare = status is None or bool(asked)
+        parts.append("<h2>Compare designs</h2>" + (f'<p class="empty" role="alert">{esc(problem)}</p>' if problem else ""))
+        if status is None:
+            parts.append(wd.questions(answers))
+        else:
+            parts.append(f'<details class="help"{" open" if compare else ""}><summary>Answer the questions again</summary>{wd.questions(answers)}</details>')
+        if compare and not problem:
+            result = self.read(lambda e: e.design_ops().suggest(answers))
+            replaces = status["title"] if status else None
+
+            def choose(column: dict[str, Any]) -> str:
+                hidden = "".join(f'<input type="hidden" name="{k}" value="{esc(v)}">' for k, v in result["answers"].items() if k != "goal")
+                hidden += f'<input type="hidden" name="design" value="{esc(column["template"])}">'
+                return self.action_form("/design/choose", f'Choose {column["title"]}', primary=status is None, fields=hidden, confirm="REPLACE" if replaces else None)
+
+            parts.append(wd.comparison(result, table, choose))
+        if status is not None:
+            parts.append("<h2>Remove the design</h2><p>The design and its free places are forgotten. Installed nodes are not touched.</p>"
+                         + self.action_form("/design/remove", "Remove the design", confirm="REMOVE"))
+        return "".join(parts)
+
+    def _design_post(self, path: str, form: dict[str, str]) -> tuple[str, str]:
+        answers = {k: form[k] for k in design.DEFAULT_ANSWERS if form.get(k, "") != "" and k != "goal"}
+        if path == "/design/choose":
+            template = form["design"]
+            if self.read(lambda e: e.design_ops().load()) is not None and form.get("confirm") != "REPLACE":
+                raise ValidationError("Type exactly: REPLACE")
+            return self._sync("topology choose", lambda e: e.design_ops().choose(template, answers), "/design", "Design chosen. Nothing was installed, moved, or removed.")
+        if path == "/design/remove":
+            if form.get("confirm") != "REMOVE":
+                raise ValidationError("Type exactly: REMOVE")
+            return self._sync("topology choose", lambda e: e.design_ops().remove(), "/design", "Design removed. No node was touched.")
+        if path == "/design/skip":
+            undo = bool(form.get("undo"))
+            return self._sync("topology skip", lambda e: e.design_ops().skip(form["place"], not undo), "/design", "Place taken back" if undo else "Place skipped")
+        server = {k: form.get(k, "").strip() for k in ("address", "location", "region", "provider", "ssh_user", "ssh_port", "private_address", "public_ipv6")}
+        server = {k: v for k, v in server.items() if v}
+        for field, key in (("cores", "cpu_cores"), ("memory_gb", "memory_gb")):
+            if form.get(field, "").strip():
+                server[key] = int(form[field])
+        if path == "/design/propose":
+            server["name"] = form.get("name", "")
+            read = bool(form.get("read"))
+            with self.vault.read_session() as work:
+                ops = self._engine(work).design_ops()
+                result = ops.propose(server if read else {k: v for k, v in server.items() if k != "address"})
+                places = ops.status()["places"]
+            raise _Render(self.layout("/design", "Proposed place", wd.proposal(result, places, form, self.action_form), phase="confirm"))
+        if path == "/design/assign":
+            if "address" in server:
+                server["public_ipv4"] = server.pop("address")
+            place, name = form["place"], form["name"]
+            outcome: dict[str, Any] = {}
+            with self.exclusive(), self.vault.session() as work:
+                outcome = self._engine(work).design_ops().assign(place, name, server)
+            self.vault.record("topology assign", json.dumps({"operator": self.operator, "title": f"Placed {name} in {place}"}))
+            warned = f" Warning: {' '.join(outcome['warnings'])}" if outcome["warnings"] else ""
+            return "/design", f"{name} fills {place}. Run: {'; '.join(outcome['install'])}.{warned}"
+        raise ValidationError("Unknown action")
 
     def _topology_page(self, state: dict[str, Any]) -> str:
         if not state["nodes"]:
@@ -1103,6 +1188,8 @@ class FleetWeb:
             return 200, self.layout(path, name, body, flash)
         if path == "/inventory":
             return 200, self.layout(path, "Inventory", self._inventory_page(nodes), flash)
+        if path == "/design":
+            return 200, self.layout(path, "Design", self._design_page(query), flash)
         if path == "/topology":
             return 200, self.layout(path, "Topology", self._topology_page(state), flash)
         if path == "/security":
@@ -1207,6 +1294,8 @@ class FleetWeb:
         if path == "/live/refresh":
             threading.Thread(target=self.live.refresh, daemon=True).start()
             return "/", "Probing every host now. The numbers update in a few seconds."
+        if path.startswith("/design/"):
+            return self._design_post(path, form)
         if path == "/topology/refresh":
             def read_pairs(e: FleetEngine) -> str:
                 try:
