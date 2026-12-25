@@ -16,7 +16,7 @@ sends it requests again. With `--octane` every control and application node serv
 of those checks also finds the Octane service running on the active node. `--no-host-firewall` replaces the firewall step of each bundle with a no-op, for a lab on a
 host whose own firewall must not change.
 
-Needs: Docker with Compose, root, `ip`, `openssl`, and images tagged ghcr.io/cdnfoundry/cdnfoundry-*:ha-test
+Needs: Docker with Compose, root, `ip`, `openssl`, and images tagged ghcr.io/cdnfoundry/cdnfoundry-*:ha-test (CDNF_HA_RELEASE names another tag)
 (`docker buildx bake -f docker-bake.hcl core web edge-control edge-agent mmdb-updater --load` with those tags).
 The pinned third-party images are pulled when missing. Nothing is removed from any existing Docker volume;
 this lab uses only volumes of its own `cdnf-ha-*` projects, which `--keep` leaves in place.
@@ -40,7 +40,7 @@ SHELL = ROOT / "tests/e2e/ha_node_shell.py"
 ADDRESS = {"control-a": "10.77.0.1", "control-b": "10.77.0.2"}
 ADDRESS6 = {"control-a": "fd77::1", "control-b": "fd77::2"}
 FAMILY = 4  # the address family the edge dials; 6 makes the two control addresses an IPv6 pair
-RELEASE = "ha-test"
+RELEASE = os.environ.get("CDNF_HA_RELEASE", "ha-test")
 OPERATOR = "ha.test"
 EDGE_NAME = "pop-ha"
 STATUS_PORT = 18099
