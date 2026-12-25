@@ -145,7 +145,8 @@ class Renderer:
         base = load_yaml(self.repo_root / "compose.prod.yml")
         monitoring_enabled = state["features"]["monitoring"]["mode"] != "disabled"
         monitoring_host = self._is_monitoring_host(state, node)
-        if node["role"] == "monitoring" and state["features"]["monitoring"]["mode"] == "colocated":
+        retired = node["name"] in state["features"]["monitoring"].get("retired", [])
+        if node["role"] == "monitoring" and state["features"]["monitoring"]["mode"] == "colocated" and not retired:
             raise RenderError(
                 f"{node['name']} has the monitoring role, but monitoring is colocated on the control node. "
                 f"Run configure-monitoring --mode dedicated --host {node['name']}, or remove the node"
@@ -169,6 +170,7 @@ class Renderer:
             octane=octane.enabled(node),
             database_profiles=database_cluster.profiles(state, node) | database_recovery.profiles(state, node),
             dns_agent=dns_module.agent_runs(state, node),
+            retired_monitoring=retired,
         )
         if database_cluster.active(state) and node["role"] == "control":
             filtered["services"].pop("control-db", None)

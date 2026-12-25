@@ -9,6 +9,10 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Move the monitoring host with a plan and a rollback.** `cdnfoundry-fleet monitoring move` starts and checks the new host,
+  waits until the Grafana and telemetry names point at it, and only then stops the old one. History is not copied; it stays
+  on the old host. Also on the Clusters page of Fleet web. See
+  [Move the monitoring host](docs/operations/node-changes.md#move-the-monitoring-host).
 - **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
   list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
   Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
@@ -59,8 +63,18 @@ single source of truth; `make version-check` enforces it.
   or the registration ends soon. These notices were written before, but only administrators had a bell. See
   [The bell](docs/handbook/domain-user/account.md#the-bell).
 
+### Changed
+
+- **A cached request costs an edge less CPU.** More of the request path now runs as compiled code, because a few inline callbacks
+  were moved out of it and each worker raises the limits of the Lua compiler. Behaviour, headers and logs are unchanged. In a
+  local comparison on a shared host a cached 10 KB request used about 15 % less cell CPU. One worker's compiled code stays within
+  8 MiB.
+
 ### Fixed
 
+- **Rollout limits through the API.** `maximum_error_percent` and `minimum_ready_percent` of an edge rollout were accepted but had no
+  effect: any failed edge paused it. Failures up to the limit now let it go on, a failed canary always pauses it, and it waits or
+  pauses while too few edges are ready. See [Bounded fleet rollouts](docs/operations/fleet-rollouts.md).
 - **Old history is deleted as fast as it grows.** The daily cleanup of audit events, operations, security events and delivery
   history deleted one batch a day, for example 1,000 audit events, so the tables of a busy platform kept growing. It now repeats
   until nothing expired is left.
