@@ -1325,6 +1325,11 @@ This stage removes the walls. Nothing else reaches the target without it.
   tested yet:** a run on real hosts, the load at scale and Horizon sizing. **Not built:** automatic Valkey failover;
   application nodes together with a two-node control plane.
 
+  **Queue Valkey failover (25 December 2026): measured, not built.** `tests/e2e/valkey_failover.py` runs a design that
+  Fleet does not install (three members, three Sentinels and a router) under real Laravel jobs. When the primary was cut
+  off from its replicas and Sentinels only, up to 1 accepted job was lost, and in one run two schedulers ran for a short
+  time. Automatic Valkey failover is not part of 2.12.0.
+
 ##### PERF-31: PostgreSQL at a million domains
 
 - **Files:** `compose.prod.yml` (`control-db`), migrations for large tables, `docs/operations/control-plane-high-availability.md`.
