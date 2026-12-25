@@ -113,6 +113,43 @@ local restart_generation = 0
 local parsed_certificates = require("tls_cache").new(8 * 1024 * 1024)
 local cache_control_directives
 local geoip = require "geoip"
+-- The configuration that serves a requested name, and the name it is served under: the exact hostname first, then the
+-- wildcard that covers its first label. Everything counted or remembered per hostname uses the served name, so a client
+-- that invents names under a wildcard adds no state of its own. Only rules, the cache key and the origin see the
+-- requested name. A `*` from a client names nothing, and the apex of a subdomain added as its own domain is never
+-- answered by the parent's wildcard.
+function M.lookup(name)
+    if not name or name == "" or name:find("*", 1, true) then return nil, name end
+    -- Several phases of one request ask for the same invented name; the last wildcard answer is kept until the state changes.
+    local last = M.LAST_WILDCARD
+    if last and last.state == state and last.name == name then return last.config, last.served end
+    local config = state.hosts[name]
+    if config then return config, name end
+    local label, rest = name:match("^([a-z0-9_-]+)(%..+)$")
+    if not label or #label > 63 or #name > 253 then return nil, name end
+    local wildcard = "*" .. rest
+    config = state.hosts[wildcard]
+    if not config then return nil, name end
+    for _, excluded in ipairs(config.wildcard_excluded or {}) do
+        if excluded == name then return nil, name end
+    end
+    M.LAST_WILDCARD = {state = state, name = name, config = config, served = wildcard}
+    return config, wildcard
+end
+
+-- The hostname of the access log and of the per-hostname connection limit: the wildcard for a name it answers.
+function M.served_name()
+    local _, served = M.lookup(M.request_host())
+    if served and served:sub(1, 2) == "*." then return served end
+    return ngx.var.host or ""
+end
+
+-- A wildcard origin whose Host header or SNI is the wildcard itself takes the hostname the visitor asked for.
+function M.origin_name(value, served, host)
+    if value == served and served:sub(1, 2) == "*." then return host end
+    return value
+end
+
 -- The hostnames a cell serves, counted once per loaded state: the divisor of every per-domain budget.
 local counted_hosts = setmetatable({}, {__mode = "k"})
 
@@ -149,7 +186,7 @@ end
 -- earlier phase than access(), so the access log of a request they refuse still names its domain. A host this cell does not serve is 0.
 function M.early_domain_id()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     -- A domain that keeps only some raw rows: its requests are counted here, and this request is drawn into the sample or not.
     -- The log map still writes the row of an error or a security event, whatever was drawn.
     local percent = config and type(config.raw_log) == "table" and tonumber(config.raw_log.sample_percent)
@@ -165,7 +202,7 @@ end
 -- the telemetry exactly as before.
 function M.early_telemetry_proof()
     local host = M.request_host()
-    if not state.hosts[host] then return "" end
+    if not M.lookup(host) then return "" end
     return telemetry_proof_value()
 end
 
@@ -173,7 +210,7 @@ end
 -- setting is on. Snapshots that predate the setting keep showing them.
 local function diagnostic_headers_enabled()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     -- A host that is not served has no domain to opt in, so it never shows a diagnostic header.
     if not config then return false end
     local settings = config.settings
@@ -1474,7 +1511,7 @@ function M.select_certificate()
     local ssl = require "ngx.ssl"
     local name = ssl.server_name()
     name = name and name:lower():gsub("%.$", "") or ""
-    local config = state.hosts[name]
+    local config, served = M.lookup(name)
     if not config then
         ngx.shared.runtime_limits:incr("security:reason:unknown_sni", 1, 0)
         report_tls_failure("unknown_sni", name)
@@ -1491,7 +1528,7 @@ function M.select_certificate()
         local peer, kind = ssl.raw_client_addr()
         if peer and kind ~= "unix" and not (kind == "inet" and peer:byte(1) == 127) then
             -- An IPv6 client is counted by its /64.
-            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. name .. ":" .. second, 1, 0, 2)
+            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. served .. ":" .. second, 1, 0, 2)
             if seen and seen > budget then
                 report_tls_failure("handshake_rate_exceeded", name)
                 error("tls_handshake_rate_exceeded")
@@ -1913,7 +1950,7 @@ function M.inspect_response()
     -- An internal redirect clears the request table, so the domain comes from the variables the access phase set.
     if not context.security_domain then
         context.security_domain = tonumber(ngx.var.cdn_domain_id)
-        context.security_hostname = ngx.var.cdn_original_host
+        context.security_hostname = select(2, M.lookup(ngx.var.cdn_original_host))
     end
     local text = context.sensitive_buffer
     context.sensitive_buffer = nil
@@ -2735,7 +2772,7 @@ function RATE.count_outcomes()
     if not pending or pending == "" then return end
     local dictionary = ngx.shared.rate_rules
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     if not dictionary or not config or not config.security then return end
     local status = tonumber(ngx.status) or 0
     local rules = rules_for(config.security)
@@ -3036,7 +3073,7 @@ function M.response_header_rules()
     ids = selected
     if ids == "" then return end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local list = config and type(config.rules) == "table" and config.rules.headers
     if type(list) ~= "table" then return end
     local wanted = {}
@@ -3269,7 +3306,7 @@ end
 
 function M.prepare_waf()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local waf = config and config.waf or {}
     local profile = waf.name or "off"
     local mode = profile == "monitor" and "monitor"
@@ -3344,7 +3381,7 @@ local function tls_host_matches_sni(host)
     local sni = (ngx.var.ssl_server_name or ""):lower():gsub("%.$", "")
     if sni == "" then return false end
     if sni == host then return true end
-    local sni_config = state.hosts[sni]
+    local sni_config = M.lookup(sni)
     local certificate_id = sni_config and sni_config.tls and sni_config.tls.certificate_id
     local certificate = certificate_id and state.certificates[certificate_id]
     return certificate ~= nil and certificate_covers(host, certificate.names)
@@ -3623,14 +3660,14 @@ function M.access()
     M.count_cell("capacity:requests:" .. ngx.time(), 4)
     if M.CONTROL.drained then return security_reject(503, "edge_emergency_mode") end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     if not config then return security_reject(421, "unknown_host") end
     if not tls_host_matches_sni(host) then return security_reject(421, "sni_host_mismatch") end
     ngx.var.cdn_original_host = host
     ngx.var.cdn_domain_id = tostring(config.domain_id or 0)
     ngx.var.cdn_edge_id = M.ENV.cell_name
     ngx.ctx.security_domain = config.domain_id or config.domain
-    ngx.ctx.security_hostname = host
+    ngx.ctx.security_hostname = served
     if config.settings and config.settings.enabled == false then return reject(503) end
     local security = config.security or {}
     local limits = effective_limits(config, security)
@@ -4010,7 +4047,7 @@ end
 
 M.effective_limits = effective_limits
 
-function M.host_config(host) return state.hosts[host] end
+function M.host_config(host) return (M.lookup(host)) end
 
 -- Whether this cell may answer for its peers: a runtime is loaded and the cell is not drained.
 function M.ready()
@@ -4020,13 +4057,13 @@ end
 function M.origin_access()
     local dictionary = ngx.shared.runtime_limits
     local host = (ngx.var.cdn_original_host ~= "" and ngx.var.cdn_original_host or ngx.var.host or ""):lower():gsub("%.$", "")
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     if not config then return security_reject(421, "unknown_host") end
     ngx.req.clear_header("X-CDNF-Internal-WAF-Mode")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Threshold")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Paranoia")
     ngx.ctx.security_domain = config.domain_id or config.domain
-    ngx.ctx.security_hostname = host
+    ngx.ctx.security_hostname = served
     local security = config.security or {}
     local limits = effective_limits(config, security)
     local emergency = emergency_actions(dictionary)
@@ -4041,7 +4078,7 @@ function M.origin_access()
     if M.PEER or M.TIER then require("peer_cache").clear_internal_headers() end
     local primary = config.origin
     local failover = M.present(primary.backup) and M.present(primary.failover) or nil
-    local state_key = "origin:failover:" .. host
+    local state_key = "origin:failover:" .. served
     local active_role = failover and (dictionary:get(state_key .. ":active") or "primary") or "primary"
     local now = ngx.now()
     local failback_at = tonumber(dictionary:get(state_key .. ":failback_at")) or 0
@@ -4054,7 +4091,7 @@ function M.origin_access()
         function() return client_limit_key(ngx.var.http_x_cdn_client_address or "") end)
     if pooled then
         origin, role, failover = pooled, "pool", nil
-        M.ORIGIN_HEALTH.watch(config, host, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
+        M.ORIGIN_HEALTH.watch(config, served, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
     end
     ngx.var.cdn_pool_origin = pool_reference or ""
     local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or pool_transition or "none"
@@ -4074,7 +4111,7 @@ function M.origin_access()
     -- replace ngx.ctx. Rejected requests must never synthesize a reservation.
     ngx.var.cdn_origin_connection_key = origin_key
     ngx.ctx.origin_domain = tostring(config.domain)
-    ngx.ctx.origin_hostname = host
+    ngx.ctx.origin_hostname = served
     ngx.ctx.origin_role = role
     -- Named error locations retain variables after ngx.ctx is replaced.
     ngx.var.cdn_origin_role = role
@@ -4101,8 +4138,8 @@ function M.origin_access()
     ngx.var.origin_scheme = origin.scheme
     ngx.var.origin_address = address
     ngx.var.origin_port = tostring(origin.port)
-    ngx.var.origin_host_header = origin.host_header
-    ngx.var.origin_sni = origin.sni or origin.host_header
+    ngx.var.origin_host_header = M.origin_name(origin.host_header, served, host)
+    ngx.var.origin_sni = M.origin_name(origin.sni or origin.host_header, served, host)
     ngx.var.origin_connection = ""
     ngx.var.origin_upgrade = ""
     local websocket_upgrade = false
@@ -4129,7 +4166,7 @@ end
 
 function M.prepare_cache_response()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     if not config then return end
     local cache = config.cache or {}
     local status = tonumber(ngx.status) or 0
@@ -4241,7 +4278,7 @@ function M.public_headers()
     -- time the current iteration took; that is accepted to keep the cost near zero.
     ngx.var.cdn_edge_ttfb_ms = math.floor((ngx.now() - ngx.req.start_time()) * 1000)
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     M.alternative_service(config)
     local public = config and config.settings and config.settings.public_headers
     if type(public) ~= "table" then return end
@@ -4275,7 +4312,7 @@ function M.admit_cache_store()
     if ngx.var.cdn_cache_no_store ~= "0" or ngx.var.upstream_cache_status ~= "MISS" then return end
     if ngx.var.upstream_http_x_cdnf_no_store == "1" or ngx.var.upstream_http_set_cookie
         or (tonumber(ngx.var.upstream_http_x_accel_expires) or 0) <= 0 then return end
-    local config = state.hosts[M.request_host()]
+    local config = M.lookup(M.request_host())
     if not config then return end
     local used = ngx.shared.runtime_limits:incr("security:cache:" .. tostring(config.domain) .. ":" .. ngx.time(), 1, 0, 2)
     if used and used > (tonumber(ngx.var.cdn_cache_admission_limit) or 50) then ngx.var.cdn_cache_no_store = "1" end
@@ -4305,7 +4342,7 @@ end
 
 function M.compression_response()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local policy = config and config.compression or {}
     local length = tonumber(ngx.header["Content-Length"])
     local maximum = math.max(0, math.min(10485760, tonumber(policy.maximum_bytes) or 0))
@@ -4329,7 +4366,7 @@ function M.balance()
     -- The peer is numeric, so a rebinding DNS answer cannot change the TCP
     -- destination after this check. Recheck on every retry as well.
     local hostname = (ngx.var.cdn_original_host ~= "" and ngx.var.cdn_original_host or ngx.var.host or ""):lower():gsub("%.$", "")
-    local config = state.hosts[hostname]
+    local config = M.lookup(hostname)
     local origin = config and config.origin
     if origin and ngx.var.cdn_origin_role == "backup" then origin = origin.backup end
     -- A runtime update can remove a pool between the two phases; the hostname's own origin then supplies the same platform policy.
@@ -4374,7 +4411,7 @@ function M.record_passive_failure()
         return
     end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     if not config then
         -- A runtime update can remove this hostname while its origin request
         -- is in flight. The acquired reservation still belongs to the request.
@@ -4387,9 +4424,9 @@ function M.record_passive_failure()
         return
     end
     local dictionary = ngx.shared.runtime_limits
-    dictionary:incr("passive:" .. host, 1, 0)
-    dictionary:set("passive-status:" .. host, status or 0)
-    dictionary:set("passive-time:" .. host, ngx.time())
+    dictionary:incr("passive:" .. served, 1, 0)
+    dictionary:set("passive-status:" .. served, status or 0)
+    dictionary:set("passive-time:" .. served, ngx.time())
     M.origin_done()
 end
 
@@ -4412,7 +4449,7 @@ local function record_waf_outcome()
         return
     end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local waf = config and config.waf or {}
     ngx.var.cdn_waf_action = "block"
     ngx.var.cdn_waf_rule_id = "949110"
@@ -4428,7 +4465,7 @@ end
 -- Nginx evaluates this before any request phase of the runtime. Behind a domain's own trusted proxies the client is the address those
 -- proxies forward, so their visitors are not counted as one client; for every other connection it is the connection address.
 function M.client_limit_key(address)
-    local resolved, config = pcall(function() return state.hosts[M.request_host()] end)
+    local resolved, config = pcall(function() return (M.lookup(M.request_host())) end)
     local security = resolved and config and config.security
     if type(security) == "table" then
         local found, client = pcall(client_address, security)
@@ -4472,7 +4509,7 @@ function M.origin_done()
     ngx.var.cdn_origin_connection_key = ""
     local dictionary = ngx.shared.runtime_limits
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     local role = (ngx.var.cdn_origin_role ~= "" and ngx.var.cdn_origin_role) or ngx.ctx.origin_role or "primary"
     local domain = config and tostring(config.domain) or ngx.ctx.origin_domain
     ngx.shared.domain_limits:incr(connection_key, -1, 0)
@@ -4487,7 +4524,7 @@ function M.origin_done()
     local failed = ngx.ctx.origin_failed == true or status >= 500 or status == 0
     local failover = (config and config.origin and M.present(config.origin.backup) and M.present(config.origin.failover)) or M.present(ngx.ctx.origin_failover)
     if failover and host ~= "" then
-        local prefix = "origin:failover:" .. host
+        local prefix = "origin:failover:" .. served
         local failures_key = prefix .. ":" .. role .. ":failures"
         local recovery_key = prefix .. ":primary:recoveries"
         local ttl = math.max(10, math.min(86400, tonumber(failover.failback_delay_seconds) or 60) * 2)

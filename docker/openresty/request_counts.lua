@@ -72,7 +72,7 @@ function M.count(telemetry_proof)
     local upstream = var.upstream_status or ""
     local ip = var.cdn_client_ip or ""
     local dimensions = {
-        var.cdn_domain_id, var.host or "", var.request_method or "GET", tostring(ngx.status), var.cdn_cache_outcome or var.upstream_cache_status or "",
+        var.cdn_domain_id, (var.cdn_served_name or "") ~= "" and var.cdn_served_name or var.host or "", var.request_method or "GET", tostring(ngx.status), var.cdn_cache_outcome or var.upstream_cache_status or "",
         var.cdn_country or "ZZ", var.cdn_continent or "ZZ", var.cdn_asn or "0", var.cdn_edge_id or "unknown", var.server_protocol or "",
         var.ssl_protocol or "", var.ssl_cipher or "", ip:find(":", 1, true) and "6" or (ip ~= "" and "4" or ""),
         var.upstream_http_x_cdnf_origin == "backup" and "backup" or "primary", upstream:find("5%d%d") and "502" or "",
