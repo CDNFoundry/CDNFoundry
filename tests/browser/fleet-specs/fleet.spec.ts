@@ -659,7 +659,7 @@ test('a design is compared, chosen, and filled one server at a time', async ({ p
     await form.getByLabel(/^Location/).fill('amsterdam');
     await form.getByLabel('Region', { exact: true }).fill('eu');
     // The address is a documentation address, so the hardware is typed and no login is tried.
-    await form.getByLabel(/^Read its hardware/).uncheck();
+    await form.getByLabel(/Read its hardware/).uncheck();
     await form.getByLabel(/^CPU cores/).fill('8');
     await form.getByLabel(/^Memory in GB/).fill('16');
     await form.getByRole('button', { name: 'Propose a place' }).click();
