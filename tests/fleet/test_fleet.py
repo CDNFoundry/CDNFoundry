@@ -1225,6 +1225,14 @@ def test_production_gateways_are_dual_homed_for_ingress_and_private_backends() -
     assert compose["networks"]["telemetry"]["internal"] is True
 
 
+def test_horizon_is_stopped_with_a_signal_it_handles() -> None:
+    """The core image stops with SIGQUIT, which Horizon ignores; it would be killed after the grace period with its jobs."""
+    from cdnfoundry_fleet.compose import load_yaml
+
+    for name in ("compose.prod.yml", "compose.dev.yml"):
+        assert load_yaml(REPO_PATCH / name)["services"]["horizon"]["stop_signal"] == "SIGTERM", name
+
+
 def test_production_edge_gateway_keeps_narrow_privileged_port_capability() -> None:
     from cdnfoundry_fleet.compose import load_yaml
 

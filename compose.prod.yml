@@ -367,6 +367,9 @@ services:
     command: [sh, -c, "php artisan cdnf:control:guard && exec php artisan horizon"]
     # Every lane's workers, their supervisors, and the restic runs of bulk maintenance share this limit.
     mem_limit: ${HORIZON_MEMORY:-1536m}
+    # The core image stops with SIGQUIT, which PHP-FPM drains on and Horizon ignores: without this, every stop waited the
+    # whole grace period and then killed the running jobs.
+    stop_signal: SIGTERM
     stop_grace_period: 120s
     healthcheck:
       # This host's own Horizon: `horizon:status` is satisfied by the Horizon of any application node.
