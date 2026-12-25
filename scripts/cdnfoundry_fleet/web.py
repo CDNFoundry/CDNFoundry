@@ -668,9 +668,9 @@ class FleetWeb:
         active = nodes[controls[0]]
         plan = self.ha_plan
         name = plan.get("name") or self.read(lambda e: StandbySetup(e).next_name(state))
-        form = (f'<label>Standby name<input name="name" value="{esc(name)}" required pattern="[a-z0-9][a-z0-9-]*" autocomplete="off" placeholder="control-b"></label>'
+        form = (f'<label>Standby name<input name="name" value="{esc(name)}" required pattern="[a-z0-9][a-z0-9\\-]*" autocomplete="off" placeholder="control-b"></label>'
                 f'<label>Standby public IPv4<input name="host" value="{esc(plan.get("host", ""))}" required autocomplete="off" placeholder="203.0.113.11"></label>'
-                f'<label>SSH user<input name="ssh_user" value="{esc(plan.get("ssh_user", "root"))}" required pattern="[a-z_][a-z0-9_-]*" autocomplete="off" placeholder="root"><span class="tip"><span>Any user with passwordless sudo works.</span></span></label>'
+                f'<label>SSH user<input name="ssh_user" value="{esc(plan.get("ssh_user", "root"))}" required pattern="[a-z_][a-z0-9_\\-]*" autocomplete="off" placeholder="root"><span class="tip"><span>Any user with passwordless sudo works.</span></span></label>'
                 f'<label>SSH port<input name="ssh_port" type="number" min="1" max="65535" value="{esc(plan.get("ssh_port", "22"))}" required placeholder="22"></label>'
                 f'<label>Standby private address<input name="replication_address" value="{esc(plan.get("replication_address", ""))}" autocomplete="off" placeholder="10.0.0.12"><span class="tip"><span>Optional. Fleet reads it from the host when there is exactly one private address.</span></span></label>'
                 f'<label>Active private address<input name="active_replication_address" value="{esc(plan.get("active_replication_address", ""))}" autocomplete="off" placeholder="10.0.0.11"><span class="tip"><span>Optional, same rule.</span></span></label>')
@@ -1141,7 +1141,7 @@ class FleetWeb:
                              f'<a href="/nodes/{esc(n["name"])}">Open</a>'])
             listing = (table(["Name", "Role", "Host", "IPv4", "Release", "State", "Cores", "Memory", "Disk", ""], rows, numeric={6}, label="Nodes") if rows else '<p class="empty">No nodes yet.</p>')
             fields = (
-                '<label>Name<input name="name" required pattern="[a-z0-9-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
+                '<label>Name<input name="name" required pattern="[a-z0-9\\-]+" autocomplete="off" placeholder="edge-fra-1"></label>'
                 '<label>Role<select name="role"><option>control</option><option>dns</option><option>edge</option><option>dns-edge</option><option>monitoring</option><option>usage</option><option>hub</option><option>object-store</option><option>application</option><option>database</option><option>observability</option><option>clickhouse</option><option>clickhouse-keeper</option></select></label>'
                 '<label class="check"><input type="checkbox" name="draining" value="1">Hold out of service until added<span class="tip"><span>Needed for a hub or an object-store node of a running cluster: the change on its page activates it. An application node is always held.</span></span></label>'
                 '<label>Region<input name="region" value="global" required autocomplete="off" placeholder="eu"><span class="tip"><span>The area the host serves. Hubs are chosen per region.</span></span></label>'

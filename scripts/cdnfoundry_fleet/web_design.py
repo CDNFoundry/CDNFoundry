@@ -120,7 +120,7 @@ def places_map(found: dict[str, Any], action_form: Any) -> str:
 
 
 def server_form(csrf: str) -> str:
-    fields = (_field("name", "Node name", "", "edge-fra-1", "The name the node gets in Fleet.", extra='required pattern="[a-z0-9-]+"')
+    fields = (_field("name", "Node name", "", "edge-fra-1", "The name the node gets in Fleet.", extra=r'required pattern="[a-z0-9\-]+"')
               + _field("address", "Public IPv4 address", "", "203.0.113.21", extra="required")
               + _field("location", "Location", "", "frankfurt", "The city or site that holds the server.")
               + _field("region", "Region", "", "eu")

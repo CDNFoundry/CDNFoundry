@@ -145,7 +145,7 @@ class WebGate:
             + self._field("Admin email for Let's Encrypt", "acme_email", type="email", required="", autocomplete="email", hint="Let's Encrypt sends expiry and problem notices here. Used for the free certificates of the control panel and Grafana.")
             + f'<label>Layout<select name="preset">{presets}</select></label>'
             + "<h2>Control host</h2>"
-            + self._field("Name", "control_name", required="", value="control-1", placeholder="control-1", pattern="[a-z0-9][a-z0-9-]*")
+            + self._field("Name", "control_name", required="", value="control-1", placeholder="control-1", pattern="[a-z0-9][a-z0-9\\-]*")
             + self._field("Public IPv4", "control_ipv4", required="", placeholder="203.0.113.5")
             + self._field("Region", "control_region", value="global", placeholder="eu")
             + self._field("Location", "control_location", value="primary", placeholder="frankfurt")
