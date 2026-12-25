@@ -108,6 +108,11 @@ class FixtureWeb(FleetWeb):
         if path == "/fixture/links":
             return 200, self.layout(path, "Private network links", web_topology.links_section(LINKS, [*LINKS, "fx-control|fx-hub-as"], LINKS_CHECKED, table)
                                     + '<div class="actions">' + self.action_form("/topology/links", "Check the links", inline=True) + "</div>")
+        if path == "/fixture/installed":
+            # One PoP as an install would leave it, so its page shows the removal and role change plans.
+            with self.exclusive(), self.vault.session() as work:
+                self._engine(work).mark_installed("pop-singapore-a")
+            return 200, self.layout(path, "Fixture", '<p><a href="/nodes/pop-singapore-a">Open the installed PoP</a></p>')
         if path == "/fixture/map":
             return 200, self.layout(path, "Fleet map", self._fixture_map())
         if path != "/fixture/rolling-upgrade":
