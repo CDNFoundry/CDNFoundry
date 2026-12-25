@@ -93,6 +93,20 @@ class AnalyticsOutageTest extends TestCase
     }
 
     #[DataProvider('outages')]
+    public function test_the_investigate_page_keeps_its_search_box_and_says_that_the_summary_is_unavailable(string $outage): void
+    {
+        [$admin, $user] = $this->accounts();
+        app(PlatformSettings::class)->row('investigate')->update(['values' => ['enabled' => true, 'searches_per_minute' => 100]]);
+        $this->breakClickHouse($outage);
+        Livewire::withoutLazyLoading();
+
+        foreach (['admin' => $admin, 'app' => $user] as $panel => $account) {
+            $this->actingAs($account)->get("/{$panel}/investigate")->assertOk()
+                ->assertSee('investigate-query', false)->assertSee('Summary unavailable')->assertSee('Serving is not affected.');
+        }
+    }
+
+    #[DataProvider('outages')]
     public function test_an_investigation_says_which_parts_are_unavailable(string $outage): void
     {
         [$admin, $user, $domain] = $this->accounts();

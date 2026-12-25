@@ -3498,6 +3498,36 @@ button.cdn-outcome-bar:focus-visible {
     font-variant-numeric: tabular-nums;
 }
 
+.cdn-investigate-summary {
+    display: grid;
+    min-width: 0;
+    gap: var(--cdn-space-4);
+}
+
+.cdn-investigate-summary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--cdn-space-3);
+}
+
+.cdn-investigate-owner {
+    margin-inline-start: var(--cdn-space-2);
+}
+
+@media (max-width: 63.99rem) {
+    /* Three totals leave one place empty in two columns, so the first one takes the whole line. */
+    .cdn-investigate-summary .cdn-kpi:first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 639px) {
+    .cdn-investigate-owner {
+        display: none;
+    }
+}
+
 .cdn-investigate-note {
     padding: var(--cdn-space-2) var(--cdn-space-4);
 }

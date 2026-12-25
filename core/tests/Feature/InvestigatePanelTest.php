@@ -34,8 +34,8 @@ class InvestigatePanelTest extends TestCase
         $this->actingAs($user)->get('/app/investigate')->assertForbidden();
 
         $this->enable();
-        $this->actingAs($admin)->get('/admin/investigate')->assertOk()->assertSee('Search one value');
-        $this->actingAs($user)->get('/app/investigate')->assertOk()->assertSee('Search one value');
+        $this->actingAs($admin)->get('/admin/investigate')->assertOk()->assertSee('investigate-query', false);
+        $this->actingAs($user)->get('/app/investigate')->assertOk()->assertSee('investigate-query', false);
     }
 
     public function test_the_page_blocks_and_lists_through_the_ordinary_rules_and_lists(): void
@@ -83,7 +83,7 @@ class InvestigatePanelTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($admin);
 
-        Livewire::test(AdminInvestigate::class)->set('q', 'javascript://x')->call('search')->assertSee('This search cannot run');
+        Livewire::withQueryParams(['q' => 'javascript://x'])->test(AdminInvestigate::class)->assertSee('This search cannot run');
         Http::assertNothingSent();
     }
 

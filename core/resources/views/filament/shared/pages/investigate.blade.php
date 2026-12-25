@@ -18,8 +18,7 @@
         @if ($problem)
             <x-ui.widget-state state="invalid" title="This search cannot run" :description="$problem" data-testid="investigate-invalid" />
         @elseif ($report === null)
-            <x-ui.empty-state icon="phosphor-magnifying-glass" title="Search one value" data-testid="investigate-empty"
-                description="The report shows the stored requests, firewall decisions and lists for it. A URL is compared, never opened." />
+            @livewire(\App\Filament\Shared\Widgets\InvestigateSummary::class, ['page' => $this::getUrl()], key('investigate-summary'))
         @else
             @include('filament.shared.pages.investigate-report')
             @include('filament.shared.pages.investigate-outside')
