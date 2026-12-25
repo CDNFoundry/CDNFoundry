@@ -1399,6 +1399,7 @@ end
 function M.start()
     refresh(false)
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
+    if os.getenv("EDGE_CACHE_TIER") == "true" then require("cache_tier").start(M) end
     M.usage_start()
     request_counts.start()
     load_leaked_passwords()
@@ -3971,6 +3972,7 @@ function M.access()
         admission_allowed, per_second = M.admission(cache, limits, cache_key, cache_resource)
         ngx.var.cdn_cache_admission_limit = tostring(per_second)
         if M.PEER then M.PEER.prepare(cache, cache_key, cache_resource) end
+        if M.TIER and ngx.var.cdn_peer_key == "" then M.TIER.prepare(host, cache, cache_key, cache_resource) end
     end
     if #cache_key > (tonumber(limits.maximum_cache_key_length) or 4096) then ngx.var.cdn_security_reason = "cache_abuse_detected" end
     ngx.var.cdn_cache_key = cache_key
@@ -4034,6 +4036,9 @@ function M.origin_access()
     end
     -- With one cache per PoP, a miss of a key another host owns goes to that host; the checks below then run there.
     if M.PEER and M.PEER.forward() then return ngx.exec("@peer_hop") end
+    -- With a regional tier, a miss of the PoP goes there before the origin.
+    if M.TIER and M.TIER.forward(host, config) then return ngx.exec("@tier_hop") end
+    if M.PEER or M.TIER then require("peer_cache").clear_internal_headers() end
     local primary = config.origin
     local failover = M.present(primary.backup) and M.present(primary.failover) or nil
     local state_key = "origin:failover:" .. host
@@ -4186,7 +4191,7 @@ function M.prepare_cache_response()
     headers["Cache-Control"] = "public, s-maxage=" .. edge_ttl .. ", max-age=" .. browser
         .. (stale > 0 and ", stale-if-error=" .. stale or "") .. (swr > 0 and ", stale-while-revalidate=" .. swr or "")
     headers["X-Accel-Expires"] = tostring(edge_ttl)
-    if M.PEER then
+    if M.PEER or M.TIER then
         headers["X-CDNF-Stored-At"] = tostring(ngx.time())
         headers["X-CDNF-Edge-TTL"] = tostring(edge_ttl)
     end

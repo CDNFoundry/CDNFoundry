@@ -20,6 +20,10 @@ single source of truth; `make version-check` enforces it.
   WordPress plugins, Grafana, GitLab and Confluence. A match is recorded with its CVE and the request is still served; blocking is
   not offered yet. A domain can turn single patches off. Off by default. See
   [Virtual patches](docs/guides/security.md#virtual-patches).
+- **Regional cache tier (origin shield).** A few edge hosts that you choose fetch from the origin for all PoPs of their region, so a
+  new file is fetched once per region instead of once per PoP. A domain can choose one region near its origin, and is then
+  fetched once in all. If a tier host does not answer, the PoP asks the origin itself. Set up with `cdnfoundry-fleet cache-tier`.
+  Off by default. See [Regional cache tier](docs/operations/cache-tier.md).
 - **Investigate page.** One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
   decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
   (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose

@@ -70,7 +70,7 @@ final class CompileDomainSnapshot
             'schema_version' => 1, 'domain_id' => $domain->id, 'domain' => $domain->name,
             'revision' => $revision, 'settings' => $proxySettings,
             'cache' => [
-                ...CachePolicy::normalize($domain->cache_settings),
+                ...CachePolicy::compile($domain->cache_settings),
                 'profile_name' => $targetPool === null ? 'standard' : $targetPool->cache_profile,
                 'profile' => $targetPool === null ? CachePolicy::profile('standard') : CachePolicy::profile($targetPool->cache_profile),
                 'epoch' => $domain->cache_epoch,

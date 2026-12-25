@@ -34,6 +34,7 @@ their documented bounds. The per-user and per-domain caps are under
 | Asynchronous import threshold | over 64 KiB or over 100 physical lines |
 | URL purge | 100 URLs, 2,048 characters each, 128 KiB payload |
 | Cache key | 128 query arguments; none is cached beyond that |
+| [Regional cache tier](../operations/cache-tier.md) | 32 regions, 8 hosts per region |
 | Request rules | 50 per type per domain (lower with `request_rules_per_type`), 5 conditions per rule, 10 header changes per rule, 50 header changes per request; ignored cookie names 32 |
 | Persisted URL purges per PoP (purge tasks) | 50,000 keys, kept one year |
 | URL purge markers per PoP ([purge log](../architecture/change-log.md#the-purge-log)) | 4,000,000, kept 367 days; beyond it the oldest quarter becomes a floor that makes older cached objects misses |

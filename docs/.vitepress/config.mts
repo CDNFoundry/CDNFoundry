@@ -236,6 +236,7 @@ const operate = [
       { text: 'Database failover and pooling', link: '/operations/database-failover' },
       { text: 'Scaling', link: '/operations/scaling' },
       { text: 'One cache per PoP', link: '/operations/peer-cache' },
+      { text: 'Regional cache tier', link: '/operations/cache-tier' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
       { text: 'Protection from mistakes', link: '/operations/safeguards' },

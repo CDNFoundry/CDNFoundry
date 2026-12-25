@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, host_network, management as mg, packet_filter, peer_cache
+from . import cache_tier, databases, ha, host_network, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -188,6 +188,7 @@ class Renderer:
         telemetry_host = monitoring_cluster.monitoring_host(state)
         clickhouse_render.apply_compose(state, node, base, filtered, monitoring_host=telemetry_host)
         peer_cells = peer_cache.apply_compose(state, node, filtered)
+        tier_cells = cache_tier.apply_compose(state, node, filtered)
         prune_top_level(filtered)
         member = bool(monitoring_cluster.duties(state, node["name"]))
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
@@ -216,6 +217,7 @@ class Renderer:
             clickhouse_render.write_files(self, state, node, filtered["services"], tmp, monitoring_host=telemetry_host)
             clickhouse_render.prometheus_config(state, tmp, telemetry_host, node["name"])
             peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
+            cache_tier.write_files(state, node, tmp, tier_cells, self.pki)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
@@ -707,6 +709,10 @@ class Renderer:
                 if key not in explicit_env:
                     values[key] = value
                     derived_env.add(key)
+        if node["role"] == "control" and cache_tier.regions(state) and "EDGE_CACHE_TIER_REGIONS" not in explicit_env:
+            # The panel offers these regions to a domain that pins the tier near its origin.
+            values["EDGE_CACHE_TIER_REGIONS"] = cache_tier.environment(state)
+            derived_env.add("EDGE_CACHE_TIER_REGIONS")
         if clickhouse_cluster.enabled(state):
             values["CLICKHOUSE_CLUSTER_SECRET"] = self._secret("clickhouse-cluster-secret")
             values["CLICKHOUSE_INTERSERVER_PASSWORD"] = self._secret("clickhouse-interserver-password")
@@ -1512,6 +1518,8 @@ After successful validation and the retention period, securely remove obsolete t
             rows.append("| UDP/TCP 53 | Public authoritative DNS through DNSdist |")
         if role in {"edge", "dns-edge"}:
             rows.append("| TCP 80/443 | Public customer traffic on configured service addresses |")
+        if node["name"] in {n["name"] for n in cache_tier.hosts(state)}:
+            rows.append(f"| TCP {cache_tier.port(1)} to {cache_tier.port(8)} | Other edge hosts only: the regional cache tier, mutual TLS; the firewall admits edge addresses |")
         if role == "control":
             rows.append("| TCP 80/443 | Public operator UI/API |")
             rows.append("| TCP 8443 | Edge nodes only |")

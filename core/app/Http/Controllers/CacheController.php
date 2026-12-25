@@ -70,6 +70,7 @@ class CacheController extends Controller
             unset($input['include_query_string']);
         }
         $data = Validator::make($input, $this->rules())->validate();
+        CachePolicy::assertShield($data['origin_shield'] ?? null, CachePolicy::normalize($domain->cache_settings)['origin_shield']);
         if (array_diff(array_keys($data['status_ttl_seconds']), array_keys(CachePolicy::DEFAULT_TTLS)) !== []) {
             throw ValidationException::withMessages(['status_ttl_seconds' => 'TTL policy may contain only approved HTTP status codes.']);
         }

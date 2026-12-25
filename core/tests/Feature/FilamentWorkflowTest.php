@@ -544,6 +544,17 @@ class FilamentWorkflowTest extends TestCase
         $this->assertSame(600, $domain->refresh()->cache_settings['edge_ttl_seconds']);
         $this->assertSame(['session_id', '_ga_*'], $domain->cache_settings['ignore_cookie_names']);
         $this->assertArrayNotHasKey('path_rules', $domain->cache_settings);
+        $this->assertNull($domain->cache_settings['origin_shield']);
+        $component()->mountAction('cacheSettings')->assertDontSee('Origin shield');
+
+        // With a regional cache tier the sheet offers its regions.
+        config(['edge.cache_tier_regions' => ['asia', 'eu']]);
+        $component()->callAction('cacheSettings', data: ['origin_shield' => 'eu'])->assertHasNoActionErrors();
+        $this->assertSame('eu', $domain->refresh()->cache_settings['origin_shield']);
+        $this->assertSame(600, $domain->cache_settings['edge_ttl_seconds']);
+        config(['edge.cache_tier_regions' => []]);
+        $component()->callAction('cacheSettings', data: ['edge_ttl_seconds' => 700])->assertHasNoActionErrors();
+        $this->assertSame('eu', $domain->refresh()->cache_settings['origin_shield']);
 
         $component()->callAction('developmentMode', data: ['duration_minutes' => 30])->assertHasNoActionErrors();
         $this->assertTrue($domain->refresh()->cache_development_mode_until->isFuture());

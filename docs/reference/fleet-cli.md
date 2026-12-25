@@ -102,6 +102,12 @@ Install prerequisites on a node, deploy its bundle, and start it.
 | `--country` `COUNTRY` | ISO country code of a PoP (Geo-DNS placement) |
 | `--continent` `CONTINENT` | continent code of a PoP (Geo-DNS placement) |
 
+## cache-tier
+
+The regional cache tier (origin shield), off by default: make an edge host part of the tier of its region (`add`), take it out (`remove`), or show the tier of each region (`status`). `apply-config` deploys the change.
+
+No options beyond the shared ones.
+
 ## clear-edge-bootstrap-token
 
 Remove the one-time bootstrap token after successful mTLS enrollment.

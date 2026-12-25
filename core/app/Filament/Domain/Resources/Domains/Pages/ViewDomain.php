@@ -376,6 +376,10 @@ class ViewDomain extends ViewRecord
                         Select::make('mode')->label(FilamentHelp::label('Mode', 'Normal fetches from the origin on a miss. Cache only and stale only never reach the origin.'))->options(['normal' => 'Normal', 'cache_only' => 'Cache only', 'stale_only' => 'Stale only'])->placeholder('Normal')->required(),
                         TextInput::make('maximum_variants_per_resource')->label(FilamentHelp::label('Maximum variants/resource/minute', 'Caps how many different versions of one URL are stored per minute.'))->numeric()->minValue(1)->maxValue(128)->placeholder('32')->required(),
                     ]),
+                    Section::make('Origin shield')->visible(fn (): bool => $this->shieldRegions() !== [])->schema([
+                        Select::make('origin_shield')->label(FilamentHelp::label('Fetch from the origin through', 'Choose the region nearest to your origin to have one place fetch each file for all locations.'))
+                            ->options(fn (): array => array_combine($this->shieldRegions(), $this->shieldRegions()))->placeholder('Automatic: the region of each location'),
+                    ]),
                 ])->fillForm(fn (): array => CachePolicy::normalize($this->record->cache_settings))
                 ->action(function (array $data): void {
                     $settings = [
@@ -388,7 +392,10 @@ class ViewDomain extends ViewRecord
                         'stale_if_error_seconds' => (int) $data['stale_if_error_seconds'],
                         'stale_while_revalidate_seconds' => (int) $data['stale_while_revalidate_seconds'],
                         'mode' => $data['mode'], 'maximum_variants_per_resource' => (int) $data['maximum_variants_per_resource'],
+                        // The field is hidden without a tier; the stored choice is then kept.
+                        'origin_shield' => array_key_exists('origin_shield', $data) ? ($data['origin_shield'] ?: null) : CachePolicy::normalize($this->domain()->cache_settings)['origin_shield'],
                     ];
+                    CachePolicy::assertShield($settings['origin_shield'], CachePolicy::normalize($this->domain()->cache_settings)['origin_shield']);
                     DB::transaction(function () use ($settings): void {
                         $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
                         $domain->update(['cache_settings' => $settings, 'revision' => $domain->revision + 1]);
@@ -1178,6 +1185,12 @@ class ViewDomain extends ViewRecord
         $operation = Operation::coalesceDomain('edge.domain_reconcile', $this->record->id, auth()->id());
         ReconcileEdgeDomain::dispatch($this->record->id)->afterCommit();
         Notification::make()->warning()->title('Security state queued')->body("{$state} is deploying as operation {$operation->id}; placement changes activate the target before draining the source.")->send();
+    }
+
+    /** @return list<string> The regions with a cache tier, and the one this domain already uses. */
+    private function shieldRegions(): array
+    {
+        return array_values(array_unique(array_filter([...CachePolicy::shieldRegions(), CachePolicy::normalize($this->domain()->cache_settings)['origin_shield']])));
     }
 
     private function changeMaintenance(?string $body): void

@@ -28,6 +28,8 @@ x-core-env: &core-env
   DB_SSLROOTCERT: ${DB_SSLROOTCERT:-}
   # Optional dedicated usage database. Unset, usage stays on the control database.
   USAGE_DB_HOST: ${USAGE_DB_HOST:-}
+  # Regions of the regional cache tier a domain can choose, comma separated. Fleet sets it; empty hides the choice.
+  EDGE_CACHE_TIER_REGIONS: ${EDGE_CACHE_TIER_REGIONS:-}
   USAGE_DB_PORT: ${USAGE_DB_PORT:-5432}
   USAGE_DB_DATABASE: ${USAGE_DB_DATABASE:-cdnfoundry_usage}
   USAGE_DB_USERNAME: ${USAGE_DB_USERNAME:-cdnfoundry_usage}

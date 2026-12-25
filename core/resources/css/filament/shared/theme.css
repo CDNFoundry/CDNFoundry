@@ -2556,6 +2556,7 @@ a.cdn-stat-card:hover {
 
 .cdn-settings-nav {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--cdn-space-3);
     min-width: 0;
 }
@@ -2623,7 +2624,7 @@ a.cdn-stat-card:hover {
 
 @media (min-width: 64rem) {
     .cdn-settings {
-        grid-template-columns: 15rem minmax(0, 1fr);
+        grid-template-columns: 17rem minmax(0, 1fr);
     }
 
     .cdn-settings-nav {
@@ -2784,13 +2785,14 @@ a.cdn-stat-card:hover {
     color: var(--cdn-danger-text);
 }
 
-/* Counts (tabs, navigation) and entered values (tag chips) are not statuses: no dot, neutral fill. */
+/* Counts (tabs, navigation, the bell) and entered values (tag chips) are not statuses: no dot, neutral fill. */
 .fi-tabs-item .fi-badge.fi-color,
 .fi-sidebar-item .fi-badge.fi-color {
     background-color: var(--cdn-fill);
     color: var(--cdn-neutral-text);
 }
 
+.fi-icon-btn .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-tabs-item .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-sidebar-item .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-badge.fi-color:has(.fi-badge-delete-btn)::before,
@@ -3482,7 +3484,16 @@ button.cdn-outcome-bar:focus-visible {
     white-space: nowrap;
 }
 
-.cdn-investigate-number {
+.cdn-investigate-table th {
+    text-align: start;
+}
+
+.cdn-investigate-table .cdn-widget-link {
+    display: inline;
+    margin-top: 0;
+}
+
+.cdn-investigate-table .cdn-investigate-number {
     text-align: end;
     font-variant-numeric: tabular-nums;
 }
