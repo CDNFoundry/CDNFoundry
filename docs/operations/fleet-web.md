@@ -654,7 +654,9 @@ as token, secret, and password are hidden, and only containers the host reported
 
 **Where:** **Nodes**, **Design**. **Who:** whoever runs Fleet web on the workstation.
 
-**Design** proposes a topology and keeps it as places that you fill with servers. It installs, moves, and removes nothing. The full walk-through is [Choose and build a topology](choose-and-build-a-topology.md). This page has no screenshot yet.
+**Design** proposes a topology and keeps it as places that you fill with servers. It installs, moves, and removes nothing. The full walk-through is [Choose and build a topology](choose-and-build-a-topology.md).
+
+<Screenshot name="fleet-design" alt="The Fleet web Design page with a chosen design: its three stages, and its places by city, some filled by servers and some free." />
 
 1. Answer **Goal**, **Regions and cities**, **Must survive the loss of**, and the traffic questions, then press **Compare designs**.
 2. Read the designs side by side: servers of each role, what losing a host or a location does, and what is not covered. Press **Choose** under one. Replacing a design asks you to type `REPLACE`.
