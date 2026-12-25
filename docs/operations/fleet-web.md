@@ -521,6 +521,11 @@ does not stop to ask after the restore, so use **Show what a restore would lose*
 The page has forms for the [object store](object-store.md), the optional [monitoring members](monitoring-cluster.md), and the
 [ClickHouse cluster](clickhouse-cluster.md): show the state, show a plan, change, and undo.
 
+**Monitoring: show the plan to move the monitoring host** and **Monitoring: move the monitoring host** do the same as
+[`monitoring move`](node-changes.md#move-the-monitoring-host). Read the plan first: history is not copied. The move form
+asks you to type `MOVE`. When the job says it is waiting for DNS, change the two records and send the form again. These two
+forms have no screenshot yet.
+
 The **Overview** page lists **Next steps** when the nodes a feature needs are in the plan and the feature is
 still off, such as database failover once a standby and a witness exist. Each entry links to its form.
 

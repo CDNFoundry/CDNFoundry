@@ -110,6 +110,7 @@ Without a fallback address, a lost control region means no notification.
 - A second Grafana reads the monitoring host's Prometheus for its `Prometheus` data source. Use `ssh -L 3000:127.0.0.1:3000 <node>` to open it. It evaluates the Grafana-managed alerts too, and posts them to every Alertmanager.
 - Each log collector sends every line to the log host and to each Loki copy. It keeps one disk buffer per destination, each up to `LOG_BUFFER_BYTES` (2 GiB by default), so allow that much disk on every host for each copy. A copy holds only what arrived after it was added. Grafana lists it as **Loki on NAME**.
 - ClickHouse is not copied by these commands.
+- To move the monitoring host itself, use [`monitoring move`](node-changes.md#move-the-monitoring-host).
 
 ## Change and remove members
 
