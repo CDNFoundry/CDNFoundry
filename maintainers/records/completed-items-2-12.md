@@ -161,8 +161,10 @@ refusals below the safe minimum, and unit tests. **Open:**
 - **The monitoring or logs host** moves with `monitoring move` (25 December 2026): a plan that names the history that is not
   copied, the new host started and checked before the old one stops, a wait for the Grafana and telemetry DNS records,
   refusals, a safe re-run, `monitoring rollback`, and `--failed` for a dead host. The old host keeps its volumes. Tests run:
-  `tests/fleet/test_monitoring_move.py` and the Fleet suites of the changed areas. **Open:** no move has run on real
-  containers, and the Fleet web captures of the two new forms are not taken.
+  `tests/fleet/test_monitoring_move.py` and the Fleet suites of the changed areas. On real containers
+  (25 December 2026) the readiness checks, the certificate probe, the stop that keeps the volumes, and a second stop
+  passed in one Compose project; a whole move between two hosts is in [staging checks](../staging-checks.md). The Fleet
+  web specs passed in all four projects after the pictures of Clusters, Topology and Design were updated.
 
 | Field | Content |
 | --- | --- |
