@@ -27,6 +27,7 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
     Route::middleware(['edge.auth', 'throttle:change-log-delivery'])->group(function (): void {
         // The signed change log: regional hubs read it here, and agents fall back to it when no hub answers.
         Route::get('/change-log/segments', [ChangeLogDeliveryController::class, 'segments']);
+        Route::get('/change-log/snapshot', [ChangeLogDeliveryController::class, 'snapshot']);
         Route::get('/change-log/segments/{first}', [ChangeLogDeliveryController::class, 'segment'])->whereNumber('first');
         Route::get('/change-log/objects/{digest}', [ChangeLogDeliveryController::class, 'object'])->where('digest', '[0-9a-f]{64}');
         Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses']);
