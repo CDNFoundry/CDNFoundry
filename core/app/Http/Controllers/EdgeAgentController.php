@@ -315,6 +315,7 @@ class EdgeAgentController extends Controller
     {
         $edge = $request->attributes->get('edge');
         $data = $request->validate([
+            'wildcard_hosts' => ['sometimes', 'boolean'],
             'agent_version' => ['required', 'string', 'max:40'], 'listener_ready' => ['required', 'boolean'],
             'origin_probe_worker' => ['sometimes', 'required', 'array:ready,ipv4,ipv6'],
             'origin_probe_worker.ready' => ['required_with:origin_probe_worker', 'boolean'],
@@ -475,6 +476,7 @@ class EdgeAgentController extends Controller
             'bootstrap_token_hash' => null, 'bootstrap_consumed_at' => null,
             'capacity' => array_merge($edge->capacity ?? [], [
                 'listener_ready' => $listenerReady, 'gateway' => $data['gateway'] ?? null,
+                'wildcard_hosts' => (bool) ($data['wildcard_hosts'] ?? false),
                 // When the listener stopped being ready, so a change still loading reads as updating, not as a fault.
                 'listener_not_ready_since' => $listenerReady ? null
                     : (($edge->capacity['listener_ready'] ?? false) === false && isset($edge->capacity['listener_not_ready_since'])

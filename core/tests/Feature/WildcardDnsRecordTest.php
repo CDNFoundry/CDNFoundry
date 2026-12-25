@@ -2,14 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Actions\CompileDomainSnapshot;
+use App\Jobs\ReconcileEdgeDomain;
 use App\Models\DnsRecord;
 use App\Models\Domain;
+use App\Models\Edge;
 use App\Models\PlatformDnsSetting;
 use App\Models\User;
 use App\Support\BindZone;
+use App\Support\CacheKey;
+use App\Support\ManagedCertificateNames;
 use App\Support\PlatformSettings;
 use App\Support\PowerDnsZone;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class WildcardDnsRecordTest extends TestCase
@@ -119,15 +126,87 @@ class WildcardDnsRecordTest extends TestCase
         $this->actingAs($user)->deleteJson("$records/$id")->assertNoContent();
     }
 
-    public function test_a_wildcard_cannot_be_proxied(): void
+    public function test_a_proxied_wildcard_waits_for_edges_that_can_serve_it(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $records = "/api/domains/{$domain->id}/dns/records";
+        $record = $this->proxied('*');
+        $this->actingAs($user)->postJson($records, $record)->assertUnprocessable()->assertJsonPath('errors.name.0', self::REFUSAL);
+        $this->enableWildcards();
+
+        $edge = Edge::query()->create(['name' => 'old-edge', 'country_code' => 'DE', 'continent_code' => 'EU', 'enabled' => true]);
+        $edge->forceFill(['registered_at' => now()])->save();
+        $this->actingAs($user)->postJson($records, $record)->assertUnprocessable()
+            ->assertJsonPath('errors.name.0', 'A proxied wildcard record needs every enabled edge to run a release that serves it. Upgrade the edges first.');
+        $edge->forceFill(['capacity' => ['wildcard_hosts' => true]])->save();
+        $this->actingAs($user)->postJson($records, $record)->assertCreated()->assertJsonPath('data.origin.host_header', '*.example.com');
+        $this->assertDatabaseHas('dns_records', ['name' => '*.example.com', 'mode' => 'proxied']);
+    }
+
+    public function test_only_a_wildcard_record_may_send_its_own_name_to_the_origin(): void
     {
         [$user, $domain] = $this->ownedDomain();
         $domain->forceFill(['nameservers_verified_at' => now()])->save();
         $this->enableWildcards();
+        $records = "/api/domains/{$domain->id}/dns/records";
 
-        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", ['type' => 'A', 'name' => '*', 'ttl' => 60, 'mode' => 'proxied', 'origin' => ['host' => '192.0.2.1']])
-            ->assertUnprocessable()->assertJsonPath('errors.name.0', 'A wildcard name supports only DNS only and Geo-DNS records.');
-        $this->assertDatabaseCount('dns_records', 0);
+        $this->actingAs($user)->postJson($records, $this->proxied('www', '*.example.com'))->assertUnprocessable();
+        $this->actingAs($user)->postJson($records, $this->proxied('*', '*.other.example.com'))->assertUnprocessable();
+        $this->actingAs($user)->postJson($records, $this->proxied('*', 'app.example.com'))->assertCreated();
+    }
+
+    public function test_switching_off_keeps_a_proxied_wildcard_and_refuses_changes_to_it(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $this->enableWildcards();
+        $records = "/api/domains/{$domain->id}/dns/records";
+        $id = $this->actingAs($user)->postJson($records, $this->proxied('*'))->assertCreated()->json('data.id');
+        $this->enableWildcards(false);
+
+        $this->actingAs($user)->putJson("$records/$id/origin", $this->proxied('*')['origin'])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->actingAs($user)->deleteJson("$records/$id")->assertNoContent();
+    }
+
+    public function test_a_wildcard_is_compiled_with_the_limits_of_added_subdomains(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $this->enableWildcards();
+        foreach (['*', '*.shop', '*.deep.shop', 'www'] as $name) {
+            $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $this->proxied($name))->assertCreated();
+        }
+        $hostnames = fn (): array => collect(CompileDomainSnapshot::execute($domain->refresh()->load(['dnsRecords', 'activeTlsCertificate', 'tlsCertificates']), $domain->revision, null, [], $domain->dnsRecords->where('mode', 'proxied')->sortBy('name')->values())['hostnames'])
+            ->mapWithKeys(fn (array $host): array => [$host['hostname'] => array_intersect_key($host, ['shadowed' => 1, 'excluded' => 1])])->all();
+
+        $this->assertSame([], array_filter($hostnames()));
+        $child = Domain::query()->create(['name' => 'shop.example.com', 'display_name' => 'shop.example.com', 'lifecycle_state' => 'pending_verification', 'revision' => 1]);
+        // A claim nobody has proved yet takes nothing from the parent.
+        $this->assertSame([], array_filter($hostnames()));
+        Queue::fake();
+        $child->forceFill(['nameservers_verified_at' => now(), 'lifecycle_state' => 'active'])->save();
+        Queue::assertPushed(ReconcileEdgeDomain::class, fn (ReconcileEdgeDomain $job): bool => $job->domainId === $domain->id);
+
+        $this->assertSame([
+            '*.deep.shop.example.com' => ['shadowed' => true], '*.example.com' => ['excluded' => ['shop.example.com']],
+            '*.shop.example.com' => ['shadowed' => true], 'www.example.com' => [],
+        ], $hostnames());
+    }
+
+    public function test_certificates_and_purge_of_wildcard_hostnames(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $this->enableWildcards();
+        foreach (['*', '*.shop', 'a.shop', 'www', 'b.deep'] as $name) {
+            $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $this->proxied($name))->assertCreated();
+        }
+
+        $this->assertSame([['example.com', '*.example.com'], ['*.shop.example.com', 'b.deep.example.com']], ManagedCertificateNames::requiredSets($domain->refresh()));
+        $this->assertSame('https|anna.example.com|/a', CacheKey::fromUrl($domain, 'https://anna.example.com/a'));
+        $this->expectException(ValidationException::class);
+        CacheKey::fromUrl($domain, 'https://*.example.com/a');
     }
 
     public function test_a_zone_with_wildcards_exports_and_imports(): void
@@ -141,6 +220,17 @@ class WildcardDnsRecordTest extends TestCase
         $this->assertStringContainsString("*\t300\tIN\tA\t192.0.2.1", $export);
         $this->assertStringContainsString("*.shop\t300\tIN\tAAAA\t2001:db8::1", $export);
         $this->assertSame(['*.example.com', '*.shop.example.com'], array_column(BindZone::parse($export, 'example.com'), 'name'));
+    }
+
+    /** @return array<string, mixed> */
+    private function proxied(string $name, ?string $hostHeader = null): array
+    {
+        $own = $name === 'www' ? 'www.example.com' : "$name.example.com";
+
+        return ['type' => 'A', 'name' => $name, 'ttl' => 60, 'mode' => 'proxied', 'origin' => [
+            'host' => '8.8.8.8', 'port' => 443, 'scheme' => 'https', 'host_header' => $hostHeader ?? $own, 'verify_tls' => false,
+            'connect_timeout_ms' => 1000, 'response_timeout_ms' => 5000, 'retry_count' => 0,
+        ]];
     }
 
     private function configureDnsIdentity(): void

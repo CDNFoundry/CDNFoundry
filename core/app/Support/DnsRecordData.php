@@ -57,7 +57,7 @@ final class DnsRecordData
                     if (! in_array($type, ['A', 'AAAA', 'CNAME'], true)) {
                         $validator->errors()->add('mode', 'Proxy is supported only for A, AAAA, and CNAME records.');
                     } elseif (is_array($input['origin'] ?? null)) {
-                        OriginData::validate($input['origin'], $existingOrigin);
+                        OriginData::validate($input['origin'], $existingOrigin, self::isWildcard($name) ? $name : null);
                     }
                 } else {
                     self::normalizeContent($type, (string) ($input['content'] ?? ''), $zone);
@@ -92,7 +92,8 @@ final class DnsRecordData
         $type = strtoupper((string) $input['type']);
         $mode = in_array(($input['mode'] ?? 'dns_only'), ['geo_dns', 'proxied'], true) ? $input['mode'] : 'dns_only';
         $geo = $mode === 'geo_dns' ? GeoDnsConfig::validate($input['geo'], $type, $zone) : null;
-        $origin = $mode === 'proxied' ? OriginData::validate($input['origin'], $existingOrigin) : null;
+        $owner = self::normalizeOwner((string) $input['name'], $zone);
+        $origin = $mode === 'proxied' ? OriginData::validate($input['origin'], $existingOrigin, self::isWildcard($owner) ? $owner : null) : null;
         if ($origin !== null) {
             OriginData::resolveAndValidate($origin['host']);
             if (is_array($origin['backup'] ?? null)) {
@@ -103,7 +104,7 @@ final class DnsRecordData
 
         return [
             'type' => $type,
-            'name' => self::normalizeOwner((string) $input['name'], $zone),
+            'name' => $owner,
             'content' => $content,
             'content_hash' => hash('sha256', $mode === 'geo_dns' ? json_encode($geo, JSON_THROW_ON_ERROR) : ($mode === 'proxied' ? json_encode($origin, JSON_THROW_ON_ERROR) : $content)),
             'ttl' => (int) $input['ttl'],
@@ -132,7 +133,7 @@ final class DnsRecordData
         return match (true) {
             ! self::wildcardsEnabled() => 'Wildcard records are turned off. An administrator can turn them on in Platform settings.',
             in_array($type, ['NS', 'SRV'], true) => 'NS and SRV records cannot use a wildcard name.',
-            ! in_array($mode, ['dns_only', 'geo_dns'], true) => 'A wildcard name supports only DNS only and Geo-DNS records.',
+            $mode === 'proxied' && ! WildcardHosts::edgesSupportProxied() => 'A proxied wildcard record needs every enabled edge to run a release that serves it. Upgrade the edges first.',
             default => null,
         };
     }

@@ -11,6 +11,7 @@ use App\Models\OriginPool;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Writing origin pools and a record's choice of them: the platform switch, the limits, the revision and the queued edge
@@ -81,6 +82,10 @@ final class LoadBalancing
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             $current = DnsRecord::query()->where('domain_id', $locked->id)->findOrFail($record->id);
             abort_unless($current->mode === 'proxied', 409, 'The DNS record is not proxied.');
+            if ($input !== null && DnsRecordData::isWildcard($current->name)
+                && ($refusal = DnsRecordData::wildcardRefusal($current->type, $current->mode)) !== null) {
+                throw ValidationException::withMessages(['name' => $refusal]);
+            }
             $value = $input === null ? null : OriginPoolData::validateAssignment($locked, $input);
             if ($current->load_balancing === $value) {
                 return null;
