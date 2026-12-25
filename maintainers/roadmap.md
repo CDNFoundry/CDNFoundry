@@ -1941,7 +1941,9 @@ domain rows, removed afterwards.
   times are assumptions); the lag signal is the edge heartbeat age until the edge agent publishes a store lag; the
   optional image mirror on hubs (off by default). A hub registry needs docker hosts to trust its certificate and to accept
   an image under another repository name while compose keeps the upstream digest reference, which has not been proven on
-  real hosts, so no half-built service ships. `apply-config` still runs one host at a time.
+  real hosts, so no half-built service ships. **25 December 2026:** `apply-config` runs in the same waves with the same
+  bounds, halt, resume and rollback when the rollout mode is waves or with `--waves` (`tests/fleet/test_apply_config_waves.py`,
+  fake hosts). Lifecycles that activate their own hosts stay one host at a time.
 
 ##### PERF-36: HTTP/3
 
