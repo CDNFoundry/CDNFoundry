@@ -95,6 +95,8 @@ def restore(control: install.Shell) -> None:
     text = section(MAINTAIN, "restore")
     listing, command = fenced(text, "bash")
     output = control.run_script(listing)
+    # The terminal puts cursor codes before the line that follows Compose's progress display.
+    output = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\r", "", output)
     found = re.search(r"^([0-9a-f]{8})\s.*cdnfoundry-control", output, re.M)
     assert found, output[-3000:]
     output = control.run_script(command.replace("<snapshot ID>", found.group(1)))

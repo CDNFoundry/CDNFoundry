@@ -35,6 +35,7 @@ SIZE_LIMIT = 0.25
 P95_LIMIT_MS = 1000
 CLICKHOUSE_MEMORY = '1g'
 CHUNK_ROWS = 50_000
+SEED_HOURS = 2
 # Small blocks and one thread, so the seeding inserts and their materialized views stay inside that memory.
 INSERT_SETTINGS = ('--max_threads=1', '--max_block_size=8192', '--max_insert_block_size=65536', '--min_insert_block_size_bytes=33554432')
 
@@ -115,20 +116,29 @@ def size(scale: int) -> float:
     return ratio
 
 
+def explained(query, sql: str) -> None:
+    """Runs a seeding statement and, when the server refuses it, says why."""
+    try:
+        query(sql)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f'seeding stopped: {error.stderr[:600]}') from None
+
+
 def seed_history(query, domains: int) -> None:
     """One row per domain and hour in both hourly rollups for 31 days, three requests each; the daily views follow."""
     quantile = 'quantilesTDigestState(0.5, 0.95, 0.99)'
     settings = ' SETTINGS ' + ', '.join(setting.removeprefix('--') for setting in INSERT_SETTINGS)
-    for day in range(0, 31):
+    # A few hours at a time, so no insert needs more memory than the server has.
+    for day, first in ((day, first) for day in range(31) for first in range(0, 24, SEED_HOURS)):
         source = (f'FROM (SELECT number, intDiv(number, 3) AS g, 1 + g % {domains} AS d, '
-                  f'toStartOfDay(now()) - INTERVAL {day} DAY + toIntervalHour(intDiv(g, {domains})) AS hour FROM numbers({24 * domains * 3})) '
-                  'WHERE hour <= now() GROUP BY hour, d')
+                  f'toStartOfDay(now()) - INTERVAL {day} DAY + toIntervalHour(intDiv(g, {domains})) AS hour '
+                  f'FROM numbers({first * domains * 3}, {SEED_HOURS * domains * 3})) WHERE hour <= now() GROUP BY hour, d')
         keys = "hour, d, concat('h', toString(d % 200), '.example.test'), concat('C', toString(d % 50)), concat('edge-', toString(d % 8))"
         value = lambda salt, modulus: f'{quantile}(toUInt32(cityHash64(number, {salt}) % {modulus}))'
-        query('INSERT INTO cdnf.edge_traffic_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, protocol, status, requests, '
+        explained(query, 'INSERT INTO cdnf.edge_traffic_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, protocol, status, requests, '
               'origin_latency_samples, edge_latency_q, origin_latency_q, ttfb_q) '
               f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), 'h2', 200, count(), count(), {value(1, 2000)}, {value(2, 1500)}, {value(3, 1000)} {source}{settings}")
-        query('INSERT INTO cdnf.edge_latency_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, ttfb_samples, processing_samples, '
+        explained(query, 'INSERT INTO cdnf.edge_latency_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, ttfb_samples, processing_samples, '
               'transfer_samples, connect_samples, origin_ttfb_samples, waf_samples, edge_ttfb_q, edge_processing_q, content_transfer_q, origin_connect_q, waf_q) '
               f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), count(), count(), count(), count(), count(), count(), "
               f'{value(4, 900)}, {value(5, 40)}, {value(6, 800)}, {value(7, 200)}, {value(8, 3000)} {source}{settings}')
@@ -145,15 +155,14 @@ def speed(domains: int, repeat: int) -> list[str]:
     calls = [json.loads(line.removeprefix('CALL ')) for line in output if line.startswith('CALL ')]
     assert calls, output[-20:]
     wrong = sorted({(c['scope'], c['call'], c['outcome']) for c in calls if c['outcome'] != 'ok'})
-    assert not wrong, f'calls failed or returned nothing: {wrong[:10]}'
     print(f"30 days, portfolio of {next(line.split()[1] for line in output if line.startswith('SCOPE '))} domains")
-    print('scope|calls|p50 ms|p95 ms|max ms|slowest call')
-    failed = []
+    print('scope|calls|failed|p50 ms|p95 ms|max ms|slowest call')
+    failed = [f'{len(wrong)} calls failed or returned nothing, first {wrong[:5]}'] if wrong else []
     for scope in ('one domain', 'portfolio', 'platform'):
         rows = [c for c in calls if c['scope'] == scope]
         times = [c['ms'] for c in rows]
         slowest = max(rows, key=lambda c: c['ms'])
-        print(f"{scope}|{len(rows)}|{statistics.median(times):.0f}|{p95(times):.0f}|{max(times):.0f}|{slowest['call']}")
+        print(f"{scope}|{len(rows)}|{sum(c['outcome'] != 'ok' for c in rows)}|{statistics.median(times):.0f}|{p95(times):.0f}|{max(times):.0f}|{slowest['call']}")
         if p95(times) >= P95_LIMIT_MS:
             failed.append(f'{scope}: p95 {p95(times):.0f} ms')
     return failed
