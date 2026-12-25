@@ -49,8 +49,9 @@ run `control demote` on it, or confirm that it is powered off.
 
 1. Fetch the rollout and record its wave, pause reason, failed edge, desired and
    current immutable digests, readiness, revision, and capacity.
-2. Do not resume while an edge is failed. Correct readiness or start rollback
-   to the recorded compatible release.
+2. `edge_upgrade_failed` cannot be resumed while the failures are over the limit:
+   start rollback to the recorded compatible release. For `edge_not_ready` and
+   `too_few_ready_edges`, correct readiness, then resume.
 3. Confirm the canary or rollback wave is healthy before later waves proceed.
 4. Verify unrelated edges continue serving during the mixed-version window.
 

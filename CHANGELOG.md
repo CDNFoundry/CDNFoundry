@@ -68,6 +68,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Rollout limits through the API.** `maximum_error_percent` and `minimum_ready_percent` of an edge rollout were accepted but had no
+  effect: any failed edge paused it. Failures up to the limit now let it go on, a failed canary always pauses it, and it waits or
+  pauses while too few edges are ready. See [Bounded fleet rollouts](docs/operations/fleet-rollouts.md).
 - **Old history is deleted as fast as it grows.** The daily cleanup of audit events, operations, security events and delivery
   history deleted one batch a day, for example 1,000 audit events, so the tables of a busy platform kept growing. It now repeats
   until nothing expired is left.
