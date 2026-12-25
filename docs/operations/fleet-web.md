@@ -297,6 +297,10 @@ again.
 **Where:** **Nodes**, then a node's name, under **Change without interrupting traffic**. The section is not shown for a
 control node: the **HA** page changes those.
 
+<Screenshot name="fleet-node-add" alt="The plan of adding a DNS node that is in the plan and not installed yet, with the Add this node button" />
+
+<Screenshot name="fleet-node-change" alt="The plans of removing an installed edge node and of changing its role, each with its confirmation field" />
+
 Each change shows its plan as numbered steps. When Fleet would refuse the change, the plan is replaced by
 "Not possible now:" and the reason, and the button is not shown.
 
