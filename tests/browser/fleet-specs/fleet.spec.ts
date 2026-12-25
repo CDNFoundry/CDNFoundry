@@ -633,7 +633,7 @@ test('an open command form is accessible, fits the width, and asks for its word'
 test('a design is compared, chosen, and filled one server at a time', async ({ page }) => {
     const problems = collect(page);
     await page.goto('/design?goal=multi-region&regions=eu:frankfurt,amsterdam;as:singapore');
-    await expect(page.getByTestId('proposed-counts')).toBeVisible();
+    await expect(page.getByTestId('proposed-counts')).toHaveCount(0);
     await expect(page.getByTestId('design-multi-region')).toBeVisible();
     await expectAccessible(page);
     await noHorizontalOverflow(page);

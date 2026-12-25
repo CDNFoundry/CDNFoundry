@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "proposed",
+  "status": "confirmed",
   "place_limit": 330,
   "stages": {"1": "Smallest set that serves", "2": "Spares and shared services", "3": "More locations and capacity"},
   "hardware": {

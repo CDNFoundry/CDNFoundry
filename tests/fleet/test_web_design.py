@@ -13,7 +13,7 @@ from test_web import Fake, get, post, served  # noqa: E402,F401
 def test_questions_comparison_choice_and_placing_a_server(served) -> None:
     web, port = served
     code, body, _ = get(port, "/design")
-    assert code == 200 and 'data-testid="design-questions"' in body and 'data-testid="design-small"' in body and "not yet confirmed" in body
+    assert code == 200 and 'data-testid="design-questions"' in body and 'data-testid="design-small"' in body and "not yet confirmed" not in body
     before = web.read(lambda e: e.state())
     code, body, _ = get(port, "/design?goal=multi-region&regions=eu:frankfurt,amsterdam,paris")
     assert 'data-testid="design-multi-region"' in body and 'data-testid="design-many-domains"' in body

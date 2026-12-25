@@ -21,7 +21,7 @@ def data() -> dict:
 def test_the_shipped_templates_pass_the_schema_and_name_every_topology_of_the_roadmap() -> None:
     found = design_templates.validate(data())
     assert [t["id"] for t in found["templates"]] == ["test", "small", "regional-ha", "multi-region", "many-domains", "anycast", "dns-only", "expand"]
-    assert found["status"] == "proposed"
+    assert found["status"] == "confirmed"
     for role, hardware in found["hardware"].items():
         assert (hardware["vcpu"], hardware["memory_gb"]) >= topology.HARDWARE_MINIMUMS[role]
 

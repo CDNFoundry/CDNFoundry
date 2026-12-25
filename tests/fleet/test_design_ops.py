@@ -73,7 +73,7 @@ def test_suggest_and_an_empty_status_change_nothing(fleet, capsys) -> None:
     with Vault(fleet, PASS).read_session() as work:
         before = (work / "fleet.json").read_bytes()
     code, out = run(fleet, capsys, "suggest", "--design", "small")
-    assert code == 0 and "Small production" in out and "not yet confirmed" in out and "Losing one location" in out
+    assert code == 0 and "Small production" in out and "not yet confirmed" not in out and "Losing one location" in out
     code, out = run(fleet, capsys, "status")
     assert code == 3 and "No design is chosen" in out
     with Vault(fleet, PASS).read_session() as work:
