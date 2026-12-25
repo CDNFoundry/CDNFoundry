@@ -50,6 +50,13 @@ single source of truth; `make version-check` enforces it.
   or the registration ends soon. These notices were written before, but only administrators had a bell. See
   [The bell](docs/handbook/domain-user/account.md#the-bell).
 
+### Changed
+
+- **A cached request costs an edge less CPU.** More of the request path now runs as compiled code, because a few inline callbacks
+  were moved out of it and each worker raises the limits of the Lua compiler. Behaviour, headers and logs are unchanged. In a
+  local comparison on a shared host a cached 10 KB request used about 15 % less cell CPU. One worker's compiled code stays within
+  8 MiB.
+
 ### Fixed
 
 - **A full restore works when the backup was taken while the platform was frozen.** The step that publishes the restored state
