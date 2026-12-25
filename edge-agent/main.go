@@ -1801,6 +1801,10 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 				Origin           map[string]any `json:"origin"`
 				LoadBalancing    map[string]any `json:"load_balancing"`
 				TLSCertificateID string         `json:"tls_certificate_id"`
+				// A wildcard lying wholly inside a subdomain added as its own domain, and the names under it that
+				// are the apex of one.
+				Shadowed bool     `json:"shadowed"`
+				Excluded []string `json:"excluded"`
 			} `json:"hostnames"`
 		}
 		if err := json.Unmarshal(raw, &domain); err != nil {
@@ -1884,6 +1888,26 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 		}
 		for _, host := range domain.Hostnames {
 			name := strings.ToLower(strings.TrimSuffix(host.Hostname, "."))
+			if host.Shadowed {
+				continue
+			}
+			// Until a parent is recompiled after its subdomain was added, both can carry one wildcard. The
+			// subdomain answers for it, as in DNS.
+			if previous, ok := hosts[name].(map[string]any); ok && strings.HasPrefix(name, "*.") {
+				other, _ := previous["domain"].(string)
+				if len(other) > len(domain.Domain) {
+					continue
+				}
+				if len(other) < len(domain.Domain) {
+					delete(hosts, name)
+					for _, assigned := range cellHosts {
+						delete(assigned, name)
+					}
+					for _, assigned := range poolHosts {
+						delete(assigned, name)
+					}
+				}
+			}
 			if name == "" || host.Origin["host"] == nil || hosts[name] != nil {
 				return nil, nil, errors.New("invalid or duplicate runtime hostname")
 			}
@@ -1902,6 +1926,9 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 				hostTLS["certificate_id"] = hostCertificateID
 			}
 			compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
+			if len(host.Excluded) > 0 {
+				compiled["wildcard_excluded"] = host.Excluded
+			}
 			// The origin pools of a hostname; absent when its own origin serves it.
 			if host.LoadBalancing != nil {
 				compiled["load_balancing"] = host.LoadBalancing
@@ -2180,7 +2207,7 @@ func (c *client) heartbeat(sequence uint64) error {
 		}
 	}
 	payload := map[string]any{
-		"agent_version": version, "listener_ready": listenerReady, "active_sequence": sequence,
+		"agent_version": version, "wildcard_hosts": true, "listener_ready": listenerReady, "active_sequence": sequence,
 		"active_generation": expectedGeneration, "cells": cells, "passive_origins": failures, "noisy_domains": security, "gateway": gateway,
 		"origin_probe_worker": c.originProbeStatus(),
 	}
