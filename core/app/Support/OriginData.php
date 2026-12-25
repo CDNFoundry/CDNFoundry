@@ -13,10 +13,13 @@ final class OriginData
     /**
      * Validate an origin. `$existing` is the stored origin on an update: an omitted `verify_tls`
      * keeps the stored value, and on create an omitted value is false.
+     *
+     * `$wildcard` is the name of a wildcard record. Its Host header and SNI may be that name, which makes the edge send
+     * the hostname the visitor asked for.
      */
-    public static function validate(array $input, ?array $existing = null): array
+    public static function validate(array $input, ?array $existing = null, ?string $wildcard = null): array
     {
-        $origin = self::validateEndpoint($input, $existing);
+        $origin = self::validateEndpoint($input, $existing, $wildcard);
         $validator = Validator::make($input, [
             'backup' => ['sometimes', 'nullable', 'array'],
             'failover' => ['sometimes', 'nullable', 'array'],
@@ -25,10 +28,10 @@ final class OriginData
             'failover.hold_down_seconds' => ['required_with:backup', 'integer', 'between:5,3600'],
             'failover.failback_delay_seconds' => ['required_with:backup', 'integer', 'between:5,86400'],
         ]);
-        $validator->after(function ($validator) use ($input, $origin, $existing): void {
+        $validator->after(function ($validator) use ($input, $origin, $existing, $wildcard): void {
             if (is_array($input['backup'] ?? null)) {
                 try {
-                    $backup = self::validateEndpoint($input['backup'], is_array($existing['backup'] ?? null) ? $existing['backup'] : null);
+                    $backup = self::validateEndpoint($input['backup'], is_array($existing['backup'] ?? null) ? $existing['backup'] : null, $wildcard);
                     if ($backup['scheme'] === $origin['scheme'] && $backup['host'] === $origin['host'] && $backup['port'] === $origin['port']) {
                         $validator->errors()->add('backup.host', 'The backup origin must use a different endpoint than the primary origin.');
                     }
@@ -45,7 +48,7 @@ final class OriginData
             throw new ValidationException($validator);
         }
         if (is_array($input['backup'] ?? null)) {
-            $origin['backup'] = self::validateEndpoint($input['backup'], is_array($existing['backup'] ?? null) ? $existing['backup'] : null);
+            $origin['backup'] = self::validateEndpoint($input['backup'], is_array($existing['backup'] ?? null) ? $existing['backup'] : null, $wildcard);
             $origin['failover'] = [
                 'failure_threshold' => (int) $input['failover']['failure_threshold'],
                 'recovery_threshold' => (int) $input['failover']['recovery_threshold'],
@@ -66,7 +69,7 @@ final class OriginData
      */
     public const ALLOWED_PORTS = [80, 443, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096, 8000, 8008, 8080, 8081, 8088, 8443, 8444, 8880, 8888, 9000, 9443];
 
-    private static function validateEndpoint(array $input, ?array $existing = null): array
+    private static function validateEndpoint(array $input, ?array $existing, ?string $wildcard): array
     {
         if (! array_key_exists('verify_tls', $input) || $input['verify_tls'] === null) {
             $input['verify_tls'] = (bool) ($existing['verify_tls'] ?? false);
@@ -87,13 +90,14 @@ final class OriginData
             'health_check.path' => ['required_if:health_check.enabled,true', 'nullable', 'string', 'starts_with:/', 'max:1024'],
             'health_check.interval_seconds' => ['required_if:health_check.enabled,true', 'nullable', 'integer', 'between:60,86400'],
         ]);
-        $validator->after(function ($validator) use ($input): void {
+        $validator->after(function ($validator) use ($input, $wildcard): void {
             $host = trim((string) ($input['host'] ?? ''), '[]');
             if (! self::validHost($host)) {
                 $validator->errors()->add('host', 'The origin host must be a valid IP address or DNS hostname.');
             }
             foreach (['host_header', 'sni'] as $field) {
-                if (($input[$field] ?? null) !== null && ! self::validDnsName((string) $input[$field])) {
+                if (($input[$field] ?? null) !== null && ! self::validDnsName((string) $input[$field])
+                    && ($wildcard === null || strtolower(rtrim((string) $input[$field], '.')) !== $wildcard)) {
                     $validator->errors()->add($field, "The $field must be a valid DNS hostname.");
                 }
             }

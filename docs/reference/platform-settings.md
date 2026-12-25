@@ -33,7 +33,7 @@ requests or scheduled work. They do not rewrite every domain.
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
 `operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `threat_lists`, `log_push`, `revision_history`,
-`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, `crawlers`, and `public_headers`.
+`dns_records`, `account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, `crawlers`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -350,6 +350,14 @@ serving traffic.
 - `origin_error_percent` and `origin_error_min_requests`: a domain whose origin errors reach this share of at least this many requests over five minutes sends one notification, then waits an hour. See [Notifications](../guides/notifications.md).
 - `server_error_percent`, `server_error_min_requests`: a domain whose 5xx share over five minutes reaches this percentage, is at least double the share over the hour before, and covers at least this many requests sends one `server.errors_high` notification. It sends no other while the condition lasts, and the condition ends after 15 minutes without it.
 - `response_time_jump_percent`, `response_time_min_ms`, `response_time_min_requests`: a domain whose P95 response time over five minutes is at least this many percent above the hour before, and at least this many milliseconds, sends one `response_time.high` notification, with the same repeat rule. Both periods need this many timed requests.
+
+## DNS records
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `wildcard_records` | off | on or off |
+
+- `wildcard_records`: lets users add [wildcard records](dns-records.md#wildcard-records), such as `*.example.com`, to the domains assigned to them. When turned off, the panel, the API, and zone imports refuse new and changed wildcard records. Records that already exist keep serving and can be deleted. A [proxied wildcard](dns-records.md#proxied-wildcards) also needs every enabled edge to run a release that serves it.
 
 ## Request logs
 
