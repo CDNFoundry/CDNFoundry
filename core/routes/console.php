@@ -45,6 +45,7 @@ Schedule::job(new PublishChangeLogSegments)->everyMinute()->withoutOverlapping()
 Schedule::job(new SealAuditChain)->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:change-log:recompile')->everyFiveMinutes()->withoutOverlapping();
 $run('cdnf:change-log:snapshot')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('cdnf:change-log:prune')->hourly()->withoutOverlapping();
 Schedule::command('cdnf:edge:prune-revisions')->dailyAt('02:30')->withoutOverlapping();
 Schedule::job(new ReconcilePlatformDnsIdentity)->everyMinute()->withoutOverlapping();
 Schedule::command('cdnf:tls:dispatch-maintenance')->hourly()->withoutOverlapping();
