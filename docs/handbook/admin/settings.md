@@ -123,7 +123,8 @@ Every field, its default, its limits, and its effect:
 
 **DNS records** holds **Wildcard records**, off by default. Turn it on to let users
 add names such as `*.example.com`, which answer every name below that point that
-has no record of its own. Turning it off refuses new and changed wildcard records.
+has no record of its own. A proxied wildcard also needs every enabled edge to run a
+release that serves it. Turning it off refuses new and changed wildcard records.
 The existing ones keep serving. See
 [Wildcard records](../../reference/dns-records.md#wildcard-records).
 

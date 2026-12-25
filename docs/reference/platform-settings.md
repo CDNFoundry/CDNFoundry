@@ -357,7 +357,7 @@ serving traffic.
 | --- | --- | --- |
 | `wildcard_records` | off | on or off |
 
-- `wildcard_records`: lets users add [wildcard records](dns-records.md#wildcard-records), such as `*.example.com`, to the domains assigned to them. When turned off, the panel, the API, and zone imports refuse new and changed wildcard records. Records that already exist keep serving and can be deleted.
+- `wildcard_records`: lets users add [wildcard records](dns-records.md#wildcard-records), such as `*.example.com`, to the domains assigned to them. When turned off, the panel, the API, and zone imports refuse new and changed wildcard records. Records that already exist keep serving and can be deleted. A [proxied wildcard](dns-records.md#proxied-wildcards) also needs every enabled edge to run a release that serves it.
 
 ## Request logs
 

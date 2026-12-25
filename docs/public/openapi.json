@@ -11646,6 +11646,7 @@
                                 "investigate",
                                 "threat_lists",
                                 "log_push",
+                                "dns_records",
                                 "account_limits",
                                 "protection",
                                 "rate_limits",
@@ -11707,6 +11708,7 @@
                                 "investigate",
                                 "threat_lists",
                                 "log_push",
+                                "dns_records",
                                 "account_limits",
                                 "protection",
                                 "rate_limits",
@@ -31505,6 +31507,7 @@
                                 "type": "string",
                                 "enum": [
                                     "hostname",
+                                    "requested_hostname",
                                     "path",
                                     "method",
                                     "request_id",

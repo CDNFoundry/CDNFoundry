@@ -10,8 +10,10 @@ single source of truth; `make version-check` enforces it.
 ### Added
 
 - **Wildcard DNS records.** An administrator can allow records such as `*.example.com`, which answer every name below that
-  point that has no record of its own: `anna.example.com` answers, while `www.example.com` keeps its own record. DNS only
-  records. Off by default. See [Wildcard records](docs/reference/dns-records.md#wildcard-records).
+  point that has no record of its own: `anna.example.com` answers, while `www.example.com` keeps its own record. DNS only,
+  Geo-DNS, and proxied records. A proxied wildcard serves one label (`anna.example.com`, not `a.anna.example.com`), needs
+  every enabled edge to run this release, and request log rows gain `requested_hostname`. Off by default. See
+  [Wildcard records](docs/reference/dns-records.md#wildcard-records).
 - **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
   list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
   Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
