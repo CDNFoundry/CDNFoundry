@@ -13,8 +13,8 @@ $summary = match (true) {
     str_contains($sql, 'AS outcome') => $quiet ? [['outcome' => 'passed', 'shown' => '18240', 'earlier' => '17900', 'partial' => '0']] : [
         ['outcome' => 'passed', 'shown' => '1272830', 'earlier' => '1206400', 'partial' => '0'],
         ['outcome' => 'blocked', 'shown' => '9412', 'earlier' => '3036', 'partial' => '0'], ['outcome' => 'challenged', 'shown' => '2068', 'earlier' => '2154', 'partial' => '0']],
-    str_contains($sql, 'toString(asn) AS value, sumIf(') => [['64500', 4433, 12], ['64511', 1902, 704], ['64496', 1117, 388], ['65536', 640, 0], ['65551', 301, 95]],
     str_contains($sql, 'AS is_challenge') => [
+        ['64500', 4433, 12, 'asn'], ['64511', 1902, 704, 'asn'], ['64496', 1117, 388, 'asn'], ['65536', 640, 0, 'asn'], ['65551', 301, 95, 'asn'],
         ['198.51.100.0', 4018, 0, 'network'], ['2001:db8:abcd::', 1275, 310, 'network'], ['203.0.113.0', 844, 96, 'network'], ['192.0.2.0', 390, 41, 'network'],
         ['alpha-browser.example', 5206, 1120, 'hostname'], ['a-very-long-subdomain-label-for-layout-checks.xn--bcher-kva.alpha-browser.example', 2731, 0, 'hostname'], ['www.alpha-browser.example', 902, 640, 'hostname'], ['login.alpha-browser.example', 377, 281, 'hostname'],
         ['waf', 4120, 0, 'rule'], ['r1', 3377, 0, 'rule'], ['challenge', 0, 1760, 'rule'], ['rate_limit', 1204, 0, 'rule'], ['r999', 402, 0, 'rule']],
@@ -22,7 +22,7 @@ $summary = match (true) {
 };
 if ($summary !== null) {
     foreach ($summary as $row) {
-        echo json_encode(isset($row['outcome']) ? $row : ['value' => $row[0], 'blocked' => (string) $row[1], 'challenged' => (string) $row[2], 'owner' => '1', 'kind' => $row[3] ?? ''], JSON_UNESCAPED_SLASHES)."\n";
+        echo json_encode(isset($row['outcome']) ? $row : ['value' => $row[0], 'blocked' => (string) $row[1], 'challenged' => (string) $row[2], 'owner' => '1', 'kind' => $row[3]], JSON_UNESCAPED_SLASHES)."\n";
     }
 
     return;
