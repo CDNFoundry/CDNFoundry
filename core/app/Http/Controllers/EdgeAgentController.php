@@ -573,7 +573,7 @@ class EdgeAgentController extends Controller
     {
         $encoded = ArtifactSigner::encode(OriginPolicy::compile());
         $checksum = hash('sha256', $encoded);
-        if (hash_equals($checksum, (string) $request->query('checksum', ''))) {
+        if (hash_equals($checksum, self::knownChecksum($request))) {
             return response()->json(['unchanged' => true, 'checksum' => $checksum]);
         }
         $expiresAt = now()->addMinutes(5)->timestamp;
@@ -604,7 +604,7 @@ class EdgeAgentController extends Controller
     {
         $encoded = ArtifactSigner::encode($document);
         $checksum = hash('sha256', $encoded);
-        if (hash_equals($checksum, (string) $request->query('checksum', ''))) {
+        if (hash_equals($checksum, self::knownChecksum($request))) {
             return response()->json(['unchanged' => true, 'checksum' => $checksum]);
         }
         $expiresAt = now()->addMinutes(5)->timestamp;
@@ -616,6 +616,14 @@ class EdgeAgentController extends Controller
         ]);
     }
 
+    /** The checksum the agent already holds. A list in its place counts as none. */
+    private static function knownChecksum(Request $request): string
+    {
+        $checksum = $request->query('checksum');
+
+        return is_string($checksum) ? $checksum : '';
+    }
+
     /**
      * The ordered control addresses, signed like the origin policy. Adding or removing a standby
      * reaches every PoP through this document, with no change on the PoP.
@@ -624,7 +632,7 @@ class EdgeAgentController extends Controller
     {
         $encoded = ArtifactSigner::encode(ControlPlane::addressDocument());
         $checksum = hash('sha256', $encoded);
-        if (hash_equals($checksum, (string) $request->query('checksum', ''))) {
+        if (hash_equals($checksum, self::knownChecksum($request))) {
             return response()->json(['unchanged' => true, 'checksum' => $checksum]);
         }
         $expiresAt = now()->addMinutes(5)->timestamp;

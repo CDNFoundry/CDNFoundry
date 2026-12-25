@@ -56,6 +56,7 @@ single source of truth; `make version-check` enforces it.
   was refused by the freeze, so the restore stopped there.
 - **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because
   the one that looked finished still held its lock.
+- **A malformed checksum from an edge agent no longer causes a server error.** The control plane sends the document instead.
 - **An API token stays limited after its last domain is deleted.** A token limited to certain domains could reach all other
   domains of its owner once every domain it was limited to had been deleted. If you use such tokens, review them after the
   upgrade.
