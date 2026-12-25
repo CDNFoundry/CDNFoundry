@@ -83,7 +83,7 @@ HELP: dict[str, tuple[str, str]] = {
     "/security": ("Security patches and known vulnerabilities of the running release.", "Fleet checks each patch itself before it installs it: the tag signer, the CI signature of the release, and that the patch changes only dependencies and image digests. The daily check on GitHub only tells Fleet when to look. A vulnerability without a patch is fixed by upgrading to a newer signed release."),
     "/upgrade": ("Move the whole fleet to a new signed release.", "Trust your CI signing key once, paste the signed release manifest, read the plan, then upgrade. Hosts update one at a time and roll back if a check fails."),
     "/rollout": ("How an upgrade moves through the fleet.", "One host at a time is the default. In waves, Fleet changes several hosts together, waits after each wave, and halts when the changed hosts pass a limit."),
-    "/config": ("Push changed configuration to hosts.", "Use after you change hosts or settings. Fleet shows which bundles changed and swaps them in one host at a time."),
+    "/config": ("Push changed configuration to hosts.", "Use after you change hosts or settings. Fleet shows which bundles changed and swaps them in one host at a time, or in waves when the rollout mode is waves."),
     "/rollback": ("Return the whole fleet to the previous release.", "Use only if an upgrade went wrong. It is blocked when the release holds an irreversible database change; restore from backup then."),
     "/backups": ("Back up the fleet and restore a control node.", "Back up before every upgrade. Restoring needs a snapshot ID and typing RESTORE with it."),
     "/ha": ("Add and manage the standby control node.", "A standby lets the control plane survive the loss of one host. First point the DNS names and addresses, prepare the host, then deploy the standby. Add it after the first deploy works."),
@@ -383,7 +383,7 @@ class FleetWeb:
         on = self.read(lambda e: e.rollout_settings()["mode"] == "waves")
         return f'<label class="check"><input type="checkbox" name="waves" value="1"{" checked" if on else ""}> Roll out in waves and halt on a failure or a limit</label>'
 
-    def _waves_preview(self, plan: Any) -> str:
+    def _waves_preview(self, plan: Any, *, config: bool = False) -> str:
         """The waves a rollout in waves would use for this plan; nothing when the release needs every host together."""
         try:
             state, settings = self.read(lambda e: (e.state(), e.rollout_settings()))
@@ -392,7 +392,7 @@ class FleetWeb:
             return ""
         rows = [[esc(str(i)), esc(w.name), esc(len(w.hosts)), esc(", ".join(w.hosts[:6]) + (f" and {len(w.hosts) - 6} more" if len(w.hosts) > 6 else ""))] for i, w in enumerate(waves, 1)]
         return ("<h2>Waves</h2>" + table(["Wave", "Name", "Hosts", "First hosts"], rows, numeric={0, 2}, label="Waves of a rollout")
-                + f'<p class="hint">Used when "Roll out in waves" is checked: up to {esc(settings["parallel_total"])} hosts at a time, {esc(settings["pop_share_percent"])} percent of a pool, '
+                + f'<p class="hint">{"The rollout mode is waves, so the deploy runs these" if config else "Used when &quot;Roll out in waves&quot; is checked"}: up to {esc(settings["parallel_total"])} hosts at a time, {esc(settings["pop_share_percent"])} percent of a pool, '
                   f'{esc(settings["soak_seconds"])} seconds of soak after each wave. Change them on <a href="/rollout">Rollout</a>.</p>')
 
     def _rollout_held(self) -> str:
@@ -403,7 +403,7 @@ class FleetWeb:
         halted = record.get("halted")
         why = f'<p class="empty" role="alert">Halted at the {esc(halted["wave"])} wave: {esc(halted["detail"])}</p>' if halted else '<p class="hint">The rollout stopped before it reached every host.</p>'
         return ("<h2>Rollout in waves</h2>" + why + table(["Wave", "Name", "State", "Hosts", "Detail"], rows, numeric={0, 3}, label="Waves of the held rollout")
-                + f'<p class="hint">{len(record["changed"])} host(s) run the new release; every later host is unchanged.</p>'
+                + f'<p class="hint">{len(record["changed"])} host(s) run the new {"configuration" if record.get("kind") == "config" else "release"}; every later host is unchanged.</p>'
                 + self.action_form("/rollout/resume", "Resume the rollout", primary=True)
                 + self.action_form("/rollout/rollback", "Return the changed hosts", confirm="ROLLBACK"))
 
@@ -1122,8 +1122,8 @@ class FleetWeb:
         if path == "/rollout":
             return 200, self.layout(path, "Rollout", self._rollout_settings_form(), flash)
         if path == "/config":
-            body = ("<h2>Features</h2>" + self._features_section(state) + "<h2>Management networks</h2>" + self._management_networks_section() + "<h2>Deploy changes</h2>"
-                    "<p>Compares the bundles Fleet would render now with what each node runs, validates them on the node, and swaps them in one node at a time.</p>"
+            body = (self._rollout_held() + "<h2>Features</h2>" + self._features_section(state) + "<h2>Management networks</h2>" + self._management_networks_section() + "<h2>Deploy changes</h2>"
+                    "<p>Compares the bundles Fleet would render now with what each node runs, validates them on the node, and swaps them in one node at a time, or in waves when the <a href=\"/rollout\">rollout mode</a> is waves.</p>"
                     + self.action_form("/config/plan", "Show the plan", primary=False)
                     + self.action_form("/config/apply", "Deploy the changes", primary=True))
             return 200, self.layout(path, "Config", body, flash)
@@ -1454,10 +1454,11 @@ class FleetWeb:
                                  label="Service-level impact") if rows else ""
             body = ("<h2>Plan</h2>" + steps + ("<h2>Service-level impact</h2><p class=\"hint\">The minimum safe action per service. A host whose change is only the firewall, only documentation and scripts, or only files that named services read "
                     "is activated narrowly (" + esc(", ".join(narrow.values())) + "); every other host is still activated as a whole.</p>" + impact_table if rows else "")
+                    + (self._waves_preview(plan, config=True) if plan.steps and self.read(lambda e: e.rollout_settings()["mode"] == "waves") else "")
                     + (self.action_form("/config/apply", "Deploy the changes", primary=True) if plan.steps else ""))
             raise _Render(self.layout("/config", "Config plan", body, phase="confirm"))
         if path == "/config/apply":
-            return job("Deploy changed configs", lambda e: e.apply_config(), "config")
+            return job("Deploy changed configs", lambda e: e.apply_config(waves=None), "config")
         if path == "/recover":
             return job("Recover enabled hosts", lambda e: e.recover(), "recover")
         if path.startswith("/nodes/") and path.endswith("/recover"):

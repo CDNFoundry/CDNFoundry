@@ -322,7 +322,9 @@ class Engine:
         preflight: Callable[[str, dict[str, Any]], tuple[bool, str]] | None = None,
         archives: list[Path] | None = None,
         refresh: Callable[[str], list[tuple[str, str, tuple[str, ...]]]] | None = None,
+        returned: Callable[[str], None] | None = None,
     ) -> None:
+        self.returned = returned  # told of a host that a rollout in waves put back, so it is not remembered as running the change
         self.preflight, self.archives = preflight, archives or []
         # The (service, action, files) of each service of a node that reads bundle files only at start or reload (see start_commands).
         self.refresh = refresh
@@ -436,7 +438,7 @@ class Engine:
             done[:] = state["done"]
 
         def update_host(node: str) -> bool:
-            for step in steps_of[node]:
+            for step in steps_of.get(node, []):  # a resumed config rollout keeps hosts that have nothing left to change
                 with lock:
                     skip = step.id in done or step.id in self.prepared
                 if skip:
@@ -508,6 +510,8 @@ class Engine:
                 done[:] = state["done"]
                 self.journal.save(state)
             record.changed(node, False)
+            if self.returned:
+                self.returned(node)
         return rolled
 
     def return_hosts(self, hosts: list[str], settings: dict[str, Any], record: ro.Record, *, log: Callable[[str], None] = lambda _m: None) -> list[str]:

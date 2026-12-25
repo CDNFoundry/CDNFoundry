@@ -40,6 +40,8 @@ COMMON_EXCEPTIONS = {
 # (command, option or action) -> why it has no control. A command name alone covers all of its options.
 EXCEPTIONS: dict[tuple[str, str], str] = {
     ("web", ""): "the command that starts this page",
+    ("apply-config", "--waves"): "the deploy on Config follows the rollout mode chosen on Rollout",
+    ("apply-config", "--no-waves"): "the deploy on Config follows the rollout mode chosen on Rollout",
     ("init", ""): "the first-run page creates the vault and the plan; init is the same without hosts",
     ("setup", "--no-render"): "the page renders the bundles; Render is a separate form on Config",
     ("patches", "run"): "the timer's own entry point; Install does the same thing when you ask",

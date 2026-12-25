@@ -12,6 +12,7 @@ import json
 import shlex
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -64,6 +65,7 @@ class FleetEngine:
         self.transport = transport or SshTransport(work)
         self.events: list[dict[str, Any]] = []
         self._prepared: set[str] = set()
+        self._deployed_lock = threading.Lock()
         self._geo: tuple[str | None, str | None] = (None, None)
         self._enroll_withdrawn = False
         self.release_verifier: Callable[..., trust.PublishedRelease] = _verify_release_online
@@ -370,7 +372,7 @@ class FleetEngine:
             mixed_versions_ok=mixed_versions_ok, services=services, provision=self._provision, progress=self.progress,
             preflight=lambda n, m: self._preflight(state, n, m), archives=archives,
             verify=lambda n: gate_with_retry(lambda: node_gate(self.transport, targets[n], state["nodes"][n], state), report=self._report_gate),
-            refresh=self._refresh_items,
+            refresh=self._refresh_items, returned=self._forget_deployed,
         )
         built.prepared = self._prepared
         return built
@@ -390,11 +392,20 @@ class FleetEngine:
     def _gate_and_record(self, name: str, gate: Callable[[], tuple[bool, str]]) -> tuple[bool, str]:
         ok, detail = gate()
         if ok:
-            recorded = self.deployed_digests()
-            recorded[name] = bundle_digest(self.output_dir / name)
-            atomic_json(self._deployed_file(), recorded, 0o600)
-            self._record_profile(name)
+            with self._deployed_lock:  # hosts of one wave pass their gates side by side
+                recorded = self.deployed_digests()
+                recorded[name] = bundle_digest(self.output_dir / name)
+                atomic_json(self._deployed_file(), recorded, 0o600)
+                self._record_profile(name)
         return ok, detail
+
+    def _forget_deployed(self, name: str) -> None:
+        """A host put back on its previous bundle runs nothing this Fleet has rendered: the next config run deploys it in full."""
+        with self._deployed_lock:
+            recorded = self.deployed_digests()
+            recorded[name] = ""
+            atomic_json(self._deployed_file(), recorded, 0o600)
+            self._profile_file(name).unlink(missing_ok=True)
 
     def _profile_file(self, name: str) -> Path:
         return self.work / "deploy" / "profiles" / f"{name}.json"
@@ -634,9 +645,14 @@ class FleetEngine:
         changed = {n for n, (old, new) in digests.items() if deployed.get(n, old) != new} | {s.node for s in plan.steps}
         return plan, self.service_plan(changed)
 
-    def apply_config(self, *, log: Callable[[str], None] | None = None, dns_agents: bool = True) -> actions.Outcome:
-        if self.held_rollout():
+    def apply_config(self, *, log: Callable[[str], None] | None = None, dns_agents: bool = True, waves: bool | None = False,
+                     resume: bool = False) -> actions.Outcome:
+        """Deploy the bundles that changed. `waves` None follows the rollout mode; the lifecycles that activate their own changes keep one host at a time."""
+        held = self.held_rollout()
+        if held and not (resume and held.get("kind") == "config"):
             raise ValidationError("A rollout in waves is held; resume it with `rollout resume`, or return its hosts with `rollout rollback`, before a config change")
+        if waves is None:
+            waves = self.rollout_settings()["mode"] == "waves"
         self.sync_network(log)
         if dns_agents:
             self.enroll_dns_nodes(log)
@@ -644,7 +660,29 @@ class FleetEngine:
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
         current = self.release_manifest() or {"release": state["global"]["release"], "roles": {}, "images": {}}
-        return self._engine(state).apply(plan, current, log=log or self.say)
+        say = log or self.say
+        if not (waves or resume):
+            return self._engine(state).apply(plan, current, log=say)
+        return self._apply_config_waves(state, plan, current, resume=resume, log=say)
+
+    def _apply_config_waves(self, state: dict[str, Any], plan: actions.Plan, current: dict[str, Any], *, resume: bool,
+                            log: Callable[[str], None]) -> actions.Outcome:
+        """The same waves, bounds, soak, and limits as a release. One release runs on every host, so mixed versions are not a concern."""
+        record = self.rollout_record()
+        names = list(dict.fromkeys(step.node for step in plan.steps))
+        if not names:
+            record.clear()
+            return actions.Outcome(True, [])
+        wave_list = (ro.remaining_waves(record.load(), names) if resume else None) or self.wave_plan(plan, state)
+        record.start("config", wave_list, kind="config")
+        for line in ro.describe_waves(wave_list, state["nodes"], ro.settings_of(state)):
+            log(line)
+        outcome = self._engine(state).apply_waves(plan, {**current, "mixed_versions_ok": True}, wave_list, ro.settings_of(state), record,
+                                                  health=self._wave_health(state, log), log=log)
+        if outcome.ok:
+            record.clear()
+            (self.work / "journal" / "current.json").unlink(missing_ok=True)
+        return outcome
 
     def enroll(self, name: str, *, country: str, continent: str, withdrawn: bool = False) -> tuple[bool, str]:
         """Enroll an installed host that becomes a PoP (a DNS node that gets the edge role), and render its bundle."""
@@ -1023,7 +1061,10 @@ class FleetEngine:
     def resume_rollout(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
         """Continue a held rollout with the same verified release. Finished hosts and passed waves are skipped."""
         path = self._rollout_manifest_file()
-        if not self.held_rollout() or not path.exists():
+        held = self.held_rollout()
+        if held and held.get("kind") == "config":
+            return self.apply_config(log=log, waves=True, resume=True)
+        if not held or not path.exists():
             raise ValidationError("No rollout in waves is held")
         return self.upgrade(json.loads(path.read_text(encoding="utf-8")), waves=True, log=log)
 
