@@ -493,6 +493,8 @@ dc --profile control up -d --wait --wait-timeout 300
 dc --profile control exec -T core php artisan cdnf:change-log:republish
 ```
 
+A new installation has an empty log, so the command reports 0 segments and the store gets its first files with the first change.
+
 ## Usage database {#usage-database}
 
 Keeps usage history on its own PostgreSQL. See [usage database](../../operations/usage-database.md) for what moves and for copying history.
