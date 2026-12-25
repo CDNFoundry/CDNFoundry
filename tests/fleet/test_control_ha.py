@@ -420,6 +420,9 @@ def test_a_switchover_stops_the_application_nodes_before_the_demotion_and_moves_
         result = instance.switchover()
 
     stopped = runner.index("stop web horizon scheduler core", "app-1")
+    # A planned switchover stops them while the database still takes writes, so running jobs keep their whole grace period.
+    first_stop = next(command for name, command in runner.calls if name == "app-1" and " stop " in command)
+    assert " stop -t " not in first_stop
     assert stopped < runner.index("ha/demote.sh", "control-1") < runner.index("ha/promote.sh", "control-2")
     assert runner.index("start.sh", "control-2") < runner.index("start.sh", "app-1") < runner.index("kill -s USR1 caddy", "control-2")
     # A push resets who may read the keys until start.sh runs again, so only the upstream list is written after it.
@@ -432,6 +435,16 @@ def test_a_switchover_stops_the_application_nodes_before_the_demotion_and_moves_
     assert "control-db=10.9.0.2" in (tmp_path / "bundles/app-1/compose.yml").read_text(encoding="utf-8") or "core" not in yaml.safe_load((tmp_path / "bundles/app-1/compose.yml").read_text())["services"]
     assert "10.9.0.3:8080" in upstreams(tmp_path, "control-2")
     assert ha.section(store.load())["application_pending"] == []
+
+
+def test_a_promotion_without_the_old_node_does_not_wait_for_application_jobs(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    instance, runner = pair_with_application(store, repo, tmp_path, certificate)
+    runner.calls.clear()
+    with store.locked():
+        instance.promote(old_active_is_powered_off=True)
+
+    # Horizon cannot finish a job whose database is gone, and would otherwise hold the promotion for its whole grace period.
+    assert runner.index("stop -t 10 web horizon scheduler core", "app-1") < runner.index("ha/promote.sh", "control-2")
 
 
 def test_a_node_a_promotion_cannot_reach_is_held_out_of_the_gateway_until_follow(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811

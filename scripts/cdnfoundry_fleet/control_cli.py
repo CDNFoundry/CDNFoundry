@@ -29,6 +29,8 @@ DEFAULT_SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10")
 COMPOSE = "docker compose --env-file .env.prod"
 EDGE_WAIT_SECONDS = 900
 PROMOTE_EDGE_WAIT_SECONDS = 300
+# A promotion has no database left for a running job to finish against, so Horizon is not waited for.
+PROMOTE_STOP_GRACE_SECONDS = 10
 READY_WAIT_SECONDS = 600
 
 
@@ -161,7 +163,7 @@ class Control:
 
     # -- application nodes -------------------------------------------------------------------------------
 
-    def _stop_application_nodes(self, state: dict[str, Any]) -> list[str]:
+    def _stop_application_nodes(self, state: dict[str, Any], *, grace: int | None = None) -> list[str]:
         """Stop the workers, schedulers and web of every application node before the active node stops taking writes, so no
         job is taken from a queue by a node whose database is about to be read-only. Returns the nodes that could not be reached."""
         unreached = []
@@ -171,7 +173,7 @@ class Control:
                 profiles, services = f"{profiles} --profile {octane.PROFILE}", f"{services} {octane.SERVICE}"
             self.say(f"stopping the application services on {node['name']}")
             try:
-                self.runner.run(node, f"{COMPOSE} {profiles} stop {services}", timeout=300)
+                self.runner.run(node, f"{COMPOSE} {profiles} stop {'' if grace is None else f'-t {grace} '}{services}", timeout=300)
             except (FleetError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
                 unreached.append(node["name"])
                 self.say(f"{node['name']} could not be stopped ({exc}); it gets no request until `control follow` moves it")
@@ -422,7 +424,7 @@ class Control:
                 raise ValidationError(f"{old['name']} is still the active node and is serving. Run `control demote` on it first (or `control switchover`).")
             if answer.get("role") != "standby":
                 raise ValidationError(f"{old['name']} answers, but its role could not be read ({answer.get('role', 'unknown')}). Run `control demote` on it, or confirm that it is powered off with --old-active-is-powered-off.")
-        self._stop_application_nodes(state)
+        self._stop_application_nodes(state, grace=PROMOTE_STOP_GRACE_SECONDS)
         epoch = self.runner.run(new, f"./ha/promote.sh {shlex.quote(positions)}".rstrip(), timeout=3600).strip().splitlines()[-1]
         with self.store.transaction() as candidate:
             section = candidate["ha"]
