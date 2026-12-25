@@ -81,6 +81,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Horizon was killed at every stop.** It got the image's stop signal, `SIGQUIT`, which it ignores, so each deployment or
+  switchover waited two minutes and then killed the running jobs. It now gets `SIGTERM` and finishes them first.
 - **Horizon had less memory than its workers use.** The default limit of the Horizon container was 1.5 GiB while its idle
   workers use about 1.9 GiB, so part of them went to swap and a host without swap lost workers. The default is now 3 GiB
   (`HORIZON_MEMORY`).
