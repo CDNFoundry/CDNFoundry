@@ -185,9 +185,24 @@ plane side is `cdnf:edges:lifecycle` and `cdnf:edges:enroll --withdrawn`. Tests 
 `EdgeEnrollmentTest`, `NameserverAddressesCommandTest`, `tests/fleet/test_node_lifecycle.py`, the node page tests in `tests/fleet/test_web.py`, and the
 full Fleet suite. **Open:** `tests/e2e/node_lifecycle.py` (add, remove and re-role edge, DNS, hub and object-store
 nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6) is written but has not run, because no
-disposable fleet was available; the control switchover under load is not qualified; the Fleet web screenshots of the
-new section are not captured; DNS readiness compares the platform zone serial only; ClickHouse, logs and usage nodes
-have no lifecycle of their own (PERF-29); control changes stay on the `control` HA commands.
+disposable fleet was available; the control switchover under load is not qualified; DNS readiness compares the platform
+zone serial only; control changes stay on the `control` HA commands.
+
+Progress (25 December 2026): the Fleet web pictures of the section are captured in both themes (desktop). ClickHouse
+servers and Keeper members have their lifecycle from PERF-29 (`clickhouse add|remove|replace|rollback`), and Prometheus,
+Alertmanager, Loki and Grafana members from PERF-32 (`monitoring add|remove|replace|disable|rollback`), each with plans,
+refusals below the safe minimum, and unit tests. **Open:**
+
+- **Container fleet run.** Not run. The test needs a control host, DNS hosts, edge hosts and a hub, each with its own
+  Docker daemon and its own copy of the images, on a shared machine that had 19 GB of disk free, where an inner control
+  stack had to fit in a 1 GB container. It needs a machine or fleet of its own.
+- **Control switchover.** Read from the code, not measured: `deploy/production/ha/demote.sh` stops every application
+  service before the other node is promoted and started, so the panels and the API do not answer for that time. "Answering
+  throughout" needs a design change (an owner decision), not only a test.
+- **Usage node.** `node add` and `node remove` refuse it. `cdnf:usage:copy` copies from the control database to a usage
+  database and not back, so there is no tested way to remove a usage node without losing history.
+- **The monitoring or logs host itself** cannot be removed until its feature is moved with `configure-monitoring` or
+  `configure-logs`; that move has no plan or rollback of its own.
 
 | Field | Content |
 | --- | --- |
@@ -1944,6 +1959,15 @@ domain rows, removed afterwards.
   real hosts, so no half-built service ships. **25 December 2026:** `apply-config` runs in the same waves with the same
   bounds, halt, resume and rollback when the rollout mode is waves or with `--waves` (`tests/fleet/test_apply_config_waves.py`,
   fake hosts). Lifecycles that activate their own hosts stay one host at a time.
+  **Image mirror, mechanism tried on 25 December 2026** with Docker 29.10.2 (containerd image store) in a container, two
+  TLS registries, and `hosts.toml` per registry. Works: the digest reference stays as written, trust is set per host, no
+  daemon restart, Compose pulls through it, and the pull falls back to the upstream when the mirror lacks the image, has an
+  untrusted certificate, is stopped, does not resolve, or drops packets (12 s slower for one small image). **Does not
+  work:** a mirror that answers with damaged content (wrong bytes, a short layer, an altered manifest) fails the pull and
+  Docker does not try the upstream. Nothing wrong is run, but the "wrong mirror falls back" condition is not met by Docker
+  alone, so no service ships. A build would need Fleet to retry a failed pull without the mirror, a registry image in the
+  signed release, one cache per upstream registry, a disk bound, and firewall rules. Note that `hosts.toml` replaces the
+  `ca.crt` files of its directory. Hosts with the classic image store were not tried.
 
 ##### PERF-36: HTTP/3
 
