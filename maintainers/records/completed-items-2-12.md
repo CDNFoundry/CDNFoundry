@@ -494,6 +494,24 @@ parts of one search share one 4 s ClickHouse budget, so at 10 million rows an ad
 can show parts as unavailable; such a search reaches back 24 hours. The browser spec passed in both themes and widths
 (25 December 2026), and the handbook shows it.
 
+**Wide searches and the 4 second budget (25 December 2026): not met, the 24 hour limit stays.** The goal is that an
+administrator's search for an IPv4 /24, an IPv6 /48 or an AS number finishes within 4 seconds over 7 days. All figures below are
+from 10 million stored requests spread over 7 days, ClickHouse with 1 GB and 2 CPUs, on a shared development machine that was
+never quiet (load average 9 to 23 on 32 threads), so wall times are higher than on an idle one.
+
+- Totals and breakdowns are now read in one scan. `investigate_parity.py` compared them with one query for each table in 87
+  cases (IPv4, IPv6, AS number, request ID, URL and domain; 1 hour, 24 hours and 7 days; an administrator and a domain user;
+  sampled rows) and every figure was equal.
+- `investigate_query_cost.py --repeats 5` on the shipped searches **failed**. Domain users' searches answered in full except an
+  address over 7 days. An administrator's /24, /48 and AS number searches over 24 hours had parts unavailable.
+- 7 days on the shipped schema, each query alone, median: an IPv4 /24 5.8 s for totals, 2.6 s for decisions and 4.5 s for the
+  request list; an AS number 5.9 s, 1.3 s and 2.9 s. An IPv6 /48 10.0 s, 2.2 s and 6.3 s, before the inserted parts had merged.
+  The three share 4 seconds, so the window is not widened.
+- What would meet it: two ClickHouse projections of the stored events, one ordered by client address and one by AS number, and
+  the totals read with `GROUPING SETS` (a projection is not used with `arrayJoin`). In a trial the three queries of each search
+  took under 0.6 s each once warm and at most 1.6 s on a first read. The stored events grew from 593 MB to 1,716 MB, so this is
+  an owner decision and nothing of it is in the code: it would cost every installation that space, also with Investigate off.
+
 Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
 administrators read through the API only. No screen answers "who is this and what did it do".
 
