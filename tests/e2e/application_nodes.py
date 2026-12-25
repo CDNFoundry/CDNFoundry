@@ -244,7 +244,7 @@ def main() -> None:
 
         # The listeners Fleet renders, in the image Fleet runs them in.
         config = work / "listeners.conf"
-        config.write_text(application.listeners_config(["control-db", "redis", "cache"]), encoding="utf-8")
+        config.write_text(application.listeners_config({}, ["control-db", "redis", "cache"]), encoding="utf-8")
         config.chmod(0o644)
         docker("run", "-d", "--name", name("listeners"), "--network", RUN, "--memory", "128m", "--read-only", "--tmpfs", "/var/cache/nginx",
                "--tmpfs", "/var/run", "--tmpfs", "/var/log/nginx", "-v", f"{config}:/etc/nginx/application-listeners.conf:ro",

@@ -35,15 +35,20 @@ class FakeRunner(Runner):
         self.edges_missing = [2, 0]
         self.mismatched_standby = mismatched_standby
         self.fail_on: str | None = None
+        self.unreachable: str | None = None
         self.standby_name = "control-2"
 
     def push(self, node: dict[str, Any], bundle: Path) -> None:
+        if node["name"] == self.unreachable:
+            raise FleetError(f"{node['name']}: pushing the bundle failed")
         assert bundle.is_dir()
         self.calls.append((node["name"], "push"))
         self.pushed.append(node["name"])
 
     def run(self, node: dict[str, Any], command: str, *, timeout: int = 0) -> str:
         self.calls.append((node["name"], command))
+        if node["name"] == self.unreachable:
+            raise FleetError(f"{node['name']}: {command} failed")
         if self.fail_on and self.fail_on in command:
             raise FleetError(f"{node['name']}: {command} failed")
         if "ha/status.sh" in command:
@@ -360,6 +365,100 @@ def test_remove_standby_returns_to_one_node(store: FleetState, repo: Path, tmp_p
     assert "control-2" not in state["nodes"] and ha.section(state)["mode"] == "none"
     assert "CONTROL_PEER_ADDRESSES" not in env_values(tmp_path / "bundles/control-1/.env.prod") or not env_values(tmp_path / "bundles/control-1/.env.prod")["CONTROL_PEER_ADDRESSES"]
     assert {command for name, command in runner.calls if name in {"edge-1", "dns-1"}} <= {"push", "./start.sh"}
+
+
+def pair_with_application(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path], runner: FakeRunner | None = None) -> tuple[Control, FakeRunner]:  # noqa: F811
+    """A fleet with one application node, then a standby."""
+    fleet(store)
+    state = store.load()
+    state["nodes"]["control-1"]["private_address"] = "10.9.0.1"
+    store._write(state)
+    add(store, {**node("app-1", "application", "192.0.2.50"), "private_address": "10.9.0.3"})
+    store.update_node(store.load(), "app-1", {"draining": False})
+    compose_path = repo / "compose.prod.yml"
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    for name, profiles in (("core", ["control", "application"]), ("web", ["control", "application"]), ("application-listeners", ["application-listeners"])):
+        compose["services"].setdefault(name, {"image": "x:1"})["profiles"] = profiles
+    compose_path.write_text(yaml.safe_dump(compose, sort_keys=False), encoding="utf-8")
+    with store.locked():
+        Renderer(repo, store, tmp_path / "bundles").render(store.load())
+    runner = runner or FakeRunner()
+    instance = control(store, repo, tmp_path, runner)
+    with store.locked():
+        instance.add_standby("192.0.2.11", name="control-2", replication_address="10.9.0.2", active_replication_address="10.9.0.1",
+                             certificate=certificate[0], key=certificate[1])
+    return instance, runner
+
+
+def upstreams(tmp_path: Path, name: str) -> str:
+    return (tmp_path / "bundles" / name / "generated/allowlists/application-upstreams.caddy").read_text(encoding="utf-8")
+
+
+def test_add_standby_moves_the_listeners_off_the_replication_ports_first(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    _, runner = pair_with_application(store, repo, tmp_path, certificate)
+    removed = runner.index("rm -sf application-listeners", "control-1")
+    assert removed < runner.index("start.sh", "control-1") < runner.index("start.sh", "app-1") < runner.index("ha/seed-standby.sh", "control-2")
+    assert env_values(tmp_path / "bundles/app-1/.env.prod")["DB_PORT"] == "15432"
+
+
+def test_a_switchover_stops_the_application_nodes_before_the_demotion_and_moves_them_after(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    instance, runner = pair_with_application(store, repo, tmp_path, certificate)
+    runner.calls.clear()
+    with store.locked():
+        result = instance.switchover()
+
+    stopped = runner.index("stop web horizon scheduler core", "app-1")
+    assert stopped < runner.index("ha/demote.sh", "control-1") < runner.index("ha/promote.sh", "control-2")
+    assert runner.index("start.sh", "control-2") < runner.index("start.sh", "app-1") < runner.index("kill -s USR1 caddy", "control-2")
+    assert result["application_nodes"] == {"followed": ["app-1"], "pending": []}
+    assert env_values(tmp_path / "bundles/app-1/.env.prod")["DB_PORT"] == "15432"
+    assert "control-db=10.9.0.2" in (tmp_path / "bundles/app-1/compose.yml").read_text(encoding="utf-8") or "core" not in yaml.safe_load((tmp_path / "bundles/app-1/compose.yml").read_text())["services"]
+    assert "10.9.0.3:8080" in upstreams(tmp_path, "control-2")
+    assert ha.section(store.load())["application_pending"] == []
+
+
+def test_a_node_a_promotion_cannot_reach_is_held_out_of_the_gateway_until_follow(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    instance, runner = pair_with_application(store, repo, tmp_path, certificate)
+    runner.calls.clear()
+    runner.unreachable = "app-1"
+    with store.locked():
+        result = instance.promote(old_active_is_powered_off=True)
+
+    assert result["application_nodes"] == {"followed": [], "pending": ["app-1"]}
+    assert ha.section(store.load())["application_pending"] == ["app-1"]
+    assert "10.9.0.3" not in upstreams(tmp_path, "control-2")
+    with store.locked(), pytest.raises(FleetError, match="Not moved to control-2: app-1"):
+        instance.follow()
+
+    runner.unreachable = None
+    runner.calls.clear()
+    with store.locked():
+        assert instance.follow()["application_nodes"] == {"followed": ["app-1"], "pending": []}
+    assert "10.9.0.3:8080" in upstreams(tmp_path, "control-2")
+    assert ha.section(store.load())["application_pending"] == []
+
+
+def test_follow_needs_a_standby_and_an_application_node(store: FleetState, repo: Path, tmp_path: Path, certificate: tuple[Path, Path]) -> None:  # noqa: F811
+    instance, _ = standby_added(store, repo, tmp_path, certificate)
+    with store.locked(), pytest.raises(ValidationError, match="no application node"):
+        instance.follow()
+
+
+def test_every_ha_script_that_stops_the_application_also_stops_what_only_some_bundles_have(tmp_path: Path) -> None:
+    """Each optional service is stopped by its own command, so one that a bundle lacks does not keep the others running."""
+    log = tmp_path / "docker.log"
+    docker = tmp_path / "docker"
+    docker.write_text(f'#!/bin/sh\necho "$*" >> {log}\ncase "$*" in *notifier*) exit 1 ;; esac\n', encoding="utf-8")
+    docker.chmod(0o755)
+    bundle = tmp_path / "bundle"
+    shutil.copytree(REPO_PATCH / "deploy/production/ha", bundle / "ha")
+    (bundle / "ha/ha.env").write_text("HA_CONTROL_DB_PORT=5432\nHA_PDNS_DB_PORT=5433\n", encoding="utf-8")
+    subprocess.run(["sh", "-c", f". {bundle}/ha/common.sh; stop_application_services", f"{bundle}/ha/demote.sh"], check=True, env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
+    stopped = log.read_text(encoding="utf-8")
+    for service in ("application-listeners", "octane", "notifier", "log-pusher", "horizon scheduler"):
+        assert service in stopped
+    for script in ("demote.sh", "start-standby.sh", "rejoin.sh"):
+        assert "stop_application_services" in (REPO_PATCH / "deploy/production/ha" / script).read_text(encoding="utf-8")
 
 
 def test_the_control_group_is_in_the_command_line(tmp_path: Path) -> None:

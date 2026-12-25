@@ -354,6 +354,10 @@ class NodeLifecycleOps:
             if not getattr(outcome, "ok", True):
                 raise FleetError(f"Installing {name} stopped at {outcome.failed}: {outcome.detail}")
             self._wait(f"{name} to answer its health check", READY_SECONDS, lambda: self._web_answers(control["name"], url))
+            with self.store.transaction() as candidate:
+                # A node of the same name may have been left behind by a promotion; this one was just installed.
+                if candidate.get("ha", {}).get("application_pending"):
+                    candidate["ha"]["application_pending"] = [n for n in candidate["ha"]["application_pending"] if n != name]
             self.store.update_node(self.store.load(), name, {"draining": False})
             self._activate(f"{name} behind the gateway")
             if not application.clustered(self.store.load()):

@@ -59,7 +59,7 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("control status", "--json"): "output for scripts; the page shows the same data",
     ("control check", "--json"): "output for scripts; the page shows the same data",
     **{(f"control {name}", "--ssh-command"): "replaces the SSH program in tests; the page uses the vault's login and pinned host key"
-       for name in ("status", "check", "add-standby", "promote", "refresh-ingress", "demote", "switchover", "rejoin", "remove-standby")},
+       for name in ("status", "check", "add-standby", "promote", "refresh-ingress", "demote", "switchover", "follow", "rejoin", "remove-standby")},
 }
 
 # Controls the pages already had: (command, option or action) -> (form action, field name or None for a button).
@@ -896,6 +896,7 @@ CONTROL = (
     _ha_command("refresh-ingress", "Copy the control certificate again", "Reads the certificate from the active node and deploys it to the standby.", confirm="REFRESH", button="Refresh"),
     _ha_command("demote", "Demote the active node", "Stops the application services and makes its databases read-only. Changes are paused.", confirm="DEMOTE", button="Demote"),
     _ha_command("switchover", "Switch over to the standby", "Demotes the active node and promotes the standby without losing a committed write. Changes pause.", _EDGE_TIMEOUT, confirm="SWITCHOVER", button="Switch over"),
+    _ha_command("follow", "Move the application nodes to the active node", "Deploys each application node against the active control node, then lets the gateway use it.", confirm="FOLLOW", button="Move"),
     _ha_command("rejoin", "Rejoin the former active node", "Rebuilds it as the new standby.", confirm="REJOIN", button="Rejoin"),
     _ha_command("remove-standby", "Remove the standby", "Returns to a single control node.", _LONG_EDGE_TIMEOUT, confirm="REMOVE", button="Remove"),
 )

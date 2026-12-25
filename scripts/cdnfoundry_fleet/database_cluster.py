@@ -289,14 +289,14 @@ listen postgres
 {lines}"""
 
 
-def pgbouncer_config() -> str:
+def pgbouncer_config(port: int = 5432) -> str:
     return f"""; Rendered by cdnfoundry-fleet. Do not edit.
 [databases]
-* = host=control-db port=5432
+* = host=control-db port={port}
 
 [pgbouncer]
 listen_addr = *
-listen_port = 5432
+listen_port = {port}
 unix_socket_dir =
 auth_type = scram-sha-256
 auth_file = /etc/pgbouncer/users.txt
