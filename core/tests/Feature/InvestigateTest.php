@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\ClientReputation;
 use App\Models\Domain;
 use App\Models\User;
+use App\Support\AnalyticsStore;
 use App\Support\Investigate\Investigation;
 use App\Support\Investigate\Subject;
 use App\Support\PlatformSettings;
@@ -152,7 +153,7 @@ class InvestigateTest extends TestCase
         foreach ($this->queries as $query) {
             $this->assertSame('['.$mine->id.']', $query['query']['param_domain_ids']);
             $this->assertArrayNotHasKey('param_subject_address', $query['query']);
-            $this->assertSame(['198.51.100.0', '198.51.100.255'], [$query['query']['param_subject_first'], $query['query']['param_subject_last']]);
+            $this->assertSame('198.51.100.', $query['query']['param_subject_start']);
         }
         $this->assertSame([$mine->name], array_column($report['ip_lists']['items'], 'domain'));
         $this->assertSame([$mine->name], array_column($report['rules']['items'], 'domain'));
@@ -161,6 +162,22 @@ class InvestigateTest extends TestCase
         $this->assertSame(0, AuditLog::query()->where('action', 'investigate.address_searched')->count());
 
         $this->getJson('/api/investigate?q=2001:db8:abcd:1::9')->assertOk()->assertJsonPath('data.subject.value', '2001:db8:abcd::/48');
+    }
+
+    public function test_an_ipv4_network_is_found_by_its_first_numbers_and_compared_as_numbers_only_when_it_ends_inside_one(): void
+    {
+        $match = new \ReflectionMethod(AnalyticsStore::class, 'subjectMatch');
+        $store = app(AnalyticsStore::class);
+
+        foreach (['10.0.0.0/8' => '10.', '198.51.0.0/16' => '198.51.', '198.51.100.0/24' => '198.51.100.'] as $network => $start) {
+            $this->assertSame(['startsWith(client_ip, {subject_start:String})', ['subject_start' => $start]], $match->invoke($store, Subject::parse($network)));
+        }
+        [$sql, $parameters] = $match->invoke($store, Subject::parse('198.51.96.0/20'));
+        $this->assertStringContainsString('startsWith(client_ip, {subject_start:String}) AND ifNull(toIPv4OrNull(client_ip) BETWEEN', $sql);
+        $this->assertSame(['subject_start' => '198.51.', 'subject_first' => '198.51.96.0', 'subject_last' => '198.51.111.255'], $parameters);
+        [$sql, $parameters] = $match->invoke($store, Subject::parse('2001:db8:abcd::/48'));
+        $this->assertStringContainsString("position(client_ip, ':') > 0", $sql);
+        $this->assertArrayNotHasKey('subject_start', $parameters);
     }
 
     public function test_another_tenants_domain_answers_exactly_like_one_that_does_not_exist(): void
