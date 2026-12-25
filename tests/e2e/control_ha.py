@@ -12,7 +12,8 @@ switchover, a mismatched key, and removal.
 
 With `--application` one application node (10.77.0.3) joins before the standby, and every promotion also checks that
 it followed the active node: its services run against the new database, one scheduler holds the lease, and the gateway
-sends it requests again. `--no-host-firewall` replaces the firewall step of each bundle with a no-op, for a lab on a
+sends it requests again. With `--octane` every control and application node serves with Octane instead of PHP-FPM, and each
+of those checks also finds the Octane service running on the active node. `--no-host-firewall` replaces the firewall step of each bundle with a no-op, for a lab on a
 host whose own firewall must not change.
 
 Needs: Docker with Compose, root, `ip`, `openssl`, and images tagged ghcr.io/cdnfoundry/cdnfoundry-*:ha-test
@@ -65,6 +66,7 @@ class Lab:
         self.edge_id = ""
         self.status_server: http.server.HTTPServer | None = None
         self.application = APPLICATION in ADDRESS
+        self.octane = False
 
     # -- process helpers ---------------------------------------------------------------------------------
 
@@ -174,6 +176,7 @@ class Lab:
         sys.path.insert(0, str(ROOT / "scripts"))
         from cdnfoundry_fleet.state import FleetState
 
+        self.use_octane(APPLICATION)
         store = FleetState(self.state)
         with store.locked():
             # What `add` does once the node answers: it gets requests, and the schedulers elect one of them.
@@ -186,13 +189,22 @@ class Lab:
         self.deploy(APPLICATION)
         self.on("control-a", "docker compose --env-file .env.prod kill -s USR1 caddy")
 
+    def use_octane(self, node: str) -> None:
+        if self.octane:
+            self.fleet("update-node", "--node", node, "--application-server", "octane")
+
+    def running(self, node: str) -> set[str]:
+        return set(self.on(node, "docker compose --env-file .env.prod ps --services --status running").stdout.split())
+
     def application_php(self, node: str, code: str) -> str:
         php = 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap(); ' + code
         return self.on(node, f"docker compose --env-file .env.prod exec -T core php -r {shlex.quote(php)}").stdout.strip().splitlines()[-1]
 
     def verify_application(self, active: str) -> None:
-        running = set(self.on(APPLICATION, "docker compose --env-file .env.prod ps --services --status running").stdout.split())
-        assert {"core", "web", "horizon", "scheduler"} <= running, running
+        running = self.running(APPLICATION)
+        assert {"core", "web", "horizon", "scheduler", *(["octane"] if self.octane else [])} <= running, running
+        if self.octane:
+            assert "octane" in self.running(active), self.running(active)
         # Its application reaches the database of the active node, and may run workers there.
         assert self.application_php(APPLICATION, 'echo App\\Models\\ControlPlaneState::current()->active_node ?? "none";') in {active, "none"}
         assert self.application_php(APPLICATION, 'echo Illuminate\\Support\\Facades\\DB::selectOne("select inet_server_addr() is not null as tcp")->tcp ? "ok" : "no";') == "ok"
@@ -351,6 +363,7 @@ def main() -> int:
     parser.add_argument("--resume-after-standby", metavar="PROJECT", help="continue a kept lab whose standby is already ready (its Compose project prefix)")
     parser.add_argument("--from-step", default="refuse", choices=[name for name, _ in STEPS], help="with --resume-after-standby, the first scenario step to run")
     parser.add_argument("--application", action="store_true", help="add one application node and check that it follows every promotion")
+    parser.add_argument("--octane", action="store_true", help="serve with Octane on every control and application node")
     parser.add_argument("--no-host-firewall", action="store_true", help="replace the firewall step of every bundle with a no-op")
     arguments = parser.parse_args()
     if arguments.application:
@@ -361,6 +374,7 @@ def main() -> int:
     global FAMILY
     FAMILY = arguments.family
     lab = Lab(arguments.directory or pathlib.Path(tempfile.mkdtemp(prefix="cdnf-ha-")))
+    lab.octane = arguments.octane
     if arguments.no_host_firewall:
         lab.env["HA_LAB_SKIP_FIREWALL"] = "1"
     if arguments.resume_after_standby:
@@ -411,6 +425,13 @@ def single_node_and_standby(lab: Lab) -> None:
     lab.start_agent()
     lab.wait("the edge heartbeat", 180, lambda: lab.edge_heartbeat_age("control-a") is not None)
 
+    if lab.octane:
+        step("the single control node serves with Octane")
+        lab.use_octane("control-a")
+        lab.fleet("render")
+        lab.deploy("control-a")
+        assert "octane" in lab.running("control-a"), lab.running("control-a")
+
     if lab.application:
         step("an application node joins the single control node")
         lab.add_application_node()
@@ -427,6 +448,8 @@ def single_node_and_standby(lab: Lab) -> None:
     print(f"   add-standby took {time.monotonic() - started:.0f}s")
     assert lab.status("control-a")["ha"] == "ready", lab.status("control-a")
     assert json.loads(lab.control("status").stdout)["ha"] == "ready"
+    # The standby starts no web server; its Octane setting takes effect when it is promoted.
+    lab.use_octane("control-b")
     held = lab.agent_state()
     assert held.get("addresses") == [dial("control-a"), dial("control-b")], held
     if lab.application:
