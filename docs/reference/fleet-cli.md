@@ -753,12 +753,36 @@ Test that Fleet can log in to hosts over SSH (the same test as Fleet web).
 
 ## topology
 
-Review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something.
+Review the fleet against the documented placement rules (`review`), compare and choose a design (`suggest`, `choose`), and fill its places (`status`, `propose`, `assign`, `skip`). Nothing is installed or removed. `review` exits 0 when every rule passes, 7 when any rule finds something.
 
 | Option | Meaning |
 | --- | --- |
 | `--json` | Print the result as JSON |
-| `--offline` | Do not read the control plane; skip the rules that need its nameserver addresses |
+| `--offline` | review: do not read the control plane; skip the rules that need its nameserver addresses |
+| `--design` `DESIGN` | suggest, choose: the design to compare first or to choose (default: small) (one of `test`, `small`, `regional-ha`, `multi-region`, `many-domains`, `anycast`, `dns-only`, `expand`) |
+| `--regions` `REGIONS` | suggest, choose: regions and cities, for example eu:frankfurt,amsterdam;asia:singapore |
+| `--survive` `SURVIVE` | suggest, choose: the failure the platform must survive (default: location) (one of `host`, `location`, `provider`) |
+| `--domains` `DOMAINS` | suggest, choose: expected number of domains (default: 100) |
+| `--peak-rps` `PEAK_RPS` | suggest, choose: peak requests per second (default: 500) |
+| `--waf-share` `WAF_SHARE` | suggest, choose: share of requests with the WAF on, 0 to 1 (default: 0.5) |
+| `--dns-qps` `DNS_QPS` | suggest, choose: peak DNS queries per second (default: 1000) |
+| `--servers-total` `SERVERS_TOTAL` | suggest, choose: servers you will have at most; with fewer than the design needs, some share a host (default: no limit) |
+| `--add-hosts` `ADD_HOSTS` | suggest, choose: with --design expand, edge hosts to add |
+| `--remove` | choose: forget the design and its free places; installed nodes are not touched |
+| `--place` `PLACE` | assign, skip: the place, as `topology status` names it |
+| `--undo` | skip: take a skipped place back |
+| `--node` `NODE` | propose, assign: the node name (a name not in the plan adds it) |
+| `--address` `ADDRESS` | propose: the address of a server that is not in the plan, to read its hardware over SSH |
+| `--public-ipv4` `PUBLIC_IPV4` | assign: the public IPv4 address of a new server |
+| `--public-ipv6` `PUBLIC_IPV6` | assign: the public IPv6 address of a new server |
+| `--region` `REGION` | propose, assign: the region of the server |
+| `--location` `LOCATION` | propose, assign: the city or site of the server |
+| `--provider` `PROVIDER` | propose, assign: who owns the server or its network |
+| `--private-address` `PRIVATE_ADDRESS` | assign: the private address of an application, database, or ClickHouse server |
+| `--cores` `CORES` | propose, assign: CPU cores, when Fleet cannot read them |
+| `--memory-gb` `MEMORY_GB` | propose, assign: memory in GB, when Fleet cannot read it |
+| `--ssh-user` `SSH_USER` | propose, assign: SSH user (assign saves the login and pins the host key when given) |
+| `--ssh-port` `SSH_PORT` | propose, assign: SSH port (default 22) |
 
 ## trust-release-key
 

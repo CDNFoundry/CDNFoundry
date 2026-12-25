@@ -650,6 +650,22 @@ with a **Logs** link, **Check this host**, and **Read hardware again**. The log 
 last 300 lines of one container and can follow it every 5 seconds. Values after names such
 as token, secret, and password are hidden, and only containers the host reported can be read.
 
+## Design
+
+**Where:** **Nodes**, **Design**. **Who:** whoever runs Fleet web on the workstation.
+
+**Design** proposes a topology and keeps it as places that you fill with servers. It installs, moves, and removes nothing. The full walk-through is [Choose and build a topology](choose-and-build-a-topology.md). This page has no screenshot yet.
+
+1. Answer **Goal**, **Regions and cities**, **Must survive the loss of**, and the traffic questions, then press **Compare designs**.
+2. Read the designs side by side: servers of each role, what losing a host or a location does, and what is not covered. Press **Choose** under one. Replacing a design asks you to type `REPLACE`.
+3. The stages and the **Places** by location appear. Each place says **Free**, **Assigned**, **Installing**, **In service**, or **Skipped**. **Skip** leaves a free place out and **Take back** restores it.
+4. Under **Place a new server**, enter the node name, address, and location, then press **Propose a place**. Choose the **Place** and press **Add to this place**.
+5. Install the node with the command shown on its place, or on its node page.
+
+**Expected result:** the node is listed under **Nodes**, and its place reads **Assigned**, then **In service** after the install.
+
+**If it fails:** if Fleet cannot read the server's hardware, it says why; type **CPU cores** and **Memory in GB** instead. If saving the SSH login fails, add the Fleet key to the server, or untick **Read its hardware and save its login over SSH**.
+
 ## Topology
 
 **Where:** **Nodes**, **Topology**. **Who:** whoever runs Fleet web on the workstation.

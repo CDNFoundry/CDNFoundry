@@ -5,7 +5,7 @@ description: Check that a Fleet design survives the loss of a host, a location, 
 
 # Review your topology
 
-Use the topology review before you build a design, and again after every node you add or remove. It reads the inventory Fleet already holds and tells you which placement rules the design breaks, with the change that fixes each one. It changes nothing.
+Use the topology review before you build a design, and again after every node you add or remove. To have Fleet propose the design and tell you where each new server goes, see [Choose and build a topology](choose-and-build-a-topology.md). When a chosen design has no PoPs, such as DNS only, the `edge-pops` rule is skipped. It reads the inventory Fleet already holds and tells you which placement rules the design breaks, with the change that fixes each one. It changes nothing.
 
 For example, your two nameserver hosts are both in one data centre. Everything works until that data centre fails, and then no domain resolves. The review finds this beforehand and prints the fix. Run it on any fleet with more than a test machine.
 
@@ -136,6 +136,7 @@ If a finding is a trade you accept, for example one location in a lab, leave it.
 
 ## Related pages
 
+- [Choose and build a topology](choose-and-build-a-topology.md)
 - [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md)
 - [Production reference architectures](../architecture/production-reference-architectures.md)
 - [Fleet web guide](fleet-web.md#topology)
