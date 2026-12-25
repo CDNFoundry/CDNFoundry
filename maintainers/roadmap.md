@@ -542,6 +542,7 @@ Status: **threat lists implemented on `dev`, off by default** (25 December 2026)
 - **Tests that ran:** `listed_networks_cell.py` and `verified_crawlers_cell.py` with real cells over IPv4 and IPv6, the affected
   PHP tests, the edge agent's Go tests, the telemetry contract tests and PHPStan. A local comparison of the cell CPU per request
   showed no difference above the noise.
+- **Browser:** `listed-networks.spec.ts` passed in both themes and widths (25 December 2026), and the handbook shows the sheet.
 - **Open:** the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell together.
 - **Traffic score:** step 2 needs later traffic with at least 30,000 visitors known to be normal. Development data cannot provide
   that, so no model was trained or offered. It needs real traffic and an owner decision on where that comes from.
@@ -572,7 +573,7 @@ records with ten values took 1.4 s, scoring 100,000 took under 0.2 s, and the st
 
 ### FEAT-14: verified crawlers
 
-Status: **implemented on `dev`** (2026-12-24), browser and benchmark gates open. Planned for 2.12.0, before the challenge and
+Status: **implemented on `dev`** (2026-12-24), benchmark gate open. Planned for 2.12.0, before the challenge and
 block actions of FEAT-13, which depend on it. Admitted by the owner on 2026-12-23.
 
 - **Sources:** Bing, Apple, DuckDuckGo, OpenAI and Perplexity are offered; the check is in
