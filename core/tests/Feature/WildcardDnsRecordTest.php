@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\DnsRecord;
 use App\Models\Domain;
+use App\Models\PlatformDnsSetting;
 use App\Models\User;
 use App\Support\BindZone;
 use App\Support\PlatformSettings;
@@ -104,6 +105,7 @@ class WildcardDnsRecordTest extends TestCase
         [$user, $domain] = $this->ownedDomain();
         $domain->forceFill(['nameservers_verified_at' => now()])->save();
         $this->enableWildcards();
+        $this->configureDnsIdentity();
         $records = "/api/domains/{$domain->id}/dns/records";
         $geo = ['default' => ['192.0.2.1'], 'countries' => ['SG' => ['192.0.2.2']]];
         $id = $this->actingAs($user)->postJson($records, ['type' => 'A', 'name' => '*', 'ttl' => 60, 'mode' => 'geo_dns', 'geo' => $geo])->assertCreated()->json('data.id');
@@ -139,6 +141,17 @@ class WildcardDnsRecordTest extends TestCase
         $this->assertStringContainsString("*\t300\tIN\tA\t192.0.2.1", $export);
         $this->assertStringContainsString("*.shop\t300\tIN\tAAAA\t2001:db8::1", $export);
         $this->assertSame(['*.example.com', '*.shop.example.com'], array_column(BindZone::parse($export, 'example.com'), 'name'));
+    }
+
+    private function configureDnsIdentity(): void
+    {
+        PlatformDnsSetting::query()->create([
+            'id' => 1, 'platform_domain' => 'cdn.test', 'proxy_hostname' => 'proxy.cdn.test',
+            'nameservers' => [['hostname' => 'ns1.cdn.test', 'ipv4' => '192.0.2.1'], ['hostname' => 'ns2.cdn.test', 'ipv4' => '192.0.2.2']],
+            'soa_primary' => 'ns1.cdn.test', 'soa_mailbox' => 'hostmaster.cdn.test', 'soa_refresh' => 3600,
+            'soa_retry' => 600, 'soa_expire' => 1209600, 'soa_minimum_ttl' => 60, 'default_ttl' => 300,
+            'revision' => 1,
+        ]);
     }
 
     private function enableWildcards(bool $enabled = true): void
