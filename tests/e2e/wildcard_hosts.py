@@ -4,7 +4,8 @@
 The gateway is built from the checkout, the cell mounts the checkout's runtime and configuration files over
 CDNF_RUNTIME_IMAGE, and the runtime document has the shape the edge agent compiles. It covers routing, exact name
 precedence, the one-label reach, certificate selection, the origin's Host and SNI, the cache key and URL purge,
-and what a flood of invented hostnames leaves behind.
+and what a flood of invented hostnames leaves behind. CDNF_RUNTIME_STORE=1 makes the cell read the hostnames from the
+runtime store that the edge agent image builds.
 """
 
 import json
@@ -12,12 +13,15 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-RUNTIME_IMAGE = os.environ.get("CDNF_RUNTIME_IMAGE", "cdnfoundry/edge-runtime:test")
+sys.path.insert(0, str(ROOT / "tests/e2e"))
+from runtime_store_support import RUNTIME_IMAGE, prepare, publish_runtime, store_mount  # noqa: E402
+
 GO_IMAGE = os.environ.get("CDNF_GO_IMAGE", "golang:1.26.12")
 CURL_IMAGE = "curlimages/curl:8.16.0"
 NGINX_IMAGE = "nginx:1.30.3-alpine"
@@ -138,7 +142,8 @@ def main() -> None:
                     "certificates": {key: {"id": key, "certificate_pem": pair[0], "chain_pem": "", "private_key_pem": pair[1],
                                            "expires_at": int(time.time()) + 3600, "names": names}
                                      for key, (pair, names) in certificates.items()}}
-        (directory / "active.json").write_text(json.dumps(document))
+        prepare(directory)
+        publish_runtime(directory, "active", json.dumps(document))
         (directory / "gateway.json").write_text(json.dumps({
             "schema_version": 1, "revision": 1, "generation_id": "wildcard-gateway-0000000001",
             "listeners": [f"{GATEWAY4}:80", f"{GATEWAY4}:443", f"[{GATEWAY6}]:80", f"[{GATEWAY6}]:443"],
@@ -146,7 +151,7 @@ def main() -> None:
                         "tls_handshakes_per_second": 1000}
                        for address in (GATEWAY4, GATEWAY6) for name in hosts],
         }))
-        for path in ("active.json", "gateway.json", "origin.conf"):
+        for path in ("gateway.json", "origin.conf"):
             (directory / path).chmod(0o644)
 
         try:
@@ -165,7 +170,7 @@ def main() -> None:
                 "-e", "EDGE_ACCESS_LOG_STDOUT=true", *mounts,
                 "-v", f"{directory / 'ca.crt'}:/etc/ssl/certs/ca-certificates.crt:ro",
                 "-v", f"{directory / 'exact.crt'}:/run/edge/tls.crt:ro", "-v", f"{directory / 'exact.key'}:/run/edge/tls.key:ro",
-                "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", RUNTIME_IMAGE)
+                "-v", f"{directory}:/var/lib/cdnfoundry/runtime:ro", *store_mount(directory), RUNTIME_IMAGE)
             run("docker", "run", "-d", "--name", GATEWAY, "--memory", "256m", "--network", NETWORK, "--ip", GATEWAY4, "--ip6", GATEWAY6,
                 "-v", f"{directory}:/gateway:ro", "--tmpfs", "/state", "-e", "GATEWAY_CONFIG_FILE=/gateway/gateway.json",
                 "-e", "GATEWAY_STATE_DIR=/state", "--entrypoint", "/gateway/edge-gateway", NGINX_IMAGE)
@@ -213,7 +218,7 @@ def main() -> None:
             assert "x-cdnf-cache: hit" in head.lower() and body == first["beta"], (head, body)
 
             # A flood of invented names: each is answered, one client's allowance covers them all, and nothing per name is kept.
-            flood = curl("--resolve", f"*:80:{GATEWAY4}", "-o", "/dev/null", "-w", "%{http_code}\n", "http://flood[1-400].example.test/").stdout.split()
+            flood = curl("-Z", "--parallel-max", "40", "--resolve", f"*:80:{GATEWAY4}", "-o", "/dev/null", "-w", "%{http_code}\n", "http://flood[1-400].example.test/").stdout.split()
             # The cell's own limiter for one client (100 a second, burst 200) answers 503 across all the names.
             assert len(flood) == 400 and set(flood) <= {"200", "503"} and flood.count("200") > 50 and "503" in flood, {code: flood.count(code) for code in set(flood)}
             time.sleep(3)
