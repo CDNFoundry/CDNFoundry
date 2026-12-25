@@ -113,7 +113,7 @@ def main() -> None:
         root = pathlib.Path(__file__).resolve().parents[2]
         main_conf = (pathlib.Path(__file__).resolve().parents[2] / "docker/nginx/openresty.conf").read_text()
         assert "access_log syslog:server=vector:9000" in main_conf
-        (temporary / "nginx.conf").write_text(main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json;", "access_log /dev/stdout edge_json;"))
+        (temporary / "nginx.conf").write_text(main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json if=$cdn_log_weight;", "access_log /dev/stdout edge_json;"))
         (temporary / "nginx.conf").chmod(0o644)
         # The working-tree configuration and runtime replace the image's, so the audit runs the code under change.
         mounts = {"docker/openresty/runtime.lua": "/etc/cdnfoundry/runtime.lua", "docker/openresty/challenge_solver.js": "/etc/cdnfoundry/challenge_solver.js",
