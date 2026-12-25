@@ -50,15 +50,15 @@ APPLICATION_ADDRESS = "10.77.0.3"
 
 
 def busy_listener_ports() -> str:
-    """The application listeners whose port something on this host already holds on every address, each with a port beside it.
+    """The application listeners, and the web port of application nodes ("web"), whose port something on this host already holds on every address, each with a port beside it.
 
     A development stack publishes PowerDNS, Prometheus, or Alertmanager ports that way. Only the lab moves its listeners, the way
     it moves the telemetry port; an application node of this lab does not use the services behind the moved ones."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    from cdnfoundry_fleet.application import LISTENERS
+    from cdnfoundry_fleet.application import LISTENERS, WEB_PORT
 
     moved = []
-    for name, (published, _) in LISTENERS.items():
+    for name, published in [(name, ports[0]) for name, ports in LISTENERS.items()] + [("web", WEB_PORT)]:
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -71,8 +71,9 @@ def busy_listener_ports() -> str:
 # The fleet command line, with the listener ports of busy_listener_ports() in place of the usual ones.
 MOVE_LISTENERS = (
     "import os,sys; sys.path.insert(0,'scripts'); from cdnfoundry_fleet import application; "
-    "[application.LISTENERS.__setitem__(name, (int(port), application.LISTENERS[name][1])) "
-    "for name, port in (item.split('=') for item in os.environ.get('CDNF_LAB_LISTENER_PORTS', '').split(',') if item)]; "
+    "moved = dict(item.split('=') for item in os.environ.get('CDNF_LAB_LISTENER_PORTS', '').split(',') if item); "
+    "application.WEB_PORT = int(moved.pop('web', application.WEB_PORT)); "
+    "[application.LISTENERS.__setitem__(name, (int(port), application.LISTENERS[name][1])) for name, port in moved.items()]; "
 )
 
 
@@ -207,6 +208,11 @@ class Lab:
         from cdnfoundry_fleet.state import FleetState
 
         self.use_octane(APPLICATION)
+        # A single control node asks a public authority for its certificate, which this lab cannot reach; the gateway is asked
+        # over HTTPS below. The pair serves the certificate given to add-standby instead.
+        from cdnfoundry_fleet import management
+
+        management.save_certificate(self.state, "control", (self.directory / "ingress.crt").read_text(), (self.directory / "ingress.key").read_text())
         store = FleetState(self.state)
         with store.locked():
             # What `add` does once the node answers: it gets requests, and the schedulers elect one of them.
@@ -241,11 +247,15 @@ class Lab:
         self.artisan(APPLICATION, "cdnf:control:guard")
         holder = self.lease(active)
         assert holder in {active, APPLICATION}, f"the scheduler lease is held by {holder!r}"
-        # The gateway of the active node sends it requests.
-        before = self.web_requests()
-        for _ in range(30):
-            self.run("curl", "-sk", "--max-time", "10", "-o", "/dev/null", "--resolve", f"control.{OPERATOR}:443:{ADDRESS[active]}", f"https://control.{OPERATOR}/api/health")
-        self.wait("the application node to get requests from the gateway", 30, lambda: self.web_requests() > before)
+        # The gateway of the active node sends it requests: with the web server of the active node stopped, only the
+        # application node can answer. Neither web server writes an access log to count instead.
+        self.on(active, "docker compose --env-file .env.prod stop web")
+        try:
+            self.wait("an answer from the application node through the gateway", 60, lambda: self.run(
+                "curl", "-sk", "--max-time", "20", "-o", "/dev/null", "-w", "%{http_code}", "--resolve", f"control.{OPERATOR}:443:{ADDRESS[active]}",
+                f"https://control.{OPERATOR}/api/health").stdout == "200")
+        finally:
+            self.on(active, "docker compose --env-file .env.prod start web")
 
     def lease(self, active: str) -> str:
         """The holder of the scheduler lease, read from the Valkey instance that holds the locks."""
@@ -255,9 +265,6 @@ class Lab:
             for key in self.on(active, f"{cli} --scan --pattern '*scheduler:leader'").stdout.split():
                 return self.on(active, f"{cli} get {shlex.quote(key)}").stdout.strip().strip('"')
         return ""
-
-    def web_requests(self) -> int:
-        return self.on(APPLICATION, "docker compose --env-file .env.prod logs --no-color web").stdout.count("GET /api/health")
 
     def create_edge(self) -> None:
         php = (
@@ -524,8 +531,8 @@ def step_failover(lab: Lab) -> None:
     assert unsure.returncode != 0 and "does not prove it is down" in (unsure.stderr + unsure.stdout), unsure.stdout + unsure.stderr
     lab.control("promote", "--old-active-is-powered-off", "--edge-timeout", "300")
     took = time.monotonic() - killed_at
+    print(f"   promoted and synced in {took:.0f}s", flush=True)
     assert took < 300, took
-    print(f"   promoted and synced in {took:.0f}s")
     assert lab.sql("control-b", "select epoch from control_plane_state") == "2"
     assert lab.sql("control-b", "select active_node from control_plane_state") == "control-b"
     assert lab.sql("control-b", "select n from ha_before_loss") == "42", "a write older than the replication bound must survive"
