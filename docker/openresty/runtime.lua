@@ -3629,6 +3629,11 @@ function M.note_allowed(reason)
     record_security_event(reason)
 end
 
+-- One field of the internal cache-rule header: a whole number of seconds within a year, or empty.
+function M.seconds_field(value)
+    return tonumber(value) and tostring(math.max(0, math.min(31536000, math.floor(tonumber(value))))) or ""
+end
+
 function M.access()
     ngx.req.clear_header("X-CDN-Client-Address")
     ngx.req.clear_header("X-CDN-Cache-Bypass")
@@ -4004,7 +4009,7 @@ function M.access()
     if type(cache_override.respect_origin) == "boolean" then respect_origin = cache_override.respect_origin end
     ngx.var.cdn_cache_respect_origin = respect_origin and "1" or "0"
     if cache_rule and cache_rule.action.mode == "override" then
-        local function part(value) return tonumber(value) and tostring(math.max(0, math.min(31536000, math.floor(tonumber(value))))) or "" end
+        local part = M.seconds_field
         local respect = type(cache_override.respect_origin) == "boolean" and (cache_override.respect_origin and "1" or "0") or ""
         ngx.req.set_header("X-CDN-Cache-Rule", part(cache_override.edge_ttl_seconds) .. "|" .. part(cache_override.browser_ttl_seconds) .. "|" .. respect)
     end
