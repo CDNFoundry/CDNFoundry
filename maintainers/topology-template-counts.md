@@ -45,7 +45,7 @@ multiply by the cities or regions the owner names. Edge places are also added wh
 | Expand | (from the running fleet) | | | | Topology review findings, plus a control standby |
 
 Totals with the default two cities (`eu:frankfurt,amsterdam`): Test 2 / 3, Small 3 / 4, One region HA 4 / 6.
-Several regions with 3 cities: 11 / 15. Many domains with 3 cities: 21 / 29.
+Several regions with 3 cities in one region: 10 / 14. Many domains with 3 cities: 19 / 28.
 
 ## Decisions for the owner
 

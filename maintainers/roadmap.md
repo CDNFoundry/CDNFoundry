@@ -809,8 +809,12 @@ and a freeze on staging during a certificate renewal.
 
 ### FEAT-24: Fleet proposes a topology and builds it step by step
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-24. It builds on the topology review (FEAT-7), the node
-lifecycle (FEAT-4), private links (FEAT-17) and the Fleet web forms (FEAT-18), and adds no second way to install a node.
+Status: **built on 2026-12-25, not finished, planned for 2.12.0**. Admitted by the owner on 2026-12-24. It builds on the
+topology review (FEAT-7), the node lifecycle (FEAT-4), private links (FEAT-17) and the Fleet web forms (FEAT-18), and adds no
+second way to install a node. The designs, their places, the proposal, the CLI, the Design page of Fleet web and the guide are
+in place, with unit tests and an e2e test that runs the real engine over simulated hosts. Open: the server counts are
+**proposed** and wait for the owner ([topology-template-counts.md](topology-template-counts.md)); the Fleet browser specs and
+the Design page screenshots have not been run; no install on real hosts or containers has been run.
 
 Today Fleet reviews the servers you already added and names one next node. It does not help before that: an owner has to know
 which design fits, how many servers it needs, and in which order to install them.
