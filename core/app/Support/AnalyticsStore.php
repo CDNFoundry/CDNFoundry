@@ -830,6 +830,103 @@ final class AnalyticsStore
         };
     }
 
+    /** Values in each table of the Investigate summary. */
+    public const REFUSED_TOP = 5;
+
+    /** What a visitor who was asked for a browser check is recorded with. The edge stores it as a block; the visitor was challenged. */
+    private const CHALLENGED = "('challenge_required', 'challenge_invalid', 'challenge_token_limited')";
+
+    /** Reasons that end a request because of the rule named in security_rule. With any other reason, that rule only logged it. */
+    private const RULE_REASONS = "('custom_rule_block', 'custom_rule_rate_limited', 'platform_rule_block', 'platform_rule_rate_limited', 'virtual_patch_block', 'listed_network_block', 'waf_block', 'challenge_required', 'challenge_invalid', 'challenge_token_limited')";
+
+    /**
+     * The rows one summary query may read: the most the telemetry profile allows. The query reads one small column of the rows
+     * it does not count, so its time limit is the bound that matters.
+     */
+    private const REFUSED_MAX_ROWS = 50_000_000;
+
+    /**
+     * Requests, blocked and challenged of the last 24 hours, and of the same clock hours a day earlier, from the rollup. The
+     * running hour is compared with the same share of that hour yesterday, so a quiet minute after the hour is not a drop.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return array{requests: array{now: int, before: int}, blocked: array{now: int, before: int}, challenged: array{now: int, before: int}}
+     */
+    public function refusalTotals(Domain|array|null $domain, CarbonImmutable $to): array
+    {
+        $range = self::coveringHours($to->subDay(), $to);
+        $share = $to->utc()->startOfHour()->diffInSeconds($to->utc()) / 3600;
+        $rows = $this->query("SELECT multiIf(action != 'blocked', 'passed', reason IN ".self::CHALLENGED.", 'challenged', 'blocked') AS outcome, "
+            .'sumIf(requests, interval_start >= {from:DateTime64}) AS shown, sumIf(requests, interval_start < {from:DateTime64}) AS earlier, sumIf(requests, interval_start = {from:DateTime64}) AS partial '
+            ."FROM cdnf.security_hourly WHERE {$this->edgeScope($domain)} AND interval_start >= {day_before:DateTime64} AND interval_start < {to:DateTime64} GROUP BY outcome",
+            [...$this->parameters($range, $domain), 'day_before' => $range['from']->subDay()->format('Y-m-d H:i:s.u')]);
+        $totals = array_fill_keys(['requests', 'blocked', 'challenged'], ['now' => 0, 'before' => 0]);
+        foreach ($rows as $row) {
+            foreach (['requests', (string) $row['outcome']] as $name) {
+                if (isset($totals[$name])) {
+                    $totals[$name]['now'] += (int) $row['shown'];
+                    $totals[$name]['before'] += (int) $row['earlier'] + (int) round((int) $row['partial'] * $share);
+                }
+            }
+        }
+
+        return $totals;
+    }
+
+    /**
+     * The AS numbers with the most blocked or challenged requests of the last 24 hours, from the rollup.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return list<array{value: string, blocked: int, challenged: int, domain_id: int}>
+     */
+    public function refusedAsNumbers(Domain|array|null $domain, CarbonImmutable $to): array
+    {
+        $challenged = 'reason IN '.self::CHALLENGED;
+
+        return $this->refusedRows($this->query("SELECT toString(asn) AS value, sumIf(requests, NOT {$challenged}) AS blocked, sumIf(requests, {$challenged}) AS challenged FROM cdnf.security_hourly "
+            ."WHERE {$this->edgeScope($domain)} AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64} AND action = 'blocked' AND asn != 0 "
+            .'GROUP BY value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8}', [...$this->parameters(self::coveringHours($to->subDay(), $to), $domain), 'limit' => self::REFUSED_TOP]));
+    }
+
+    /**
+     * The client networks, hostnames or rules with the most blocked or challenged requests of the last 24 hours. No rollup
+     * holds these, so stored events are read; every refused request has its own row, also where the other rows are sampled.
+     * Client addresses are masked in the query, so the addresses of one network count as one value.
+     *
+     * A rule is its reference (see rule_ref), 'rate_limit' or 'challenge' where no rule asked for it, else the edge's reason.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @param  'network'|'hostname'|'rule'  $by
+     * @return list<array{value: string, blocked: int, challenged: int, domain_id: int}>
+     */
+    public function refusedRequests(Domain|array|null $domain, CarbonImmutable $to, string $by): array
+    {
+        [$value, $only] = match ($by) {
+            'network' => ['if(isIPv4String(client_ip), toString(tupleElement(IPv4CIDRToRange(toIPv4OrDefault(client_ip), {bits4:UInt8}), 1)), toString(tupleElement(IPv6CIDRToRange(toIPv6OrDefault(client_ip), {bits6:UInt8}), 1)))',
+                '(isIPv4String(client_ip) OR isIPv6String(client_ip))'],
+            // A name no domain serves is whatever the client sent, so it is not a hostname to search for.
+            'hostname' => ['hostname', "domain_id != 0 AND hostname != ''"],
+            'rule' => ["multiIf(security_rule != '' AND security_reason IN ".self::RULE_REASONS.", toString(security_rule), security_reason IN ('client_rate_exceeded', 'domain_rate_exceeded', 'client_temporarily_blocked'), 'rate_limit', security_reason IN ".self::CHALLENGED.", 'challenge', toString(security_reason))", '1'],
+            default => abort(422),
+        };
+        // From the same hour as the totals, so the tables and the totals cover the same time.
+        $range = ['from' => self::coveringHours($to->subDay(), $to)['from'], 'to' => $to];
+        $challenged = 'security_reason IN '.self::CHALLENGED;
+        $settings = app(PlatformSettings::class);
+        $masks = $by === 'network' ? ['bits4' => $settings->integer('telemetry', 'ipv4_mask_bits'), 'bits6' => $settings->integer('telemetry', 'ipv6_mask_bits')] : [];
+        $rows = $this->refusedRows($this->query("SELECT {$value} AS value, countIf(NOT {$challenged}) AS blocked, countIf({$challenged}) AS challenged, any(domain_id) AS owner FROM cdnf.edge_events "
+            ."WHERE {$this->edgeScope($domain)} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND event_type = 'request' AND security_action = 'block' AND {$only} "
+            .'GROUP BY value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8}', [...$this->parameters($range, $domain), ...$masks, 'limit' => self::REFUSED_TOP], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]));
+
+        return $by === 'network' ? array_map(fn (array $row): array => [...$row, 'value' => $this->maskAddress($row['value'])], $rows) : $rows;
+    }
+
+    /** @return list<array{value: string, blocked: int, challenged: int, domain_id: int}> */
+    private function refusedRows(array $rows): array
+    {
+        return array_map(fn (array $row): array => ['value' => (string) $row['value'], 'blocked' => (int) $row['blocked'], 'challenged' => (int) $row['challenged'], 'domain_id' => (int) ($row['owner'] ?? 0)], $rows);
+    }
+
     /** Most episodes one answer lists, and the most minutes one window can hold (24 hours). */
     public const EPISODES_LISTED = 20;
 

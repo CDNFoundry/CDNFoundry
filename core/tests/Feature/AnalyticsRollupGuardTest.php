@@ -27,6 +27,12 @@ class AnalyticsRollupGuardTest extends TestCase
      */
     private const INVESTIGATION = ['subjectTotals', 'subjectBreakdown', 'subjectDecisions', 'subjectRequests', 'subjectDnsQueries'];
 
+    /**
+     * The summary the Investigate page opens with ranks client networks, hostnames and rules, which no rollup holds. It reads
+     * the refused requests of one day, at most five rows an answer, and each answer is kept (see InvestigateSummaryTest).
+     */
+    private const INVESTIGATE_SUMMARY = ['refusedRequests'];
+
     private const RAW_TABLES = ['cdnf.edge_events', 'cdnf.dns_events'];
 
     /** @return list<string> */
@@ -47,7 +53,7 @@ class AnalyticsRollupGuardTest extends TestCase
 
     public function test_every_store_call_that_accepts_a_set_is_covered_by_this_guard(): void
     {
-        $covered = [...array_keys($this->calls(new Domain, $this->range())), ...self::REQUEST_LOG, ...self::INVESTIGATION];
+        $covered = [...array_keys($this->calls(new Domain, $this->range())), ...self::REQUEST_LOG, ...self::INVESTIGATION, ...self::INVESTIGATE_SUMMARY];
 
         $this->assertEqualsCanonicalizing(array_unique($covered), array_unique($this->everyMultiDomainEntryPoint()));
     }
@@ -136,6 +142,8 @@ class AnalyticsRollupGuardTest extends TestCase
             'operationalDnsSeries' => ['hour' => fn (AnalyticsStore $store) => $store->operationalDnsSeries($scope, $range)],
             'investigation' => array_combine(['traffic', 'cache', 'origin', 'dns'], array_map(fn (string $view): callable => fn (AnalyticsStore $store) => $store->investigation($scope, $range, $day, $view, '5xx'), ['traffic', 'cache', 'origin', 'dns'])),
             'responseTimes' => array_combine(['all', 'hostname', 'path', 'country', 'edge'], array_map(fn (?string $by): callable => fn (AnalyticsStore $store) => $store->responseTimes($scope, $by === 'path' ? $day : $range, $by === 'all' ? null : $by), ['all', 'hostname', 'path', 'country', 'edge'])),
+            'refusalTotals' => ['day' => fn (AnalyticsStore $store) => $store->refusalTotals($scope, $range['to'])],
+            'refusedAsNumbers' => ['day' => fn (AnalyticsStore $store) => $store->refusedAsNumbers($scope, $range['to'])],
             'topUrls' => ['paths' => fn (AnalyticsStore $store) => $store->topUrls($scope ?? [], $day)],
         ];
     }
