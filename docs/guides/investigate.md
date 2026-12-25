@@ -33,6 +33,31 @@ Open **Platform settings → Investigate** as an administrator.
 | **Outside domain lookups** | off | Lets users [look up a domain outside the platform](#look-up-a-domain-outside-the-platform) |
 | **Outside lookups per user per minute** | 5 | The platform as a whole runs at most 30 a minute |
 
+## The summary before a search
+
+The page opens with the last 24 hours of the domains you can see, so you do not need to
+know what to look for.
+
+**Example.** After an alert you open the page. The summary says that 9,412 requests were
+blocked, 3.1 times the day before, and that 4,018 of them came from `198.51.100.0/24`. You
+select that network, and its report opens.
+
+| Part | What it shows |
+| --- | --- |
+| Requests, Blocked, Challenged | The totals, each compared with the same hours of the day before |
+| Client network | The masked networks with the most refused requests. **Listed** means that an address in it is on a [public threat list](#public-threat-lists) that is turned on |
+| Hostname, AS number | The five with the most refused requests |
+| Rule or protection | What refused them: a firewall rule, the managed WAF, a rate limit, a challenge or another protection. A rule of a domain opens the **Firewall** tab of that domain |
+
+- **Blocked** and **Challenged** are counted apart here: a visitor who was asked for a browser
+  check is challenged, not blocked. The report of one value counts both as blocked, because
+  the request did not reach the origin.
+- On a day without refused requests the summary says so, and shows the totals and three
+  example searches.
+- The summary does not count as a search. One answer is kept for a minute.
+- If the analytics store is down, the summary says that it is unavailable. The search box
+  stays.
+
 ## What you can search
 
 | You type | Example | The report covers |
@@ -164,4 +189,6 @@ who asked and administrators can read it. See the
   unavailable, and the rest of the page is shown. Choose a shorter time range, or look
   at one domain: search the domain or a URL of it, or open its
   [request logs](logs.md) and filter by client network or AS number.
+- The summary shares one 4 second time budget too. A table that did not finish in time
+  says so, and the others are shown.
 - IP list comparison reads at most 100,000 entries and 2,000 rules.

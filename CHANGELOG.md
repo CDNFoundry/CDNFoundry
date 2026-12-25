@@ -24,7 +24,8 @@ single source of truth; `make version-check` enforces it.
   new file is fetched once per region instead of once per PoP. A domain can choose one region near its origin, and is then
   fetched once in all. If a tier host does not answer, the PoP asks the origin itself. Set up with `cdnfoundry-fleet cache-tier`.
   Off by default. See [Regional cache tier](docs/operations/cache-tier.md).
-- **Investigate page.** One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
+- **Investigate page.** It opens with the last 24 hours: how much was blocked and challenged against the day before, and by which
+  clients, hostnames, networks and rules. One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
   decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
   (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose
   a shorter time range or one domain. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
