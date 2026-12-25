@@ -109,8 +109,11 @@ that record.
 - **One record at the name.** A proxied wildcard publishes a CNAME, so no other record,
   such as MX, can share `*.example.com`.
 - **Every edge must support it.** The record is refused while an enabled edge runs a
-  release that cannot serve wildcards. Before you roll an edge back to such a release,
-  delete the proxied wildcard records.
+  release that cannot serve wildcards. An edge that later reports such a release, for
+  example after a rollback, is sent the domain without its wildcard names, so those
+  names are not served on that edge. Delete the proxied wildcard records before you
+  roll an edge back. An edge that takes its configuration from the change log has no
+  such filter.
 - **Certificates.** Managed issuance adds `*.example.com` through DNS-01. A deeper
   wildcard such as `*.shop.example.com` gets its own certificate name. An uploaded
   certificate must name the wildcard.

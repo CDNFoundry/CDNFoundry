@@ -7,10 +7,13 @@ use App\Jobs\ReconcileEdgeDomain;
 use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\Edge;
+use App\Models\EdgeArtifact;
+use App\Models\EdgePool;
 use App\Models\PlatformDnsSetting;
 use App\Models\User;
 use App\Support\BindZone;
 use App\Support\CacheKey;
+use App\Support\EdgeCertificateAuthority;
 use App\Support\ManagedCertificateNames;
 use App\Support\PlatformSettings;
 use App\Support\PowerDnsZone;
@@ -224,6 +227,62 @@ class WildcardDnsRecordTest extends TestCase
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/import", ['zone' => "\$ORIGIN example.com.\nimported 300 IN A 192.0.2.2\n"])->assertOk();
         Queue::assertPushed(ReconcileEdgeDomain::class);
         $this->assertContains('imported.example.com', $excluded());
+    }
+
+    public function test_an_edge_that_cannot_route_a_wildcard_is_not_sent_one(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now(), 'lifecycle_state' => 'active'])->save();
+        $this->enableWildcards();
+        $pool = EdgePool::query()->where('kind', 'shared')->firstOrFail();
+        $edge = Edge::query()->create(['name' => 'edge', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true]);
+        $edge->cells()->create(['slot' => 1, 'status' => 'ready', 'edge_pool_id' => $pool->id]);
+        $pool->endpoints()->create(['edge_id' => $edge->id, 'ipv4' => '1.0.0.1']);
+        Queue::fake();
+        foreach (['*', 'www'] as $name) {
+            $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $this->proxied($name))->assertCreated();
+        }
+        $delivered = function () use ($domain, $edge): array {
+            (new ReconcileEdgeDomain($domain->id))->handle();
+            (new ReconcileEdgeDomain($domain->id))->handle();
+
+            return array_column(EdgeArtifact::query()->where('edge_id', $edge->id)->latest('sequence')->firstOrFail()->payload['hostnames'], 'hostname');
+        };
+
+        // An edge that has reported nothing yet gets everything; one that says it cannot gets the exact names only.
+        $this->assertSame(['*.example.com', 'www.example.com'], $delivered());
+        $edge->forceFill(['capacity' => ['wildcard_hosts' => false]])->save();
+        $this->assertSame(['www.example.com'], $delivered());
+        $edge->forceFill(['capacity' => ['wildcard_hosts' => true]])->save();
+        $this->assertSame(['*.example.com', 'www.example.com'], $delivered());
+    }
+
+    public function test_an_edge_that_changes_what_it_can_route_gets_wildcard_domains_compiled_again(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $this->enableWildcards();
+        $edge = Edge::query()->create(['name' => 'reporting', 'country_code' => 'SG', 'continent_code' => 'AS']);
+        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+        openssl_csr_export(openssl_csr_new(['commonName' => $edge->id], $key, ['digest_alg' => 'sha256']), $request);
+        $signed = EdgeCertificateAuthority::sign($request, $edge->id);
+        $edge->update(['identity_certificate' => $signed['certificate'], 'identity_certificate_serial' => $signed['serial'], 'identity_certificate_expires_at' => now()->addDay()]);
+        $edge->cells()->create(['slot' => 1, 'status' => 'ready']);
+        Queue::fake();
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $this->proxied('*'))->assertCreated();
+        $heartbeat = fn (array $extra) => $this->withHeaders(['X-Edge-Proxy-Secret' => config('edge.proxy_secret'), 'X-Edge-Certificate-Verify' => 'SUCCESS',
+            'X-Edge-Certificate-Serial' => $signed['serial'], 'X-Edge-Certificate-Pem' => rawurlencode($signed['certificate'])])
+            ->postJson('/edge/v1/heartbeat', ['agent_version' => '1.0.0', 'listener_ready' => false, 'active_sequence' => 0,
+                'cells' => [['name' => 'cell-01', 'status' => 'stopped', 'capacity' => ['active_connections' => 0]]], ...$extra])->assertOk();
+        $compiles = fn (): int => Queue::pushed(ReconcileEdgeDomain::class, fn (ReconcileEdgeDomain $job): bool => $job->bulk)->count();
+
+        // The first report of a current agent changes nothing.
+        $heartbeat(['wildcard_hosts' => true]);
+        $this->assertSame(0, $compiles());
+        // An agent of an older release, as after a rollback, and the upgrade again.
+        $heartbeat([]);
+        $this->assertSame(1, $compiles());
+        $this->assertFalse($edge->refresh()->capacity['wildcard_hosts']);
     }
 
     public function test_certificates_and_purge_of_wildcard_hostnames(): void

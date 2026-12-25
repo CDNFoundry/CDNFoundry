@@ -76,6 +76,25 @@ final class WildcardHosts
         return $excluded === [] ? [] : ['excluded' => $excluded];
     }
 
+    /**
+     * The hostnames for an edge whose agent reports that it cannot route a wildcard: an older gateway rejects its whole
+     * routing map over one name with a `*`.
+     *
+     * @param  list<array<string, mixed>>  $hostnames
+     * @return list<array<string, mixed>>
+     */
+    public static function withoutWildcards(array $hostnames): array
+    {
+        return array_values(array_filter($hostnames, fn (array $host): bool => ! DnsRecordData::isWildcard($host['hostname'])));
+    }
+
+    /** Recompiles every domain with a proxied wildcard, after an edge changed whether it can serve one. */
+    public static function refreshAll(): void
+    {
+        Domain::query()->whereHas('dnsRecords', fn ($records) => $records->where('mode', 'proxied')->where('name', 'like', '*.%'))
+            ->select('id')->lazyById(500)->each(fn (Domain $domain) => ReconcileEdgeDomain::dispatch($domain->id, true)->afterCommit());
+    }
+
     /** Recompiles the parents whose wildcards a change to this subdomain can limit or free. */
     public static function refreshParents(Domain $domain): void
     {

@@ -20,6 +20,7 @@ use App\Support\ArtifactSigner;
 use App\Support\GeoVocabulary;
 use App\Support\PlatformSettings;
 use App\Support\SafeUploadData;
+use App\Support\WildcardHosts;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -179,6 +180,9 @@ class ReconcileEdgeDomain implements ShouldBeUniqueUntilProcessing, ShouldQueue
                         'pop' => $publicHeaders['show_pop_location'] && GeoVocabulary::isCountry($edge->country_code) ? $edge->country_code : '',
                     ]],
                 ];
+                if (! $tombstone && ($edge->capacity['wildcard_hosts'] ?? null) === false) {
+                    $payload['hostnames'] = WildcardHosts::withoutWildcards($payload['hostnames']);
+                }
                 $artifactChecksum = hash('sha256', ArtifactSigner::encode($payload));
                 $kind = $tombstone ? 'tombstone' : 'domain';
                 $latest = EdgeArtifact::query()->where('edge_id', $edge->id)->where('domain_id', $domain->id)->latest('sequence')->first();
