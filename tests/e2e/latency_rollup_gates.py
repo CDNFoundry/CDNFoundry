@@ -32,6 +32,7 @@ PAIR = ('edge_latency_hourly', 'edge_latency_daily')
 TRAFFIC = ('edge_traffic_hourly', 'edge_traffic_daily')
 SIZE_LIMIT = 0.25
 P95_LIMIT_MS = 1000
+CLICKHOUSE_MEMORY = '1g'
 
 PANEL = r"""
 ini_set('memory_limit', '1G');
@@ -83,7 +84,7 @@ def size(scale: int) -> float:
     statements: list[str] = []
     seed.clickhouse = statements.append
     seed.backfill_clickhouse()
-    with isolated_store() as (query, _):
+    with isolated_store(memory=CLICKHOUSE_MEMORY) as (query, _):
         # Each repetition moves the hash inputs, so a larger scale adds different requests instead of repeating the same rows.
         for copy in range(scale):
             for sql in statements:
@@ -119,7 +120,7 @@ def seed_history(query, domains: int) -> None:
 
 
 def speed(domains: int, repeat: int) -> list[str]:
-    with isolated_store() as (query, tinker):
+    with isolated_store(memory=CLICKHOUSE_MEMORY) as (query, tinker):
         seed_history(query, domains)
         print('seeded rows: ' + json.dumps({t: int(query(f'SELECT count() FROM cdnf.{t}')) for t in (*TRAFFIC, *PAIR)}))
         try:

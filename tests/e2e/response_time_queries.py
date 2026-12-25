@@ -116,7 +116,7 @@ def run(*args: str, check: bool = True, timeout: int = 900) -> subprocess.Comple
 
 
 @contextlib.contextmanager
-def isolated_store(user: str = 'cdnf', password: str = PASSWORD):
+def isolated_store(user: str = 'cdnf', password: str = PASSWORD, memory: str = '4g'):
     """A disposable ClickHouse with the product schema, and a core container that reads it through in-memory SQLite.
 
     Yields (query, tinker): SQL run on that ClickHouse as the administrator, and PHP run after PRELUDE in the application,
@@ -139,7 +139,7 @@ def isolated_store(user: str = 'cdnf', password: str = PASSWORD):
 
     run('docker', 'network', 'create', '--internal', name)
     try:
-        run('docker', 'run', '-d', '--name', name, '--network', name, '--memory', '4g',
+        run('docker', 'run', '-d', '--name', name, '--network', name, '--memory', memory,
             '-e', 'CLICKHOUSE_DB=cdnf', '-e', 'CLICKHOUSE_USER=cdnf', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}',
             '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
             '-e', 'GRAFANA_CLICKHOUSE_PASSWORD=isolated-grafana', '-e', 'CLICKHOUSE_INGEST_PASSWORD=isolated-ingest',
