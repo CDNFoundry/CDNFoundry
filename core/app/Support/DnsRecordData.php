@@ -39,6 +39,11 @@ final class DnsRecordData
             try {
                 $type = strtoupper((string) ($input['type'] ?? ''));
                 $name = self::normalizeOwner((string) ($input['name'] ?? ''), $zone);
+                if (self::isWildcard($name) && ($refusal = self::wildcardRefusal($type, (string) ($input['mode'] ?? 'dns_only'))) !== null) {
+                    $validator->errors()->add('name', $refusal);
+
+                    return;
+                }
                 if (str_contains($name, '_') && (! in_array($type, self::UNDERSCORE_TYPES, true) || ($input['mode'] ?? 'dns_only') === 'proxied')) {
                     $validator->errors()->add('name', 'Underscores are allowed only in the names of CNAME, NS, SRV, and TXT records that are not proxied.');
 
@@ -111,6 +116,27 @@ final class DnsRecordData
         ];
     }
 
+    public static function isWildcard(string $name): bool
+    {
+        return str_starts_with($name, '*.');
+    }
+
+    public static function wildcardsEnabled(): bool
+    {
+        return app(PlatformSettings::class)->valueOrDefault('dns_records', 'wildcard_records') === true;
+    }
+
+    /** Why this wildcard record cannot be created or changed. The switch never removes records that already exist. */
+    private static function wildcardRefusal(string $type, string $mode): ?string
+    {
+        return match (true) {
+            ! self::wildcardsEnabled() => 'Wildcard records are turned off. An administrator can turn them on in Platform settings.',
+            in_array($type, ['NS', 'SRV'], true) => 'NS and SRV records cannot use a wildcard name.',
+            $mode !== 'dns_only' => 'A wildcard name supports only DNS only records.',
+            default => null,
+        };
+    }
+
     public static function normalizeOwner(string $value, string $zone): string
     {
         $value = trim($value);
@@ -127,7 +153,13 @@ final class DnsRecordData
         if ($ascii === false || strlen($ascii) > 253 || ($ascii !== $zone && ! str_ends_with($ascii, '.'.$zone))) {
             throw new \InvalidArgumentException('The record owner must be inside the managed zone.');
         }
-        foreach (explode('.', $ascii) as $label) {
+        foreach (explode('.', $ascii) as $position => $label) {
+            if ($label === '*' && $position === 0) {
+                continue;
+            }
+            if (str_contains($label, '*')) {
+                throw new \InvalidArgumentException('A * can only be the whole first label of a name, such as *.shop.');
+            }
             if ($label === '' || strlen($label) > 63 || preg_match('/^(?!-)[a-z0-9_-]+(?<!-)$/', $label) !== 1) {
                 throw new \InvalidArgumentException('The record owner is invalid.');
             }

@@ -1,0 +1,127 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Domain;
+use App\Models\User;
+use App\Support\BindZone;
+use App\Support\PlatformSettings;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class WildcardDnsRecordTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const REFUSAL = 'Wildcard records are turned off. An administrator can turn them on in Platform settings.';
+
+    public function test_wildcard_records_are_off_by_default_for_every_role(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $record = ['type' => 'A', 'name' => '*', 'content' => '192.0.2.10', 'ttl' => 300];
+
+        foreach ([$user, User::factory()->admin()->create()] as $actor) {
+            $this->actingAs($actor)->postJson("/api/domains/{$domain->id}/dns/records", $record)
+                ->assertUnprocessable()->assertJsonPath('errors.name.0', self::REFUSAL);
+            $this->actingAs($actor)->postJson("/api/domains/{$domain->id}/dns/records/bulk", ['actions' => [['action' => 'create', 'record' => $record]]])
+                ->assertUnprocessable();
+            $this->actingAs($actor)->postJson("/api/domains/{$domain->id}/dns/import", ['zone' => "\$ORIGIN example.com.\n*.shop 300 IN A 192.0.2.10\n"])
+                ->assertUnprocessable()->assertJsonValidationErrors('zone');
+        }
+        $this->assertDatabaseCount('dns_records', 0);
+        $this->assertSame(1, $domain->refresh()->revision);
+    }
+
+    public function test_only_an_administrator_can_turn_the_setting_on(): void
+    {
+        [$user] = $this->ownedDomain();
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($user)->patchJson('/api/admin/system/settings/dns_records', ['values' => ['wildcard_records' => true]])->assertForbidden();
+        $this->actingAs($admin)->getJson('/api/admin/system/settings/dns_records')->assertOk()->assertJsonPath('data.fields.0.value', false);
+        $this->actingAs($admin)->patchJson('/api/admin/system/settings/dns_records', ['values' => ['wildcard_records' => true]])->assertOk();
+        $this->assertTrue(app(PlatformSettings::class)->get('dns_records', 'wildcard_records'));
+    }
+
+    public function test_only_the_whole_first_label_can_be_a_wildcard(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $this->enableWildcards();
+        $post = fn (array $record) => $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", $record + ['ttl' => 300]);
+
+        foreach (['*', '*.shop', '*.shop.example.com.'] as $name) {
+            $post(['type' => 'A', 'name' => $name, 'content' => '192.0.2.'.strlen($name)])->assertCreated();
+        }
+        $this->assertDatabaseHas('dns_records', ['name' => '*.example.com']);
+        $this->assertDatabaseHas('dns_records', ['name' => '*.shop.example.com']);
+        foreach (['a*', '*a', 'www.*', '*.*', 'www.*.shop'] as $name) {
+            $post(['type' => 'A', 'name' => $name, 'content' => '192.0.2.1'])->assertUnprocessable();
+        }
+        $post(['type' => 'CNAME', 'name' => 'www', 'content' => '*.example.net'])->assertUnprocessable();
+    }
+
+    public function test_types_modes_and_conflicts_of_wildcard_records(): void
+    {
+        [, $domain] = $this->ownedDomain();
+        $admin = User::factory()->admin()->create();
+        $this->enableWildcards();
+        $post = fn (array $record) => $this->actingAs($admin)->postJson("/api/domains/{$domain->id}/dns/records", $record + ['ttl' => 300]);
+
+        $post(['type' => 'NS', 'name' => '*', 'content' => 'ns1.example.net'])->assertUnprocessable()->assertJsonPath('errors.name.0', 'NS and SRV records cannot use a wildcard name.');
+        $post(['type' => 'SRV', 'name' => '*._tcp', 'content' => 'sip.example.net', 'priority' => 1, 'weight' => 1, 'port' => 5060])->assertUnprocessable();
+        $post(['type' => 'A', 'name' => '*', 'content' => '192.0.2.1'])->assertCreated();
+        $post(['type' => 'AAAA', 'name' => '*', 'content' => '2001:db8::1'])->assertCreated();
+        $post(['type' => 'MX', 'name' => '*', 'content' => 'mail.example.net', 'priority' => 10])->assertCreated();
+        $post(['type' => 'TXT', 'name' => '*', 'content' => 'hello'])->assertCreated();
+        $post(['type' => 'CAA', 'name' => '*', 'content' => '0 issue example.net'])->assertCreated();
+        $post(['type' => 'CNAME', 'name' => '*', 'content' => 'www.example.net'])->assertUnprocessable()->assertJsonValidationErrors('records');
+        $post(['type' => 'CNAME', 'name' => '*.alias', 'content' => 'www.example.net'])->assertCreated();
+        $post(['type' => 'A', 'name' => '*.alias', 'content' => '192.0.2.2'])->assertUnprocessable()->assertJsonValidationErrors('records');
+        // A name with its own record lives beside the wildcard.
+        $post(['type' => 'CNAME', 'name' => 'www', 'content' => 'www.example.net'])->assertCreated();
+    }
+
+    public function test_switching_off_keeps_existing_records_which_can_only_be_deleted(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $this->enableWildcards();
+        $records = "/api/domains/{$domain->id}/dns/records";
+        $id = $this->actingAs($user)->postJson($records, ['type' => 'A', 'name' => '*', 'content' => '192.0.2.1', 'ttl' => 300])->assertCreated()->json('data.id');
+        $this->enableWildcards(false);
+
+        $this->actingAs($user)->patchJson("$records/$id", ['content' => '192.0.2.2'])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->actingAs($user)->postJson("$records/bulk", ['actions' => [['action' => 'update', 'id' => $id, 'record' => ['ttl' => 60]]]])->assertUnprocessable();
+        // Other records of the domain stay editable while a wildcard record is in place.
+        $this->actingAs($user)->postJson($records, ['type' => 'A', 'name' => 'www', 'content' => '192.0.2.3', 'ttl' => 300])->assertCreated();
+        $this->assertDatabaseHas('dns_records', ['id' => $id, 'name' => '*.example.com', 'content' => '192.0.2.1', 'ttl' => 300]);
+        $this->actingAs($user)->deleteJson("$records/$id")->assertNoContent();
+    }
+
+    public function test_a_zone_with_wildcards_exports_and_imports(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $this->enableWildcards();
+        $zone = "\$ORIGIN example.com.\n* 300 IN A 192.0.2.1\n*.shop 300 IN AAAA 2001:db8::1\n";
+
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/import", ['zone' => $zone])->assertOk()->assertJsonPath('data.imported', 2);
+        $export = BindZone::export($domain->refresh());
+        $this->assertStringContainsString("*\t300\tIN\tA\t192.0.2.1", $export);
+        $this->assertStringContainsString("*.shop\t300\tIN\tAAAA\t2001:db8::1", $export);
+        $this->assertSame(['*.example.com', '*.shop.example.com'], array_column(BindZone::parse($export, 'example.com'), 'name'));
+    }
+
+    private function enableWildcards(bool $enabled = true): void
+    {
+        app(PlatformSettings::class)->update('dns_records', ['wildcard_records' => $enabled]);
+    }
+
+    /** @return array{User,Domain} */
+    private function ownedDomain(): array
+    {
+        $user = User::factory()->create();
+        $domain = Domain::query()->create(['name' => 'example.com', 'display_name' => 'example.com', 'lifecycle_state' => 'pending_verification', 'revision' => 1]);
+        $domain->users()->attach($user);
+
+        return [$user, $domain];
+    }
+}

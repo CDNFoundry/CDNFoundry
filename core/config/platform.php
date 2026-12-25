@@ -210,6 +210,13 @@ return [
                 'failure_notify_after' => ['type' => 'integer', 'label' => 'Notify after failures', 'default' => 5, 'description' => 'A destination that fails this many deliveries in a row sends one "log push failing" notification.', 'rules' => ['required', 'integer', 'between:1,100']],
             ],
         ],
+        'dns_records' => [
+            'label' => 'DNS records',
+            'description' => 'Which names a DNS record may have.',
+            'fields' => [
+                'wildcard_records' => ['type' => 'boolean', 'label' => 'Wildcard records', 'default' => false, 'description' => 'Allows names that start with *, such as *.example.com, which answer every name below that point that has no record of its own. Turning it off refuses new and changed wildcard records. Existing ones keep serving and can be deleted.', 'rules' => ['required', 'boolean']],
+            ],
+        ],
         'account_limits' => [
             'label' => 'Account limits',
             'description' => 'Caps that stop one user or one domain from loading the whole platform. Existing items above a lowered cap are kept; only new ones are refused.',
