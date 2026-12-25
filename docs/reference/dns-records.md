@@ -54,6 +54,34 @@ name. A proxied name that is not the apex is published as a CNAME, and it must
 be the only record at that name. A proxied apex can share its name with other
 types such as MX and TXT.
 
+## Wildcard records
+
+A wildcard record answers for names that you have not added one by one. Its name
+starts with `*`, a label of its own.
+
+For example, `*.example.com` with the address `192.0.2.10` answers for
+`anna.example.com` and `ben.example.com`. `www.example.com` has its own record,
+so it keeps its own answer.
+
+Wildcard records are off until an administrator turns on **Wildcard records** in
+[Platform settings](platform-settings.md#dns-records). While they are off, the
+panel, the API, bulk changes, and zone imports refuse a wildcard name, for
+administrators too. Records that already exist keep answering and can be
+deleted, but not changed.
+
+- `*` must be the whole first label. `*.example.com` and `*.shop.example.com` are
+  valid. `a*.example.com` and `www.*.example.com` are not.
+- A wildcard can be `dns_only`. `NS` and `SRV` records cannot use one.
+- Matching follows [RFC 4592](https://www.rfc-editor.org/rfc/rfc4592). A name that
+  has a record of its own, of any type, is not answered by the wildcard. Neither is
+  a name that has names below it: with a record at `a.shop.example.com`,
+  `shop.example.com` is not answered by `*.example.com`.
+- A wildcard answers names at any depth below its point, so `*.example.com` also
+  answers `a.b.example.com`.
+- A subdomain added to CDNFoundry as its own domain answers for itself. The
+  wildcard of the parent never answers below it.
+- A wildcard counts as one record in the [account limits](limits.md).
+
 ## Zone-wide validation
 
 Zones are currently unsigned. CDNFoundry does not publish a DNSSEC signing-key

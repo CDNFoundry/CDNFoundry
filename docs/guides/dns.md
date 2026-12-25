@@ -51,6 +51,21 @@ Supported types, modes, field bounds, and CNAME rules are in
 
 Bulk input has item and payload limits, and the API rejects input over them. The platform normalizes every record before it checks duplicates and zone-wide rules. One valid bulk request makes one new revision.
 
+### Wildcard records
+
+Use a wildcard when your application creates hostnames on its own, for example one
+for each customer. An administrator turns **Wildcard records** on in **Settings →
+Platform settings**. Then add a record with the name `*`, or `*.shop` for the names
+below `shop`.
+
+For example, in `example.com` add an `A` record named `*` with `192.0.2.10`.
+`anna.example.com` now answers `192.0.2.10`. A record for `www` still wins for
+`www.example.com`.
+
+If the setting is off, the record is refused and nothing changes. You do not need a
+wildcard when you know your hostnames: add them as records. The exact rules are in
+the [DNS record reference](../reference/dns-records.md#wildcard-records).
+
 ## Import
 
 `POST /api/domains/{domain}/dns/import` accepts:

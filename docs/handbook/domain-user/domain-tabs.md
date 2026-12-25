@@ -47,6 +47,13 @@ value, and choose **Create**. Set **Mode** to *Proxied* on an A, AAAA, or CNAME
 record and give the **Origin server**, or to *Geo-DNS* to answer by location.
 Both modes are offered only once the nameservers are verified.
 
+**Add a wildcard record:** when an administrator has turned wildcard records on,
+give the name `*`, or `*.shop` for the names below `shop`. It answers every such
+name that has no record of its own, and its **Mode** is *DNS only*. While the
+setting is off, the form refuses the name; a wildcard record you already have
+keeps answering and can be deleted. Rules:
+[Wildcard records](../../reference/dns-records.md#wildcard-records).
+
 <Screenshot name="app-dns-record-form" alt="The Add record sheet with fields for type, name, value, TTL, and proxy status." caption="Add record. The fields change with the record type and the proxy status." />
 
 Each row's menu holds **Test origin**, **Test backup**, **Origin health**,

@@ -49,6 +49,17 @@ causes:
 - An MX or SRV record is missing its numbers.
 - A PTR record is outside a reverse zone.
 
+## A wildcard record is refused, or does not answer
+
+- *Wildcard records are turned off*: an administrator turns on **Wildcard records**
+  in [Platform settings](../reference/platform-settings.md#dns-records). This also
+  applies to editing a wildcard record that already exists.
+- *A \* can only be the whole first label*: use `*` or `*.shop`, not `a*`.
+- A name returns no answer although the wildcard exists: the name, or a name below
+  it, has a record of its own. This is how DNS works
+  ([RFC 4592](https://www.rfc-editor.org/rfc/rfc4592)). Add the missing record type
+  at that name.
+
 ## Deployment stays pending or failed
 
 <div class="steps">

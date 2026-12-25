@@ -28,7 +28,7 @@ their documented bounds. The per-user and per-domain caps are under
 | Edge manifest | 500 artifacts |
 | Full edge snapshot | 100,000 domain artifacts, 96 MiB response |
 | BIND import | 1 MiB and 5,000 records |
-| DNS records | 10,000 per domain and 1,000 proxied per domain, lower with `dns_records_per_domain` and `proxied_records_per_domain` |
+| DNS records | 10,000 per domain and 1,000 proxied per domain, lower with `dns_records_per_domain` and `proxied_records_per_domain`. A [wildcard record](dns-records.md#wildcard-records) counts as one |
 | Domains | 100 per domain user, 20 of them unverified, set with `domains_per_user` and `pending_domains_per_user` |
 | API writes to one domain | 120 a minute across every user and token, set with `domain_changes_per_minute` |
 | Asynchronous import threshold | over 64 KiB or over 100 physical lines |
