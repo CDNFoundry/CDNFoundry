@@ -1285,3 +1285,31 @@ func TestWorseScannerReport(t *testing.T) {
 		t.Fatalf("the older signature database must win, got %v", got)
 	}
 }
+
+func TestRuntimeCarriesWildcardsAndTheirLimits(t *testing.T) {
+	parent := json.RawMessage(`{"schema_version":1,"domain":"example.test","domain_id":1,"revision":1,"cells":["cell-01"],"settings":{},"cache":{},"security":{},"tls":{},"hostnames":[` +
+		`{"hostname":"*.example.test","excluded":["shop.example.test"],"origin":{"host":"origin.example"}},` +
+		`{"hostname":"*.shop.example.test","shadowed":true,"origin":{"host":"origin.example"}},` +
+		`{"hostname":"*.old.example.test","origin":{"host":"origin.example"}}]}`)
+	// A subdomain verified after the parent was compiled: both carry one wildcard until the parent is recompiled.
+	child := json.RawMessage(`{"schema_version":1,"domain":"old.example.test","domain_id":2,"revision":1,"cells":["cell-02"],"settings":{},"cache":{},"security":{},"tls":{},"hostnames":[{"hostname":"*.old.example.test","origin":{"host":"child.example"}}]}`)
+	for attempt := 0; attempt < 16; attempt++ {
+		runtime, cells, err := compileRuntime(state{Sequence: 1, Domains: map[string]json.RawMessage{"1": parent, "2": child}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hosts := runtime["hosts"].(map[string]any)
+		if len(hosts) != 2 || hosts["*.shop.example.test"] != nil {
+			t.Fatalf("unexpected hosts: %v", hosts)
+		}
+		if excluded := hosts["*.example.test"].(map[string]any)["wildcard_excluded"].([]string); len(excluded) != 1 || excluded[0] != "shop.example.test" {
+			t.Fatalf("unexpected exclusions: %v", excluded)
+		}
+		if hosts["*.old.example.test"].(map[string]any)["domain"] != "old.example.test" {
+			t.Fatal("the subdomain must answer for its own wildcard")
+		}
+		if cells["cell-01"]["hosts"].(map[string]any)["*.old.example.test"] != nil || cells["cell-02"]["hosts"].(map[string]any)["*.old.example.test"] == nil {
+			t.Fatal("only the subdomain's cell may serve its wildcard")
+		}
+	}
+}

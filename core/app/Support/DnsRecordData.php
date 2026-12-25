@@ -39,6 +39,11 @@ final class DnsRecordData
             try {
                 $type = strtoupper((string) ($input['type'] ?? ''));
                 $name = self::normalizeOwner((string) ($input['name'] ?? ''), $zone);
+                if (self::isWildcard($name) && ($refusal = self::wildcardRefusal($type, (string) ($input['mode'] ?? 'dns_only'))) !== null) {
+                    $validator->errors()->add('name', $refusal);
+
+                    return;
+                }
                 if (str_contains($name, '_') && (! in_array($type, self::UNDERSCORE_TYPES, true) || ($input['mode'] ?? 'dns_only') === 'proxied')) {
                     $validator->errors()->add('name', 'Underscores are allowed only in the names of CNAME, NS, SRV, and TXT records that are not proxied.');
 
@@ -52,7 +57,7 @@ final class DnsRecordData
                     if (! in_array($type, ['A', 'AAAA', 'CNAME'], true)) {
                         $validator->errors()->add('mode', 'Proxy is supported only for A, AAAA, and CNAME records.');
                     } elseif (is_array($input['origin'] ?? null)) {
-                        OriginData::validate($input['origin'], $existingOrigin);
+                        OriginData::validate($input['origin'], $existingOrigin, self::isWildcard($name) ? $name : null);
                     }
                 } else {
                     self::normalizeContent($type, (string) ($input['content'] ?? ''), $zone);
@@ -87,7 +92,8 @@ final class DnsRecordData
         $type = strtoupper((string) $input['type']);
         $mode = in_array(($input['mode'] ?? 'dns_only'), ['geo_dns', 'proxied'], true) ? $input['mode'] : 'dns_only';
         $geo = $mode === 'geo_dns' ? GeoDnsConfig::validate($input['geo'], $type, $zone) : null;
-        $origin = $mode === 'proxied' ? OriginData::validate($input['origin'], $existingOrigin) : null;
+        $owner = self::normalizeOwner((string) $input['name'], $zone);
+        $origin = $mode === 'proxied' ? OriginData::validate($input['origin'], $existingOrigin, self::isWildcard($owner) ? $owner : null) : null;
         if ($origin !== null) {
             OriginData::resolveAndValidate($origin['host']);
             if (is_array($origin['backup'] ?? null)) {
@@ -98,7 +104,7 @@ final class DnsRecordData
 
         return [
             'type' => $type,
-            'name' => self::normalizeOwner((string) $input['name'], $zone),
+            'name' => $owner,
             'content' => $content,
             'content_hash' => hash('sha256', $mode === 'geo_dns' ? json_encode($geo, JSON_THROW_ON_ERROR) : ($mode === 'proxied' ? json_encode($origin, JSON_THROW_ON_ERROR) : $content)),
             'ttl' => (int) $input['ttl'],
@@ -109,6 +115,27 @@ final class DnsRecordData
             'geo_config' => $geo,
             'origin' => $origin,
         ];
+    }
+
+    public static function isWildcard(string $name): bool
+    {
+        return str_starts_with($name, '*.');
+    }
+
+    public static function wildcardsEnabled(): bool
+    {
+        return app(PlatformSettings::class)->valueOrDefault('dns_records', 'wildcard_records') === true;
+    }
+
+    /** Why this wildcard record cannot be created or changed. The switch never removes records that already exist. */
+    public static function wildcardRefusal(string $type, string $mode): ?string
+    {
+        return match (true) {
+            ! self::wildcardsEnabled() => 'Wildcard records are turned off. An administrator can turn them on in Platform settings.',
+            in_array($type, ['NS', 'SRV'], true) => 'NS and SRV records cannot use a wildcard name.',
+            $mode === 'proxied' && ! WildcardHosts::edgesSupportProxied() => 'A proxied wildcard record needs every enabled edge to run a release that serves it. Upgrade the edges first.',
+            default => null,
+        };
     }
 
     public static function normalizeOwner(string $value, string $zone): string
@@ -127,7 +154,13 @@ final class DnsRecordData
         if ($ascii === false || strlen($ascii) > 253 || ($ascii !== $zone && ! str_ends_with($ascii, '.'.$zone))) {
             throw new \InvalidArgumentException('The record owner must be inside the managed zone.');
         }
-        foreach (explode('.', $ascii) as $label) {
+        foreach (explode('.', $ascii) as $position => $label) {
+            if ($label === '*' && $position === 0) {
+                continue;
+            }
+            if (str_contains($label, '*')) {
+                throw new \InvalidArgumentException('A * can only be the whole first label of a name, such as *.shop.');
+            }
             if ($label === '' || strlen($label) > 63 || preg_match('/^(?!-)[a-z0-9_-]+(?<!-)$/', $label) !== 1) {
                 throw new \InvalidArgumentException('The record owner is invalid.');
             }

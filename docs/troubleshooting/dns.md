@@ -49,6 +49,26 @@ causes:
 - An MX or SRV record is missing its numbers.
 - A PTR record is outside a reverse zone.
 
+## A wildcard record is refused, or does not answer
+
+- *Wildcard records are turned off*: an administrator turns on **Wildcard records**
+  in [Platform settings](../reference/platform-settings.md#dns-records). This also
+  applies to editing a wildcard record that already exists.
+- *A proxied wildcard record needs every enabled edge to run a release that serves
+  it*: upgrade the edges, or disable an edge that is out of service, then add the
+  record again.
+- A name under a proxied wildcard resolves but fails over HTTPS, or gets status 421:
+  it is more than one label below the wildcard, such as `a.b.example.com` under
+  `*.example.com`. Add a record for it.
+- *A \* can only be the whole first label*: use `*` or `*.shop`, not `a*`.
+- A name under a proxied wildcard has another record, or names below it, and fails
+  over HTTPS or gets status 421: the wildcard does not serve a name that exists. Add
+  a proxied record for it.
+- A name returns no answer although the wildcard exists: the name, or a name below
+  it, has a record of its own. This is how DNS works
+  ([RFC 4592](https://www.rfc-editor.org/rfc/rfc4592)). Add the missing record type
+  at that name.
+
 ## Deployment stays pending or failed
 
 <div class="steps">

@@ -299,7 +299,7 @@ func validate(candidate config) (*routingTable, error) {
 	tlsBudgets := make(map[string]int, len(candidate.Routes))
 	for _, item := range candidate.Routes {
 		ip := net.ParseIP(item.Address)
-		host := canonicalHostname(item.Hostname)
+		host := routeHostname(item.Hostname)
 		if ip == nil || host == "" {
 			return nil, errors.New("invalid gateway route identity")
 		}
@@ -497,7 +497,7 @@ func (g *gateway) handle(listener string, client net.Conn) error {
 		g.rejectFor(protocol, rejectedUnavailable)
 		return errors.New("gateway unavailable")
 	}
-	target := table.routes[protocol+"|"+ip.String()+"|"+name]
+	name, target := table.lookup(protocol, ip.String(), name)
 	if target == "" {
 		g.rejectFor(protocol, rejectedUnknownRoute)
 		if protocol == "http" {
@@ -689,6 +689,32 @@ func clientHelloSNI(data []byte) (string, error) {
 		p += size
 	}
 	return "", errors.New("missing TLS SNI")
+}
+
+// routeHostname is canonicalHostname for the names of a routing map, which may also be a wildcard: `*.` and a name.
+func routeHostname(value string) string {
+	if rest, wildcard := strings.CutPrefix(value, "*."); wildcard {
+		if rest = canonicalHostname(rest); rest == "" || len(rest) > 251 {
+			return ""
+		}
+		return "*." + rest
+	}
+	return canonicalHostname(value)
+}
+
+// lookup finds the route of a requested name: the exact name first, then the wildcard that covers its first label.
+// It returns the name of the route that matched, so what is counted per name stays bounded when a client invents names
+// under a wildcard. A client can never send a `*` itself: canonicalHostname refuses it.
+func (t *routingTable) lookup(protocol, address, name string) (string, string) {
+	if target := t.routes[protocol+"|"+address+"|"+name]; target != "" {
+		return name, target
+	}
+	if _, rest, found := strings.Cut(name, "."); found {
+		if target := t.routes[protocol+"|"+address+"|*."+rest]; target != "" {
+			return "*." + rest, target
+		}
+	}
+	return name, ""
 }
 
 func canonicalHostname(value string) string {

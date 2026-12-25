@@ -9,6 +9,7 @@ use App\Models\EdgePool;
 use App\Models\TlsCertificate;
 use App\Support\CachePolicy;
 use App\Support\CompressionPolicy;
+use App\Support\DnsRecordData;
 use App\Support\LoadBalancing;
 use App\Support\ManagedCertificateNames;
 use App\Support\ManagedWaf;
@@ -19,6 +20,7 @@ use App\Support\RawRequestRows;
 use App\Support\RequestRuleData;
 use App\Support\SafeUploadData;
 use App\Support\SecurityConfig;
+use App\Support\WildcardHosts;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
@@ -26,7 +28,9 @@ use Illuminate\Support\Collection;
  * Builds the compiled snapshot of one domain at one revision: the settings, policies, certificates and hostnames an edge
  * serves. It reads and writes nothing else, so the per-domain reconcile and the batched recompile of the change log
  * produce the same snapshot from the same state. The domain needs its dnsRecords, activeTlsCertificate and
- * tlsCertificates relations loaded.
+ * tlsCertificates relations loaded. A domain with a wildcard record also reads the names of its subdomains that were
+ * added as domains of their own, and leaves a name
+ * with other records out of it.
  */
 final class CompileDomainSnapshot
 {
@@ -66,6 +70,11 @@ final class CompileDomainSnapshot
             ? $domain->originPools()->with('origins')->get()->keyBy('id')
             : collect();
 
+        $points = $records->map(fn (Model $record): string => $record->getAttribute('name'))
+            ->filter(DnsRecordData::isWildcard(...))->map(fn (string $name): string => substr($name, 2))->values()->all();
+        $childZones = $points === [] ? [] : WildcardHosts::childZones($domain);
+        $takenNames = $points === [] ? [] : WildcardHosts::takenNames($domain->dnsRecords, $points);
+
         return [
             'schema_version' => 1, 'domain_id' => $domain->id, 'domain' => $domain->name,
             'revision' => $revision, 'settings' => $proxySettings,
@@ -93,7 +102,7 @@ final class CompileDomainSnapshot
                 'certificates' => $tlsCertificates->sortBy('id')->map($certificatePayload)->values()->all(),
             ],
             'pools' => $poolNames,
-            'hostnames' => $records->map(function (Model $record) use ($tlsCertificates, $originPools): array {
+            'hostnames' => $records->map(function (Model $record) use ($tlsCertificates, $originPools, $childZones, $takenNames): array {
                 /** @var DnsRecord $record */
                 $origin = $record->origin;
                 $certificate = $tlsCertificates->first(fn ($candidate): bool => ManagedCertificateNames::coveredBy($record->name, $candidate->names));
@@ -105,6 +114,7 @@ final class CompileDomainSnapshot
                     'tls_certificate_id' => $certificate?->id, 'origin' => $origin,
                     // Present only when pools serve the hostname, so nothing changes for every other one.
                     ...($loadBalancing === null ? [] : ['load_balancing' => $loadBalancing]),
+                    ...(DnsRecordData::isWildcard($record->name) ? WildcardHosts::limits($record->name, $childZones, $takenNames[substr($record->name, 2)] ?? []) : []),
                 ];
             })->all(),
         ];

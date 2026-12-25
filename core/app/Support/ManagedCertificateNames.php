@@ -16,6 +16,9 @@ final class ManagedCertificateNames
         }
         $sets = [[$domain->name, '*.'.$domain->name]];
         $deep = $hosts->filter(fn (string $name): bool => ! self::coveredBy($name, $sets[0]))->values();
+        // An authority refuses a name that a wildcard of the same order already covers.
+        $wildcards = $deep->filter(fn (string $name): bool => str_starts_with($name, '*.'))->all();
+        $deep = $deep->reject(fn (string $name): bool => ! str_starts_with($name, '*.') && self::coveredBy($name, $wildcards))->values();
         foreach ($deep->chunk(50) as $chunk) {
             $sets[] = $chunk->all();
         }

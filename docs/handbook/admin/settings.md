@@ -21,8 +21,8 @@ For example, you want alerts in your own chat service: you add a notification ch
 
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
-Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Investigate, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
+Domain monitoring, DNS lifecycle, Configuration history, Notifications, DNS
+records, Request logs, Investigate, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
 Active origin monitoring, Verified crawlers, Virtual patches, Origin load balancing, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
@@ -126,6 +126,13 @@ domain-user channels under **Notifications** show the **Notifications** page.
 threat lists** labels its results. See [Investigate](../../guides/investigate.md).
 Every field, its default, its limits, and its effect:
 [Platform settings reference](../../reference/platform-settings.md).
+
+**DNS records** holds **Wildcard records**, off by default. Turn it on to let users
+add names such as `*.example.com`, which answer every name below that point that
+has no record of its own. A proxied wildcard also needs every enabled edge to run a
+release that serves it. Turning it off refuses new and changed wildcard records.
+The existing ones keep serving. See
+[Wildcard records](../../reference/dns-records.md#wildcard-records).
 
 ## Assistant settings
 

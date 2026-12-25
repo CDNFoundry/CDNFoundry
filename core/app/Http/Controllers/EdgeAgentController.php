@@ -43,6 +43,7 @@ use App\Support\RuntimeVersions;
 use App\Support\SecurityConfig;
 use App\Support\SharedKeyEpochs;
 use App\Support\ThreatLists\ListedNetworks;
+use App\Support\WildcardHosts;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -315,6 +316,7 @@ class EdgeAgentController extends Controller
     {
         $edge = $request->attributes->get('edge');
         $data = $request->validate([
+            'wildcard_hosts' => ['sometimes', 'boolean'],
             'agent_version' => ['required', 'string', 'max:40'], 'listener_ready' => ['required', 'boolean'],
             'origin_probe_worker' => ['sometimes', 'required', 'array:ready,ipv4,ipv6'],
             'origin_probe_worker.ready' => ['required_with:origin_probe_worker', 'boolean'],
@@ -470,6 +472,8 @@ class EdgeAgentController extends Controller
         $computedReady = $edge->cells()->whereNotNull('edge_pool_id')->where('drained', false)->where('status', 'ready')->exists();
         $listenerReady = $data['listener_ready'] && $computedReady;
         $worker = $data['origin_probe_worker'] ?? null;
+        $couldServeWildcards = $edge->capacity['wildcard_hosts'] ?? null;
+        $servesWildcards = (bool) ($data['wildcard_hosts'] ?? false);
         $edge->update([
             'last_heartbeat_at' => now(), 'agent_version' => $data['agent_version'],
             ...(is_array($worker) ? [
@@ -484,6 +488,7 @@ class EdgeAgentController extends Controller
             'bootstrap_token_hash' => null, 'bootstrap_consumed_at' => null,
             'capacity' => array_merge($edge->capacity ?? [], [
                 'listener_ready' => $listenerReady, 'gateway' => $data['gateway'] ?? null,
+                'wildcard_hosts' => $servesWildcards,
                 // When the listener stopped being ready, so a change still loading reads as updating, not as a fault.
                 'listener_not_ready_since' => $listenerReady ? null
                     : (($edge->capacity['listener_ready'] ?? false) === false && isset($edge->capacity['listener_not_ready_since'])
@@ -509,6 +514,10 @@ class EdgeAgentController extends Controller
             ...(isset($data['change_log_applied_sequence']) ? ['change_log_applied_sequence' => $data['change_log_applied_sequence']] : []),
             ...(isset($data['change_log_served_sequence']) ? ['change_log_served_sequence' => $data['change_log_served_sequence']] : []),
         ]);
+        // A new edge that reports nothing yet is sent wildcards; an agent that says it cannot route one is not.
+        if ($couldServeWildcards !== $servesWildcards && ($couldServeWildcards !== null || ! $servesWildcards)) {
+            WildcardHosts::refreshAll();
+        }
         $this->clearResolvedRejection($edge, (int) $edge->refresh()->active_sequence);
         $edge->refresh();
         // Reporting a purge log position enrols a host and keeps it enrolled; no longer reporting one hands it back to tasks.

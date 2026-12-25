@@ -37,6 +37,16 @@ final class ProxyRevisionRollback
                 // MX, TXT and other types may share the name; only a DNS-only address or alias record collides.
                 abort_if($locked->dnsRecords()->where('name', $name)->where('mode', '!=', 'proxied')->whereIn('type', ['A', 'AAAA', 'CNAME'])->exists(), 409, "A DNS-only address or alias record now uses {$name}; remove it before rolling back.");
             }
+            foreach ($plan['records'] as $record) {
+                if (! DnsRecordData::isWildcard($record['name'])) {
+                    continue;
+                }
+                // With the switch off a wildcard record may stay as it is or be removed, never appear or change.
+                $current = DnsRecord::query()->where('domain_id', $locked->id)->where('name', $record['name'])->where('mode', 'proxied')->first();
+                $unchanged = $current !== null && $current->type === $record['type'] && (int) $current->ttl === $record['ttl'] && $current->origin == $record['origin'];
+                $refusal = $unchanged ? null : DnsRecordData::wildcardRefusal($record['type'], 'proxied');
+                abort_if($refusal !== null, 409, "The revision would restore {$record['name']}. {$refusal}");
+            }
             $locked->dnsRecords()->where('mode', 'proxied')->whereNotIn('name', $wanted)->delete();
             foreach ($plan['records'] as $record) {
                 $loadBalancing = self::poolChoice($locked, $record['load_balancing']);
@@ -87,7 +97,8 @@ final class ProxyRevisionRollback
         $records = [];
         foreach ($snapshot['hostnames'] ?? [] as $hostname) {
             $origin = self::customerOrigin($hostname['origin'] ?? []);
-            $origin = OriginData::validate($origin);
+            $name = (string) ($hostname['hostname'] ?? '');
+            $origin = OriginData::validate($origin, null, DnsRecordData::isWildcard($name) ? $name : null);
             OriginData::resolveAndValidate($origin['host']);
             if (is_array($origin['backup'])) {
                 OriginData::resolveAndValidate($origin['backup']['host']);

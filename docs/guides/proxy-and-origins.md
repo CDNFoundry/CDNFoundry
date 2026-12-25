@@ -111,7 +111,7 @@ destination before it saves, so an unsafe origin is refused at this step.
 | `host` | DNS hostname or IP address, up to 253 characters |
 | `scheme` | `http` or `https` |
 | `port` | One of the [allowed ports](#allowed-origin-ports) |
-| `host_header` | Required. The `Host` value sent to the origin, up to 253 characters |
+| `host_header` | Required. The `Host` value sent to the origin, up to 253 characters. On a [proxied wildcard](../reference/dns-records.md#proxied-wildcards), the record name `*.example.com` sends the name the visitor asked for |
 | `sni` | Required for verified HTTPS, up to 253 characters |
 | `verify_tls` | Verify the origin certificate chain, host name, dates and SNI when the scheme is HTTPS. Omitted on create it is `false`; omitted on update the stored value is kept |
 | `connect_timeout_ms` | 100 to 10,000 ms |
