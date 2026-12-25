@@ -149,6 +149,8 @@ transforms:
       .occurred_at = format_timestamp!(event_time, format: "%Y-%m-%d %H:%M:%S%.3f")
       .domain_id = to_int!(.domain_id)
       .hostname = slice!(replace(to_string(.hostname) ?? "", r'[\x00-\x1f\x7f]', ""), 0, 253)
+      # Set only on a request that a wildcard answered; `hostname` then holds the wildcard.
+      .requested_hostname = slice!(replace(downcase(to_string(.requested_hostname) ?? ""), r'[\x00-\x1f\x7f]', ""), 0, 253)
       .method = slice!(upcase(to_string(.method) ?? "GET"), 0, 16)
       # The path is the raw request path as sent (still percent-encoded). The query is never
       # stored; a bounded hash tells cache variants apart without keeping tokens.

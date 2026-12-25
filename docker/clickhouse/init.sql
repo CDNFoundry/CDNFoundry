@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS cdnf.edge_events
     pop LowCardinality(String) DEFAULT '',
     region LowCardinality(String) DEFAULT '',
     security_class LowCardinality(String) DEFAULT '',
-    cell LowCardinality(String) DEFAULT ''
+    cell LowCardinality(String) DEFAULT '',
+    requested_hostname String DEFAULT ''
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(occurred_at)
