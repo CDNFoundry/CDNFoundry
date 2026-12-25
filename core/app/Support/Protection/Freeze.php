@@ -40,6 +40,7 @@ final class Freeze
         'cdnf:admin:recover', 'cdnf:analytics:publish-zones', 'cdnf:api:openapi', 'cdnf:assistant:publish-usage',
         'cdnf:audit:seal', 'cdnf:audit:verify', 'cdnf:backups:create', 'cdnf:backups:maintain', 'cdnf:backups:restore',
         'cdnf:backups:restore-usage', 'cdnf:challenge-keys:maintain', 'cdnf:change-log:recompile', 'cdnf:change-log:republish',
+        'cdnf:change-log:snapshot',
         'cdnf:client-reputation:aggregate', 'cdnf:client-security:sync-scripts', 'cdnf:control:enforce', 'cdnf:control:fingerprints', 'cdnf:crawlers:refresh',
         'cdnf:control:guard', 'cdnf:control:manage', 'cdnf:control:observe', 'cdnf:control:republish', 'cdnf:control:status', 'cdnf:dns:nameserver-addresses',
         'cdnf:dns:repair-drift', 'cdnf:domains:dispatch-nameserver-checks', 'cdnf:domains:dispatch-registration-checks',
@@ -58,7 +59,7 @@ final class Freeze
      * and running it by hand is refused. `cdnf:backups:maintain prune` is skipped too; its integrity check still runs.
      */
     public const SCHEDULE_PAUSED = [
-        'cdnf:audit:prune', 'cdnf:backups:maintain prune', 'cdnf:dns:deprovision-due', 'cdnf:domains:expire-claims',
+        'cdnf:audit:prune', 'cdnf:backups:maintain prune', 'cdnf:change-log:prune', 'cdnf:dns:deprovision-due', 'cdnf:domains:expire-claims',
         'cdnf:domains:finalize-deprovisioning', 'cdnf:edge:prune-revisions', 'cdnf:history:prune', 'cdnf:operations:prune',
         'cdnf:security-events:prune',
     ];

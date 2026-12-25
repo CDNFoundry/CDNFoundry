@@ -198,7 +198,7 @@ class DatabaseRecoveryTest extends TestCase
                 'audit_chain_state.anchor_sequence', 'audit_chain_state.broken_sequence', 'audit_chain_state.exported_sequence',
                 'audit_chain_state.head_sequence', 'audit_chain_state.verified_sequence', 'audit_logs.chain_sequence',
                 'change_log.sequence', 'change_log_heads.sequence', 'change_log_segments.first_sequence',
-                'change_log_segments.last_sequence', 'dns_deployments.deployed_revision', 'dns_deployments.desired_revision',
+                'change_log_segments.last_sequence', 'change_log_snapshots.sequence', 'dns_deployments.deployed_revision', 'dns_deployments.desired_revision',
                 'dns_zone_changes.serial', 'platform_dns_deployments.deployed_revision', 'platform_dns_deployments.desired_revision',
                 'usage_counter_producers.highest_sequence', 'usage_counter_producers.last_contiguous_sequence',
                 'edges.identity_certificate_serial', 'edges.pending_identity_certificate_serial',

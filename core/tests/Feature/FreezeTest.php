@@ -43,7 +43,7 @@ class FreezeTest extends TestCase
 
     /** Operator commands that change desired state. A new command belongs here or in Freeze::COMMANDS_THAT_RUN. */
     private const REFUSED_COMMANDS = [
-        'cdnf:admin:create', 'cdnf:development:demo', 'cdnf:development:review', 'cdnf:dns:deprovision-due',
+        'cdnf:admin:create', 'cdnf:change-log:prune', 'cdnf:development:demo', 'cdnf:development:review', 'cdnf:dns:deprovision-due',
         'cdnf:dns:identity:seed', 'cdnf:dns:register-primary', 'cdnf:domains:expire-claims',
         'cdnf:domains:finalize-deprovisioning', 'cdnf:edge:prune-revisions', 'cdnf:edges:enroll', 'cdnf:edges:lifecycle',
         'cdnf:history:prune', 'cdnf:operations:prune', 'cdnf:platform:settings:set', 'cdnf:security-events:prune', 'cdnf:audit:prune',

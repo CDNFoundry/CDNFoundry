@@ -23,7 +23,6 @@ admits it here, and the rules in `AGENTS.md` apply to every item.
 | FEAT-25: wildcard DNS records | The proxied part, its tests and the browser specs |
 | PERF-30: several application nodes | Working together with a standby control node, on containers |
 | FEAT-12: Investigate page | An administrator's search for a wide network or AS number within the 4 second budget |
-| PERF-18: panel queries on rollups only | The browser specs of the analytics screens |
 | FEAT-8, 9, 10, 19, 20 and PERF-2, 22 | Local size, speed and render checks, the store's status in the edge report, and more of the manual installation guide run on containers |
 
 Then the release itself: the full check on `dev`, the README, a pull request into `main`, and the owner's signed tag.
