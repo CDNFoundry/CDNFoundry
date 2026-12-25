@@ -21,7 +21,7 @@ type Scene = {
     // Capture only this element, instead of the window.
     clip?: (page: Page) => ReturnType<Page['locator']>;
     // A platform setting that is off by default and that the screen needs. It is turned off again after the capture.
-    needs?: { group: string; fields: RegExp[] };
+    needs?: { fields: RegExp[] };
     // Removes what the scene created.
     undo?: (page: Page) => Promise<void>;
 };
@@ -48,23 +48,28 @@ async function hubPage(page: Page): Promise<string> {
     return new URL(href!, page.url()).pathname;
 }
 
-async function setPlatform(browser: Browser, { group, fields }: NonNullable<Scene['needs']>, on: boolean): Promise<void> {
+async function setPlatform(browser: Browser, { fields }: NonNullable<Scene['needs']>, on: boolean): Promise<void> {
     const page = await browser.newPage();
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
-    await page.goto(`/admin/platform-settings#settings-${group}`);
-    await settle(page);
-    let changed = false;
-    for (const field of fields) {
-        const permission = page.getByRole('switch', { name: field });
-        if (await permission.getAttribute('aria-checked') !== String(on)) {
-            await permission.click();
-            changed = true;
+    // A click before the switch is ready can be lost, so the stored value is read back and set again if it differs.
+    await expect(async () => {
+        await page.goto('/admin/platform-settings');
+        await settle(page);
+        let changed = false;
+        for (const field of fields) {
+            const permission = page.getByRole('switch', { name: field });
+            if (await permission.getAttribute('aria-checked') !== String(on)) {
+                await permission.click();
+                await expect(permission).toHaveAttribute('aria-checked', String(on), { timeout: 3000 });
+                changed = true;
+            }
         }
-    }
-    if (changed) {
-        await page.getByTestId('settings-save-button').click();
-        await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible();
-    }
+        if (changed) {
+            await page.getByTestId('settings-save-button').click();
+            await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible({ timeout: 10000 });
+        }
+        expect(changed, 'the stored settings are the wanted ones').toBe(false);
+    }).toPass({ timeout: 60000 });
     await page.close();
 }
 
@@ -110,10 +115,10 @@ async function deletePool(page: Page): Promise<void> {
     await expect(page.locator('table tbody tr').filter({ hasText: 'singapore' })).toHaveCount(0);
 }
 
-const investigate = { group: 'investigate', fields: [/Investigate is available/] };
-const crawlers = { group: 'crawlers', fields: [/Verify crawlers/] };
-const virtualPatches = { group: 'virtual_patches', fields: [/Offer virtual patches/] };
-const listedNetworks = { group: 'threat-lists', fields: [/Spamhaus DROP/, /Let domains act on listed networks/] };
+const investigate = { fields: [/Investigate is available/] };
+const crawlers = { fields: [/Verify crawlers/] };
+const virtualPatches = { fields: [/Offer virtual patches/] };
+const listedNetworks = { fields: [/Spamhaus DROP/, /Let domains act on listed networks/] };
 
 const domainPage = (page: Page) => firstLink(page, '/app/domains', /\/app\/domains\/\d+$/);
 const adminDomainPage = (page: Page) => firstLink(page, '/admin/domains', /\/admin\/domains\/\d+$/);
@@ -221,7 +226,7 @@ const scenes: Scene[] = [
     },
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
     { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7', needs: investigate },
-    { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { group: 'load_balancing', fields: [/Offer origin pools/] }, act: addPool, undo: deletePool },
+    { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { fields: [/Offer origin pools/] }, act: addPool, undo: deletePool },
     { name: 'app-verified-crawlers', panel: 'app', path: domainPage, needs: crawlers, act: (page) => openOverviewAction(page, 'crawlers') },
     { name: 'app-listed-networks', panel: 'app', path: domainPage, needs: listedNetworks, act: (page) => openOverviewAction(page, 'listed-networks') },
     { name: 'app-virtual-patches', panel: 'app', path: domainPage, needs: virtualPatches, act: (page) => openOverviewAction(page, 'virtual-patches') },
@@ -325,7 +330,7 @@ test.afterEach(async ({ browser }, info) => {
 for (const scene of scenes) {
     test(`handbook screenshot ${scene.name}`, async ({ browser, page }, info) => {
         test.skip(!info.project.name.endsWith('-desktop'), 'handbook screenshots use the desktop width');
-        test.setTimeout(120_000);
+        test.setTimeout(180_000);
         // The assistant screens exist only with the assistant fixture: run the captures with CDNF_BROWSER_ASSISTANT=true.
         test.skip(['app-assistant', 'admin-assistant'].includes(scene.name) && process.env.CDNF_BROWSER_ASSISTANT !== 'true', 'needs CDNF_BROWSER_ASSISTANT=true');
         const scheme = info.project.name.startsWith('dark') ? 'dark' : 'light';
