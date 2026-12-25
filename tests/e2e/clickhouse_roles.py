@@ -104,7 +104,7 @@ def main() -> int:
         print("clickhouse_roles: PASS")
         return 0
     finally:
-        run("docker", "rm", "-f", NAME, check=False)
+        run("docker", "rm", "-fv", NAME, check=False)
 
 
 if __name__ == "__main__":

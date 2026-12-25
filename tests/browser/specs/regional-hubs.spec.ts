@@ -82,3 +82,16 @@ test('a hub that is behind and has no reader says so under Needs attention', asy
     await settle(page);
     await expect(page.getByText('No edge reads from this hub').nth(1)).toBeVisible();
 });
+
+test('a PoP page says which log sequence it serves and how far behind that is', async ({ page }) => {
+    await signIn(page, 'admin', 'admin@browser.test', adminPassword);
+    await page.goto('/admin/edges');
+    await rowOf(page, 'edge-singapore-a').getByRole('link').first().click();
+    await settle(page);
+
+    await expect(page.getByText('Served log sequence')).toBeVisible();
+    await expect(page.getByText('118', { exact: true })).toBeVisible();
+    await expect(page.getByText('Behind the log')).toBeVisible();
+    await expect(page.getByText('2 entries', { exact: true })).toBeVisible();
+    await expectAccessible(page);
+});

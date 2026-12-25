@@ -35,6 +35,14 @@ type logFixture struct {
 	down     bool
 	fetches  int
 	tamper   func(digest string, body []byte) []byte
+	// state is the live object of every kind and key, from which a full snapshot is built.
+	state    map[string]snapshotHeld
+	snapshot []byte
+}
+
+type snapshotHeld struct {
+	sequence          uint64
+	kind, key, digest string
 }
 
 func newLogFixture(t *testing.T) *logFixture {
@@ -55,6 +63,11 @@ func (f *logFixture) get(_ context.Context, path string, _ int64) (relayResponse
 		return relayResponse{}, errors.New("connection refused")
 	}
 	switch {
+	case path == snapshotPath:
+		if f.snapshot == nil {
+			return relayResponse{}, &httpStatusError{Status: "404", Code: 404}
+		}
+		return relayResponse{Status: 200, Body: f.snapshot}, nil
 	case strings.HasPrefix(path, "/edge/v1/change-log/objects/"):
 		f.fetches++
 		digest := strings.TrimPrefix(path, "/edge/v1/change-log/objects/")
@@ -106,6 +119,10 @@ func (f *logFixture) cut(changes ...logChange) []byte {
 	var entries []string
 	for index, change := range changes {
 		sequence := first + uint64(index)
+		if f.state == nil {
+			f.state = map[string]snapshotHeld{}
+		}
+		delete(f.state, objectID(change.Kind, change.Key))
 		if change.Body == nil {
 			entries = append(entries, fmt.Sprintf(`{"digest":null,"key":%q,"kind":%q,"previous_digest":null,"sequence":%d,"tombstone":true}`, change.Key, change.Kind, sequence))
 			continue
@@ -117,6 +134,7 @@ func (f *logFixture) cut(changes ...logChange) []byte {
 		sum := sha256.Sum256(body)
 		digest := hex.EncodeToString(sum[:])
 		f.objects[digest] = body
+		f.state[objectID(change.Kind, change.Key)] = snapshotHeld{sequence, change.Kind, change.Key, digest}
 		entries = append(entries, fmt.Sprintf(`{"digest":%q,"key":%q,"kind":%q,"previous_digest":null,"sequence":%d,"tombstone":false}`, digest, change.Key, change.Kind, sequence))
 	}
 	last := first + uint64(len(changes)) - 1

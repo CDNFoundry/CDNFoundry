@@ -71,7 +71,7 @@ def main() -> None:
                               'authentication': 'passed', 'transaction_rollback': 'passed', 'restart': 'passed',
                               'entrypoint_privilege_drop': 'passed'}))
         finally:
-            run('docker', 'rm', '-f', name, check=False)
+            run('docker', 'rm', '-fv', name, check=False)
             # Entrypoints chown these disposable bind mounts to their database UID.
             # Return ownership before TemporaryDirectory removes them on non-root CI.
             run('docker', 'run', '--rm', '--network', 'none', '--user', '0:0',

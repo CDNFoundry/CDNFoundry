@@ -88,7 +88,7 @@ def main() -> int:
             row["new_node_fills_seconds"] = round(fill[extra], 1) if fill[extra] else None
             report.append(row)
             print(json.dumps(row), flush=True)
-            lab.docker("rm", "-f", extra, extra.replace("-pdns", "-stream"), check=False)
+            lab.docker("rm", "-fv", extra, extra.replace("-pdns", "-stream"), check=False)
             env.nodes.remove(extra)
     finally:
         if not args.keep:

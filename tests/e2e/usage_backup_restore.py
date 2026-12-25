@@ -128,7 +128,7 @@ def main() -> int:
         print("passed")
     finally:
         for name in ("cdnf-ub-control", "cdnf-ub-usage"):
-            docker("rm", "-f", name, check=False)
+            docker("rm", "-fv", name, check=False)
         docker("network", "rm", NETWORK, check=False)
     return 0
 

@@ -295,7 +295,7 @@ def main() -> int:
                                       "format": "table", "rawQuery": True, "editorMode": "code"}], "from": "now-1h", "to": "now"}
                 return {"control": fetch("/api/datasources/uid/control-db/health"), "usage": fetch("/api/datasources/uid/usage-db/health"), "query": fetch("/api/ds/query", query)}
             finally:
-                run("docker", "rm", "-f", name, check=False)
+                run("docker", "rm", "-fv", name, check=False)
 
         good = datasource_health(env["GRAFANA_POSTGRES_SSLROOTCERT"], True)
         assert "Database Connection OK" in good["control"] and "Database Connection OK" in good["usage"], good
@@ -307,7 +307,7 @@ def main() -> int:
         print("passed")
     finally:
         run(*compose, "down", "-v", cwd=server, check=False)
-        run("docker", "rm", "-f", source_name, check=False)
+        run("docker", "rm", "-fv", source_name, check=False)
     return 0
 
 

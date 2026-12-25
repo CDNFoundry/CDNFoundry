@@ -249,7 +249,7 @@ def main() -> None:
         print("OTLP export qualification passed")
     finally:
         for name in ("core", "collector", "clickhouse"):
-            run("docker", "rm", "-f", "-v", f"{RUN}-{name}", check=False)
+            run("docker", "rm", "-fv", "-v", f"{RUN}-{name}", check=False)
         run("docker", "network", "rm", RUN, check=False)
         shutil.rmtree(directory, ignore_errors=True)
 

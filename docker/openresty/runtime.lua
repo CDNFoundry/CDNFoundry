@@ -972,7 +972,8 @@ end
 -- The runtime store (docker/openresty/runtime_store.lua). When the cell file points at it, state.hosts,
 -- state.certificates and state.ip_lists are lookups into the store, so every place that reads
 -- state.hosts[name] works unchanged. Each worker keeps decoded records in bounded least-recently-used caches
--- and drops them when the cell file names new content. A record that cannot be read or does not verify is never
+-- and drops them when the cell file names new content; when the file says keep_unchanged, a decoded record whose
+-- digest is still the one in the store is kept instead of read again. A record that cannot be read or does not verify is never
 -- served in place of another: the worker keeps the last record it verified for that name, or serves none.
 M.STORE = {
     root = os.getenv("EDGE_STORE_ROOT") or "/var/lib/cdnfoundry/store",
@@ -1058,13 +1059,18 @@ function M.store_attach(decoded)
     end
     S.active, S.cell = true, info.cell
     S.epoch = S.epoch + 1
+    local keep_unchanged = info.keep_unchanged == true
     local function lookup(kind, reader)
         return function(_, key)
             if not S.active or type(key) ~= "string" or #key > 253 then return nil end
             local cache = S[kind]
             local entry = cache:get(key)
             if entry and entry.epoch == S.epoch then return entry.value end
-            local value, read_error = reader(key)
+            local value, read_error, digest, unchanged = reader(key, keep_unchanged and entry and entry.digest or nil)
+            if unchanged then
+                entry.epoch = S.epoch
+                return entry.value
+            end
             if read_error then
                 M.store_error(read_error)
                 return entry and entry.value or nil
@@ -1073,13 +1079,13 @@ function M.store_attach(decoded)
                 if entry then cache:delete(key) end
                 return nil
             end
-            cache:set(key, {epoch = S.epoch, value = value})
+            cache:set(key, {epoch = S.epoch, value = value, digest = digest})
             return value
         end
     end
-    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key) return S.handle:host(S.cell, key) end)})
-    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key) return S.handle:certificate(key) end)})
-    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key) return S.handle:ip_list(key) end)})
+    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key, known) return S.handle:host(S.cell, key, known) end)})
+    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key, known) return S.handle:certificate(key, known) end)})
+    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key, known) return S.handle:ip_list(key, known) end)})
     return true
 end
 

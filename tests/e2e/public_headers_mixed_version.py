@@ -62,7 +62,7 @@ def snapshot(name: str, identifier: int, origin_ip: str, diagnostics: bool) -> d
 
 def main() -> None:
     build_old_image()
-    run("docker", "rm", "-f", CELL, ORIGIN, check=False)
+    run("docker", "rm", "-fv", CELL, ORIGIN, check=False)
     run("docker", "run", "-d", "--name", ORIGIN, "--network", NETWORK, "nginx:1.30.3-alpine")
     with tempfile.TemporaryDirectory(prefix="cdnf-e2e-mixed-headers-") as directory:
         temporary = pathlib.Path(directory)
@@ -103,7 +103,7 @@ def main() -> None:
             assert "attempt to" not in logs.stdout + logs.stderr and "[error]" not in logs.stderr, logs.stderr[-800:]
             print("mixed version verified: an old cell serves the new snapshot and follows the old diagnostics field")
         finally:
-            run("docker", "rm", "-f", CELL, ORIGIN, check=False)
+            run("docker", "rm", "-fv", CELL, ORIGIN, check=False)
     print("e2e public headers mixed-version qualification passed")
 
 
