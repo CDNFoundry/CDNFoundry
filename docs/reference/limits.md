@@ -83,6 +83,9 @@ Health marks a queue degraded when its depth is above 1,000 or its oldest job is
 | Distributed store size | At least 3 enabled object-store nodes and 2 nodes in the balancer; 3 or 5 Raft masters |
 | Balancer | 256 MiB; a request body up to 32 MiB is buffered so a failed node can be retried; retries for up to 20 s; health check every 3 s with a 2 s timeout |
 | Publisher | One at a time, on the `edge` lane |
+| Full snapshot | At most every 6 hours or after 10,000 entries (`change_log.snapshot`), parts of 5,000 objects, the newest 2 kept. One job, 3 tries, on the `change_log_recompile` lane |
+| Retention | 3 revisions of each object; 1,000 rows a statement and 200 statements a run; nothing a host heard from in the last 7 days has not read (`change_log.retention`) |
+| Snapshot parts a reader accepts | 4,096 |
 | Recompile chunk | 1,000 domains by default, 500 to 2,000 (**Recompile chunk (domains)** in the Change log settings); one job each, 3 tries, on the `change_log_recompile` lane |
 | Rows in one multi-row append statement | 1,000 |
 | Domains appended under one hold of the writer lock by a recompile | 250 |

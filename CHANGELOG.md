@@ -9,9 +9,15 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- With the store filled from the change log (`EDGE_STORE_FROM_CHANGE_LOG=true`, off by default), an edge agent compiles and encodes only the domains that changed, and a cell keeps the decoded records that did not change. On a test host with 10,000 domains, one changed domain went from about 7 s to about 1 s, for about 250 MiB more agent memory.
 - **An edge's page shows the change log it serves**: the served sequence and how many published entries follow it, also
   in `GET /admin/edges/{edge}` as `change_log_position`. See
-  [Infrastructure](docs/handbook/admin/infrastructure.md#an-edge-s-page).
+  [Infrastructure](docs/handbook/admin/infrastructure.md#an-edges-page).
+- **Full snapshots of the change log.** Optional, off by default. A new or far-behind host and an empty hub start from a
+  signed snapshot and read only what followed. A bad snapshot changes nothing. See
+  [Full snapshots](docs/architecture/change-log.md#full-snapshots).
+- **Change log retention.** Optional, off by default. Keeps the last 3 revisions of each object and removes older history
+  in bounded runs, never anything a connected host has not read. See [Retention](docs/architecture/change-log.md#retention).
 
 ## [2.11.0] - 2026-12-24
 

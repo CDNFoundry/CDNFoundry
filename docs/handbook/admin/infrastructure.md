@@ -101,7 +101,7 @@ should run.
 edge configuration. Use it after a platform-wide change that did not start one
 by itself; follow it under **Operations**.
 
-### An edge's page
+### The page of one edge
 
 Select an edge to open it.
 

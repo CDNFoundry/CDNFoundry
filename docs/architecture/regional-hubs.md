@@ -55,6 +55,8 @@ The agent records the last sequence it verified and reports it in its heartbeat.
 
 A hub also relays the [purge log](change-log.md#the-purge-log). It keeps the newest 64 MiB of batches in memory only, so a restarted hub starts at the end of the log, and a host that is behind reads the older part from its next source.
 
+A hub also relays the signed [full snapshot](change-log.md#full-snapshots) when the platform writes one, and checks its signature first. It asks the control plane for it at most every 30 seconds and serves the last one it verified while the control region cannot be reached. When retention has removed the segments after a hub's position, the hub starts again from the snapshot's position.
+
 ## Why a hub reads through the control plane
 
 A hub does not read the object store. It uses the same authorized edge endpoints as an agent, with its own edge identity. That keeps the object store private to the control region, keeps one place where access is decided, and lets the log be served from PostgreSQL when the store is off. The control plane serves about as many hub connections as there are hubs, not one per host.
@@ -91,7 +93,6 @@ See [Limits](../reference/limits.md#regional-hubs) for the cache size, the index
 ## Not done yet
 
 - **Agents apply the log only when a node opts in.** By default they verify and record it, and serving follows the per-edge artifacts. See [the change log](change-log.md#how-an-agent-applies-the-log).
-- **No full snapshots.** A new hub reads the log from the first segment. The snapshot for new hosts is later work.
 - **The scale acceptance is open.** The test with 330 simulated hosts, the commit-to-applied latency, and the control-region egress need hardware this repository does not have. Local qualification shows delivery through a hub, fallback, and refusal of a tampered segment.
 
 ## Related pages
