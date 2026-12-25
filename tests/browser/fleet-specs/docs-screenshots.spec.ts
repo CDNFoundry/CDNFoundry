@@ -8,7 +8,7 @@ import { documentationCaptureDirectory as output } from '../specs/documentation-
 // The seasonal decoration follows the date, so these pages load without it. season.spec.ts covers it.
 test.beforeEach(async ({ page }) => page.route('**/assets/season.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' })));
 
-const scenes = [['overview', '/'], ['nodes', '/nodes'], ['topology', '/topology'], ['map', '/fixture/map'], ['backups', '/backups'], ['security', '/fixture/security-patch']] as const;
+const scenes = [['overview', '/'], ['nodes', '/nodes'], ['topology', '/topology'], ['map', '/fixture/map'], ['backups', '/backups'], ['security', '/fixture/security-patch'], ['design', '/fixture/design']] as const;
 
 for (const [name, path] of scenes) {
     test(`documentation screenshot fleet ${name}`, async ({ page }, info) => {
@@ -26,6 +26,11 @@ for (const [name, path] of scenes) {
             // The fixture leaves a verified patch as a check would; no check reaches GitHub or the checkout.
             await page.getByRole('link', { name: 'Open Security' }).click();
             await expect(page.getByRole('region', { name: 'Fixes in the patch' })).toBeVisible();
+        }
+        if (name === 'design') {
+            // The fixture chooses a design for the seeded nodes, so the picture shows filled and free places.
+            await page.getByRole('link', { name: 'Open the design' }).click();
+            await expect(page.getByTestId('place-map')).toBeVisible();
         }
         mkdirSync(`${output}/${scheme}`, { recursive: true });
         await page.screenshot({ path: `${output}/${scheme}/fleet-${name}.png` });

@@ -105,6 +105,10 @@ class FixtureWeb(FleetWeb):
             # A verified patch of a running release, as a check would leave it. No check reaches GitHub or the checkout.
             self.fixture_running, self.patch_found = PATCH_RUNNING, PATCH
             return 200, self.layout(path, "Fixture", '<p><a href="/security">Open Security</a></p>')
+        if path == "/fixture/design":
+            regions = "eu:frankfurt,amsterdam;as:singapore"
+            self._sync("topology choose", lambda e: e.design_ops().choose("multi-region", {"regions": regions}), "/design", "Design chosen")
+            return 200, self.layout(path, "Fixture", '<p><a href="/design">Open the design</a></p>')
         if path == "/fixture/links":
             return 200, self.layout(path, "Private network links", web_topology.links_section(LINKS, [*LINKS, "fx-control|fx-hub-as"], LINKS_CHECKED, table)
                                     + '<div class="actions">' + self.action_form("/topology/links", "Check the links", inline=True) + "</div>")
