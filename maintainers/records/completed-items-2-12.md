@@ -839,7 +839,7 @@ architectures:
 
 ### FEAT-25: wildcard DNS records
 
-Status: **in progress, planned for 2.12.0**. Admitted by the owner on 2026-12-24, and added to 2.12.0 by the owner on 2026-12-25.
+Status: **built and tested on `dev`, browser specs not run**, planned for 2.12.0. Admitted by the owner on 2026-12-24, and added to 2.12.0 by the owner on 2026-12-25.
 
 Today a record name with `*` is refused. An owner whose application creates names on its own, for example one hostname for
 each customer, has to add every name by hand or through the API.
@@ -860,6 +860,19 @@ keeps its own answer.
 | Bounds and permissions | A wildcard counts as one record in the account limits. Visitors can invent any number of hostnames, so the cache, the rate limit counters, the logs and the analytics must stay bounded per domain. No server block, worker or reload for each hostname. Security rules, cache rules and purge work on the hostname the visitor asked for. |
 | Tests | PHP tests: off by default, administrator only, names, conflicts, import and export, and the switch turned off with records in place. E2e over IPv4 and IPv6 with real PowerDNS and DNSdist, for exact names, wildcard names, names with other record types and a separately added subdomain. A real cell and gateway for proxied names, certificates, purge and a flood of invented hostnames. Browser specs for the setting and the record form in both themes and sizes. |
 | Docs | DNS records reference, the DNS guide, proxy and origins, TLS, platform settings, limits, both handbooks, the API reference, and troubleshooting. |
+
+Built as three steps: DNS only, Geo-DNS, then proxied. A proxied wildcard serves one label, the reach of its certificate:
+`a.b.example.com` under `*.example.com` gets status 421 over HTTP and no certificate over HTTPS. The edges also leave out
+a name under the wildcard that has other records, names below it, or is its own domain. A proxied wildcard is refused while
+an enabled edge reports that it cannot route one, and an edge that reports this later is sent the domain without its
+wildcard names. The change log has no such filter.
+
+Tests passed on 2026-12-25 on the development machine: `dns_wildcard.py` (real control plane, hidden primary, PowerDNS
+node and DNSdist, queries over IPv4 and IPv6), `wildcard_hosts.py` (real gateway and cell over IPv4 and IPv6, with a JSON
+runtime file and with the runtime store), `openresty_runtime.py`, the PHP tests of wildcard records, DNS, Geo-DNS, edges,
+origins, TLS, usage, logs, cache, purge and analytics, the Go tests of the edge agent and gateway, the runtime contract
+tests, PHPStan and Pint. Not tested: issuance of a wildcard certificate by a real certificate authority, public resolvers,
+and a mixed fleet with an edge of an older release. Not run: `wildcard-records.spec.ts`.
 
 ### FEAT-26: the Investigate page opens with a summary
 

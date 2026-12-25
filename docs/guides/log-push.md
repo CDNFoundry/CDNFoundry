@@ -109,7 +109,7 @@ returns the total as `rejected_rows`.
 For the HTTPS and S3 types, a delivery is a plain-text body of JSON lines (NDJSON, `application/x-ndjson`, no compression), one row each, in time order. An HTTPS request also names the dataset in `X-CDNFoundry-Dataset`. Each row has a `dataset`, an `event_id`, and
 an `occurred_at` time (UTC) followed by that dataset's fields. Only rows of your own domain are ever read. Edge and cell names,
 internal addresses, platform hostnames, other domains' IDs, and raw query strings are never included; a request carries only
-its `query_hash`. Use `event_id` to drop a duplicate if a delivery is retried. On a single ClickHouse server, a request that was stored twice because the server stopped in the middle of a write has two different `event_id` values. With [hub telemetry or a ClickHouse cluster](../operations/clickhouse-cluster.md) both rows keep the same one.
+its `query_hash`. A request that a [wildcard record](../reference/dns-records.md#wildcard-records) answered carries the wildcard in `hostname` and the name that was asked for in `requested_hostname`. Use `event_id` to drop a duplicate if a delivery is retried. On a single ClickHouse server, a request that was stored twice because the server stopped in the middle of a write has two different `event_id` values. With [hub telemetry or a ClickHouse cluster](../operations/clickhouse-cluster.md) both rows keep the same one.
 
 Delivery starts with the next new row after you add the destination and runs about once a minute. Each run leaves the last
 30 seconds for rows still on their way into the log store, so expect a delay of about a minute and a half.

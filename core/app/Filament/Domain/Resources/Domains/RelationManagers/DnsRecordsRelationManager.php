@@ -212,7 +212,9 @@ class DnsRecordsRelationManager extends RelationManager
                         }),
                     TextInput::make('origin.port')->label(FilamentHelp::label('Origin port', 'Managed by the scheme: HTTP uses 80 and HTTPS uses 443. Advanced custom ports remain available through the API.'))->numeric()->default(443)->disabled()->dehydrated()
                         ->required(fn ($get): bool => $get('mode') === 'proxied')->visible(fn ($get): bool => $get('mode') === 'proxied'),
-                    TextInput::make('origin.host_header')->label('Host header')->placeholder('www.example.com')->helperText('The site name the origin expects. Usually the record name.')->required(fn ($get): bool => $get('mode') === 'proxied')->visible(fn ($get): bool => $get('mode') === 'proxied'),
+                    TextInput::make('origin.host_header')->label('Host header')->placeholder('www.example.com')->helperText(fn (Get $get): string => $this->isWildcardOwner((string) $get('name'))
+                        ? $this->ownerHostname((string) $get('name')).' sends the name the visitor asked for.'
+                        : 'The site name the origin expects. Usually the record name.')->required(fn ($get): bool => $get('mode') === 'proxied')->visible(fn ($get): bool => $get('mode') === 'proxied'),
                     TextInput::make('origin.sni')->label('TLS server name (SNI)')->placeholder('www.example.com')->required(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https' && (bool) $get('origin.verify_tls'))
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https'),
                 ]),
@@ -585,8 +587,24 @@ class DnsRecordsRelationManager extends RelationManager
         }
     }
 
+    private function isWildcardOwner(string $name): bool
+    {
+        return DnsRecordData::isWildcard($this->ownerHostname($name));
+    }
+
     private function recordNameHelp(Get $get): ?string
     {
+        if (str_contains((string) $get('name'), '*')) {
+            if (! DnsRecordData::wildcardsEnabled()) {
+                return 'Wildcard records are turned off. An administrator can turn them on in Platform settings.';
+            }
+            if ($get('mode') !== 'proxied') {
+                return 'A wildcard answers every name below this point that has no record of its own.';
+            }
+            $below = substr($this->ownerHostname((string) $get('name')), 1);
+
+            return "Proxied: serves one label, such as name{$below}, not a.name{$below}. It must be the only record at this name.";
+        }
         if ($get('mode') === 'proxied') {
             return $this->ownerHostname((string) $get('name')) === $this->getOwnerRecord()->name
                 ? 'Apex proxy: edit or remove any existing apex A, AAAA, or CNAME first. MX, TXT, CAA, and other non-routing apex records may remain.'

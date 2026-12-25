@@ -30,6 +30,7 @@ stored event. The indexes cover rows written after the migration that adds them.
 | `event_id` | generated UUID |
 | `domain_id` | unsigned integer |
 | `hostname` | string, 253 characters |
+| `requested_hostname` | string, 253 characters. Set only when a wildcard record answered: `hostname` then holds the wildcard, such as `*.example.com`, so rollups stay bounded, and this holds the name that was asked for. Empty otherwise |
 | `method` | upper-case string, 16 characters |
 | `path` | raw request path as sent (percent-encoded), query removed, 2,048 characters |
 | `query_hash` | first 16 hex characters of the SHA-256 of the raw query, empty when there is none |

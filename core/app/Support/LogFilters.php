@@ -84,6 +84,7 @@ final class LogFilters
 
         $fields = [
             'hostname' => $field('request', 'Hostname', 'hostname', 'text', self::TEXT, 'www.example.com', 'The host the client asked for.', ['max' => 253]),
+            'requested_hostname' => $field('request', 'Requested hostname', 'requested_hostname', 'text', self::TEXT, 'anna.example.com', 'The name asked for when a wildcard record answered. Hostname then holds the wildcard.', ['max' => 253]),
             'path' => $field('request', 'Path', 'path', 'text', self::TEXT, '/checkout', 'The path as the client sent it, without the query string.'),
             'method' => $field('request', 'Method', 'method', 'upper', self::EXACT, 'POST', 'The HTTP method.', ['max' => 16]),
             'request_id' => $field('request', 'Request ID', 'request_id', 'exact', ['equals'], '4fa1c2d9e0b34a7d', 'The ID of one request.', ['max' => 64]),

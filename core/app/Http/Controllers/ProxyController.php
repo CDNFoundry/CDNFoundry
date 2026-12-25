@@ -12,6 +12,7 @@ use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\EdgeRevision;
 use App\Models\Operation;
+use App\Support\DnsRecordData;
 use App\Support\OriginData;
 use App\Support\OriginHealth;
 use App\Support\ProxyRevisionRollback;
@@ -19,6 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class ProxyController extends Controller
 {
@@ -64,7 +66,11 @@ class ProxyController extends Controller
         $this->record($domain, $record);
         Gate::authorize('update', $domain);
         abort_unless($record->mode === 'proxied', 409, 'The DNS record is not proxied.');
-        $origin = OriginData::validate($request->all(), $record->origin);
+        $wildcard = DnsRecordData::isWildcard($record->name);
+        if ($wildcard && ($refusal = DnsRecordData::wildcardRefusal($record->type, $record->mode)) !== null) {
+            throw ValidationException::withMessages(['name' => $refusal]);
+        }
+        $origin = OriginData::validate($request->all(), $record->origin, $wildcard ? $record->name : null);
         OriginData::resolveAndValidate($origin['host']);
         if (is_array($origin['backup'] ?? null)) {
             OriginData::resolveAndValidate($origin['backup']['host']);
