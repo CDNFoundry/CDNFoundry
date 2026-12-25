@@ -94,13 +94,17 @@ def main() -> None:
         assert picked(cache['outcomes'], 'cache_status', 'requests', 'share', 'bytes_out') == [
             ('HIT', 63, 53.4, 6300), ('MISS', 41, 34.7, 4100), ('BYPASS', 14, 11.9, 1400)], cache['outcomes']
         assert picked(cache['hostnames'], 'hostname', 'requests') == [(A, 54), (B, 1)], cache['hostnames']
+        # Request details are read for one domain at a time, so a set of domains has no such table and one domain has them.
+        assert cache['paths'] == [] and all(origin[key] == [] for key in ('failures', 'reasons', 'slowest', 'failed_paths')), (cache, origin)
+        cache, origin = results['one', 'cache'], results['one', 'origin']
         assert picked(cache['paths'], 'hostname', 'path', 'cache_status', 'requests') == [
             (A, '/miss', 'MISS', 30), (A, '/cart', 'BYPASS', 10), (A, '/slow', 'MISS', 8), (A, '/broken', 'BYPASS', 4),
-            (A, '/failover', 'MISS', 2), (B, '/second', 'MISS', 1)], cache['paths']
-        assert picked(origin['failures'], 'hostname', 'failures', 'origin_error') == [(A, 14, '504')], origin['failures']
+            (A, '/failover', 'MISS', 2)], cache['paths']
+        assert picked(origin['failures'], 'hostname', 'failures', 'origin_error') == [(A, 14, '504'), ('', 3, '')], origin['failures']
         assert picked(origin['reasons'], 'origin_error', 'requests') == [('504', 8), ('502', 4), ('502, 200', 2)], origin['reasons']
-        assert picked(origin['slowest'], 'hostname', 'average_ms', 'samples') == [(A, 460, 50), (B, 50, 1)], origin['slowest']
-        assert picked(origin['failed_paths'], 'hostname', 'path', 'status', 'requests') == [(A, '/slow', 504, 8), (A, '/broken', 502, 4)], origin['failed_paths']
+        assert picked(origin['slowest'], 'hostname', 'average_ms', 'samples') == [(A, 460, 50)], origin['slowest']
+        assert picked(origin['failed_paths'], 'hostname', 'path', 'status', 'requests') == [
+            (A, '/slow', 504, 8), (A, '/broken', 502, 4), ('', '/nameless', 503, 3)], origin['failed_paths']
 
         # One domain leaves the user's other domain out, and a range without request details keeps only the totals.
         assert picked(results['one', 'cache']['hostnames'], 'hostname', 'requests') == [(A, 54)], results['one', 'cache']
