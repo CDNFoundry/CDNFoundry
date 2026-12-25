@@ -839,7 +839,7 @@ architectures:
 
 ### FEAT-25: wildcard DNS records
 
-Status: **built and tested on `dev`, browser specs not run**, planned for 2.12.0. Admitted by the owner on 2026-12-24, and added to 2.12.0 by the owner on 2026-12-25.
+Status: **built and tested on `dev`**, planned for 2.12.0. Admitted by the owner on 2026-12-24, and added to 2.12.0 by the owner on 2026-12-25.
 
 Today a record name with `*` is refused. An owner whose application creates names on its own, for example one hostname for
 each customer, has to add every name by hand or through the API.
