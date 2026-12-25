@@ -56,16 +56,16 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:api:openapi --c
 
 | Command and syntax | Purpose and effects | Scheduled |
 | --- | --- | --- |
-| `cdnf:operations:prune {--batch=5000}` | First closes a bounded batch of operations still pending or running after 3 days as failed with the code `operation_stale`. Then permanently deletes one bounded batch of finished operations older than `operation_retention_days`, and failed operations 14 days after they finished, acknowledged or not. | Daily at 03:30 |
-| `cdnf:history:prune {--batch=5000}` | Permanently deletes one bounded batch each of finished edge tasks, finished cache purges, finished certificate orders (never the newest of a domain), and domain-name holds 30 days past their reclaim date. | Daily at 03:35 |
+| `cdnf:operations:prune {--batch=5000} {--batches=1}` | First closes a bounded batch of operations still pending or running after 3 days as failed with the code `operation_stale`. Then permanently deletes one bounded batch of finished operations older than `operation_retention_days`, and failed operations 14 days after they finished, acknowledged or not. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:30 |
+| `cdnf:history:prune {--batch=5000} {--batches=1}` | Permanently deletes one bounded batch each of finished edge tasks, finished cache purges, finished certificate orders (never the newest of a domain), and domain-name holds 30 days past their reclaim date. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:35 |
 | `cdnf:log-exports:prune` | Deletes request log export files past their 24 hour retention and partial files left by an export that did not finish, and marks those exports as no longer available. | Hourly |
 | `cdnf:usage:compact {--periods=40}` | Sums hourly usage older than `usage_hourly_retention_days` into daily rows, and daily usage older than `usage_daily_retention_days` into monthly rows. Totals are unchanged and each period is one transaction. | Daily at 03:45 |
 | `cdnf:telemetry:enforce-disk-budget` | Reads free space on the ClickHouse disk. When it is under `disk_minimum_free_percent`, drops whole partitions, oldest first, until free space is 5 points above the minimum, at most 100 per run. Order: ClickHouse's own logs, raw events and 1-minute rollups, hourly rollups, then daily rollups. Today's raw events and the current and previous month of every rollup are never dropped. Each drop is logged as `telemetry_partition_dropped`. | Every five minutes |
 | `cdnf:usage:copy {--verify} {--chunk=1000}` | Copies the usage tables from the control database to the dedicated usage database in chunks and verifies row counts and totals. With `--verify` it only compares both databases and changes nothing. Rerunning it is safe. | No |
 | `cdnf:updates {action} {id?} {--status=} {--release=} {--manifest=} {--detail=} {--ruleset=} {--image=} {--hosts=} {--data=}` | Used by Fleet. `list` prints the unfinished security update requests as JSON; `report` records what Fleet did with one; `available` records the newest upstream releases Fleet read; `patched` records a security patch install Fleet reported (`--data` holds the release, result, mode, detail, and time; the last 50 are kept). It never deploys anything. | No |
 | `cdnf:usage:migrate` | Migrates the dedicated usage database when `USAGE_DB_HOST` is set; with usage on the control database it reports that there is nothing to migrate. | No |
-| `cdnf:security-events:prune {--batch=5000}` | Permanently deletes one bounded batch of security events older than `security_event_retention_days`. | Daily at 03:20 |
-| `cdnf:audit:prune {--batch=1000}` | Permanently deletes one bounded batch of audit events beyond configured retention. It checks each entry against the audit chain first and deletes nothing while the chain is broken. Increase the batch cautiously because deletion load grows with it. | Daily at 03:10 |
+| `cdnf:security-events:prune {--batch=5000} {--batches=1}` | Permanently deletes one bounded batch of security events older than `security_event_retention_days`. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:20 |
+| `cdnf:audit:prune {--batch=1000} {--batches=1}` | Permanently deletes one bounded batch of audit events beyond configured retention. It checks each entry against the audit chain first and deletes nothing while the chain is broken. Increase the batch cautiously because deletion load grows with it. The daily run repeats with `--batches=1000` until nothing expired is left, for at most about 5 minutes. | Daily at 03:10 |
 | `cdnf:audit:seal` | Chains the audit entries that have no link yet. The platform does this by itself every minute. | No |
 | `cdnf:audit:verify {--accept-break=}` | Checks every audit entry against the chain and prints the head hash to compare with a copy kept outside. Fails when an entry was removed or changed. `--accept-break="reason"`, after you examined the break, chains what is left again and records that in the audit log. | No |
 
@@ -247,10 +247,10 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:usage:reconcile` | Hourly at minute 35 | Reconcile the counter and analytics usage paths |
 | `cdnf:reports:build usage` | Monthly on the 2nd at 03:40 | Build last month's usage report |
 | `cdnf:reports:build operations` | Mondays at 06:00 | Build last week's operations report |
-| `cdnf:audit:prune` | Daily at 03:10 | Delete one expired audit batch |
+| `cdnf:audit:prune` | Daily at 03:10 | Delete expired audit events in batches |
 | `SealAuditChain` (a job, not a command) | Every minute | Chain new audit entries, copy them to the logs when asked, and check the next part of the chain |
-| `cdnf:security-events:prune` | Daily at 03:20 | Delete one expired security event batch |
-| `cdnf:operations:prune` | Daily at 03:30 | Close stale operations and delete one batch of expired ones |
+| `cdnf:security-events:prune` | Daily at 03:20 | Delete expired security events in batches |
+| `cdnf:operations:prune` | Daily at 03:30 | Close stale operations and delete expired ones in batches |
 | `cdnf:backups:create` | Daily at 01:30 when configured | Queue the control-plane backup |
 | `cdnf:backups:maintain prune` | Daily at 04:10 when configured | Apply backup retention |
 | `cdnf:backups:maintain check` | Sundays at 05:00 when configured | Verify the backup repository |

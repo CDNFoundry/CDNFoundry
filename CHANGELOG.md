@@ -36,7 +36,8 @@ single source of truth; `make version-check` enforces it.
   new file is fetched once per region instead of once per PoP. A domain can choose one region near its origin, and is then
   fetched once in all. If a tier host does not answer, the PoP asks the origin itself. Set up with `cdnfoundry-fleet cache-tier`.
   Off by default. See [Regional cache tier](docs/operations/cache-tier.md).
-- **Investigate page.** One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
+- **Investigate page.** It opens with the last 24 hours: how much was blocked and challenged against the day before, and by which
+  clients, hostnames, networks and rules. One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
   decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
   (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose
   a shorter time range or one domain. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
@@ -66,6 +67,9 @@ single source of truth; `make version-check` enforces it.
 
 - A demoted or standby control node now also stops the `notifier` and `log-pusher` workers, which kept taking jobs from
   its queues.
+- **Old history is deleted as fast as it grows.** The daily cleanup of audit events, operations, security events and delivery
+  history deleted one batch a day, for example 1,000 audit events, so the tables of a busy platform kept growing. It now repeats
+  until nothing expired is left.
 - **A full restore works when the backup was taken while the platform was frozen.** The step that publishes the restored state
   was refused by the freeze, so the restore stopped there.
 - **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because

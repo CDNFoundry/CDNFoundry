@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\DeletesInBatches;
 use App\Models\AcmeChallenge;
 use App\Models\AssistantConversation;
 use App\Models\CachePurge;
@@ -20,7 +21,9 @@ use Illuminate\Support\Facades\DB;
  */
 class PruneFinishedHistory extends Command
 {
-    protected $signature = 'cdnf:history:prune {--batch=5000}';
+    use DeletesInBatches;
+
+    protected $signature = 'cdnf:history:prune {--batch=5000 : Rows one batch deletes} {--batches=1 : Most batches one run deletes}';
 
     protected $description = 'Delete delivery and assistant history beyond their retention windows';
 
@@ -29,30 +32,39 @@ class PruneFinishedHistory extends Command
         $batch = max(1, min(10000, (int) $this->option('batch')));
         $days = fn (string $key): Carbon => now()->subDays($settings->integer('operations', $key));
 
-        $purges = CachePurge::query()->whereIn('status', ['succeeded', 'failed'])->where('updated_at', '<', $days('cache_purge_retention_days'))->orderBy('updated_at')->limit($batch)->pluck('id');
-        // Recorded before the delete: a purge log reader behind a deleted row must be told that it missed something.
-        if ($purges->isNotEmpty()) {
-            PurgeLog::notePruned((int) CachePurge::query()->whereIn('id', $purges)->where('delivered_by_log', true)->max('sequence'));
-        }
-        $purgesDeleted = $purges->isEmpty() ? 0 : CachePurge::query()->whereIn('id', $purges)->delete();
+        $deleted = ['purges' => 0, 'tasks' => 0, 'orders' => 0, 'holds' => 0, 'conversations' => 0];
+        $this->repeatBatches($batch, function () use ($batch, $days, &$deleted): int {
+            $purges = CachePurge::query()->whereIn('status', ['succeeded', 'failed'])->where('updated_at', '<', $days('cache_purge_retention_days'))->orderBy('updated_at')->limit($batch)->pluck('id');
+            // Recorded before the delete: a purge log reader behind a deleted row must be told that it missed something.
+            if ($purges->isNotEmpty()) {
+                PurgeLog::notePruned((int) CachePurge::query()->whereIn('id', $purges)->where('delivered_by_log', true)->max('sequence'));
+            }
+            $purgesNow = $purges->isEmpty() ? 0 : CachePurge::query()->whereIn('id', $purges)->delete();
 
-        $tasks = EdgeTask::query()->whereIn('status', ['succeeded', 'failed'])->where('updated_at', '<', $days('edge_task_retention_days'))->orderBy('updated_at')->limit($batch)->pluck('id');
-        $tasksDeleted = $tasks->isEmpty() ? 0 : EdgeTask::query()->whereIn('id', $tasks)->delete();
+            $tasks = EdgeTask::query()->whereIn('status', ['succeeded', 'failed'])->where('updated_at', '<', $days('edge_task_retention_days'))->orderBy('updated_at')->limit($batch)->pluck('id');
+            $tasksNow = $tasks->isEmpty() ? 0 : EdgeTask::query()->whereIn('id', $tasks)->delete();
 
-        // The newest order of every domain stays, because the domain page reports its last certificate problem from it.
-        $orders = TlsOrder::query()->whereIn('status', ['succeeded', 'failed', 'obsolete'])->where('updated_at', '<', $days('tls_order_retention_days'))
-            ->whereExists(fn ($newer) => $newer->from('tls_orders as newer')->whereColumn('newer.domain_id', 'tls_orders.domain_id')->whereColumn('newer.created_at', '>', 'tls_orders.created_at')->selectRaw('1'))
-            ->orderBy('updated_at')->limit($batch)->pluck('id');
-        if ($orders->isNotEmpty()) {
-            AcmeChallenge::query()->whereIn('tls_order_id', $orders)->delete();
-        }
-        $ordersDeleted = $orders->isEmpty() ? 0 : TlsOrder::query()->whereIn('id', $orders)->delete();
+            // The newest order of every domain stays, because the domain page reports its last certificate problem from it.
+            $orders = TlsOrder::query()->whereIn('status', ['succeeded', 'failed', 'obsolete'])->where('updated_at', '<', $days('tls_order_retention_days'))
+                ->whereExists(fn ($newer) => $newer->from('tls_orders as newer')->whereColumn('newer.domain_id', 'tls_orders.domain_id')->whereColumn('newer.created_at', '>', 'tls_orders.created_at')->selectRaw('1'))
+                ->orderBy('updated_at')->limit($batch)->pluck('id');
+            if ($orders->isNotEmpty()) {
+                AcmeChallenge::query()->whereIn('tls_order_id', $orders)->delete();
+            }
+            $ordersNow = $orders->isEmpty() ? 0 : TlsOrder::query()->whereIn('id', $orders)->delete();
 
-        $holds = DomainNameTombstone::query()->where('reclaim_after', '<', now()->subDays(30))->orderBy('reclaim_after')->limit($batch)->pluck('id');
-        $holdsDeleted = $holds->isEmpty() ? 0 : DomainNameTombstone::query()->whereIn('id', $holds)->delete();
+            $holds = DomainNameTombstone::query()->where('reclaim_after', '<', now()->subDays(30))->orderBy('reclaim_after')->limit($batch)->pluck('id');
+            $holdsNow = $holds->isEmpty() ? 0 : DomainNameTombstone::query()->whereIn('id', $holds)->delete();
 
-        $conversationsDeleted = $this->pruneConversations(min(100, $batch));
-        $this->info("Deleted {$purgesDeleted} cache purges, {$tasksDeleted} edge tasks, {$ordersDeleted} certificate orders, {$holdsDeleted} name holds, and {$conversationsDeleted} assistant conversations.");
+            $conversationsNow = $this->pruneConversations(min(100, $batch));
+            foreach (['purges' => $purgesNow, 'tasks' => $tasksNow, 'orders' => $ordersNow, 'holds' => $holdsNow, 'conversations' => $conversationsNow] as $kind => $count) {
+                $deleted[$kind] += $count;
+            }
+
+            // Conversations go in batches of 100, so a full one of those also asks for another round.
+            return $conversationsNow >= min(100, $batch) ? $batch : max($purgesNow, $tasksNow, $ordersNow, $holdsNow);
+        });
+        $this->info("Deleted {$deleted['purges']} cache purges, {$deleted['tasks']} edge tasks, {$deleted['orders']} certificate orders, {$deleted['holds']} name holds, and {$deleted['conversations']} assistant conversations.");
 
         return self::SUCCESS;
     }

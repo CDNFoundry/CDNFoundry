@@ -48,6 +48,7 @@ listed as open gates on their items, and they are never reported as passed. Ever
 | 1 | Topologies and node lifecycle: Fleet proposes where each server goes, and adds or removes it without interruption | FEAT-24, and what is left of FEAT-4 |
 | 2 | Open checks of built items that the staging fleet can close | The open gates listed on each item |
 | 3 | The performance items that are partly built | PERF-5 first, because CPU per cached request is above its target, then what is left of PERF-2, PERF-3, PERF-4, PERF-21, PERF-30, PERF-31 and PERF-34 |
+| 4 | Wildcard DNS records, in three steps: DNS only, Geo-DNS, proxied | FEAT-25 |
 
 The [final acceptance](#final-acceptance) with 1,000,000 domains is not part of 2.12.0. It has no release until a
 qualification fleet exists.
@@ -885,7 +886,7 @@ architectures:
 
 ### FEAT-25: wildcard DNS records
 
-Status: **open, release not decided**. Admitted by the owner on 2026-12-24.
+Status: **in progress, planned for 2.12.0**. Admitted by the owner on 2026-12-24, and added to 2.12.0 by the owner on 2026-12-25.
 
 Today a record name with `*` is refused. An owner whose application creates names on its own, for example one hostname for
 each customer, has to add every name by hand or through the API.

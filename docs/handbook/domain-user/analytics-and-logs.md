@@ -130,10 +130,17 @@ Filters, limits, and exports in detail: [Request logs](../../guides/logs.md).
 **Who:** domain users, when the platform enables Investigate. You see only your
 own domains, and client addresses are masked.
 
+The page opens with the last 24 hours of your domains: requests, blocked and challenged
+against the day before, and the client networks, hostnames, AS numbers and rules with the most
+refused requests. On a quiet day it says that nothing was blocked and offers three example
+searches.
+
+<Screenshot name="app-investigate-summary" alt="The Investigate page in the domain panel before a search, with three totals and four tables of the last 24 hours, in the seeded test stack." caption="Investigate before a search. Each value starts its own search." />
+
 <Screenshot name="app-investigate" alt="The Investigate page in the domain panel with the report for a masked network, in the seeded test stack." caption="Investigate. A single address is widened to its network, and the page says so." />
 
-1. Type an address, network, AS number, domain, URL or request ID, pick the time
-   range, and choose **Search**. If you type one address, the whole masked network
+1. Select a value in the summary, or type an address, network, AS number, domain, URL
+   or request ID, pick the time range, and choose **Search**. If you type one address, the whole masked network
    is searched and the page says so.
 2. Read the report. Parts that the analytics store cannot answer say that they are
    unavailable.
