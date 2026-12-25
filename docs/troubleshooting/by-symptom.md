@@ -304,7 +304,7 @@ extra node first, then remove or replace the old one.
 6. `The last node change (...) is running` or `failed`: run `node rollback`, then the change again.
 7. `is a role change Fleet makes in place`: only `edge`, `dns`, and `dns-edge` change in place. Add a new node with the new role, then remove the old one.
 8. `is the last control node`, or `A second control node is a standby`: use the [control commands](../operations/set-up-control-plane-ha.md).
-9. `is the monitoring host`, `is the logs host`, or `holds the usage database`: move that work to another node first.
+9. `is the monitoring host` or `is the logs host`: [move monitoring](../operations/node-changes.md#move-the-monitoring-host) to another host first. `holds the usage database`: move usage to another database first.
 10. `would be used by edges before it holds the change log`: add the hub with `add-node --draining`.
 11. `No enabled control node`: the control plane must publish DNS for a PoP. Enable the control node first.
 12. `has no private address`, `is not a private address`, or `have the same private address`: turn the [private network](../operations/node-connections.md) on with `network apply`, or set each node's own address with `update-node --private-address`.
@@ -315,6 +315,22 @@ extra node first, then remove or replace the old one.
 If a step failed after the change started, the message says that Fleet restored the previous inventory. Read the cause after the colon, fix it, and run the change again. `node rollback` finishes a rollback that did not complete.
 
 **Fix:** follow [Add, remove, or re-role a node](../operations/node-changes.md).
+
+## A monitoring move waits or is refused {#monitoring-move}
+
+`monitoring move` prints `waiting` and ends, or `monitoring plan --change move` prints `Refused:`.
+
+1. `point grafana... and telemetry... at`: change the two DNS records, wait for their TTL, and run the same command again. With names that are not public, add `--dns-ready`.
+2. `a certificate for telemetry...`: the new host cannot serve the name yet. Check that both names point at it and that TCP 80 and 443 reach it, or store your own certificate with `management-tls`. Then run the same command again.
+3. `could not be rendered`: the reason follows. `externally reachable control PostgreSQL endpoint` means the new host needs `GRAFANA_POSTGRES_HOST`, see [Set up a dedicated monitoring host](../deployment/production-fleet.md#set-up-a-dedicated-monitoring-host).
+4. `is a monitoring member` or `a member of the ClickHouse cluster`: take that member out first.
+5. `A rollout in waves is held`: finish it with `rollout resume`, or return its hosts with `rollout rollback`.
+6. `No SSH login is saved`: run `node-ssh`. For a monitoring host that is dead, add `--failed`.
+7. `The last monitoring change (move ...) is waiting`, `running`, or `failed`: run that move again, or `monitoring rollback`.
+
+Nothing has stopped while a move waits: the old host still serves.
+
+**Fix:** follow [Move the monitoring host](../operations/node-changes.md#move-the-monitoring-host).
 
 ## A link between two nodes is down {#private-link-down}
 

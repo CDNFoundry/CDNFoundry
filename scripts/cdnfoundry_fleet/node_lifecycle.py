@@ -187,7 +187,7 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
         return _refuse(plan, "A control node leaves through the `control` commands: `control switchover` first when it is active, then `control remove-standby`")
     for feature in ("monitoring", "logs"):
         if state["features"][feature].get("host") == name:
-            return _refuse(plan, f"{name} is the {feature} host. Move {feature} to another node first (configure-{feature})")
+            return _refuse(plan, f"{name} is the {feature} host. Move it to another node first: `monitoring move --member <node>`")
     if role == "usage":
         return _refuse(plan, f"{name} holds the usage database. Move usage to another database first (configure-database usage); Fleet does not move its data")
     if role == database_cluster.ROLE and database_cluster.active(state):

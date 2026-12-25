@@ -432,6 +432,10 @@ class FleetState:
         if name in cache_tier.named(candidate):
             candidate["features"]["cache_tier"]["hosts"].remove(name)
         candidate["features"].get("host_network", {}).get("hosts", {}).pop(name, None)
+        if name in candidate["features"]["monitoring"].get("retired", []):
+            candidate["features"]["monitoring"]["retired"].remove(name)
+            if not candidate["features"]["monitoring"]["retired"]:
+                del candidate["features"]["monitoring"]["retired"]
         for feature in ("monitoring", "logs"):
             if candidate["features"][feature].get("host") == name:
                 raise ValidationError(f"Node {name} is configured as the {feature} host")
@@ -499,6 +503,10 @@ class FleetState:
             if mode not in MONITORING_MODES:
                 raise ValidationError("Invalid monitoring mode")
             candidate["features"][feature] = {"mode": mode, "host": config.get("host")}
+            # Monitoring hosts the stack has moved away from: they run no telemetry services while they stay in the plan.
+            retired = sorted({*state["features"][feature].get("retired", []), config.get("retire")} - {None, config.get("host")})
+            if retired := [name for name in retired if name in state["nodes"] and state["nodes"][name]["role"] == "monitoring"]:
+                candidate["features"][feature]["retired"] = retired
         elif feature == "logs":
             mode = config["mode"]
             if mode not in LOG_MODES:

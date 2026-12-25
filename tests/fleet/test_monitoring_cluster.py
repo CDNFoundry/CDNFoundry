@@ -199,6 +199,18 @@ def test_a_member_needs_a_private_address_and_cannot_be_removed_from_the_plan(st
         store.update_node(store.load(), "obs-1", {"private_address": "10.20.0.10"})
 
 
+def test_a_monitoring_host_the_stack_moved_away_from_runs_no_stack(store, tmp_path) -> None:  # noqa: F811
+    fleet(store)
+    add(store, member("mon-1", "monitoring", 50))
+    store.configure_feature(store.load(), "monitoring", {"mode": "colocated", "retire": "mon-1"})
+    services = compose(render(store, tmp_path), "mon-1")
+    assert "node-exporter" in services and not {"prometheus", "clickhouse", "grafana", "loki", "telemetry-gateway"} & set(services)
+    store.configure_feature(store.load(), "monitoring", {"mode": "colocated"})
+    assert store.load()["features"]["monitoring"]["retired"] == ["mon-1"], "a later setting keeps it"
+    store.remove_node(store.load(), "mon-1")
+    assert "retired" not in store.load()["features"]["monitoring"]
+
+
 # -- the lifecycle -----------------------------------------------------------------------------------------
 
 class Fleet:

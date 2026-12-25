@@ -208,6 +208,51 @@ A change between `dns` and `dns-edge` enrolls the host again. Its agent replaces
 
 Only the services of that node change. Any other role change is a remove and an add: add the new node first, then remove the old one.
 
+## Move the monitoring host
+
+The monitoring host runs Prometheus, Alertmanager, Grafana, ClickHouse, and Loki. It has its own command, because its
+services hold history. For example, you move monitoring off the control node to a new host, `monitoring-1`:
+
+```sh
+./scripts/cdnfoundry-fleet add-node --node monitoring-1 --role monitoring --region eu --location fra --public-ipv4 203.0.113.40
+./scripts/cdnfoundry-fleet node-ssh --node monitoring-1 --host 203.0.113.40
+./scripts/cdnfoundry-fleet monitoring plan --change move --member monitoring-1
+./scripts/cdnfoundry-fleet monitoring move --member monitoring-1
+```
+
+A dedicated monitoring host also needs a PostgreSQL that it can reach, see [Set up a dedicated monitoring host](../deployment/production-fleet.md#set-up-a-dedicated-monitoring-host). The plan refuses the move, and says why, while that is missing.
+
+`--member` names a `monitoring` node, or the control node to share its host again. The command does this:
+
+1. It installs the stack on the new host, or starts it there. The old host keeps serving.
+2. It checks that Prometheus, Alertmanager, Grafana, Loki, and ClickHouse answer on the new host.
+3. It waits for you. Point `grafana.<operator domain>` and `telemetry.<operator domain>` at the new host in DNS. Then run the same command again. Fleet checks both names in the public resolver and that the new host serves a certificate for `telemetry`. With names that are not public, add `--dns-ready`.
+4. It applies the configuration to the other hosts, so collectors, firewall rules, and scrape targets use the new host.
+5. It checks the new host again, then removes the monitoring containers from the old host.
+
+While it waits, do not run other monitoring changes. They are refused until the move is finished or rolled back.
+
+**History is not copied.** These stay in the named volumes on the old host, and Fleet does not delete them:
+
+| Stays on the old host | What you see on the new host |
+| --- | --- |
+| Prometheus metrics and Alertmanager silences | Graphs and alerts that compare with earlier days start again |
+| Grafana's own database: users you added, and dashboards made in Grafana | The provisioned dashboards and the administrator account |
+| Loki logs | Only new log lines |
+| ClickHouse request, security, and DNS events and their rollups | Traffic analytics in the panels start empty |
+
+Usage totals, domains, and settings are in PostgreSQL and are not affected. With a [ClickHouse cluster](clickhouse-cluster.md), the events are on the cluster servers and stay readable. A monitoring host that is itself a cluster server is refused: take it out first with `clickhouse replace`. Copies of Loki and Grafana on [observability nodes](monitoring-cluster.md) keep what they have.
+
+Events that arrive during the switch wait in the collectors' disk buffers, within their limits.
+
+**Check the result:** `monitoring status` names the new host, and Grafana answers on its name. Then retire the old host with `node remove`, or `remove-node`. Delete its volumes only when you no longer need the history.
+
+**Go back:** before the move has finished, run `monitoring rollback`. It starts the old host again, applies the earlier inventory, and then stops the new host's services. After a finished move, move back with `monitoring move --member OLD`: the old host's volumes are used again. In both cases, point the two DNS names back.
+
+A step that fails rolls back by itself, and the command says so. If it was interrupted, run the same command again. It continues where it stopped.
+
+**A dead monitoring host:** add `--failed`. Fleet disables the node and does not contact it. There is then nothing to roll back to, so if a step fails, fix the cause and run the command again. A dead control node is handled by [control plane high availability](set-up-control-plane-ha.md).
+
 ## Undo an unfinished change
 
 Fleet writes each change to a journal. When a step fails, Fleet rolls back by itself and prints the cause. If the rollback could not finish, or Fleet stopped in the middle, the next change is refused until you run:
@@ -226,6 +271,6 @@ The message names the reason. See [Fleet refuses a node change](../troubleshooti
 
 - A DNS node counts as ready when its platform zone SOA serial matches a serving DNS node. Fleet does not compare every zone.
 - Fleet does not withdraw anycast routes. Withdraw them before a remove.
-- ClickHouse and logs are not separate Fleet roles. They move with `configure-monitoring` and `configure-logs`.
+- ClickHouse and Loki on the monitoring host are not separate Fleet roles. They move with [`monitoring move`](#move-the-monitoring-host).
 - An application node cannot be added while a control standby exists.
 - A node that holds the usage database, or the monitoring or logs host, cannot be removed until that work moves to another node.

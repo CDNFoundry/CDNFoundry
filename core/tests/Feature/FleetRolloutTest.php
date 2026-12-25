@@ -84,6 +84,90 @@ class FleetRolloutTest extends TestCase
         $this->assertDatabaseCount('edge_tasks', 0);
     }
 
+    public function test_a_failure_within_the_error_limit_lets_the_rollout_go_on_and_one_over_it_pauses(): void
+    {
+        Queue::fake();
+        $rollout = $this->rollout(edges: 10, parallel: 10, ready: 50, error: 10);
+        $rows = $rollout->edges()->orderBy('wave')->orderBy('id')->get();
+        $rows->take(8)->each->update(['status' => 'succeeded']);
+        $rows[8]->update(['status' => 'failed']);
+
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertSame('running', $rollout->refresh()->status);
+        $this->assertSame('dispatched', $rows[9]->refresh()->status);
+
+        $rows[9]->update(['status' => 'succeeded']);
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertSame('succeeded', $rollout->refresh()->status);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'fleet_rollout.succeeded', 'metadata->failed_edges' => 1]);
+
+        $rollout->update(['status' => 'running', 'finished_at' => null]);
+        $rows[9]->update(['status' => 'failed']);
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertSame(['paused', 'edge_upgrade_failed'], [$rollout->refresh()->status, $rollout->pause_reason]);
+        $this->actingAs(User::factory()->admin()->create())->withHeader('Idempotency-Key', (string) Str::uuid())
+            ->postJson("/api/admin/fleet/rollouts/{$rollout->id}/resume")->assertConflict();
+    }
+
+    public function test_a_failed_canary_or_rollback_edge_pauses_whatever_the_error_limit_is(): void
+    {
+        Queue::fake();
+        $rollout = $this->rollout(edges: 10, parallel: 1, ready: 50, error: 25);
+        $canary = $rollout->edges()->where('wave', 1)->firstOrFail();
+        $canary->update(['status' => 'failed']);
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertSame('edge_upgrade_failed', $rollout->refresh()->pause_reason);
+
+        $canary->update(['status' => 'succeeded']);
+        $rollout->edges()->where('wave', 2)->firstOrFail()->update(['status' => 'failed']);
+        $rollout->update(['status' => 'rolling_back', 'pause_reason' => null]);
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertSame(['paused', 'edge_upgrade_failed'], [$rollout->refresh()->status, $rollout->pause_reason]);
+        $this->assertDatabaseCount('edge_tasks', 0);
+    }
+
+    public function test_too_few_ready_edges_wait_for_a_running_upgrade_and_pause_without_one(): void
+    {
+        Queue::fake();
+        $rollout = $this->rollout(edges: 4, parallel: 2, ready: 75, error: 0);
+        $rows = $rollout->edges()->orderBy('wave')->orderBy('id')->get();
+        $rows[0]->update(['status' => 'succeeded']);
+        $rows[1]->update(['status' => 'dispatched']);
+        $rows[1]->edge->update(['last_heartbeat_at' => now()->subMinute()]);
+        $rows[0]->edge->update(['drained' => true]);
+
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertSame('running', $rollout->refresh()->status);
+        $this->assertDatabaseCount('edge_tasks', 0);
+
+        $rows[1]->update(['status' => 'succeeded']);
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertSame(['paused', 'too_few_ready_edges'], [$rollout->refresh()->status, $rollout->pause_reason]);
+        $this->assertDatabaseCount('edge_tasks', 0);
+
+        $rows[1]->edge->update(['last_heartbeat_at' => now()]);
+        $rollout->update(['status' => 'running', 'pause_reason' => null]);
+        (new AdvanceFleetRollout($rollout->id))->handle();
+        $this->assertDatabaseCount('edge_tasks', 2);
+    }
+
+    /** A running rollout: one canary in wave 1 and every other edge in wave 2. */
+    private function rollout(int $edges, int $parallel, int $ready, int $error): FleetRollout
+    {
+        $release = FleetRelease::query()->create($this->releasePayload('target'));
+        $rollout = FleetRollout::query()->create([
+            'fleet_release_id' => $release->id, 'status' => 'running', 'started_at' => now(), 'maximum_parallel' => $parallel,
+            'minimum_ready_percent' => $ready, 'maximum_error_percent' => $error, 'mixed_version_window_minutes' => 60,
+        ]);
+        foreach (range(1, $edges) as $number) {
+            $rollout->edges()->create([
+                'edge_id' => $this->edge("edge-{$number}")->id, 'wave' => $number === 1 ? 1 : 2, 'desired_versions' => $release->versions(),
+            ]);
+        }
+
+        return $rollout;
+    }
+
     private function edge(string $name): Edge
     {
         return Edge::query()->create([
