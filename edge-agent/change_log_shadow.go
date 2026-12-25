@@ -38,10 +38,12 @@ type domainDecision struct {
 	domainDigest     string
 	generation       uint64
 	outcome          string
-	pinnedSince      time.Time
-	used             json.RawMessage
-	difference       string
-	placement        domainPlacement
+	// name is the domain the artifact names, kept so an unchanged artifact is not parsed again.
+	name        string
+	pinnedSince time.Time
+	used        json.RawMessage
+	difference  string
+	placement   domainPlacement
 }
 
 const (
@@ -132,6 +134,7 @@ func (c *client) configureLogApply() error {
 		return err
 	}
 	c.logApply = newLogApplyState(applier)
+	c.memo = newActivationMemo()
 	return nil
 }
 
@@ -518,7 +521,7 @@ func (c *client) effectiveState(s state) state {
 		} else {
 			effective.Domains[key] = raw
 		}
-		name := domainNameOf(raw)
+		name := decision.name
 		if state.located && !state.servesLogRevision(name, decision) {
 			state.pending.withhold(rejectedEntry{Sequence: position.Sequence, Kind: kindDomain, Key: name})
 		}
@@ -569,14 +572,19 @@ func (state *logApplyState) servesLogRevision(name string, decision *domainDecis
 func (state *logApplyState) decide(view *logView, key string, raw json.RawMessage, generation uint64, now time.Time) *domainDecision {
 	previous := state.decisions[key]
 	artifactDigest := digest(raw)
-	name := domainNameOf(raw)
+	var name string
+	if previous != nil && previous.artifactDigest == artifactDigest {
+		name = previous.name
+	} else {
+		name = domainNameOf(raw)
+	}
 	head := view.head(objectID(kindDomain, name))
 	placementDigest := view.head(objectID(kindPlacement, name))
 	if previous != nil && previous.artifactDigest == artifactDigest && previous.domainDigest == head && previous.generation == generation && previous.placementDigest == placementDigest &&
 		(previous.outcome == outcomeEqual || previous.outcome == outcomeLogAhead) {
 		return previous
 	}
-	next := &domainDecision{artifactDigest: artifactDigest, domainDigest: head, generation: generation, placementDigest: placementDigest}
+	next := &domainDecision{name: name, artifactDigest: artifactDigest, domainDigest: head, generation: generation, placementDigest: placementDigest}
 	state.decisions[key] = next
 	artifact, err := placementOf(raw)
 	if err != nil {
