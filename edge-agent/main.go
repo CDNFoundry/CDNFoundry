@@ -1593,7 +1593,12 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 				_ = os.Remove(runtimeStampPath(file))
 			}
 		}
-		body, err := json.Marshal(storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount))
+		pointer := storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount)
+		if c.memo != nil {
+			// The cell may keep the decoded form of every record that is still the same (runtime_store.lua).
+			pointer["store"].(map[string]any)["keep_unchanged"] = true
+		}
+		body, err := json.Marshal(pointer)
 		if err != nil {
 			return err
 		}
