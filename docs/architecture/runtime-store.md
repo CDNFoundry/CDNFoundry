@@ -112,7 +112,7 @@ A host with the store reports it with every heartbeat, and each of its cells rep
 
 | Metric | Meaning | Alert |
 | --- | --- | --- |
-| `cdnfoundry_edge_store_used_ratio` | Size of the data file divided by the map size | `EdgeStoreNearlyFull` above 0.8 |
+| `cdnfoundry_edge_store_used_ratio` | Size of the data file divided by the map size or the volume size, whichever is smaller | `EdgeStoreNearlyFull` above 0.8 |
 | `cdnfoundry_edge_store_write_failed` | 1 when the last write was refused | `EdgeStoreWriteFailing` |
 | `cdnfoundry_edge_store_write_failures_total` | Writes refused since the agent started | none |
 | `cdnfoundry_cell_store_errors_total` | Records a cell refused, or times it could not read the store | `CellStoreRecordsRefused` |

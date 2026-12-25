@@ -416,6 +416,7 @@ class EdgeAgentController extends Controller
         $store = $this->advisoryEntries(is_array($request->input('store')) ? [$request->input('store')] : [], [
             'map_bytes' => ['required', 'integer', 'min:1'],
             'data_bytes' => ['sometimes', 'integer', 'min:0'],
+            'volume_bytes' => ['sometimes', 'integer', 'min:1'],
             'write_failures' => ['required', 'integer', 'min:0'],
             'last_write_failed' => ['required', 'boolean'],
         ], $advisoryDropped)[0] ?? null;
@@ -433,6 +434,7 @@ class EdgeAgentController extends Controller
             'cells.*.capacity.ruleset_versions.modsecurity' => ['nullable', 'string', 'regex:/^[a-f0-9]{40}$/'],
             'cells.*.capacity.dataset_versions' => ['sometimes', 'array:ip_lists', 'required_array_keys:ip_lists', 'max:1'],
             'cells.*.capacity.dataset_versions.ip_lists' => ['sometimes', 'string', 'regex:/^[a-f0-9]{64}$/'],
+            'cells.*.capacity.store_errors' => ['sometimes', 'integer', 'min:0'],
         ]);
         $knownCells = $edge->cells()->pluck('id', 'name');
         if (isset($data['runtime_versions'])) {

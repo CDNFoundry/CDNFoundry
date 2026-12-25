@@ -315,35 +315,47 @@ class ControlPlaneGauges
 
     /**
      * The runtime store of the hosts that report one, while their heartbeat is fresh, and the records their cells refused.
-     * One series per host or cell, none per domain.
+     * One series per host or cell, none per domain. The lines of each metric are kept together, as the text format asks.
      *
      * @return list<string>
      */
     private function runtimeStoreLines(): array
     {
-        $hosts = [];
-        $cells = [];
+        $families = [
+            'cdnfoundry_edge_store_used_ratio' => ['gauge', 'Size of the runtime store data file of an edge host divided by the map size or its volume size, whichever is smaller.'],
+            'cdnfoundry_edge_store_write_failed' => ['gauge', 'Whether the last write to the runtime store of an edge host was refused.'],
+            'cdnfoundry_edge_store_write_failures_total' => ['counter', 'Writes the runtime store of an edge host refused since its agent started.'],
+            'cdnfoundry_cell_store_errors_total' => ['counter', 'Records a cell refused, or times it could not read the runtime store, since it started.'],
+        ];
+        $series = array_fill_keys(array_keys($families), []);
         $fresh = now()->subSeconds(app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'));
-        Edge::query()->with('cells.pool')->where('enabled', true)->where('last_heartbeat_at', '>=', $fresh)->orderBy('id')->limit(1000)->get()->each(function (Edge $edge) use (&$hosts, &$cells): void {
+        Edge::query()->with('cells.pool')->where('enabled', true)->where('last_heartbeat_at', '>=', $fresh)->orderBy('id')->limit(1000)->get()->each(function (Edge $edge) use (&$series): void {
             $labels = sprintf('edge="%s",pop="%s"', $edge->id, $this->label($edge->name));
             $store = $edge->capacity['store'] ?? null;
             if (is_array($store)) {
-                if (is_numeric($store['data_bytes'] ?? null) && ($store['map_bytes'] ?? 0) > 0) {
-                    $hosts[] = sprintf('cdnfoundry_edge_store_used_ratio{%s} %.6f', $labels, $store['data_bytes'] / $store['map_bytes']);
+                // Whichever fills first: the map, or the volume, which is usually far smaller than the map's address space.
+                $limit = min(array_filter([$store['map_bytes'] ?? 0, $store['volume_bytes'] ?? 0], fn (mixed $bytes): bool => $bytes > 0) ?: [0]);
+                if (is_numeric($store['data_bytes'] ?? null) && $limit > 0) {
+                    $series['cdnfoundry_edge_store_used_ratio'][] = sprintf('{%s} %.6f', $labels, $store['data_bytes'] / $limit);
                 }
-                $hosts[] = sprintf('cdnfoundry_edge_store_write_failed{%s} %d', $labels, $store['last_write_failed'] ? 1 : 0);
-                $hosts[] = sprintf('cdnfoundry_edge_store_write_failures_total{%s} %d', $labels, $store['write_failures']);
+                $series['cdnfoundry_edge_store_write_failed'][] = sprintf('{%s} %d', $labels, $store['last_write_failed'] ? 1 : 0);
+                $series['cdnfoundry_edge_store_write_failures_total'][] = sprintf('{%s} %d', $labels, $store['write_failures']);
             }
             foreach ($edge->cells as $cell) {
                 /** @var EdgeCell $cell */
                 if (is_numeric($cell->capacity['store_errors'] ?? null)) {
-                    $cells[] = sprintf('cdnfoundry_cell_store_errors_total{%s,pool="%s",cell="%s"} %d', $labels, $this->label($cell->pool->name ?? 'unassigned'), $cell->name, $cell->capacity['store_errors']);
+                    $series['cdnfoundry_cell_store_errors_total'][] = sprintf('{%s,pool="%s",cell="%s"} %d', $labels, $this->label($cell->pool->name ?? 'unassigned'), $cell->name, $cell->capacity['store_errors']);
                 }
             }
         });
-        $lines = [...$hosts, ...$cells];
+        $lines = [];
+        foreach ($families as $metric => [$type, $help]) {
+            if ($series[$metric] !== []) {
+                array_push($lines, "# HELP {$metric} {$help}", "# TYPE {$metric} {$type}", ...array_map(fn (string $line): string => $metric.$line, $series[$metric]));
+            }
+        }
 
-        return $lines === [] ? [] : ['# HELP cdnfoundry_edge_store_write_failed Whether the last write to the runtime store of an edge host was refused.', '# TYPE cdnfoundry_edge_store_write_failed gauge', ...$lines];
+        return $lines;
     }
 
     /** Hosts that report route health, while their heartbeat is fresh. Hosts with it turned off have no series. */

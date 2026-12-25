@@ -42,7 +42,7 @@ groups:
         for: 10m
         labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
         annotations:
-          summary: The runtime store of an edge host has refused its writes for ten minutes, so the host keeps serving what it had
+          summary: The last write to the runtime store of an edge host was refused and none has succeeded for ten minutes, so the host keeps serving what it had
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-writes-failing
           dashboard_url: /d/cdnf-pop-fleet
       - alert: EdgeStoreNearlyFull
@@ -50,7 +50,7 @@ groups:
         for: 15m
         labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
         annotations:
-          summary: The runtime store of an edge host is over 80 percent of its map size; a full map refuses every write
+          summary: The runtime store of an edge host is over 80 percent of its map or volume size; a full store refuses writes
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-nearly-full
           dashboard_url: /d/cdnf-pop-fleet
       - alert: CellStoreRecordsRefused

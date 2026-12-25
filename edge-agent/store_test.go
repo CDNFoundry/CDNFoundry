@@ -259,6 +259,9 @@ func TestStoreStatusReportsSizeAndRefusedWrites(t *testing.T) {
 	if size, _ := status["data_bytes"].(int64); size <= 0 {
 		t.Fatalf("data size: %v", status["data_bytes"])
 	}
+	if size, _ := status["volume_bytes"].(uint64); size == 0 {
+		t.Fatalf("volume size: %v", status["volume_bytes"])
+	}
 	plan.Meta["cell-01"] = storeCellMeta{SchemaVersion: storeSchemaVersion, Sequence: 4}
 	if _, _, err := applyRuntimeStore(directory, 64<<20, plan); err == nil {
 		t.Fatal("a lower sequence must be refused")

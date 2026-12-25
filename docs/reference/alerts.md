@@ -54,8 +54,8 @@ There are 112 alerts.
 | `EdgeOriginFailureRatioHigh` | warning | 5m | More than 10 percent of requests that reached an origin failed there | [Runbook](../operations/runbooks.md#origin-failure) | Origin health |
 | `EdgePop5xxRatioHigh` | warning | 5m | More than 10 percent of one PoP's responses are 5xx | [Runbook](../operations/runbooks.md#edge-5xx-ratio-high) | PoP detail |
 | `EdgeRouteWithdrawn` | warning | 5m | An edge host has asked its route speaker to withdraw the site for over five minutes | [Runbook](../operations/runbooks.md#edge-route-withdrawn) | PoP fleet |
-| `EdgeStoreNearlyFull` | warning | 15m | The runtime store of an edge host is over 80 percent of its map size; a full map refuses every write | [Runbook](../operations/runbooks.md#runtime-store-nearly-full) | PoP fleet |
-| `EdgeStoreWriteFailing` | warning | 10m | The runtime store of an edge host has refused its writes for ten minutes, so the host keeps serving what it had | [Runbook](../operations/runbooks.md#runtime-store-writes-failing) | PoP fleet |
+| `EdgeStoreNearlyFull` | warning | 15m | The runtime store of an edge host is over 80 percent of its map or volume size; a full store refuses writes | [Runbook](../operations/runbooks.md#runtime-store-nearly-full) | PoP fleet |
+| `EdgeStoreWriteFailing` | warning | 10m | The last write to the runtime store of an edge host was refused and none has succeeded for ten minutes, so the host keeps serving what it had | [Runbook](../operations/runbooks.md#runtime-store-writes-failing) | PoP fleet |
 | `PacketFilterNotAttached` | warning | 10m | A host that should run the packet filter has none attached, or its loader stopped reporting | [Runbook](../operations/runbooks.md#packet-filter-not-attached) | Hosts and containers |
 | `SLOBurnDnsAnswerSlow` | warning | 15m | DNS answer success is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#dns-answer-burn) | SLOs |
 | `SLOBurnEdge5xxSlow` | warning | 15m | Edge 5xx ratio is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-5xx-burn) | SLOs |

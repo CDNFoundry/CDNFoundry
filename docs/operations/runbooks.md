@@ -254,15 +254,15 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **Likely causes:** The [runtime store](../architecture/runtime-store.md) volume is full or damaged, its map size is reached, or an older copy of the store was restored.
 
-**First action:** Read the refusal in the agent log. The cells keep serving the last records that were written. Free space or raise `EDGE_STORE_MAP_BYTES`. The store is derived data, so a damaged one can be removed with the agent stopped; the agent builds it again.
+**First action:** Read the refusal in the agent log. The cells keep serving the last records that were written. If the store is too large, raise `EDGE_STORE_SIZE` (the volume) or `EDGE_STORE_MAP_BYTES`. The store is derived data, so a damaged one can be removed with the agent stopped; the agent builds it again.
 
 ## Runtime store nearly full {#runtime-store-nearly-full}
 
 **Open:** PoP fleet. The ratio is on the `cdnfoundry_edge_store_used_ratio` metric.
 
-**Likely causes:** The host carries more domains and certificates than the map was sized for.
+**Likely causes:** The host carries more domains and certificates than the store volume or the map was sized for.
 
-**First action:** Raise `EDGE_STORE_MAP_BYTES` on the host, check that the store volume has room for it, and redeploy the agent. A store that reaches its map size refuses every write.
+**First action:** Raise `EDGE_STORE_SIZE`, the size of the store volume (default `2g`), or `EDGE_STORE_MAP_BYTES` when that is the smaller of the two. The volume takes its new size only when it is created again, so drain the edge, stop the agent and the cells of the host, remove the `edge-store-memory` volume and deploy; the agent builds the store again. A full store refuses writes and the cells keep what they have.
 
 ## Runtime store records refused {#runtime-store-records-refused}
 
