@@ -26,6 +26,9 @@ func (c *client) logAppliedSequence() (uint64, bool) { return 0, false }
 func (c *client) applyLogSegment(relaySource, verifiedSegment) error {
 	return errors.New("unavailable")
 }
+func (c *client) loadLogSnapshot(relaySource, verifiedSnapshot) error {
+	return errors.New("unavailable")
+}
 func (c *client) logApplyBackoff(time.Time) bool { return false }
 func (c *client) noteLogRejection(time.Time)     {}
 func (c *client) effectiveState(s state) state   { return s }

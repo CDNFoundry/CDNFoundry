@@ -15,6 +15,7 @@ use App\Models\AuditLog;
 use App\Models\Edge;
 use App\Models\Scopes\ServingEdgesScope;
 use App\Support\ChangeImpact;
+use App\Support\EdgeLogPosition;
 use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
 use App\Support\RegionalHubStatus;
@@ -172,6 +173,10 @@ class EdgeResource extends Resource
                         ->visible(fn (Edge $record): bool => $record->expectsUploadScanner()),
                     TextEntry::make('change_log_source')->label(FilamentHelp::label('Reads from', 'Where this edge last read the change log: a regional hub, or Control when no hub answered. Reported by the agent with each heartbeat.'))
                         ->state(fn (Edge $record): string => RegionalHubStatus::sourceLabel($record)),
+                    TextEntry::make('served_log_sequence')->label(FilamentHelp::label('Served log sequence', 'The last change log sequence the agent had applied when it built what its cells serve. Reported by an edge that fills its store from the log.'))
+                        ->state(fn (Edge $record): string => EdgeLogPosition::servedLabel($record)),
+                    TextEntry::make('behind_the_log')->label(FilamentHelp::label('Behind the log', 'Published change log entries after the served sequence. A few for some seconds is normal; a number that stays or grows means the edge is not applying the log.'))
+                        ->state(fn (Edge $record): string => EdgeLogPosition::behindLabel($record)),
                     TextEntry::make('capacity.last_rejection.reason')->label(FilamentHelp::label('Latest deployment rejection', 'Most recent reason a runtime configuration could not be activated.'))->placeholder('None reported')])]);
     }
 

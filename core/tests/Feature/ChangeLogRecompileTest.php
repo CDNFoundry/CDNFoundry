@@ -68,7 +68,7 @@ class ChangeLogRecompileTest extends TestCase
     private function chunkSize(int $size): void
     {
         $row = SystemSetting::query()->findOrFail('change_log');
-        $row->update(['values' => ['recompile_chunk_domains' => $size]]);
+        $row->update(['values' => ['recompile_chunk_domains' => $size] + $row->values]);
         app()->forgetInstance(PlatformSettings::class);
     }
 
@@ -330,11 +330,12 @@ class ChangeLogRecompileTest extends TestCase
     {
         $settings = app(PlatformSettings::class);
         $this->assertSame(1000, $settings->integer('change_log', 'recompile_chunk_domains'));
-        $this->assertSame(500, $settings->validate('change_log', ['recompile_chunk_domains' => 500])['recompile_chunk_domains']);
-        $this->assertSame(2000, $settings->validate('change_log', ['recompile_chunk_domains' => 2000])['recompile_chunk_domains']);
+        $off = ['snapshots_enabled' => false, 'retention_enabled' => false];
+        $this->assertSame(500, $settings->validate('change_log', ['recompile_chunk_domains' => 500] + $off)['recompile_chunk_domains']);
+        $this->assertSame(2000, $settings->validate('change_log', ['recompile_chunk_domains' => 2000] + $off)['recompile_chunk_domains']);
         foreach ([499, 2001] as $invalid) {
             try {
-                $settings->validate('change_log', ['recompile_chunk_domains' => $invalid]);
+                $settings->validate('change_log', ['recompile_chunk_domains' => $invalid] + $off);
                 $this->fail("{$invalid} must be refused");
             } catch (ValidationException) {
                 $this->addToAssertionCount(1);

@@ -97,7 +97,7 @@ echo json_encode($out);
         assert all(out[key]["partial"] is True for key in ("admin_de", "with_header", "query"))
         print(json.dumps({"qualification": "rule_match_counts", "rollup": "passed", "estimate": "passed", "partial_label": "passed"}))
     finally:
-        run("docker", "rm", "-f", name, check=False)
+        run("docker", "rm", "-fv", name, check=False)
         run("docker", "network", "rm", network, check=False)
 
 

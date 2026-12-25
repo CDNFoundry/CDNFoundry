@@ -57,13 +57,34 @@ A cell reads only the keys of its own index. A hostname that is not in its index
 
 </div>
 
-A change to one domain writes that domain's record and its index entries, not the whole store. The agent still compiles the whole runtime on each activation. With `EDGE_STORE_FROM_CHANGE_LOG=true` it also applies the [change log](change-log.md#how-an-agent-applies-the-log) segment by segment and builds the records of a change that only the log carries; the activation then writes those records the same way.
+A change to one domain writes that domain's record and its index entries, not the whole store. The agent still compiles the whole runtime on each activation, unless the store is filled from the change log. With `EDGE_STORE_FROM_CHANGE_LOG=true` it also applies the [change log](change-log.md#how-an-agent-applies-the-log) segment by segment and builds the records of a change that only the log carries; the activation then writes those records the same way.
+
+### Only what changed, with the change log
+
+With `EDGE_STORE_FROM_CHANGE_LOG=true`, the agent and the cells also skip work for everything that did not change. This matters on a host with many domains, where one change would otherwise cost seconds.
+
+For example, on a host with 10,000 domains a customer changes one origin. The agent compiles and encodes that one domain, takes the other 9,999 from what it kept, writes the changed records, and the cells that serve the domain read only the changed record again.
+
+- The agent keeps the compiled form and the store records of every domain in memory. A domain is compiled again when its document, the private key of one of its certificates, or the control plane's origin policy changes. After an agent restart the first activation compiles everything.
+- The agent still walks every hostname to compose the cells and compare them with the store, so the time still grows with the number of domains, only much more slowly.
+- A cell's identity is made from the digests of its records, so cells reload their pointer once when this mode is turned on or off.
+- The pointer file says `keep_unchanged`. A worker then keeps a decoded record whose digest is still the one in the store, instead of reading and decoding it again on its next use.
+
+Measured on one test machine, with 2 CPU cores for the agent, 1 pool and 8 cells, and synthetic domains of one hostname and one certificate each:
+
+| Domains | One changed domain, compiling everything | One changed domain, compiling only changes | Agent memory kept |
+| --- | --- | --- | --- |
+| 10,000 | 6.2 to 7.8 s | 1.0 to 1.2 s | about 250 MiB, against 12 MiB |
+
+The first activation costs the same in both modes, about 45 s for 10,000 domains. The memory grows with the number of domains, at about 25 KiB a domain, so plan it for an edge host that serves many. Larger counts were not measured: a run with 20,000 domains did not fit in the 1 GiB test container and swapped.
+
+If something fails, the outcome is the same as without this mode: a domain that does not compile refuses the activation and the previous generation keeps serving.
 
 ## How a cell reads it
 
 1. A worker reads the pointer file when its stamp changes, as it reads a runtime file today. It opens the store read-only, reads the cell's meta entry, and checks that the store identity and the content identity match the pointer.
 2. `state.hosts`, `state.certificates`, and `state.ip_lists` become lookups into the store. A request opens a short read transaction, copies one record, and closes it. A reader never blocks the agent's write transaction.
-3. The worker keeps decoded records in bounded least-recently-used caches: `EDGE_STORE_CACHE_ENTRIES` host records (default 4,096) and 512 certificate records. When the pointer names new content, every cached record is treated as stale and is read again on its next use.
+3. The worker keeps decoded records in bounded least-recently-used caches: `EDGE_STORE_CACHE_ENTRIES` host records (default 4,096) and 512 certificate records. When the pointer names new content, every cached record is treated as stale and is read again on its next use. With `keep_unchanged` in the pointer, a record whose digest did not change is kept.
 4. Certificate selection (`select_certificate`) reads the host record and its certificate through the same lookups. Each worker also keeps the parsed certificate and key objects it has used, least recently used and within 8 MiB (about 500 certificates). An entry is used only while the certificate, chain, and key in the record are exactly the ones it was parsed from, so a renewed certificate is parsed again on its next handshake, and a removed or expired one is refused. This applies with the store on or off.
 5. With purge markers in the store, each cacheable lookup also reads the URL marker, the domain's epoch, and the floor in one short transaction, and puts them into the cache key. While the log has not been read once, or the read fails, the request is neither served from nor stored in the cache, with the reason `purge_state_unavailable`.
 

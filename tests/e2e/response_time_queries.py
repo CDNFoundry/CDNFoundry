@@ -161,8 +161,8 @@ def isolated_store(user: str = 'cdnf', password: str = PASSWORD):
 
         yield query, tinker
     finally:
-        run('docker', 'rm', '-f', app, check=False)
-        run('docker', 'rm', '-f', name, check=False)
+        run('docker', 'rm', '-fv', app, check=False)
+        run('docker', 'rm', '-fv', name, check=False)
         run('docker', 'network', 'rm', name, check=False)
 
 

@@ -1116,10 +1116,18 @@ This stage removes the walls. Nothing else reaches the target without it.
   `tests/e2e/change_log_publish.py` on real PostgreSQL and the real object store: a segment was published and verified
   from the store alone 72 ms after the commit, 4 concurrent writers left no gap, a store outage kept the previous head
   and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
-  acceptance (needs hardware this repository does not have); the 6-hour full snapshot; placement overrides as log
-  objects; retention of 3 revisions and the 50 GB bound; sealed certificates (PERF-26); edge agents applying the log
+  acceptance (needs hardware this repository does not have); the 50 GB bound, not measured; sealed certificates (PERF-26); edge agents applying the log
   (PERF-3); and the rest of the object store choices the owner set on 2026-12-18. Done: the store is optional and off
   by default, and with it off the control plane serves the log from PostgreSQL through the same endpoints.
+
+  **Added (25 December 2026):** two Platform settings, both off by default. `change_log.snapshots_enabled` writes a
+  signed full snapshot every 6 hours and after 10,000 entries, served at `/edge/v1/change-log/snapshot`, relayed by
+  hubs and loaded by a new or far behind agent; a snapshot that does not verify leaves the previous state and the agent
+  reads the segments instead. `change_log.retention_enabled` removes, in bounded chunks, revisions beyond the last 3 of
+  each object and segments that both kept snapshots and every edge heard in the last 7 days are past. Quarantine and
+  dedicated placement reach a host through the `placement` object of `edge_runtime.publish_placement` (the domain's
+  pools and the cells that differ from the computed ones). The platform has no per-domain PoP restriction, so there is
+  nothing to publish for it. Snapshot build time and memory at scale are not measured.
 
   **Object store choices (19 December 2026): done.** Fleet has an `object-store` role. Three or more nodes form a
   distributed SeaweedFS: Raft masters on the first three nodes, volume servers and filers on all, S3 gateways over
@@ -1215,12 +1223,14 @@ This stage removes the walls. Nothing else reaches the target without it.
   `tests/e2e/edge_security.py` (cell part, with `CDNF_SKIP_CONTROL_PLANE=1`, because the shared development stack timed out on login) each with the store off and on, all four passed; the contract tests; `docker compose config` for the development and production files; `tests/e2e/runtime_store.py` (28 identical responses over
   IPv4 and IPv6 against the JSON path, certificate selection by SNI, change, older, corrupt, damaged and missing store,
   50,000 hostnames). **Open:** the 1,000,000-domain, 3,000,000-hostname acceptance, the 1 ms cold lookup, the 5 ms
-  apply bound and the 4 GiB memory bound (all need hardware this repository does not have); the agent fills the store
-  from the change log (PERF-3), so each activation still compiles the whole runtime; invalidation per record digest;
-  one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
+  apply bound and the 4 GiB memory bound (all need hardware this repository does not have); one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
   cells share (a compromised cell could write it; a per-cell volume is open); a Fleet setting (the switch is a host
   `.env` value); a revoked host's key issuance rule; and the status and metrics of the store in the cell report. See
   [the runtime store](../docs/architecture/runtime-store.md).
+  **Added (25 December 2026):** with `EDGE_STORE_FROM_CHANGE_LOG` on, a cell keeps a decoded record whose digest did not
+  change instead of reading it again (`keep_unchanged` in the pointer file), and the agent encodes only the records of
+  changed domains (see PERF-3). `tests/e2e/runtime_store.py` covers the kept and the changed record. Without that mode
+  every pointer change still makes the whole worker cache stale.
 
 #### Stage: edge host and request path
 
@@ -1246,12 +1256,19 @@ This stage removes the walls. Nothing else reaches the target without it.
   in the `change_log_shadow_difference` event. An invalid entry keeps the previous record and the rest of its segment
   applies. The heartbeat carries the applied sequence and the control plane stores it. Fleet renders the switch.
   A bug found on the way is fixed: logged domain records named certificates by a cast integer instead of the
-  identifier. **Open:** the 1,000,000-domain, 330-host acceptance; each activation still compiles the whole runtime, so
-  work is not yet proportional to the entries; placement and the public country header come from the
-  artifact unless the settings of PERF-4 are on; full snapshots for a new host; retiring the
+  identifier. **Open:** the 1,000,000-domain, 330-host acceptance; placement and the public country header come from the
+  artifact unless the settings of PERF-4 are on; retiring the
   artifacts. Tests run: Go unit tests with and without cgo, `ChangeLogAppendTest`, `ChangeLogDeliveryTest`,
   `ChangeLogPublisherTest`, the Fleet suite, `tests/e2e/change_log_apply.py`, and `openresty_runtime.py` and
   `runtime_store.py` with the mode off. See [the change log](../docs/architecture/change-log.md).
+  **Added (25 December 2026):** a new or far behind agent starts from the signed full snapshot (PERF-21) and applies the
+  segments after it. In the change-log mode an activation compiles and encodes only the domains that changed. It still
+  walks every hostname to compose the cells and compare them with the store, so the work is not fully proportional to
+  the entries. Measured with `activation_probe_test.go` (2 CPU cores, synthetic domains): one changed domain at 10,000
+  domains took 1.0 to 1.2 s instead of 6.2 to 7.8 s, for about 250 MiB of memory the agent keeps (about 25 KiB a
+  domain). A run at 20,000 domains did not fit the 1 GiB test container and swapped, so it is not a measurement. That memory is far above the 512 MiB acceptance bound at 1,000,000 domains, so the bound needs
+  compiled records held on disk. **Open:** also the composing step, the long poll on the hub, and the idle CPU, apply
+  rate and 15 minute acceptance, none measured.
 
 ##### PERF-4: acknowledgement by sequence, placement by computation
 
@@ -1275,7 +1292,10 @@ This stage removes the walls. Nothing else reaches the target without it.
   full PHP suite, and `tests/e2e/change_log_apply.py` (two revisions without artifacts served and deployed by sequence in
   13 seconds). **Open:** heartbeat p99 at 330 hosts and the 1,000,000-domain query; the per-domain per-edge rows and the
   artifacts are not retired; a shared change rescans every placement on the host; agent memory at 1,000,000 domains is not
-  measured; the served sequence is not shown in the panels.
+  measured.
+  **Added (25 December 2026):** the page of a PoP in the admin panel and `GET /api/admin/edges/{edge}` show the served
+  log sequence and how many entries the host is behind, and history that no reader needs is pruned in bounded chunks
+  keeping 3 revisions of each object (PERF-21). The domain status in both panels is unchanged.
 
 ##### PERF-23: purges on the log, markers in the store
 

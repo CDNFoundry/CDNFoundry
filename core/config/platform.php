@@ -265,9 +265,11 @@ return [
         ],
         'change_log' => [
             'label' => 'Change log',
-            'description' => 'How the platform writes every domain to the change log again when the record format changes.',
+            'description' => 'Full snapshots, retention, and how the platform writes every domain to the change log again when the record format changes.',
             'fields' => [
                 'recompile_chunk_domains' => ['type' => 'integer', 'label' => 'Recompile chunk (domains)', 'default' => 1000, 'description' => 'Domains one job compiles and writes to the change log in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer; a smaller one spreads the work over more workers.', 'rules' => ['required', 'integer', 'between:500,2000']],
+                'snapshots_enabled' => ['type' => 'boolean', 'label' => 'Write full snapshots', 'default' => false, 'description' => 'Every 6 hours, and after many changes, write a signed list of every object of the change log at one sequence. A new or far-behind host loads it and then reads only what changed after it. Off by default.', 'rules' => ['required', 'boolean']],
+                'retention_enabled' => ['type' => 'boolean', 'label' => 'Remove old change log entries', 'default' => false, 'description' => 'Keep the last 3 revisions of each object and remove older entries that no reader needs: nothing newer than the older of the two kept snapshots or than the position of a connected host. Needs full snapshots. Turn it on only after every edge agent and hub runs a release that loads snapshots. Off by default.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'purge_log' => [

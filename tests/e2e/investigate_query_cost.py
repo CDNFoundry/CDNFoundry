@@ -196,7 +196,12 @@ def main() -> None:
         began = time.monotonic()
         clickhouse('', stdin=(ROOT / 'docker/clickhouse/migrations/2026_12_25_refused_hourly.sql').read_text())
         print(f'migration of stored refused requests: {time.monotonic() - began:.1f} s')
-        assert clickhouse('SELECT sum(requests) FROM cdnf.refused_hourly') == clickhouse("SELECT count() FROM cdnf.edge_events WHERE security_action = 'block'")
+        # Both tables keep 7 days, but the rollup counts them from the start of the hour, so the oldest hours are left out here.
+        recent = 'toStartOfHour(now()) - INTERVAL 6 DAY'
+        rolled = clickhouse(f'SELECT sum(requests), (SELECT sum(requests) FROM cdnf.refused_hourly) FROM cdnf.refused_hourly WHERE interval_start >= {recent}')
+        raw = clickhouse("SELECT countIf(occurred_at >= " + recent + "), count() FROM cdnf.edge_events WHERE security_action = 'block'")
+        print('refused requests, last 6 days and all: rolled up', rolled.split(), 'raw', raw.split())
+        assert rolled.split()[0] == raw.split()[0], (rolled, raw)
         if options.one_day:
             settle_and_limit()
         stored = int(clickhouse('SELECT count() FROM cdnf.edge_events'))
@@ -233,7 +238,7 @@ def main() -> None:
         assert not failed, 'not met:\n' + '\n'.join(failed)
         print('e2e investigate query cost passed')
     finally:
-        run('docker', 'rm', '-f', CORE, CLICKHOUSE, check=False)
+        run('docker', 'rm', '-fv', CORE, CLICKHOUSE, check=False)
         run('docker', 'network', 'rm', NETWORK, check=False)
 
 

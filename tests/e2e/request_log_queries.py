@@ -428,8 +428,8 @@ def main() -> None:
         print('exports passed')
         print('e2e request log queries passed')
     finally:
-        run('docker', 'rm', '-f', app, check=False)
-        run('docker', 'rm', '-f', name, check=False)
+        run('docker', 'rm', '-fv', app, check=False)
+        run('docker', 'rm', '-fv', name, check=False)
         run('docker', 'network', 'rm', name, check=False)
 
 
