@@ -149,7 +149,9 @@ def record(token: str, domain: int, kind: str, name: str, content: str | None = 
 
 
 def stack() -> None:
-    docker("network", "create", "--ipv6", PREFIX)
+    # No IPv6 on the network itself: dnsdist listens on IPv4 and Docker forwards the published IPv6 port to it, as in the
+    # development stack.
+    docker("network", "create", PREFIX)
     start("control-db", "--memory", "512m", "--network-alias", "pdns-db", "-e", "POSTGRES_USER=cdnf",
           "-e", "POSTGRES_PASSWORD=cdnf-dev-only", "-e", "POSTGRES_DB=cdnf", "--tmpfs", "/var/lib/postgresql", POSTGRES_IMAGE)
     database = f"{PREFIX}-control-db"
@@ -219,10 +221,12 @@ def platform(token: str) -> None:
 
 
 def add_domain(token: str, name: str) -> int:
-    # Adding a domain over the API asks the real parent zone for its delegation, which a .test name has none of. The claim is
-    # made directly instead, with the pair a name without a delegation gets.
-    code = ("$domain = App\\Models\\Domain::createPendingFor(App\\Models\\User::query()->where('email', '" + EMAIL + "')->firstOrFail(), '"
-            + name + "'); $domain->reserveNameserverPair([]); echo 'id='.$domain->id;")
+    # Adding a domain asks the real parent zone for its delegation, which a .test name has none of, and the synchronous
+    # queue would run that lookup at once. The claim is written directly instead, with the pair such a name gets.
+    code = ("$domain = Illuminate\\Support\\Facades\\DB::transaction(function () { $domain = App\\Models\\Domain::query()->create(['name'=>'" + name + "','display_name'=>'" + name + "',"
+            "'lifecycle_state'=>App\\Enums\\DomainLifecycleState::PendingVerification,'revision'=>1,"
+            "'delegation_token'=>bin2hex(random_bytes(16)),'claim_expires_at'=>now()->addDays(7)]);"
+            " $domain->reserveNameserverPair([]); return $domain; }); echo 'id='.$domain->id;")
     domain = int(docker("exec", f"{PREFIX}-core", "php", "artisan", "tinker", f"--execute={code}").split("id=")[1].split()[0])
     api("POST", f"/api/admin/domains/{domain}/force-verify", {}, token)
     api("POST", f"/api/domains/{domain}/activate", {}, token)
