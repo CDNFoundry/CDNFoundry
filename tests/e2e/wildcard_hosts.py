@@ -214,7 +214,9 @@ def main() -> None:
 
             # A flood of invented names: each is answered, one client's allowance covers them all, and nothing per name is kept.
             flood = curl("--resolve", f"*:80:{GATEWAY4}", "-o", "/dev/null", "-w", "%{http_code}\n", "http://flood[1-400].example.test/").stdout.split()
-            assert len(flood) == 400 and set(flood) <= {"200", "429"} and flood.count("200") > 50, {code: flood.count(code) for code in set(flood)}
+            # The cell's own limiter for one client (100 a second, burst 200) answers 503 across all the names.
+            assert len(flood) == 400 and set(flood) <= {"200", "503"} and flood.count("200") > 50 and "503" in flood, {code: flood.count(code) for code in set(flood)}
+            time.sleep(3)
             limited = curl("--resolve", f"*:80:{GATEWAY4}", "-o", "/dev/null", "-w", "%{http_code}\n", "http://shop[1-60].limited.test/").stdout.split()
             assert len(limited) == 60 and limited.count("429") > 30, {code: limited.count(code) for code in set(limited)}
             time.sleep(2)

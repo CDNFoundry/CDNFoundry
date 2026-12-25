@@ -42,7 +42,7 @@ dns_port = 0
 def docker(*arguments: str, stdin: str | None = None, timeout: int = 300) -> str:
     result = subprocess.run(["docker", *arguments], input=stdin, text=True, capture_output=True, timeout=timeout)
     if result.returncode != 0:
-        raise AssertionError(f"docker {' '.join(arguments[:3])} failed: {result.stderr.strip()[-2000:]}")
+        raise AssertionError(f"docker {' '.join(arguments[:3])} failed: {(result.stderr + result.stdout).strip()[-2000:]}")
     return result.stdout
 
 
