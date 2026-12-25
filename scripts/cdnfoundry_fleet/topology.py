@@ -542,11 +542,12 @@ def _peer_cache(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "",
-           links: dict[str, Any] | None = None) -> dict[str, Any]:
+           links: dict[str, Any] | None = None, not_wanted: dict[str, str] | None = None) -> dict[str, Any]:
     """The findings, the skipped rules, the next node, and the shared addresses of a design.
 
     `nameservers` is the answer of the control plane (`cdnf:dns:nameserver-addresses`), or None when it could not be read.
-    Without it the customer pair rule is skipped and the rest of the review runs.
+    Without it the customer pair rule is skipped and the rest of the review runs. `not_wanted` names rules the chosen design does
+    not apply to (a DNS-only design has no PoPs), with the reason shown in their place.
     """
     hardware = hardware or {}
     findings: list[dict[str, Any]] = []
@@ -577,6 +578,9 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:
         skipped.append({"rule": "hardware-minimum", "topic": RULE_TOPICS["hardware-minimum"], "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})
+    for rule, reason in (not_wanted or {}).items():
+        findings = [f for f in findings if f["rule"] != rule]
+        skipped.append({"rule": rule, "topic": RULE_TITLES[rule], "reason": reason})
     findings.sort(key=lambda f: (f["severity"] != ERROR, RULES.index(f["rule"])))
     return {"ok": not findings, "findings": findings, "skipped": skipped, "next_node": _next_node(findings), "addresses": _address_report(state), "install_paths": list(INSTALL_PATHS)}
 

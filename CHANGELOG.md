@@ -9,6 +9,14 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
+  list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
+  Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
+  `propose`, `assign` and `skip`, and on the Design page of Fleet web. See
+  [Choose and build a topology](docs/operations/choose-and-build-a-topology.md).
+- **Configuration changes in waves.** `apply-config` can roll a changed configuration out in the same waves as a release,
+  with the same halt, resume and rollback. It follows the rollout mode, so one host at a time stays the default. See
+  [Deploy a configuration change in waves](docs/operations/fleet-waves.md#deploy-a-configuration-change-in-waves).
 - **Verified crawlers.** A domain can let real search engine and AI crawlers skip the challenge. A crawler is recognized by its
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if

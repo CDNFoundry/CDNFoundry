@@ -297,6 +297,10 @@ again.
 **Where:** **Nodes**, then a node's name, under **Change without interrupting traffic**. The section is not shown for a
 control node: the **HA** page changes those.
 
+<Screenshot name="fleet-node-add" alt="The plan of adding a DNS node that is in the plan and not installed yet, with the Add this node button" />
+
+<Screenshot name="fleet-node-change" alt="The plans of removing an installed edge node and of changing its role, each with its confirmation field" />
+
 Each change shows its plan as numbered steps. When Fleet would refuse the change, the plan is replaced by
 "Not possible now:" and the reason, and the button is not shown.
 
@@ -542,7 +546,10 @@ check setting.
 Saving a feature changes the plan only. Nothing reaches a host until you deploy.
 
 Fleet renders the bundles it would send now, compares each one with the bundle that node last ran
-successfully, validates the new files on the node, and swaps them in, one node at a time. A change you
+successfully, validates the new files on the node, and swaps them in, one node at a time. When the
+[rollout mode](#rollout) is waves, the plan also lists the **Waves**, and the deploy runs
+[in waves](fleet-waves.md#deploy-a-configuration-change-in-waves); a halted one is shown at the top of this page, with
+**Resume the rollout** and **Return the changed hosts**. A change you
 saved earlier, even one saved by another command, is still found here until it is deployed.
 
 Choose **Show the plan** to read the changed hosts and, for each service, the minimum safe action,
@@ -649,6 +656,24 @@ A host's own page adds its full hardware card, trend lines, disks, interfaces, c
 with a **Logs** link, **Check this host**, and **Read hardware again**. The log page shows the
 last 300 lines of one container and can follow it every 5 seconds. Values after names such
 as token, secret, and password are hidden, and only containers the host reported can be read.
+
+## Design
+
+**Where:** **Nodes**, **Design**. **Who:** whoever runs Fleet web on the workstation.
+
+**Design** proposes a topology and keeps it as places that you fill with servers. It installs, moves, and removes nothing. The full walk-through is [Choose and build a topology](choose-and-build-a-topology.md).
+
+<Screenshot name="fleet-design" alt="The Fleet web Design page with a chosen design: its three stages, and its places by city, some filled by servers and some free." />
+
+1. Answer **Goal**, **Regions and cities**, **Must survive the loss of**, and the traffic questions, then press **Compare designs**.
+2. Read the designs side by side: servers of each role, what losing a host or a location does, and what is not covered. Press **Choose** under one. Replacing a design asks you to type `REPLACE`.
+3. The stages and the **Places** by location appear. Each place says **Free**, **Assigned**, **Installing**, **In service**, or **Skipped**. **Skip** leaves a free place out and **Take back** restores it.
+4. Under **Place a new server**, enter the node name, address, and location, then press **Propose a place**. Choose the **Place** and press **Add to this place**.
+5. Install the node with the command shown on its place, or on its node page.
+
+**Expected result:** the node is listed under **Nodes**, and its place reads **Assigned**, then **In service** after the install.
+
+**If it fails:** if Fleet cannot read the server's hardware, it says why; type **CPU cores** and **Memory in GB** instead. If saving the SSH login fails, add the Fleet key to the server, or untick **Read its hardware and save its login over SSH**.
 
 ## Topology
 
