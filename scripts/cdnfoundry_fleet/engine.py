@@ -692,7 +692,17 @@ class FleetEngine:
                 answer = self.nameserver_addresses()
             except (FleetError, KeyError, OSError) as exc:
                 problem = str(exc)[:200]
-        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem, links=last_status(self.work))
+        from .design import not_wanted
+
+        chosen = self.design_ops().load()
+        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem, links=last_status(self.work),
+                               not_wanted=not_wanted(chosen, self.state()) if chosen else None)
+
+    def design_ops(self) -> "DesignOps":
+        """The chosen design and its places (`topology suggest|choose|status|propose|assign|skip`)."""
+        from .design_ops import DesignOps
+
+        return DesignOps(self)
 
     def run_on(self, name: str, command: str) -> str:
         """Run a command in a node's deploy directory; raise FleetError on a non-zero exit."""
