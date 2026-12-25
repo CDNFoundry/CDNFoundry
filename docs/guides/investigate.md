@@ -189,6 +189,6 @@ who asked and administrators can read it. See the
   unavailable, and the rest of the page is shown. Choose a shorter time range, or look
   at one domain: search the domain or a URL of it, or open its
   [request logs](logs.md) and filter by client network or AS number.
-- The summary shares one 4 second time budget too. A table that did not finish in time
-  says so, and the others are shown.
+- The summary shares one 4 second time budget too. If the totals or the four tables did
+  not finish in time, they say so, and the rest is shown.
 - IP list comparison reads at most 100,000 entries and 2,000 rules.

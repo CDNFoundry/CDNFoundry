@@ -71,6 +71,10 @@ def main() -> None:
                 time.sleep(1)
             query(statement)
 
+        def refuse() -> None:
+            query("INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, security_action, security_reason, client_ip) "
+                  "VALUES (now(), 42, 'qualification.test', 'GET', '/', 403, 'block', 'waf_block', '198.51.100.7'), (now(), 0, 'unserved.test', 'GET', '/', 403, 'block', 'unknown_host', '198.51.100.8')")
+
         def verify(count: int) -> None:
             assert query('SELECT count() FROM cdnf.edge_events').stdout.strip() == str(count)
             assert query('SELECT sum(requests) FROM cdnf.edge_hourly', readonly=True).stdout.strip() == str(count)
@@ -79,11 +83,12 @@ def main() -> None:
         try:
             start(PREVIOUS)
             insert()
-            verify(1)
+            refuse()
+            verify(3)
             run('docker', 'stop', '--time', '30', name)
             run('docker', 'rm', name)
             start(current)
-            verify(1)
+            verify(3)
             # Every migration is idempotent: a second pass over a migrated database changes nothing and fails nothing.
             for _ in range(2):
                 for migration in sorted((ROOT / 'docker/clickhouse/migrations').glob('*.sql')):
@@ -91,8 +96,13 @@ def main() -> None:
                                              '--password', 'isolated-clickhouse', '--multiquery'],
                                             input=migration.read_text(), text=True, capture_output=True, timeout=60)
                     result.check_returncode()
+            # Refused requests stored before the upgrade are rolled up once, whatever the number of passes, and later ones by the view.
+            refused = 'SELECT domain_id, client_ip, hostname, sum(requests) FROM cdnf.refused_hourly GROUP BY 1, 2, 3 ORDER BY 1 FORMAT CSV'
+            assert query(refused).stdout.split() == ['0,"198.51.100.8","",1', '42,"198.51.100.7","qualification.test",1'], query(refused).stdout
+            refuse()
+            assert query(refused).stdout.split() == ['0,"198.51.100.8","",2', '42,"198.51.100.7","qualification.test",2'], query(refused).stdout
             insert()
-            verify(2)
+            verify(6)
             # The edge time to first byte and the latency rollup pair exist after the upgrade, and the views fill them. The event
             # inserted here has no edge time to first byte, so it is a row with no sample and never a zero.
             assert query("SELECT count() FROM system.columns WHERE database = 'cdnf' AND table = 'edge_events' AND name = 'edge_ttfb_ms'").stdout.strip() == '1'
@@ -104,9 +114,9 @@ def main() -> None:
                 if query('SELECT 1', check=False).returncode == 0:
                     break
                 time.sleep(1)
-            verify(2)
+            verify(6)
             print(json.dumps({'qualification': 'clickhouse_upgrade', 'previous': PREVIOUS, 'current': current,
-                              'schema_migrations': 'passed', 'latency_rollups': 'passed', 'data_continuity': 'passed',
+                              'schema_migrations': 'passed', 'latency_rollups': 'passed', 'refused_rollup': 'passed', 'data_continuity': 'passed',
                               'aggregate_queries': 'passed', 'readonly_permissions': 'passed', 'restart': 'passed'}))
         finally:
             run('docker', 'rm', '-f', name, check=False)
