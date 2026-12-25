@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BindsIntegerRouteKeys;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ChangeLogSnapshot extends Model
 {
+    use BindsIntegerRouteKeys;
+
     public $timestamps = false;
 
     protected $guarded = [];
