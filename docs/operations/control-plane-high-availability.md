@@ -261,8 +261,8 @@ For example, `control-1` and `app-1` answer the panel, and `control-2` is the st
 | Step | What happens to an application node |
 | --- | --- |
 | `add-standby` | Fleet first asks it to answer, and changes nothing if one does not. It is then deployed again. It reaches the control database on port `15432` and the queue Valkey on port `16379`, because the pair uses `5432` and `6379` for replication. Its requests are answered by the other nodes for that time. |
-| `demote`, `switchover` | Fleet stops its web server, workers, and scheduler before the databases become read-only. The demoted node also stops `application-listeners`, so an application node Fleet could not reach loses its path to it. |
-| `promote` | It gets no request from the new gateway until it was deployed against the new active node. |
+| `demote`, `switchover` | Fleet stops its web server, workers, and scheduler before the databases become read-only, and lets running jobs finish first. The demoted node also stops `application-listeners`, so an application node Fleet could not reach loses its path to it. |
+| `promote` | Fleet stops it first. Running jobs get 10 seconds, because their database is already gone, then they are stopped. It gets no request from the new gateway until it was deployed against the new active node. |
 | `remove-standby` | It is deployed again and uses ports `5432` and `6379`. |
 
 **When it fails:** if `demote` or `switchover` stops before the demotion is recorded, the application services of these nodes
