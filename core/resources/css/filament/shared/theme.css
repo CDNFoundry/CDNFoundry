@@ -3504,6 +3504,17 @@ button.cdn-outcome-bar:focus-visible {
     gap: var(--cdn-space-4);
 }
 
+.cdn-investigate-summary .cdn-investigate-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* Four tables make two rows of two; three in a row would leave the fourth alone and cut the names. */
+@media (min-width: 64rem) {
+    .cdn-investigate-summary .cdn-investigate-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 .cdn-investigate-summary-head {
     display: flex;
     flex-wrap: wrap;

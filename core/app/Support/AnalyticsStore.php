@@ -840,8 +840,8 @@ final class AnalyticsStore
     private const RULE_REASONS = "('custom_rule_block', 'custom_rule_rate_limited', 'platform_rule_block', 'platform_rule_rate_limited', 'virtual_patch_block', 'listed_network_block', 'waf_block', 'challenge_required', 'challenge_invalid', 'challenge_token_limited')";
 
     /**
-     * The rows one summary query may read: the most the telemetry profile allows. The query reads one small column of the rows
-     * it does not count, so its time limit is the bound that matters.
+     * The rows one summary query may read: the most the telemetry profile allows. Over all domains the rollup is read a month at
+     * a time, and stored events give one small column of each row that is not counted, so the time limit is the bound that matters.
      */
     private const REFUSED_MAX_ROWS = 50_000_000;
 
@@ -859,7 +859,7 @@ final class AnalyticsStore
         $rows = $this->query("SELECT multiIf(action != 'blocked', 'passed', reason IN ".self::CHALLENGED.", 'challenged', 'blocked') AS outcome, "
             .'sumIf(requests, interval_start >= {from:DateTime64}) AS shown, sumIf(requests, interval_start < {from:DateTime64}) AS earlier, sumIf(requests, interval_start = {from:DateTime64}) AS partial '
             ."FROM cdnf.security_hourly WHERE {$this->edgeScope($domain)} AND interval_start >= {day_before:DateTime64} AND interval_start < {to:DateTime64} GROUP BY outcome",
-            [...$this->parameters($range, $domain), 'day_before' => $range['from']->subDay()->format('Y-m-d H:i:s.u')]);
+            [...$this->parameters($range, $domain), 'day_before' => $range['from']->subDay()->format('Y-m-d H:i:s.u')], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]);
         $totals = array_fill_keys(['requests', 'blocked', 'challenged'], ['now' => 0, 'before' => 0]);
         foreach ($rows as $row) {
             foreach (['requests', (string) $row['outcome']] as $name) {
@@ -885,7 +885,7 @@ final class AnalyticsStore
 
         return $this->refusedRows($this->query("SELECT toString(asn) AS value, sumIf(requests, NOT {$challenged}) AS blocked, sumIf(requests, {$challenged}) AS challenged FROM cdnf.security_hourly "
             ."WHERE {$this->edgeScope($domain)} AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64} AND action = 'blocked' AND asn != 0 "
-            .'GROUP BY value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8}', [...$this->parameters(self::coveringHours($to->subDay(), $to), $domain), 'limit' => self::REFUSED_TOP]));
+            .'GROUP BY value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8}', [...$this->parameters(self::coveringHours($to->subDay(), $to), $domain), 'limit' => self::REFUSED_TOP], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]));
     }
 
     /**
