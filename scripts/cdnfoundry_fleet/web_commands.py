@@ -261,6 +261,7 @@ CHOICE_WORDS = {
 
 # Help for a field whose form gives none of its own, by its label. The same label means the same thing on every form.
 HINTS = {
+    "Node that takes the monitoring stack": "A monitoring node, or the control node to share its host.",
     "Active node private address": "Empty: Fleet reads the active node's only private address over SSH.",
     "Address of the new node": "The IP address or host name Fleet logs in to over SSH.",
     "Application server": "What serves the panels and the API of a control or application node. Not set: PHP-FPM.",
@@ -801,6 +802,11 @@ CLUSTERS = (
     command("monitoring-replace", "/clusters", "Monitoring: replace a member", "The new node must be installed.", "monitoring replace", *_monitoring_fields(),
             node_field("Node that takes its place", "observability,monitoring", "--with-node"), confirm="REPLACE", button="Replace"),
     command("monitoring-disable", "/clusters", "Monitoring: back to one instance", "Turns a service back into one instance.", "monitoring disable", *_monitoring_fields(member=False), confirm="DISABLE", button="Back to one"),
+    command("monitoring-move-plan", "/clusters", "Monitoring: show the plan to move the monitoring host", "Nothing runs. Lists what moves and which history does not.", "monitoring plan --change move",
+            node_field("Node that takes the monitoring stack", "monitoring,control", "--member"), Field("--failed", "The old monitoring host is dead", "check"), button="Show plan"),
+    command("monitoring-move", "/clusters", "Monitoring: move the monitoring host", "Moves Prometheus, Alertmanager, Grafana, Loki and ClickHouse. History is not copied. Run it again after you change the DNS records.", "monitoring move",
+            node_field("Node that takes the monitoring stack", "monitoring,control", "--member"), Field("--failed", "The old monitoring host is dead: do not contact it", "check"),
+            Field("--dns-ready", "The DNS records already point at the new node: do not check public DNS", "check"), confirm="MOVE", button="Move"),
     command("monitoring-configure", "/clusters", "Monitoring: size the Prometheus members", "Run Deploy the changes afterwards.", "monitoring configure",
             Field("--retention-days", "Days of detail in a region", "number", placeholder="15"), Field("--retention-gb", "Most disk in a region (GB)", "number", placeholder="50"),
             Field("--regional-memory-mb", "Memory of a regional Prometheus (MB)", "number", placeholder="4096"), Field("--central-memory-mb", "Memory of a central Prometheus (MB)", "number", placeholder="2048"), button="Save"),

@@ -21,7 +21,7 @@ from typing import Any
 
 import yaml
 
-from . import network
+from . import ha, network
 from .common import ValidationError
 from .object_store import LifecyclePlan, PlanStep
 
@@ -253,6 +253,104 @@ def validate(state: dict[str, Any]) -> None:
         if value in addresses:
             raise ValidationError(f"{name} and {addresses[value]} have the same private address")
         addresses[value] = name
+
+
+# -- moving the monitoring host ----------------------------------------------------------------------------
+
+# The services of the monitoring host's own stack. Node exporter, the log collector and the control gateway are not part of it.
+STACK = ("prometheus", "blackbox", "alertmanager", "grafana", "grafana-bootstrap", "grafana-plugins-init", "grafana-control-db-provision",
+         "loki", "loki-data-init", "vector", "telemetry-gateway", "clickhouse", "clickhouse-migrate")
+
+
+def logs_move(state: dict[str, Any], target: str) -> bool:
+    """Central logs run beside the monitoring stack, so the log host follows it. A logs endpoint of your own stays as it is."""
+    logs = state["features"]["logs"]
+    wanted = logs["mode"] == "centralized" or logs.get("host") == monitoring_host(state)
+    return wanted and not logs.get("endpoint") and logs.get("host") != target
+
+
+def moved(state: dict[str, Any], target: str, *, failed: bool = False) -> dict[str, Any]:
+    """The inventory with the monitoring stack on `target`. Only the features a move changes differ."""
+    candidate = copy.deepcopy(state)
+    old = monitoring_host(state)
+    colocated = state["nodes"][target]["role"] == "control"
+    monitoring = {"mode": "colocated" if colocated else "dedicated", "host": None if colocated else target}
+    retired = {*state["features"]["monitoring"].get("retired", []), old} - {None, target}
+    if retired := sorted(name for name in retired if state["nodes"].get(name, {}).get("role") == "monitoring"):
+        monitoring["retired"] = retired
+    candidate["features"]["monitoring"] = monitoring
+    if logs_move(state, target):
+        candidate["features"]["logs"] = {**state["features"]["logs"], "host": target}
+    if failed and old and old != target:
+        candidate["nodes"][old]["enabled"] = False
+    return candidate
+
+
+def plan_move(state: dict[str, Any], target: str | None, *, installed: set[str] | frozenset[str], reachable: set[str] | frozenset[str],
+              failed: bool = False) -> LifecyclePlan:
+    plan = LifecyclePlan("move monitoring to", str(target))
+    old = monitoring_host(state)
+
+    def refuse(reason: str) -> LifecyclePlan:
+        plan.refusal = reason
+        return plan
+
+    node = state["nodes"].get(target or "")
+    if node is None:
+        return refuse(f"{target} is not in the plan. Add it with add-node and save its login with node-ssh first")
+    if old is None:
+        return refuse("Monitoring is off, so there is nothing to move: turn it on with configure-monitoring")
+    if node["role"] not in {"monitoring", "control"}:
+        return refuse(f"The monitoring stack runs on a monitoring node or on the control node, not on the {node['role']} node {target}")
+    if not node.get("enabled", True):
+        return refuse(f"{target} is disabled")
+    if target == old and not logs_move(state, target):
+        return refuse(f"{target} is already the monitoring host, and central logs are on it")
+    if duties_of := duties(state, str(target)):
+        return refuse(f"{target} is a monitoring member ({', '.join(duties_of)}). Remove it first with `monitoring remove --service {duties_of[0]} --member {target}`")
+    # ClickHouse cluster servers keep their data wherever they are; a monitoring host that is one holds rows of its own.
+    cluster_members = {*((state["features"].get("clickhouse_cluster") or {}).get("replicas") or {}),
+                       *((state["features"].get("clickhouse_cluster") or {}).get("keepers") or {})}
+    if target != old and old in cluster_members:
+        return refuse(f"{old} is also a member of the ClickHouse cluster. Take it out first with `clickhouse replace`, which copies its data")
+    owner = ha.telemetry_owner(state)
+    if node["role"] == "control" and owner not in (None, target):
+        return refuse(f"With a standby control node, colocated monitoring runs on {owner}, not on {target}")
+    if failed and target != old and state["nodes"][old]["role"] != "monitoring":
+        return refuse("--failed is for a dead monitoring host. A dead control node is handled by the `control` commands")
+    if target not in reachable:
+        return refuse(f"No SSH login is saved for {target}; run node-ssh first")
+    if target != old and not failed and old not in reachable:
+        return refuse(f"No SSH login is saved for {old}, so its services could not be stopped; run node-ssh first")
+    try:
+        candidate = moved(state, str(target), failed=failed)
+        validate(candidate)
+    except ValidationError as exc:
+        return refuse(str(exc))
+
+    if target == old:
+        plan.steps = [PlanStep(f"point central logs at {target}, where Loki already runs, and apply the configuration", "no data moves")]
+        return plan
+    operator = state["global"]["operator_domain"]
+    clustered = bool((state["features"].get("clickhouse_cluster") or {}).get("replicas"))
+    stores = "Prometheus metrics, Alertmanager silences, Grafana's own database (users, and dashboards made in Grafana)"
+    if state["features"]["logs"]["mode"] == "centralized":
+        stores += ", Loki logs"
+    if not clustered:
+        stores += ", and ClickHouse (request, security and DNS events and their rollups, so panel analytics start empty)"
+    plan.steps = [
+        PlanStep(f"{'start' if target in installed else 'install and start'} the monitoring stack on {target}", f"{old} keeps serving"),
+        PlanStep(f"check that Prometheus, Alertmanager, Grafana, Loki{'' if clustered else ' and ClickHouse'} answer on {target}"),
+        PlanStep(f"wait until grafana.{operator} and telemetry.{operator} point at {target} in DNS and {target} serves a certificate for them",
+                 "you change the DNS records; run the same command again after that"),
+        PlanStep("apply the configuration to the other hosts", "collectors, firewall rules and scrape targets move to the new host"),
+        PlanStep(f"check {target} again" + ("" if failed else f", then stop the monitoring services on {old}"),
+                 f"{old} is marked failed and is not contacted" if failed else "containers are removed, named volumes are kept"),
+        PlanStep(f"history is NOT copied: {stores}", f"it stays in the volumes on {old} until you delete them; moving back uses it again"),
+    ]
+    if clustered:
+        plan.steps.append(PlanStep("ClickHouse runs as a cluster on its own servers: it is not moved and its history stays readable"))
+    return plan
 
 
 # -- plans -------------------------------------------------------------------------------------------------

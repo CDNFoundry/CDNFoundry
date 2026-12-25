@@ -291,11 +291,13 @@ def parser() -> argparse.ArgumentParser:
     columns.add_argument("--after-days", type=int, help="cold-storage: parts older than this move to the S3 service (default 30)")
     columns.add_argument("--memory-mb", type=int, help="configure: the memory limit of each ClickHouse server (default 4096)")
 
-    watching = sub.add_parser("monitoring", parents=[command_common], help="Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`)")
-    watching.add_argument("monitoring_action", choices=["status", "plan", "add", "remove", "replace", "disable", "configure", "rollback"], help="status shows the members; plan shows what a change would do; add, remove, replace and disable run it; configure sets retention and memory; rollback undoes the last unfinished change")
-    watching.add_argument("--change", choices=["add", "remove", "replace", "disable"], help="plan: which change to show")
+    watching = sub.add_parser("monitoring", parents=[command_common], help="Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), move the monitoring host and the central logs on it to another node (`move`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`)")
+    watching.add_argument("monitoring_action", choices=["status", "plan", "add", "remove", "replace", "disable", "move", "configure", "rollback"], help="status shows the members; plan shows what a change would do; add, remove, replace, disable and move run it; configure sets retention and memory; rollback undoes the last unfinished change")
+    watching.add_argument("--change", choices=["add", "remove", "replace", "disable", "move"], help="plan: which change to show")
     watching.add_argument("--service", choices=sorted(MONITORING_SERVICES), help="prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host")
-    watching.add_argument("--member", help="the node to add, remove or replace")
+    watching.add_argument("--member", help="the node to add, remove or replace; move: the monitoring or control node that takes the monitoring stack")
+    watching.add_argument("--failed", action="store_true", help="move: the old monitoring host is dead, so it is disabled and not contacted")
+    watching.add_argument("--dns-ready", action="store_true", help="move: you have pointed the grafana and telemetry names at the new host, so do not check them in public DNS")
     watching.add_argument("--with-node", help="replace: the node that takes its place; it must be installed")
     watching.add_argument("--region", help="prometheus: the region of the pair (default the node's region)")
     watching.add_argument("--retention-days", type=int, help="configure: days of detail a regional Prometheus keeps (default 15)")
@@ -1574,6 +1576,8 @@ def _monitoring(args: argparse.Namespace, engine: Any) -> int:
         print(json.dumps(ops.rollback(), sort_keys=True))
         return EXIT_OK
     change = args.change if action == "plan" else action
+    if change == "move":
+        return _monitoring_move(args, ops, show_only=action == "plan")
     if not change or not args.service:
         raise ValidationError(f"monitoring {action} needs --service" + (" and --change" if action == "plan" else ""))
     if change != "disable" and not args.member:
@@ -1595,6 +1599,21 @@ def _monitoring(args: argparse.Namespace, engine: Any) -> int:
     else:
         result = ops.disable(args.service, region=args.region)
     print(json.dumps(result, sort_keys=True))
+    return EXIT_OK
+
+
+def _monitoring_move(args: argparse.Namespace, ops: Any, *, show_only: bool) -> int:
+    if not args.member:
+        raise ValidationError("monitoring move needs --member, the node that takes the monitoring stack")
+    plan = ops.plan_move(args.member, failed=args.failed)
+    for line in plan.describe():
+        print(line, file=sys.stdout if show_only else sys.stderr)
+    if show_only:
+        return EXIT_OK if not plan.refusal else EXIT_VALIDATION
+    if plan.refusal:
+        raise ValidationError(plan.refusal)
+    _confirm(args, f"Move monitoring to {args.member}; its history is not copied")
+    print(json.dumps(ops.move(args.member, failed=args.failed, dns_ready=args.dns_ready), sort_keys=True))
     return EXIT_OK
 
 

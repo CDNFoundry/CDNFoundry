@@ -30,6 +30,7 @@ Use `multi-region-fleet.json` when control, DNS, edge, and monitoring roles are 
 - `validate` and `doctor`: fail closed on invalid topology, missing prerequisites, or broken Compose.
 - `add-node`, `update-node`, `remove-node`: mutate bounded host inventory under a lock.
 - `configure-monitoring`, `configure-logs`, `configure-backups`: update typed feature state.
+- `monitoring move`: move the monitoring host and the central logs of an installed fleet, with a plan and a rollback.
 - `configure-edge-registration`: import a control-plane-issued UUID and one-time token from a protected file.
 - `clear-edge-bootstrap-token`: remove a consumed token before rerendering.
 - `render`: deterministically replace complete node bundles while retaining `.previous`.

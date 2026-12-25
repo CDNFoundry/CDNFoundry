@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class FleetRollout extends Model
 {
@@ -42,9 +43,23 @@ class FleetRollout extends Model
         return $this->belongsTo(FleetRelease::class, 'previous_release_id');
     }
 
+    /** @return HasMany<FleetRolloutEdge, $this> */
     public function edges(): HasMany
     {
         return $this->hasMany(FleetRolloutEdge::class);
+    }
+
+    /**
+     * Whether the failed edges stay within the error limit. A failed canary or a failed rollback edge is never tolerated.
+     *
+     * @param  Collection<int, FleetRolloutEdge>  $edges
+     */
+    public function toleratesFailures(Collection $edges): bool
+    {
+        $failed = $edges->where('status', 'failed');
+
+        return $this->status !== 'rolling_back' && ! $failed->contains('wave', 1)
+            && 100 * $failed->count() <= $this->maximum_error_percent * $edges->count();
     }
 
     protected function casts(): array

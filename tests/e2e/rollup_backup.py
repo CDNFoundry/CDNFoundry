@@ -137,7 +137,7 @@ def main() -> int:
         print("   the rollups were restored into empty tables with identical totals; a second restore was refused")
     finally:
         for name in ("clickhouse", "postgres"):
-            docker("rm", "-f", f"cdnf-rollup-{name}", check=False)
+            docker("rm", "-fv", f"cdnf-rollup-{name}", check=False)
         docker("network", "rm", NETWORK, check=False)
     print("rollup_backup=passed")
     return 0

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\ChangeLogSnapshot;
 use RuntimeException;
 
 final class ArtifactSigner
@@ -49,6 +50,24 @@ final class ArtifactSigner
         $key = sodium_hex2bin($publicKey ?? self::publicKey());
 
         return sodium_crypto_sign_verify_detached($signatureBytes, self::segmentMessage($digest, $firstSequence, $lastSequence, $previousDigest), $key);
+    }
+
+    /** Sign one full snapshot: its digest, the sequence it stands for, and the digest of the segment that ends there. */
+    public static function signSnapshot(string $digest, int $sequence, string $segmentDigest): string
+    {
+        return self::sign(self::snapshotMessage($digest, $sequence, $segmentDigest));
+    }
+
+    /** Whether a stored snapshot is signed with the current key. */
+    public static function verifySnapshot(ChangeLogSnapshot $snapshot): bool
+    {
+        return sodium_crypto_sign_verify_detached(sodium_hex2bin($snapshot->signature),
+            self::snapshotMessage($snapshot->digest, (int) $snapshot->sequence, $snapshot->segment_digest), sodium_hex2bin(self::publicKey()));
+    }
+
+    private static function snapshotMessage(string $digest, int $sequence, string $segmentDigest): string
+    {
+        return "change-log-snapshot|{$digest}|{$sequence}|{$segmentDigest}";
     }
 
     private static function segmentMessage(string $digest, int $firstSequence, int $lastSequence, ?string $previousDigest): string

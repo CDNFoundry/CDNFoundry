@@ -1977,30 +1977,12 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
 			identifier: property.notFound
-			count: 3
+			count: 2
 			path: app/Jobs/AdvanceFleetRollout.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$last_heartbeat_at\.$#'
 			identifier: property.notFound
-			count: 1
-			path: app/Jobs/AdvanceFleetRollout.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Support\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:each\(\) expects callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: mixed, Closure\(App\\Models\\FleetRolloutEdge\)\: void given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/AdvanceFleetRollout.php
-
-		-
-			message: '#^Parameter \#1 \$key of method Illuminate\\Database\\Eloquent\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:contains\(\) expects \(callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: bool\)\|Illuminate\\Database\\Eloquent\\Model\|int\|string, Closure\(App\\Models\\FleetRolloutEdge\)\: bool given\.$#'
-			identifier: argument.type
-			count: 2
-			path: app/Jobs/AdvanceFleetRollout.php
-
-		-
-			message: '#^Parameter \#1 \$key of method Illuminate\\Support\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:every\(\) expects \(callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: bool\)\|Illuminate\\Database\\Eloquent\\Model\|string, Closure\(App\\Models\\FleetRolloutEdge\)\: bool given\.$#'
-			identifier: argument.type
 			count: 1
 			path: app/Jobs/AdvanceFleetRollout.php
 

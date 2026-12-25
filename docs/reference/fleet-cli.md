@@ -499,13 +499,15 @@ Certificates for the control, grafana, and telemetry names.
 
 ## monitoring
 
-Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`).
+Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), move the monitoring host and the central logs on it to another node (`move`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`).
 
 | Option | Meaning |
 | --- | --- |
-| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`, `disable`) |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`, `disable`, `move`) |
 | `--service` `SERVICE` | prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host (one of `alertmanager`, `central`, `grafana`, `loki`, `prometheus`) |
-| `--member` `MEMBER` | the node to add, remove or replace |
+| `--member` `MEMBER` | the node to add, remove or replace; move: the monitoring or control node that takes the monitoring stack |
+| `--failed` | move: the old monitoring host is dead, so it is disabled and not contacted |
+| `--dns-ready` | move: you have pointed the grafana and telemetry names at the new host, so do not check them in public DNS |
 | `--with-node` `WITH_NODE` | replace: the node that takes its place; it must be installed |
 | `--region` `REGION` | prometheus: the region of the pair (default the node's region) |
 | `--retention-days` `RETENTION_DAYS` | configure: days of detail a regional Prometheus keeps (default 15) |
