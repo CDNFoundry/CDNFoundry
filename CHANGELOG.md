@@ -9,6 +9,10 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Application nodes and Octane mode with a two-node control plane.** Both were refused. Application nodes now work with
+  whichever control node is active: `control promote` and `switchover` move them, and the gateway uses a node only after it
+  was deployed against the new active one. `control follow` moves a node a promotion could not reach. See
+  [Application nodes beside the pair](docs/operations/control-plane-high-availability.md#application-nodes-beside-the-pair).
 - **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
   list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
   Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
@@ -60,6 +64,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- A demoted or standby control node now also stops the `notifier` and `log-pusher` workers, which kept taking jobs from
+  its queues.
 - **A full restore works when the backup was taken while the platform was frozen.** The step that publishes the restored state
   was refused by the freeze, so the restore stopped there.
 - **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because

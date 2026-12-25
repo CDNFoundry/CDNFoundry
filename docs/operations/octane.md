@@ -25,7 +25,7 @@ The price is memory. The PHP container used 474 MiB with Octane against 97 MiB w
 
 ## Who needs it
 
-Turn it on if people find the panel or your API clients find the API slow, and the host has 1 GB of memory to spare. Leave it off on a small host, on a fleet where the panel is used now and then, and with a two-node control plane, which does not support it. It does nothing for the speed of your websites: visitor traffic never passes through the panel application.
+Turn it on if people find the panel or your API clients find the API slow, and the host has 1 GB of memory to spare. Leave it off on a small host and on a fleet where the panel is used now and then. It does nothing for the speed of your websites: visitor traffic never passes through the panel application.
 
 ## What changes
 
@@ -97,7 +97,7 @@ When the container stops, it first waits until no request is running, for at mos
 
 ## Limits of the mode
 
-- It cannot be used with [a two-node control plane](control-plane-high-availability.md). Fleet refuses it.
+- With [a two-node control plane](control-plane-high-availability.md) you set the mode on each control node. A standby runs neither a web server nor Octane; `demote` stops Octane with the other application services, and `promote` starts it on the new active node. A node in FPM mode can stand by for a node in Octane mode, and the other way round.
 - Fleet offers it for control and application nodes only.
 - The number of workers and their limits are fixed.
 

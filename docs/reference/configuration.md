@@ -346,7 +346,7 @@ the supported host collector.
 | `EDGE_CONTROL_URL` | edge agent | Public mutual-TLS control URL |
 | `EDGE_CONTROL_ADDRESSES` | edge agent | Optional comma-separated seed of at most two control IP addresses, dialed in order under the `EDGE_CONTROL_URL` hostname. Control's signed address list replaces it. Empty uses the hostname's DNS answer |
 | `CONTROL_NODE_NAME` | control, two-node only | This node's name as recorded in `control_plane_state.active_node`; empty on a single node |
-| `CONTROL_PEER_ADDRESSES` | control, two-node only | The other control node's public addresses, asked for `/control-state` under the control hostname before this node starts; empty on a single node |
+| `CONTROL_PEER_ADDRESSES` | control, two-node only | The other control node's public addresses, asked for `/control-state` under the control hostname before this node starts; empty on a single node. Fleet also sets it on [application nodes](../operations/application-nodes.md) of a two-node control plane, with both control nodes |
 | `APPLICATION_NODE_NAME` | control, application | This node's name in the scheduler election. Empty, the default, means a single node: no election, and minute commands run in the scheduler. Fleet sets it when [application nodes](../operations/application-nodes.md) exist |
 | `CDNF_APPLICATION_SERVER` | control, application | `fpm` (default) or `octane`. Only the `octane` service sets `octane`; do not set it in `.env.prod`. See [Octane mode](../operations/octane.md) |
 | `OCTANE_LISTEN_ALIAS` | `octane` service | The private network name the server listens on. The Compose release sets it |

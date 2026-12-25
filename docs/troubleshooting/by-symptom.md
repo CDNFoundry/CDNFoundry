@@ -308,7 +308,7 @@ extra node first, then remove or replace the old one.
 10. `would be used by edges before it holds the change log`: add the hub with `add-node --draining`.
 11. `No enabled control node`: the control plane must publish DNS for a PoP. Enable the control node first.
 12. `has no private address`, `is not a private address`, or `have the same private address`: turn the [private network](../operations/node-connections.md) on with `network apply`, or set each node's own address with `update-node --private-address`.
-13. `Application nodes and a two-node control plane do not work together yet`: remove the standby, or the application nodes.
+13. With a two-node control plane, `control status` lists `application_pending`: a promotion could not move those nodes, and the gateway leaves them out. When they answer, run `cdnfoundry-fleet control follow`.
 14. `does not answer its health check, so ... stays`: repair the control node's `web` and `core` first, then remove the application node.
 15. `is already behind the gateway`: the node is added already.
 
