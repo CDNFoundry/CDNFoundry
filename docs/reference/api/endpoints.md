@@ -157,6 +157,9 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/domains/{domain}/security/jwt-validation` | Delete security JWT validation | Required | Supported | `delete.domains.domain.security.jwt-validation` |
 | `GET` | `/domains/{domain}/security/jwt-validation` | Get security JWT validation | Required | No | `get.domains.domain.security.jwt-validation` |
 | `PUT` | `/domains/{domain}/security/jwt-validation` | Update security JWT validation | Required | Supported | `put.domains.domain.security.jwt-validation` |
+| `DELETE` | `/domains/{domain}/security/listed-networks` | Turn listed network actions off | Required | Supported | `delete.domains.domain.security.listed-networks` |
+| `GET` | `/domains/{domain}/security/listed-networks` | Get the listed network choice | Required | No | `get.domains.domain.security.listed-networks` |
+| `PUT` | `/domains/{domain}/security/listed-networks` | Choose what happens to listed networks | Required | Supported | `put.domains.domain.security.listed-networks` |
 | `GET` | `/domains/{domain}/security/mitigations` | List security mitigations | Required | No | `get.domains.domain.security.mitigations` |
 | `GET` | `/domains/{domain}/security/platform-rulesets` | List platform rulesets for the domain | Required | No | `get.domains.domain.security.platform-rulesets` |
 | `DELETE` | `/domains/{domain}/security/presets/hotlink` | Delete presets hotlink | Required | Supported | `delete.domains.domain.security.presets.hotlink` |

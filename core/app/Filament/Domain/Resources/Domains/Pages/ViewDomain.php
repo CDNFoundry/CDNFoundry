@@ -22,6 +22,7 @@ use App\Http\Controllers\DetectionSettingsController;
 use App\Http\Controllers\DnsDeploymentController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\JwtValidationController;
+use App\Http\Controllers\ListedNetworkSettingsController;
 use App\Http\Controllers\RawRequestRowsController;
 use App\Http\Controllers\SafeUploadController;
 use App\Http\Controllers\SecurityAlertController;
@@ -60,6 +61,7 @@ use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
 use App\Support\SensitiveDataCheckData;
+use App\Support\ThreatLists\ListedNetworks;
 use App\Support\UploadedCertificate;
 use App\Support\VirtualPatches;
 use Filament\Actions\Action;
@@ -75,6 +77,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Section;
@@ -720,6 +723,36 @@ class ViewDomain extends ViewRecord
                     $this->record->refresh();
                     Notification::make()->success()->title('Verified crawlers saved')->body('The edges apply the choice within a few minutes.')->send();
                 }),
+            Action::make('listedNetworks')->label('Listed networks')->icon('phosphor-list-magnifying-glass')->extraAttributes(['data-testid' => 'listed-networks-action'])
+                ->visible(fn (): bool => ListedNetworks::enabled() || $this->domain()->listed_networks !== null)
+                ->modalHeading('Act on visitors from listed networks')
+                ->modalDescription(fn (): string => (ListedNetworks::enabled() ? '' : 'The administrator has turned these actions off, so this choice has no effect now. ')
+                    .'Spamhaus DROP lists networks that are hijacked or leased to criminal operations. A visitor your rules allow and a verified crawler are never acted on.')
+                ->extraModalFooterActions(fn (): array => $this->turnOffAction('listed_networks', ListedNetworkSettingsController::class, 'Listed networks turned off', 'Turn off'))
+                ->schema([
+                    TextEntry::make('recent')->label('Matched in the last '.ListedNetworks::PREVIEW_DAYS.' days')
+                        ->visible(fn (): bool => $this->domain()->listed_networks !== null)
+                        ->state(function (): string {
+                            $matches = ListedNetworks::recentMatches($this->domain());
+
+                            return $matches === null ? 'Not available now' : number_format($matches).' '.str('request')->plural($matches);
+                        })->extraEntryWrapperAttributes(['data-testid' => 'listed-networks-recent']),
+                    Select::make('action')->label('A visitor from a listed network')->required()->selectablePlaceholder(false)
+                        ->options(['log' => 'Log', 'challenge' => 'Challenge', 'block' => 'Block'])
+                        ->helperText(fn (): ?string => $this->domain()->listed_networks === null ? 'Start with Log. This sheet then shows how many requests Challenge or Block would affect.' : null),
+                ])->fillForm(fn (): array => $this->record->listed_networks ?? ['action' => 'log'])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(ListedNetworkSettingsController::class)->update(request()->merge($data), $this->domain());
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn (array $messages, string $field): array => ["mountedActions.0.data.$field" => $messages])->all());
+                    } catch (HttpException $exception) {
+                        Notification::make()->danger()->title('Nothing was changed')->body($exception->getMessage())->persistent()->send();
+                        $action->halt();
+                    }
+                    $this->record->refresh();
+                    Notification::make()->success()->title('Listed networks saved')->body('The edges apply the choice within a few minutes.')->send();
+                }),
             Action::make('virtualPatches')->label('Virtual patches')->icon('phosphor-bandaids')->extraAttributes(['data-testid' => 'virtual-patches-action'])
                 ->visible(fn (): bool => VirtualPatches::enabled() || $this->domain()->virtual_patches !== null)
                 ->modalHeading('Watch for requests that exploit known vulnerabilities')
@@ -1033,12 +1066,12 @@ class ViewDomain extends ViewRecord
         ];
         // Long forms open as a right-side sheet; a form of one or two fields opens as a small centered dialog.
         $sheets = ['explainCache', 'importZone', 'proxyDefaults', 'cacheSettings', 'uploadCertificate', 'securitySettings', 'wafProfile', 'safeUpload', 'credentialCheck', 'sensitiveDataCheck', 'aiProtection', 'apiSchema', 'jwtValidation', 'clientSecurity', 'virtualPatches'];
-        $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'crawlers', 'startIncident', 'startMaintenance', 'rollbackProxy'];
+        $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'crawlers', 'listedNetworks', 'startIncident', 'startMaintenance', 'rollbackProxy'];
 
         // Every form names what its button does; a generic "Submit" never shows.
         $submit = ['importZone' => 'Import', 'uploadCertificate' => 'Upload', 'tlsMode' => 'Save', 'developmentMode' => 'Turn on', 'startMaintenance' => 'Start maintenance',
             'moveEdgePool' => 'Move', 'rollbackProxy' => 'Roll back', 'proxyDefaults' => 'Save', 'cacheSettings' => 'Save', 'securitySettings' => 'Save', 'wafProfile' => 'Save', 'safeUpload' => 'Save',
-            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'crawlers' => 'Save', 'virtualPatches' => 'Save', 'rawRequestRows' => 'Save'];
+            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'crawlers' => 'Save', 'virtualPatches' => 'Save', 'listedNetworks' => 'Save', 'rawRequestRows' => 'Save'];
 
         // Before the nameservers are verified only the delegation, the DNS records, and the domain itself can be changed.
         $beforeVerification = ['verifyNameservers', 'forceVerifyNameservers', 'importZone', 'exportZone', 'activate', 'disable', 'deleteDomain'];

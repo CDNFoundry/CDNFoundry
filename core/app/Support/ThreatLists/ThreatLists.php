@@ -217,7 +217,7 @@ final class ThreatLists
     }
 
     /** An address as text that sorts in numeric order: its family and 32 hexadecimal digits. */
-    private static function number(string $address): string
+    public static function number(string $address): string
     {
         $packed = (string) inet_pton($address);
 

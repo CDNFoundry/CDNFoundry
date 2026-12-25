@@ -42,6 +42,7 @@ use App\Support\PurgeLog;
 use App\Support\RuntimeVersions;
 use App\Support\SecurityConfig;
 use App\Support\SharedKeyEpochs;
+use App\Support\ThreatLists\ListedNetworks;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -590,7 +591,18 @@ class EdgeAgentController extends Controller
      */
     public function crawlerRanges(Request $request, CrawlerRanges $ranges): JsonResponse
     {
-        $encoded = ArtifactSigner::encode($ranges->document());
+        return self::dataSet($request, $ranges->document(), ArtifactSigner::CRAWLER_RANGES_SCOPE);
+    }
+
+    /** The networks of the public lists domains may act on, sent like the crawler data set. */
+    public function listedNetworks(Request $request): JsonResponse
+    {
+        return self::dataSet($request, ListedNetworks::document(), ArtifactSigner::LISTED_NETWORKS_SCOPE);
+    }
+
+    private static function dataSet(Request $request, array $document, string $scope): JsonResponse
+    {
+        $encoded = ArtifactSigner::encode($document);
         $checksum = hash('sha256', $encoded);
         if (hash_equals($checksum, (string) $request->query('checksum', ''))) {
             return response()->json(['unchanged' => true, 'checksum' => $checksum]);
@@ -600,7 +612,7 @@ class EdgeAgentController extends Controller
         return response()->json([
             'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
             'expires_at' => $expiresAt,
-            'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::CRAWLER_RANGES_SCOPE, $checksum, 0, $expiresAt),
+            'delivery_signature' => ArtifactSigner::signDelivery($scope, $checksum, 0, $expiresAt),
         ]);
     }
 

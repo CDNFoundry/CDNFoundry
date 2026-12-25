@@ -186,12 +186,13 @@ return [
         ],
         'threat_lists' => [
             'label' => 'Public threat lists',
-            'description' => 'Lists downloaded to this platform and compared locally, so no searched value or visitor address is sent to a list provider. They label results and block nothing.',
+            'description' => 'Lists downloaded to this platform and compared locally, so no searched value or visitor address is sent to a list provider. They label results. A visitor is acted on only when actions are on here and a domain chose one.',
             'fields' => [
                 'tor_exits' => ['type' => 'boolean', 'label' => 'Tor exit relays (Tor Project, CC0)', 'default' => false, 'description' => 'Downloaded from onionoo.torproject.org every 6 hours.', 'rules' => ['required', 'boolean']],
                 'spamhaus_drop' => ['type' => 'boolean', 'label' => 'Spamhaus DROP (hijacked and criminal networks)', 'default' => false, 'description' => 'Downloaded from spamhaus.org once a day, under the DROP terms, with credit to The Spamhaus Project.', 'rules' => ['required', 'boolean']],
                 'phishing_database' => ['type' => 'boolean', 'label' => 'Phishing.Database (phishing domains and links, MIT)', 'default' => false, 'description' => 'Downloaded from phish.co.za once a day, about 15 MB and 450,000 entries kept in the control database.', 'rules' => ['required', 'boolean']],
-                'stale_after_hours' => ['type' => 'integer', 'label' => 'List stale threshold (hours)', 'default' => 72, 'description' => 'A list whose last successful download is older than this is still used and is marked as old.', 'rules' => ['required', 'integer', 'between:12,720']],
+                'edge_actions' => ['type' => 'boolean', 'label' => 'Let domains act on listed networks', 'default' => false, 'description' => 'Sends the Spamhaus DROP networks to the edges, so each domain can choose to log, challenge or block visitors from them. When off, every such action stops within a few minutes.', 'rules' => ['required', 'boolean']],
+                'stale_after_hours' => ['type' => 'integer', 'label' => 'List stale threshold (hours)', 'default' => 72, 'description' => 'A list whose last successful download is older than this is marked as old. It still labels results, and the edges stop acting on it, counted in whole days.', 'rules' => ['required', 'integer', 'between:12,720']],
             ],
         ],
         'log_push' => [

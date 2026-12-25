@@ -61,7 +61,7 @@ delivered, protected, or cached yet.
 | **Delegation** | Nameservers, verification, claim, checks, registration expiry | **Verify nameservers** (at the top while unverified) | [Domains list and onboarding](domains.md#verify-the-nameservers) |
 | **DNS deployment** | Each DNS cluster's desired and active zone revision | **Reconcile**, **Import zone**, **Export zone** | [DNS](../../guides/dns.md) |
 | **Delivery** | Placement, revisions, proxy settings, last failure. **Request rows** appears when your administrator keeps a [sample of request rows](../../guides/logs.md#which-requests-are-kept) | **Proxy settings**, **Maintenance**, and in a menu **Roll back** | [Proxy and origins](../../guides/proxy-and-origins.md) |
-| **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, verified crawlers, virtual patches, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
+| **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, verified crawlers, listed networks, virtual patches, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
 | **TLS** | Mode, certificate status, names, expiry, fingerprint, managed order | **Mode**, **Upload certificate**, and in a menu **Renew**, **Reissue**, **Remove custom certificate** | [TLS](../../guides/tls.md) |
 | **Cache** | Cache policy, purge epoch, development mode | **Settings**, **Explain**, **Purge**, **Development mode** | [Cache](../../guides/cache.md) |
 
@@ -103,6 +103,24 @@ the administrator*.
 
 A verified crawler skips the challenge only. To stop using the setting, open the sheet and choose **Turn off**. See
 [Verified crawlers](../../guides/security.md#verified-crawlers).
+
+## Listed networks
+
+Choose what happens to visitors from networks that are known to be stolen or run by criminals.
+
+**Who:** you have edit rights, and your administrator has turned these actions on. Otherwise the row reads *Not turned on by the
+administrator*.
+
+1. On the **Protection** card, choose **Set up** on the **Listed networks** row, or **Edit** when it is set.
+2. Leave **A visitor from a listed network** on **Log** and choose **Save**. Nobody is refused yet.
+3. After some days, open the sheet again and read **Matched in the last 7 days**. That is how many requests **Challenge** or
+   **Block** would have caught.
+4. Choose **Challenge** or **Block**, then **Save**. It took effect when the row reads *Challenging* or *Blocking* and **Latest
+   change** shows *Live*.
+
+<Screenshot name="app-listed-networks" alt="The listed networks sheet of a domain with the action for a visitor from a listed network set to Log." caption="Listed networks. Start with Log, which refuses nobody." />
+
+To stop, open the sheet and choose **Turn off**. See [Listed networks](../../guides/security.md#listed-networks).
 
 ## Virtual patches
 

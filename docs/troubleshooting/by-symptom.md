@@ -111,6 +111,15 @@ Details: [Upload scanning](../guides/upload-scanning.md#refusals).
 4. If you see a refusal (status 403) and no patch match, look at **Security events** for the reason: it comes from another
    control, such as a firewall rule or the managed WAF.
 
+## A real visitor is challenged or blocked as a listed network
+
+1. Open the domain's **Security events** and find *Listed network blocked* or *Listed network challenged*. The rule is
+   `spamhaus_drop`.
+2. An administrator searches the visitor's address on **Investigate**. **Public threat lists** shows the network that matched.
+3. To let this visitor in now, add a firewall rule with the visitor's address and the action **Allow**. Your own rules come first.
+4. To stop refusing anyone, set **Listed networks** on the domain to **Log**.
+5. The owner of the network can ask Spamhaus to remove it. The platform reads the list once a day.
+
 ## A search or AI crawler is challenged or blocked
 
 1. Open the domain and read the **Verified crawlers** row on the **Protection** card. The crawler's group must be on. If the row
@@ -403,6 +412,8 @@ different menus. Check the condition before you suspect a fault:
 | **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |
 | **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. DuckDuckGo does today |
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
+| **Listed networks** button on a domain | **Spamhaus DROP** and **Let domains act on listed networks** are on under **Platform settings → Public threat lists**, or the domain already has a choice |
+| **Matched in the last 7 days** in the **Listed networks** sheet | The domain has a saved choice |
 | **Virtual patches** button on a domain | **Platform settings → Virtual patches** is on, or the domain already has a choice |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |

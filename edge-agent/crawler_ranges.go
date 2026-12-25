@@ -82,13 +82,9 @@ func (c *client) loadCrawlerRanges() {
 	}
 }
 
-// syncCrawlerRanges fetches the set at most once a minute and reports whether the held set changed.
-func (c *client) syncCrawlerRanges() bool {
-	c.loadCrawlerRanges()
-	if time.Since(c.crawlersFetched) < crawlerRangesRefresh {
-		return false
-	}
-	c.crawlersFetched = time.Now()
+// fetchSignedSet reads one platform-wide data set. It returns no payload when the held one is current or the control plane does not
+// answer, and an error when the answer does not verify.
+func (c *client) fetchSignedSet(endpoint, scope, held string) ([]byte, string, error) {
 	var response struct {
 		Unchanged         bool   `json:"unchanged"`
 		Encoded           string `json:"encoded_payload"`
@@ -97,10 +93,24 @@ func (c *client) syncCrawlerRanges() bool {
 		ExpiresAt         int64  `json:"expires_at"`
 		DeliverySignature string `json:"delivery_signature"`
 	}
-	if err := c.request("GET", "/edge/v1/crawler-ranges?checksum="+c.crawlersChecksum, nil, &response, true); err != nil || response.Unchanged {
+	if err := c.request("GET", endpoint+"?checksum="+held, nil, &response, true); err != nil || response.Unchanged {
+		return nil, "", nil
+	}
+	payload, err := c.verifySigned(response.Encoded, response.Checksum, response.Signature, scope, 0, response.ExpiresAt, response.DeliverySignature)
+	return payload, response.Checksum, err
+}
+
+// syncCrawlerRanges fetches the set at most once a minute and reports whether the held set changed.
+func (c *client) syncCrawlerRanges() bool {
+	c.loadCrawlerRanges()
+	if time.Since(c.crawlersFetched) < crawlerRangesRefresh {
 		return false
 	}
-	payload, err := c.verifySigned(response.Encoded, response.Checksum, response.Signature, crawlerRangesScope, 0, response.ExpiresAt, response.DeliverySignature)
+	c.crawlersFetched = time.Now()
+	payload, checksum, err := c.fetchSignedSet("/edge/v1/crawler-ranges", crawlerRangesScope, c.crawlersChecksum)
+	if payload == nil && err == nil {
+		return false
+	}
 	var set crawlerRanges
 	if err == nil {
 		err = json.Unmarshal(payload, &set)
@@ -109,7 +119,7 @@ func (c *client) syncCrawlerRanges() bool {
 		err = validateCrawlerRanges(set)
 	}
 	if err == nil {
-		err = atomicJSON(c.crawlerRangesPath(), storedCrawlerRanges{Checksum: response.Checksum, Ranges: set})
+		err = atomicJSON(c.crawlerRangesPath(), storedCrawlerRanges{Checksum: checksum, Ranges: set})
 	}
 	if err != nil {
 		logger.Error("crawler data set rejected; the previous set stays active", "event", "crawler_ranges_rejected", "edge_id", c.id.EdgeID, "error", err.Error())
@@ -117,8 +127,8 @@ func (c *client) syncCrawlerRanges() bool {
 	}
 	// An empty set that replaces nothing needs no new generation: the runtime files would be the same.
 	changed := len(set.Crawlers) > 0 || len(c.crawlers.Crawlers) > 0
-	c.crawlers, c.crawlersChecksum = set, response.Checksum
-	logger.Info("crawler data set updated", "event", "crawler_ranges_updated", "edge_id", c.id.EdgeID, "checksum", response.Checksum, "crawlers", len(set.Crawlers))
+	c.crawlers, c.crawlersChecksum = set, checksum
+	logger.Info("crawler data set updated", "event", "crawler_ranges_updated", "edge_id", c.id.EdgeID, "checksum", checksum, "crawlers", len(set.Crawlers))
 	return changed
 }
 
@@ -128,13 +138,16 @@ func applyCrawlerRanges(runtimes map[string]map[string]any, set crawlerRanges) {
 	if len(set.Crawlers) == 0 {
 		return
 	}
-	document := map[string]any{"crawlers": set.Crawlers}
+	applyDataSet(runtimes, crawlerRangesKey, map[string]any{"crawlers": set.Crawlers})
+}
+
+func applyDataSet(runtimes map[string]map[string]any, key string, document map[string]any) {
 	for _, runtime := range runtimes {
 		lists, _ := runtime["ip_lists"].(map[string]any)
 		if lists == nil {
 			lists = map[string]any{}
 			runtime["ip_lists"] = lists
 		}
-		lists[crawlerRangesKey] = document
+		lists[key] = document
 	}
 }

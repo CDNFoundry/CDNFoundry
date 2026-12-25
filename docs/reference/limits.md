@@ -121,6 +121,18 @@ These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
 
 See [Verified crawlers](../guides/security.md#verified-crawlers).
 
+## Listed networks
+
+| Limit | Value |
+| --- | --- |
+| Networks of one list on an edge | 10,000; a larger download is refused and the last good list stays |
+| Lists in one data set | 4 |
+| Delivery | One signed document; edges ask for it once a minute |
+| Change of a protected address, such as a new edge | Leaves the list within 5 minutes |
+| A list stops matching | When it is older than the stale threshold, rounded up to whole days, plus the rest of that day |
+
+See [Listed networks](../guides/security.md#listed-networks).
+
 ## Virtual patches
 
 | Limit | Value |

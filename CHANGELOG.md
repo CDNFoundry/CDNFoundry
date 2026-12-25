@@ -13,6 +13,9 @@ single source of truth; `make version-check` enforces it.
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
   you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+- **Listed networks.** A domain can log, challenge or block visitors from networks on the Spamhaus DROP list, which names networks
+  that are hijacked or leased to criminals. It starts with log, and the sheet shows how many requests it matched before you choose
+  more. Off by default. See [Listed networks](docs/guides/security.md#listed-networks).
 - **Virtual patches.** 54 narrow rules recognize requests that try a known vulnerability (CVE) in common software, such as
   WordPress plugins, Grafana, GitLab and Confluence. A match is recorded with its CVE and the request is still served; blocking is
   not offered yet. A domain can turn single patches off. Off by default. See
@@ -45,6 +48,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **A full restore works when the backup was taken while the platform was frozen.** The step that publishes the restored state
+  was refused by the freeze, so the restore stopped there.
 - **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because
   the one that looked finished still held its lock.
 - **An API token stays limited after its last domain is deleted.** A token limited to certain domains could reach all other

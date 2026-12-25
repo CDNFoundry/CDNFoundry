@@ -379,9 +379,14 @@ The group is `threat_lists`.
 | `tor_exits` | off | on or off |
 | `spamhaus_drop` | off | on or off |
 | `phishing_database` | off | on or off |
+| `edge_actions` | off | on or off |
 | `stale_after_hours` | 72 | 12 to 720 |
 
-A list that is on is downloaded in the background and only labels [Investigate](../guides/investigate.md#public-threat-lists) results. It blocks nothing.
+A list that is on is downloaded in the background and only labels [Investigate](../guides/investigate.md#public-threat-lists) results.
+
+`edge_actions` sends the Spamhaus DROP networks to the edges, so a domain can log, challenge or block visitors from them. It needs
+`spamhaus_drop` as well. While it is off, the edges hold no list and every domain behaves as if it had not chosen. See
+[Listed networks](../guides/security.md#listed-networks).
 
 ## Log push
 

@@ -70,6 +70,9 @@
     "crawler_false_block",
     "virtual_patch_log",
     "virtual_patch_block",
+    "listed_network_log",
+    "listed_network_challenge",
+    "listed_network_block",
     "challenge_solved"
   ],
   "non_escalating": [
@@ -121,6 +124,9 @@
     "crawler_false_block",
     "virtual_patch_log",
     "virtual_patch_block",
+    "listed_network_log",
+    "listed_network_challenge",
+    "listed_network_block",
     "challenge_solved"
   ]
 }

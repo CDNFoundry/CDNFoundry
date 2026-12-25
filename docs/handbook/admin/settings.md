@@ -80,6 +80,15 @@ See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
 
 See [Virtual patches](../../guides/security.md#virtual-patches).
 
+**Public threat lists** labels [Investigate](../../guides/investigate.md#public-threat-lists) results, and can let domains act on
+visitors from known bad networks. All of it is off at first.
+
+1. Turn on **Spamhaus DROP** and **Let domains act on listed networks**, and choose **Save changes**.
+2. It took effect when a domain's **Protection** card offers **Set up** on the **Listed networks** row.
+3. Turning **Let domains act on listed networks** off stops every such action within a few minutes. Domains keep their choice.
+
+See [Listed networks](../../guides/security.md#listed-networks).
+
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per
 domain, and API writes to one domain each minute. A lowered cap keeps what a

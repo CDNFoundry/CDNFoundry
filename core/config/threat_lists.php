@@ -6,7 +6,7 @@
 | addresses are fixed here on purpose: a panel or API user can never point the control plane at a URL.
 |
 | `interval_hours` is how often a source is read again, `maximum_bytes` bounds one file, and `minimum` / `maximum` bound
-| the entries of one version.
+| the entries of one version. `actionable` lists may be sent to the edges, which hold at most 10,000 networks of one list.
 */
 return [
     'sources' => [
@@ -18,7 +18,7 @@ return [
         ],
         'spamhaus_drop' => [
             'label' => 'Spamhaus DROP', 'meaning' => 'A network that is hijacked or leased to criminal operations.',
-            'kind' => 'network', 'interval_hours' => 24, 'maximum_bytes' => 8 * 1048576, 'minimum' => 200, 'maximum' => 100000,
+            'kind' => 'network', 'actionable' => true, 'interval_hours' => 24, 'maximum_bytes' => 8 * 1048576, 'minimum' => 200, 'maximum' => 10000,
             'files' => [['url' => 'https://www.spamhaus.org/drop/drop_v4.json', 'format' => 'drop'], ['url' => 'https://www.spamhaus.org/drop/drop_v6.json', 'format' => 'drop']],
             'credit' => 'The Spamhaus Project', 'terms' => 'https://www.spamhaus.org/drop/terms/',
         ],
