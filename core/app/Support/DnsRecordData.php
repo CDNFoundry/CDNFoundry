@@ -127,12 +127,12 @@ final class DnsRecordData
     }
 
     /** Why this wildcard record cannot be created or changed. The switch never removes records that already exist. */
-    private static function wildcardRefusal(string $type, string $mode): ?string
+    public static function wildcardRefusal(string $type, string $mode): ?string
     {
         return match (true) {
             ! self::wildcardsEnabled() => 'Wildcard records are turned off. An administrator can turn them on in Platform settings.',
             in_array($type, ['NS', 'SRV'], true) => 'NS and SRV records cannot use a wildcard name.',
-            $mode !== 'dns_only' => 'A wildcard name supports only DNS only records.',
+            ! in_array($mode, ['dns_only', 'geo_dns'], true) => 'A wildcard name supports only DNS only and Geo-DNS records.',
             default => null,
         };
     }

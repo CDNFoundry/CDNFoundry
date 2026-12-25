@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\User;
 use App\Support\BindZone;
 use App\Support\PlatformSettings;
+use App\Support\PowerDnsZone;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -95,6 +97,35 @@ class WildcardDnsRecordTest extends TestCase
         $this->actingAs($user)->postJson($records, ['type' => 'A', 'name' => 'www', 'content' => '192.0.2.3', 'ttl' => 300])->assertCreated();
         $this->assertDatabaseHas('dns_records', ['id' => $id, 'name' => '*.example.com', 'content' => '192.0.2.1', 'ttl' => 300]);
         $this->actingAs($user)->deleteJson("$records/$id")->assertNoContent();
+    }
+
+    public function test_a_wildcard_can_answer_by_location_and_follows_the_switch(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $this->enableWildcards();
+        $records = "/api/domains/{$domain->id}/dns/records";
+        $geo = ['default' => ['192.0.2.1'], 'countries' => ['SG' => ['192.0.2.2']]];
+        $id = $this->actingAs($user)->postJson($records, ['type' => 'A', 'name' => '*', 'ttl' => 60, 'mode' => 'geo_dns', 'geo' => $geo])->assertCreated()->json('data.id');
+        $this->actingAs($user)->putJson("$records/$id/geo", ['default' => ['192.0.2.3']])->assertOk();
+        $rrset = collect(PowerDnsZone::render($domain->refresh()))->firstWhere('name', '*.example.com.');
+        $this->assertSame('LUA', $rrset['type']);
+
+        $this->enableWildcards(false);
+        $this->actingAs($user)->putJson("$records/$id/geo", ['default' => ['192.0.2.4']])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertSame(['192.0.2.3'], DnsRecord::query()->findOrFail($id)->geo_config['default']);
+        $this->actingAs($user)->deleteJson("$records/$id")->assertNoContent();
+    }
+
+    public function test_a_wildcard_cannot_be_proxied(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $domain->forceFill(['nameservers_verified_at' => now()])->save();
+        $this->enableWildcards();
+
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/dns/records", ['type' => 'A', 'name' => '*', 'ttl' => 60, 'mode' => 'proxied', 'origin' => ['host' => '192.0.2.1']])
+            ->assertUnprocessable()->assertJsonPath('errors.name.0', 'A wildcard name supports only DNS only and Geo-DNS records.');
+        $this->assertDatabaseCount('dns_records', 0);
     }
 
     public function test_a_zone_with_wildcards_exports_and_imports(): void

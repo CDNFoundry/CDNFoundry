@@ -121,13 +121,10 @@ class DnsRecordsRelationManager extends RelationManager
                         if (! ($this->getOwnerRecord() instanceof Domain && $this->getOwnerRecord()->isVerified())) {
                             return $options;
                         }
-                        if ($this->isWildcardOwner((string) $get('name'))) {
-                            return $options;
-                        }
                         if (in_array($get('type'), GeoDnsConfig::SUPPORTED_TYPES, true)) {
                             $options['geo_dns'] = 'Geo-DNS';
                         }
-                        if (in_array($get('type'), ['A', 'AAAA', 'CNAME'], true)) {
+                        if (in_array($get('type'), ['A', 'AAAA', 'CNAME'], true) && ! $this->isWildcardOwner((string) $get('name'))) {
                             $options['proxied'] = 'Proxied';
                         }
 
@@ -597,7 +594,7 @@ class DnsRecordsRelationManager extends RelationManager
     {
         if (str_contains((string) $get('name'), '*')) {
             return DnsRecordData::wildcardsEnabled()
-                ? 'A wildcard answers every name below this point that has no record of its own. DNS only.'
+                ? 'A wildcard answers every name below this point that has no record of its own. DNS only or Geo-DNS.'
                 : 'Wildcard records are turned off. An administrator can turn them on in Platform settings.';
         }
         if ($get('mode') === 'proxied') {
