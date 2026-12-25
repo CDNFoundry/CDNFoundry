@@ -889,36 +889,32 @@ final class AnalyticsStore
     }
 
     /**
-     * The client networks, hostnames or rules with the most blocked or challenged requests of the last 24 hours. No rollup
-     * holds these, so stored events are read; every refused request has its own row, also where the other rows are sampled.
-     * Client addresses are masked in the query, so the addresses of one network count as one value.
+     * The client networks, hostnames and rules with the most blocked or challenged requests of the last 24 hours. No rollup
+     * holds these, so stored events are read, once for all three; every refused request has its own row, also where the other
+     * rows are sampled. Client addresses are masked in the query, so the addresses of one network count as one value.
      *
      * A rule is its reference (see rule_ref), 'rate_limit' or 'challenge' where no rule asked for it, else the edge's reason.
      *
      * @param  Domain|array<int, Domain>|null  $domain
-     * @param  'network'|'hostname'|'rule'  $by
-     * @return list<array{value: string, blocked: int, challenged: int, domain_id: int}>
+     * @return array{network: list<array{value: string, blocked: int, challenged: int, domain_id: int}>, hostname: list<array{value: string, blocked: int, challenged: int, domain_id: int}>, rule: list<array{value: string, blocked: int, challenged: int, domain_id: int}>}
      */
-    public function refusedRequests(Domain|array|null $domain, CarbonImmutable $to, string $by): array
+    public function refusedRequests(Domain|array|null $domain, CarbonImmutable $to): array
     {
-        [$value, $only] = match ($by) {
-            'network' => ['if(isIPv4String(client_ip), toString(tupleElement(IPv4CIDRToRange(toIPv4OrDefault(client_ip), {bits4:UInt8}), 1)), toString(tupleElement(IPv6CIDRToRange(toIPv6OrDefault(client_ip), {bits6:UInt8}), 1)))',
-                '(isIPv4String(client_ip) OR isIPv6String(client_ip))'],
-            // A name no domain serves is whatever the client sent, so it is not a hostname to search for.
-            'hostname' => ['hostname', "domain_id != 0 AND hostname != ''"],
-            'rule' => ["multiIf(security_rule != '' AND security_reason IN ".self::RULE_REASONS.", toString(security_rule), security_reason IN ('client_rate_exceeded', 'domain_rate_exceeded', 'client_temporarily_blocked'), 'rate_limit', security_reason IN ".self::CHALLENGED.", 'challenge', toString(security_reason))", '1'],
-            default => abort(422),
-        };
+        $network = "multiIf(isIPv4String(client_ip), toString(tupleElement(IPv4CIDRToRange(toIPv4OrDefault(client_ip), {bits4:UInt8}), 1)), isIPv6String(client_ip), toString(tupleElement(IPv6CIDRToRange(toIPv6OrDefault(client_ip), {bits6:UInt8}), 1)), '')";
+        // A name no domain serves is whatever the client sent, so it is not a hostname to search for.
+        $hostname = "if(domain_id != 0, hostname, '')";
+        $rule = "multiIf(security_rule != '' AND security_reason IN ".self::RULE_REASONS.", toString(security_rule), security_reason IN ('client_rate_exceeded', 'domain_rate_exceeded', 'client_temporarily_blocked'), 'rate_limit', is_challenge, 'challenge', toString(security_reason))";
         // From the same hour as the totals, so the tables and the totals cover the same time.
         $range = ['from' => self::coveringHours($to->subDay(), $to)['from'], 'to' => $to];
-        $challenged = 'security_reason IN '.self::CHALLENGED;
         $settings = app(PlatformSettings::class);
-        $masks = $by === 'network' ? ['bits4' => $settings->integer('telemetry', 'ipv4_mask_bits'), 'bits6' => $settings->integer('telemetry', 'ipv6_mask_bits')] : [];
-        $rows = $this->refusedRows($this->query("SELECT {$value} AS value, countIf(NOT {$challenged}) AS blocked, countIf({$challenged}) AS challenged, any(domain_id) AS owner FROM cdnf.edge_events "
-            ."WHERE {$this->edgeScope($domain)} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND event_type = 'request' AND security_action = 'block' AND {$only} "
-            .'GROUP BY value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8}', [...$this->parameters($range, $domain), ...$masks, 'limit' => self::REFUSED_TOP], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]));
+        $rows = $this->query("SELECT tupleElement(entry, 1) AS kind, tupleElement(entry, 2) AS value, countIf(NOT is_challenge) AS blocked, countIf(is_challenge) AS challenged, any(domain_id) AS owner "
+            .'FROM (SELECT domain_id, security_reason IN '.self::CHALLENGED." AS is_challenge, arrayJoin([('network', {$network}), ('hostname', {$hostname}), ('rule', {$rule})]) AS entry FROM cdnf.edge_events "
+            ."WHERE {$this->edgeScope($domain)} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND event_type = 'request' AND security_action = 'block') "
+            ."WHERE value != '' GROUP BY kind, value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8} BY kind",
+            [...$this->parameters($range, $domain), 'bits4' => $settings->integer('telemetry', 'ipv4_mask_bits'), 'bits6' => $settings->integer('telemetry', 'ipv6_mask_bits'), 'limit' => self::REFUSED_TOP], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]);
+        $top = fn (string $kind): array => $this->refusedRows(array_values(array_filter($rows, fn (array $row): bool => $row['kind'] === $kind)));
 
-        return $by === 'network' ? array_map(fn (array $row): array => [...$row, 'value' => $this->maskAddress($row['value'])], $rows) : $rows;
+        return ['network' => array_map(fn (array $row): array => [...$row, 'value' => $this->maskAddress($row['value'])], $top('network')), 'hostname' => $top('hostname'), 'rule' => $top('rule')];
     }
 
     /** @return list<array{value: string, blocked: int, challenged: int, domain_id: int}> */

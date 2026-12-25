@@ -74,14 +74,14 @@ class InvestigateSummaryTest extends TestCase
         [$admin, $user, $mine, $other] = $this->accounts();
 
         $this->summary($admin);
-        $this->assertCount(5, $this->queries);
+        $this->assertCount(3, $this->queries);
         foreach ($this->queries as $query) {
             $this->assertStringContainsString('WHERE 1 AND', $query['sql']);
         }
 
         $this->queries = [];
         $this->summary($user);
-        $this->assertCount(5, $this->queries);
+        $this->assertCount(3, $this->queries);
         foreach ($this->queries as $query) {
             $this->assertStringContainsString('domain_id IN {domain_ids:Array(UInt64)}', $query['sql']);
             $this->assertSame("[{$mine->id}]", $query['query']['param_domain_ids']);
@@ -91,7 +91,7 @@ class InvestigateSummaryTest extends TestCase
     public function test_addresses_are_masked_in_the_query_and_in_the_answer_for_every_viewer(): void
     {
         [$admin, $user] = $this->accounts();
-        $this->answers['client_ip'] = '{"value":"198.51.100.0","blocked":"40","challenged":"1","owner":"1"}'."\n".'{"value":"2001:db8:4f::1c","blocked":"9","challenged":"0","owner":"1"}';
+        $this->answers['client_ip'] = '{"kind":"network","value":"198.51.100.0","blocked":"40","challenged":"1","owner":"1"}'."\n".'{"kind":"network","value":"2001:db8:4f::1c","blocked":"9","challenged":"0","owner":"1"}';
 
         foreach ([$admin, $user] as $viewer) {
             $this->assertSame(['198.51.100.0/24', '2001:db8:4f::/48'], array_column($this->summary($viewer)['networks']['items'], 'value'));
@@ -107,16 +107,16 @@ class InvestigateSummaryTest extends TestCase
 
         $this->summary($user);
         $this->summary($user);
-        $this->assertCount(5, $this->queries);
+        $this->assertCount(3, $this->queries);
 
         $other->users()->detach($user);
         $this->summary($user->fresh());
-        $this->assertCount(10, $this->queries);
-        $this->assertSame("[{$mine->id}]", $this->queries[9]['query']['param_domain_ids']);
+        $this->assertCount(6, $this->queries);
+        $this->assertSame("[{$mine->id}]", $this->queries[5]['query']['param_domain_ids']);
 
         $this->travel(61)->seconds();
         $this->summary($user);
-        $this->assertCount(15, $this->queries);
+        $this->assertCount(9, $this->queries);
     }
 
     public function test_opening_the_page_does_not_use_up_the_searches_of_a_user(): void
@@ -134,7 +134,7 @@ class InvestigateSummaryTest extends TestCase
     {
         [$admin, , $mine] = $this->accounts();
         $rule = $mine->securityRules()->create(['name' => 'Block old login path', 'conditions' => [['field' => 'path', 'operator' => 'equals', 'value' => '/login']], 'action' => 'block', 'priority' => 100, 'enabled' => true, 'fingerprint' => str_repeat('a', 64)]);
-        $row = fn (string $value, int $blocked, int $domain = 0): string => json_encode(['value' => $value, 'blocked' => (string) $blocked, 'challenged' => '0', 'owner' => (string) $domain]);
+        $row = fn (string $value, int $blocked, int $domain = 0): string => json_encode(['kind' => 'rule', 'value' => $value, 'blocked' => (string) $blocked, 'challenged' => '0', 'owner' => (string) $domain]);
         $this->answers['client_temporarily_blocked'] = implode("\n", [$row('waf', 50), $row("r{$rule->id}", 40, $mine->id), $row('rate_limit', 30), $row('r999', 20, $mine->id), $row('body_too_large', 10)]);
 
         $rules = $this->summary($admin)['rules']['items'];
@@ -148,7 +148,7 @@ class InvestigateSummaryTest extends TestCase
     public function test_a_network_on_a_public_list_is_marked(): void
     {
         [$admin] = $this->accounts();
-        $this->answers['client_ip'] = '{"value":"198.51.100.0","blocked":"40","challenged":"1","owner":"1"}'."\n".'{"value":"203.0.113.0","blocked":"9","challenged":"0","owner":"1"}';
+        $this->answers['client_ip'] = '{"kind":"network","value":"198.51.100.0","blocked":"40","challenged":"1","owner":"1"}'."\n".'{"kind":"network","value":"203.0.113.0","blocked":"9","challenged":"0","owner":"1"}';
         app(PlatformSettings::class)->row('threat_lists')->update(['values' => ['spamhaus_drop' => true, 'stale_after_hours' => 72]]);
         DB::table('threat_list_sources')->insert(['source' => 'spamhaus_drop', 'version' => 1, 'entry_count' => 1, 'succeeded_at' => now(), 'checked_at' => now()]);
         DB::table('threat_list_entries')->insert(['source' => 'spamhaus_drop', 'version' => 1, 'lookup_key' => str_repeat('a', 64), 'value' => '198.51.100.0/24',
@@ -181,10 +181,10 @@ class InvestigateSummaryTest extends TestCase
         [$admin] = $this->accounts();
         $this->answers['client_ip'] = 'refused';
 
-        $this->panel('admin', $admin)->assertSee('Client network: unavailable')->assertSee('AS64500')->assertSee('3.0 times the day before');
+        $this->panel('admin', $admin)->assertSee('Client network: unavailable')->assertSee('Hostname: unavailable')->assertSee('AS64500')->assertSee('3.0 times the day before');
         $this->travel(16)->seconds();
         $this->summary($admin);
-        $this->assertCount(10, $this->queries);
+        $this->assertCount(6, $this->queries);
     }
 
     public function test_the_change_is_said_in_words(): void
