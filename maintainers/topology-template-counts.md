@@ -1,9 +1,9 @@
-# Server counts of the Fleet design templates (proposed)
+# Server counts of the Fleet design templates
 
-Status: **proposed, not confirmed by the owner**. These are the counts `topology suggest` uses
+Status: **confirmed by the owner on 2026-12-25**, including a Test design below the review rules (marked as not for production) and
+Many domains without a control standby. These are the counts `topology suggest` uses
 (`scripts/cdnfoundry_fleet/design_templates.json`). A correction is a change of that file only; the schema check and
-`tests/fleet/test_design.py` refuse a count the topology review rejects. When you confirm them, change `status` in the file
-to `confirmed`.
+`tests/fleet/test_design.py` refuse a count the topology review rejects. While `status` in the file is `proposed`, Fleet says so next to the counts.
 
 `min` is the number of places marked **needed**. `rec` adds the places marked **optional**. "Per city" and "per region"
 multiply by the cities or regions the owner names. Edge places are also added when the

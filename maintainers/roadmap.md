@@ -197,19 +197,21 @@ refusals below the safe minimum, and unit tests. **Open:**
   Docker daemon and its own copy of the images, on a shared machine that had 19 GB of disk free, where an inner control
   stack had to fit in a 1 GB container. It needs a machine or fleet of its own.
 - **Control switchover.** Read from the code, not measured: `deploy/production/ha/demote.sh` stops every application
-  service before the other node is promoted and started, so the panels and the API do not answer for that time. "Answering
-  throughout" needs a design change (an owner decision), not only a test.
+  service before the other node is promoted and started, so the panels and the API do not answer for that time. **Decision,
+  25 December 2026:** a planned switchover may stop the panels and the API for that short time; DNS and websites keep serving.
+  Open: measure how long it takes.
 - **Usage node.** `node add` and `node remove` refuse it. `cdnf:usage:copy` copies from the control database to a usage
   database and not back, so there is no tested way to remove a usage node without losing history.
+  **Decision, 25 December 2026:** not in 2.12.0.
 - **The monitoring or logs host itself** cannot be removed until its feature is moved with `configure-monitoring` or
   `configure-logs`; that move has no plan or rollback of its own.
 
 | Field | Content |
 | --- | --- |
-| Requirement | Fleet can add a node, remove a node, and add or remove any role on a node (edge, DNS, hub, control, object store, ClickHouse, logs, monitoring) through the CLI and the local web page, while visitors see no failed requests and the control plane stays available. Every change shows a plan first, activates the target before it drains the source, drains before it stops, refuses a change that would leave a role below its safe minimum (for example the last control node, the last DNS node of a cluster, a store or ClickHouse quorum), and can be rolled back to the previous state. |
+| Requirement | Fleet can add a node, remove a node, and add or remove any role on a node (edge, DNS, hub, control, object store, ClickHouse, logs, monitoring) through the CLI and the local web page, while visitors see no failed requests. The control plane stays available, except for a short stop of the panels and API during a planned control switchover. Every change shows a plan first, activates the target before it drains the source, drains before it stops, refuses a change that would leave a role below its safe minimum (for example the last control node, the last DNS node of a cluster, a store or ClickHouse quorum), and can be rolled back to the previous state. |
 | Durable state | Fleet inventory and vault; the release manifests it signs. CDN state stays in PostgreSQL and the panels. Rolling back restores the previous inventory and release. |
 | Bounds and permissions | Fleet only, on management networks; panels never get node control. Bounded parallelism and a halt on error rate, latency or store lag, as PERF-34 sets. |
-| Tests | Fleet unit tests for every plan and refusal; an e2e that adds, removes and re-roles edge, DNS, hub and object store nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6 and counts zero failed requests; a control switchover with the panels and API answering throughout. |
+| Tests | Fleet unit tests for every plan and refusal; an e2e that adds, removes and re-roles edge, DNS, hub and object store nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6 and counts zero failed requests; a planned control switchover that keeps DNS and websites serving, with the time the panels and API are down measured. |
 | Docs | The Fleet operations guide (one procedure per change), the Fleet CLI reference (generated), the Fleet web docs and screenshots, troubleshooting for a refused change. |
 
 ### FEAT-5: see regional hubs and the edges that read from them in the admin panel
@@ -827,9 +829,9 @@ and a freeze on staging during a certificate renewal.
 Status: **built on 2026-12-25, not finished, planned for 2.12.0**. Admitted by the owner on 2026-12-24. It builds on the
 topology review (FEAT-7), the node lifecycle (FEAT-4), private links (FEAT-17) and the Fleet web forms (FEAT-18), and adds no
 second way to install a node. The designs, their places, the proposal, the CLI, the Design page of Fleet web and the guide are
-in place, with unit tests and an e2e test that runs the real engine over simulated hosts. Open: the server counts are
-**proposed** and wait for the owner ([topology-template-counts.md](topology-template-counts.md)); the Fleet browser specs and
-the Design page screenshots have not been run; no install on real hosts or containers has been run.
+in place, with unit tests and an e2e test that runs the real engine over simulated hosts. The owner confirmed the
+server counts on 2026-12-25 ([topology-template-counts.md](topology-template-counts.md)). Open: no install on real hosts or
+containers has been run.
 
 Today Fleet reviews the servers you already added and names one next node. It does not help before that: an owner has to know
 which design fits, how many servers it needs, and in which order to install them.
@@ -1971,7 +1973,8 @@ domain rows, removed afterwards.
   Docker does not try the upstream. Nothing wrong is run, but the "wrong mirror falls back" condition is not met by Docker
   alone, so no service ships. A build would need Fleet to retry a failed pull without the mirror, a registry image in the
   signed release, one cache per upstream registry, a disk bound, and firewall rules. Note that `hosts.toml` replaces the
-  `ca.crt` files of its directory. Hosts with the classic image store were not tried.
+  `ca.crt` files of its directory. Hosts with the classic image store were not tried. **Decision, 25 December 2026:** the image
+  mirror is not in 2.12.0; hosts pull from the registry as today.
 
 ##### PERF-36: HTTP/3
 
