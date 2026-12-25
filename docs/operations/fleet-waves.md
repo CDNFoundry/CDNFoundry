@@ -1,6 +1,6 @@
 ---
 title: Roll a release out in waves
-description: Move a large fleet to a new release in canary waves with bounded parallelism, a halt on error rate, latency or lag, and a resume or rollback.
+description: Move a large fleet to a new release or configuration in canary waves with bounded parallelism, a halt on error rate, latency or lag, and a resume or rollback.
 ---
 
 # Roll a release out in waves
@@ -101,7 +101,7 @@ Fleet halts in two cases and says which in `rollout status`:
   the new release.
 
 In both cases no later host is touched, and the recorded release stays as it was. While a rollout is held, Fleet refuses
-another release, `apply-config`, and a whole-fleet `rollback`.
+another release, `apply-config`, and a whole-fleet `rollback`. A held configuration rollout refuses the same.
 
 <div class="steps">
 
@@ -116,6 +116,25 @@ another release, `apply-config`, and a whole-fleet `rollback`.
 
 **Expected result:** after a resume, the remaining waves run and the rollout ends. After a rollback, `rollout status` says no
 rollout is held and the hosts run the previous release.
+
+## Deploy a configuration change in waves
+
+`apply-config` can run the same waves, with the same bounds, soak, limits, and halt rules. A wrong setting then reaches one
+host before it reaches the fleet. For example, a changed edge limit makes the canary answer errors: Fleet returns the
+canary to the bundle it ran before, and every other host keeps its bundle.
+
+It follows the rollout mode. In `serial`, the default, it changes one host at a time, as before. In `waves`, or with
+`apply-config --waves`, it runs the waves. `apply-config --no-waves` keeps one host at a time for one run. Add
+`--plan-only` to see the waves first. In Fleet web, **Config → Show the plan** lists the **Waves**, and **Deploy the
+changes** runs them when the rollout mode is waves.
+
+Only the hosts whose bundle changed are in the waves. **Changes that activate themselves keep one host at a time:** adding
+or removing a node, the object store, database, ClickHouse and monitoring lifecycles, the private network, host network
+mode, the packet filter, and rotating a secret in Fleet web.
+
+A halted configuration rollout is read, resumed, and returned with the same `rollout` commands as a release. Returning
+hosts does not undo the change in the inventory, so the next `apply-config` offers it again. To give it up, set the
+value back first.
 
 ## Change a node while waves run
 

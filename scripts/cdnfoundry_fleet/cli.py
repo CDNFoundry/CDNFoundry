@@ -438,6 +438,8 @@ def parser() -> argparse.ArgumentParser:
     updates.add_argument("--reason", help="why it is rejected; shown to administrators")
     cfg = sub.add_parser("apply-config", parents=[command_common], help="deploy re-rendered configs to the nodes whose bundle changed")
     cfg.add_argument("--plan-only", action="store_true", help="Show the plan and change nothing")
+    cfg.add_argument("--waves", action="store_true", default=None, help="Deploy in waves with the bounds and limits of `configure-rollout`, and halt on a failure or a limit. Default: the rollout mode")
+    cfg.add_argument("--no-waves", dest="waves", action="store_false", help="Deploy one host at a time even when the rollout mode is waves")
     sub.add_parser("reconcile-origin-probe", parents=[command_common], help="start or stop only origin probe workers to match platform policy")
     rb = sub.add_parser("rollback", parents=[command_common], help="return nodes to the previous release and config")
     rb.add_argument("--node", action="append", help="repeatable; default is the whole fleet")
@@ -673,7 +675,8 @@ def _rollout(args: argparse.Namespace, engine: Any, outcome: Any) -> int:
         if not record:
             print(f"No rollout in waves is held. Mode: {settings['mode']}.")
             return EXIT_OK
-        print(f"Rollout of release {record['manifest'][:12]}, started {record['started_at']}; {len(record['changed'])} host(s) changed")
+        what = "a configuration change" if record.get("kind") == "config" else f"release {record['manifest'][:12]}"
+        print(f"Rollout of {what}, started {record['started_at']}; {len(record['changed'])} host(s) changed")
         for number, wave in enumerate(record["waves"], 1):
             print(f"  wave {number} ({wave['name']}): {wave['state']}, {len(wave['hosts'])} host(s)" + (f" - {wave['detail']}" if wave["detail"] else ""))
         if record.get("halted"):
@@ -2094,10 +2097,14 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         if rows:
             print("Service-level impact")
             print("\n".join(f"  {r.line()}" for r in rows))
+        waves = args.waves if args.waves is not None else engine.rollout_settings()["mode"] == "waves"
+        if waves and plan.steps:
+            wave_state = engine.state()
+            print("\n".join(rollout.describe_waves(engine.wave_plan(plan, wave_state), wave_state["nodes"], engine.rollout_settings(wave_state))))
         if args.plan_only or not plan.steps:
             return EXIT_OK
-        _confirm(args, "Deploy the changed configs")
-        return outcome(engine.apply_config())
+        _confirm(args, "Deploy the changed configs" + (" in waves" if waves else ""))
+        return outcome(engine.apply_config(waves=waves))
     elif args.command == "recover":
         _confirm(args, "Restore boot prerequisites and start existing containers on " + (", ".join(args.node) if args.node else "every enabled node"))
         return outcome(engine.recover(args.node))

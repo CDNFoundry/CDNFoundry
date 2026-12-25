@@ -297,6 +297,10 @@ again.
 **Where:** **Nodes**, then a node's name, under **Change without interrupting traffic**. The section is not shown for a
 control node: the **HA** page changes those.
 
+<Screenshot name="fleet-node-add" alt="The plan of adding a DNS node that is in the plan and not installed yet, with the Add this node button" />
+
+<Screenshot name="fleet-node-change" alt="The plans of removing an installed edge node and of changing its role, each with its confirmation field" />
+
 Each change shows its plan as numbered steps. When Fleet would refuse the change, the plan is replaced by
 "Not possible now:" and the reason, and the button is not shown.
 
@@ -542,7 +546,10 @@ check setting.
 Saving a feature changes the plan only. Nothing reaches a host until you deploy.
 
 Fleet renders the bundles it would send now, compares each one with the bundle that node last ran
-successfully, validates the new files on the node, and swaps them in, one node at a time. A change you
+successfully, validates the new files on the node, and swaps them in, one node at a time. When the
+[rollout mode](#rollout) is waves, the plan also lists the **Waves**, and the deploy runs
+[in waves](fleet-waves.md#deploy-a-configuration-change-in-waves); a halted one is shown at the top of this page, with
+**Resume the rollout** and **Return the changed hosts**. A change you
 saved earlier, even one saved by another command, is still found here until it is deployed.
 
 Choose **Show the plan** to read the changed hosts and, for each service, the minimum safe action,

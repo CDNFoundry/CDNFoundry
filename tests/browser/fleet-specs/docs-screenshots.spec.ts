@@ -37,6 +37,24 @@ for (const [name, path] of scenes) {
     });
 }
 
+test('documentation screenshot fleet node changes', async ({ page }, info) => {
+    test.skip(!info.project.name.endsWith('-desktop'), 'documentation screenshots use the desktop width');
+    const scheme = info.project.name.startsWith('dark') ? 'dark' : 'light';
+    const capture = async (name: string) => {
+        await page.locator('#change').evaluate((heading) => heading.scrollIntoView());
+        mkdirSync(`${output}/${scheme}`, { recursive: true });
+        await page.screenshot({ path: `${output}/${scheme}/fleet-${name}.png` });
+    };
+    // A host that is planned and not installed shows the plan of adding it; an installed PoP shows removal and role changes.
+    await page.goto('/nodes/dns-2');
+    await expect(page.getByRole('heading', { name: 'Add to the fleet' })).toBeVisible();
+    await capture('node-add');
+    await page.goto('/fixture/installed');
+    await page.getByRole('link', { name: 'Open the installed PoP' }).click();
+    await expect(page.getByRole('heading', { name: 'Remove from the fleet' })).toBeVisible();
+    await capture('node-change');
+});
+
 // Runs last: it starts an action that holds the fixture's write lock until the server stops.
 test('documentation screenshot fleet rolling upgrade', async ({ page }, info) => {
     test.skip(!info.project.name.endsWith('-desktop'), 'documentation screenshots use the desktop width');
