@@ -9,6 +9,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **See when an edge's runtime store is unwell.** Where an edge uses the on-disk runtime store, it now reports the store's size and
+  refused writes, and three alerts warn when writes fail, the store is nearly full or a cell refuses records. See
+  [Watch it](docs/architecture/runtime-store.md#watch-it).
 - **Move the monitoring host with a plan and a rollback.** `cdnfoundry-fleet monitoring move` starts and checks the new host,
   waits until the Grafana and telemetry names point at it, and only then stops the old one. History is not copied; it stays
   on the old host. Also on the Clusters page of Fleet web. See

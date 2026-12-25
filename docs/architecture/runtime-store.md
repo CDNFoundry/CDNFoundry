@@ -106,6 +106,19 @@ The store never replaces a valid state with a worse one.
 
 See [Turn the runtime store on](../operations/runtime-generations.md#the-runtime-store).
 
+## Watch it
+
+A host with the store reports it with every heartbeat, and each of its cells reports how many records it refused since it started. The control plane exports these as metrics, one series per host or cell and none per domain. A host without the store, or with an agent that does not report it yet, has no series.
+
+| Metric | Meaning | Alert |
+| --- | --- | --- |
+| `cdnfoundry_edge_store_used_ratio` | Size of the data file divided by the map size | `EdgeStoreNearlyFull` above 0.8 |
+| `cdnfoundry_edge_store_write_failed` | 1 when the last write was refused | `EdgeStoreWriteFailing` |
+| `cdnfoundry_edge_store_write_failures_total` | Writes refused since the agent started | none |
+| `cdnfoundry_cell_store_errors_total` | Records a cell refused, or times it could not read the store | `CellStoreRecordsRefused` |
+
+The [runbooks](../operations/runbooks.md#runtime-store-writes-failing) say what to do for each alert.
+
 ## Libraries and licences
 
 | Component | Used for | Licence |
