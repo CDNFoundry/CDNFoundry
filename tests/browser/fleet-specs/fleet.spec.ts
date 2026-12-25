@@ -10,7 +10,7 @@ import { expectAccessible } from '../specs/helpers';
 test.beforeEach(async ({ page }) => page.route('**/assets/season.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' })));
 
 const pages = [
-    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['topology', '/topology'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
+    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['topology', '/topology'], ['design', '/design'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
     ['config', '/config'], ['rollback', '/rollback'], ['backups', '/backups'], ['ha', '/ha'], ['secrets', '/secrets'], ['history', '/history'],
     ['node-detail', '/nodes/pop-singapore-a'], ['network', '/network'], ['databases', '/databases'], ['clusters', '/clusters'],
 ] as const;
@@ -60,7 +60,7 @@ test('backup history refresh shows full snapshot IDs and remains usable on a pho
 
 test('navigation reaches every page and marks the current one', async ({ page }) => {
     await page.goto('/');
-    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Network', '/network'], ['Databases', '/databases'], ['Clusters', '/clusters'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
+    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Design', '/design'], ['Network', '/network'], ['Databases', '/databases'], ['Clusters', '/clusters'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
         ['Backups', '/backups'], ['HA', '/ha'], ['Secrets', '/secrets'], ['History', '/history'], ['Overview', '/']] as const) {
         await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}$`));
@@ -627,4 +627,46 @@ test('an open command form is accessible, fits the width, and asks for its word'
     await page.getByTestId('command-database-switchover-submit').click();
     await expect(page).toHaveURL(/\/databases$/);
     await expect(page.getByTestId('command-database-switchover-confirm')).toBeFocused();
+});
+
+// Runs last: it keeps a design in the vault, which the pages above must not inherit.
+test('a design is compared, chosen, and filled one server at a time', async ({ page }) => {
+    const problems = collect(page);
+    await page.goto('/design?goal=multi-region&regions=eu:frankfurt,amsterdam;as:singapore');
+    await expect(page.getByTestId('proposed-counts')).toHaveCount(0);
+    await expect(page.getByTestId('design-multi-region')).toBeVisible();
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+
+    await page.getByTestId('design-multi-region').getByRole('button', { name: /^Choose/ }).click();
+    await expect(page.getByTestId('place-map')).toBeVisible();
+    await expect(page.getByTestId('stage-1')).toBeVisible();
+    await expect(page.locator('[data-testid^="place-"][data-state="in-service"], [data-testid^="place-"][data-state="assigned"]').first()).toBeVisible();
+
+    const free = page.locator('li.place[data-state="free"]').first();
+    const id = await free.getAttribute('data-testid');
+    await free.getByRole('button', { name: 'Skip' }).click();
+    await expect(page.getByTestId(id!)).toHaveAttribute('data-state', 'skipped');
+    await page.getByTestId(id!).getByRole('button', { name: 'Take back' }).click();
+    await expect(page.getByTestId(id!)).toHaveAttribute('data-state', 'free');
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page).toHaveScreenshot('design-map.png', { fullPage: true });
+
+    const form = page.getByTestId('design-propose');
+    await form.getByLabel('Node name').fill('pop-ams');
+    await form.getByLabel('Public IPv4 address').fill('192.0.2.21');
+    await form.getByLabel(/^Location/).fill('amsterdam');
+    await form.getByLabel('Region', { exact: true }).fill('eu');
+    // The address is a documentation address, so the hardware is typed and no login is tried.
+    await form.getByLabel(/Read its hardware/).uncheck();
+    await form.getByLabel(/^CPU cores/).fill('8');
+    await form.getByLabel(/^Memory in GB/).fill('16');
+    await form.getByRole('button', { name: 'Propose a place' }).click();
+    await expect(page.getByTestId('proposal')).toContainText('amsterdam');
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await page.getByRole('button', { name: 'Add to this place' }).click();
+    await expect(page.getByTestId('place-map').getByRole('link', { name: 'pop-ams' })).toBeVisible();
+    expect(problems).toEqual([]);
 });

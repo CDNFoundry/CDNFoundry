@@ -73,10 +73,17 @@ very large 24-hour window can reach the query row limit; narrow it.
 **Where:** **Monitoring → Investigate**, at `/admin/investigate`.
 **Who:** administrators, when **Investigate** is on in Platform settings.
 
+The page opens with the last 24 hours of all domains: requests, blocked and challenged
+against the day before, and the client networks, hostnames, AS numbers and rules with the most
+refused requests. Select a value to search for it, or select a rule to open the **Firewall** tab of
+its domain. **Listed** marks a network that is on a public threat list.
+
+<Screenshot name="admin-investigate-summary" alt="The Investigate page in the admin panel before a search, with three totals and four tables of the last 24 hours, in the seeded test stack." caption="Investigate before a search. Each value starts its own search." />
+
 <Screenshot name="admin-investigate" alt="The Investigate page in the admin panel with the report for one address, in the seeded test stack." caption="Investigate. One search, one report about the value." />
 
-1. Type an address, network, AS number, domain, URL or request ID, pick the time
-   range, and choose **Search**.
+1. Select a value in the summary, or type an address, network, AS number, domain, URL
+   or request ID, pick the time range, and choose **Search**.
 2. Read the report: where the address is from, its traffic by domain, country,
    network, address and path, DNS queries, security decisions, matching rules,
    IP lists, shared reputation, public threat lists and recent requests.

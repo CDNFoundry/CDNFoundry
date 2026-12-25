@@ -225,6 +225,10 @@ const scenes: Scene[] = [
         clip: (page) => page.getByTestId('response-time'),
     },
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
+    {
+        name: 'app-investigate-summary', panel: 'app', path: '/app/investigate', needs: investigate,
+        act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
+    },
     { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7', needs: investigate },
     { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { fields: [/Offer origin pools/] }, act: addPool, undo: deletePool },
     { name: 'app-verified-crawlers', panel: 'app', path: domainPage, needs: crawlers, act: (page) => openOverviewAction(page, 'crawlers') },
@@ -278,6 +282,10 @@ const scenes: Scene[] = [
     { name: 'admin-assistant', panel: 'admin', path: '/admin/assistant' },
     { name: 'admin-telemetry', panel: 'admin', path: '/admin/telemetry' },
     { name: 'admin-request-logs', panel: 'admin', path: '/admin/logs' },
+    {
+        name: 'admin-investigate-summary', panel: 'admin', path: '/admin/investigate', needs: investigate,
+        act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
+    },
     { name: 'admin-investigate', panel: 'admin', path: '/admin/investigate?q=198.51.100.7', needs: investigate },
     { name: 'admin-topology', panel: 'admin', path: '/admin/topology' },
     { name: 'admin-edges', panel: 'admin', path: '/admin/edges' },

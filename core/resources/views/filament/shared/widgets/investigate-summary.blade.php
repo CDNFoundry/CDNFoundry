@@ -57,7 +57,7 @@
                                 </tr></x-slot>
                                 @foreach ($summary[$part]['items'] as $row)
                                     <tr>
-                                        <td class="cdn-investigate-cell" @if (mb_strlen($row['label'] ?? $row['value']) > 32) title="{{ $row['label'] ?? $row['value'] }}" @endif>
+                                        <td class="cdn-investigate-cell" @if (mb_strlen($row['label'] ?? $row['value']) > 24) title="{{ $row['label'] ?? $row['value'] }}" @endif>
                                             @if ($part === 'rules')
                                                 @if ($row['domain_id'])<a class="cdn-widget-link" href="{{ $this->rulesLink($row['domain_id']) }}">{{ $row['label'] }}</a>@else{{ $row['label'] }}@endif
                                                 @if ($row['domain'])<span class="cdn-row-meta cdn-investigate-owner">{{ $row['domain'] }}</span>@endif

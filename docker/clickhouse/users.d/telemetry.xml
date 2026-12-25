@@ -61,6 +61,7 @@
         <query>GRANT ALTER DELETE ON cdnf.dns_traffic_1m</query>
         <query>GRANT ALTER DELETE ON cdnf.edge_hourly</query>
         <query>GRANT ALTER DELETE ON cdnf.security_hourly</query>
+        <query>GRANT ALTER DELETE ON cdnf.refused_hourly</query>
         <query>GRANT ALTER DELETE ON cdnf.rule_matches_hourly</query>
         <query>GRANT ALTER DELETE ON cdnf.challenge_hourly</query>
         <query>GRANT ALTER DELETE ON cdnf.dns_hourly</query>
@@ -101,6 +102,7 @@
         <query>GRANT SELECT ON cdnf.edge_hourly</query>
         <query>GRANT SELECT ON cdnf.dns_hourly</query>
         <query>GRANT SELECT ON cdnf.security_hourly</query>
+        <query>GRANT SELECT ON cdnf.refused_hourly</query>
         <query>GRANT SELECT ON cdnf.edge_daily</query>
         <query>GRANT SELECT ON cdnf.dns_daily</query>
         <query>GRANT SELECT ON cdnf.edge_traffic_1m</query>

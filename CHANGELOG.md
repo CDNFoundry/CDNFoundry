@@ -9,6 +9,14 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
+  list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
+  Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
+  `propose`, `assign` and `skip`, and on the Design page of Fleet web. See
+  [Choose and build a topology](docs/operations/choose-and-build-a-topology.md).
+- **Configuration changes in waves.** `apply-config` can roll a changed configuration out in the same waves as a release,
+  with the same halt, resume and rollback. It follows the rollout mode, so one host at a time stays the default. See
+  [Deploy a configuration change in waves](docs/operations/fleet-waves.md#deploy-a-configuration-change-in-waves).
 - **Verified crawlers.** A domain can let real search engine and AI crawlers skip the challenge. A crawler is recognized by its
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
@@ -24,7 +32,8 @@ single source of truth; `make version-check` enforces it.
   new file is fetched once per region instead of once per PoP. A domain can choose one region near its origin, and is then
   fetched once in all. If a tier host does not answer, the PoP asks the origin itself. Set up with `cdnfoundry-fleet cache-tier`.
   Off by default. See [Regional cache tier](docs/operations/cache-tier.md).
-- **Investigate page.** One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
+- **Investigate page.** It opens with the last 24 hours: how much was blocked and challenged against the day before, and by which
+  clients, hostnames, networks and rules. One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
   decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
   (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose
   a shorter time range or one domain. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
@@ -59,6 +68,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Old history is deleted as fast as it grows.** The daily cleanup of audit events, operations, security events and delivery
+  history deleted one batch a day, for example 1,000 audit events, so the tables of a busy platform kept growing. It now repeats
+  until nothing expired is left.
 - **A full restore works when the backup was taken while the platform was frozen.** The step that publishes the restored state
   was refused by the freeze, so the restore stopped there.
 - **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because

@@ -73,12 +73,16 @@ final class RefusalSummary
             return ['state' => 'ok', 'totals' => $totals, 'networks' => $empty, 'hostnames' => $empty, 'as_numbers' => $empty, 'rules' => $empty];
         }
 
+        // One read ranks all four, so they answer or fail together.
+        $refused = $part(fn (): array => $store->refusedRequests($scope, $to));
+        $table = fn (string $by, callable $rows): array => $refused['state'] === 'ok' ? ['state' => 'ok', 'items' => $rows($refused[$by])] : $refused;
+
         return [
             'state' => 'ok', 'totals' => $totals,
-            'as_numbers' => $part(fn (): array => ['items' => array_map(fn (array $row): array => [...$row, 'value' => "AS{$row['value']}"], $store->refusedAsNumbers($scope, $to))]),
-            'hostnames' => $part(fn (): array => ['items' => $store->refusedRequests($scope, $to, 'hostname')]),
-            'networks' => $part(fn (): array => ['items' => array_map(fn (array $row): array => [...$row, 'lists' => $this->lists($row['value'])], $store->refusedRequests($scope, $to, 'network'))]),
-            'rules' => $part(fn (): array => ['items' => $this->named($store->refusedRequests($scope, $to, 'rule'))]),
+            'as_numbers' => $table('asn', fn (array $rows): array => array_map(fn (array $row): array => [...$row, 'value' => "AS{$row['value']}"], $rows)),
+            'hostnames' => $table('hostname', fn (array $rows): array => $rows),
+            'networks' => $table('network', fn (array $rows): array => array_map(fn (array $row): array => [...$row, 'lists' => $this->lists($row['value'])], $rows)),
+            'rules' => $table('rule', $this->named(...)),
         ];
     }
 
