@@ -543,7 +543,10 @@ Status: **threat lists implemented on `dev`, off by default** (25 December 2026)
   PHP tests, the edge agent's Go tests, the telemetry contract tests and PHPStan. A local comparison of the cell CPU per request
   showed no difference above the noise.
 - **Browser:** `listed-networks.spec.ts` passed in both themes and widths (25 December 2026), and the handbook shows the sheet.
-- **Open:** the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell together.
+- **End to end:** `edge_data_sets.py` passed on 25 December 2026 with the control plane, the agent and a cell together, over IPv4
+  and IPv6, with the runtime file and the runtime store. The download, the choice through the API, an agent restart without the
+  control plane and the platform switch are part of it.
+- **Open:** the benchmark gate (PERF-44).
 - **Traffic score:** step 2 needs later traffic with at least 30,000 visitors known to be normal. Development data cannot provide
   that, so no model was trained or offered. It needs real traffic and an owner decision on where that comes from.
 
@@ -585,8 +588,8 @@ block actions of FEAT-13, which depend on it. Admitted by the owner on 2026-12-2
   agent's Go tests, the contract tests, PHPStan and the documentation check. A local comparison of the cell CPU per request, off
   and on, showed no difference above the noise.
 - **Browser:** `verified-crawlers.spec.ts` passed in both themes and widths (24 December 2026).
-- **Not run:** the benchmark gate (PERF-44), and one run with the control plane, the agent and a cell
-  together.
+- **End to end:** `edge_data_sets.py` passed with the control plane, the agent and a cell together (25 December 2026).
+- **Not run:** the benchmark gate (PERF-44).
 
 | Field | Content |
 | --- | --- |
