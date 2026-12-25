@@ -24,8 +24,10 @@ profile of `compose.prod.yml`.
 | `application-listeners` | The `application-listeners` relay on the control node, only while an application node exists. It publishes PostgreSQL (5432), Valkey (6379 queues, 6380 cache), the PowerDNS API (8081), ClickHouse (8123), Prometheus (9090), Loki (3100), Alertmanager (9093), the object store (8333), and Vector metrics (9698) on the control node's private address, for those services the control node runs. Only application nodes are admitted |
 | `database-etcd`, `database-member`, `database-router` | Optional [automatic database failover](../operations/database-failover.md): `etcd` (2379, 2380), `database-member` (PostgreSQL under Patroni, published on 5440, health on 8008), and the HAProxy router that takes the `control-db` name on the control node. Private address only |
 | `octane` | The `octane` service of the optional [Octane mode](../operations/octane.md) on a control or application node. It listens on TCP 8000 of the private network between it and `web`. No published port |
+| `database-backup` | Optional [return to any minute](../operations/database-recovery.md): takes backups and tries restores beside each copy of the control database. With it on, `control-db` runs from the CDNFoundry database image. No published port |
 | `db-pooler` | Optional [connection pooling](../operations/database-failover.md#connection-pooling): PgBouncer on the control and application nodes. No published port |
 | `dns` | `pdns-auth`, `dnsdist`, `vector`, `node-exporter`, `mmdb-updater` |
+| `dns-agent` | The `dns-agent` service (the edge-agent image started with `--dns`) on a host that serves DNS only, beside the `dns` profile. It sets up and pulls the zones. It has no published port, joins `dns-private` and `egress`, and keeps its identity in the volume `dns-agent-state`. Not used with the Lightning Stream distribution |
 | `dns-lightning-primary` | The optional `pdns-lightning-primary` (Lightning Stream `sync`) beside `pdns-primary` on the control host, only with the Lightning Stream distribution. It has no published port, joins `control` and `egress`, and shares the `pdns-lmdb` volume with the primary. See [DNS nodes](../operations/dns-nodes.md#distribute-zones-with-lightning-stream) |
 | `dns-lightning-node` | The optional `pdns-lightning-node` (Lightning Stream `receive`) beside `pdns-auth` on a DNS host. It publishes TCP 8500 (metrics) to the monitoring address, joins `dns-private` and `egress`, and shares the `pdns-lmdb` volume with `pdns-auth`. It never writes to the object store |
 | `telemetry` | `telemetry-gateway`, `clickhouse`, `vector`, `loki`, `prometheus`, `grafana`, `alertmanager`, `blackbox`, `node-exporter`, and one-shot setup services (`loki-data-init`, `grafana-plugins-init`, `grafana-control-db-provision`, `grafana-bootstrap`) |
@@ -59,6 +61,7 @@ The optional [private network](../operations/node-connections.md) adds, on each 
 | Cell host diagnostics | loopback `18081` to `18088` (HTTP), `18444` to `18451` (HTTPS), `19081` to `19088` (status) | Never public |
 | Edge gateway | The service IPv4 and IPv6 addresses, TCP `80` and `443` | The gateway runs on the host network. Public or NAT addresses map one-to-one to local listeners. TLS passes through. A plain-HTTP request for a host that is not routed here gets a `421` from the gateway, so synthetic probes can tell a serving PoP from a dead one. An unrouted TLS name is dropped |
 | Peer cache listeners | the host's private or tunnel address, TCP `18601` to `18608`, one per cell | Only for a PoP with [one cache per PoP](../operations/peer-cache.md). Entered with `peer-cache address`, or chosen by the [private network](../operations/node-connections.md). Mutual TLS; the Fleet firewall admits the other hosts of the PoP only |
+| Cache tier listeners | the host's public address, TCP `18611` to `18618`, one per cell | Only on a host of the [regional cache tier](../operations/cache-tier.md). Mutual TLS; the Fleet firewall admits the other edge hosts of the fleet only |
 | Gateway metrics | `${EDGE_GATEWAY_METRICS_ADDRESS}`, default `0.0.0.0:9105` | Fleet firewall admits fleet node addresses and local containers only |
 | Cell listeners inside the cell | TCP `8081` (HTTP), `8444` (HTTPS) | Private gateway-to-cell network. PROXY protocol version 2 is required |
 | Cells in [host network mode](../operations/edge-host-network.md) | The pool service addresses, TCP `80` and `443`, and UDP `443` where [HTTP/3](../operations/edge-host-network.md#http3) is on; `127.0.0.1` ports `18081`-`18088`, `18444`-`18451`, `19081`-`19088` | Only on a host where the mode is on. The gateway then holds no listener. The firewall limits connections per source on TCP `80` and `443`, and on UDP `443` with HTTP/3 |
@@ -136,7 +139,7 @@ firewalls.
 
 ## Durable volumes
 
-`compose.prod.yml` defines these volumes: `core-storage`, `control-db`,
+`compose.prod.yml` defines these volumes: `core-storage`, `control-db`, `control-db-socket`, `database-recovery`,
 `object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
 `grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-route-health`, `edge-gateway-state`,

@@ -136,8 +136,9 @@ A dedicated pool is possible but exceptional. It is not the default.
 
 ### 4. Origin and cache policy
 
-Every proxied hostname has exactly one origin. CDNFoundry checks it when you save
-it and again before each connection, because DNS can change in between.
+Every proxied hostname has one origin, with an optional backup, or optional
+[origin pools](../guides/proxy-and-origins.md#origin-pools). CDNFoundry checks every
+origin when you save it and again before each connection, because DNS can change in between.
 
 CDNFoundry rejects:
 

@@ -68,6 +68,25 @@ differences: **Domain** can stay on **All domains**, and administrators also see
 and filter by the domain ID, edge, cell, PoP, and region. Over all domains, a
 very large 24-hour window can reach the query row limit; narrow it.
 
+## Investigate
+
+**Where:** **Monitoring → Investigate**, at `/admin/investigate`.
+**Who:** administrators, when **Investigate** is on in Platform settings.
+
+<Screenshot name="admin-investigate" alt="The Investigate page in the admin panel with the report for one address, in the seeded test stack." caption="Investigate. One search, one report about the value." />
+
+1. Type an address, network, AS number, domain, URL or request ID, pick the time
+   range, and choose **Search**.
+2. Read the report: where the address is from, its traffic by domain, country,
+   network, address and path, DNS queries, security decisions, matching rules,
+   IP lists, shared reputation, public threat lists and recent requests.
+3. **Block**, **Challenge** or **Add to IP list** changes one domain that you pick.
+4. For a domain or URL, **Look up** reads DNS, registration and certificate details.
+
+You can see that a change took effect from the message on the page and from the
+rule or list on the domain's **Security** tab. A search for a single address is
+written to the audit log. Details: [Investigate](../../guides/investigate.md).
+
 ## Live operational logs
 
 **Where:** **Monitoring → Live operational logs**. It opens Grafana's Explore

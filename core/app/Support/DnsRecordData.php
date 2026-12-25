@@ -7,6 +7,9 @@ use Illuminate\Validation\ValidationException;
 
 final class DnsRecordData
 {
+    /** Service names such as _dmarc and selector._domainkey belong to these types. Host names cannot have an underscore. */
+    private const UNDERSCORE_TYPES = ['CNAME', 'NS', 'SRV', 'TXT'];
+
     public const TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA', 'SRV', 'PTR'];
 
     /** @return array<string,mixed> */
@@ -36,6 +39,11 @@ final class DnsRecordData
             try {
                 $type = strtoupper((string) ($input['type'] ?? ''));
                 $name = self::normalizeOwner((string) ($input['name'] ?? ''), $zone);
+                if (str_contains($name, '_') && (! in_array($type, self::UNDERSCORE_TYPES, true) || ($input['mode'] ?? 'dns_only') === 'proxied')) {
+                    $validator->errors()->add('name', 'Underscores are allowed only in the names of CNAME, NS, SRV, and TXT records that are not proxied.');
+
+                    return;
+                }
                 if (($input['mode'] ?? 'dns_only') === 'geo_dns') {
                     if (is_array($input['geo'] ?? null)) {
                         GeoDnsConfig::validate($input['geo'], $type, $zone);
@@ -58,8 +66,11 @@ final class DnsRecordData
                 if ($type === 'SRV' && preg_match('/^_[a-z0-9-]+\._(?:tcp|udp|sctp)\./', $name) !== 1) {
                     $validator->errors()->add('name', 'SRV owners must begin with _service._protocol.');
                 }
-                if ($type !== 'SRV' && str_contains($name, '_')) {
-                    $validator->errors()->add('name', 'Underscores are allowed only in SRV record owners.');
+                if (str_starts_with($name, '_acme-challenge.') && $type !== 'TXT') {
+                    $validator->errors()->add('name', 'Only TXT records can use this name. The platform publishes its certificate checks here.');
+                }
+                if ($type === 'NS' && $name === $zone) {
+                    $validator->errors()->add('name', 'The platform publishes the NS records of the domain itself. Add NS records only for a subdomain.');
                 }
                 if ($type === 'PTR' && ! str_ends_with($zone, '.in-addr.arpa') && ! str_ends_with($zone, '.ip6.arpa')) {
                     $validator->errors()->add('type', 'PTR records are allowed only in managed reverse zones.');
@@ -107,6 +118,10 @@ final class DnsRecordData
             return $zone;
         }
         $bare = rtrim(mb_strtolower($value), '.');
+        // A name that ends with a dot is complete, so it is never taken as relative to the zone.
+        if (str_ends_with($value, '.') && $bare !== $zone && ! str_ends_with($bare, '.'.$zone)) {
+            throw new \InvalidArgumentException('The record owner must be inside the managed zone.');
+        }
         $fqdn = ($bare === $zone || str_ends_with($bare, '.'.$zone)) ? $bare : $bare.'.'.$zone;
         $ascii = idn_to_ascii(mb_strtolower($fqdn), IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
         if ($ascii === false || strlen($ascii) > 253 || ($ascii !== $zone && ! str_ends_with($ascii, '.'.$zone))) {
@@ -128,15 +143,29 @@ final class DnsRecordData
         return match ($type) {
             'A' => filter_var($value, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false ? $value : throw new \InvalidArgumentException('Content must be a valid IPv4 address.'),
             'AAAA' => filter_var($value, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? strtolower($value) : throw new \InvalidArgumentException('Content must be a valid IPv6 address.'),
-            'CNAME', 'NS', 'MX', 'PTR' => self::normalizeTarget($value, $zone),
-            'TXT' => strlen($value) <= 4096 && $value !== '' ? $value : throw new \InvalidArgumentException('TXT content is invalid.'),
+            'CNAME' => self::normalizeTarget($value, $zone, underscores: true),
+            'NS', 'MX', 'PTR' => self::normalizeTarget($value, $zone),
+            'TXT' => self::normalizeText($value),
             'CAA' => self::normalizeCaa($value),
             'SRV' => self::normalizeTarget($value, $zone),
             default => throw new \InvalidArgumentException('The record type is unsupported.'),
         };
     }
 
-    private static function normalizeTarget(string $value, string $zone): string
+    /** The DNS servers refuse the whole zone for one character outside printable ASCII, so it never enters the zone. */
+    private static function normalizeText(string $value): string
+    {
+        if ($value === '' || strlen($value) > 4096) {
+            throw new \InvalidArgumentException('TXT content is invalid.');
+        }
+        if (preg_match('/^[\x20-\x7e]+$/D', $value) !== 1) {
+            throw new \InvalidArgumentException('TXT content can have only printable ASCII characters: no line breaks, tabs, or accented letters.');
+        }
+
+        return $value;
+    }
+
+    private static function normalizeTarget(string $value, string $zone, bool $underscores = false): string
     {
         if ($value === '.') {
             return $value;
@@ -152,7 +181,7 @@ final class DnsRecordData
             throw new \InvalidArgumentException('Content must be a valid DNS name.');
         }
         foreach (explode('.', $ascii) as $label) {
-            if ($label === '' || strlen($label) > 63 || preg_match('/^(?!-)[a-z0-9-]+(?<!-)$/', $label) !== 1) {
+            if ($label === '' || strlen($label) > 63 || preg_match($underscores ? '/^(?!-)[a-z0-9_-]+(?<!-)$/' : '/^(?!-)[a-z0-9-]+(?<!-)$/', $label) !== 1) {
                 throw new \InvalidArgumentException('Content must be a valid DNS name.');
             }
         }

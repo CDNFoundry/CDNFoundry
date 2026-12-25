@@ -12,7 +12,7 @@ class LogPushDestination extends Model
 {
     use HasUuids;
 
-    public const KINDS = ['https', 's3'];
+    public const KINDS = ['https', 's3', 'otlp'];
 
     protected $guarded = [];
 
@@ -23,7 +23,7 @@ class LogPushDestination extends Model
         return [
             'datasets' => 'array', 'cursors' => 'array', 'truncate_client_ip' => 'boolean',
             'next_run_at' => 'immutable_datetime', 'last_delivery_at' => 'immutable_datetime', 'last_gap_at' => 'immutable_datetime',
-            'consecutive_failures' => 'integer', 'rows_pushed' => 'integer', 'missed_rows' => 'integer', 'bytes_pushed' => 'integer', 'lag_seconds' => 'integer',
+            'consecutive_failures' => 'integer', 'rows_pushed' => 'integer', 'missed_rows' => 'integer', 'rejected_rows' => 'integer', 'bytes_pushed' => 'integer', 'lag_seconds' => 'integer',
         ];
     }
 
@@ -32,13 +32,13 @@ class LogPushDestination extends Model
         return $this->belongsTo(Domain::class);
     }
 
-    /** @return array<string, string> */
+    /** @return array<string, mixed> the endpoint and credentials; an OTLP destination keeps its header names and values under `headers` */
     public function secrets(): array
     {
         return json_decode(Crypt::decryptString($this->secret_ciphertext), true, 8, JSON_THROW_ON_ERROR);
     }
 
-    /** @param array<string, string> $secrets */
+    /** @param array<string, mixed> $secrets */
     public function storeSecrets(array $secrets): void
     {
         $this->secret_ciphertext = Crypt::encryptString(json_encode($secrets, JSON_THROW_ON_ERROR));

@@ -53,7 +53,9 @@ Check them against the standard your auditor uses.
 CDNFoundry runs on your servers, so you are the controller of the data it
 processes. Telemetry leaves your fleet only through a destination you turn on, such
 as a log push destination or the panel assistant's model provider. See
-[What leaves the platform](../guides/assistant.md#data).
+[What leaves the platform](../guides/assistant.md#data). If you turn on
+outside lookups for [Investigate](../guides/investigate.md#look-up-a-domain-outside-the-platform),
+the domain name a user asks about is sent to DNS, its registry and crt.sh.
 
 - **Minimisation.** Vector removes authorization headers, cookies, and request
   bodies from telemetry. Edge events also lose the query string and the referrer.

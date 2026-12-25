@@ -31,7 +31,8 @@ in here is refused; domain users work at `/app`.
 The menu keeps the four everyday screens at the top. The other screens are in
 four groups that start collapsed; the group of the page you are on opens by
 itself. Press `Ctrl+K` (`Cmd+K` on a Mac) on any page to search for a domain,
-user, edge, or page.
+user, edge, or page. The bell at the top right shows certificates that could not
+be issued or expire soon.
 
 <Screenshot name="admin-menu" alt="The admin menu with all four groups expanded: Monitoring, Infrastructure, Security and access, and Settings, with every entry." caption="Every entry of the admin menu, with the groups opened." :width="260" :height="836" />
 
@@ -41,6 +42,7 @@ user, edge, or page.
 | **Domains** | Top | Always | Manage every domain, its owners, and admin-only actions | [Domains](domains.md) |
 | **Operations** | Top | Always | Follow, retry, and acknowledge background work | [Overview, operations, and assistant](overview-and-operations.md#operations) |
 | **Assistant** | Top | When the assistant is on for administrators | Ask about the platform and its domains | [Overview, operations, and assistant](overview-and-operations.md#assistant) |
+| **Investigate** | Monitoring | When Investigate is on | One report about an address, network, domain, URL or request | [Monitoring](monitoring.md#investigate) |
 | **Traffic analytics** | Monitoring | Always | Platform-wide traffic, usage, and rebuilds | [Monitoring](monitoring.md#traffic-analytics) |
 | **Request logs** | Monitoring | When request logs are on | Search requests across every domain | [Monitoring](monitoring.md#request-logs) |
 | **Live operational logs** | Monitoring | When a Grafana Explore address is configured | Open service logs in Grafana, in a new tab | [Monitoring](monitoring.md#live-operational-logs) |

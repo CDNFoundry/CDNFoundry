@@ -198,7 +198,8 @@ class NodeLifecycleOps:
 
     def _activate(self, label: str) -> None:
         self.say(f"  activating: {label}")
-        outcome = self.e.apply_config(log=self.say)
+        # A node change enrolls a zone agent itself, when the name is free in the control plane (and only then).
+        outcome = self.e.apply_config(log=self.say, dns_agents=False)
         if outcome is not None and not getattr(outcome, "ok", True):
             raise FleetError(f"Activation failed at {getattr(outcome, 'failed', None)}: {getattr(outcome, 'detail', '')}")
 
@@ -247,6 +248,9 @@ class NodeLifecycleOps:
         self.say(f"rolling back {record['action']} {name}")
         undo = list(record.get("undo", []))
         if record.get("snapshot"):
+            if "agent" in undo:
+                # The DNS node's row is already gone, so its identity is not restored: it is enrolled again below.
+                record["snapshot"]["nodes"][name].get("extra_env", {}).pop("EDGE_ID", None)
             self.store.restore(record["snapshot"])
             self._activate("the inventory from before the change")
         if "stop" in undo:
@@ -258,6 +262,10 @@ class NodeLifecycleOps:
             self.control("undrain", name)
         if "drain" in undo:
             self.control("drain", name)
+        if "agent" in undo:
+            self.control("retire", name)  # the drained PoP row, if the change got as far as enrolling it
+            if self.e.enroll_dns_nodes(self.say):
+                self._activate(f"the zone agent on {name}")
         self._finish("rolled-back")
         return {"rolled_back": record["action"], "node": name}
 
@@ -400,7 +408,8 @@ class NodeLifecycleOps:
             return self._remove_application(name, drain_seconds)
         if role in plans.DNS_ROLES:
             self._require_no_delegation(name)
-        enrolled = role in plans.EDGE_ROLES or role == "hub"
+        # A DNS node that runs the zone agent has a row of its own in the control plane, like a hub.
+        enrolled = role in plans.EDGE_ROLES or role == "hub" or (role == "dns" and bool(self.store.load()["nodes"][name].get("extra_env", {}).get("EDGE_ID")))
 
         def body() -> dict[str, Any]:
             self._keep_inventory()
@@ -447,7 +456,12 @@ class NodeLifecycleOps:
                 self._undo("undrain")
                 self._drain(name, drain_seconds)
             changes: dict[str, Any] = {"role": role}
-            if current in plans.EDGE_ROLES and role not in plans.EDGE_ROLES:
+            # A dns host that becomes a PoP gives up its DNS node row first: one name holds one identity.
+            agent_row = current == "dns" and bool(self.store.load()["nodes"][name].get("extra_env", {}).get("EDGE_ID"))
+            if agent_row:
+                self._undo("agent")
+                self.control("retire", name)
+            if agent_row or current in plans.EDGE_ROLES and role not in plans.EDGE_ROLES:
                 extra = dict(self.store.load()["nodes"][name].get("extra_env", {}))
                 extra.pop("EDGE_ID", None)
                 changes["extra_env"] = extra
@@ -468,6 +482,8 @@ class NodeLifecycleOps:
                 self._wait(f"DNS to publish {name}", PUBLISH_SECONDS, lambda: self._published(name))
             else:
                 self.control("retire", name)
+                if self.e.enroll_dns_nodes(self.say):
+                    self._activate(f"the zone agent on {name}")
                 self._wait(f"{name} to hold the platform zone", DNS_SECONDS, lambda: self._dns_converged(name))
             return {"changed": name, "from": current, "to": role}
 

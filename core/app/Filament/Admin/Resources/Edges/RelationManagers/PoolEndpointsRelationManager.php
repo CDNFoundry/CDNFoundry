@@ -34,7 +34,7 @@ class PoolEndpointsRelationManager extends RelationManager
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        return $ownerRecord instanceof Edge && ! $ownerRecord->isHub();
+        return $ownerRecord instanceof Edge && $ownerRecord->isServing();
     }
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string

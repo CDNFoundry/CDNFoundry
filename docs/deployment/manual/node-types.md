@@ -344,6 +344,15 @@ dc --profile dns --profile edge up -d --wait --wait-timeout 600
 dig +short @192.0.2.20 example.net SOA
 ```
 
+A host that serves DNS only runs the `dns` and `dns-agent` profiles instead. Enroll it on a control node with `cdnf:edges:enroll NAME --dns`, which needs no country or address, and put the printed values in `EDGE_ID` and `EDGE_BOOTSTRAP_TOKEN` of its `.env.prod`:
+
+```bash
+dc exec -T core php artisan cdnf:edges:enroll dns-fra-1 --dns    # control node
+dc --profile dns --profile dns-agent up -d --wait --wait-timeout 600   # DNS host
+```
+
+Its **DNS node report** under **Infrastructure → Edges** then shows the zones converging.
+
 **Check:** the `dig` answers, and the DNS field of the edge's heartbeat says it is converged (**Infrastructure → Edges**). PowerDNS keeps its zones in a local SQLite store that the primary can rebuild, so there is no database to migrate or back up. [DNS nodes](../../operations/dns-nodes.md) explains transfers and failures.
 
 ## Edge {#edge}

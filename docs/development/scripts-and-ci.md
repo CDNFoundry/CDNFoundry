@@ -55,7 +55,7 @@ log collector.
 | `docs` | Version consistency, no tracked screenshots, the benchmark result and gate unit tests, dependency audit (`scripts/ci/dependency_audit.py docs`), and `make docs-check` |
 | `deploy-docs` | Publish the documentation to GitHub Pages on `main` |
 | `publish-images` | Refuse an unverified release tag and a tag that breaks the release contract (`scripts/ci/release_tag_policy.py`), then push, scan, sign, and attest the images, and write release evidence |
-| `github-release` | On a release tag, create the GitHub release from its release notes and attach `release-manifest.json` and its Sigstore bundle `release-manifest.sigstore.json` |
+| `github-release` | On a release tag, create the GitHub release from its release notes, with their links turned into full addresses (`scripts/ci/release_notes.py`), and attach `release-manifest.json` and its Sigstore bundle `release-manifest.sigstore.json` |
 
 Two more workflows run beside CI. `CodeQL` (`.github/workflows/codeql.yml`) scans
 the Go, Python, JavaScript, and workflow code for security issues on every push to

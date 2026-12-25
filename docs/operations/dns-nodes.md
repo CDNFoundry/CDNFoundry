@@ -72,7 +72,16 @@ To check it worked, open the cluster: **Health** shows a healthy test result.
 
 ## Add a node
 
-Run the `dns` Compose profile on a PoP host that also runs the edge agent. Set `EDGE_DNS_API_URL` and `EDGE_DNS_API_KEY` on that host. The Fleet tool does this for nodes with the `dns-edge` role. With Fleet, add the node with `node add`, or give a PoP DNS with `node change-role --role dns-edge`. See [Add, remove, or re-role a node](node-changes.md).
+A DNS node runs the `dns` Compose profile and an agent that sets up its zones. Which agent depends on the role:
+
+| Fleet role | Agent | Use it for |
+| --- | --- | --- |
+| `dns-edge` | The edge agent of the PoP on the same host | A host that serves DNS and HTTP |
+| `dns` | The `dns-agent` service: the same program started with `--dns`, which only sets up and pulls zones | A host that serves DNS only |
+
+For example, `scripts/cdnfoundry-fleet node add --node dns-fra-1` installs a `dns` host that is already in the plan. Fleet enrolls its agent on the control node and starts it. To give an existing PoP DNS instead, run `node change-role --node edge-fra-1 --role dns-edge`. See [Add, remove, or re-role a node](node-changes.md).
+
+A `dns` host installed by an earlier release has no agent and receives no zones. The next `upgrade` enrolls it and starts `dns-agent`.
 
 Fleet keeps `ns1` and `ns2` on the nodes that hold them when you add a DNS node. Move a name only with [the nameserver procedure](node-changes.md#move-ns1-or-ns2). An address that several DNS nodes announce is a [shared nameserver address](node-changes.md#shared-nameserver-addresses). To decide how many nodes, names, and pairs to run and where, see [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md).
 
@@ -82,7 +91,7 @@ On its first synchronization, the agent installs the transfer key and creates th
 
 1. A change is committed in PostgreSQL. The `ReconcileDnsZone` job renders the zone and writes it to the primary. The job reads the write back before it counts.
 2. The primary adds the zone to its **catalog zone**, `catalog.cdnfoundry.invalid`. The control plane records the zone in a change feed.
-3. Each node's PoP agent reads the feed from `GET /edge/v1/dns/changes` after its cursor. For every changed zone, the agent makes sure the zone carries the transfer key. It then asks its local PowerDNS to pull the zone. PowerDNS fetches it over TSIG-signed TCP from the primary.
+3. Each node's agent reads the feed from `GET /edge/v1/dns/changes` after its cursor. For every changed zone, the agent makes sure the zone carries the transfer key. It then asks its local PowerDNS to pull the zone. PowerDNS fetches it over TSIG-signed TCP from the primary.
 4. The agent moves its cursor forward only past zones the node already serves. It reports the cursor in its heartbeat.
 
 A zone deleted on the primary leaves the catalog, and every node drops it. A new node needs no list of zones: it follows the catalog and pulls them all.
@@ -98,6 +107,8 @@ The primary listens for transfers on port `5300`, TCP and UDP, published on the 
 ## Check that a node has converged
 
 Each heartbeat carries `dns.cursor` (the last change this node serves), `dns.latest` (the newest change the control plane knows), `dns.pending`, the catalog serial, and any `dns.error`.
+
+A `dns` node shows the same figures in the Admin panel under **Infrastructure → Edges**, in the **DNS node report** of its page.
 
 A node is converged when `cursor` equals `latest` and `pending` is `0`. If a node cannot pull a zone for ten minutes, that zone stops holding the cursor back. The agent logs it as `dns_zone_stuck`.
 

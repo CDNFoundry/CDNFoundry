@@ -74,6 +74,9 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/domains/{domain}/dns/records/{record}/geo/preview` | Preview Geo-DNS answers | Required | No | `post.domains.domain.dns.records.record.geo.preview` |
 | `GET` | `/domains/{domain}/dns/records/{record}/geo` | Get Geo-DNS answers | Required | No | `get.domains.domain.dns.records.record.geo` |
 | `PUT` | `/domains/{domain}/dns/records/{record}/geo` | Replace Geo-DNS answers | Required | Supported | `put.domains.domain.dns.records.record.geo` |
+| `DELETE` | `/domains/{domain}/dns/records/{record}/load-balancing` | Return a record to its own origin | Required | Supported | `delete.domains.domain.dns.records.record.load-balancing` |
+| `GET` | `/domains/{domain}/dns/records/{record}/load-balancing` | Get the origin pools of a record | Required | No | `get.domains.domain.dns.records.record.load-balancing` |
+| `PUT` | `/domains/{domain}/dns/records/{record}/load-balancing` | Choose the origin pools of a record | Required | Supported | `put.domains.domain.dns.records.record.load-balancing` |
 | `GET` | `/domains/{domain}/dns/records/{record}/origin/health` | Get origin health | Required | No | `get.domains.domain.dns.records.record.origin.health` |
 | `POST` | `/domains/{domain}/dns/records/{record}/origin/test` | Test the record origin | Required | Supported | `post.domains.domain.dns.records.record.origin.test` |
 | `GET` | `/domains/{domain}/dns/records/{record}/origin` | Get record origin | Required | No | `get.domains.domain.dns.records.record.origin` |
@@ -96,6 +99,11 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/domains/{domain}/logs/requests/exports` | Export request logs | Required | Supported | `post.domains.domain.logs.requests.exports` |
 | `GET` | `/domains/{domain}/logs/requests` | List request logs | Required | No | `get.domains.domain.logs.requests` |
 | `GET` | `/domains/{domain}/logs/security` | List security logs | Required | No | `get.domains.domain.logs.security` |
+| `DELETE` | `/domains/{domain}/origin-pools/{pool}` | Delete an origin pool | Required | Supported | `delete.domains.domain.origin-pools.pool` |
+| `GET` | `/domains/{domain}/origin-pools/{pool}` | Get an origin pool | Required | No | `get.domains.domain.origin-pools.pool` |
+| `PUT` | `/domains/{domain}/origin-pools/{pool}` | Replace an origin pool | Required | Supported | `put.domains.domain.origin-pools.pool` |
+| `GET` | `/domains/{domain}/origin-pools` | List origin pools | Required | No | `get.domains.domain.origin-pools` |
+| `POST` | `/domains/{domain}/origin-pools` | Create an origin pool | Required | Supported | `post.domains.domain.origin-pools` |
 | `GET` | `/domains/{domain}/proxy` | Get domain proxy | Required | No | `get.domains.domain.proxy` |
 | `PATCH` | `/domains/{domain}/proxy` | Update domain proxy | Required | Supported | `patch.domains.domain.proxy` |
 | `GET` | `/domains/{domain}/raw-request-rows` | Get domain raw request rows | Required | No | `get.domains.domain.raw-request-rows` |
@@ -128,6 +136,9 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/domains/{domain}/security/client-side` | Delete security client side | Required | Supported | `delete.domains.domain.security.client-side` |
 | `GET` | `/domains/{domain}/security/client-side` | Get security client side | Required | No | `get.domains.domain.security.client-side` |
 | `PUT` | `/domains/{domain}/security/client-side` | Update security client side | Required | Supported | `put.domains.domain.security.client-side` |
+| `DELETE` | `/domains/{domain}/security/crawlers` | Turn verified crawlers off | Required | Supported | `delete.domains.domain.security.crawlers` |
+| `GET` | `/domains/{domain}/security/crawlers` | Get the verified crawler choice | Required | No | `get.domains.domain.security.crawlers` |
+| `PUT` | `/domains/{domain}/security/crawlers` | Choose verified crawlers | Required | Supported | `put.domains.domain.security.crawlers` |
 | `DELETE` | `/domains/{domain}/security/credential-check` | Delete security credential check | Required | Supported | `delete.domains.domain.security.credential-check` |
 | `GET` | `/domains/{domain}/security/credential-check` | Get security credential check | Required | No | `get.domains.domain.security.credential-check` |
 | `PUT` | `/domains/{domain}/security/credential-check` | Update security credential check | Required | Supported | `put.domains.domain.security.credential-check` |
@@ -146,6 +157,9 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/domains/{domain}/security/jwt-validation` | Delete security JWT validation | Required | Supported | `delete.domains.domain.security.jwt-validation` |
 | `GET` | `/domains/{domain}/security/jwt-validation` | Get security JWT validation | Required | No | `get.domains.domain.security.jwt-validation` |
 | `PUT` | `/domains/{domain}/security/jwt-validation` | Update security JWT validation | Required | Supported | `put.domains.domain.security.jwt-validation` |
+| `DELETE` | `/domains/{domain}/security/listed-networks` | Turn listed network actions off | Required | Supported | `delete.domains.domain.security.listed-networks` |
+| `GET` | `/domains/{domain}/security/listed-networks` | Get the listed network choice | Required | No | `get.domains.domain.security.listed-networks` |
+| `PUT` | `/domains/{domain}/security/listed-networks` | Choose what happens to listed networks | Required | Supported | `put.domains.domain.security.listed-networks` |
 | `GET` | `/domains/{domain}/security/mitigations` | List security mitigations | Required | No | `get.domains.domain.security.mitigations` |
 | `GET` | `/domains/{domain}/security/platform-rulesets` | List platform rulesets for the domain | Required | No | `get.domains.domain.security.platform-rulesets` |
 | `DELETE` | `/domains/{domain}/security/presets/hotlink` | Delete presets hotlink | Required | Supported | `delete.domains.domain.security.presets.hotlink` |
@@ -164,6 +178,9 @@ for authentication, pagination, response, and retry behaviour.
 | `DELETE` | `/domains/{domain}/security/sensitive-data` | Delete security sensitive data | Required | Supported | `delete.domains.domain.security.sensitive-data` |
 | `GET` | `/domains/{domain}/security/sensitive-data` | Get security sensitive data | Required | No | `get.domains.domain.security.sensitive-data` |
 | `PUT` | `/domains/{domain}/security/sensitive-data` | Update security sensitive data | Required | Supported | `put.domains.domain.security.sensitive-data` |
+| `DELETE` | `/domains/{domain}/security/virtual-patches` | Turn virtual patches off | Required | Supported | `delete.domains.domain.security.virtual-patches` |
+| `GET` | `/domains/{domain}/security/virtual-patches` | Get the virtual patch choice | Required | No | `get.domains.domain.security.virtual-patches` |
+| `PUT` | `/domains/{domain}/security/virtual-patches` | Choose virtual patches | Required | Supported | `put.domains.domain.security.virtual-patches` |
 | `GET` | `/domains/{domain}/security` | Get domain security | Required | No | `get.domains.domain.security` |
 | `PATCH` | `/domains/{domain}/security` | Update domain security | Required | Supported | `patch.domains.domain.security` |
 | `GET` | `/domains/{domain}/status` | Get domain status | Required | No | `get.domains.domain.status` |
@@ -188,6 +205,8 @@ for authentication, pagination, response, and retry behaviour.
 | `PATCH` | `/domains/{domain}` | Update domain | Required | Supported | `patch.domains.domain` |
 | `GET` | `/domains` | List domains | Required | No | `get.domains` |
 | `POST` | `/domains` | Create domain | Required | Supported | `post.domains` |
+| `POST` | `/investigate/lookup` | Lookup investigate | Required | Supported | `post.investigate.lookup` |
+| `GET` | `/investigate` | Get investigate | Required | No | `get.investigate` |
 | `GET` | `/log-exports/{operation}/download` | Download a log export | Required | No | `get.log-exports.operation.download` |
 | `POST` | `/me/confirm` | Confirm it is you before a dangerous action | Required | Supported | `post.me.confirm` |
 | `PUT` | `/me/password` | Change your password | Required | Supported | `put.me.password` |
@@ -227,6 +246,8 @@ for authentication, pagination, response, and retry behaviour.
 | `POST` | `/admin/challenge-keys/{keyId}/revoke` | Revoke challenge key | Required | Supported | `post.admin.challenge-keys.keyId.revoke` |
 | `GET` | `/admin/challenge-keys` | List challenge keys | Required | No | `get.admin.challenge-keys` |
 | `GET` | `/admin/client-reputation` | List client reputation | Required | No | `get.admin.client-reputation` |
+| `POST` | `/admin/crawlers/refresh` | Download the crawler address lists | Required | Supported | `post.admin.crawlers.refresh` |
+| `GET` | `/admin/crawlers` | List crawler address lists | Required | No | `get.admin.crawlers` |
 | `POST` | `/admin/dns/clusters/{cluster}/disable` | Disable DNS cluster | Required | Supported | `post.admin.dns.clusters.cluster.disable` |
 | `POST` | `/admin/dns/clusters/{cluster}/enable` | Enable DNS cluster | Required | Supported | `post.admin.dns.clusters.cluster.enable` |
 | `POST` | `/admin/dns/clusters/{cluster}/test` | Test DNS cluster | Required | Supported | `post.admin.dns.clusters.cluster.test` |

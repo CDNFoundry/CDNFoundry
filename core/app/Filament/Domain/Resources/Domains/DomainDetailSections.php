@@ -8,6 +8,7 @@ use App\Models\EdgeRevision;
 use App\Models\Operation;
 use App\Models\PlatformDnsSetting;
 use App\Support\CachePolicy;
+use App\Support\Crawlers\CrawlerRanges;
 use App\Support\DomainDeliveryStatus;
 use App\Support\EdgeRoutingCompiler;
 use App\Support\IncidentProfile;
@@ -16,6 +17,8 @@ use App\Support\RawRequestRows;
 use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
+use App\Support\ThreatLists\ListedNetworks;
+use App\Support\VirtualPatches;
 
 /**
  * Builds the rows shown on the domain detail page. Each section is a titled list of label and value rows:
@@ -197,6 +200,7 @@ class DomainDetailSections
                 self::bytes((int) $settings['maximum_object_bytes']).' max',
                 $settings['respect_origin_headers'] ? 'Origin headers respected' : 'Configured TTL enforced',
             ], 'chips'),
+            ...($settings['origin_shield'] !== null ? [self::row('Origin shield', $settings['origin_shield'], 'text')] : []),
             self::row('Purge epoch', (string) $domain->cache_epoch, 'mono'),
             self::row('Development mode until', $domain->cache_development_mode_until?->isFuture() ? $domain->cache_development_mode_until : null, 'time'),
         ]];
@@ -259,6 +263,9 @@ class DomainDetailSections
             self::row('Credential check', $credential === null ? 'Off' : $plural(count($credential['login_paths']), 'login path'), 'text', action: self::action('credentialCheck', $setUp($credential))),
             self::row('Sensitive data', $sensitive === null ? 'Off' : collect($sensitive['kinds'])->map(fn (string $kind): string => ['card' => 'Cards', 'iban' => 'IBANs', 'private_key' => 'Private keys', 'api_key' => 'API keys'][$kind] ?? $kind)->implode(', '), 'text', action: self::action('sensitiveDataCheck', $setUp($sensitive))),
             self::row('AI protection', $ai === null ? 'Off' : $plural(count($ai['endpoints']), 'endpoint'), 'text', action: self::action('aiProtection', $setUp($ai))),
+            self::crawlersRow($domain),
+            self::listedNetworksRow($domain),
+            self::virtualPatchesRow($domain),
             self::row('API schema', $schema === null ? 'Off' : ($schema['title'] ?: 'Untitled').', '.$plural(count($schema['operations']), 'operation'), 'text', action: self::action('apiSchema', $setUp($schema))),
             self::row('JWT validation', $domain->jwt_validation === null ? 'Off' : $plural(count($domain->jwt_validation['keys']), 'key').', '.$plural(count($domain->jwt_validation['paths']), 'path'), 'text', action: self::action('jwtValidation', $setUp($domain->jwt_validation))),
             self::row('Client-side', $domain->client_security === null ? 'Off' : 'Reporting scripts', 'text', action: self::action('clientSecurity', $setUp($domain->client_security))),
@@ -267,7 +274,47 @@ class DomainDetailSections
         ]];
     }
 
+    private static function listedNetworksRow(Domain $domain): array
+    {
+        $available = ListedNetworks::enabled();
+        $chosen = $domain->listed_networks;
+        $value = match (true) {
+            ! $available => 'Not turned on by the administrator',
+            $chosen === null => 'Off',
+            default => ['log' => 'Logging', 'challenge' => 'Challenging', 'block' => 'Blocking'][$chosen['action']] ?? 'Off',
+        };
+
+        return self::row('Listed networks', $value, 'text', action: $available || $chosen !== null ? self::action('listedNetworks', $chosen === null ? 'Set up' : 'Edit') : null);
+    }
+
+    private static function virtualPatchesRow(Domain $domain): array
+    {
+        $available = VirtualPatches::enabled();
+        $chosen = $domain->virtual_patches;
+        $value = match (true) {
+            ! $available => 'Not turned on by the administrator',
+            $chosen === null => 'Off',
+            default => (($chosen['action'] ?? 'log') === 'block' && VirtualPatches::blockAllowed() ? 'Blocking' : 'Logging')
+                .($chosen['off'] === [] ? '' : ', '.count($chosen['off']).' turned off'),
+        };
+
+        return self::row('Virtual patches', $value, 'text', action: $available || $chosen !== null ? self::action('virtualPatches', $chosen === null ? 'Set up' : 'Edit') : null);
+    }
+
     /** A page action to show on a section or a row. `state` marks a toggle shown as On or Off; `menu` puts it in the section's menu. */
+    private static function crawlersRow(Domain $domain): array
+    {
+        $available = app(CrawlerRanges::class)->enabled();
+        $chosen = $domain->crawlers;
+        $value = match (true) {
+            ! $available => 'Not turned on by the administrator',
+            $chosen === null => 'Off',
+            default => implode(' and ', array_filter([$chosen['search'] ? 'Search engines' : null, $chosen['ai'] ? 'AI crawlers' : null])) ?: 'Marking false crawlers',
+        };
+
+        return self::row('Verified crawlers', $value, 'text', action: $available || $chosen !== null ? self::action('crawlers', $chosen === null ? 'Set up' : 'Edit') : null);
+    }
+
     private static function action(string $name, string $label, ?bool $state = null, bool $menu = false): array
     {
         $icon = self::ICONS[$name] ?? (in_array($label, ['Set up'], true) ? 'phosphor-plus' : 'phosphor-pencil-simple');

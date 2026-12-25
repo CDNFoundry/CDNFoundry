@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Exceptions\AnalyticsUnavailableException;
 use App\Models\Domain;
+use App\Support\Investigate\Subject;
 use Carbon\CarbonImmutable;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Exception\ResponseTimeoutException;
@@ -92,6 +93,10 @@ final class AnalyticsStore
         return $store;
     }
 
+    #[RequestFields([
+        'from' => ['date', 'description:Start of the time range. The default is one day before the end, and one hour for raw logs.'],
+        'to' => ['date', 'description:End of the time range. The default is now. A range is at most 90 days, and 24 hours for raw logs.'],
+    ])]
     public function range(Request $request, bool $raw = false): array
     {
         try {
@@ -679,6 +684,247 @@ final class AnalyticsStore
         $last = end($rows);
 
         return ['items' => $rows, 'next_cursor' => $hasMore && is_array($last) ? $this->encodeCursor($last) : null];
+    }
+
+    /** Stored request events one investigation lists, and values in each of its breakdowns. */
+    public const SUBJECT_EVENTS = 50;
+
+    private const SUBJECT_TOP = 10;
+
+    /** Columns an investigation breaks its requests down by. */
+    public const SUBJECT_BREAKDOWNS = ['domain_id', 'country', 'asn', 'path', 'client_ip'];
+
+    /**
+     * Totals of the requests one investigated subject made or received, in one bounded window of stored events. The
+     * domains are the viewer's scope: null for the whole platform, an empty list for none.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return array{requests: int, blocked: int, errors: int, bytes_sent: int, addresses: int, first_seen: ?string, last_seen: ?string}
+     */
+    public function subjectTotals(Domain|array|null $domain, array $range, Subject $subject): array
+    {
+        [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
+        $row = $this->query('SELECT '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked, '
+            .RawRequestRows::count($weighted, 'status >= 500').' AS errors, '.RawRequestRows::sum($weighted, 'bytes_sent').' AS sent_bytes, uniq(client_ip) AS addresses, '
+            ."toString(min(occurred_at)) AS first_seen, toString(max(occurred_at)) AS last_seen FROM {$source}", $parameters)[0] ?? [];
+        $requests = (int) ($row['requests'] ?? 0);
+
+        return ['requests' => $requests, 'blocked' => (int) ($row['blocked'] ?? 0), 'errors' => (int) ($row['errors'] ?? 0), 'bytes_sent' => (int) ($row['sent_bytes'] ?? 0),
+            'addresses' => (int) ($row['addresses'] ?? 0), 'first_seen' => $requests > 0 ? (string) $row['first_seen'] : null, 'last_seen' => $requests > 0 ? (string) $row['last_seen'] : null];
+    }
+
+    /**
+     * The most frequent values of one column among a subject's requests. Client addresses are masked before they are
+     * returned, and addresses of one masked network are added together.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @param  value-of<self::SUBJECT_BREAKDOWNS>  $column
+     * @return list<array{value: string, requests: int, blocked: int}>
+     */
+    public function subjectBreakdown(Domain|array|null $domain, array $range, Subject $subject, string $column): array
+    {
+        abort_unless(in_array($column, self::SUBJECT_BREAKDOWNS, true), 422);
+        [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
+        $addresses = $column === 'client_ip';
+        $rows = $this->query("SELECT toString({$column}) AS value, ".RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked '
+            ."FROM {$source} GROUP BY value ORDER BY requests DESC, value LIMIT {limit:UInt16}", [...$parameters, 'limit' => $addresses ? 200 : self::SUBJECT_TOP]);
+        $merged = [];
+        foreach ($rows as $row) {
+            $value = $addresses ? $this->maskAddress((string) $row['value']) : (string) $row['value'];
+            $merged[$value] ??= ['value' => $value, 'requests' => 0, 'blocked' => 0];
+            $merged[$value]['requests'] += (int) $row['requests'];
+            $merged[$value]['blocked'] += (int) $row['blocked'];
+        }
+        usort($merged, fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
+
+        return array_slice($merged, 0, self::SUBJECT_TOP);
+    }
+
+    /**
+     * What the edge did to a subject's requests where a rule or a protection spoke: blocks, challenges, logged and shadow matches.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return list<array{action: string, reason: string, rule: string, domain_id: int, requests: int}>
+     */
+    public function subjectDecisions(Domain|array|null $domain, array $range, Subject $subject): array
+    {
+        [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
+        $rows = $this->query('SELECT security_action, security_reason, security_rule, shadow_rule, domain_id, '.RawRequestRows::count($weighted).' AS requests '
+            ."FROM {$source} AND (security_action = 'block' OR security_rule != '' OR shadow_rule != '') "
+            .'GROUP BY security_action, security_reason, security_rule, shadow_rule, domain_id ORDER BY requests DESC, security_reason, domain_id LIMIT {limit:UInt16}', [...$parameters, 'limit' => 25]);
+
+        return array_map(fn (array $row): array => ['action' => (string) $row['security_action'], 'reason' => (string) $row['security_reason'],
+            'rule' => (string) ($row['security_rule'] !== '' ? $row['security_rule'] : $row['shadow_rule']), 'domain_id' => (int) $row['domain_id'], 'requests' => (int) $row['requests']], $rows);
+    }
+
+    /**
+     * The newest stored requests of a subject, client addresses masked.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return list<array<string, mixed>>
+     */
+    public function subjectRequests(Domain|array|null $domain, array $range, Subject $subject): array
+    {
+        [$source, $parameters] = $this->subjectSource($domain, $range, $subject);
+        $rows = $this->query('SELECT occurred_at, request_id, domain_id, hostname, method, path, status, security_action, security_reason, security_rule, client_ip, country, asn '
+            ."FROM {$source} ORDER BY occurred_at DESC, event_id DESC LIMIT {limit:UInt16}", [...$parameters, 'limit' => self::SUBJECT_EVENTS]);
+
+        return array_map(function (array $row): array {
+            $row['client_ip'] = $this->maskAddress((string) $row['client_ip']);
+            $row['status'] = (int) $row['status'];
+            $row['domain_id'] = (int) $row['domain_id'];
+            $row['asn'] = (int) $row['asn'];
+
+            return $row;
+        }, $rows);
+    }
+
+    /**
+     * How many DNS queries an address or network sent to the platform's nameservers, for the viewer's zones.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     */
+    public function subjectDnsQueries(Domain|array|null $domain, array $range, Subject $subject): int
+    {
+        [$match, $matched] = $this->subjectMatch($subject);
+        $row = $this->query("SELECT count() AS queries FROM cdnf.dns_events WHERE {$this->dnsScopeFor($domain, 'occurred_at', false)} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND {$match}",
+            [...$this->parameters($range, $domain), ...$matched])[0] ?? [];
+
+        return (int) ($row['queries'] ?? 0);
+    }
+
+    /** @return array{0: string, 1: array<string, mixed>, 2: bool} the FROM and WHERE of a subject's requests, its parameters, and whether rows are sampled */
+    private function subjectSource(Domain|array|null $domain, array $range, Subject $subject): array
+    {
+        [$match, $matched] = $this->subjectMatch($subject);
+        $scope = $this->edgeScope($domain);
+        if ($subject->type === 'domain') {
+            $matched['subject_zone'] = (string) self::singleDomain($domain)?->name;
+        }
+
+        return ["cdnf.edge_events WHERE {$scope} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND event_type = 'request' AND {$match}",
+            [...$this->parameters($range, $domain), ...$matched], RawRequestRows::anyPartial($domain)];
+    }
+
+    /** @return array{0: string, 1: array<string, string|int>} the condition that makes a stored event part of the subject */
+    private function subjectMatch(Subject $subject): array
+    {
+        if ($subject->type === 'address') {
+            // Equality keeps the address index usable; a network is compared as numbers.
+            return ['client_ip = {subject_address:String}', ['subject_address' => $subject->value]];
+        }
+        if ($subject->type === 'network') {
+            [$first, $last] = $subject->bounds();
+            $convert = $subject->family() === 4 ? 'toIPv4' : 'toIPv6';
+            $inside = "ifNull({$convert}OrNull(client_ip) BETWEEN {$convert}({subject_first:String}) AND {$convert}({subject_last:String}), 0)";
+
+            return [$subject->family() === 6 ? "(position(client_ip, ':') > 0 AND {$inside})" : $inside, ['subject_first' => $first, 'subject_last' => $last]];
+        }
+
+        return match ($subject->type) {
+            'asn' => ['asn = {subject_asn:UInt32}', ['subject_asn' => (int) $subject->asn]],
+            'request' => ['request_id = {subject_request:String}', ['subject_request' => $subject->value]],
+            'url' => ['hostname = {subject_host:String} AND path = {subject_path:String}', ['subject_host' => (string) $subject->host, 'subject_path' => (string) $subject->path]],
+            // The caller scopes to the domain; a name below it narrows to that hostname.
+            default => ['({subject_host:String} = {subject_zone:String} OR hostname = {subject_host:String})', ['subject_host' => (string) $subject->host, 'subject_zone' => '']],
+        };
+    }
+
+    /** Values in each table of the Investigate summary. */
+    public const REFUSED_TOP = 5;
+
+    /** What a visitor who was asked for a browser check is recorded with. The edge stores it as a block; the visitor was challenged. */
+    private const CHALLENGED = "('challenge_required', 'challenge_invalid', 'challenge_token_limited')";
+
+    /** Reasons that end a request because of the rule named in security_rule. With any other reason, that rule only logged it. */
+    private const RULE_REASONS = "('custom_rule_block', 'custom_rule_rate_limited', 'platform_rule_block', 'platform_rule_rate_limited', 'virtual_patch_block', 'listed_network_block', 'waf_block', 'challenge_required', 'challenge_invalid', 'challenge_token_limited')";
+
+    /**
+     * The rows one summary query may read: the most the telemetry profile allows. Over all domains the rollup is read a month at
+     * a time, and stored events give one small column of each row that is not counted, so the time limit is the bound that matters.
+     */
+    private const REFUSED_MAX_ROWS = 50_000_000;
+
+    /**
+     * Requests, blocked and challenged of the last 24 hours, and of the same clock hours a day earlier, from the rollup. The
+     * running hour is compared with the same share of that hour yesterday, so a quiet minute after the hour is not a drop.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return array{requests: array{now: int, before: int}, blocked: array{now: int, before: int}, challenged: array{now: int, before: int}}
+     */
+    public function refusalTotals(Domain|array|null $domain, CarbonImmutable $to): array
+    {
+        $range = self::coveringHours($to->subDay(), $to);
+        $share = $to->utc()->startOfHour()->diffInSeconds($to->utc()) / 3600;
+        $rows = $this->query("SELECT multiIf(action != 'blocked', 'passed', reason IN ".self::CHALLENGED.", 'challenged', 'blocked') AS outcome, "
+            .'sumIf(requests, interval_start >= {from:DateTime64}) AS shown, sumIf(requests, interval_start < {from:DateTime64}) AS earlier, sumIf(requests, interval_start = {from:DateTime64}) AS partial '
+            ."FROM cdnf.security_hourly WHERE {$this->edgeScope($domain)} AND interval_start >= {day_before:DateTime64} AND interval_start < {to:DateTime64} GROUP BY outcome",
+            [...$this->parameters($range, $domain), 'day_before' => $range['from']->subDay()->format('Y-m-d H:i:s.u')], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]);
+        $totals = array_fill_keys(['requests', 'blocked', 'challenged'], ['now' => 0, 'before' => 0]);
+        foreach ($rows as $row) {
+            foreach (['requests', (string) $row['outcome']] as $name) {
+                if (isset($totals[$name])) {
+                    $totals[$name]['now'] += (int) $row['shown'];
+                    $totals[$name]['before'] += (int) $row['earlier'] + (int) round((int) $row['partial'] * $share);
+                }
+            }
+        }
+
+        return $totals;
+    }
+
+    /**
+     * The AS numbers with the most blocked or challenged requests of the last 24 hours, from the rollup.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return list<array{value: string, blocked: int, challenged: int, domain_id: int}>
+     */
+    public function refusedAsNumbers(Domain|array|null $domain, CarbonImmutable $to): array
+    {
+        $challenged = 'reason IN '.self::CHALLENGED;
+
+        return $this->refusedRows($this->query("SELECT toString(asn) AS value, sumIf(requests, NOT {$challenged}) AS blocked, sumIf(requests, {$challenged}) AS challenged FROM cdnf.security_hourly "
+            ."WHERE {$this->edgeScope($domain)} AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64} AND action = 'blocked' AND asn != 0 "
+            .'GROUP BY value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8}', [...$this->parameters(self::coveringHours($to->subDay(), $to), $domain), 'limit' => self::REFUSED_TOP], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]));
+    }
+
+    /**
+     * The client networks, hostnames or rules with the most blocked or challenged requests of the last 24 hours. No rollup
+     * holds these, so stored events are read; every refused request has its own row, also where the other rows are sampled.
+     * Client addresses are masked in the query, so the addresses of one network count as one value.
+     *
+     * A rule is its reference (see rule_ref), 'rate_limit' or 'challenge' where no rule asked for it, else the edge's reason.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @param  'network'|'hostname'|'rule'  $by
+     * @return list<array{value: string, blocked: int, challenged: int, domain_id: int}>
+     */
+    public function refusedRequests(Domain|array|null $domain, CarbonImmutable $to, string $by): array
+    {
+        [$value, $only] = match ($by) {
+            'network' => ['if(isIPv4String(client_ip), toString(tupleElement(IPv4CIDRToRange(toIPv4OrDefault(client_ip), {bits4:UInt8}), 1)), toString(tupleElement(IPv6CIDRToRange(toIPv6OrDefault(client_ip), {bits6:UInt8}), 1)))',
+                '(isIPv4String(client_ip) OR isIPv6String(client_ip))'],
+            // A name no domain serves is whatever the client sent, so it is not a hostname to search for.
+            'hostname' => ['hostname', "domain_id != 0 AND hostname != ''"],
+            'rule' => ["multiIf(security_rule != '' AND security_reason IN ".self::RULE_REASONS.", toString(security_rule), security_reason IN ('client_rate_exceeded', 'domain_rate_exceeded', 'client_temporarily_blocked'), 'rate_limit', security_reason IN ".self::CHALLENGED.", 'challenge', toString(security_reason))", '1'],
+            default => abort(422),
+        };
+        // From the same hour as the totals, so the tables and the totals cover the same time.
+        $range = ['from' => self::coveringHours($to->subDay(), $to)['from'], 'to' => $to];
+        $challenged = 'security_reason IN '.self::CHALLENGED;
+        $settings = app(PlatformSettings::class);
+        $masks = $by === 'network' ? ['bits4' => $settings->integer('telemetry', 'ipv4_mask_bits'), 'bits6' => $settings->integer('telemetry', 'ipv6_mask_bits')] : [];
+        $rows = $this->refusedRows($this->query("SELECT {$value} AS value, countIf(NOT {$challenged}) AS blocked, countIf({$challenged}) AS challenged, any(domain_id) AS owner FROM cdnf.edge_events "
+            ."WHERE {$this->edgeScope($domain)} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND event_type = 'request' AND security_action = 'block' AND {$only} "
+            .'GROUP BY value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8}', [...$this->parameters($range, $domain), ...$masks, 'limit' => self::REFUSED_TOP], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]));
+
+        return $by === 'network' ? array_map(fn (array $row): array => [...$row, 'value' => $this->maskAddress($row['value'])], $rows) : $rows;
+    }
+
+    /** @return list<array{value: string, blocked: int, challenged: int, domain_id: int}> */
+    private function refusedRows(array $rows): array
+    {
+        return array_map(fn (array $row): array => ['value' => (string) $row['value'], 'blocked' => (int) $row['blocked'], 'challenged' => (int) $row['challenged'], 'domain_id' => (int) ($row['owner'] ?? 0)], $rows);
     }
 
     /** Most episodes one answer lists, and the most minutes one window can hold (24 hours). */

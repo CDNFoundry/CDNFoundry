@@ -40,6 +40,18 @@ tests that need hardware or a staging fleet this repository does not have: line-
 the benchmark host targets and the live fleet checks. They are **not tested yet**. They do not block the release, they stay
 listed as open gates on their items, and they are never reported as passed. Every test that can run here still has to pass.
 
+**Release 2.12.0, added content (owner decision, 25 December 2026).** The owner moved the items planned for 2.13.0 into
+2.12.0. They are built one at a time in this order, after the items already planned for 2.12.0.
+
+| Order | Content | Items |
+| --- | --- | --- |
+| 1 | Topologies and node lifecycle: Fleet proposes where each server goes, and adds or removes it without interruption | FEAT-24, and what is left of FEAT-4 |
+| 2 | Open checks of built items that the staging fleet can close | The open gates listed on each item |
+| 3 | The performance items that are partly built | PERF-5 first, because CPU per cached request is above its target, then what is left of PERF-2, PERF-3, PERF-4, PERF-21, PERF-30, PERF-31 and PERF-34 |
+
+The [final acceptance](#final-acceptance) with 1,000,000 domains is not part of 2.12.0. It has no release until a
+qualification fleet exists.
+
 ## Open fixes
 
 ### FIX-1: certificate and GeoIP tunables move from the environment to Platform settings
@@ -60,11 +72,12 @@ settings browser spec.
 
 ### FIX-2: a DNS-only node gets its zones with the default zone transfers
 
-Status: **open**. Found on 2026-12-24 by reading the code; no run on real hosts. The edge agent installs the transfer key and
-the catalog zone on a DNS node, and the `dns` role runs no edge agent, so such a node gets no new zones. The gap is older than
-2.11.0. In 2.11.0 Fleet refuses to add a `dns` node or to change a node to that role unless Lightning Stream is on, and
-suggests `dns-edge`. Still to do: run what configures the zones on a `dns` host too, refuse or repair such a host in a first
-installation, and prove it with a real transfer in `tests/e2e/fleet_quickstart.py`.
+Status: **implemented on `dev`** (2026-12-24), planned for 2.12.0. Found on 2026-12-24 by reading the code: the edge agent
+installs the transfer key and the catalog zone on a DNS node, and the `dns` role ran no edge agent, so such a node got no new
+zones. The gap is older than 2.11.0, and 2.11.0 refused to add such a node unless Lightning Stream is on. The agent now has a
+DNS-only mode, Fleet enrolls and starts it on a `dns` host on installation and on upgrade, and a regional hub refuses the
+identity of a DNS node. `tests/e2e/fleet_dns_node.py` covers the transfer to a DNS-only node on installation and on
+upgrade, on disposable containers. **Not tested yet:** real hosts.
 
 ## Open features
 
@@ -146,7 +159,7 @@ admitted.
 
 ### FEAT-4: change any production node without interrupting traffic or the control plane
 
-Status: **open**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
+Status: **open, the rest is planned for 2.12.0**. Admitted by the owner on 2026-12-18 as a standing requirement for every later item: each new role
 (hub, object store node, ClickHouse node, application node) lands with its Fleet lifecycle, and the rest is built
 with PERF-34. The owner extended it on 2026-12-20 to the monitoring roles of PERF-29 and PERF-32: a ClickHouse shard
 or replica, a ClickHouse Keeper node, a regional Prometheus pair, an Alertmanager member, a Loki node, and a Grafana
@@ -172,16 +185,33 @@ plane side is `cdnf:edges:lifecycle` and `cdnf:edges:enroll --withdrawn`. Tests 
 `EdgeEnrollmentTest`, `NameserverAddressesCommandTest`, `tests/fleet/test_node_lifecycle.py`, the node page tests in `tests/fleet/test_web.py`, and the
 full Fleet suite. **Open:** `tests/e2e/node_lifecycle.py` (add, remove and re-role edge, DNS, hub and object-store
 nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6) is written but has not run, because no
-disposable fleet was available; the control switchover under load is not qualified; the Fleet web screenshots of the
-new section are not captured; DNS readiness compares the platform zone serial only; ClickHouse, logs and usage nodes
-have no lifecycle of their own (PERF-29); control changes stay on the `control` HA commands.
+disposable fleet was available; the control switchover under load is not qualified; DNS readiness compares the platform
+zone serial only; control changes stay on the `control` HA commands.
+
+Progress (25 December 2026): the Fleet web pictures of the section are captured in both themes (desktop). ClickHouse
+servers and Keeper members have their lifecycle from PERF-29 (`clickhouse add|remove|replace|rollback`), and Prometheus,
+Alertmanager, Loki and Grafana members from PERF-32 (`monitoring add|remove|replace|disable|rollback`), each with plans,
+refusals below the safe minimum, and unit tests. **Open:**
+
+- **Container fleet run.** Not run. The test needs a control host, DNS hosts, edge hosts and a hub, each with its own
+  Docker daemon and its own copy of the images, on a shared machine that had 19 GB of disk free, where an inner control
+  stack had to fit in a 1 GB container. It needs a machine or fleet of its own.
+- **Control switchover.** Read from the code, not measured: `deploy/production/ha/demote.sh` stops every application
+  service before the other node is promoted and started, so the panels and the API do not answer for that time. **Decision,
+  25 December 2026:** a planned switchover may stop the panels and the API for that short time; DNS and websites keep serving.
+  Open: measure how long it takes.
+- **Usage node.** `node add` and `node remove` refuse it. `cdnf:usage:copy` copies from the control database to a usage
+  database and not back, so there is no tested way to remove a usage node without losing history.
+  **Decision, 25 December 2026:** not in 2.12.0.
+- **The monitoring or logs host itself** cannot be removed until its feature is moved with `configure-monitoring` or
+  `configure-logs`; that move has no plan or rollback of its own.
 
 | Field | Content |
 | --- | --- |
-| Requirement | Fleet can add a node, remove a node, and add or remove any role on a node (edge, DNS, hub, control, object store, ClickHouse, logs, monitoring) through the CLI and the local web page, while visitors see no failed requests and the control plane stays available. Every change shows a plan first, activates the target before it drains the source, drains before it stops, refuses a change that would leave a role below its safe minimum (for example the last control node, the last DNS node of a cluster, a store or ClickHouse quorum), and can be rolled back to the previous state. |
+| Requirement | Fleet can add a node, remove a node, and add or remove any role on a node (edge, DNS, hub, control, object store, ClickHouse, logs, monitoring) through the CLI and the local web page, while visitors see no failed requests. The control plane stays available, except for a short stop of the panels and API during a planned control switchover. Every change shows a plan first, activates the target before it drains the source, drains before it stops, refuses a change that would leave a role below its safe minimum (for example the last control node, the last DNS node of a cluster, a store or ClickHouse quorum), and can be rolled back to the previous state. |
 | Durable state | Fleet inventory and vault; the release manifests it signs. CDN state stays in PostgreSQL and the panels. Rolling back restores the previous inventory and release. |
 | Bounds and permissions | Fleet only, on management networks; panels never get node control. Bounded parallelism and a halt on error rate, latency or store lag, as PERF-34 sets. |
-| Tests | Fleet unit tests for every plan and refusal; an e2e that adds, removes and re-roles edge, DNS, hub and object store nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6 and counts zero failed requests; a control switchover with the panels and API answering throughout. |
+| Tests | Fleet unit tests for every plan and refusal; an e2e that adds, removes and re-roles edge, DNS, hub and object store nodes on a disposable fleet under steady HTTP and DNS load over IPv4 and IPv6 and counts zero failed requests; a planned control switchover that keeps DNS and websites serving, with the time the panels and API are down measured. |
 | Docs | The Fleet operations guide (one procedure per change), the Fleet CLI reference (generated), the Fleet web docs and screenshots, troubleshooting for a refused change. |
 
 ### FEAT-5: see regional hubs and the edges that read from them in the admin panel
@@ -475,7 +505,11 @@ a diagram.
 
 ### FEAT-11: origin load balancing with pools, steering and health-based failover
 
-Status: **open, planned for 2.12.0**, not 2.11.0. Admitted by the owner on 2026-12-23.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23. All
+four steps, the pool screens and API, and the failover reporting are built. The real-cell test `origin_pools_cell.py` passed
+over IPv4 and IPv6, with country steering, origin certificate checks and failover. The browser spec passed in both themes and
+widths (25 December 2026). Open gate: the latency budget on the benchmark host. The panel shows no health per origin, and an origin that fails
+inside a pool which can still serve raises no event.
 
 Today a proxied hostname has one primary origin and at most one backup. A cell switches to the backup after consecutive
 failed visitor requests, scheduled health checks only report, and a slow origin counts as failed only when it times out.
@@ -495,7 +529,11 @@ failed visitor requests, scheduled health checks only report, and a slow origin 
 
 ### FEAT-12: an Investigate page for addresses, networks, domains and URLs
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23, without URL scanning.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23,
+without URL scanning. Own data, public threat lists and outside domain lookups are built. By owner decision all stored-event
+parts of one search share one 4 s ClickHouse budget, so at 10 million rows an administrator's network search over all domains
+can show parts as unavailable; such a search reaches back 24 hours. The browser spec passed in both themes and widths
+(25 December 2026), and the handbook shows it.
 
 Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
 administrators read through the API only. No screen answers "who is this and what did it do".
@@ -514,8 +552,21 @@ administrators read through the API only. No screen answers "who is this and wha
 
 ### FEAT-13: threat lists and a traffic score that customers can act on
 
-Status: **open, planned for 2.12.0**, together with FEAT-12. Admitted by the owner on 2026-12-23. The first step is a gate:
-nothing is built on a source or a model before it passes.
+Status: **threat lists implemented on `dev`, off by default** (25 December 2026); **the traffic score is not built**. Planned for
+2.12.0. Admitted by the owner on 2026-12-23. The first step is a gate: nothing is built on a source or a model before it passes.
+
+- **Threat lists:** a domain can log, challenge or block visitors from Spamhaus DROP networks. The source check, with what it
+  could not cover, is in [public threat list sources](security/threat-list-sources.md). IPsum failed the licence check.
+- **Tests that ran:** `listed_networks_cell.py` and `verified_crawlers_cell.py` with real cells over IPv4 and IPv6, the affected
+  PHP tests, the edge agent's Go tests, the telemetry contract tests and PHPStan. A local comparison of the cell CPU per request
+  showed no difference above the noise.
+- **Browser:** `listed-networks.spec.ts` passed in both themes and widths (25 December 2026), and the handbook shows the sheet.
+- **End to end:** `edge_data_sets.py` passed on 25 December 2026 with the control plane, the agent and a cell together, over IPv4
+  and IPv6, with the runtime file and the runtime store. The download, the choice through the API, an agent restart without the
+  control plane and the platform switch are part of it.
+- **Open:** the benchmark gate (PERF-44).
+- **Traffic score:** step 2 needs later traffic with at least 30,000 visitors known to be normal. Development data cannot provide
+  that, so no model was trained or offered. It needs real traffic and an owner decision on where that comes from.
 
 | Field | Content |
 | --- | --- |
@@ -543,8 +594,20 @@ records with ten values took 1.4 s, scoring 100,000 took under 0.2 s, and the st
 
 ### FEAT-14: verified crawlers
 
-Status: **open, planned for 2.12.0**, before the challenge and block actions of FEAT-13, which depend on it. Admitted by the
-owner on 2026-12-23. Step 1 is a gate.
+Status: **implemented on `dev`** (2026-12-24), benchmark gate open. Planned for 2.12.0, before the challenge and
+block actions of FEAT-13, which depend on it. Admitted by the owner on 2026-12-23.
+
+- **Sources:** Bing, Apple, DuckDuckGo, OpenAI and Perplexity are offered; the check is in
+  [verified crawler sources](security/verified-crawler-sources.md). Google is not offered, because its list and documentation
+  refused the download. By owner decision on 2026-12-24, Apple is offered and DuckDuckGo's list counts as complete. It counts for
+  IPv4 visitors only, because it holds no IPv6 network. No other operator calls its list complete, so no other name can be false.
+- **Tests that ran:** `verified_crawlers_cell.py` with a real cell over IPv4 and IPv6, `managed_waf.py` and
+  `challenge_binding.py` (both on the lane's image, before the last change of `crawler.lua`), the affected PHP tests, the edge
+  agent's Go tests, the contract tests, PHPStan and the documentation check. A local comparison of the cell CPU per request, off
+  and on, showed no difference above the noise.
+- **Browser:** `verified-crawlers.spec.ts` passed in both themes and widths (24 December 2026).
+- **End to end:** `edge_data_sets.py` passed with the control plane, the agent and a cell together (25 December 2026).
+- **Not run:** the benchmark gate (PERF-44).
 
 | Field | Content |
 | --- | --- |
@@ -566,7 +629,11 @@ prove that it is current. None of the pages or files that were read states a lic
 
 ### FEAT-15: virtual patches for known vulnerabilities
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Steps 1 and 2 are gates.
+Status: **implemented on `dev`, off by default, log only** (25 December 2026). Planned for 2.12.0. Admitted by the owner on
+2026-12-23. 54 patches ship. Steps 1 and 2 passed: every attack sample matched, and no normal sample and none of 10,300 clean
+requests matched, on a real cell over IPv4 and IPv6. The measured cost and what block still needs are in the
+[virtual patches record](security/virtual-patches-record.md). Open: the benchmark gate (PERF-44), an owner decision on the CPU
+budget for a domain that turns patches on, and block.
 
 | Field | Content |
 | --- | --- |
@@ -598,9 +665,12 @@ A cached request costs about 344 to 384 µs of CPU on the benchmark host, which 
 Two of six sample normal paths matched the combined pattern, because some texts are as short as `/api/`. Those requests also pay for the
 full comparison, which was not measured.
 
-### FEAT-16: OpenTelemetry export of logs and traces
+### FEAT-16: OpenTelemetry export of logs
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23. Logs are built first, traces second.
+Status: **the export of logs is implemented on `dev`, off by default; traces are dropped** (25 December 2026). Planned for
+2.12.0. Admitted by the owner on 2026-12-23. A traced request cost 17.0 to 20.5 microseconds more cell CPU against a budget of
+15, so the owner's rule removed traces; the numbers are in the [trace export budget](records/trace-export-budget.md). The rows
+about traces below describe what was planned and is not built.
 
 | Field | Content |
 | --- | --- |
@@ -639,8 +709,11 @@ types; nothing on a host is set up by hand.
 
 ### FEAT-18: every Fleet action in Fleet web
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23 and moved to 2.12.0 by the owner on 2026-12-24,
-so that 2.11.0 is released sooner.
+Status: **implemented on `dev`** (2026-12-24), planned for 2.12.0. Admitted by the owner on 2026-12-23. Every command and
+option has a control in Fleet web or a written reason, and a test that reads the command parser enforces it. The forms run the
+same command line, so plans, refusals and the journal are the same. The unit tests and the Fleet browser specs pass in both
+themes and widths. The commands of later features, such as the database restore of FEAT-22, bring their own forms.
+**Not tested yet:** the forms against real hosts.
 
 | Field | Content |
 | --- | --- |
@@ -710,9 +783,12 @@ disabled in turn until none was left.
 
 ### FEAT-22: return the control database to any minute
 
-Status: **open, planned for 2.12.0**. Admitted by the owner on 2026-12-23 and moved to 2.12.0 by the owner on 2026-12-24,
-so that 2.11.0 is released sooner. Today one full backup is made each day, so up to a
-day of changes can be lost. A standby database does not help after a mistake, because it copies the mistake at once.
+Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23.
+The PHP tests of the area, PHPStan, the Fleet tests and eleven container scenarios passed, including a cut-off switch, a
+failover, a lost server, an S3 repository and the services as Fleet renders them. The Fleet browser specs of the Databases page
+passed in both themes and widths. Open gates: a run on staging against a real storage provider, and moving revisions forward for an external database.
+Stopping the writers on application nodes is covered by Fleet tests only. A restore without a live database cannot know which
+access was removed since; the guide tells the operator to review it.
 
 | Field | Content |
 | --- | --- |
@@ -747,6 +823,112 @@ and a freeze on staging during a certificate renewal.
 | Alerts | Many deletions or overrides in a short time, a sign-in setting that was weakened, and a broken audit chain. |
 | Tests | Each action by session and by token, lockout and recovery, the freeze against every kind of change and against renewal, and a changed audit entry. Browser specs in both themes and widths. |
 | Docs | The Admin handbook, a runbook "an administrator account was stolen", the API reference, alerts, and production best practices. |
+
+### FEAT-24: Fleet proposes a topology and builds it step by step
+
+Status: **built on 2026-12-25, not finished, planned for 2.12.0**. Admitted by the owner on 2026-12-24. It builds on the
+topology review (FEAT-7), the node lifecycle (FEAT-4), private links (FEAT-17) and the Fleet web forms (FEAT-18), and adds no
+second way to install a node. The designs, their places, the proposal, the CLI, the Design page of Fleet web and the guide are
+in place, with unit tests and an e2e test that runs the real engine over simulated hosts. The owner confirmed the
+server counts on 2026-12-25 ([topology-template-counts.md](topology-template-counts.md)). Open: no install on real hosts or
+containers has been run.
+
+Today Fleet reviews the servers you already added and names one next node. It does not help before that: an owner has to know
+which design fits, how many servers it needs, and in which order to install them.
+
+**Example.** The owner picks "CDN in several regions" and answers a few questions. Fleet shows the whole design as a map with
+empty places, for example two control nodes, three database members, DNS nodes in three locations and PoPs in ten cities. The
+owner has three servers today and adds them. Fleet proposes the places they fit best, starts with what the platform needs
+first, and shows the other places as free. Each server added later fills the next place, until the design is complete.
+
+**Topologies to offer.** Each one is a typed template with a minimum and a recommended size. They start from the reference
+architectures:
+
+| Topology | For |
+| --- | --- |
+| Test | One or a few servers, clearly marked as not for production |
+| Small production | One control node and two hosts that serve DNS and sites, in two locations |
+| One region, highly available | A spare for each role that would otherwise stop the platform, in one region |
+| Several regions | PoPs in many cities, regional hubs, a control region with a standby |
+| Many domains | Application nodes, database failover, a ClickHouse cluster and object storage first, PoPs second |
+| Anycast | Shared addresses that the owner's own routing announces |
+| DNS only | Nameservers in several locations, without PoPs |
+| Expand what I have | Starts from the running fleet: another city, another region, more capacity, or a spare for a role that has none |
+
+**How it works**
+
+1. **Ask.** Goal, regions and cities, expected domains and traffic, which failure the platform must survive (a host, a
+   location, a provider), and how many servers there are now and later. Every question has a default.
+2. **Compare.** Fleet shows up to three designs side by side: servers for each role, locations, hardware for each server,
+   what still works when one part is lost, and what the design does not cover. Every number says where it comes from: a
+   review rule, the hardware table, or the capacity formulas of this page. An estimate is called an estimate.
+3. **Reserve places.** The chosen design is saved as a list of places (role, region, location, hardware, needed or optional).
+   A place is **free**, **assigned**, **installing**, **in service**, or **skipped** by the owner.
+4. **Place a server.** For each new server Fleet reads its hardware, location and provider and proposes the best free place
+   with the reason. The owner accepts it or picks another. Fleet warns when a choice breaks a review rule.
+5. **Install in stages.** Places are filled in an order that gives a working platform early: first the smallest set that can
+   serve, then spares, then more cities. Each stage says what the platform can do now and what is still missing. A server is
+   installed with the existing plan, checks and rollback of `node add`.
+6. **Adjust.** With fewer servers than the design needs, one server may hold several roles where the rules allow it, and Fleet
+   says when to split them. The owner can change the design at any time. Fleet shows the difference and never moves or removes
+   a running node by itself.
+
+| Field | Content |
+| --- | --- |
+| Requirement | An owner who knows only the goal gets suitable designs with server counts and reasons, chooses one, and builds it one server at a time, in Fleet web and in the CLI (`topology suggest`, `topology choose`, `topology status`). A running fleet can be expanded in the same way. |
+| Durable state | The chosen design and its places, versioned in Fleet's own state and included in its vault backup. The templates ship with Fleet. Removing a design removes the free places only; installed nodes are not touched. |
+| Bounds and permissions | Fleet only, on the local web page and the CLI. Nothing is installed without the owner's confirmation for that server. Fleet does not buy or create servers, does not run BGP, and does not store prices. The number of places is limited to the fleet size Fleet supports. The templates are data checked against a schema, not a plugin system. |
+| One set of rules | The proposals, the review and the lifecycle refusals use the same rules and numbers, so a finished design passes the review. |
+| First step | Write down the minimum and recommended counts of each template with their source, for the owner to confirm. Counts such as "15 nodes in 10 cities" are examples until then. |
+| Tests | Unit tests: every template at its minimum and recommended size passes the topology review, places are filled in the same order for the same input, partial fleets, mixed roles, a changed design, and import of a running fleet. An e2e test that chooses a design, installs the first stage on containers, and continues after Fleet restarts. Fleet web browser specs in both themes and at phone width, with the accessibility check. |
+| Docs | A new guide "Choose and build a topology" with one worked example, the Fleet web guide and its screenshots, the Fleet CLI reference, [review your topology](../docs/operations/review-your-topology.md), and the reference architectures. |
+
+### FEAT-25: wildcard DNS records
+
+Status: **open, release not decided**. Admitted by the owner on 2026-12-24.
+
+Today a record name with `*` is refused. An owner whose application creates names on its own, for example one hostname for
+each customer, has to add every name by hand or through the API.
+
+**Example.** An administrator turns wildcard records on. The owner of `example.com` adds `*.example.com`. Now
+`anna.example.com` and `ben.example.com` both answer, without a record of their own. `www.example.com` has its own record and
+keeps its own answer.
+
+| Field | Content |
+| --- | --- |
+| Requirement | A domain can hold a record whose first label is `*`. It answers for every name below that point which has no record of its own. |
+| Defaults | Off for the platform. Only an administrator can turn it on, in Platform settings. While it is off, the panel, the API and the zone import refuse a wildcard name with a clear message, for administrators too. When it is on, users can add wildcard records to the domains assigned to them. |
+| Names | `*` is allowed only as the whole first label: `*.example.com` and `*.shop.example.com` are valid, `a*.example.com` and `www.*.example.com` are not. Matching follows RFC 4592: a name that has any record of its own, or names below it, is not answered by the wildcard. |
+| Build order | (1) DNS only records. (2) Geo-DNS records. (3) Proxied records. Each step is usable and tested alone. NS and SRV records stay without wildcards. |
+| Proxied | The cell and the edge gateway look for the exact hostname first, then for the closest wildcard. A hostname that belongs to a separately added subdomain never falls back to the wildcard of its parent, the same as in DNS. |
+| Certificates | A certificate for `*.example.com` covers one label, but in DNS the wildcard also answers `a.b.example.com`. The first step of the proxied part decides what a visitor of such a name gets, and the panel says so. A deeper wildcard such as `*.shop.example.com` needs its own certificate name. Managed issuance stays DNS-01, and a wildcard record must not break the `_acme-challenge` names. |
+| Durable state | One platform setting, and wildcard names in the existing DNS records. Turning the setting off refuses new and changed wildcard records. Existing ones keep serving and can be deleted, so the switch never takes a website offline. |
+| Bounds and permissions | A wildcard counts as one record in the account limits. Visitors can invent any number of hostnames, so the cache, the rate limit counters, the logs and the analytics must stay bounded per domain. No server block, worker or reload for each hostname. Security rules, cache rules and purge work on the hostname the visitor asked for. |
+| Tests | PHP tests: off by default, administrator only, names, conflicts, import and export, and the switch turned off with records in place. E2e over IPv4 and IPv6 with real PowerDNS and DNSdist, for exact names, wildcard names, names with other record types and a separately added subdomain. A real cell and gateway for proxied names, certificates, purge and a flood of invented hostnames. Browser specs for the setting and the record form in both themes and sizes. |
+| Docs | DNS records reference, the DNS guide, proxy and origins, TLS, platform settings, limits, both handbooks, the API reference, and troubleshooting. |
+
+### FEAT-26: the Investigate page opens with a summary
+
+Status: **in progress, planned for 2.12.0**. Admitted by the owner on 2026-12-24. The owner approved the drawing on 2026-12-25:
+three totals, and the top five client networks, hostnames, AS numbers and rules, without a table of countries. It extends FEAT-12.
+
+Today the Investigate page opens with a search box and one line of help. The rest is empty until you search, so you have to know
+already what to look for.
+
+**Example.** An administrator opens Investigate after an alert. Before typing, they see that one address was refused 4,000 times
+in the last 24 hours, mostly on one hostname and by one rule. They select the address, and its report opens.
+
+| Field | Content |
+| --- | --- |
+| Requirement | The page opens with a short summary of the last 24 hours above the fold, under the search box. Each value in it starts the search for that value. After a search, the report replaces the summary. |
+| Content | (1) Totals: requests, refused, challenged, and the change against the 24 hours before. (2) The addresses, AS numbers, countries and hostnames with the most refused or challenged requests, at most five of each. (3) The rules that acted most. (4) How many of those addresses are in a public threat list, when a list is on. The first step is to choose from these with a drawing for the owner, so the page stays short. |
+| Scope | An administrator sees all domains. A domain user sees only the domains assigned to them, and the same values are masked as in a report. |
+| No data | A new or quiet platform says that nothing was refused, and still shows its totals and three example searches. Numbers are never invented. |
+| Bounds | The search box shows at once and the summary loads after it. The summary reads rollups or a stored result where they have the value. Its queries share one time budget, as a search does, and its result is kept for a short time for each scope, so opening the page often costs ClickHouse little. It does not count as a search in the limit for each user. |
+| ClickHouse is down | The page opens, the search box stays, and the summary says that its data is unavailable. |
+| Durable state | None in PostgreSQL, unless a value needs a new rollup. It has no setting of its own: it is part of the Investigate page, which stays off by default. |
+| Tests | PHP tests for the scope of both users, masking, the kept result, no data and a ClickHouse outage. The query cost at 10 million rows, measured with `investigate_query_cost.py`. Browser spec in both themes and sizes, with and without data, with the accessibility check. |
+| Docs | The Investigate guide, both handbooks with a picture of the page, and limits. |
 
 ## Performance and scalability programme
 
@@ -1170,7 +1352,8 @@ This stage removes the walls. Nothing else reaches the target without it.
   tables, and stored job exceptions cut to 8 KiB. **Not tested yet:** failover across real hosts and two sites, the 10 ms
   target for log and heartbeat queries, and replication lag during a platform-wide recompile. **Not built:** monthly
   partitions. The operations table has a unique partial index and incoming foreign keys that a partitioned table cannot
-  keep, so this needs a planned table rewrite and an owner decision.
+  keep, so this needs a planned table rewrite. **Decision, 25 December 2026:** not in 2.12.0; retention keeps deleting old rows in
+  bounded batches, and partitions return with the qualification fleet that can show they are needed.
 
 ##### PERF-37: compile work in batches
 
@@ -1367,7 +1550,13 @@ Unchanged: render `max_size`, `keys_zone` and `inactive` from settings per pool 
 
 ##### PERF-25: a regional cache tier (origin shield)
 
-Status: **open, planned for 2.12.0**. It was moved to 2.12.0 by the owner on 2026-12-24, so that 2.11.0 is released sooner.
+Status: **implemented on `dev`, off by default** (25 December 2026, for 2.12.0). Fleet chooses the tier hosts
+(`cdnfoundry-fleet cache-tier`), and a domain can choose one region in its cache settings. In the container test
+(`tests/e2e/cache_tier.py`) with 150 simulated PoPs in 6 regions, a new object reached the origin 6 times, and once for a
+domain with a chosen region. With the tier host stopped the slowest request took 86 ms, and with a tier host that hangs
+3,046 ms, inside the origin timeout. **Not tested yet:** real hosts in real regions. Differences from the plan below: the tier
+is made of chosen edge hosts, not regional hubs, because a hub serves no visitors; the choice is per domain, with no pool
+setting.
 
 - **Files:** `runtime.lua` (`origin_access`, `balance`), domain and pool settings, the data model, both panels.
 - **Change:** a miss at a PoP goes to the upper tier of its region (the regional hubs, or chosen large PoPs) before the
@@ -1774,7 +1963,19 @@ domain rows, removed afterwards.
   times are assumptions); the lag signal is the edge heartbeat age until the edge agent publishes a store lag; the
   optional image mirror on hubs (off by default). A hub registry needs docker hosts to trust its certificate and to accept
   an image under another repository name while compose keeps the upstream digest reference, which has not been proven on
-  real hosts, so no half-built service ships. `apply-config` still runs one host at a time.
+  real hosts, so no half-built service ships. **25 December 2026:** `apply-config` runs in the same waves with the same
+  bounds, halt, resume and rollback when the rollout mode is waves or with `--waves` (`tests/fleet/test_apply_config_waves.py`,
+  fake hosts). Lifecycles that activate their own hosts stay one host at a time.
+  **Image mirror, mechanism tried on 25 December 2026** with Docker 29.10.2 (containerd image store) in a container, two
+  TLS registries, and `hosts.toml` per registry. Works: the digest reference stays as written, trust is set per host, no
+  daemon restart, Compose pulls through it, and the pull falls back to the upstream when the mirror lacks the image, has an
+  untrusted certificate, is stopped, does not resolve, or drops packets (12 s slower for one small image). **Does not
+  work:** a mirror that answers with damaged content (wrong bytes, a short layer, an altered manifest) fails the pull and
+  Docker does not try the upstream. Nothing wrong is run, but the "wrong mirror falls back" condition is not met by Docker
+  alone, so no service ships. A build would need Fleet to retry a failed pull without the mirror, a registry image in the
+  signed release, one cache per upstream registry, a disk bound, and firewall rules. Note that `hosts.toml` replaces the
+  `ca.crt` files of its directory. Hosts with the classic image store were not tried. **Decision, 25 December 2026:** the image
+  mirror is not in 2.12.0; hosts pull from the registry as today.
 
 ##### PERF-36: HTTP/3
 
@@ -2075,5 +2276,4 @@ Moved from the previous roadmap, still not admitted:
   [thresholds](security/security-acceptance-thresholds.md) in a new owner-admitted proposal.
 - Scheduled or automatic security updates, and previewing an update in the panel.
 - Bot scoring and shared reputation enforcement beyond FEAT-13, and an interactive CAPTCHA.
-- Origin shield and HTTP/3. Both are proposed for admission as PERF-25 and PERF-36 in the performance programme.
 - A rewrite of the documentation site or of all dashboards.

@@ -37,6 +37,7 @@ use App\Support\OriginHealth;
 use App\Support\RequestRuleData;
 use App\Support\RequestRulePresets;
 use App\Support\SecurityRuleData;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -72,6 +73,18 @@ foreach ($names as $name) {
     DB::table('domains')->where('id', $domains[$name]->id)->update(['nameservers_verified_at' => now()]);
 }
 Domain::createPendingFor($admin, 'private-browser.example', '127.0.0.1');
+// Notices under the bell of the domain panel: one read, two unread, one of them with a very long name.
+foreach ([
+    [9, 'Nameservers verified', 'shop.example uses its assigned nameservers and is active.', 'success', true],
+    [5, 'Domain registration expires soon', 'The registration of api.example expires in 14 days. Renew it at your registrar.', 'warning', false],
+    [2, 'Nameservers changed', "{$names[3]} no longer uses your assigned nameservers, so it is unverified. Set them again at your registrar and it verifies on its own.", 'warning', false],
+] as [$hoursAgo, $title, $body, $status, $read]) {
+    $user->showNotice(Notification::make()->title($title)->body($body)->status($status));
+    // A few minutes past the hour, so "2 hours ago" stays the same during a run.
+    $user->notifications()->where('data->title', $title)->update([
+        'created_at' => now()->subHours($hoursAgo)->subMinutes(5), 'read_at' => $read ? now() : null,
+    ]);
+}
 
 if (config('assistant.panel_conversations')) {
     $received = now('UTC')->startOfDay();

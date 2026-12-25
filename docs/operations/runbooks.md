@@ -365,6 +365,32 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Run the backup by hand and read the error. Do not delete the repository. See [Backup and recovery](./backup-and-recovery.md).
 
+## Database log not stored {#database-log-storage}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** The backup repository does not answer, its keys were changed, or the `database-backup` service is stopped.
+
+**First action:** Run `cdnfoundry-fleet database-recovery status` and read `error`. The database keeps serving. Repair the
+repository; a new backup is taken by itself and closes the gap. See [Return the database to any minute](./database-recovery.md#when-the-repository-does-not-answer).
+
+## Database backup copy too old {#database-backup-copy}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** A backup fails, or one runs for longer than an hour.
+
+**First action:** Run `cdnfoundry-fleet database-recovery backup` and read the error. Do not delete the repository.
+
+## Database trial restore failed {#database-trial-restore}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** A damaged or missing file in the repository, or too little free disk on the database host.
+
+**First action:** Run `cdnfoundry-fleet database-recovery trial` and read `trial_error`. If a file is damaged, take a full
+backup with `database-recovery backup --type full`, then try again. The daily encrypted dump is a separate second copy.
+
 ## Failed operations {#failed-operations}
 
 **Open:** Control plane.
@@ -404,6 +430,8 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 **Likely causes:** A service logs errors faster than usual, or a service that normally logs went silent.
 
 **First action:** Open Logs explorer for that service and read the first error. A silent service is down or cannot ship logs.
+
+The silence alert watches `edge-agent`, `edge-gateway`, `pdns-auth`, and `loki`, because they write lines all the time. It does not watch `core` and `dnsdist`: a healthy one can write nothing for hours, and other alerts tell you when they stop.
 
 The Logs explorer also holds one saved template for each class of event (errors, control plane, jobs, edge agent, gateway and cells, origin and TLS, DNS, certificates, WAF, challenge, rate limits and reputation, deployment and revision mismatch, telemetry delivery, database and queue, backup and recovery, and one for a request, operation or task identifier). Narrow a template with the filters at the top: environment, host, domain, edge, cell, request ID, operation ID, task ID, revision, event type and free text. The identifiers are read from the structured line, not from labels, so a filter that matches nothing shows an empty panel, and a stopped Loki shows the data source as unavailable instead.
 
@@ -692,9 +720,9 @@ If the control host itself may be taken, this is not enough: rebuild it from a b
 
 **Open:** Origin health.
 
-**Likely causes:** The primary origin failed and traffic moved to the backup.
+**Likely causes:** The primary origin failed and traffic moved to the backup. With [origin pools](../guides/proxy-and-origins.md#origin-pools), every origin of the visitor's pool is failing: the event reads `pool_fallback` when another pool served, and `pool_down` when no pool could.
 
-**First action:** Repair the primary origin. Traffic returns when it is healthy.
+**First action:** Repair the failing origin or pool. Traffic returns when it is healthy.
 
 ## Monitoring member down {#monitoring-member-down}
 

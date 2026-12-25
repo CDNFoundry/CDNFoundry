@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import control_cli, octane, rollout
+from . import control_cli, design_cli, octane, rollout
 from .rollout import ROLLOUT_MODES
 from .vault import Vault, VaultError
 from .common import FleetError, StateError, ValidationError, load_json, utc_now
@@ -37,7 +37,7 @@ DEFAULT_VAULT = Path.home() / ".config" / "cdnfoundry-fleet" / "fleet.db"
 PASSPHRASE_ENV = "CDNF_FLEET_PASSPHRASE"
 PASSPHRASE_FILE_ENV = "CDNF_FLEET_PASSPHRASE_FILE"
 
-ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "monitoring", "clickhouse", "network"}
+ENGINE_COMMANDS = {"test-connection", "ssh-defaults", "dns-names", "management-tls", "deploy", "set-release", "public-key", "node-ssh", "trust-release-key", "bootstrap", "upgrade", "rollout", "updates", "apply-config", "reconcile-origin-probe", "rollback", "recover", "security", "backup-now", "backup-list", "restore", "move-control-database", "vault-backup", "inventory", "watch", "management-networks", "patches", "object-store", "node", "topology", "packet-filter", "host-network", "database", "database-recovery", "monitoring", "clickhouse", "network"}
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_VALIDATION = 3
@@ -303,6 +303,31 @@ def parser() -> argparse.ArgumentParser:
     watching.add_argument("--regional-memory-mb", type=int, help="configure: memory limit of a regional Prometheus (default 4096)")
     watching.add_argument("--central-memory-mb", type=int, help="configure: memory limit of a central Prometheus (default 2048)")
 
+    recovery_help = ("Return the control database to any minute, off by default: show it (`status`), turn it on or off (`configure`, `disable`), take a backup "
+                     "or a restore point now (`backup`, `restore-point`), try a restore (`trial`), restore into a new database and switch to it "
+                     "(`restore`, `prepare`, `switch`, `publish`, `remove`), end a switch that was cut off (`finish`, `undo`), or put one domain back (`domain`)")
+    recovery_parser = sub.add_parser("database-recovery", parents=[command_common], help=recovery_help, description=recovery_help)
+    recovery_parser.add_argument("recovery_action", choices=["status", "configure", "disable", "backup", "restore-point", "trial", "restore", "prepare",
+                                                            "switch", "finish", "undo", "publish", "remove", "domain"], help="What to do")
+    recovery_parser.add_argument("--s3-endpoint", help="configure: S3 endpoint host, with an optional port")
+    recovery_parser.add_argument("--s3-bucket", help="configure: S3 bucket")
+    recovery_parser.add_argument("--s3-region", help="configure: S3 region (default us-east-1)")
+    recovery_parser.add_argument("--s3-uri-style", choices=["host", "path"], help="configure: how the bucket is addressed (default host)")
+    recovery_parser.add_argument("--repository-directory", help="configure: a directory on the database host instead of S3; it is lost with that host")
+    recovery_parser.add_argument("--repository-path", help="configure: path inside the S3 bucket (default /control)")
+    recovery_parser.add_argument("--keep-days", type=int, help="configure: how long backups and log are kept (default 14)")
+    recovery_parser.add_argument("--full-days", type=int, help="configure: days between full backups (default 7)")
+    recovery_parser.add_argument("--queue-max-mib", type=int, help="configure: most log that waits while the repository does not answer (default 4096)")
+    recovery_parser.add_argument("--bandwidth-mib", type=int, help="configure: MiB a second for backups and restores, 0 for no limit (default 0)")
+    recovery_parser.add_argument("--trial-hours", type=int, help="configure: hours between trial restores (default 24)")
+    recovery_parser.add_argument("--type", dest="backup_type", choices=["full", "incr"], help="backup: full or only what changed (default: what is due)")
+    recovery_parser.add_argument("--name", help="restore-point: its name")
+    recovery_parser.add_argument("--time", dest="at", help="restore, prepare and domain: the moment, with a zone, such as 2026-12-24T14:04:00Z")
+    recovery_parser.add_argument("--point", help="restore, prepare and domain: a restore point instead of a time")
+    recovery_parser.add_argument("--database", help="switch, remove and domain: a database that restore, prepare or status named")
+    recovery_parser.add_argument("--domain", help="domain: the domain to put back")
+    recovery_parser.add_argument("--without-live", action="store_true", help="switch: the live database is damaged; take no numbers or records from it")
+    recovery_parser.add_argument("--plan-only", action="store_true", help="configure and domain: show what would happen and change nothing")
     database = sub.add_parser("database", parents=[command_common], help="Automatic database failover and connection pooling: show the cluster (`status`), show a change first (`plan`), turn failover on or off (`enable`, `disable`), move the primary (`switchover`), manage members, or turn pooling on or off (`pooler`)")
     database.add_argument("database_action", choices=["status", "plan", "enable", "disable", "switchover", "add-replica", "remove-replica", "replace", "rollback", "pooler"],
                           help="status shows the members; plan shows what a change would do; rollback undoes an `enable` that did not finish")
@@ -413,6 +438,8 @@ def parser() -> argparse.ArgumentParser:
     updates.add_argument("--reason", help="why it is rejected; shown to administrators")
     cfg = sub.add_parser("apply-config", parents=[command_common], help="deploy re-rendered configs to the nodes whose bundle changed")
     cfg.add_argument("--plan-only", action="store_true", help="Show the plan and change nothing")
+    cfg.add_argument("--waves", action="store_true", default=None, help="Deploy in waves with the bounds and limits of `configure-rollout`, and halt on a failure or a limit. Default: the rollout mode")
+    cfg.add_argument("--no-waves", dest="waves", action="store_false", help="Deploy one host at a time even when the rollout mode is waves")
     sub.add_parser("reconcile-origin-probe", parents=[command_common], help="start or stop only origin probe workers to match platform policy")
     rb = sub.add_parser("rollback", parents=[command_common], help="return nodes to the previous release and config")
     rb.add_argument("--node", action="append", help="repeatable; default is the whole fleet")
@@ -464,13 +491,14 @@ def parser() -> argparse.ArgumentParser:
     pc.add_argument("target", nargs="?", help="Node name for `address`, PoP name for `enable` and `disable`")
     pc.add_argument("--ipv4", help="The host's private IPv4 address; `address` without --ipv4 and --ipv6 removes both")
     pc.add_argument("--ipv6", help="The host's private IPv6 address")
+    ct = sub.add_parser("cache-tier", parents=[command_common], help="the regional cache tier (origin shield), off by default: make an edge host part of the tier of its region (`add`), take it out (`remove`), or show the tier of each region (`status`). `apply-config` deploys the change")
+    ct.add_argument("cache_tier_action", choices=["add", "remove", "status"])
+    ct.add_argument("node", nargs="?", help="Edge host for `add` and `remove`")
     hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
     hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
-    topo = sub.add_parser("topology", parents=[command_common], help="review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something")
-    topo.add_argument("topology_action", choices=["review"], help="review lists each rule the design breaks, the change that fixes it, and the next node to add")
-    topo.add_argument("--json", action="store_true", help="Print the result as JSON")
-    topo.add_argument("--offline", action="store_true", help="Do not read the control plane; skip the rules that need its nameserver addresses")
+    topo = sub.add_parser("topology", parents=[command_common], help="review the fleet against the documented placement rules (`review`), compare and choose a design (`suggest`, `choose`), and fill its places (`status`, `propose`, `assign`, `skip`). Nothing is installed or removed. `review` exits 0 when every rule passes, 7 when any rule finds something")
+    design_cli.add_arguments(topo)
     watch = sub.add_parser("watch", parents=[command_common], help="a live table of every host: state, load, memory, disk, and containers")
     watch.add_argument("--interval", type=int, default=10, help="Seconds between readings (minimum 5)")
     watch.add_argument("--once", action="store_true", help="Read once, print, and exit")
@@ -647,7 +675,8 @@ def _rollout(args: argparse.Namespace, engine: Any, outcome: Any) -> int:
         if not record:
             print(f"No rollout in waves is held. Mode: {settings['mode']}.")
             return EXIT_OK
-        print(f"Rollout of release {record['manifest'][:12]}, started {record['started_at']}; {len(record['changed'])} host(s) changed")
+        what = "a configuration change" if record.get("kind") == "config" else f"release {record['manifest'][:12]}"
+        print(f"Rollout of {what}, started {record['started_at']}; {len(record['changed'])} host(s) changed")
         for number, wave in enumerate(record["waves"], 1):
             print(f"  wave {number} ({wave['name']}): {wave['state']}, {len(wave['hosts'])} host(s)" + (f" - {wave['detail']}" if wave["detail"] else ""))
         if record.get("halted"):
@@ -984,6 +1013,23 @@ def _peer_cache(args: argparse.Namespace, store: FleetState) -> int:
     return EXIT_OK
 
 
+def _cache_tier(args: argparse.Namespace, store: FleetState) -> int:
+    from . import cache_tier
+
+    state = store.load()
+    if args.cache_tier_action == "status":
+        print(json.dumps(cache_tier.status(state), indent=2))
+        return EXIT_OK
+    if not args.node:
+        raise ValidationError(f"{args.cache_tier_action} needs the name of an edge host")
+    candidate = cache_tier.change(state, args.node, args.cache_tier_action == "add")
+    store.validate(candidate, require_secrets=False)
+    store._write(candidate)
+    print(json.dumps(cache_tier.status(candidate), indent=2))
+    print("Run `apply-config` to deploy the change.", file=sys.stderr)
+    return EXIT_OK
+
+
 def execute(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir)
     output_dir = Path(args.output_dir)
@@ -997,7 +1043,7 @@ def execute(args: argparse.Namespace) -> int:
             if args.control_action in {"add-standby", "refresh-ingress"} and not args.dry_run:
                 from .engine import FleetEngine, ha_action
 
-                engine = FleetEngine(state_dir, Path(args.repo_root), output_dir, say=lambda m: print(m, flush=True))
+                engine = FleetEngine(state_dir, Path(args.repo_root), output_dir, say=lambda m: print(m, flush=True), transport=getattr(args, "transport", None))
                 options = {k: v for k, v in vars(args).items() if k in {"name", "ssh_port", "ssh_user", "replication_address", "active_replication_address",
                                                                        "ingress_certificate", "ingress_key", "public_ipv6", "region", "bind_ipv4", "bind_ipv6"}}
                 if args.control_action == "add-standby":
@@ -1009,17 +1055,20 @@ def execute(args: argparse.Namespace) -> int:
                 from .engine import VaultRunner
                 from .ssh import SshTransport, load_targets
 
-                runner = VaultRunner(SshTransport(state_dir), load_targets(state_dir), args.deploy_dir)
+                runner = VaultRunner(getattr(args, "transport", None) or SshTransport(state_dir), load_targets(state_dir), args.deploy_dir)
             print(json.dumps(control_cli.execute(args, store, output_dir, runner=runner), indent=2))
         return EXIT_OK
 
-    with store.locked(exclusive=args.command not in {"list-nodes", "show-start-order", "status", "security", "topology"}):
+    reads = args.command in {"list-nodes", "show-start-order", "status", "security"} or (args.command == "topology" and args.topology_action in design_cli.READ_ONLY)
+    with store.locked(exclusive=not reads):
         if args.command in ENGINE_COMMANDS:
             return _engine_command(args, store, output_dir)
         if args.command == "setup":
             return _setup(args, store, output_dir, config)
         if args.command == "peer-cache":
             return _peer_cache(args, store)
+        if args.command == "cache-tier":
+            return _cache_tier(args, store)
         if args.command == "init":
             values = config.get("global", config)
             operator = args.operator_domain or values.get("operator_domain")
@@ -1395,6 +1444,8 @@ def _engine_command(args: argparse.Namespace, store: FleetState, output_dir: Pat
 
     from .progress import BarWriter, TerminalBar, Tracker, graceful_stop
 
+    if getattr(args, "tracker", None) is not None:  # Fleet web: the job page draws the steps and collects the output
+        return _engine_command_body(args, store, output_dir, args.tracker)
     tracker = Tracker()
     bar = TerminalBar(sys.stdout, sys.stdout.isatty())
     tracker.listeners.append(bar)
@@ -1657,11 +1708,98 @@ def _database(args: argparse.Namespace, engine: Any) -> int:
     return EXIT_OK
 
 
+def _database_recovery(args: argparse.Namespace, engine: Any) -> int:
+    ops = engine.recovery_ops()
+    action = args.recovery_action
+
+    def done(result: Any) -> int:
+        print(json.dumps(result, indent=2))
+        return EXIT_OK
+
+    def required(option: str, value: Any) -> Any:
+        if not value:
+            raise ValidationError(f"database-recovery {action} needs {option}")
+        return value
+
+    if action == "status":
+        return done(ops.status())
+    if action == "configure":
+        kind = "path" if args.repository_directory else ("s3" if args.s3_endpoint or args.s3_bucket else None)
+        repository = {"type": kind, "endpoint": args.s3_endpoint, "bucket": args.s3_bucket, "region": args.s3_region,
+                      "uri_style": args.s3_uri_style, "path": args.repository_directory or args.repository_path}
+        entry = ops.settings({"repository": repository, "keep_days": args.keep_days, "full_days": args.full_days,
+                              "queue_max_mib": args.queue_max_mib, "bandwidth_mib": args.bandwidth_mib, "trial_hours": args.trial_hours})
+        print("\n".join(ops.plan_configure(entry)))
+        if args.plan_only:
+            return EXIT_OK
+        _confirm(args, "Turn database recovery on")
+        return done(ops.configure(entry))
+    if action == "disable":
+        _confirm(args, "Turn database recovery off; PostgreSQL restarts once and no further log is stored")
+        return done(ops.disable())
+    if action == "backup":
+        return done(ops.backup(args.backup_type))
+    if action == "restore-point":
+        return done(ops.restore_point(required("--name", args.name)))
+    if action == "trial":
+        return done(ops.trial())
+    if action == "publish":
+        return done(ops.publish())
+    if action == "finish":
+        _confirm(args, "Finish the switch that was cut off")
+        return done(ops.finish())
+    if action == "undo":
+        _confirm(args, "Return to the database as it was before the switch")
+        return done(ops.undo())
+    if action == "remove":
+        database = required("--database", args.database)
+        _confirm(args, f"Remove the database {database}")
+        return done(ops.remove(database))
+    if args.at and args.point:
+        raise ValidationError("Give --time or --point, not both")
+    if action == "prepare":
+        plan = ops.prepare(at=args.at, point=args.point)
+        print("\n".join(ops.describe(plan)))
+        return EXIT_OK
+    if action == "restore":
+        plan = ops.prepare(at=args.at, point=args.point)
+        print("\n".join(ops.describe(plan)))
+        if args.non_interactive and not args.yes:
+            print(f"Nothing is switched. To switch: database-recovery switch --database {plan['database']}")
+            return EXIT_OK
+        try:
+            _confirm(args, "Switch the control database to this restored copy")
+        except ValidationError:
+            ops.remove(plan["database"])
+            raise
+        return done(ops.switch(plan["database"]))
+    if action == "switch":
+        database = required("--database", args.database)
+        _confirm(args, f"Switch the control database to {database}; the current one is kept")
+        return done(ops.switch(database, without_live=args.without_live))
+    name = required("--domain", args.domain)
+    database, prepared = args.database, None
+    if not database:
+        if not (args.at or args.point):
+            raise ValidationError("database-recovery domain needs --time, --point or --database")
+        database = prepared = ops.prepare(at=args.at, point=args.point)["database"]
+    try:
+        preview = ops.domain(name, database)
+        print(json.dumps(preview, indent=2))
+        if args.plan_only:
+            return EXIT_OK
+        _confirm(args, f"Put {name} back from {database}; nothing else changes")
+        return done(ops.domain(name, database, apply=True))
+    finally:
+        if prepared:
+            ops.remove(prepared)
+
+
 def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir: Path, tracker: Any) -> int:
     from . import management
     from .engine import ControlActions, FleetEngine
 
-    engine = FleetEngine(store.state_dir, Path(args.repo_root), output_dir, say=tracker.line, progress=tracker)
+    engine = FleetEngine(store.state_dir, Path(args.repo_root), output_dir, say=tracker.line, progress=tracker, transport=getattr(args, "transport", None))
 
     def outcome(out: Any) -> int:
         report = {"ok": out.ok, "failed": out.failed, "detail": out.detail, "rolled_back": out.rolled_back, "steps_done": len(out.done)}
@@ -1814,6 +1952,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return EXIT_OK
     if args.command == "network":
         return _network(args, engine)
+    if args.command == "topology" and args.topology_action != "review":
+        return design_cli.run(args, engine, _confirm)
     if args.command == "topology":
         from . import topology
 
@@ -1940,6 +2080,8 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         return _object_store(args, engine)
     elif args.command == "database":
         return _database(args, engine)
+    elif args.command == "database-recovery":
+        return _database_recovery(args, engine)
     elif args.command == "monitoring":
         return _monitoring(args, engine)
     elif args.command == "clickhouse":
@@ -1955,10 +2097,14 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         if rows:
             print("Service-level impact")
             print("\n".join(f"  {r.line()}" for r in rows))
+        waves = args.waves if args.waves is not None else engine.rollout_settings()["mode"] == "waves"
+        if waves and plan.steps:
+            wave_state = engine.state()
+            print("\n".join(rollout.describe_waves(engine.wave_plan(plan, wave_state), wave_state["nodes"], engine.rollout_settings(wave_state))))
         if args.plan_only or not plan.steps:
             return EXIT_OK
-        _confirm(args, "Deploy the changed configs")
-        return outcome(engine.apply_config())
+        _confirm(args, "Deploy the changed configs" + (" in waves" if waves else ""))
+        return outcome(engine.apply_config(waves=waves))
     elif args.command == "recover":
         _confirm(args, "Restore boot prerequisites and start existing containers on " + (", ".join(args.node) if args.node else "every enabled node"))
         return outcome(engine.recover(args.node))

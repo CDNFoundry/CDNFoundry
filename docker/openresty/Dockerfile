@@ -116,17 +116,32 @@ COPY docker/openresty/safe_upload.lua /etc/cdnfoundry/safe_upload.lua
 COPY docker/openresty/domain_budget.lua /etc/cdnfoundry/domain_budget.lua
 COPY docker/openresty/client_key.lua /etc/cdnfoundry/client_key.lua
 COPY docker/openresty/ip_list.lua /etc/cdnfoundry/ip_list.lua
+COPY docker/openresty/crawler.lua /etc/cdnfoundry/crawler.lua
+COPY docker/openresty/listed_networks.lua /etc/cdnfoundry/listed_networks.lua
+COPY docker/openresty/virtual_patches.lua /etc/cdnfoundry/virtual_patches.lua
+COPY core/resources/contracts/virtual-patches.json /etc/cdnfoundry/virtual-patches.json
 COPY docker/openresty/request_counts.lua /etc/cdnfoundry/request_counts.lua
 COPY docker/openresty/tls_cache.lua /etc/cdnfoundry/tls_cache.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
+COPY docker/openresty/load_balancing.lua /etc/cdnfoundry/load_balancing.lua
+COPY docker/openresty/origin_health.lua /etc/cdnfoundry/origin_health.lua
 COPY docker/openresty/peer_cache.lua /etc/cdnfoundry/peer_cache.lua
 COPY docker/openresty/peer_ring.lua /etc/cdnfoundry/peer_ring.lua
+COPY docker/openresty/cache_tier.lua /etc/cdnfoundry/cache_tier.lua
 COPY docker/nginx/peer-http.conf /etc/nginx/peer/peer-http.conf
 COPY docker/nginx/peer-hop.conf /etc/nginx/peer/peer-hop.conf
 COPY docker/nginx/peer-cache.conf /etc/nginx/peer/peer-cache.conf
+COPY docker/nginx/peer-server.conf /etc/nginx/peer/peer-server.conf
+COPY docker/nginx/peer-headers.conf /etc/nginx/peer/peer-headers.conf
+COPY docker/nginx/tier-http.conf /etc/nginx/peer/tier-http.conf
+COPY docker/nginx/tier-hop.conf /etc/nginx/peer/tier-hop.conf
 COPY docker/openresty/challenge_solver.js /etc/cdnfoundry/challenge_solver.js
 COPY --chmod=755 docker/openresty/entrypoint.sh /usr/local/bin/cdnfoundry-edge-entrypoint
 COPY --chmod=755 docker/openresty/host-network.sh /usr/local/bin/cdnfoundry-edge-host-network
+
+# A patch set the cell would not use fails the build, so it never replaces the one in the running release.
+RUN printf 'events {}\nhttp {\n lua_package_path "/etc/cdnfoundry/?.lua;/usr/local/openresty/lualib/?.lua;;";\n init_by_lua_block { os.exit(require("virtual_patches").load("/etc/cdnfoundry/virtual-patches.json") and 0 or 1) }\n}\n' > /tmp/check.conf \
+    && openresty -c /tmp/check.conf && rm /tmp/check.conf
 
 ENTRYPOINT ["/usr/local/bin/cdnfoundry-edge-entrypoint"]
 CMD ["/usr/local/openresty/bin/openresty", "-g", "daemon off;"]

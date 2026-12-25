@@ -266,7 +266,8 @@ confirmation and then applies the plan. Nodes whose images and configs do not ch
 
 </div>
 
-`cdnfoundry-fleet apply-config` does the same for a changed configuration at the same release.
+`cdnfoundry-fleet apply-config` does the same for a changed configuration at the same release, and can
+[run it in waves](fleet-waves.md#deploy-a-configuration-change-in-waves).
 `cdnfoundry-fleet rollback [--node N]` returns nodes to the previous bundle. Without `--node` it rolls back the
 whole fleet. A rollback restarts the previous bundle and then runs the same health gate on it; a node that restarts but
 fails the gate is reported as failed, not rolled back. A rollback never reverses a database migration. If a release holds an irreversible migration, you

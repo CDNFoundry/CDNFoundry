@@ -67,6 +67,16 @@ Details: [Edge and origin](edge-and-origin.md).
 **Fix:** change the cache setting, or change what the origin sends. Details:
 [TLS and cache](tls-and-cache.md#expected-response-is-not-cached).
 
+## Every PoP still fetches from the origin with a cache tier on
+
+1. Run `scripts/cdnfoundry-fleet cache-tier status`. The region of the PoPs must be under `regions`, not under `regions_without_tier`.
+2. Check that `apply-config` ran on every edge host. A cell without its files says `serving without the cache tier` in its log when it starts.
+3. From a PoP, check that the tier host accepts a connection on TCP `18611`. A firewall in front of the host must admit it too.
+4. Check that the domain is on the same cell number on both hosts. A cell asks only the cell with its own number.
+5. Check that the request can be cached at all: see [The cache is not hit](#the-cache-is-not-hit).
+
+**Fix:** add a tier host to the region, deploy, or open the port. Details: [Regional cache tier](../operations/cache-tier.md#when-the-tier-does-not-answer).
+
 ## HTTPS shows the wrong certificate
 
 1. Confirm the name you request matches a hostname on the domain.
@@ -99,6 +109,38 @@ The site answers `403`, `415` or `503` to a file upload on a domain that uses up
 
 **Fix:** switch the domain to Observe while you find out why, or change the path's settings.
 Details: [Upload scanning](../guides/upload-scanning.md#refusals).
+
+## A normal request is recorded as a virtual patch match
+
+1. Open the domain's **Security events** and find the reason **Virtual patch matched, logged**. The rule is the CVE. In this release the
+   request was not refused: patches only log.
+2. If you do not run the software named for that CVE on the [patch list](../reference/virtual-patches.md), or your software is
+   already updated, open the **Virtual patches** sheet, tick that CVE under **Turn off patches**, and choose **Save**.
+3. Report the match to whoever runs your platform, with the CVE, the method, and the path. A patch that matches normal requests
+   should be removed from the next release.
+4. If you see a refusal (status 403) and no patch match, look at **Security events** for the reason: it comes from another
+   control, such as a firewall rule or the managed WAF.
+
+## A real visitor is challenged or blocked as a listed network
+
+1. Open the domain's **Security events** and find *Listed network blocked* or *Listed network challenged*. The rule is
+   `spamhaus_drop`.
+2. An administrator searches the visitor's address on **Investigate**. **Public threat lists** shows the network that matched.
+3. To let this visitor in now, add a firewall rule with the visitor's address and the action **Allow**. Your own rules come first.
+4. To stop refusing anyone, set **Listed networks** on the domain to **Log**.
+5. The owner of the network can ask Spamhaus to remove it. The platform reads the list once a day.
+
+## A search or AI crawler is challenged or blocked
+
+1. Open the domain and read the **Verified crawlers** row on the **Protection** card. The crawler's group must be on. If the row
+   says **Not turned on by the administrator**, an administrator turns on **Verify crawlers** under **Platform settings**.
+2. Check that the crawler is [offered](../guides/security.md#verified-crawlers). Google's crawler is not.
+3. An administrator reads **Address lists** under **Platform settings → Verified crawlers**. A list that says **not read yet** has
+   no address to match. **Last try refused** names why; the control node needs outbound HTTPS to the operator.
+4. Check the visitor's address. The lists hold IPv4 networks only, so a visit over IPv6 is not verified. A new address may not be
+   on the list the platform holds.
+5. Find the request on the **Security events** tab. A block by your firewall rules, the WAF, or a rate limit applies to a verified
+   crawler too. Change that rule, or add an `allow` rule for an [IP list](../guides/security.md#ip-lists).
 
 ## Fleet waits at Show the plan
 
@@ -142,6 +184,31 @@ PY
 
 When you see `Verified and cached`, run `python3 scripts/fleet-web.py` and choose
 **Show the plan for vX** again. You can review the plan before applying the upgrade.
+
+## A Fleet command says No module named {#fleet-no-module}
+
+`./scripts/cdnfoundry-fleet` stops with `ModuleNotFoundError: No module named 'cryptography'`. Nothing has changed on any
+host. Your system Python lacks a library that Fleet needs. Fleet web still works, because it installs its libraries in its
+own Python environment.
+
+**Fix:** on macOS or Linux, run the command with that Python, from the checkout:
+
+```sh
+~/.config/cdnfoundry-fleet/venv/bin/python ./scripts/cdnfoundry-fleet upgrade --plan-only
+```
+
+The same start works for every Fleet command. If the file does not exist, run `python3 scripts/fleet-web.py` once, stop it
+with Ctrl+C, and try again.
+
+## Fleet cannot pull an image
+
+An upgrade stops at `HOST:prepull` with `could not pull REPOSITORY@sha256:DIGEST`. No host has changed. The end of the
+message gives the reason:
+
+- **`403 Forbidden`:** the registry refuses this host. If the same image pulls on another machine, follow
+  [Airgap upgrade](../deployment/upgrade.md#airgap-upgrade).
+- **A timeout or `connection refused`:** the host cannot reach the registry or its name server. Fix the network or DNS,
+  then [run the upgrade again](../deployment/upgrade.md#rerun). If the host must stay offline, use the airgap upgrade.
 
 ## Fleet cannot verify a release
 
@@ -316,6 +383,28 @@ removed; check with `curl` without following redirects. See
 **Fix:** reconcile the smallest affected scope, for one domain rather than all.
 Details: [Revisions and operations](../concepts/revisions-and-operations.md).
 
+## OpenTelemetry destination
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| Failing, `HTTP 401` or `HTTP 403` | The receiver refuses the header | Delete the destination and add it again with the right value. Each attempt drops one batch |
+| Failing, `HTTP 404` | Wrong address | Give the base OTLP/HTTP address; the platform adds `/v1/logs` |
+| Failing, `HTTP 415` or `HTTP 400` | The receiver does not take OTLP JSON | Use a receiver that does, for example an OpenTelemetry Collector |
+| Failing with a connection error | No HTTPS, an untrusted certificate, or a private address | Use a public certificate and address |
+| Rows rejected | The receiver took only part of a batch | The last error under **Failures** gives its reason |
+
+## Visitors do not reach the origin pool you expect
+
+1. Check that **Offer origin pools** is on and that the record's **Load balancing**
+   has a **Default pool**. Without one the record uses its own origin.
+2. The pool is chosen by the visitor's country as the edge's GeoIP data sees it. An
+   unknown location uses the default pool.
+3. An origin that fails its health check or recent requests is left out. Request the
+   health path yourself with the origin's Host header: it must answer 2xx or 3xx
+   within 3 seconds.
+4. An answer from the cache does not reach any origin.
+5. Request logs filtered by **Origin used** = pool show the requests a pool served.
+
 ## A page, tab, or button is missing
 
 Many screens appear only when their feature is on, so two people can see
@@ -324,6 +413,19 @@ different menus. Check the condition before you suspect a fault:
 | Missing | Shown when |
 | --- | --- |
 | **Request logs** in either panel | **Platform settings → Request logs** is on |
+| **Investigate** in either panel | **Platform settings → Investigate** is on |
+| **Look up** on an Investigate report | Outside domain lookups are on, and the report is about a domain or a URL |
+| **Block**, **Challenge**, or **Add to IP list** on Investigate | The searched value can be used in a rule: an address, network or AS number, or a URL of a domain you manage. **Add to IP list** takes only an address or network |
+| **Public threat lists** on an Investigate report | A list that covers the searched kind of value is on |
+| **Origin pools** tab on a domain | **Platform settings → Origin load balancing** is on, or the domain still has a pool |
+| **Load balancing** on a proxied record | The domain has a pool and pools are offered, or the record still uses pools |
+| **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |
+| **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. DuckDuckGo does today |
+| **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
+| **Listed networks** button on a domain | **Spamhaus DROP** and **Let domains act on listed networks** are on under **Platform settings → Public threat lists**, or the domain already has a choice |
+| **Matched in the last 7 days** in the **Listed networks** sheet | The domain has a saved choice |
+| **Origin shield** in a domain's **Cache settings** | The operator runs a [regional cache tier](../operations/cache-tier.md), or the domain already chose a region |
+| **Virtual patches** button on a domain | **Platform settings → Virtual patches** is on, or the domain already has a choice |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |
@@ -338,6 +440,7 @@ different menus. Check the condition before you suspect a fault:
 | Every tab except **DNS records** and **History** on a domain | The domain's nameservers are verified |
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
+| **OpenTelemetry (OTLP)** as a destination type | Domain-user log push and **Domain users can add OpenTelemetry destinations** are both on |
 | **Scripts and connections** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
 | **Request rows** row, or its **Edit** button, on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |

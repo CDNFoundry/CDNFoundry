@@ -61,9 +61,9 @@ delivered, protected, or cached yet.
 | **Delegation** | Nameservers, verification, claim, checks, registration expiry | **Verify nameservers** (at the top while unverified) | [Domains list and onboarding](domains.md#verify-the-nameservers) |
 | **DNS deployment** | Each DNS cluster's desired and active zone revision | **Reconcile**, **Import zone**, **Export zone** | [DNS](../../guides/dns.md) |
 | **Delivery** | Placement, revisions, proxy settings, last failure. **Request rows** appears when your administrator keeps a [sample of request rows](../../guides/logs.md#which-requests-are-kept) | **Proxy settings**, **Maintenance**, and in a menu **Roll back** | [Proxy and origins](../../guides/proxy-and-origins.md) |
-| **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
+| **Protection** | Under attack mode, security state, profile, limits, WAF, upload scanning, each detection, verified crawlers, listed networks, virtual patches, recent events | **Edit** or **Set up** on each row | [Security](../../guides/security.md), [Managed WAF](../../guides/managed-waf.md), [Upload scanning](../../guides/upload-scanning.md) |
 | **TLS** | Mode, certificate status, names, expiry, fingerprint, managed order | **Mode**, **Upload certificate**, and in a menu **Renew**, **Reissue**, **Remove custom certificate** | [TLS](../../guides/tls.md) |
-| **Cache** | Cache policy, purge epoch, development mode | **Settings**, **Explain**, **Purge**, **Development mode** | [Cache](../../guides/cache.md) |
+| **Cache** | Cache policy, purge epoch, development mode, and the region chosen as [origin shield](../../guides/cache.md#origin-shield) | **Settings**, **Explain**, **Purge**, **Development mode** | [Cache](../../guides/cache.md) |
 
 A button opens a sheet that slides in from the right. Nothing changes until you
 choose the sheet's save button; **Cancel** or `Esc` closes it without a change.
@@ -89,6 +89,55 @@ See [Cache](../../guides/cache.md#purge) for limits and the API.
 The platform issues a certificate by itself when a hostname is first proxied.
 Choose **Mode** on the **TLS** card to change how certificates are chosen. See
 [TLS](../../guides/tls.md) for each mode and what happens on renewal.
+
+### Example: let search engines past the challenge
+
+**Who:** you have edit rights, and your administrator has turned verified crawlers on. Otherwise the row reads *Not turned on by
+the administrator*.
+
+1. On the **Protection** card, choose **Set up** on the **Verified crawlers** row, or **Edit** when it is set.
+2. Turn on **Search engines**, **AI crawlers**, or both, and choose **Save**.
+3. It took effect when the row reads your choice and **Latest change** shows *Live*.
+
+<Screenshot name="app-verified-crawlers" alt="The verified crawlers sheet of a domain with switches for search engines and AI crawlers, and the action for false crawlers." caption="Verified crawlers. Search engines and AI crawlers are separate choices." />
+
+A verified crawler skips the challenge only. To stop using the setting, open the sheet and choose **Turn off**. See
+[Verified crawlers](../../guides/security.md#verified-crawlers).
+
+## Listed networks
+
+Choose what happens to visitors from networks that are known to be stolen or run by criminals.
+
+**Who:** you have edit rights, and your administrator has turned these actions on. Otherwise the row reads *Not turned on by the
+administrator*.
+
+1. On the **Protection** card, choose **Set up** on the **Listed networks** row, or **Edit** when it is set.
+2. Leave **A visitor from a listed network** on **Log** and choose **Save**. Nobody is refused yet.
+3. After some days, open the sheet again and read **Matched in the last 7 days**. That is how many requests **Challenge** or
+   **Block** would have caught.
+4. Choose **Challenge** or **Block**, then **Save**. It took effect when the row reads *Challenging* or *Blocking* and **Latest
+   change** shows *Live*.
+
+<Screenshot name="app-listed-networks" alt="The listed networks sheet of a domain with the action for a visitor from a listed network set to Log." caption="Listed networks. Start with Log, which refuses nobody." />
+
+To stop, open the sheet and choose **Turn off**. See [Listed networks](../../guides/security.md#listed-networks).
+
+## Virtual patches
+
+A virtual patch records a request that tries one known vulnerability in software behind your domain.
+
+**Who:** you have edit rights, and your administrator has turned virtual patches on. Otherwise the row reads *Not turned on by
+the administrator*.
+
+1. On the **Protection** card, choose **Set up** on the **Virtual patches** row, or **Edit** when it is set.
+2. **A match** is **Log**. A match is recorded and the request is still served.
+3. To leave a patch out, tick its CVE under **Turn off patches**. You can search by CVE or software name.
+4. Choose **Save**. It took effect when the row reads *Logging* and **Latest change** shows *Live*.
+
+<Screenshot name="app-virtual-patches" alt="The virtual patches sheet of a domain with what a match does and the list of patches that can be turned off." caption="Virtual patches. A match is recorded, and the request is still served." />
+
+To stop, open the sheet and choose **Turn off**. See
+[Virtual patches](../../guides/security.md#virtual-patches).
 
 ## Is my change live?
 

@@ -103,6 +103,8 @@ function M.present(value)
     if value == nil or value == cjson.null then return nil end
     return value
 end
+M.LOAD_BALANCING = require "load_balancing"
+M.ORIGIN_HEALTH = require "origin_health"
 local telemetry_proof
 local state = { hosts = {}, certificates = {}, sequence = 0, generation_id = "bootstrap" }
 local path = os.getenv("EDGE_RUNTIME_FILE") or "/var/lib/cdnfoundry/runtime/active.json"
@@ -237,6 +239,9 @@ local ESCALATION_EXEMPT = {
     schema_wrong_method = true, schema_missing_parameter = true, schema_invalid_parameter = true,
     schema_body_too_large = true, schema_invalid_body = true, schema_unknown_field = true, jwt_invalid = true,
     upload_detected = true, upload_unsupported = true, upload_scan_unavailable = true,
+    crawler_challenge_skipped = true, crawler_false = true, crawler_false_challenge = true, crawler_false_block = true,
+    virtual_patch_log = true, virtual_patch_block = true,
+    listed_network_log = true, listed_network_challenge = true, listed_network_block = true,
 }
 
 -- One client that causes this many escalating events in a minute is blocked on this cell for CLIENT_BAN_SECONDS, whatever the
@@ -374,6 +379,9 @@ local function record_security_event(reason)
         -- an event, and which reasons it has counted. A domain keeps a bounded list, so it can never crowd out another.
         events:set("act:" .. domain, ngx.time(), 3600)
         if count == 1 then
+            -- When this count began. A cell that restarts counts from one again, and only this tells the agent, because the new
+            -- count may already have passed the old one.
+            events:set("since:" .. domain .. ":" .. reason, ngx.now(), 3600)
             local reasons = events:get("drs:" .. domain) or ""
             if not (("," .. reasons .. ","):find("," .. reason .. ",", 1, true)) and #reasons < 1500 then
                 events:set("drs:" .. domain, reasons == "" and reason or (reasons .. "," .. reason), 7200)
@@ -812,6 +820,16 @@ local function enforce_challenge(config, incident, client, trusted)
     -- Methods the domain chose to let through without a challenge, such as OPTIONS for a browser's preflight request.
     for _, allowed_method in ipairs(incident.challenge_bypass_methods or {}) do
         if allowed_method == method then return nil end
+    end
+    -- Named here because a refusal ends the request: nothing after this function runs for a challenged visitor.
+    if ngx.ctx.false_crawler then record_security_event("crawler_false_challenge") end
+    if ngx.ctx.listed_network then
+        ngx.var.cdn_security_rule = ngx.ctx.listed_network
+        record_security_event("listed_network_challenge")
+    end
+    if ngx.ctx.challenge_rule then
+        ngx.var.cdn_security_rule = ngx.ctx.challenge_rule
+        record_security_event(ngx.ctx.challenge_rule_reason)
     end
     -- Only a person's page load gets the challenge; every other request without a token is refused, so a script never reaches the origin.
     local accepts_html = (method == "GET" or method == "HEAD") and (ngx.var.http_accept or ""):find("text/html", 1, true)
@@ -1381,6 +1399,7 @@ end
 function M.start()
     refresh(false)
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
+    if os.getenv("EDGE_CACHE_TIER") == "true" then require("cache_tier").start(M) end
     M.usage_start()
     request_counts.start()
     load_leaked_passwords()
@@ -3538,6 +3557,63 @@ function M.admission(cache, limits, cache_key, cache_resource)
     return allowed, per_second < math.huge and per_second or 50
 end
 
+-- Virtual patches for known vulnerabilities: one set from the image, checked at build time, chosen per domain.
+M.VIRTUAL_PATCHES = require "virtual_patches"
+M.patch_set = M.VIRTUAL_PATCHES.load("/etc/cdnfoundry/virtual-patches.json")
+
+-- Returns the refusal when the domain blocks a matching request, otherwise nil. Works with or without the managed WAF.
+function M.virtual_patch(config, security)
+    local chosen = security.virtual_patches
+    if type(chosen) ~= "table" or not M.patch_set then return nil end
+    local off = {}
+    for _, id in ipairs(chosen.off or {}) do off[tostring(id)] = true end
+    local headers
+    local id = M.VIRTUAL_PATCHES.match(M.patch_set, {
+        method = ngx.req.get_method(), uri = ngx.var.request_uri or "/", query = ngx.var.args,
+        content_type = ngx.var.http_content_type,
+        headers = function() headers = headers or ngx.req.get_headers(200); return headers end,
+        -- Read only when a patch needs it, within the limit the managed WAF keeps. A larger or encoded body is not inspected.
+        read_body = function()
+            local outcome, body = waf_body.get(waf_body_limit(config.waf or {}))
+            if outcome == "complete" then return body end
+        end,
+    }, off)
+    if not id then return nil end
+    ngx.var.cdn_security_rule = id
+    if chosen.action == "block" then return security_reject(403, "virtual_patch_block") end
+    ngx.var.cdn_security_reason = "virtual_patch_log"
+    record_security_event("virtual_patch_log")
+end
+
+-- What a domain that chose verified crawlers does about this request: nil when it did not choose, when the platform delivers
+-- no data set, or when the user agent names no crawler. Only the challenge is skipped for a verified one.
+M.CRAWLER = require "crawler"
+
+function M.crawler_claim(security, client)
+    if type(security.crawlers) ~= "table" or not state.ip_lists then return nil end
+    return M.CRAWLER.judge(state.ip_lists.crawlers, ngx.var.http_user_agent, packed_address(client) or nil, ngx.time())
+end
+
+-- Whether a data set the domain chose can ask a visitor for the challenge, so its answer has to be accepted.
+function M.data_set_challenges(security)
+    return (type(security.crawlers) == "table" and security.crawlers.false_action == "challenge")
+        or (type(security.listed_networks) == "table" and security.listed_networks.action == "challenge")
+end
+
+-- The public list that holds the visitor's network, for a domain that chose to act on it. A list stops matching when it expires.
+M.LISTED_NETWORKS = require "listed_networks"
+
+function M.listed_network(security, client)
+    if type(security.listed_networks) ~= "table" or not state.ip_lists then return nil end
+    return M.LISTED_NETWORKS.find(state.ip_lists.listed_networks, packed_address(client) or nil, ngx.time())
+end
+
+-- A skipped challenge or a logged visitor changes nothing about the answer, so it names the reason without changing the action.
+function M.note_allowed(reason)
+    ngx.var.cdn_security_reason = reason
+    record_security_event(reason)
+end
+
 function M.access()
     ngx.req.clear_header("X-CDN-Client-Address")
     ngx.req.clear_header("X-CDN-Cache-Bypass")
@@ -3588,7 +3664,7 @@ function M.access()
     -- Method allowlists protect origin traffic. The internal proof endpoint needs POST even on a GET-only site;
     -- it still passes body limits, client containment, firewall rules and proof validation, and never reaches the origin.
     local challenge_submission = method == "POST" and ((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
-        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)))
+        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)) or M.data_set_challenges(security))
     if incident and not challenge_submission then
         local incident_allows = false
         for _, allowed_method in ipairs(incident.methods or {}) do
@@ -3746,18 +3822,56 @@ function M.access()
             return security_reject(403, "waf_block")
         end
     end
-    if rule_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH) and security_has_challenge_rule(rules)) then
-        -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
-        local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
-        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
-        if challenged then
-            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge") end
-            return challenged
+    -- A client the domain's rules allow, or a request they take out of managed inspection, is not patched either.
+    if not trusted and not skip_managed then
+        local patched = M.virtual_patch(config, security)
+        if patched then return patched end
+    end
+    -- A false crawler is acted on only after the domain's own rules had their say: a client they allow is not touched.
+    local crawler = M.crawler_claim(security, client)
+    local crawler_challenge = false
+    if crawler and crawler.verdict == "false" and not trusted then
+        if security.crawlers.false_action == "block" then return security_reject(403, "crawler_false_block") end
+        if security.crawlers.false_action == "challenge" then
+            crawler_challenge = true
+            ngx.ctx.false_crawler = true
+        else
+            M.note_allowed("crawler_false")
         end
     end
-    if incident and incident.challenge == true then
-        local challenged = enforce_challenge(config, incident, client, trusted)
+    local listed_challenge = false
+    local listed = not trusted and not (crawler and crawler.verdict == "verified") and M.listed_network(security, client)
+    if listed then
+        local action = security.listed_networks.action
+        if action == "challenge" then
+            listed_challenge = true
+            ngx.ctx.listed_network = listed
+        else
+            ngx.var.cdn_security_rule = listed
+            if action == "block" then return security_reject(403, "listed_network_block") end
+            M.note_allowed("listed_network_log")
+        end
+    end
+    if rule_challenge or crawler_challenge or listed_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
+        and (security_has_challenge_rule(rules) or M.data_set_challenges(security))) then
+        -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
+        local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
+        -- Named for enforce_challenge: a refusal ends the request there, so nothing after the call runs for a challenged visitor.
+        if rule_challenge then
+            ngx.ctx.challenge_rule = rule_ref(rule_challenge)
+            ngx.ctx.challenge_rule_reason = rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge"
+        end
+        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
         if challenged then return challenged end
+        ngx.ctx.challenge_rule = nil
+    end
+    if incident and incident.challenge == true then
+        if crawler and crawler.verdict == "verified" and security.crawlers[crawler.group] == true then
+            if not trusted then M.note_allowed("crawler_challenge_skipped") end
+        else
+            local challenged = enforce_challenge(config, incident, client, trusted)
+            if challenged then return challenged end
+        end
     end
     local second = ngx.time()
     local client_key = "security:req:client:" .. tostring(config.domain) .. ":" .. client_hash .. ":" .. second
@@ -3858,6 +3972,7 @@ function M.access()
         admission_allowed, per_second = M.admission(cache, limits, cache_key, cache_resource)
         ngx.var.cdn_cache_admission_limit = tostring(per_second)
         if M.PEER then M.PEER.prepare(cache, cache_key, cache_resource) end
+        if M.TIER and ngx.var.cdn_peer_key == "" then M.TIER.prepare(host, cache, cache_key, cache_resource) end
     end
     if #cache_key > (tonumber(limits.maximum_cache_key_length) or 4096) then ngx.var.cdn_security_reason = "cache_abuse_detected" end
     ngx.var.cdn_cache_key = cache_key
@@ -3921,6 +4036,9 @@ function M.origin_access()
     end
     -- With one cache per PoP, a miss of a key another host owns goes to that host; the checks below then run there.
     if M.PEER and M.PEER.forward() then return ngx.exec("@peer_hop") end
+    -- With a regional tier, a miss of the PoP goes there before the origin.
+    if M.TIER and M.TIER.forward(host, config) then return ngx.exec("@tier_hop") end
+    if M.PEER or M.TIER then require("peer_cache").clear_internal_headers() end
     local primary = config.origin
     local failover = M.present(primary.backup) and M.present(primary.failover) or nil
     local state_key = "origin:failover:" .. host
@@ -3930,7 +4048,16 @@ function M.origin_access()
     local role = active_role
     if failover and active_role == "backup" and now >= failback_at then role = "primary" end
     local origin = role == "backup" and primary.backup or primary
-    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or "none"
+    -- A hostname with origin pools is served by them instead of its own origin and backup.
+    local pooled, pool_reference, pool_transition = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
+        function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health,
+        function() return client_limit_key(ngx.var.http_x_cdn_client_address or "") end)
+    if pooled then
+        origin, role, failover = pooled, "pool", nil
+        M.ORIGIN_HEALTH.watch(config, host, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
+    end
+    ngx.var.cdn_pool_origin = pool_reference or ""
+    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or pool_transition or "none"
     if not failover then
         local circuit_key = "security:origin:open:" .. tostring(config.domain)
         local open_until = tonumber(dictionary:get(circuit_key)) or 0
@@ -4064,7 +4191,7 @@ function M.prepare_cache_response()
     headers["Cache-Control"] = "public, s-maxage=" .. edge_ttl .. ", max-age=" .. browser
         .. (stale > 0 and ", stale-if-error=" .. stale or "") .. (swr > 0 and ", stale-while-revalidate=" .. swr or "")
     headers["X-Accel-Expires"] = tostring(edge_ttl)
-    if M.PEER then
+    if M.PEER or M.TIER then
         headers["X-CDNF-Stored-At"] = tostring(ngx.time())
         headers["X-CDNF-Edge-TTL"] = tostring(edge_ttl)
     end
@@ -4205,6 +4332,8 @@ function M.balance()
     local config = state.hosts[hostname]
     local origin = config and config.origin
     if origin and ngx.var.cdn_origin_role == "backup" then origin = origin.backup end
+    -- A runtime update can remove a pool between the two phases; the hostname's own origin then supplies the same platform policy.
+    if ngx.var.cdn_origin_role == "pool" then origin = M.LOAD_BALANCING.origin(config, ngx.var.cdn_pool_origin) or origin end
     local peer = (ngx.var.origin_address or ""):gsub("^%[", ""):gsub("%]$", "")
     if not origin or not allowed_origin_ports[tonumber(ngx.var.origin_port)]
         or blocked(peer, origin.private_allowlist, origin.blocked_networks, origin.blocked_addresses) then
@@ -4252,6 +4381,11 @@ function M.record_passive_failure()
         M.origin_done()
         return
     end
+    -- The control plane records a passive failure against the record's own origin, which a pool request never used.
+    if ngx.var.cdn_origin_role == "pool" then
+        M.origin_done()
+        return
+    end
     local dictionary = ngx.shared.runtime_limits
     dictionary:incr("passive:" .. host, 1, 0)
     dictionary:set("passive-status:" .. host, status or 0)
@@ -4271,7 +4405,8 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        and (ngx.var.cdn_security_reason or "") == ""
+        -- These reasons only note a request that goes on, so a 403 after them is still the WAF's.
+        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true, virtual_patch_log = true, listed_network_log = true})[ngx.var.cdn_security_reason or ""]
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return
@@ -4284,11 +4419,21 @@ local function record_waf_outcome()
     ngx.var.cdn_waf_score = tostring(math.max(1, math.min(100, tonumber(waf.inbound_threshold) or 5)))
     ngx.var.cdn_security_action = "block"
     ngx.var.cdn_security_reason = "waf_block"
+    -- A patch or a list that only logged the request left its own name here; the refusal is the WAF's, as when the score decides.
+    ngx.var.cdn_security_rule = "waf"
 end
 
 -- The key Nginx's own per-client request and connection limits count under; it runs in the rewrite phase, before those limits.
 -- A failure falls back to the address itself, so a key problem can only weaken the grouping, never stop a request.
+-- Nginx evaluates this before any request phase of the runtime. Behind a domain's own trusted proxies the client is the address those
+-- proxies forward, so their visitors are not counted as one client; for every other connection it is the connection address.
 function M.client_limit_key(address)
+    local resolved, config = pcall(function() return state.hosts[M.request_host()] end)
+    local security = resolved and config and config.security
+    if type(security) == "table" then
+        local found, client = pcall(client_address, security)
+        if found and client ~= "" then address = client end
+    end
     local ok, key = pcall(client_limit_key, address)
     if ok and key then return key end
     return address
@@ -4334,6 +4479,11 @@ function M.origin_done()
     dictionary:incr("capacity:origin_connections", -1, 0)
     if not domain then return end
     local status = tonumber((ngx.var.upstream_status or ""):match("(%d+)%s*$")) or tonumber(ngx.status) or 0
+    -- A pool's origin is left out after failures to reach it; an error the application itself returns is not one.
+    if role == "pool" then
+        M.LOAD_BALANCING.outcome(config, ngx.var.cdn_pool_origin, ngx.ctx.origin_failed == true or status == 0 or (status >= 502 and status <= 504), ngx.shared.origin_health)
+        return
+    end
     local failed = ngx.ctx.origin_failed == true or status >= 500 or status == 0
     local failover = (config and config.origin and M.present(config.origin.backup) and M.present(config.origin.failover)) or M.present(ngx.ctx.origin_failover)
     if failover and host ~= "" then
@@ -4478,6 +4628,7 @@ local function security_report()
                     domain_id = tonumber(queue.domain), hostname = events:get("host:" .. queue.domain),
                     reason_code = row.reason, count = row.count,
                     occurred_at = events:get("time:" .. queue.domain .. ":" .. row.reason) or now,
+                    counted_since = events:get("since:" .. queue.domain .. ":" .. row.reason),
                     -- How many distinct clients caused escalating events of this domain in the last five minutes (at most the cap).
                     clients = queue.clients,
                 }

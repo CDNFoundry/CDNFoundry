@@ -18,11 +18,12 @@ use App\Models\FleetRollout;
 use App\Models\Operation;
 use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
-use App\Models\UsageRollup;
+use App\Models\UsageCoverage;
 use App\Models\User;
 use App\Support\Audit\AuditChain;
 use App\Support\Protection\Freeze;
 use App\Support\Protection\Protection;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -165,7 +166,7 @@ final class SystemHealth
         $components['queue_backend'] = $this->probe(fn () => Redis::connection()->command('ping'));
         $components['queue_workers'] = $this->horizon();
         $heartbeat = Cache::get('operations:scheduler_heartbeat');
-        $schedulerStale = $heartbeat === null || now()->diffInSeconds($heartbeat) > app(PlatformSettings::class)->integer('operations', 'scheduler_stale_seconds');
+        $schedulerStale = $heartbeat === null || CarbonImmutable::parse($heartbeat)->diffInSeconds(now()) > app(PlatformSettings::class)->integer('operations', 'scheduler_stale_seconds');
         $components['scheduler'] = $this->state($schedulerStale ? 'degraded' : 'healthy', ['last_heartbeat_at' => $heartbeat]);
         $components['clickhouse'] = $this->probe(fn () => Http::connectTimeout(1)->timeout(2)->get(config('services.clickhouse.url').'/ping')->throw());
         $components['vector'] = $this->probe(fn () => Http::connectTimeout(1)->timeout(2)->get(config('services.vector.metrics_url'))->throw());
@@ -249,11 +250,15 @@ final class SystemHealth
         $components['purges'] = $this->state($failedPurges > 0 ? 'degraded' : 'healthy', ['failed' => $failedPurges, 'pending' => $pendingPurges]);
 
         if (UsageDatabase::reachable()) {
-            $usageLag = UsageRollup::query()->where('status', 'finalized')->max('interval_end');
-            $components['usage'] = $this->state($usageLag === null || now()->diffInHours($usageLag) > 3 ? 'degraded' : 'healthy', ['last_finalized_interval' => $usageLag]);
+            // The build record, not the usage rows: a row leaves `finalized` when the counters confirm it, and a quiet hour has no row.
+            $lastBuilt = UsageCoverage::query()->max('interval_end');
+            $components['usage'] = $this->state($lastBuilt === null || CarbonImmutable::parse($lastBuilt)->diffInHours(now()) > 3 ? 'degraded' : 'healthy', [
+                'last_built_interval' => $lastBuilt,
+                'last_finalized_interval' => UsageCoverage::query()->where('status', 'finalized')->max('interval_end'),
+            ]);
         } else {
             // Usage on a dedicated database is reporting, not serving: it is degraded and never takes the platform down.
-            $components['usage'] = $this->state('degraded', ['last_finalized_interval' => null, 'reason' => 'usage_database_unreachable']);
+            $components['usage'] = $this->state('degraded', ['last_built_interval' => null, 'last_finalized_interval' => null, 'reason' => 'usage_database_unreachable']);
         }
         // An origin test operation that failed before any edge task existed (no fresh compatible worker) says the same thing an
         // origin test failure always says: the customer's origin or its reachability, not the platform. It is counted in
@@ -263,7 +268,7 @@ final class SystemHealth
             ['failed' => Operation::query()->unresolvedFailures()->where('type', '!=', 'edge.origin_test')->count()],
         );
         $lastBackup = Backup::query()->where('status', 'succeeded')->whereNotNull('verified_at')->max('verified_at');
-        $backupStale = $lastBackup === null || now()->diffInHours($lastBackup) > app(PlatformSettings::class)->integer('operations', 'backup_stale_hours');
+        $backupStale = $lastBackup === null || CarbonImmutable::parse($lastBackup)->diffInHours(now()) > app(PlatformSettings::class)->integer('operations', 'backup_stale_hours');
         // The newest weekly integrity check decides too: a repository that fails `restic check` cannot be trusted to restore.
         $lastCheck = Operation::query()->where('type', 'backup.check')->whereIn('status', ['succeeded', 'failed'])->latest('finished_at')->value('status');
         $components['backups'] = $this->state($backupStale || $lastCheck === 'failed' ? 'degraded' : 'healthy', ['last_verified_at' => $lastBackup, 'last_integrity_check' => $lastCheck]);

@@ -110,3 +110,30 @@ for (const [panel, path, email, password] of [
         await expect(page).toHaveScreenshot(`notifications-${panel}.png`, { fullPage: true });
     });
 }
+
+test('the bell of the domain panel shows the notices of the user', async ({ page }) => {
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/domains');
+    await settle(page);
+    const bell = page.locator('.fi-topbar-database-notifications-btn');
+    await expect(bell).toHaveAccessibleName(/2/);
+    // Opened and closed with the keyboard alone.
+    await bell.focus();
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('dialog', { name: /Notifications/ });
+    await expect(sheet.getByRole('listitem')).toHaveCount(3);
+    await expect(sheet.getByRole('listitem').first()).toContainText('Nameservers changed');
+    await expect(sheet).toContainText('a-remarkably-long-customer-domain-name');
+    const overflow = await sheet.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow, 'a long domain name wraps inside the sheet').toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+    // The dialog itself is only the frame of the backdrop and has no size of its own.
+    await expect(sheet.locator('.fi-modal-window')).toHaveScreenshot('panel-notices-app.png');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+
+    await bell.click();
+    await sheet.getByRole('button', { name: 'Mark all as read' }).click();
+    await expect(bell).not.toHaveAccessibleName(/2/);
+    await expect(sheet.getByRole('listitem')).toHaveCount(3);
+});

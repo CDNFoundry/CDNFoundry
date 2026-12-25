@@ -40,8 +40,8 @@ final class Freeze
         'cdnf:admin:recover', 'cdnf:analytics:publish-zones', 'cdnf:api:openapi', 'cdnf:assistant:publish-usage',
         'cdnf:audit:seal', 'cdnf:audit:verify', 'cdnf:backups:create', 'cdnf:backups:maintain', 'cdnf:backups:restore',
         'cdnf:backups:restore-usage', 'cdnf:challenge-keys:maintain', 'cdnf:change-log:recompile', 'cdnf:change-log:republish',
-        'cdnf:client-reputation:aggregate', 'cdnf:client-security:sync-scripts', 'cdnf:control:enforce', 'cdnf:control:fingerprints',
-        'cdnf:control:guard', 'cdnf:control:manage', 'cdnf:control:observe', 'cdnf:control:status', 'cdnf:dns:nameserver-addresses',
+        'cdnf:client-reputation:aggregate', 'cdnf:client-security:sync-scripts', 'cdnf:control:enforce', 'cdnf:control:fingerprints', 'cdnf:crawlers:refresh',
+        'cdnf:control:guard', 'cdnf:control:manage', 'cdnf:control:observe', 'cdnf:control:republish', 'cdnf:control:status', 'cdnf:dns:nameserver-addresses',
         'cdnf:dns:repair-drift', 'cdnf:domains:dispatch-nameserver-checks', 'cdnf:domains:dispatch-registration-checks',
         'cdnf:edge:complete-placement-drains', 'cdnf:edge:dispatch-origin-checks', 'cdnf:edge:expire-origin-probes',
         'cdnf:edge:promote-placements', 'cdnf:edge:reconcile-stale-placements', 'cdnf:health:publish', 'cdnf:horizon:check',
@@ -49,7 +49,7 @@ final class Freeze
         'cdnf:notifications:security-mitigations', 'cdnf:notifications:traffic-jumps', 'cdnf:platform:freeze',
         'cdnf:platform:settings:show', 'cdnf:platform:unfreeze', 'cdnf:rate-limits:aggregate', 'cdnf:reports:build',
         'cdnf:scheduler:check', 'cdnf:security:expire-incidents', 'cdnf:security:reconcile-readiness', 'cdnf:system:components',
-        'cdnf:telemetry:enforce-disk-budget', 'cdnf:tls:dispatch-maintenance', 'cdnf:updates', 'cdnf:usage:compact',
+        'cdnf:telemetry:enforce-disk-budget', 'cdnf:threat-lists:update', 'cdnf:tls:dispatch-maintenance', 'cdnf:updates', 'cdnf:usage:compact',
         'cdnf:usage:copy', 'cdnf:usage:finalize', 'cdnf:usage:migrate', 'cdnf:usage:reconcile', 'cdnf:waf:expire-exclusions',
     ];
 

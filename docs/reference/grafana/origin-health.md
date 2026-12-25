@@ -22,7 +22,7 @@ Origin latency percentiles, error codes, connect failures, failover events, and 
 
 ## What it is for
 
-How customer origins behave from the edge's point of view: response time percentiles, failures, failovers to a backup origin, and the slowest and failing hostnames.
+How customer origins behave from the edge's point of view: response time percentiles, failures, failovers to a backup origin or past an origin pool, and the slowest and failing hostnames.
 
 **Who reads it:** The NOC, when 5xx or latency rises and the cause may be an origin rather than the platform.
 
@@ -31,7 +31,7 @@ How customer origins behave from the edge's point of view: response time percent
 - Are origins slower than usual, and at which percentile?
 - How many origin attempts fail, as a rate and as a share?
 - Which hostnames have the slowest or most failing origins?
-- Did requests move to a backup origin?
+- Did requests move to a backup origin, or past an origin pool that could not serve?
 
 <Screenshot name="grafana-origin-health" alt="The Origin health dashboard in Grafana, top of the page, with its filters and time range." caption="The top of Origin health: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
@@ -123,7 +123,7 @@ SELECT 100 * sum(origin_errors) / nullIf(sum(origin_latency_samples), 0) AS valu
 
 ### Failover events (1h)
 
-Requests that moved to a backup origin in the last 1 hour (not the dashboard range). Fleet-wide: it does not follow the region, PoP, edge, pool, domain or hostname filters.
+Requests that moved to a backup origin, or past an origin pool that could not serve, in the last 1 hour (not the dashboard range). Fleet-wide: it does not follow the region, PoP, edge, pool, domain or hostname filters.
 
 - **Shows:** One number.
 - **Data:** ClickHouse: `cdnf.edge_events`.
@@ -246,7 +246,7 @@ SELECT * FROM (SELECT toString(status) AS code, sum(requests) AS requests FROM c
 
 ### Failover events
 
-Requests per minute that moved between primary and backup origin. Fleet-wide: it does not follow the region, PoP, edge, pool, domain or hostname filters.
+Requests per minute that moved between primary and backup origin, or past an origin pool that could not serve. Fleet-wide: it does not follow the region, PoP, edge, pool, domain or hostname filters.
 
 - **Shows:** Time series.
 - **Data:** ClickHouse: `cdnf.edge_events`.
@@ -273,7 +273,7 @@ Origin measures exist only for requests that went to an origin. A domain served 
 
 1. In **Failing origins**, find the hostname with the most failures.
 2. Set **Hostname** to it and compare **Origin latency percentiles**: rising p99 before failures suggests an overloaded origin; failures without latency change suggest refused connections or TLS errors.
-3. Check **Failover events**: if the hostname has a backup origin, requests should move to it.
+3. Check **Failover events**: if the hostname has a backup origin, requests should move to it. For a hostname with [origin pools](../../guides/proxy-and-origins.md#origin-pools), `pool_fallback` means the visitor's pool had no usable origin and another pool served, and `pool_down` means no pool had one. One origin left out inside a pool that can still serve raises no event.
 4. Open [Logs explorer](logs-explorer.md) and read **Origin connectivity and TLS** for that period.
 
 **Conclusion it supports:** failures limited to one hostname are that customer's origin; follow the [origin failure runbook](../../operations/runbooks.md#origin-failure) and tell the domain owner, who sees the same on the domain's **Analytics and logs** page.

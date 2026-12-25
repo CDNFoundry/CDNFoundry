@@ -22,8 +22,8 @@ For example, you want alerts in your own chat service: you add a notification ch
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
-Active origin monitoring, Public response headers, and Proxy defaults. **Search
+logs, Investigate, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
+Active origin monitoring, Verified crawlers, Virtual patches, Origin load balancing, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
 1. Change the fields you need. A value outside its limits is refused, with the
@@ -31,11 +31,15 @@ settings** finds a field by name.
 2. Choose **Save changes** at the bottom. It stays disabled until you change
    something, and it saves every group you changed at once.
 3. Check that it took effect:
-   - **Edge runtime**, **Origin destination safety**, **Proxy defaults**, and
-     **Public response headers** start one platform-wide edge reconcile. Follow it under **Operations**; it is done
+   - **Edge runtime**, **Origin destination safety**, **Origin load balancing**,
+     **Proxy defaults**, and **Public response headers** start one platform-wide edge reconcile. Follow it under **Operations**; it is done
      when it succeeds and the domains' **Latest change** cards are *Live*.
    - Every other group applies to the next request or the next scheduled run.
      Nothing is rewritten.
+
+**Origin load balancing** lets domains use [origin pools](../../guides/proxy-and-origins.md#origin-pools).
+It is off at first. Turn on **Offer origin pools** and choose **Save changes**. It took effect when the reconcile
+under **Operations** succeeds and domains show an **Origin pools** tab.
 
 **Earlier values** at the top of the page lists what each group held before a
 change, shows what returning would change, and returns to it. See
@@ -55,6 +59,35 @@ platform serves while you examine an incident.
 2. It took effect when both panels show the banner **Changes are frozen**.
 3. When you are done, choose **Lift freeze**. It asks you to confirm it is you.
    A freeze set on the control host is lifted there.
+
+**Verified crawlers** lets domains admit real search and AI crawlers past the challenge. It is off at first.
+
+1. Turn on **Verify crawlers** and choose **Save changes**.
+2. It took effect when **Address lists** in the same group shows a network count and a read time for each crawler. This takes up
+   to a few minutes; reload the page.
+3. A line that ends in **Last try refused** names why, and the earlier list is kept.
+
+<Screenshot name="admin-settings-crawlers" alt="The Verified crawlers settings group with the Verify crawlers switch on and the address lists below it, in the seeded test stack." caption="Verified crawlers. The address lists show only while the feature is on." />
+
+See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
+[settings reference](../../reference/platform-settings.md#verified-crawlers).
+
+**Virtual patches** lets domains run narrow rules against known vulnerabilities. It is off at first.
+
+1. Turn on **Offer virtual patches** and choose **Save changes**.
+2. It took effect when a domain's **Protection** card offers **Set up** on the **Virtual patches** row.
+3. Turning it off stops every patch once the edges have the new configuration, within about a minute.
+
+See [Virtual patches](../../guides/security.md#virtual-patches).
+
+**Public threat lists** labels [Investigate](../../guides/investigate.md#public-threat-lists) results, and can let domains act on
+visitors from known bad networks. All of it is off at first.
+
+1. Turn on **Spamhaus DROP** and **Let domains act on listed networks**, and choose **Save changes**.
+2. It took effect when a domain's **Protection** card offers **Set up** on the **Listed networks** row.
+3. Turning **Let domains act on listed networks** off stops every such action within a few minutes. Domains keep their choice.
+
+See [Listed networks](../../guides/security.md#listed-networks).
 
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per
@@ -80,8 +113,11 @@ are kept. The GeoIP database stale threshold is under **Telemetry retention and
 privacy**.
 
 Some settings switch whole screens on or off for domain users: **Request logs**
-shows the **Request logs** page, **Log push** shows the **Log push** tab, and
+shows the **Request logs** page, **Log push** shows the **Log push** tab, its
+OpenTelemetry switch adds that destination type there, and
 domain-user channels under **Notifications** show the **Notifications** page.
+**Investigate** shows the **Investigate** page in both panels, and **Public
+threat lists** labels its results. See [Investigate](../../guides/investigate.md).
 Every field, its default, its limits, and its effect:
 [Platform settings reference](../../reference/platform-settings.md).
 

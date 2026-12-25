@@ -12,16 +12,18 @@ import json
 import shlex
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from . import actions, databases, impact, manifest as mf, provision as tmpfs_material, release_trust as trust, rollout as ro
+from . import actions, databases, dns_distribution, impact, manifest as mf, provision as tmpfs_material, release_trust as trust, rollout as ro
 from .checks import Check, gate_with_retry, node_gate, run_checks
 from .common import FleetError, ValidationError, atomic_json, load_json, utc_now
 from .actions import sync_script
 from .control_cli import Runner, bundle_digest
 from . import network
 from .database_ops import DatabaseOps
+from .database_recovery_ops import RecoveryOps
 from .network_ops import NetworkOps, last_status
 from .object_store_ops import ObjectStoreOps
 from .clickhouse_cluster_ops import ClickHouseOps
@@ -63,6 +65,7 @@ class FleetEngine:
         self.transport = transport or SshTransport(work)
         self.events: list[dict[str, Any]] = []
         self._prepared: set[str] = set()
+        self._deployed_lock = threading.Lock()
         self._geo: tuple[str | None, str | None] = (None, None)
         self._enroll_withdrawn = False
         self.release_verifier: Callable[..., trust.PublishedRelease] = _verify_release_online
@@ -369,7 +372,7 @@ class FleetEngine:
             mixed_versions_ok=mixed_versions_ok, services=services, provision=self._provision, progress=self.progress,
             preflight=lambda n, m: self._preflight(state, n, m), archives=archives,
             verify=lambda n: gate_with_retry(lambda: node_gate(self.transport, targets[n], state["nodes"][n], state), report=self._report_gate),
-            refresh=self._refresh_items,
+            refresh=self._refresh_items, returned=self._forget_deployed,
         )
         built.prepared = self._prepared
         return built
@@ -389,11 +392,20 @@ class FleetEngine:
     def _gate_and_record(self, name: str, gate: Callable[[], tuple[bool, str]]) -> tuple[bool, str]:
         ok, detail = gate()
         if ok:
-            recorded = self.deployed_digests()
-            recorded[name] = bundle_digest(self.output_dir / name)
-            atomic_json(self._deployed_file(), recorded, 0o600)
-            self._record_profile(name)
+            with self._deployed_lock:  # hosts of one wave pass their gates side by side
+                recorded = self.deployed_digests()
+                recorded[name] = bundle_digest(self.output_dir / name)
+                atomic_json(self._deployed_file(), recorded, 0o600)
+                self._record_profile(name)
         return ok, detail
+
+    def _forget_deployed(self, name: str) -> None:
+        """A host put back on its previous bundle runs nothing this Fleet has rendered: the next config run deploys it in full."""
+        with self._deployed_lock:
+            recorded = self.deployed_digests()
+            recorded[name] = ""
+            atomic_json(self._deployed_file(), recorded, 0o600)
+            self._profile_file(name).unlink(missing_ok=True)
 
     def _profile_file(self, name: str) -> Path:
         return self.work / "deploy" / "profiles" / f"{name}.json"
@@ -482,7 +494,7 @@ class FleetEngine:
     # -- actions ----------------------------------------------------------------------------------------
     def _needs_enrollment(self, state: dict[str, Any], name: str) -> bool:
         node = state["nodes"][name]
-        return node["role"] in {"edge", "dns-edge", "hub"} and "EDGE_ID" not in node.get("extra_env", {})
+        return (node["role"] in {"edge", "dns-edge", "hub"} or dns_distribution.needs_agent(state, node)) and "EDGE_ID" not in node.get("extra_env", {})
 
     def bootstrap_plan(self, name: str) -> actions.Plan:
         state = self.state()
@@ -496,7 +508,7 @@ class FleetEngine:
         self.sync_network(log)
         plan = self.bootstrap_plan(name)
         state = self.state()
-        if any(s.kind == "enroll" for s in plan.steps) and not (country and continent):
+        if any(s.kind == "enroll" for s in plan.steps) and state["nodes"][name]["role"] != "dns" and not (country and continent):
             raise ValidationError("A PoP needs its country and continent codes (they place it in Geo-DNS): pass --country and --continent")
         release = self.release_manifest()
         if release is None:
@@ -556,7 +568,7 @@ class FleetEngine:
         return r.ok, "" if r.ok else (r.stderr or r.stdout).strip()[-200:]
 
     def _enroll(self, name: str) -> tuple[bool, str]:
-        """Register the PoP in the control plane, put its cells in the shared pool, and give the node its identity."""
+        """Register the PoP, hub or DNS node in the control plane (a PoP's cells join the shared pool) and give the node its identity."""
         state = self.state()
         control = next((n for n, v in sorted(state["nodes"].items()) if v["role"] == "control"), None)
         targets = self.targets(state)
@@ -567,7 +579,10 @@ class FleetEngine:
         if state["nodes"][name].get("region"):
             # The same region label decides which hubs Fleet offers the PoP, so the panel can count a hub's region.
             command += f" --region={shlex.quote(state['nodes'][name]['region'])}"
-        if state["nodes"][name]["role"] == "hub":
+        if state["nodes"][name]["role"] == "dns":
+            # A DNS node only pulls zones: no cells, pool, service address, or location.
+            command += " --dns"
+        elif state["nodes"][name]["role"] == "hub":
             # A hub relays the change log. It has no cells, no pool, and no service address.
             command += " --hub"
         else:
@@ -588,6 +603,22 @@ class FleetEngine:
         self.store.write_secret("edge-bootstrap-token", token, node=name)
         self._render(state)
         return True, f"enrolled as {edge_id}"
+
+    def enroll_dns_nodes(self, log: Callable[[str], None] | None = None) -> list[str]:
+        """Give an identity to every installed DNS-only host that has none, so its agent can start: the upgrade of a host
+        installed before the agent. A control plane that cannot enroll it yet is reported and nothing else changes."""
+        if self.store.dry_run:
+            return []
+        state, say = self.state(), log or self.say
+        installed, done = self.installed(), []
+        for name, node in sorted(state["nodes"].items()):
+            if name in installed and node.get("enabled", True) and dns_distribution.needs_agent(state, node) and "EDGE_ID" not in node.get("extra_env", {}):
+                self._geo = (None, None)
+                ok, detail = self._enroll(name)
+                say(f"{name}: " + (f"{detail}; its agent starts with the next activation" if ok else f"not enrolled, so it gets no new zones yet ({detail})"))
+                if ok:
+                    done.append(name)
+        return done
 
     def config_plan(self) -> tuple[actions.Plan, dict[str, tuple[str, str]]]:
         state = self.state()
@@ -614,15 +645,44 @@ class FleetEngine:
         changed = {n for n, (old, new) in digests.items() if deployed.get(n, old) != new} | {s.node for s in plan.steps}
         return plan, self.service_plan(changed)
 
-    def apply_config(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
-        if self.held_rollout():
+    def apply_config(self, *, log: Callable[[str], None] | None = None, dns_agents: bool = True, waves: bool | None = False,
+                     resume: bool = False) -> actions.Outcome:
+        """Deploy the bundles that changed. `waves` None follows the rollout mode; the lifecycles that activate their own changes keep one host at a time."""
+        held = self.held_rollout()
+        if held and not (resume and held.get("kind") == "config"):
             raise ValidationError("A rollout in waves is held; resume it with `rollout resume`, or return its hosts with `rollout rollback`, before a config change")
+        if waves is None:
+            waves = self.rollout_settings()["mode"] == "waves"
         self.sync_network(log)
+        if dns_agents:
+            self.enroll_dns_nodes(log)
         plan, _ = self.config_plan()
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
         current = self.release_manifest() or {"release": state["global"]["release"], "roles": {}, "images": {}}
-        return self._engine(state).apply(plan, current, log=log or self.say)
+        say = log or self.say
+        if not (waves or resume):
+            return self._engine(state).apply(plan, current, log=say)
+        return self._apply_config_waves(state, plan, current, resume=resume, log=say)
+
+    def _apply_config_waves(self, state: dict[str, Any], plan: actions.Plan, current: dict[str, Any], *, resume: bool,
+                            log: Callable[[str], None]) -> actions.Outcome:
+        """The same waves, bounds, soak, and limits as a release. One release runs on every host, so mixed versions are not a concern."""
+        record = self.rollout_record()
+        names = list(dict.fromkeys(step.node for step in plan.steps))
+        if not names:
+            record.clear()
+            return actions.Outcome(True, [])
+        wave_list = (ro.remaining_waves(record.load(), names) if resume else None) or self.wave_plan(plan, state)
+        record.start("config", wave_list, kind="config")
+        for line in ro.describe_waves(wave_list, state["nodes"], ro.settings_of(state)):
+            log(line)
+        outcome = self._engine(state).apply_waves(plan, {**current, "mixed_versions_ok": True}, wave_list, ro.settings_of(state), record,
+                                                  health=self._wave_health(state, log), log=log)
+        if outcome.ok:
+            record.clear()
+            (self.work / "journal" / "current.json").unlink(missing_ok=True)
+        return outcome
 
     def enroll(self, name: str, *, country: str, continent: str, withdrawn: bool = False) -> tuple[bool, str]:
         """Enroll an installed host that becomes a PoP (a DNS node that gets the edge role), and render its bundle."""
@@ -670,7 +730,17 @@ class FleetEngine:
                 answer = self.nameserver_addresses()
             except (FleetError, KeyError, OSError) as exc:
                 problem = str(exc)[:200]
-        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem, links=last_status(self.work))
+        from .design import not_wanted
+
+        chosen = self.design_ops().load()
+        return topology.review(self.state(), self.inventory(), answer, nameservers_error=problem, links=last_status(self.work),
+                               not_wanted=not_wanted(chosen, self.state()) if chosen else None)
+
+    def design_ops(self) -> "DesignOps":
+        """The chosen design and its places (`topology suggest|choose|status|propose|assign|skip`)."""
+        from .design_ops import DesignOps
+
+        return DesignOps(self)
 
     def run_on(self, name: str, command: str) -> str:
         """Run a command in a node's deploy directory; raise FleetError on a non-zero exit."""
@@ -754,6 +824,11 @@ class FleetEngine:
                 raise FleetError(f"Installing {name} stopped at {outcome.failed}: {outcome.detail}")
 
         return DatabaseOps(self.store, self.work, run=run, push=self.push_bundle, install=install, apply_config=self.apply_config, say=self.say)
+
+    def recovery_ops(self) -> "RecoveryOps":
+        """Return of the control database to any minute, wired to this engine's deploys and SSH logins."""
+        database = self.database_ops()
+        return RecoveryOps(self.store, run=database.run, apply_config=self.apply_config, leader=database.leader, say=self.say)
 
     def reconcile_origin_probe(self) -> actions.Outcome:
         """Apply changes to the optional worker using the installed release and recorded service hashes."""
@@ -996,7 +1071,10 @@ class FleetEngine:
     def resume_rollout(self, *, log: Callable[[str], None] | None = None) -> actions.Outcome:
         """Continue a held rollout with the same verified release. Finished hosts and passed waves are skipped."""
         path = self._rollout_manifest_file()
-        if not self.held_rollout() or not path.exists():
+        held = self.held_rollout()
+        if held and held.get("kind") == "config":
+            return self.apply_config(log=log, waves=True, resume=True)
+        if not held or not path.exists():
             raise ValidationError("No rollout in waves is held")
         return self.upgrade(json.loads(path.read_text(encoding="utf-8")), waves=True, log=log)
 
@@ -1035,6 +1113,9 @@ class FleetEngine:
         plan, manifest, _diff = self.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives, waves=waves)
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
+        if any(state["nodes"].get(s.node, {}).get("role") in {"control", "application", "database"} for s in plan.steps):
+            # Before the control plane changes, so the database can be returned to this moment.
+            self.recovery_ops().restore_point_before("upgrade")
         candidate = copy.deepcopy(state)
         old_release = candidate["global"]["release"]
         candidate["global"]["release"] = manifest["release"]
@@ -1083,6 +1164,11 @@ class FleetEngine:
             if waves:
                 self.rollout_record().clear()
                 self._rollout_manifest_file().unlink(missing_ok=True)
+            # The control plane now runs the new release, so it can enroll a DNS node that predates the agent.
+            if self.enroll_dns_nodes(say):
+                followed = self.apply_config(log=say, dns_agents=False)
+                if not followed.ok:
+                    say(f"The DNS agent was not started on {followed.failed}: {followed.detail}. Run apply-config after you fix it")
         elif manifest["release"] == old_release:
             # A failed component update leaves the recorded images as they were.
             self.store._write(state)
@@ -1568,6 +1654,7 @@ class ControlDatabaseMove:
         if tables:
             raise ValidationError(f"The remote database already holds {tables} table(s). Give the move an empty database")
         previous = state["features"].get("databases", {}).get("control")
+        recovery = state["features"].get("database_recovery")
         stopped = False
         switched = False
 
@@ -1580,6 +1667,8 @@ class ControlDatabaseMove:
             if switched:
                 restored = {"target": "control", "mode": "embedded"} if previous is None else {**previous, "target": "control"}
                 self.e.store.configure_feature(self.e.state(), "databases", restored)
+                if recovery:
+                    self.e.store.configure_feature(self.e.state(), "database_recovery", recovery)
                 self.e.apply_config(log=say)
             if stopped:
                 writers("up -d")
@@ -1588,11 +1677,16 @@ class ControlDatabaseMove:
             say("Stopping the writers")
             writers("stop")
             stopped = True
+            self.e.recovery_ops().restore_point_before("database-move")
             before = self.counts(state, name)
             say("Taking a verified backup")
             receipt = json.loads(self.control.backup_now())
             snapshot = receipt["snapshot_id"]
             say("Switching the control node to the remote database")
+            if recovery:
+                say("Turning database recovery off: the remote server's provider keeps its log and backups")
+                self.e.store.configure_feature(self.e.state(), "database_recovery", {"enabled": False})
+                self.e.recovery_ops().stop_service()
             self.e.store.configure_feature(self.e.state(), "databases", {**config, "target": "control", "mode": "remote"})
             switched = True
             outcome = self.e.apply_config(log=say)

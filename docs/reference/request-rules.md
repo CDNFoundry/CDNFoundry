@@ -76,6 +76,9 @@ can still add conditions to narrow it, for example to one hostname.
   password, `//host` paths, spaces, and control characters are refused.
 - A rule whose fixed target is the path it matches, for example **Path equals /same** to `/same`.
 - A redirect to the same host that a **Hostname equals** condition matches.
+- A redirect that closes a circle between hostnames. For example, `www.example.com` already goes to `example.com`, and
+  a second rule or preset would send `example.com` back to `www.example.com`: no page would open. Remove or disable the
+  first rule before you add the other one. Only enabled rules whose single condition is the hostname are checked.
 - A prefix redirect whose new prefix starts with the old one (`/old` to `/old-site`): the target would match again.
 - Score and detection fields, and more than five conditions.
 
@@ -198,6 +201,9 @@ of its rules by hand turns that rule into an ordinary rule.
 | Cache | Cache static files longer | **File extension is one of** the listed extensions (up to 50), with an edge TTL of 1 to 365 days and a browser TTL of 0 to 365 days |
 | Cache | Bypass the cache for admin and sign-in paths | One bypass rule per path prefix (up to 20); each prefix starts with `/` |
 | Cache | Bypass the cache for signed-in visitors | One bypass rule per cookie name (up to 20): **Cookie is present** |
+
+The two www presets are opposites, so a domain can have only one of them. To switch, remove the first one and then add
+the other.
 
 Redirect presets ask for the status code. Preset rules are placed after rules you number by hand (order 500 and up),
 and a cache bypass preset sits before the static file preset, so a bypass wins.

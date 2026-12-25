@@ -10,7 +10,12 @@ async function openLogPush(page: import('@playwright/test').Page): Promise<void>
     // The first assigned domain is the seeded one that carries the destinations.
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /Log push/ }).click();
+    // A click before the page is ready to react is lost, so it is repeated until the tab is open.
+    const tab = page.getByRole('tab', { name: /Log push/ });
+    await expect(async () => {
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 3000 });
+    }).toPass({ timeout: 20000 });
     await settle(page);
 }
 
@@ -91,4 +96,47 @@ test('administrators can find disabled Log push and enable it from settings', as
     await page.goto('/admin/domains/3?relation=log-push');
     await settle(page);
     await expect(page.getByRole('button', { name: 'Add destination', exact: true })).toBeVisible();
+});
+
+async function setOpenTelemetry(page: import('@playwright/test').Page, on: boolean): Promise<void> {
+    await signIn(page, 'admin', 'admin@browser.test', adminPassword);
+    await page.goto('/admin/platform-settings#settings-log-push');
+    await settle(page);
+    const permission = page.getByRole('switch', { name: /Domain users can add OpenTelemetry destinations/ });
+    if ((await permission.getAttribute('aria-checked')) !== String(on)) {
+        await permission.click();
+        await page.getByTestId('settings-save-button').click();
+        await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible();
+    }
+    await page.context().clearCookies();
+}
+
+test('OpenTelemetry is offered only when allowed, and header fields stay out of autofill', async ({ page }) => {
+    await openLogPush(page);
+    await page.getByRole('button', { name: 'Add destination' }).click();
+    const modal = page.locator('.fi-modal-window:visible');
+    await expect(modal.locator('option[value="otlp"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.context().clearCookies();
+
+    await setOpenTelemetry(page, true);
+    try {
+        await openLogPush(page);
+        await page.getByRole('button', { name: 'Add destination' }).click();
+        await modal.getByRole('combobox', { name: 'Type' }).selectOption('otlp');
+        await expect(modal.getByLabel(/OTLP endpoint/)).toBeVisible();
+        await modal.getByRole('button', { name: 'Add header' }).click();
+        const value = modal.getByLabel(/Header value/);
+        await expect(value).toHaveAttribute('type', 'password');
+        await expect(value).toHaveAttribute('autocomplete', 'new-password');
+        await expect(value).toHaveAttribute('data-1p-ignore', 'true');
+        await expect(value).toHaveAttribute('data-lpignore', 'true');
+        await expectAccessible(page);
+        // The form is taller than a phone screen, and a picture of the form alone would show the page behind its end.
+        await expect(page).toHaveScreenshot('log-push-otlp-form.png');
+        await page.keyboard.press('Escape');
+        await page.context().clearCookies();
+    } finally {
+        await setOpenTelemetry(page, false);
+    }
 });

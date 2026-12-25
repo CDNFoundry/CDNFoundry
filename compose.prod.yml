@@ -28,6 +28,8 @@ x-core-env: &core-env
   DB_SSLROOTCERT: ${DB_SSLROOTCERT:-}
   # Optional dedicated usage database. Unset, usage stays on the control database.
   USAGE_DB_HOST: ${USAGE_DB_HOST:-}
+  # Regions of the regional cache tier a domain can choose, comma separated. Fleet sets it; empty hides the choice.
+  EDGE_CACHE_TIER_REGIONS: ${EDGE_CACHE_TIER_REGIONS:-}
   USAGE_DB_PORT: ${USAGE_DB_PORT:-5432}
   USAGE_DB_DATABASE: ${USAGE_DB_DATABASE:-cdnfoundry_usage}
   USAGE_DB_USERNAME: ${USAGE_DB_USERNAME:-cdnfoundry_usage}
@@ -536,6 +538,32 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+
+  # Optional return of the control database to any minute (Fleet `database-recovery`), off unless Fleet turns it on. It
+  # runs beside every copy of the database, takes backups from the primary, tries restores, and serves the restores
+  # Fleet asks for. Fleet adds the repository settings.
+  database-backup:
+    logging: *bounded-logging
+    <<: *hardened
+    mem_limit: 1g
+    cpus: 2
+    image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
+    profiles: [database-recovery]
+    command: [python3, /usr/local/lib/cdnf/database_recovery.py, run]
+    environment:
+      PGUSER: cdnf
+      PGDATABASE: cdnf
+      PGHOST: /var/run/postgresql
+    volumes: ["control-db:/var/lib/postgresql:ro", "control-db-socket:/var/run/postgresql", "database-recovery:/var/lib/cdnf-recovery"]
+    networks: [control, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, python3, /usr/local/lib/cdnf/database_recovery.py, healthy]
+      interval: 60s
+      timeout: 10s
+      retries: 5
 
   # The dedicated usage database of the `usage` role. TLS, the access rules and the published listener are added by the
   # Fleet renderer, which knows the node's certificate and the addresses of the control nodes.
@@ -1505,6 +1533,51 @@ services:
           cpus: "${EDGE_AGENT_CPUS:-1}"
           pids: 64
 
+  # A DNS-only host (profile dns-agent, never beside the edge agent of a dns-edge host): the edge agent binary in DNS
+  # mode. It gives the node-local PowerDNS the transfer key and the catalog zone and asks for changed zones. Everything
+  # it does is outbound. It holds no cell, serves no traffic, and is not needed with the Lightning Stream distribution.
+  dns-agent:
+    logging: *bounded-logging
+    <<: *hardened
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
+    profiles: [dns-agent]
+    command: [--dns]
+    environment:
+      EDGE_CONTROL_URL: ${EDGE_CONTROL_URL:?EDGE_CONTROL_URL is required}
+      EDGE_CONTROL_CA_CERTIFICATE: /run/secrets/edge-control-ca.crt
+      EDGE_ID: ${EDGE_ID}
+      EDGE_BOOTSTRAP_TOKEN: ${EDGE_BOOTSTRAP_TOKEN}
+      EDGE_STATE_DIR: /var/lib/cdnfoundry/agent
+      EDGE_DNS_API_URL: http://pdns-auth:8081
+      EDGE_DNS_API_KEY: ${PDNS_API_KEY:?PDNS_API_KEY is required}
+    volumes:
+      - dns-agent-state:/var/lib/cdnfoundry/agent
+      - ${EDGE_CONTROL_CA_CERTIFICATE:?EDGE_CONTROL_CA_CERTIFICATE is required}:/run/secrets/edge-control-ca.crt:ro
+    # dns-private reaches the local API; egress reaches the control plane.
+    networks: [dns-private, egress]
+    extra_hosts:
+      - "host-gateway:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/edge-agent, --healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: "0.5"
+          pids: 64
+
   # A regional hub (role `hub`): the edge agent binary in relay mode. It long-polls the control plane for signed change
   # log segments, verifies each with the platform public key before caching it on disk within a byte bound, and serves the
   # segments and objects to the agents of its region over mutual TLS on one port. It holds no signing key, runs no cell,
@@ -1778,6 +1851,8 @@ volumes:
   telemetry-caddy-config: {}
   core-storage: {}
   control-db: {}
+  control-db-socket: {}
+  database-recovery: {}
   etcd-data: {}
   usage-db: {}
   object-store: {}
@@ -1815,6 +1890,7 @@ volumes:
       device: tmpfs
       o: size=1m,uid=10101,gid=10101,mode=0755,nosuid,nodev,noexec
   hub-state: {}
+  dns-agent-state: {}
   hub-cache: {}
   origin-probe-socket: {}
   upload-scanner-socket: {}

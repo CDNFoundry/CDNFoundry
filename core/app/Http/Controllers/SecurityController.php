@@ -12,6 +12,7 @@ use App\Support\AccountLimits;
 use App\Support\AnalyticsStore;
 use App\Support\DomainSecurityRules;
 use App\Support\PlatformRulesets;
+use App\Support\RequestFields;
 use App\Support\SecurityConfig;
 use App\Support\SecurityRuleData;
 use App\Support\SecurityRuleImpact;
@@ -161,6 +162,7 @@ class SecurityController extends Controller
         return $this->queue($request, $domain);
     }
 
+    #[RequestFields(['rules.*' => ['required', 'array', 'description:One rule, with the same fields as creating a single rule.']])]
     public function importRules(Request $request, Domain $domain): JsonResponse
     {
         Gate::authorize('update', $domain);

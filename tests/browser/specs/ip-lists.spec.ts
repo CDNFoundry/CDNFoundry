@@ -10,7 +10,11 @@ async function openLists(page: Page): Promise<void> {
     await page.locator('table tbody tr a').first().click();
     await settle(page);
     await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
-    await settle(page);
+    // The lists are below the rules and load when they are scrolled into view, which moves down as the rules above them load.
+    await expect(async () => {
+        await settle(page);
+        await expect(page.getByRole('button', { name: 'Add list' })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 30_000 });
 }
 
 test('the list shows each list with its entry count and the rules that use it', async ({ page }) => {

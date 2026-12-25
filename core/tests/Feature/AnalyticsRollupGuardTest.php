@@ -14,12 +14,24 @@ use Tests\TestCase;
  * Panel and API queries across domains read the rollups. Raw request and DNS events are read for one domain and a bounded
  * window, except by the request log itself. This test sends every store call that accepts more than one domain with no
  * domain and with a set of domains, and fails when a call reaches a raw table. A store method that takes a domain scope and
- * is neither listed here nor in the request log family fails the test, so a new query has to say which side it is on.
+ * is neither listed here nor in one of the raw families below fails the test, so a new query has to say which side it is on.
  */
 class AnalyticsRollupGuardTest extends TestCase
 {
     /** The request log reads raw events across domains by design; its window is at most 24 hours and one page of rows. */
     private const REQUEST_LOG = ['logs', 'logEvents', 'logOutcomes', 'exportLogEvents'];
+
+    /**
+     * Investigate looks up one value in stored events across the viewer's domains by design. Its window is at most seven days
+     * (24 hours for a network or AS number over all domains, see InvestigateTest), with a row limit and a shared time budget.
+     */
+    private const INVESTIGATION = ['subjectTotals', 'subjectBreakdown', 'subjectDecisions', 'subjectRequests', 'subjectDnsQueries'];
+
+    /**
+     * The summary the Investigate page opens with ranks client networks, hostnames and rules, which no rollup holds. It reads
+     * the refused requests of one day, at most five rows an answer, and each answer is kept (see InvestigateSummaryTest).
+     */
+    private const INVESTIGATE_SUMMARY = ['refusedRequests'];
 
     private const RAW_TABLES = ['cdnf.edge_events', 'cdnf.dns_events'];
 
@@ -41,7 +53,7 @@ class AnalyticsRollupGuardTest extends TestCase
 
     public function test_every_store_call_that_accepts_a_set_is_covered_by_this_guard(): void
     {
-        $covered = [...array_keys($this->calls(new Domain, $this->range())), ...self::REQUEST_LOG];
+        $covered = [...array_keys($this->calls(new Domain, $this->range())), ...self::REQUEST_LOG, ...self::INVESTIGATION, ...self::INVESTIGATE_SUMMARY];
 
         $this->assertEqualsCanonicalizing(array_unique($covered), array_unique($this->everyMultiDomainEntryPoint()));
     }
@@ -130,6 +142,8 @@ class AnalyticsRollupGuardTest extends TestCase
             'operationalDnsSeries' => ['hour' => fn (AnalyticsStore $store) => $store->operationalDnsSeries($scope, $range)],
             'investigation' => array_combine(['traffic', 'cache', 'origin', 'dns'], array_map(fn (string $view): callable => fn (AnalyticsStore $store) => $store->investigation($scope, $range, $day, $view, '5xx'), ['traffic', 'cache', 'origin', 'dns'])),
             'responseTimes' => array_combine(['all', 'hostname', 'path', 'country', 'edge'], array_map(fn (?string $by): callable => fn (AnalyticsStore $store) => $store->responseTimes($scope, $by === 'path' ? $day : $range, $by === 'all' ? null : $by), ['all', 'hostname', 'path', 'country', 'edge'])),
+            'refusalTotals' => ['day' => fn (AnalyticsStore $store) => $store->refusalTotals($scope, $range['to'])],
+            'refusedAsNumbers' => ['day' => fn (AnalyticsStore $store) => $store->refusedAsNumbers($scope, $range['to'])],
             'topUrls' => ['paths' => fn (AnalyticsStore $store) => $store->topUrls($scope ?? [], $day)],
         ];
     }

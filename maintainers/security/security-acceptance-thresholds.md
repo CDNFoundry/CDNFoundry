@@ -5,7 +5,7 @@ description: The numbers a new inspection engine must meet before it may block o
 
 # Security acceptance thresholds
 
-**Version 2, 23 December 2026.** Every engine in the [roadmap](../roadmap.md) is judged against these numbers. Changing a
+**Version 3, 24 December 2026.** Every engine in the [roadmap](../roadmap.md) is judged against these numbers. Changing a
 number needs the owner's approval and a reason recorded in the table at the end. A failed threshold is never lowered to make
 a test pass.
 
@@ -73,6 +73,21 @@ For the optional visitor score of FEAT-13. An action is offered to customers onl
 A known-normal visitor logged in successfully or returned over several days, and caused no security event. A sample is
 checked by hand. If the block row is not met, customers get log and challenge only.
 
+## Virtual patches {#virtual-patches}
+
+For the rules of FEAT-15. A patch may block on a domain only while all three rows are met. A patch or domain that does not
+meet all three stays log only.
+
+| Measure | Must meet |
+| --- | --- |
+| Malicious samples of the patch | Every one matched |
+| Normal samples | No match |
+| Time in log mode on that domain | At least 7 days without a false match |
+
+The samples are `tests/e2e/fixtures/virtual-patch-samples.json`. Block is not offered until the control plane enforces these
+rows for each patch on each domain; see the [virtual patches record](virtual-patches-record.md). A new patch ships with a
+normal release only, never as a security patch release.
+
 ## Uploads
 
 | Measure | Limit |
@@ -88,3 +103,4 @@ checked by hand. If the block row is not met, customers get log and challenge on
 | --- | --- | --- | --- |
 | 1 | First set | Set before engine work, from the 2026-11-26 baseline | Owner, 8 December 2026 |
 | 2 | Added the traffic score limits | FEAT-13 admits a visitor score. Set by judgement before any measurement, stricter the more an action hurts a visitor | Owner, 23 December 2026 |
+| 3 | Added the limits before a virtual patch may block | FEAT-15 step 2. A patch can refuse a real request, so it first has to prove itself on samples and on the domain's own traffic | Owner, 24 December 2026 |

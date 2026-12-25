@@ -32,8 +32,8 @@ requests or scheduled work. They do not rewrite every domain.
 
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
-`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `log_push`, `revision_history`,
-`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, and `public_headers`.
+`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `threat_lists`, `log_push`, `revision_history`,
+`account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, `crawlers`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
 `/api/admin/system/settings/dns`. This page does not cover it.
@@ -359,11 +359,41 @@ serving traffic.
 
 - `enabled`: when turned off, the **Request logs** page is hidden in both panels, `GET /api/domains/{domain}/logs/requests` and `GET /api/admin/logs/requests` answer 403, and requests for an export and for the file answer 403. Exports that are waiting fail with `request_logs_disabled`. Stored events, log push, the error, security and DNS logs, and Analytics are not affected. Turning it on again restores everything. See [Request logs](../guides/logs.md).
 
+## Investigate
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | off | on or off |
+| `searches_per_minute` | 20 | 1 to 120, per user |
+| `outside_lookups` | off | on or off |
+| `lookups_per_minute` | 5 | 1 to 30, per user; 30 for the platform as a whole |
+
+See [Investigate](../guides/investigate.md). While `enabled` is off the page is hidden and the API answers 403.
+
+## Public threat lists
+
+The group is `threat_lists`.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `tor_exits` | off | on or off |
+| `spamhaus_drop` | off | on or off |
+| `phishing_database` | off | on or off |
+| `edge_actions` | off | on or off |
+| `stale_after_hours` | 72 | 12 to 720 |
+
+A list that is on is downloaded in the background and only labels [Investigate](../guides/investigate.md#public-threat-lists) results.
+
+`edge_actions` sends the Spamhaus DROP networks to the edges, so a domain can log, challenge or block visitors from them. It needs
+`spamhaus_drop` as well. While it is off, the edges hold no list and every domain behaves as if it had not chosen. See
+[Listed networks](../guides/security.md#listed-networks).
+
 ## Log push
 
 | Field | Default | Allowed |
 | --- | --- | --- |
 | `domain_user_log_push` | off | on or off |
+| `otlp_export` | off | on or off |
 | `max_destinations_per_domain` | 2 | 1–5 |
 | `max_destinations` | 2,000 | 1–20,000 |
 | `batch_rows` | 5,000 | 100–50,000 |
@@ -373,6 +403,7 @@ serving traffic.
 | `failure_notify_after` | 5 | 1–100 |
 
 - `domain_user_log_push`: lets domain users push the logs of their own domains to an endpoint they control. When turned off, every push stops within a minute and the destinations are kept. Central platform logs are not affected. See [Log push](../guides/log-push.md).
+- `otlp_export`: lets domain users add [OpenTelemetry destinations](../guides/log-push.md#opentelemetry-logs). It also needs `domain_user_log_push`. When turned off, OTLP destinations are kept and stop within a minute.
 - `max_destinations`: bounds the worker time spent each minute across all domains.
 - `batch_rows` and `max_batches_per_run`: one delivery carries at most this many rows, and a destination that is behind sends at most this many deliveries a minute, so it catches up over several minutes.
 - `ingest_margin_seconds`: each run leaves this many seconds for rows still on their way into ClickHouse. A larger margin delays every delivery by as much.
@@ -454,7 +485,7 @@ source IP address.
 | `probe_result_max_age_seconds` | 180 | 30–3,600 |
 | `max_domain_artifact_bytes` | 2,097,152 | 65,536–16,777,216 |
 
-- `heartbeat_fresh_seconds`: an edge is routable only while its last authenticated heartbeat is this recent.
+- `heartbeat_fresh_seconds`: how old an edge's last heartbeat may be before the panel, the metrics and the alerts call it stale. A stale edge gets no new origin tests or nameserver checks. It is **not** taken out of DNS for silence alone: see [How a PoP leaves DNS](../operations/health-probes.md).
 - `placement_drain_seconds`: the minimum overlap after a new placement is active before the old one may drain.
 - `promotion_quorum_percent`: the share of healthy PoPs that must acknowledge a placement before it is promoted. At least one must always acknowledge.
 - `promotion_grace_seconds`: a PoP that has not acknowledged after this long in deploying counts as lagging. It stops counting toward the quorum and catches up on its own.
@@ -554,6 +585,54 @@ is a floor: an origin that asks for a shorter interval is checked at the floor. 
 `domain_probes_per_minute` bound the checks of one origin and of one domain. Independently of the settings, one destination (an address and a port) receives at most 8 probes a minute, confirmations included, however many domains or records point at it, and a manual test of an origin is refused for 30 seconds after the last one.
 
 `account_probes_per_minute` bounds the probes of all the domains one account is assigned to, so adding domains adds no probe capacity. `worker_slot_seconds_per_minute` is the probe time one edge worker may be given in a minute: a probe is charged its measured time (at least half a second), and a failing or unanswered probe is charged the full 5-second timeout, so the default 240 allows 48 dead origins a minute. A worker over its budget is skipped and another worker of the same reachability group takes the probe. Probes that test the same thing (same address and port, host header, SNI, scheme, TLS policy and health path, from the same reachability groups) are one probe: a scheduled check that finds a result no older than the minimum interval copies its facts (reachable or not, from which groups, how fast) to its own record instead of probing again, and it does not copy which edge probed. A manual test is never merged. The agent runs a probe task once: a task id it already ran is answered as replayed, without contacting the origin.
+
+## Verified crawlers
+
+Recognizes real search and AI crawlers by their address. See [Verified crawlers](../guides/security.md#verified-crawlers).
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+| `stale_after_days` | 7 | 1–30 |
+
+With `enabled` on, the platform downloads the operators' address lists at once and then every six hours, on the
+`bulk_maintenance` queue. The control node needs outbound HTTPS to `www.bing.com`, `search.developer.apple.com`,
+`duckduckgo.com`, `openai.com`, and `www.perplexity.ai`. Edges fetch the data set within about a minute. With `enabled` off,
+nothing is downloaded, edges drop the data set, and a domain's choice has no effect.
+
+`stale_after_days` is how long a list that could not be read again may still mark a false crawler. A stale list still verifies
+real crawlers, and never blocks anyone by being old.
+
+The group shows **Address lists** while the feature is on: each crawler, its number of networks, when its list was read,
+**(stale)**, and why the last try was refused. A refused file keeps the list held. The same facts are at `GET /api/admin/crawlers`,
+and `POST /api/admin/crawlers/refresh` queues a download now.
+
+If a list really did become much smaller or larger, check it at the operator, then accept it with
+`cdnf:crawlers:refresh --accept-size-change=<crawler>`, such as `--accept-size-change=bingbot`.
+
+## Virtual patches
+
+Narrow rules against known vulnerabilities. See [Virtual patches](../guides/security.md#virtual-patches).
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+
+With `enabled` off, no patch runs on any domain, whatever the domain chose. A change sends new configuration to the edges. The
+domain's choice is kept and applies again when you turn the switch on.
+
+## Origin load balancing
+
+Offers [origin pools](../guides/proxy-and-origins.md#origin-pools) to domains.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | `false` | `true` or `false` |
+
+With `enabled` off, no pool can be created or assigned, edges receive no pools, and
+every hostname uses its own origin. Pools and choices are kept. Changing the field
+starts one platform-wide edge reconcile. Upgrade the edges first: an edge without
+this release keeps using the hostname's own origin.
 
 ## Public response headers
 

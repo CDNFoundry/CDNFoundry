@@ -270,6 +270,7 @@ class OctaneStateTest extends TestCase
             // Read from files of the release, the same for every request.
             'Support/ManagedWafTuning.php:catalog', 'Support/ManagedWafTuning.php:rules', 'Support/PublicSuffix.php:rules', 'Support/RulesetPins.php:pins',
             'Support/SecurityConfig.php:reasons', 'Support/SecurityConfig.php:codes', 'Support/AssistantReplyMarkup.php:converter',
+            'Support/VirtualPatches.php:catalog',
             // Tests only.
             'Support/EdgeCertificateAuthority.php:testingAuthority',
         ];

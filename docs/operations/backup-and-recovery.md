@@ -7,6 +7,9 @@ description: Back up, preflight, restore, and reconstruct CDNFoundry control and
 
 This page shows how to back up the control plane, check the backup, and restore it. The control plane is the Laravel app and its PostgreSQL database. Backups use Restic, which stores encrypted snapshots in an S3-compatible bucket.
 
+These backups are taken once a day. To return the control database to a chosen minute, or to put one deleted domain back,
+turn on [Return the database to any minute](./database-recovery.md) as well.
+
 **You need:** administrator access, a Restic repository, and a password file for it. You also need the secrets in the recovery set below.
 
 Restic is optional at deploy time. Leave `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, and the S3 credential values empty to turn it off. Containers and migrations still start. The daily backup schedule is skipped, and creating a backup through the API or CLI fails with an "unconfigured" error. The **Backups** health component stays degraded until you record a working recovery method.
@@ -271,7 +274,7 @@ A preflight checks that a snapshot exists before you restore. Call `POST /api/ad
 - `current_password`: the administrator's current password;
 - a backup that succeeded and has a snapshot ID.
 
-It returns a `backup.restore` operation. The worker confirms that the snapshot exists. The operation then stays `running` with `preflight=passed`. A wrong confirmation or password returns `422`.
+It returns a `backup.restore` operation. The worker confirms that the snapshot exists. The operation then stays `running` with `preflight=passed`. If you delete the backup, the operation ends as `cancelled`. A wrong confirmation or password returns `422`.
 
 ## Restore execution
 
