@@ -422,6 +422,11 @@ def test_a_switchover_stops_the_application_nodes_before_the_demotion_and_moves_
     stopped = runner.index("stop web horizon scheduler core", "app-1")
     assert stopped < runner.index("ha/demote.sh", "control-1") < runner.index("ha/promote.sh", "control-2")
     assert runner.index("start.sh", "control-2") < runner.index("start.sh", "app-1") < runner.index("kill -s USR1 caddy", "control-2")
+    # A push resets who may read the keys until start.sh runs again, so only the upstream list is written after it.
+    after_start = runner.calls[runner.index("start.sh", "control-2") + 1:]
+    assert ("control-2", "push") not in after_start
+    written = next(command for name, command in after_start if name == "control-2" and "application-upstreams.caddy" in command)
+    assert "10.9.0.3:8080" in written
     assert result["application_nodes"] == {"followed": ["app-1"], "pending": []}
     assert env_values(tmp_path / "bundles/app-1/.env.prod")["DB_PORT"] == "15432"
     assert "control-db=10.9.0.2" in (tmp_path / "bundles/app-1/compose.yml").read_text(encoding="utf-8") or "core" not in yaml.safe_load((tmp_path / "bundles/app-1/compose.yml").read_text())["services"]

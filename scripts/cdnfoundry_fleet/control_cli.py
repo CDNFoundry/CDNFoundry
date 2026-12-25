@@ -194,9 +194,11 @@ class Control:
                 candidate["ha"]["application_pending"] = [name for name in candidate["ha"].get("application_pending", []) if name != node["name"]]
         state = self.store.load()
         self._render(state)
-        # Only the list of gateway upstreams changed, which the gateway reads again on this signal.
-        self.runner.push(active, self.output_dir / active["name"])
-        self.runner.run(active, f"{COMPOSE} kill -s USR1 caddy")
+        # Only the list of gateway upstreams changed, which the gateway reads again on a signal. Write that one file: a whole
+        # bundle pushed here, without start.sh after it, would take from the running services the access to their keys.
+        upstreams = "generated/allowlists/application-upstreams.caddy"
+        content = (self.output_dir / active["name"] / upstreams).read_text(encoding="utf-8")
+        self.runner.run(active, f"cat > {upstreams} <<'CDNF_UPSTREAMS'\n{content}CDNF_UPSTREAMS\n{COMPOSE} kill -s USR1 caddy")
         return {"followed": followed, "pending": waiting}
 
     def follow(self) -> dict[str, Any]:
