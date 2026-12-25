@@ -18,7 +18,7 @@ multiply by the cities or regions the owner names. Edge places are also added wh
 | Small production | monitoring | 0 | 1 | fleet | Place each role (0: shares the control host) |
 | One region, HA | control | 1 | 1 | fleet | Place each role |
 | One region, HA | control standby | 1 | 1 | fleet | Place each role; review rule `control-standby-location` |
-| One region, HA | dns-edge | 2 | 3 | fleet | Review rules `dns-node-count`, `edge-pops`; third is N+1 ([capacity formulas](roadmap.md)) |
+| One region, HA | dns-edge | 2 | 3 | fleet | Review rules `dns-node-count`, `edge-pops`; third is N+1 ([capacity formulas](records/completed-items-2-12.md#capacity-formulas)) |
 | One region, HA | monitoring | 0 | 1 | fleet | Place each role |
 | Several regions | control, control standby | 1 + 1 | 1 + 1 | fleet | Place each role; review rule `control-standby-location` |
 | Several regions | dns | 2 | 3 | fleet | Review rules `dns-node-count`, `nameservers-locations`; third lets a shared address lose one |

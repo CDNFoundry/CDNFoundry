@@ -38,7 +38,7 @@ The owner admitted the [security programme](maintainers/security/security-and-an
 
 - One private service is admitted by name: a local ClamAV scanner. It is not a second backend or panel, it is not public, and it adds no default per-domain process.
 - Security policy stays data-driven. Reloads are coalesced; one domain change never causes its own reload or server block.
-- One use of machine learning is admitted: the optional traffic score of FEAT-13 in the [roadmap](maintainers/roadmap.md). It is off by default, never runs during a request, and may challenge or block only on domains whose owner chose that, after it passes the [security acceptance thresholds](maintainers/security/security-acceptance-thresholds.md). Any other machine learning detection needs a new owner decision.
+- One use of machine learning is admitted: the optional traffic score of FEAT-13 in the [completed items](maintainers/records/completed-items-2-12.md). It is off by default, never runs during a request, and may challenge or block only on domains whose owner chose that, after it passes the [security acceptance thresholds](maintainers/security/security-acceptance-thresholds.md). Any other machine learning detection needs a new owner decision.
 - Security decisions never pass through Laravel, and the platform assistant stays outside the serving plane.
 - Panels may record security update intent. Fleet alone verifies, signs, and deploys; panels never get SSH, the Docker socket, command execution, or signing keys.
 

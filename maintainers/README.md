@@ -2,7 +2,7 @@
 
 These are the project's internal records and plans for maintainers. They are not published with the documentation.
 
-- [roadmap.md](roadmap.md): owner-approved features, fixes, and their completion gates.
+- [roadmap.md](roadmap.md): owner-approved features and fixes that are still open.
 - [staging-checks.md](staging-checks.md): checks that need staging, the benchmark host or special hardware; none has passed yet.
 - [security-patch-pipeline.md](security-patch-pipeline.md): how the security patch automation runs, its one-time GitHub setup, recovery, and handover.
 - [release-signing-keys.md](release-signing-keys.md): rotating the keys that sign release tags.
@@ -25,6 +25,7 @@ These are the project's internal records and plans for maintainers. They are not
 
 ## Dated qualification, performance and staging records
 
+- [completed-items-2-12.md](records/completed-items-2-12.md): design, measurements and status of the items built for 2.9.0 to 2.12.0.
 - [assistant-development-qualification.md](records/assistant-development-qualification.md)
 - `records/evidence/`: raw evidence from dated runs
 - [fleet-bootstrap-qualification.md](records/fleet-bootstrap-qualification.md)
