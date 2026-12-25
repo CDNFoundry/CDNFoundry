@@ -10,7 +10,7 @@ private network stands in for the operator's backup provider. Then, as docs/depl
 3. restore, find the snapshot ID the way the page says, and check that the administrator and the DNS identity are back.
 
 Last, it turns on the single-node object store as docs/deployment/manual/node-types.md says and checks that the change
-log is written to it.
+log reaches it.
 
 Images: CDNF_MANUAL_IMAGES, as in `manual_compose_install.py`; only core, web, edge-control, and mmdb-updater are used.
 Set CDNF_MANUAL_KEEP=1 to keep the containers after the run.
@@ -28,6 +28,18 @@ NODE_TYPES = install.ROOT / "docs/deployment/manual/node-types.md"
 S3_IMAGE = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168"
 S3_ADDRESS = f"{install.SUBNET}.40"
 ACCESS_KEY, SECRET_KEY = "manual-backup-key", "manual-backup-secret-for-a-disposable-store"
+
+# A new installation has an empty change log, so republishing queues nothing and the store stays empty. This appends one
+# entry and waits for the workers to write it: the head must appear in the store within a minute.
+PUBLISH = """
+App\\Actions\\AppendChangeLogEntries::execute([["kind" => "domain", "key" => "manual-check.example.test", "body" => ["n" => 1]]]);
+$found = false;
+for ($i = 0; $i < 60 && ! $found; $i++) {
+    sleep(1);
+    try { $found = Illuminate\\Support\\Facades\\Storage::disk("change_log")->exists("head.json"); } catch (Throwable $e) {}
+}
+echo "HEAD:", $found ? 1 : 0;
+"""
 
 
 def section(page: pathlib.Path, anchor: str) -> str:
@@ -144,8 +156,7 @@ def main() -> int:
         print(f"restore brought back users|platform zone = {after}", flush=True)
         object_store(control)
         output = control.run_script(
-            "dc --profile control exec -T core php artisan tinker --execute="
-            "'echo \"HEAD:\", Illuminate\\Support\\Facades\\Storage::disk(\"change_log\")->exists(\"head.json\") ? 1 : 0;'")
+            f"dc --profile control exec -T -e HOME=/tmp core php artisan tinker --execute='{PUBLISH}'")
         assert "HEAD:1" in output, output[-3000:]
         print("the object store holds the change log head")
         print("manual_compose_backup=passed")
