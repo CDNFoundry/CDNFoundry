@@ -172,6 +172,8 @@ With placement published, the revision decides which source serves a domain:
 
 The heartbeat reports `change_log_served_sequence`: the last sequence the agent had applied when it built the runtime that its cells serve. It is 0 while the log does not hold the host's location. The heartbeat also lists what the host withheld up to that sequence, at most 20 objects: entries it refused, and domains it still serves from an older artifact because the log record is missing or invalid. `refused_more` says that there are others. The agent keeps its refusals with the applied position, so a restart does not forget them.
 
+An edge's page in the admin panel shows the served sequence and how many published entries follow it. See [an edge's page](../handbook/admin/infrastructure.md#an-edge-s-page).
+
 With **Acknowledge by change log sequence** also on, a host has a domain revision when its served sequence is at or past the `placement` entry of that revision, and nothing it withheld could affect the domain. Another domain's withheld record does not matter. A refused shared object does, and so does `refused_more`. In every other case, the host is judged by its artifact as before. The [promotion quorum](../guides/edges.md#promotion-by-quorum) is unchanged.
 
 Code path: `ComputedPlacement`, `AppendEdgeLocationEntries`, and `PromoteReadyEdgePlacements` in the control plane; `change_log_placement.go` and `change_log_shadow.go` in the agent.

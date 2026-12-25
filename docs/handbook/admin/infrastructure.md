@@ -114,6 +114,24 @@ connections, the latest deployment rejection, the upload
 scanner, and when its identity certificate expires. Below are its **Cells** and
 **Pool endpoints**.
 
+**Served log sequence** and **Behind the log** matter for an edge that
+[fills its store from the change log](../../operations/runtime-generations.md#fill-the-store-from-the-change-log).
+The first is the last change log sequence its cells serve. The second counts the
+published entries after it. For example, after you change a platform setting,
+`fra-1` may read *1 entry* for a few seconds and then *Up to date*.
+
+| Value | Meaning |
+| --- | --- |
+| *Up to date* | The edge serves everything published |
+| *1 entry*, *12 entries* | Entries it has not applied yet. A number that stays or grows needs a look: see the agent log |
+| *More than 1,000 entries* | It is far behind. The count stops there |
+| *Not serving from the log*, *Not applicable* | The log does not hold this host's location yet, so it serves from its per-host files |
+| *Not reported* | The agent has not sent a sequence. This is normal with the mode off |
+
+The edge API (`GET /admin/edges/{edge}`) returns the same numbers in
+`change_log_position`: `served_sequence`, `published_sequence`,
+`entries_behind` (at most 1,000), and `more_behind`.
+
 In **Cells**, **Cache size** is the disk the cell's content cache may use, as the
 cell reports it. It reads *Not reported* until the edge runs 2.8.1 or later. To
 raise it, set `EDGE_CACHE_MAX_SIZE` on the edge's node with Fleet; see

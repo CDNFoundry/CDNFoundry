@@ -7,6 +7,12 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Added
+
+- **An edge's page shows the change log it serves**: the served sequence and how many published entries follow it, also
+  in `GET /admin/edges/{edge}` as `change_log_position`. See
+  [Infrastructure](docs/handbook/admin/infrastructure.md#an-edge-s-page).
+
 ## [2.11.0] - 2026-12-24
 
 ### Added
