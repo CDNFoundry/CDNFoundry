@@ -517,7 +517,7 @@ The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-passwo
 | `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host. Fleet renders it for [monitoring members](../operations/monitoring-cluster.md) |
 | `NOTIFIER_TEST_PROVIDER_URL` | development only | Replaces the Telegram, Discord, and Slack hosts with a fake receiver. It is ignored in production |
 | `LOG_PUSH_TEST_CA_FILE` | development only | A CA file that lets the log pusher trust a fake receiver's private certificate in qualification. It is ignored in production |
-| `HORIZON_MEMORY` | control | Memory limit of the Horizon container in production Compose. Default `1536m`. Every lane's workers, their supervisors, and the restic runs of backup maintenance share it |
+| `HORIZON_MEMORY` | control | Memory limit of the Horizon container in production Compose. Default `3072m`; idle workers already hold about 2 GiB. Every lane's workers, their supervisors, and the restic runs of backup maintenance share it |
 | `EDGE_NETWORK_SUBNET` | edge | Subnet of the private edge network. Compose requires it |
 | `EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS` | cells | Networks whose PROXY protocol headers a cell honors. Production Compose sets it from `EDGE_NETWORK_SUBNET` |
 | `EDGE_USAGE_COUNTERS_DISABLED` | cells | `true` stops a cell counting usage. The cell keeps serving and reports no generation. Production Compose passes it to every cell and defaults it to `false` |

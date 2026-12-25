@@ -81,6 +81,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Horizon had less memory than its workers use.** The default limit of the Horizon container was 1.5 GiB while its idle
+  workers use about 1.9 GiB, so part of them went to swap and a host without swap lost workers. The default is now 3 GiB
+  (`HORIZON_MEMORY`).
 - A demoted or standby control node now also stops the `notifier` and `log-pusher` workers, which kept taking jobs from
   its queues.
 - **Rollout limits through the API.** `maximum_error_percent` and `minimum_ready_percent` of an edge rollout were accepted but had no

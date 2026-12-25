@@ -212,6 +212,9 @@ are coming from a release older than 2.3.0.
 - **DNS-only hosts:** a host with the `dns` role now runs a small agent that sets up its transfer key and zones. The
   upgrade enrolls each `dns` host and starts the agent, so zones added while it had none arrive then. Compare its answer
   for a new domain with another DNS node after the upgrade. See [DNS nodes](../operations/dns-nodes.md#add-a-node).
+- **Horizon memory:** the default limit of the Horizon container is now 3 GiB (`HORIZON_MEMORY`). Its idle workers use
+  about 2 GiB, so under the old limit of 1.5 GiB part of them went to swap, and a host without swap lost workers. Remove a
+  lower `HORIZON_MEMORY` you set yourself.
 
 ## From 2.10.0 to 2.11.0 {#from-2-10-0}
 
