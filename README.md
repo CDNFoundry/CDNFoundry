@@ -31,7 +31,7 @@ anyone who must keep traffic and data on their own network.
 
 ## Delivery features
 
-- **DNS:** authoritative records, imports and exports, and Geo-DNS answers.
+- **DNS:** authoritative records, imports and exports, Geo-DNS answers, and optional wildcard records such as `*.example.com` (off by default).
 - **HTTPS:** managed ACME DNS-01 and uploaded certificates, renewal, and edge distribution.
 - **Cache:** domain policies, development mode, URL and full purges, gzip and Brotli.
 - **Origin pools (optional, off by default):** spread a hostname over several origins by weight or by the visitor's country, with health checks, and keep a visitor on one origin.
@@ -43,7 +43,7 @@ anyone who must keep traffic and data on their own network.
 - **Automatic security patches:** every day the latest release is checked for fixed advisories in its dependencies and images. A fix becomes a signed patch release built and verified by CI, and Fleet checks the signer, the CI signature, and that only dependencies changed before it installs it, by hand or in a maintenance window you choose.
 - **Geolocation:** signed IPFire country and ASN data refreshed daily, with custom MMDB sources supported.
 - **Visibility:** domain analytics with response time percentiles (P50, P95, P99), a previous-period comparison, click-to-filter, and a cache and origin diagnosis. A Request logs page searches individual requests with typed filters and exports them as CSV or NDJSON in a background job; an administrator can turn it off, or keep only a share of a busy domain's rows while totals stay exact. Origin health shows how long an origin has been down. Alerts fire on jumps in server errors and response time. Logs can be pushed to your own endpoint, also in the OpenTelemetry format. Redacted logs, revision acknowledgements, and operation status complete the picture.
-- **Investigation (optional, off by default):** one search for an address, network, domain or URL shows its traffic, security decisions and rules, and offers to block or challenge it.
+- **Investigation (optional, off by default):** one search for an address, network, domain or URL shows its traffic, security decisions and rules, and offers to block or challenge it. The page opens with a summary of the last 24 hours.
 - **Safeguards:** a change that would leave domains with nothing serving them is refused until you type the name of what you change. New platform rules record first and block in a second step, and settings, pools, the DNS identity, and platform rulesets can return to earlier values.
 - **Account protection (optional, off by default):** required two-factor sign-in for administrators, a new confirmation before dangerous actions, API tokens limited to networks, a protected period for backups, and a freeze that stops every change while traffic, DNS, and certificate renewal continue. Audit entries are always chained, so a changed or removed one is found.
 - **Account limits:** caps on domains per user, DNS records, proxied records, and rules per domain, and on API writes to one domain each minute, set in Platform settings.
@@ -165,7 +165,8 @@ page asks you to choose the vault passphrase, enter your domains, release, and h
 lets you review the plan and deploy a signed release with digest-pinned images from `ghcr.io/cdnfoundry`. On later runs it asks for the passphrase to unlock. Use `--port 9000` to pick another port. Fleet web listens on your own machine only; to
 use it on a remote workstation, open an SSH tunnel.
 
-Its **Security** page installs a verified security patch of the running release, now or every day in a
+Its **Design** page compares up to three topologies for what you want to run, keeps the one you choose, and says which place a
+new server fits best. Its **Security** page installs a verified security patch of the running release, now or every day in a
 maintenance window you set. Automatic installs are off until you turn them on. Its **Rollout** page chooses
 between serial upgrades and health-gated waves. A field with help shows a question mark beside its label; hover it or
 focus the field to read the help.
@@ -194,6 +195,9 @@ The [documentation](https://cdnfoundry.github.io/CDNFoundry/) is organized by wh
 - **Running the platform?** [Admin handbook](https://cdnfoundry.github.io/CDNFoundry/handbook/admin/), [Fleet web guide](https://cdnfoundry.github.io/CDNFoundry/operations/fleet-web).
 - **Reading Grafana?** [Using Grafana](https://cdnfoundry.github.io/CDNFoundry/handbook/grafana), the [dashboards reference](https://cdnfoundry.github.io/CDNFoundry/reference/grafana-dashboards), and [Grafana by team](https://cdnfoundry.github.io/CDNFoundry/operations/grafana-by-team).
 - **Running several hosts or regions?** [How nodes connect](docs/operations/node-connections.md), [Database failover](docs/operations/database-failover.md), and [Scaling](https://cdnfoundry.github.io/CDNFoundry/operations/scaling).
+- **Planning which servers to add?** [Choose and build a topology](docs/operations/choose-and-build-a-topology.md).
+- **Investigating an address or an attack?** [Investigate](docs/guides/investigate.md).
+- **Restoring the control database to a chosen minute?** [Database recovery](docs/operations/database-recovery.md).
 - **Preventing accidents?** [Safeguards](docs/operations/safeguards.md) and [Account protection](docs/guides/account-protection.md).
 - **Something broke?** [Troubleshoot by symptom](https://cdnfoundry.github.io/CDNFoundry/troubleshooting/by-symptom) and the [alert reference](https://cdnfoundry.github.io/CDNFoundry/reference/alerts).
 
