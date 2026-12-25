@@ -68,7 +68,7 @@ def main() -> int:
     arguments = parser.parse_args()
     CORE = arguments.core_image
     if arguments.build_image:
-        docker("build", "--target", "production", "-t", CORE, str(ROOT / "core"))
+        docker("build", "--target", "production", "--build-context", f"assistant-docs={ROOT / 'docs'}", "-t", CORE, str(ROOT / "core"))
     directory = pathlib.Path(tempfile.mkdtemp(prefix="cdnf-usage-backup-"))
     directory.chmod(0o755)
     (directory / "password").write_text("usage-backup-lab-password\n")

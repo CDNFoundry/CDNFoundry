@@ -73,7 +73,7 @@ def main() -> int:
     arguments = parser.parse_args()
     CORE = arguments.core_image
     if arguments.build_image:
-        run("docker", "build", "--target", "production", "-t", CORE, str(ROOT / "core"), timeout=1800)
+        run("docker", "build", "--target", "production", "--build-context", f"assistant-docs={ROOT / 'docs'}", "-t", CORE, str(ROOT / "core"), timeout=1800)
     postgres = pinned("postgres:[^\\s]+")
     grafana = pinned("grafana/grafana:[^\\s]+")
     work = pathlib.Path(tempfile.mkdtemp(prefix="cdnf-remote-control-"))
