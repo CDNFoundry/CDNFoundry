@@ -88,7 +88,14 @@ async function addPool(page: Page): Promise<void> {
     await sheet.getByRole('button', { name: 'Add pool' }).click();
     await expect(sheet).toBeHidden();
     await settle(page);
-    await expect(page.locator('table tbody tr').filter({ hasText: 'singapore' })).toBeVisible();
+    await page.locator('.fi-no-notification').getByRole('button', { name: 'Close' }).click();
+    const row = page.locator('table tbody tr').filter({ hasText: 'singapore' });
+    await expect(row).toBeVisible();
+    await row.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+}
+
+async function showSettings(page: Page, group: string): Promise<void> {
+    await page.locator(`[data-settings-section='settings-${group}']`).evaluate((element) => element.scrollIntoView({ block: 'start' }));
 }
 
 async function deletePool(page: Page): Promise<void> {
@@ -275,7 +282,7 @@ const scenes: Scene[] = [
     { name: 'admin-api-tokens', panel: 'admin', path: '/admin/tokens' },
     { name: 'admin-audit-logs', panel: 'admin', path: '/admin/audit-logs' },
     { name: 'admin-platform-settings', panel: 'admin', path: '/admin/platform-settings' },
-    { name: 'admin-settings-crawlers', panel: 'admin', path: '/admin/platform-settings#settings-crawlers', needs: crawlers },
+    { name: 'admin-settings-crawlers', panel: 'admin', path: '/admin/platform-settings#settings-crawlers', needs: crawlers, act: (page) => showSettings(page, 'crawlers') },
     { name: 'admin-assistant-settings', panel: 'admin', path: '/admin/assistant-settings' },
     { name: 'admin-notifications', panel: 'admin', path: '/admin/notifications' },
 ];

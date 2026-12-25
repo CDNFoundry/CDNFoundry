@@ -43,7 +43,8 @@ test('a domain can watch with virtual patches only when the platform offers them
     await expect(page.getByText('Logging, 1 turned off', { exact: true })).toBeVisible();
 
     await page.getByTestId('overview-action-virtual-patches').click();
-    await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Turn off', exact: true }).click();
+    await modal.getByRole('button', { name: 'Turn off', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Virtual patches turned off')).toBeVisible();
 
     await setPlatform(page, false);

@@ -10,7 +10,12 @@ async function openLogPush(page: import('@playwright/test').Page): Promise<void>
     // The first assigned domain is the seeded one that carries the destinations.
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /Log push/ }).click();
+    // A click before the page is ready to react is lost, so it is repeated until the tab is open.
+    const tab = page.getByRole('tab', { name: /Log push/ });
+    await expect(async () => {
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 3000 });
+    }).toPass({ timeout: 20000 });
     await settle(page);
 }
 
@@ -118,7 +123,7 @@ test('OpenTelemetry is offered only when allowed, and header fields stay out of 
     try {
         await openLogPush(page);
         await page.getByRole('button', { name: 'Add destination' }).click();
-        await modal.getByLabel(/^Type/).selectOption('otlp');
+        await modal.getByRole('combobox', { name: 'Type' }).selectOption('otlp');
         await expect(modal.getByLabel(/OTLP endpoint/)).toBeVisible();
         await modal.getByRole('button', { name: 'Add header' }).click();
         const value = modal.getByLabel(/Header value/);
@@ -127,7 +132,8 @@ test('OpenTelemetry is offered only when allowed, and header fields stay out of 
         await expect(value).toHaveAttribute('data-1p-ignore', 'true');
         await expect(value).toHaveAttribute('data-lpignore', 'true');
         await expectAccessible(page);
-        await expect(modal).toHaveScreenshot('log-push-otlp-form.png');
+        // The form is taller than a phone screen, and a picture of the form alone would show the page behind its end.
+        await expect(page).toHaveScreenshot('log-push-otlp-form.png');
         await page.keyboard.press('Escape');
         await page.context().clearCookies();
     } finally {
