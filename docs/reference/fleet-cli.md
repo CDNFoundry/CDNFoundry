@@ -78,6 +78,8 @@ Deploy re-rendered configs to the nodes whose bundle changed.
 | Option | Meaning |
 | --- | --- |
 | `--plan-only` | Show the plan and change nothing |
+| `--waves` | Deploy in waves with the bounds and limits of `configure-rollout`, and halt on a failure or a limit. Default: the rollout mode |
+| `--no-waves` | Deploy one host at a time even when the rollout mode is waves |
 
 ## backup-list
 

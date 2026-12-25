@@ -542,7 +542,10 @@ check setting.
 Saving a feature changes the plan only. Nothing reaches a host until you deploy.
 
 Fleet renders the bundles it would send now, compares each one with the bundle that node last ran
-successfully, validates the new files on the node, and swaps them in, one node at a time. A change you
+successfully, validates the new files on the node, and swaps them in, one node at a time. When the
+[rollout mode](#rollout) is waves, the plan also lists the **Waves**, and the deploy runs
+[in waves](fleet-waves.md#deploy-a-configuration-change-in-waves); a halted one is shown at the top of this page, with
+**Resume the rollout** and **Return the changed hosts**. A change you
 saved earlier, even one saved by another command, is still found here until it is deployed.
 
 Choose **Show the plan** to read the changed hosts and, for each service, the minimum safe action,
