@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 
 // The Investigate page in both panels. It is off by default, so each test turns it on and off again,
 // which keeps the menus of every other spec unchanged.
@@ -33,9 +33,23 @@ test('an administrator searches, reads the report and is told what an input lack
     await setInvestigate(page, true);
     await page.goto('/admin/investigate');
     await settle(page);
-    await expect(page.getByTestId('investigate-empty')).toBeVisible();
+    // The summary loads after the search box and names what was refused most.
+    await expect(page.getByTestId('investigate-query')).toBeVisible();
+    const summary = page.getByTestId('investigate-summary');
+    await expect(summary).toContainText('3.1 times the day before');
+    await expect(page.getByTestId('investigate-top-rules')).toContainText('Managed WAF');
+    await settle(page);
+    // A long hostname gives way; the counts beside it are never cut off, and nothing widens the page.
+    const hostnames = page.getByTestId('investigate-top-hostnames').getByRole('region');
+    expect(await hostnames.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await expectAccessible(page);
-    await expect(page).toHaveScreenshot('admin-investigate-empty.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('admin-investigate-summary.png', { fullPage: true });
+
+    // A value opens its report, which replaces the summary.
+    await page.getByTestId('investigate-top-networks').getByRole('link', { name: '198.51.100.0/24' }).click();
+    await expect(page.getByTestId('investigate-subject')).toContainText('198.51.100.0/24');
+    await expect(summary).toHaveCount(0);
 
     await page.getByTestId('investigate-query').fill('not a value');
     await page.getByTestId('investigate-search').click();
@@ -57,6 +71,7 @@ test('an administrator searches, reads the report and is told what an input lack
     await page.getByTestId('investigate-block').first().click();
     const modal = page.locator('.fi-modal-window:visible');
     await expect(modal.getByRole('heading', { name: 'Block 198.51.100.7' })).toBeVisible();
+    await animationsFinished(page);
     await expectAccessible(page);
 });
 
@@ -69,4 +84,21 @@ test('a domain user sees the masked network for one address', async ({ page }) =
     await expect(page.getByTestId('investigate-widened')).toBeVisible();
     await expect(page.getByTestId('investigate-subject')).toContainText('198.51.100.0/24');
     await expectAccessible(page);
+});
+
+test('a quiet day shows its totals and examples that search', async ({ page }) => {
+    await setInvestigate(page, true);
+    await page.context().clearCookies();
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/investigate');
+    await settle(page);
+    await expect(page.getByTestId('investigate-summary-quiet')).toBeVisible();
+    await expect(page.getByTestId('investigate-summary')).toContainText('18,240');
+    await expect(page.getByTestId('investigate-example')).toHaveCount(3);
+    await settle(page);
+    await expectAccessible(page);
+    await expect(page).toHaveScreenshot('app-investigate-quiet.png', { fullPage: true });
+
+    await page.getByTestId('investigate-example').nth(1).click();
+    await expect(page.getByTestId('investigate-subject')).toContainText('AS64500');
 });
