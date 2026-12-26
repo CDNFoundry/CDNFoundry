@@ -9,6 +9,10 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **Application nodes and Octane mode with a two-node control plane.** Both were refused. Application nodes now work with
+  whichever control node is active: `control promote` and `switchover` move them, and the gateway uses a node only after it
+  was deployed against the new active one. `control follow` moves a node a promotion could not reach. See
+  [Application nodes beside the pair](docs/operations/control-plane-high-availability.md#application-nodes-beside-the-pair).
 - **See when an edge's runtime store is unwell.** Where an edge uses the on-disk runtime store, it now reports the store's size and
   refused writes, and three alerts warn when writes fail, the store is nearly full or a cell refuses records. See
   [Watch it](docs/architecture/runtime-store.md#watch-it).
@@ -80,6 +84,13 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Horizon was killed at every stop.** It got the image's stop signal, `SIGQUIT`, which it ignores, so each deployment or
+  switchover waited two minutes and then killed the running jobs. It now gets `SIGTERM` and finishes them first.
+- **Horizon had less memory than its workers use.** The default limit of the Horizon container was 1.5 GiB while its idle
+  workers use about 1.9 GiB, so part of them went to swap and a host without swap lost workers. The default is now 3 GiB
+  (`HORIZON_MEMORY`).
+- A demoted or standby control node now also stops the `notifier` and `log-pusher` workers, which kept taking jobs from
+  its queues.
 - **Rollout limits through the API.** `maximum_error_percent` and `minimum_ready_percent` of an edge rollout were accepted but had no
   effect: any failed edge paused it. Failures up to the limit now let it go on, a failed canary always pauses it, and it waits or
   pauses while too few edges are ready. See [Bounded fleet rollouts](docs/operations/fleet-rollouts.md).

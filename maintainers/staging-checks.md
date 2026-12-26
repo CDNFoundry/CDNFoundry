@@ -33,7 +33,7 @@ Needs a release or a signed candidate on the staging hosts, which only the owner
 | PERF-25 | The regional cache tier with hosts in real regions |
 | PERF-26 | Renewal with a real authority, a real ARI endpoint, and a ZeroSSL or Google Trust Services account; the agent change on a fleet |
 | PERF-29 | ClickHouse cluster: cold storage, a real network between hosts, IPv6 at runtime and a full release upgrade |
-| PERF-30 | Several application nodes on real hosts |
+| PERF-30 | Several application nodes on real hosts, and a promotion and a switchover of a control pair with them |
 | PERF-31 | Database failover across real hosts and two sites; replication lag during a platform-wide recompile |
 | PERF-32 | Add, remove and replace monitoring members on real hosts; memory of a regional Prometheus under load |
 | PERF-33 | Traffic moves to the next PoP with real routers; the same check in host network mode; a full disk and a saturated uplink |

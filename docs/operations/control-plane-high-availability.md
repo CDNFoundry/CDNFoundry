@@ -249,6 +249,45 @@ A write committed more than 10 seconds before the loss is present after the prom
 Replication is asynchronous, so a write in the last seconds may be lost; the bound is
 alerted on.
 
+## Application nodes beside the pair
+
+A fleet with [application nodes](application-nodes.md) may also have a standby. The application nodes work with whichever
+control node is active, and you edit nothing on them.
+
+For example, `control-1` and `app-1` answer the panel, and `control-2` is the standby. `control-1` loses power. You run
+`control promote`. Fleet makes `control-2` active, deploys `app-1` again so that it uses the databases and Valkey of
+`control-2`, and only then lets the gateway of `control-2` send it requests.
+
+| Step | What happens to an application node |
+| --- | --- |
+| `add-standby` | Fleet first asks it to answer, and changes nothing if one does not. It is then deployed again. It reaches the control database on port `15432` and the queue Valkey on port `16379`, because the pair uses `5432` and `6379` for replication. Its requests are answered by the other nodes for that time. |
+| `demote`, `switchover` | Fleet stops its web server, workers, and scheduler before the databases become read-only, and lets running jobs finish first. The demoted node also stops `application-listeners`, so an application node Fleet could not reach loses its path to it. |
+| `promote` | Fleet stops it first. Running jobs get 10 seconds, because their database is already gone, then they are stopped. It gets no request from the new gateway until it was deployed against the new active node. |
+| `remove-standby` | It is deployed again and uses ports `5432` and `6379`. |
+
+**When it fails:** if `demote` or `switchover` stops before the demotion is recorded, the application services of these nodes
+stay stopped. Run the command again, or `cdnfoundry-fleet control follow` to start them against the node that is still
+active. `promote` does not stop for an application node it cannot reach. It reports the node under
+`application_nodes.pending`, `control status` and `control check` list it as `application_pending`, and the gateway leaves it
+out. When the host answers again, move it:
+
+```sh
+cdnfoundry-fleet control follow
+```
+
+`follow` deploys the active node and every application node again, and can be run again after a failure. In Fleet web it is
+**Move the application nodes to the active node**. It refuses while the active node is demoted: run `control promote` first.
+
+An application node asks both control nodes for the control epoch every minute, the way the control nodes ask each other,
+and stops its workers and scheduler when the node it uses was replaced. The [limit](#keeping-a-returning-node-out) of an old
+node that returns while its peer is unreachable applies to an application node that was not moved as well. Keep the old node
+off until `rejoin`.
+
+Each application node must reach **both** control nodes on a private address. With the private network on, Fleet connects
+them. With it off, the control node needs `--private-address`, and the address you give as `--replication-address` for the
+standby must be reachable from every application node. Allow ports 8081, 8123, 9090, 3100, 9093, 8333, 9698, 6380, 15432,
+and 16379 from the application nodes to both control nodes, and port 8080 from both control nodes to each application node.
+
 ## Remove the standby
 
 ```sh
@@ -258,6 +297,9 @@ cdnfoundry-fleet control remove-standby
 This drops the replication slots, removes the standby from the edges' address list and
 from every allowlist, stops the standby's services (its data stays on disk), and returns
 the installation to `ha: none` with no edge or DNS error.
+
+If an application node does not answer at the end, the command reports it under `application_nodes_not_deployed`. When the
+host answers again, run `cdnfoundry-fleet bootstrap --node NAME` for it.
 
 ## Alerts
 
@@ -276,7 +318,6 @@ nodes, so an external dead-man alarm fires if both nodes go silent.
 ## Limitations
 
 - Two control nodes only. No consensus, no automatic failover, no floating address.
-- A standby cannot be combined with [application nodes](application-nodes.md), which add PHP hosts but no database or Valkey copy.
 - A standby cannot be combined with [automatic database failover](database-failover.md). It is a separate, optional way to keep the database.
 - Replication is asynchronous.
 - ClickHouse, Grafana, Loki, and Vector are single instances. Only the usage rollup

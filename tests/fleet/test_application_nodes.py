@@ -123,14 +123,55 @@ def test_what_cannot_join_the_fleet(store) -> None:  # noqa: F811
         add(store, app("app-2", 2, private_address="10.20.0.11"))
 
 
-def test_application_nodes_and_a_control_standby_are_refused_together(store) -> None:  # noqa: F811
+def pair(store: FleetState) -> dict:  # noqa: F811
+    """One application node beside a two-node control plane whose private addresses are the replication addresses."""
     add(store, control())
     add(store, app("app-1", 1))
     state = store.load()
-    state["nodes"]["control-2"] = {**state["nodes"]["control-1"], "name": "control-2", "hostname": "control-2.ops.example.com", "public_ipv4": "192.0.2.11", "private_address": "10.20.0.2"}
+    state["nodes"]["control-2"] = {**state["nodes"]["control-1"], "name": "control-2", "hostname": "control-2.ops.example.com", "public_ipv4": "192.0.2.11"}
+    del state["nodes"]["control-2"]["private_address"]
     state["ha"] = {"mode": "two-node", "active": "control-1", "standby": "control-2", "replication_address": {"control-1": CONTROL, "control-2": "10.20.0.2"}}
-    with pytest.raises(ValidationError, match="do not work together"):
-        store.validate(state, require_secrets=False)
+    state["nodes"]["app-1"]["draining"] = False
+    store.validate(state, require_secrets=False)
+    return state
+
+
+def test_an_application_node_follows_the_active_node_of_a_pair(store) -> None:  # noqa: F811
+    state = pair(store)
+    node_ = state["nodes"]["app-1"]
+    for active, other, address in (("control-1", "control-2", CONTROL), ("control-2", "control-1", "10.20.0.2")):
+        state["ha"].update({"active": active, "standby": other})
+        assert application.control_node(state)["name"] == active
+        services = {"core": {"depends_on": {"control-db": {}}}}
+        application.apply_node(state, node_, services)
+        assert f"control-db={address}" in services["core"]["extra_hosts"]
+        assert services["core"]["environment"]["TRUSTED_PROXIES"].split(",")[-2:] == [address, "10.20.0.2" if address == CONTROL else CONTROL]
+        env = application.environment(state, node_)
+        # The databases of a pair publish replication on the usual ports, so the listeners take others.
+        assert env["DB_PORT"] == "15432" and env["REDIS_PORT"] == "16379" and env["REDIS_CACHE_PORT"] == "6380"
+        assert env["CONTROL_PEER_ADDRESSES"] == ",".join(["192.0.2.10", "192.0.2.11"] if active == "control-1" else ["192.0.2.11", "192.0.2.10"])
+    assert application.firewall_rules(state, node_) == [(8080, "10.20.0.2"), (8080, CONTROL)]
+    assert {port for port, _ in application.firewall_rules(state, state["nodes"]["control-1"])} >= {15432, 16379}
+    assert not {5432, 6379} & {port for port, _ in application.firewall_rules(state, state["nodes"]["control-1"])}
+    config = application.listeners_config(state, ["control-db", "redis"])
+    assert "listen 15432; set $target control-db; proxy_pass $target:5432" in config and "listen 16379; set $target redis; proxy_pass $target:6379" in config
+
+
+def test_a_node_that_was_not_moved_gets_no_request_from_the_gateway(store) -> None:  # noqa: F811
+    state = pair(store)
+    assert "10.20.0.11:8080" in application.upstreams_config(state)
+    state["ha"]["application_pending"] = ["app-1", "app-gone"]
+    assert application.pending(state) == ["app-1"]
+    assert "10.20.0.11" not in application.upstreams_config(state)
+    state["ha"] = {"mode": "none"}
+    assert application.pending(state) == []
+
+
+def test_an_external_database_keeps_its_own_port(store) -> None:  # noqa: F811
+    state = pair(store)
+    state["nodes"]["control-1"]["extra_env"] = {"DB_HOST": "db.internal.test"}
+    env = application.environment(state, state["nodes"]["app-1"])
+    assert "DB_PORT" not in env and env["REDIS_PORT"] == "16379"
 
 
 def test_the_add_plan_and_its_refusals(store) -> None:  # noqa: F811

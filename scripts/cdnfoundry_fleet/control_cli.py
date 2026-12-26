@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ha
+from . import application, ha, octane
 from .actions import sync_script
 from .common import FleetError, ValidationError, atomic_write, utc_now, validate_ip, validate_node_name
 from .render import Renderer
@@ -29,6 +29,8 @@ DEFAULT_SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10")
 COMPOSE = "docker compose --env-file .env.prod"
 EDGE_WAIT_SECONDS = 900
 PROMOTE_EDGE_WAIT_SECONDS = 300
+# A promotion has no database left for a running job to finish against, so Horizon is not waited for.
+PROMOTE_STOP_GRACE_SECONDS = 10
 READY_WAIT_SECONDS = 600
 
 
@@ -143,7 +145,8 @@ class Control:
 
     def _deploy_changed(self, state: dict[str, Any], digests: dict[str, tuple[str, str]], *, skip: frozenset[str] | set[str] = frozenset()) -> list[str]:
         changed = []
-        for name, (old, new) in digests.items():
+        # An application node is moved after the control nodes, whose listeners and address it needs.
+        for name, (old, new) in sorted(digests.items(), key=lambda item: state["nodes"][item[0]]["role"] == application.ROLE):
             if old == new or name in skip:
                 continue
             node = state["nodes"][name]
@@ -152,6 +155,74 @@ class Control:
             self.runner.run(node, "./start.sh", timeout=1800)
             changed.append(name)
         return changed
+
+    def _deploy(self, node: dict[str, Any]) -> None:
+        self.say(f"updating {node['name']}")
+        self.runner.push(node, self.output_dir / node["name"])
+        self.runner.run(node, "./start.sh", timeout=1800)
+
+    # -- application nodes -------------------------------------------------------------------------------
+
+    def _stop_application_nodes(self, state: dict[str, Any], *, grace: int | None = None) -> list[str]:
+        """Stop the workers, schedulers and web of every application node before the active node stops taking writes, so no
+        job is taken from a queue by a node whose database is about to be read-only. Returns the nodes that could not be reached."""
+        unreached = []
+        for node in application.nodes(state):
+            profiles, services = "--profile application", "web horizon scheduler core"
+            if octane.enabled(node):
+                profiles, services = f"{profiles} --profile {octane.PROFILE}", f"{services} {octane.SERVICE}"
+            self.say(f"stopping the application services on {node['name']}")
+            try:
+                self.runner.run(node, f"{COMPOSE} {profiles} stop {'' if grace is None else f'-t {grace} '}{services}", timeout=300)
+            except (FleetError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
+                unreached.append(node["name"])
+                self.say(f"{node['name']} could not be stopped ({exc}); it gets no request until `control follow` moves it")
+        return unreached
+
+    def _follow_applications(self, state: dict[str, Any]) -> dict[str, list[str]]:
+        """Deploy each application node against the active node and admit it to the gateway only after it started there."""
+        active, _ = self._active_and_standby(state)
+        followed, waiting = [], []
+        self._render(state)
+        for node in application.nodes(state):
+            try:
+                self._deploy(node)
+            except (FleetError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
+                waiting.append(node["name"])
+                self.say(f"{node['name']} was not moved ({exc}); run `control follow` when it answers")
+                continue
+            followed.append(node["name"])
+            with self.store.transaction() as candidate:
+                candidate["ha"]["application_pending"] = [name for name in candidate["ha"].get("application_pending", []) if name != node["name"]]
+        state = self.store.load()
+        self._render(state)
+        # Only the list of gateway upstreams changed, which the gateway reads again on a signal. Write that one file: a whole
+        # bundle pushed here, without start.sh after it, would take from the running services the access to their keys.
+        upstreams = "generated/allowlists/application-upstreams.caddy"
+        content = (self.output_dir / active["name"] / upstreams).read_text(encoding="utf-8")
+        self.runner.run(active, f"cat > {upstreams} <<'CDNF_UPSTREAMS'\n{content}CDNF_UPSTREAMS\n{COMPOSE} kill -s USR1 caddy")
+        return {"followed": followed, "pending": waiting}
+
+    def follow(self) -> dict[str, Any]:
+        """Point every application node at the active control node; the step that finishes a promotion for a node it missed."""
+        state = self.store.load()
+        active, _ = self._active_and_standby(state)
+        if not application.enabled(state):
+            raise ValidationError("This fleet has no application node")
+        demoted = ha.section(state).get("demoted") or {}
+        if demoted.get("node") == active["name"]:
+            # Its databases are read-only and its services are stopped on purpose; starting them would undo the demotion.
+            raise ValidationError(f"{active['name']} is demoted. Run `control promote` first; it moves the application nodes itself")
+        # Until a node answers from its new bundle it gets no request.
+        with self.store.transaction() as candidate:
+            candidate["ha"]["application_pending"] = [node["name"] for node in application.nodes(state)]
+        state = self.store.load()
+        self._render(state)
+        self._deploy(active)
+        result = self._follow_applications(state)
+        if result["pending"]:
+            raise FleetError(f"Not moved to {active['name']}: {', '.join(result['pending'])}. Run `control follow` again when they answer")
+        return {"active": active["name"], "application_nodes": result}
 
     def _artisan(self, node: dict[str, Any], arguments: str) -> str:
         return self.runner.run(node, f"{COMPOSE} exec -T core php artisan {arguments}")
@@ -205,8 +276,8 @@ class Control:
     def check(self, state: dict[str, Any], *, record: bool = True) -> dict[str, Any]:
         active, standby = self._active_and_standby(state)
         active_status, standby_status = self.node_status(active), self.node_status(standby)
-        application = self.application_status(active)
-        verdict, reasons = self.assess(active_status, standby_status, application)
+        status = self.application_status(active)
+        verdict, reasons = self.assess(active_status, standby_status, status)
         if record:
             fingerprints = json.dumps({**(active_status.get("files") or {}), **{f"app_{k}": v for k, v in (active_status.get("application") or {}).items()}}, sort_keys=True)
             standby_fingerprints = json.dumps({**(standby_status.get("files") or {}), **{f"app_{k}": v for k, v in (standby_status.get("application") or {}).items()}}, sort_keys=True)
@@ -217,7 +288,8 @@ class Control:
                 observed = f" --lag={lag} --valkey-linked={int(linked)}" if role == "standby" else ""
                 self._artisan(active, "cdnf:control:manage record --name={} --role={} --address={} --fingerprints={}{}".format(
                     node["name"], role, ha.replication_address(state, node["name"]) or node["public_ipv4"], shlex.quote(prints), observed))
-        return {"ha": verdict, "reasons": reasons, "active": active["name"], "standby": standby["name"], "application": application}
+        waiting = {"application_pending": application.pending(state)} if application.pending(state) else {}
+        return {"ha": verdict, "reasons": reasons, "active": active["name"], "standby": standby["name"], "application": status, **waiting}
 
     # -- actions -----------------------------------------------------------------------------------------
 
@@ -242,6 +314,12 @@ class Control:
             ha.validate_replication_address(active_replication_address)
             certificate_text, key_text = self._validate_ingress_certificate(state, certificate, key)
             active = controls[0]
+            # The listeners change ports for a pair, so every application node has to be deployed again. Ask each one before anything changes.
+            for node in application.nodes(state):
+                try:
+                    self.runner.run(node, "true", timeout=60)
+                except (FleetError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
+                    raise ValidationError(f"The application node {node['name']} does not answer ({exc}). Nothing was changed; add the standby when it does") from exc
             ha_dir = self.store.state_dir / "ha"
             ha_dir.mkdir(mode=0o700, exist_ok=True)
             atomic_write(ha_dir / "ingress.crt", certificate_text, 0o644)
@@ -264,7 +342,14 @@ class Control:
         digests = self._render(state)
         unchanged_elsewhere = [n for n, (a, b) in digests.items() if n not in (active["name"], standby["name"]) and a != b]
         # Only nodes whose bundle changed are touched. The standby is deployed at step 4.
-        self._deploy_changed(state, digests, skip={standby["name"]})
+        moved = [node["name"] for node in application.nodes(state)]
+        if moved:
+            # The listeners leave the database and Valkey ports, which replication now takes on the private address.
+            self.runner.run(active, f"{COMPOSE} --profile application-listeners rm -sf application-listeners")
+            self._deploy(active)
+        self._deploy_changed(state, digests, skip={standby["name"], *moved, *([active["name"]] if moved else [])})
+        for node in application.nodes(state):
+            self._deploy(node)
         if unchanged_elsewhere:
             self.say(f"updated other nodes: {', '.join(unchanged_elsewhere)}")
 
@@ -318,6 +403,7 @@ class Control:
 
     def demote(self, state: dict[str, Any]) -> str:
         active, _ = self._active_and_standby(state)
+        self._stop_application_nodes(state)
         positions = self.runner.run(active, "./ha/demote.sh").strip().splitlines()[-1]
         with self.store.transaction() as candidate:
             candidate["ha"]["demoted"] = {"node": active["name"], "positions": positions, "at": utc_now()}
@@ -338,12 +424,15 @@ class Control:
                 raise ValidationError(f"{old['name']} is still the active node and is serving. Run `control demote` on it first (or `control switchover`).")
             if answer.get("role") != "standby":
                 raise ValidationError(f"{old['name']} answers, but its role could not be read ({answer.get('role', 'unknown')}). Run `control demote` on it, or confirm that it is powered off with --old-active-is-powered-off.")
+        self._stop_application_nodes(state, grace=PROMOTE_STOP_GRACE_SECONDS)
         epoch = self.runner.run(new, f"./ha/promote.sh {shlex.quote(positions)}".rstrip(), timeout=3600).strip().splitlines()[-1]
         with self.store.transaction() as candidate:
             section = candidate["ha"]
             section["active"], section["standby"] = new["name"], old["name"]
             section["standby_needs_rejoin"] = True
             section.pop("demoted", None)
+            # No application node gets a request from the new gateway before it was deployed against this node.
+            section["application_pending"] = [node["name"] for node in application.nodes(state)]
         state = self.store.load()
         self.say(f"{new['name']} promoted at epoch {epoch}")
         digests = self._render(state)
@@ -351,7 +440,8 @@ class Control:
         self.runner.push(new, self.output_dir / new["name"])
         self.runner.run(new, "./start.sh", timeout=3600)
         self._artisan(new, f"cdnf:control:manage addresses --addresses={self._addresses(state)}")
-        self._deploy_changed(state, digests, skip={old["name"], new["name"]})
+        self._deploy_changed(state, digests, skip={old["name"], new["name"], *(node["name"] for node in application.nodes(state))})
+        moved = self._follow_applications(state) if application.enabled(state) else None
         status: dict[str, Any] = {}
 
         def syncing() -> bool:
@@ -364,7 +454,8 @@ class Control:
         zone = state["global"]["operator_domain"]
         record_type = "AAAA" if ha.section(state).get("address_family") == 6 else "A"
         record_change = [f"control.{zone}. 60 IN {record_type} {self._address(state, new)}", f"edge-control.{zone}. 60 IN {record_type} {self._address(state, new)}"]
-        return {"epoch": int(epoch), "active": new["name"], "needs_rejoin": old["name"], "dns_changes": record_change}
+        return {"epoch": int(epoch), "active": new["name"], "needs_rejoin": old["name"], "dns_changes": record_change,
+                **({"application_nodes": moved} if moved else {})}
 
     def switchover(self, **kwargs: Any) -> dict[str, Any]:
         state = self.store.load()
@@ -407,8 +498,18 @@ class Control:
             candidate["nodes"].pop(standby["name"], None)
         state = self.store.load()
         digests = self._render(state)
-        self._deploy_changed(state, digests)
-        return {"ha": "none", "active": active["name"], "removed": standby["name"]}
+        moved = {node["name"] for node in application.nodes(state)}
+        self._deploy_changed(state, digests, skip=moved)
+        # The listeners take the database and Valkey ports back, so each application node is deployed against them again.
+        # The standby is already gone, so one node that does not answer must not leave the others on the old ports.
+        missed = []
+        for node in application.nodes(state):
+            try:
+                self._deploy(node)
+            except (FleetError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
+                missed.append(node["name"])
+                self.say(f"{node['name']} was not moved ({exc}); run `bootstrap --node {node['name']}` when it answers")
+        return {"ha": "none", "active": active["name"], "removed": standby["name"], **({"application_nodes_not_deployed": missed} if missed else {})}
 
 
 def add_parser(sub: Any, common: Any) -> None:
@@ -442,6 +543,7 @@ def add_parser(sub: Any, common: Any) -> None:
     actions.add_parser("demote", parents=[shared], help="stop the application services on the active node and make its databases read-only")
     switch = actions.add_parser("switchover", parents=[shared], help="demote the active node, then promote the standby, losing no committed write")
     switch.add_argument("--edge-timeout", type=int, default=PROMOTE_EDGE_WAIT_SECONDS)
+    actions.add_parser("follow", parents=[shared], help="point every application node at the active node and admit it to the gateway")
     actions.add_parser("rejoin", parents=[shared], help="rebuild the former active node as the new standby")
     remove = actions.add_parser("remove-standby", parents=[shared], help="remove the standby and return to a single node")
     remove.add_argument("--edge-timeout", type=int, default=EDGE_WAIT_SECONDS)
@@ -472,6 +574,8 @@ def execute(args: Any, store: FleetState, output_dir: Path, *, runner: Runner | 
         return control.promote(old_active_is_powered_off=args.old_active_is_powered_off, edge_wait=args.edge_timeout)
     if action == "switchover":
         return control.switchover(edge_wait=args.edge_timeout)
+    if action == "follow":
+        return control.follow()
     if action == "rejoin":
         return control.rejoin()
     if action == "remove-standby":

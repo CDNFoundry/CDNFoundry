@@ -303,6 +303,16 @@ Stop the application services on the active node and make its databases read-onl
 | `--deploy-dir` `DEPLOY_DIR` | No description. |
 | `--ssh-command` `SSH_COMMAND` | command used to reach a node; replaceable for tests |
 
+### control follow
+
+Point every application node at the active node and admit it to the gateway.
+
+| Option | Meaning |
+| --- | --- |
+| `--ssh-user` `SSH_USER` | No description. |
+| `--deploy-dir` `DEPLOY_DIR` | No description. |
+| `--ssh-command` `SSH_COMMAND` | command used to reach a node; replaceable for tests |
+
 ### control promote
 
 Promote the standby after the active node is lost or demoted.
