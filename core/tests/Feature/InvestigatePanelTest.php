@@ -60,7 +60,7 @@ class InvestigatePanelTest extends TestCase
         $this->assertSame(0, $other->securityRules()->count());
     }
 
-    public function test_the_page_says_that_a_week_over_all_domains_was_cut_to_a_day(): void
+    public function test_the_page_keeps_the_selected_week_for_an_all_domain_search(): void
     {
         [$admin, $user] = $this->accounts();
         $this->enable();
@@ -68,12 +68,13 @@ class InvestigatePanelTest extends TestCase
         $this->actingAs($admin);
 
         Livewire::test(AdminInvestigate::class)->set('q', 'AS64500')->set('window', '7d')->call('search')
-            ->assertSee('Showing the last 24 hours. A search of all domains')
+            ->assertSee('Last 7 days')->assertDontSee('Showing the last 24 hours.')
             ->set('q', '198.51.100.7')->call('search')->assertDontSee('Showing the last 24 hours.');
 
         Filament::setCurrentPanel(Filament::getPanel('app'));
         $this->actingAs($user);
-        Livewire::test(DomainInvestigate::class)->set('q', 'AS64500')->set('window', '7d')->call('search')->assertDontSee('Showing the last 24 hours.');
+        Livewire::test(DomainInvestigate::class)->set('q', 'AS64500')->set('window', '7d')->call('search')
+            ->assertSee('Last 7 days')->assertDontSee('Showing the last 24 hours.');
     }
 
     public function test_an_invalid_value_and_an_outage_are_said_on_the_page(): void
