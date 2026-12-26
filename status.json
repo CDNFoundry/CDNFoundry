@@ -52,7 +52,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "not-fully-checked",
- "run_at": "2026-12-25T10:49:17Z",
+ "run_at": "2026-12-26T10:20:22Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.11",
  "sources": {
