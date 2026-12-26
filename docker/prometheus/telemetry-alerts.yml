@@ -37,6 +37,30 @@ groups:
           summary: Every edge host with route health asks to be withdrawn, so anycast may have nowhere to send traffic
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#every-edge-route-withdrawn
           dashboard_url: /d/cdnf-pop-fleet
+      - alert: EdgeStoreWriteFailing
+        expr: cdnfoundry_edge_store_write_failed == 1
+        for: 10m
+        labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: The last write to the runtime store of an edge host was refused and none has succeeded for ten minutes, so the host keeps serving what it had
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-writes-failing
+          dashboard_url: /d/cdnf-pop-fleet
+      - alert: EdgeStoreNearlyFull
+        expr: cdnfoundry_edge_store_used_ratio > 0.8
+        for: 15m
+        labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: The runtime store of an edge host is over 80 percent of its map or volume size; a full store refuses writes
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-nearly-full
+          dashboard_url: /d/cdnf-pop-fleet
+      - alert: CellStoreRecordsRefused
+        expr: increase(cdnfoundry_cell_store_errors_total[15m]) > 0
+        for: 5m
+        labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: A cell refused records of its runtime store, or could not read it
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-records-refused
+          dashboard_url: /d/cdnf-pop-fleet
       - alert: PoolServingLastPublishedSet
         expr: cdnfoundry_pool_dns_fail_static == 1
         for: 5m

@@ -305,6 +305,7 @@ objects until it fits.
 | Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log and Investigate read events across domains |
 | Metrics gauge snapshot | Rebuilt every minute; a scrape runs no database query |
 | Domains in one Analytics or log view | 5,000 |
+| Response time card and API | 3 seconds for each query, 4 seconds for the card; a large view over weeks can exceed it (see [response time](../guides/analytics.md#response-time)) |
 | Vector batch, request and DNS sinks | 1,000 events or 2 seconds |
 | Vector batch, security sink | 500 events or 1 second |
 | Vector disk buffer, request sink | 1 GiB |

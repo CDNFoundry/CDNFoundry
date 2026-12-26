@@ -13,6 +13,9 @@ single source of truth; `make version-check` enforces it.
   whichever control node is active: `control promote` and `switchover` move them, and the gateway uses a node only after it
   was deployed against the new active one. `control follow` moves a node a promotion could not reach. See
   [Application nodes beside the pair](docs/operations/control-plane-high-availability.md#application-nodes-beside-the-pair).
+- **See when an edge's runtime store is unwell.** Where an edge uses the on-disk runtime store, it now reports the store's size and
+  refused writes, and three alerts warn when writes fail, the store is nearly full or a cell refuses records. See
+  [Watch it](docs/architecture/runtime-store.md#watch-it).
 - **Wildcard DNS records.** An administrator can allow records such as `*.example.com`, which answer every name below that
   point that has no record of its own: `anna.example.com` answers, while `www.example.com` keeps its own record. DNS only,
   Geo-DNS, and proxied records. A proxied wildcard serves one label (`anna.example.com`, not `a.anna.example.com`), needs

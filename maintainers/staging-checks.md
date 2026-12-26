@@ -47,6 +47,7 @@ The gate is `make bench-check` (PERF-44).
 | --- | --- |
 | PERF-5 | CPU per cached request below 250 µs, and growth from 1 to 32 workers below 10 %. The last run on this host, on 11 December, missed both: 344 to 497 µs, and 29 % |
 | PERF-8 | CPU per cache miss below 500 µs |
+| FEAT-8 | One cell at 0.5 CPU serves a cached 10 KB object within 2 % of the baseline, with the WAF off and on |
 | FEAT-3 | The challenge timing test with a throttled thread, on a quiet host |
 | PERF-1 | No throttled periods, and the first byte in time, at 60 % load |
 | FEAT-11 | The request path with origin pools stays within its latency budget |

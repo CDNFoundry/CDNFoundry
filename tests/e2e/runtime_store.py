@@ -227,6 +227,11 @@ def status_revision(container: str) -> int:
     return json.loads(body)["cell"]["capacity"]["active_revision"]
 
 
+def status_capacity(container: str) -> dict:
+    body = run("docker", "exec", container, "wget", "-q", "-O-", f"--header=X-Edge-Status-Token: {TOKEN}", "http://127.0.0.1:9080/passive-failures").stdout
+    return json.loads(body)["cell"]["capacity"]
+
+
 def wait_status(container: str, expected: int, seconds: int = 30) -> None:
     for _ in range(seconds * 2):
         try:
@@ -255,7 +260,7 @@ def flip_byte_of(data_file: pathlib.Path, marker: bytes) -> None:
 
 
 def main() -> None:
-    run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "origin-http")
+    run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "--no-recreate", "origin-http")
     if not os.environ.get("CDNF_SKIP_IMAGE_BUILD"):
         run("docker", "build", "-t", AGENT_IMAGE, "edge-agent")
         run("docker", "build", "-f", "docker/openresty/Dockerfile", "-t", RUNTIME_IMAGE, ".")
@@ -342,6 +347,9 @@ def main() -> None:
                 logs = run("docker", "logs", STORE_CELL, check=False)
                 assert "digest mismatch" in logs.stdout + logs.stderr, "the corrupt record must be reported"
                 print(f"corrupt record: refused with an error log, never served as another host ({statuses})")
+                # What the cell tells the agent for the heartbeat: a count for a cell that reads the store, nothing for one that does not.
+                assert status_capacity(STORE_CELL)["store_errors"] > 0 and "store_errors" not in status_capacity(JSON_CELL)
+                print("cell report: refused records are counted; a cell without the store reports no count")
 
                 # 4. A damaged or missing store: a cell that never had a valid state serves nothing and does not crash.
                 (directory / "store" / "damaged").mkdir(exist_ok=True); os.chmod(directory / "store" / "damaged", 0o777)

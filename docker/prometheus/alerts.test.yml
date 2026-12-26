@@ -825,3 +825,43 @@ tests:
         summary: The last trial restore of the control database failed
         runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-trial-restore
         dashboard_url: /d/cdnf-backups
+# The runtime store of an edge host: a refused write, a nearly full map and refused records.
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_edge_store_write_failed{edge="a",pop="singapore"}
+    values: 1x20
+  - series: cdnfoundry_edge_store_write_failed{edge="b",pop="frankfurt"}
+    values: 0x20
+  - series: cdnfoundry_edge_store_used_ratio{edge="a",pop="singapore"}
+    values: 0.9x20
+  - series: cdnfoundry_edge_store_used_ratio{edge="b",pop="frankfurt"}
+    values: 0.8x20
+  - series: cdnfoundry_cell_store_errors_total{edge="a",pop="singapore",pool="shared",cell="cell-01"}
+    values: 0+1x20
+  - series: cdnfoundry_cell_store_errors_total{edge="b",pop="frankfurt",pool="shared",cell="cell-01"}
+    values: 3x20
+  alert_rule_test:
+  - eval_time: 17m
+    alertname: EdgeStoreWriteFailing
+    exp_alerts:
+    - exp_labels: {team: noc, severity: warning, dashboard: cdnf-pop-fleet, edge: a, pop: singapore}
+      exp_annotations:
+        summary: The last write to the runtime store of an edge host was refused and none has succeeded for ten minutes, so the host keeps serving what it had
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-writes-failing
+        dashboard_url: /d/cdnf-pop-fleet
+  - eval_time: 17m
+    alertname: EdgeStoreNearlyFull
+    exp_alerts:
+    - exp_labels: {team: noc, severity: warning, dashboard: cdnf-pop-fleet, edge: a, pop: singapore}
+      exp_annotations:
+        summary: The runtime store of an edge host is over 80 percent of its map or volume size; a full store refuses writes
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-nearly-full
+        dashboard_url: /d/cdnf-pop-fleet
+  - eval_time: 17m
+    alertname: CellStoreRecordsRefused
+    exp_alerts:
+    - exp_labels: {team: noc, severity: warning, dashboard: cdnf-pop-fleet, edge: a, pop: singapore, pool: shared, cell: cell-01}
+      exp_annotations:
+        summary: A cell refused records of its runtime store, or could not read it
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-records-refused
+        dashboard_url: /d/cdnf-pop-fleet
