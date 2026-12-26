@@ -179,8 +179,10 @@ who asked and administrators can read it. See the
 ## Limits
 
 - Events older than the [telemetry retention](../reference/platform-settings.md#telemetry)
-  are gone, and a search reaches back at most 7 days. A search of all domains for a
-  network or an AS number reaches back 24 hours.
+  are gone, and a search reaches back at most 7 days. An administrator's search of all
+  domains for a network or an AS number reads the sorted request copy for the selected
+  range. During the first seven days after upgrading to 2.12.0, older requests may not
+  have a sorted copy yet; a long search can then report unavailable parts.
 - All the parts of a report that come from stored events share one 4 second time
   budget. A very wide search on a busy platform, such as a network or an AS number
   over all domains, can use it up. The parts that did not finish then say they are
