@@ -308,7 +308,7 @@ def firewall(edge: Edge) -> None:
     """The rules Fleet renders, with a source limit of three, judge a visitor that arrives over the network."""
     node = {"name": "pop-1", "role": "edge", "enabled": True, "public_ipv4": V4, "public_ipv6": V6,
             "extra_env": {"EDGE_GATEWAY_MAX_CONNECTIONS_PER_ADDRESS": "3"}}
-    state = {"nodes": {"pop-1": node}, "features": {"host_network": {"hosts": {"pop-1": {"stage": "active", "http3": True}}}}, "global": {}}
+    state = {"nodes": {"pop-1": node}, "features": {"monitoring": {"mode": "disabled", "host": None}, "host_network": {"hosts": {"pop-1": {"stage": "active", "http3": True}}}}, "global": {}}
     script = edge.directory / "firewall.sh"
     script.write_text(render_firewall_script(state, node))
     script.chmod(0o755)
