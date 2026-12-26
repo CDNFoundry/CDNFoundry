@@ -1225,6 +1225,14 @@ def test_production_gateways_are_dual_homed_for_ingress_and_private_backends() -
     assert compose["networks"]["telemetry"]["internal"] is True
 
 
+def test_horizon_is_stopped_with_a_signal_it_handles() -> None:
+    """The core image stops with SIGQUIT, which Horizon ignores; it would be killed after the grace period with its jobs."""
+    from cdnfoundry_fleet.compose import load_yaml
+
+    for name in ("compose.prod.yml", "compose.dev.yml"):
+        assert load_yaml(REPO_PATCH / name)["services"]["horizon"]["stop_signal"] == "SIGTERM", name
+
+
 def test_production_edge_gateway_keeps_narrow_privileged_port_capability() -> None:
     from cdnfoundry_fleet.compose import load_yaml
 
@@ -1618,7 +1626,7 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
     # Only these optional settings may fall back to a documented default; everything else must come from the env file.
     optional_defaults = ("${CORS_ALLOWED_ORIGINS:-}", "${CONTENT_SECURITY_POLICY:-enforce}",
                          "${EDGE_CELL_CPUS:-1}", "${EDGE_CELL_MEMORY:-512m}", "${EDGE_CACHE_MAX_SIZE:-}",
-                         "${EDGE_AGENT_CPUS:-1}", "${EDGE_AGENT_MEMORY:-1g}", "${HORIZON_MEMORY:-1536m}", "${EDGE_GATEWAY_CPUS:-2}", "${EDGE_GATEWAY_MEMORY:-1g}", "${EDGE_USAGE_COUNTERS_DISABLED:-false}", "${UPLOAD_SCANNER_CPUS:-1}", "${UPLOAD_SCANNER_MEMORY:-3g}",
+                         "${EDGE_AGENT_CPUS:-1}", "${EDGE_AGENT_MEMORY:-1g}", "${HORIZON_MEMORY:-3072m}", "${EDGE_GATEWAY_CPUS:-2}", "${EDGE_GATEWAY_MEMORY:-1g}", "${EDGE_USAGE_COUNTERS_DISABLED:-false}", "${UPLOAD_SCANNER_CPUS:-1}", "${UPLOAD_SCANNER_MEMORY:-3g}",
                          # The pinned scanner, which a component update replaces on its own.
                          "${CDNF_UPLOAD_SCANNER_IMAGE:-clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83}",
                          # Regions a domain can choose; empty hides the choice.

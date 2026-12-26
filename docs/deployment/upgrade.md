@@ -228,6 +228,9 @@ are coming from a release older than 2.3.0.
 - **DNS records:** an NS record for the domain itself, a TXT value with a line break, and two redirects that send visitors in
   a circle are now refused when you save them.
 - **New capabilities:** nothing optional is on after the upgrade. Turn each one on from its own page.
+- **Horizon memory:** the default limit of the Horizon container is now 3 GiB (`HORIZON_MEMORY`). Its idle workers use
+  about 2 GiB, so under the old limit of 1.5 GiB part of them went to swap, and a host without swap lost workers. Remove a
+  lower `HORIZON_MEMORY` you set yourself.
 
 ## From 2.10.0 to 2.11.0 {#from-2-10-0}
 

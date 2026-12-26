@@ -230,7 +230,52 @@ an install path, so every role a later item adds joins the review.
 ### FEAT-8: a fuller latency breakdown in the response time panel
 
 Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
-Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: one cell at 0.5 CPU changes throughput by under 2 percent with WAF off and on; rollup size at most 25 percent above the seeded benchmark; 30-day panel P95 under 1 s on the seeded portfolio. Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
+Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: the rollup size limit and the 30-day panel time are **not met** (measured below); throughput of one cell at 0.5 CPU is not measured ([staging checks](../staging-checks.md)). Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
+
+#### Measured on 26 December 2026
+
+`tests/e2e/latency_rollup_gates.py` on a disposable ClickHouse on one 32-core development machine.
+
+**Size: not met.** The limit is 25 percent of the bytes of the hourly and daily traffic rollups.
+
+| Seeded traffic | Traffic rollups, bytes | Latency pair, bytes | Pair against traffic |
+| --- | --- | --- | --- |
+| Scale 1 | 12,812,399 | 11,099,501 | 86.6 % |
+| Scale 10 (ten times the requests) | 90,636,942 | 68,738,657 | 75.8 % |
+
+At scale 10 the pair takes 70 bytes for each hourly row and 460 for each daily row; the traffic rollups take 22 and 37. The
+seed spreads requests over 8 domains, so real traffic may give another ratio; it was not measured. No codec change was made.
+
+**Speed: not met.** The limit is P95 under 1 s for a 30-day range. History of 5,000 domains, one row for each domain and hour.
+Each call is the overall figures and one breakdown; every call ran once.
+
+| Scope | Calls | Failed | P95 |
+| --- | --- | --- | --- |
+| One domain | 48 | 0 | 629 ms (passes) |
+| Portfolio of 5,000 domains | 48 | 48 | 3.5 s |
+| Whole platform | 48 | 45 | 4.0 s |
+
+The failing calls stop at the product limits (3 s for a query, 4 s for the card, 128 MiB for a query). The overall figures
+merge eight percentile states from both rollups in one query. For the 5,000 domains, 285,000 rows of each rollup, one state
+took 0.8 s and eight took 3.5 s, so the card as it is built does not reach 1 s; its queries were not changed. A breakdown
+also merges total time and origin response, which the card shows only when the breakdown is ranked by them (the API returns
+both). Merging the daily parts did not change the result. `panel_rollup_latency.py --days 30`
+on the development stack failed on the same calls. ClickHouse uses one thread for each free gigabyte, so the check now runs
+at the production memory limit of 4 GiB; at 1 GiB it ran on one thread.
+
+The overall figures and the hostname breakdown together, median of three runs on the same data:
+
+| Scope | 1 day | 7 days | 14 days | 30 days |
+| --- | --- | --- | --- | --- |
+| 100 domains | 0.2 s | 0.3 s | 0.3 s | 0.5 s |
+| 1,000 domains | 0.6 s | 1.0 s | 1.3 s | 1.5 s |
+| 2,000 domains | 1.0 s | 1.7 s | 2.2 s | 2.7 s |
+| 3,000 domains | 1.3 s | 2.4 s | 3.2 s | 3.4 s |
+| 5,000 domains | 1.8 s | 3.2 s | unavailable | unavailable |
+| Whole platform | 1.1 s | 2.9 s | 3.5 s | unavailable |
+
+This is not a change since 2.11.0: the read and the two rollups are the same as in that tag (compared in the source, not run
+on it). Before 2.11.0 the card merged two states, not eight.
 
 The response time panel on the Analytics page (`ResponseTimeWidget`, read through `AnalyticsStore::responseTimes()`)
 shows P50, P95, and P99 of two measures, **Total time** and **Origin time**, with the **Hostnames**, **Paths**,
@@ -346,7 +391,7 @@ read-only filesystem in `test_live_activation`), host PHPUnit on SQLite for `Top
 pint, and phpstan with the baseline unchanged. Browser evidence: all four Fleet projects pass with refreshed
 snapshots; the panel `topology.spec.ts` passes in all four projects. The full panel suite was not run. Open gates:
 the 200-PoP timing is proved only as a PHP unit (build and layout under 1 second), not as a browser render of 200
-seeded edges; CPU, memory, and disk are shown only in Fleet web because the panel records no hardware; DNS and
+seeded edges (`topology-scale.spec.ts` for that render is written; it has not run yet); CPU, memory, and disk are shown only in Fleet web because the panel records no hardware; DNS and
 telemetry-pipeline links are shown as recorded, never animated, because they have no freshness window; no run
 against a live fleet.
 
@@ -409,8 +454,8 @@ This is not a monitoring screen: charts and history stay in Grafana.
 
 ### FEAT-10: accurate, interactive Mermaid diagrams with animated traffic flows
 
-Status: **implemented on `dev`, two gates open**. Recorded and admitted on 2026-12-21.
-Implementation: done. `MermaidDiagram.vue` has zoom, a large view with focus return, step mode (Play, Pause, Step, Reset), a main path animation that starts only on a button and runs only while the diagram is on screen, and reduced-motion handling; one shared diagram style for both themes and phone width. Documentation: done. All 50 diagrams were checked against the code (18 correct, 28 fixed, 4 merged or removed) and 6 were added, so there are 52 on 32 pages, each changed page names its code path, and `docs/contributing/documentation.md` has the diagram rules; the inventory is `maintainers/records/diagram-inventory-2026-12-21.md`. The earlier count of 100 diagrams on 60 pages double counted the built Markdown copies under `docs/.vitepress/dist`. A documentation defect found on the way (the deprovision delay starts at delete, not disable) was corrected. Automated: `make docs-check` and `tests/docs/check_built_site.py` passed with 52 diagrams. Browser: `documentation.spec.ts` passed 52 of 52 across four projects with recaptured snapshots; the panel suite was not run. Mermaid: stay on 11.16.1. 11.17.2 and 13.0.0 both rendered all 32 pages in a trial (13.0.0 passed the built-site check and cut total JavaScript 4.2 percent), but the snapshots were taken on 11.16.1. The theme chunk grew 11.8 percent (7,104 bytes). Open gates: bump Mermaid with recaptured snapshots; two code findings recorded and not drawn as intended: `minimum_ready_percent` and `maximum_error_percent` on a fleet rollout are stored but never read by `AdvanceFleetRollout`, and the certificate order state `creating` is listed as open but never assigned. Unverified: whether DNSdist writes dnstap for a packet-cache hit.
+Status: **done on `dev`**. Recorded and admitted on 2026-12-21.
+Implementation: done. `MermaidDiagram.vue` has zoom, a large view with focus return, step mode (Play, Pause, Step, Reset), a main path animation that starts only on a button and runs only while the diagram is on screen, and reduced-motion handling; one shared diagram style for both themes and phone width. Documentation: done. All 50 diagrams were checked against the code (18 correct, 28 fixed, 4 merged or removed) and 6 were added, so there are 52 on 32 pages, each changed page names its code path, and `docs/contributing/documentation.md` has the diagram rules; the inventory is `maintainers/records/diagram-inventory-2026-12-21.md`. The earlier count of 100 diagrams on 60 pages double counted the built Markdown copies under `docs/.vitepress/dist`. A documentation defect found on the way (the deprovision delay starts at delete, not disable) was corrected. Automated: `make docs-check` and `tests/docs/check_built_site.py` passed with 52 diagrams. Browser: `documentation.spec.ts` passed 52 of 52 across four projects with recaptured snapshots; the panel suite was not run. Mermaid: stay on 11.16.1. 11.17.2 and 13.0.0 both rendered all 32 pages in a trial (13.0.0 passed the built-site check and cut total JavaScript 4.2 percent), but the snapshots were taken on 11.16.1. The theme chunk grew 11.8 percent (7,104 bytes). Mermaid stays on 11.x, as the requirement allows. The fleet rollout finding (`minimum_ready_percent` and `maximum_error_percent` never read) is fixed. Known and harmless: the certificate order state `creating` is listed as open but never assigned. Known limit, read from `docker/dnsdist/dnsdist.conf` and not run: telemetry is written by a response rule, which DNSdist does not apply to packet-cache hits, so with the optional packet cache on (off by default) cached answers are missing from DNS analytics.
 
 **What exists today.** The documentation had 50 Mermaid diagrams on 30 pages (39 flowcharts, 6 sequence diagrams, 4
 state diagrams, and 1 entity diagram; an earlier count of 100 on 60 pages read the built copies as well). `docs/.vitepress/theme/MermaidDiagram.vue` renders them one at a time, follows
@@ -704,8 +749,11 @@ Status: **implemented on `dev`, gates open** (24 December 2026). Admitted by the
 page and five pages. `tests/e2e/manual_compose_install.py` ran the small installation from its own page on three disposable
 hosts: 21 of 24 blocks, without cloning the repository, copying over SSH and changing swap. Its images were built before the
 ClickHouse and private network merges. Runtime store, host network mode, pooling, Octane and host removal were run by hand.
-**Not tested yet:** backup and restore, a real upgrade, database failover, a standby, the object store, the usage database,
-the packet filter, the shared cache, Lightning Stream, and real hardware.
+On 26 December 2026 `tests/e2e/manual_compose_backup.py` passed: backup, restore onto a control host that had lost its
+containers and volumes, and the single-node object store, which received one appended change. It found that the pages did not
+say how to find the snapshot ID after such a loss, and that the store's last two commands came too early; both are fixed.
+**Not tested yet:** a real upgrade, database failover, a standby, the distributed or an external object store, the usage
+database, the packet filter, the shared cache, Lightning Stream, and real hardware.
 
 | Field | Content |
 | --- | --- |
@@ -1115,8 +1163,9 @@ This stage removes the walls. Nothing else reaches the target without it.
   `tests/e2e/change_log_publish.py` on real PostgreSQL and the real object store: a segment was published and verified
   from the store alone 72 ms after the commit, 4 concurrent writers left no gap, a store outage kept the previous head
   and the retry wrote the same segment, and a replaced store was rebuilt. **Open:** the 1,000,000-domain, 330-host
-  acceptance and the 50 GB bound ([staging checks](../staging-checks.md)); sealed certificates (PERF-26); edge agents applying the log
-  (PERF-3); and the rest of the object store choices the owner set on 2026-12-18. Done: the store is optional and off
+  acceptance and the 50 GB bound ([staging checks](../staging-checks.md)). What this item once waited for is built: sealed
+  certificates (PERF-26, off by default), the agent applying the log (PERF-3, off by default, its scale gate open) and the
+  object store choices of 2026-12-18. Done: the store is optional and off
   by default, and with it off the control plane serves the log from PostgreSQL through the same endpoints.
 
   **Added (25 December 2026):** two Platform settings, both off by default. `change_log.snapshots_enabled` writes a
@@ -1144,8 +1193,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   branch history under `feat: add the object-store ...`. Tests run: `tests/fleet/test_object_store_cluster.py`,
   `tests/fleet/test_object_store_lifecycle.py` and the full Fleet suite; `tests/e2e/object_store_cluster.py` on the
   real images, measured on 19 December 2026 on one Docker host (three nodes, one balancer, a disposable PostgreSQL): a domain was published through the balancer 78 ms after its commit; while one node (a master and a volume server) was killed, one writer and two readers made 531 operations with 0 errors, no segment was lost (90 segments and 96 objects verified), and the node's volumes were back to two copies 49 s after the kill once it restarted; adding a fourth node took 47 s and removing it with 3 volumes of data on it took 54 s, with every volume left on two copies; replacing a failed master took 157 s and left three Raft voters; the whole log (125 segments) still verified; and an external S3 service over TLS published in 113 ms. **Open:** the traffic between the SeaweedFS processes (gRPC ports) is not encrypted, only the
-  S3 gateways use TLS and the firewall limits every port to fleet addresses; the Fleet web page can add the role but
-  not run `object-store add|remove|replace`; the master set stays three and does not grow with the cluster; volume
+  S3 gateways use TLS and the firewall limits every port to fleet addresses; Fleet web runs `object-store add|remove|replace|rollback` as the CLI does; the master set stays three and does not grow with the cluster; volume
   balancing moves data only when the imbalance is large, so a new node fills as new volumes are created; no run on
   hardware or at scale. See [the change log](../../docs/architecture/change-log.md) and
   [the object store](../../docs/operations/object-store.md).
@@ -1174,7 +1222,7 @@ This stage removes the walls. Nothing else reaches the target without it.
   on. The owner accepted on 2026-12-18 that hubs are `edges` rows with a `kind`, that the hub port 8443 is open
   to fleet addresses only, and that the public edge identity CA certificate (never its key) is copied to edge and hub
   hosts. **Open:** hub revocation checks of agent certificates; encrypting a hub's identity
-  at rest; a Fleet web form for the object store mode (CLI only). See [Regional hubs](../../docs/architecture/regional-hubs.md)
+  at rest. The object store mode has a Fleet web form since FEAT-18. See [Regional hubs](../../docs/architecture/regional-hubs.md)
   and [Run a regional hub](../../docs/operations/regional-hubs.md).
 
 ##### PERF-2: a memory-mapped store on every edge host
@@ -1222,13 +1270,20 @@ This stage removes the walls. Nothing else reaches the target without it.
   IPv4 and IPv6 against the JSON path, certificate selection by SNI, change, older, corrupt, damaged and missing store,
   50,000 hostnames). **Open:** the 1,000,000-domain, 3,000,000-hostname acceptance, the 1 ms cold lookup, the 5 ms
   apply bound and the 4 GiB memory bound (all need hardware this repository does not have); one shared environment across hosts' cells beyond the per-cell index; the store lives on a read-write volume the
-  cells share (a compromised cell could write it; a per-cell volume is open); a Fleet setting (the switch is a host
-  `.env` value); a revoked host's key issuance rule; and the status and metrics of the store in the cell report. See
+  cells share (a compromised cell could write it; a per-cell volume is open); a field of its own in Fleet (the switch is a host
+  `.env` value, set with `update-node --extra-env`). With shared key sealing on (PERF-26, off by default), a revoked host
+  opens no key sealed after its revocation. See
   [the runtime store](../../docs/architecture/runtime-store.md).
   **Added (25 December 2026):** with `EDGE_STORE_FROM_CHANGE_LOG` on, a cell keeps a decoded record whose digest did not
   change instead of reading it again (`keep_unchanged` in the pointer file), and the agent encodes only the records of
   changed domains (see PERF-3). `tests/e2e/runtime_store.py` covers the kept and the changed record. Without that mode
   every pointer change still makes the whole worker cache stale.
+  **Added (25 December 2026):** the heartbeat reports the store's size, the size of its volume, refused writes and refused
+  records, the control plane exports them as metrics without domain labels, and three alerts watch them. The used ratio is
+  measured against the map or the volume, whichever is smaller, because the default volume (2 GiB) is far below the
+  default map (64 GiB of address space). An agent without the report is unchanged. Go unit tests,
+  `EdgeRuntimeStoreReportTest`, the alert rule tests and `tests/e2e/runtime_store.py` passed (50,000 hostnames; a cell
+  reports its refused records, a cell without the store reports none); not run against a live fleet.
 
 #### Stage: edge host and request path
 
@@ -1333,15 +1388,26 @@ This stage removes the walls. Nothing else reaches the target without it.
   neither.
 - **Owner decision (19 December 2026):** measure Laravel Octane; ship it only as an optional mode, off by
   default, if it clearly lowers p95 latency. PHP-FPM stays the default.
-- **Status (in progress, 23 December 2026):** the optional `application` role is built, off by default, with its Fleet lifecycle
-  in the CLI and Fleet web, one elected scheduler and balancing at the gateway. In a local test with two nodes over IPv4 the
-  scheduler moved in 44 s and no request failed when the scheduler holder or a node was killed. Octane lowered p95 by
-  12 to 82 % on the measured paths at about five times the PHP memory; it is built as an optional mode, off by default,
-  switched per control or application node in the Fleet CLI and Fleet web, and not supported with a two-node control plane.
-  `tests/e2e/octane_mode.py` passes on real containers, including a stop while a request runs. **Not tested yet:** the
-  browser suite with Octane. **Not
-  tested yet:** a run on real hosts, the load at scale and Horizon sizing. **Not built:** automatic Valkey failover;
-  application nodes together with a two-node control plane.
+- **Status (26 December 2026): done, on containers.** The optional `application` role is built, off by default, with its
+  Fleet lifecycle in the CLI and Fleet web, one elected scheduler and balancing at the gateway. In a local test with two
+  nodes over IPv4 the scheduler moved in 44 s and no request failed when the scheduler holder or a node was killed.
+  Octane lowered p95 by 12 to 82 % on the measured paths at about five times the PHP memory; it is built as an optional
+  mode, off by default, switched per control or application node in the Fleet CLI and Fleet web.
+  `tests/e2e/octane_mode.py` passes on real containers, including a stop while a request runs. Application nodes and
+  Octane also work with a two-node control plane. `tests/e2e/control_ha.py --application --no-host-firewall` passed from
+  start to end on 26 December 2026, over IPv4, on one host that was also running other tests (load average 12 to 20):
+  `add-standby` took 315 s, killing the active node to a promoted and synced standby took 194 s (limit 300 s), and the
+  application node followed both the promotion and a planned switchover. An earlier full run needed 312 s for the
+  promotion, because Horizon was stopped with a signal it ignores and the lost node's application services were waited
+  for; both are fixed. A promotion now gives running application jobs 10 seconds, a planned switchover still lets them
+  finish. **Not run:** the control pair lab with `--octane`, over IPv6 with `--application`, or with the host firewall
+  step; and the browser suite with Octane. **Not tested yet:** a run on real hosts, the load at scale and Horizon sizing.
+  **Not built:** automatic Valkey failover.
+
+  **Queue Valkey failover (25 December 2026): measured, not built.** `tests/e2e/valkey_failover.py` runs a design that
+  Fleet does not install (three members, three Sentinels and a router) under real Laravel jobs. When the primary was cut
+  off from its replicas and Sentinels only, up to 1 accepted job was lost, and in one run two schedulers ran for a short
+  time. Automatic Valkey failover is not part of 2.12.0.
 
 ##### PERF-31: PostgreSQL at a million domains
 

@@ -307,6 +307,7 @@ func (t *storeTransaction) scan(name, after string, limit int) ([]string, [][]by
 func applyRuntimeStore(directory string, mapBytes uint64, plan storePlan) (storeID string, changed int, err error) {
 	storeWrites.Lock()
 	defer storeWrites.Unlock()
+	defer func() { noteStoreWrite(err) }()
 	// LMDB ties a write transaction to the thread that began it.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

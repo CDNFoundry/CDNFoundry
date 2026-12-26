@@ -94,14 +94,24 @@ Restore on a replacement host or in planned maintenance, never beside a running 
 
 1. Install the same release and put back your secrets, above all `APP_KEY`, `EDGE_ARTIFACT_SIGNING_KEY`, and the certificate authorities.
 2. Start the control database, both Valkey instances, and `mmdb-updater`, and run `migrate`, as in the small installation. Do not create an administrator.
-3. Run the restore with the permission only in this one container:
+3. Find the snapshot ID. The database that recorded it is gone, so ask the repository:
+
+   ```bash
+   dc --profile control run --rm --no-deps core sh -c \
+     'AWS_ACCESS_KEY_ID="$BACKUP_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET_ACCESS_KEY" \
+      AWS_DEFAULT_REGION="$BACKUP_DEFAULT_REGION" RESTIC_CACHE_DIR=/tmp/restic-cache restic snapshots --tag cdnfoundry-control'
+   ```
+
+   The first column of the newest line is the ID.
+
+4. Run the restore with the permission only in this one container:
 
    ```bash
    dc --profile control run --rm --no-deps -e BACKUP_RESTORE_ALLOWED=true core \
      php artisan cdnf:backups:restore --snapshot=<snapshot ID>
    ```
 
-4. Start the rest with `dc --profile control up -d --wait`, then work through [post-restore qualification](../../operations/backup-and-recovery.md#post-restore-qualification).
+5. Start the rest with `dc --profile control up -d --wait`, then work through [post-restore qualification](../../operations/backup-and-recovery.md#post-restore-qualification).
 
 A DNS or edge host is not restored. Install it again and enroll it again. An edge whose agent state survived keeps its identity.
 

@@ -99,13 +99,16 @@ def test_what_octane_mode_refuses(store) -> None:  # noqa: F811
         switch(store, "edge-1", "octane")
     with pytest.raises(ValidationError, match="fpm or octane"):
         switch(store, "control-1", "swoole")
+
+
+def test_both_nodes_of_a_control_pair_may_run_octane(store) -> None:  # noqa: F811
+    add(store, control())
     switch(store, "control-1", "octane")
     state = store.load()
-    state["nodes"]["control-2"] = {**state["nodes"]["control-1"], "name": "control-2", "application_server": "fpm", "private_address": "10.20.0.2",
+    state["nodes"]["control-2"] = {**state["nodes"]["control-1"], "name": "control-2", "private_address": "10.20.0.2",
                                    "hostname": "control-2.ops.example.com", "public_ipv4": "192.0.2.11"}
     state["ha"] = {"mode": "two-node", "active": "control-1", "standby": "control-2", "replication_address": {"control-1": "10.20.0.1", "control-2": "10.20.0.2"}}
-    with pytest.raises(ValidationError, match="two-node control plane"):
-        octane.validate(state)
+    store.validate(state, require_secrets=False)
 
 
 def test_doctor_reaches_octane_through_the_web_server() -> None:

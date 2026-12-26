@@ -71,7 +71,7 @@ their documented bounds. The per-user and per-domain caps are under
 
 Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. A platform-wide recompile of the change log runs on `change_log_recompile`, which no other work uses. A lane is degraded when it holds more than 1,000 jobs or its oldest waiting job is older than 15 minutes; `change_log_recompile` queues one job per chunk, so it has no depth bound and is degraded only when a chunk has waited more than an hour. `CDNFoundryQueueBacklog` uses the same bounds. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
 
-All lanes run in one Horizon container, limited to 1.5 GiB (`HORIZON_MEMORY`).
+All lanes run in one Horizon container, limited to 3 GiB (`HORIZON_MEMORY`). Its idle workers use about 1.9 GiB on a control node, and about 2.1 GiB with application nodes.
 
 Health marks a queue degraded when its depth is above 1,000 or its oldest job is older than 900 seconds.
 
@@ -305,6 +305,7 @@ objects until it fits.
 | Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log and Investigate read events across domains |
 | Metrics gauge snapshot | Rebuilt every minute; a scrape runs no database query |
 | Domains in one Analytics or log view | 5,000 |
+| Response time card and API | 3 seconds for each query, 4 seconds for the card; a large view over weeks can exceed it (see [response time](../guides/analytics.md#response-time)) |
 | Vector batch, request and DNS sinks | 1,000 events or 2 seconds |
 | Vector batch, security sink | 500 events or 1 second |
 | Vector disk buffer, request sink | 1 GiB |

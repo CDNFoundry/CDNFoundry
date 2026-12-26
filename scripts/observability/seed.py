@@ -46,7 +46,8 @@ def backfill_clickhouse() -> None:
         return f"""
 INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, bytes_in, bytes_out, bytes_sent, cache_status, origin_latency_ms, upstream_header_ms,
     origin_error, origin_role, origin_transition, security_action, security_reason, security_class, edge_id, pop, region, client_ip, ip_version, country, continent, asn,
-    user_agent, event_type, request_time_ms, server_protocol, ssl_protocol, ssl_cipher, scheme, request_id, waf_profile, waf_rule_id, waf_score, waf_action, waf_processing_us)
+    user_agent, event_type, request_time_ms, server_protocol, ssl_protocol, ssl_cipher, scheme, request_id, waf_profile, waf_rule_id, waf_score, waf_action, waf_processing_us,
+    upstream_connect_ms, edge_ttfb_ms)
 SELECT
     {start} + toIntervalSecond(cityHash64(n, 99) % ({density})) AS occurred_at,
     9001 + cityHash64(n, 1) % 8 AS domain_id,
@@ -79,7 +80,10 @@ SELECT
     'https',
     concat(lower(hex(cityHash64(n, 20))), lower(hex(cityHash64(n, 21)))),
     'balanced', if(cityHash64(n, 10) % 1000 < 3, 942100 + cityHash64(n, 22) % 5, 0), if(cityHash64(n, 10) % 1000 < 3, 5, 0),
-    if(cityHash64(n, 10) % 1000 < 3, 'block', if(cityHash64(n, 23) % 10 < 3, 'inspect', 'off')), 200 + cityHash64(n, 24) % 800
+    if(cityHash64(n, 10) % 1000 < 3, 'block', if(cityHash64(n, 23) % 10 < 3, 'inspect', 'off')), 200 + cityHash64(n, 24) % 800,
+    -- One origin request in five opens a new connection; the others reuse one and report 0.
+    if(cache = 'HIT', NULL, if(cityHash64(n, 25) % 5 = 0, toUInt32(origin * 0.2), 0)),
+    toUInt32(if(cache = 'HIT', cityHash64(n, 26) % 4, origin * 0.6 + 1 + cityHash64(n, 26) % 6))
 FROM (SELECT number AS n, arrayElement({pops}, 1 + number % 3) AS pop_row FROM numbers({span}))
 """
     # The last 48 hours at one-minute resolution, then 28 days at a thinner but steady rate.

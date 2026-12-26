@@ -177,7 +177,11 @@ class Renderer:
         database_cluster.apply_compose(state, node, filtered["services"])
         database_recovery.apply_compose(state, node, filtered)
         if node["role"] == application.ROLE and "db-pooler" in filtered["services"]:
-            filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
+            pooler = filtered["services"]["db-pooler"]
+            pooler["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
+            # The node's application uses one port for the pooler and for its direct connection.
+            port = str(application.published_port(state, "control-db"))
+            pooler["healthcheck"] = {**pooler["healthcheck"], "test": [port if item == "5432" else item for item in pooler["healthcheck"]["test"]]}
         if node["role"] == "control":
             application.apply_control(state, node, filtered["services"])
         octane.apply_compose(node, filtered["services"])
@@ -395,7 +399,8 @@ class Renderer:
         if database_cluster.active(state) and node["role"] == "control":
             atomic_write(generated / "haproxy.cfg", database_cluster.haproxy_config(state, node), 0o644)
         if "db-pooler" in services:
-            atomic_write(generated / "pgbouncer.ini", database_cluster.pgbouncer_config(), 0o644)
+            port = application.published_port(state, "control-db") if node["role"] == application.ROLE else 5432
+            atomic_write(generated / "pgbouncer.ini", database_cluster.pgbouncer_config(port), 0o644)
             # start.sh gives the file to the container's user.
             atomic_write(destination / "secrets" / "pgbouncer-users.txt",
                          database_cluster.users_file("cdnf", self._secret("control-db-password")), 0o600)
@@ -1127,7 +1132,7 @@ class Renderer:
             atomic_write(destination / "generated" / "allowlists" / "application-upstreams.caddy", application.upstreams_config(state), 0o644)
             if application.enabled(state):
                 atomic_write(destination / "generated" / "application" / "listeners.conf",
-                             application.listeners_config(application.listened(load_yaml(destination / "compose.yml")["services"])), 0o644)
+                             application.listeners_config(state, application.listened(load_yaml(destination / "compose.yml")["services"])), 0o644)
         if state["features"]["backups"]["mode"] != "disabled":
             atomic_write(secrets_dir / "restic-password", self.store.read_secret("backup-password") + "\n", 0o600)
         if node["role"] in {"control", "dns", "dns-edge"}:

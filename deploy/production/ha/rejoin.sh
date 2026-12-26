@@ -5,7 +5,7 @@
 . "$(dirname "$0")/common.sh"
 prepare_permissions
 
-dc stop $APPLICATION_SERVICES >/dev/null 2>&1 || true
+stop_application_services
 export HA_PEER_ADDRESS HA_NODE PGPASSFILE=/run/secrets/replication.pgpass
 for entry in $DATABASES; do
     service="${entry%%:*}"; port="${entry##*:}"

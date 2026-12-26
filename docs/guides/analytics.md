@@ -183,6 +183,12 @@ domain at a time. Select one domain to see them.**
 Administrators have the same card on **Traffic analytics**, with a breakdown
 by edge and the page's domain and edge filters.
 
+The card has four seconds for its figures and each query has three. A view of
+thousands of domains, or of the whole platform, over several weeks can need
+more. The card then says the data is unavailable, and the API answers `503`
+with `analytics_unavailable`. Choose a shorter range or fewer domains; one
+domain answers over 30 days.
+
 **What these times do not include:**
 
 - Every time is measured in the cell. None includes the client's TCP and TLS

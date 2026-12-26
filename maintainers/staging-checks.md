@@ -33,7 +33,7 @@ Needs a release or a signed candidate on the staging hosts, which only the owner
 | PERF-25 | The regional cache tier with hosts in real regions |
 | PERF-26 | Renewal with a real authority, a real ARI endpoint, and a ZeroSSL or Google Trust Services account; the agent change on a fleet |
 | PERF-29 | ClickHouse cluster: cold storage, a real network between hosts, IPv6 at runtime and a full release upgrade |
-| PERF-30 | Several application nodes on real hosts |
+| PERF-30 | Several application nodes on real hosts, and a promotion and a switchover of a control pair with them |
 | PERF-31 | Database failover across real hosts and two sites; replication lag during a platform-wide recompile |
 | PERF-32 | Add, remove and replace monitoring members on real hosts; memory of a regional Prometheus under load |
 | PERF-33 | Traffic moves to the next PoP with real routers; the same check in host network mode; a full disk and a saturated uplink |
@@ -47,6 +47,7 @@ The gate is `make bench-check` (PERF-44).
 | --- | --- |
 | PERF-5 | CPU per cached request below 250 µs, and growth from 1 to 32 workers below 10 %. The last run on this host, on 11 December, missed both: 344 to 497 µs, and 29 % |
 | PERF-8 | CPU per cache miss below 500 µs |
+| FEAT-8 | One cell at 0.5 CPU serves a cached 10 KB object within 2 % of the baseline, with the WAF off and on |
 | FEAT-3 | The challenge timing test with a throttled thread, on a quiet host |
 | PERF-1 | No throttled periods, and the first byte in time, at 60 % load |
 | FEAT-11 | The request path with origin pools stays within its latency budget |

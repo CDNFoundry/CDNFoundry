@@ -1257,7 +1257,7 @@ class FleetWeb:
                 info = table(["Active", "Standby"], label="Control nodes", rows=[[esc(section.get("active", "?")), esc(section.get("standby", "?"))]])
                 actions_html = "".join(self.action_form(f"/ha/{a}", label, confirm=a.upper()) for a, label in
                                        [("switchover", "Planned switchover"), ("demote", "Demote the active node"), ("promote", "Promote the standby"),
-                                        ("rejoin", "Rejoin the former active node"), ("remove-standby", "Remove the standby"), ("refresh-ingress", "Refresh the standby's control certificate")])
+                                        ("follow", "Move the application nodes to the active node"), ("rejoin", "Rejoin the former active node"), ("remove-standby", "Remove the standby"), ("refresh-ingress", "Refresh the standby's control certificate")])
             return 200, self.layout(path, "HA", info + actions_html, flash)
         if path in COMMAND_PAGES:
             return 200, self.layout(path, dict(PAGES)[path], self._unfinished(path), flash)
