@@ -53,7 +53,7 @@ numbers as filtered.
 **Where:** the **Response time** card on **Analytics**.
 **Who:** every domain user, for the domains assigned to them.
 
-<Screenshot name="app-response-time" alt="The Response time card with the median split bar, the Cache filter set to MISS, the table of timings in four groups, and the breakdown tabs." caption="Response time with the Cache filter on MISS." :width="1108" :height="1285" />
+<Screenshot name="app-response-time" alt="The Response time card with the median split bar, the Cache filter set to MISS, the table of timings in four groups, and the breakdown tabs." caption="Response time with the Cache filter on MISS." :width="1108" :height="947" />
 
 The card shows how long requests took, split into the CDN's own time, the
 origin's time, and the time to deliver the response. The time covers the
