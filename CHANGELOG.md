@@ -7,6 +7,8 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-26
+
 ### Added
 
 - **Application nodes and Octane mode with a two-node control plane.** Both were refused. Application nodes now work with
