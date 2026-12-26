@@ -29718,8 +29718,7 @@
                                 "7d"
                             ],
                             "type": "string"
-                        },
-                        "description": "An administrator's search of all domains for a network or an AS number covers at most 24h. The answer then has window 24h and says why in window_note."
+                        }
                     }
                 ],
                 "responses": {
