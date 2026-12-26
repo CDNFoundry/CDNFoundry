@@ -230,7 +230,52 @@ an install path, so every role a later item adds joins the review.
 ### FEAT-8: a fuller latency breakdown in the response time panel
 
 Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
-Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: one cell at 0.5 CPU changes throughput by under 2 percent with WAF off and on; rollup size at most 25 percent above the seeded benchmark; 30-day panel P95 under 1 s on the seeded portfolio. Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
+Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: the rollup size limit and the 30-day panel time are **not met** (measured below); throughput of one cell at 0.5 CPU is not measured ([staging checks](../staging-checks.md)). Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
+
+#### Measured on 26 December 2026
+
+`tests/e2e/latency_rollup_gates.py` on a disposable ClickHouse on one 32-core development machine.
+
+**Size: not met.** The limit is 25 percent of the bytes of the hourly and daily traffic rollups.
+
+| Seeded traffic | Traffic rollups, bytes | Latency pair, bytes | Pair against traffic |
+| --- | --- | --- | --- |
+| Scale 1 | 12,812,399 | 11,099,501 | 86.6 % |
+| Scale 10 (ten times the requests) | 90,636,942 | 68,738,657 | 75.8 % |
+
+At scale 10 the pair takes 70 bytes for each hourly row and 460 for each daily row; the traffic rollups take 22 and 37. The
+seed spreads requests over 8 domains, so real traffic may give another ratio; it was not measured. No codec change was made.
+
+**Speed: not met.** The limit is P95 under 1 s for a 30-day range. History of 5,000 domains, one row for each domain and hour.
+Each call is the overall figures and one breakdown; every call ran once.
+
+| Scope | Calls | Failed | P95 |
+| --- | --- | --- | --- |
+| One domain | 48 | 0 | 629 ms (passes) |
+| Portfolio of 5,000 domains | 48 | 48 | 3.5 s |
+| Whole platform | 48 | 45 | 4.0 s |
+
+The failing calls stop at the product limits (3 s for a query, 4 s for the card, 128 MiB for a query). The overall figures
+merge eight percentile states from both rollups in one query. For the 5,000 domains, 285,000 rows of each rollup, one state
+took 0.8 s and eight took 3.5 s, so the card as it is built does not reach 1 s; its queries were not changed. A breakdown
+also merges total time and origin response, which the card shows only when the breakdown is ranked by them (the API returns
+both). Merging the daily parts did not change the result. `panel_rollup_latency.py --days 30`
+on the development stack failed on the same calls. ClickHouse uses one thread for each free gigabyte, so the check now runs
+at the production memory limit of 4 GiB; at 1 GiB it ran on one thread.
+
+The overall figures and the hostname breakdown together, median of three runs on the same data:
+
+| Scope | 1 day | 7 days | 14 days | 30 days |
+| --- | --- | --- | --- | --- |
+| 100 domains | 0.2 s | 0.3 s | 0.3 s | 0.5 s |
+| 1,000 domains | 0.6 s | 1.0 s | 1.3 s | 1.5 s |
+| 2,000 domains | 1.0 s | 1.7 s | 2.2 s | 2.7 s |
+| 3,000 domains | 1.3 s | 2.4 s | 3.2 s | 3.4 s |
+| 5,000 domains | 1.8 s | 3.2 s | unavailable | unavailable |
+| Whole platform | 1.1 s | 2.9 s | 3.5 s | unavailable |
+
+This is not a change since 2.11.0: the read and the two rollups are the same as in that tag (compared in the source, not run
+on it). Before 2.11.0 the card merged two states, not eight.
 
 The response time panel on the Analytics page (`ResponseTimeWidget`, read through `AnalyticsStore::responseTimes()`)
 shows P50, P95, and P99 of two measures, **Total time** and **Origin time**, with the **Hostnames**, **Paths**,
@@ -686,8 +731,11 @@ Status: **implemented on `dev`, gates open** (24 December 2026). Admitted by the
 page and five pages. `tests/e2e/manual_compose_install.py` ran the small installation from its own page on three disposable
 hosts: 21 of 24 blocks, without cloning the repository, copying over SSH and changing swap. Its images were built before the
 ClickHouse and private network merges. Runtime store, host network mode, pooling, Octane and host removal were run by hand.
-**Not tested yet:** backup and restore, a real upgrade, database failover, a standby, the object store, the usage database,
-the packet filter, the shared cache, Lightning Stream, and real hardware.
+On 26 December 2026 `tests/e2e/manual_compose_backup.py` passed: backup, restore onto a control host that had lost its
+containers and volumes, and the single-node object store, which received one appended change. It found that the pages did not
+say how to find the snapshot ID after such a loss, and that the store's last two commands came too early; both are fixed.
+**Not tested yet:** a real upgrade, database failover, a standby, the distributed or an external object store, the usage
+database, the packet filter, the shared cache, Lightning Stream, and real hardware.
 
 | Field | Content |
 | --- | --- |
