@@ -227,7 +227,7 @@ const scenes: Scene[] = [
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
     {
         name: 'app-investigate-summary', panel: 'app', path: '/app/investigate', needs: investigate,
-        act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
+        act: async (page) => expect(page.getByTestId('investigate-summary-quiet')).toBeVisible(),
     },
     { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7', needs: investigate },
     { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { fields: [/Offer origin pools/] }, act: addPool, undo: deletePool },
