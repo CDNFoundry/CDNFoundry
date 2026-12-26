@@ -23,6 +23,8 @@ import statistics
 import subprocess
 import sys
 
+import yaml
+
 from response_time_queries import PASSWORD, isolated_store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,10 +35,12 @@ PAIR = ('edge_latency_hourly', 'edge_latency_daily')
 TRAFFIC = ('edge_traffic_hourly', 'edge_traffic_daily')
 SIZE_LIMIT = 0.25
 P95_LIMIT_MS = 1000
-CLICKHOUSE_MEMORY = '1g'
+# Both measurements run at the memory limit of the production ClickHouse service. ClickHouse starts one thread per free
+# gigabyte, so a smaller limit would time a server no installation runs, and a denser seed does not fit in one gigabyte.
+CLICKHOUSE_MEMORY = yaml.safe_load((ROOT / 'compose.prod.yml').read_text())['services']['clickhouse']['mem_limit']
 CHUNK_ROWS = 50_000
 SEED_HOURS = 2
-# Small blocks and one thread, so the seeding inserts and their materialized views stay inside that memory.
+# Small blocks and one thread, so the seeding inserts and their materialized views stay small in memory.
 INSERT_SETTINGS = ('--max_threads=1', '--max_block_size=8192', '--max_insert_block_size=65536', '--min_insert_block_size_bytes=33554432')
 
 PANEL = r"""
