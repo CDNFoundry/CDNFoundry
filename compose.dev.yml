@@ -218,6 +218,8 @@ services:
     logging: *bounded-logging
     <<: *core
     command: [php, artisan, horizon]
+    # The image stops with SIGQUIT, which Horizon ignores.
+    stop_signal: SIGTERM
     networks: [control, dns, telemetry]
     healthcheck:
       test: [CMD-SHELL, "php artisan horizon:status | grep -q running"]

@@ -2285,6 +2285,9 @@ func (c *client) heartbeat(sequence uint64) error {
 		payload["change_log_served_sequence"] = c.logServedSequence()
 		payload["change_log_shadow"] = c.logStatus()
 	}
+	if store := c.storeStatus(); store != nil {
+		payload["store"] = store
+	}
 	if c.purges != nil {
 		payload["purge_log_applied_sequence"] = c.purges.applied.Load()
 	}
