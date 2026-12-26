@@ -1315,15 +1315,21 @@ This stage removes the walls. Nothing else reaches the target without it.
   neither.
 - **Owner decision (19 December 2026):** measure Laravel Octane; ship it only as an optional mode, off by
   default, if it clearly lowers p95 latency. PHP-FPM stays the default.
-- **Status (in progress, 23 December 2026):** the optional `application` role is built, off by default, with its Fleet lifecycle
-  in the CLI and Fleet web, one elected scheduler and balancing at the gateway. In a local test with two nodes over IPv4 the
-  scheduler moved in 44 s and no request failed when the scheduler holder or a node was killed. Octane lowered p95 by
-  12 to 82 % on the measured paths at about five times the PHP memory; it is built as an optional mode, off by default,
-  switched per control or application node in the Fleet CLI and Fleet web, and not supported with a two-node control plane.
-  `tests/e2e/octane_mode.py` passes on real containers, including a stop while a request runs. **Not tested yet:** the
-  browser suite with Octane. **Not
-  tested yet:** a run on real hosts, the load at scale and Horizon sizing. **Not built:** automatic Valkey failover;
-  application nodes together with a two-node control plane.
+- **Status (26 December 2026): done, on containers.** The optional `application` role is built, off by default, with its
+  Fleet lifecycle in the CLI and Fleet web, one elected scheduler and balancing at the gateway. In a local test with two
+  nodes over IPv4 the scheduler moved in 44 s and no request failed when the scheduler holder or a node was killed.
+  Octane lowered p95 by 12 to 82 % on the measured paths at about five times the PHP memory; it is built as an optional
+  mode, off by default, switched per control or application node in the Fleet CLI and Fleet web.
+  `tests/e2e/octane_mode.py` passes on real containers, including a stop while a request runs. Application nodes and
+  Octane also work with a two-node control plane. `tests/e2e/control_ha.py --application --no-host-firewall` passed from
+  start to end on 26 December 2026, over IPv4, on one host that was also running other tests (load average 12 to 20):
+  `add-standby` took 315 s, killing the active node to a promoted and synced standby took 194 s (limit 300 s), and the
+  application node followed both the promotion and a planned switchover. An earlier full run needed 312 s for the
+  promotion, because Horizon was stopped with a signal it ignores and the lost node's application services were waited
+  for; both are fixed. A promotion now gives running application jobs 10 seconds, a planned switchover still lets them
+  finish. **Not run:** the control pair lab with `--octane`, over IPv6 with `--application`, or with the host firewall
+  step; and the browser suite with Octane. **Not tested yet:** a run on real hosts, the load at scale and Horizon sizing.
+  **Not built:** automatic Valkey failover.
 
   **Queue Valkey failover (25 December 2026): measured, not built.** `tests/e2e/valkey_failover.py` runs a design that
   Fleet does not install (three members, three Sentinels and a router) under real Laravel jobs. When the primary was cut
