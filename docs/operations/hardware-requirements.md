@@ -23,7 +23,7 @@ Each row is one node. Start here, then use the calculator below to size the edge
 | Application node (optional `core`, `web`, `horizon`, `scheduler`) | 2 vCPU, 4 GB RAM, 40 GB SSD | 4 vCPU, 8 GB RAM, 60 GB SSD | 0 or more | API requests and queued work. A production PHP process uses about 31 MiB, and the Horizon container is limited to 1.5 GB by default. See [Application nodes](application-nodes.md) |
 | [Octane mode](octane.md) (optional, on a control or application node) | Add 1 GB RAM to the host | Add 1 GB RAM to the host | Per node | **Measured** in a same-host test: the PHP container used 474 MiB against 97 MiB with PHP-FPM. The container is limited to 1 GB |
 | Database node (optional [failover](database-failover.md): standby, witness, or replica) | 2 vCPU, 4 GB RAM, 40 GB SSD | Standby and replica: the CPU, memory, and disk of the control node's database | 0, or 2 to 3 | A standby or replica holds a full copy and every commit waits for the standby's disk. A witness only votes |
-| Monitor node (Prometheus, Grafana, Loki, ClickHouse) | 4 vCPU, 8 GB RAM, 200 GB SSD | 8 vCPU, 16 GB RAM, 500 GB NVMe | 1 | Telemetry volume: about 49 bytes per request, so 100 requests per second on average is about 0.4 GB a day |
+| Monitor node (Prometheus, Grafana, Loki, ClickHouse) | 4 vCPU, 8 GB RAM, 200 GB SSD | 8 vCPU, 16 GB RAM, 500 GB NVMe | 1 | Telemetry volume: about 83 bytes per request from 2.12.0 on (estimate, see [telemetry storage](#control-plane)), so 100 requests per second on average is about 0.7 GB a day |
 | DNS node (DNSdist, PowerDNS) | 2 vCPU, 2 GB RAM, 20 GB SSD | 4 vCPU, 4 GB RAM, 40 GB SSD | 2 or more | Queries per second: about 12,000 with no loss on about 4 cores (DNSdist, PowerDNS and the Vector that takes the dnstap stream) |
 | Edge node (cells, gateway, agent) | 4 vCPU, 8 GB RAM, 50 GB SSD | 8 vCPU, 16 GB RAM, 100 GB NVMe | 2 or more | Requests per second and the WAF: about 275 per vCPU with the WAF off, 80 with it on |
 | Hub node (regional change log cache) | 2 vCPU, 2 GB RAM, 20 GB SSD | 2 vCPU, 4 GB RAM, 50 GB SSD | 2 per region with PoPs | The hub container is limited to 1 CPU and 512 MB, and its cache to 8 GiB on disk. Raise them with the PoPs it serves and the size of the change log |
@@ -105,7 +105,7 @@ What the staging measurements support:
 - **The control host is limited by CPU, not memory.** The 4 vCPU host averaged 58 % CPU at idle. The scheduler alone uses half a core to a full core.
 - **API capacity on that host was 7 to 10 requests per second.** That image built no Laravel caches, so every request spent about 90 ms of CPU starting the framework. A production container now builds them when it starts and a trivial request costs about 30 ms; API capacity has not been measured again. Moving ClickHouse and the DNS database off the control host also frees CPU for the API.
 - **Adding PHP workers did not help.** Add CPU, not workers.
-- **Telemetry storage:** about 49 bytes per request event and 24 bytes per DNS event, compressed. For 100 requests per second that is about 0.4 GB a day.
+- **Telemetry storage:** about 49 bytes per request event and 24 bytes per DNS event, compressed. For 100 requests per second that is about 0.4 GB a day. That was measured before 2.12.0, which adds sorted copies of a few columns for [Investigate](../guides/investigate.md): in a test with 10 million requests they made the stored request events 69 % larger. Plan about 0.7 GB a day for the same traffic (estimate). Request events are kept for 7 days.
 
 ## DNS at 50,000 domains
 

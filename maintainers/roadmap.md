@@ -21,7 +21,6 @@ admits it here, and the rules in `AGENTS.md` apply to every item.
 | Item | What is left |
 | --- | --- |
 | PERF-30: several application nodes | Working together with a standby control node, on containers |
-| FEAT-12: Investigate page | An administrator's search for a wide network or AS number within the 4 second budget. Not met at 10 million rows: owner decision on projections that store the events about three times, then a run on a quiet machine |
 | FEAT-8, 9, 10, 19, 20 and PERF-2, 22 | Local size, speed and render checks, the store's status in the edge report, and more of the manual installation guide run on containers |
 
 Then the release itself: the full check on `dev`, the README, a pull request into `main`, and the owner's signed tag.

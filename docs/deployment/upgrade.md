@@ -214,8 +214,13 @@ are coming from a release older than 2.3.0.
   for a new domain with another DNS node after the upgrade. See [DNS nodes](../operations/dns-nodes.md#add-a-node).
 - **Fleet:** check out `v2.12.0` in the Fleet checkout first, then upgrade as usual.
 - **Database:** the migrations add columns, tables and settings, and remove notices that no worker delivered.
-- **ClickHouse:** three migrations add search indexes, an hourly table of refused requests and one column. The reader account
-  gets access to the new table.
+- **ClickHouse:** the migrations add search indexes, sorted copies for searches, an hourly table of refused requests and one
+  column. The reader account gets access to the new table.
+- **ClickHouse disk space:** stored request events grow over the seven days after the upgrade, because each new one is also kept
+  in two sorted copies that [Investigate](../guides/investigate.md) searches. In a test with 10 million requests they took 69 %
+  more space. The copies are made also while Investigate is off. Check the free space on the ClickHouse host first: when less
+  than 15 % is free, the oldest telemetry is dropped. See
+  [Telemetry disk budget](../operations/runbooks.md#telemetry-disk-budget).
 - **Control and edges together:** security event counts after a cell restart, and limits behind trusted proxies, need both
   the control plane and the edge nodes on 2.12.0. A proxied wildcard record waits until every enabled edge can serve it.
 - **API tokens limited to domains:** review them. In 2.11.0 such a token could reach the other domains of its owner after

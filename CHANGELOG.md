@@ -44,8 +44,9 @@ single source of truth; `make version-check` enforces it.
 - **Investigate page.** It opens with the last 24 hours: how much was blocked and challenged against the day before, and by which
   clients, hostnames, networks and rules. One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
   decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
-  (DNS, registration, certificates) runs only when you ask for it. A very wide search can show some parts as unavailable; choose
-  a shorter time range or one domain. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
+  (DNS, registration, certificates) runs only when you ask for it. An administrator can search all
+  domains for a network or an AS number over 7 days. For that, new request events are also stored in two sorted copies, which
+  makes them about two thirds larger on disk, also while the page is off. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
 - **Origin pools.** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
   leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
   pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
