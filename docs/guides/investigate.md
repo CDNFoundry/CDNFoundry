@@ -75,12 +75,10 @@ it. The part after `?` is compared with public lists and is not stored or shown.
 The time range is 1 hour, 24 hours or 7 days. The default is 24 hours, and 7 days
 for a request ID.
 
-One case is shorter. When an administrator searches all domains for a network or an
-AS number, the report covers at most the last 24 hours, because a longer search can
-run past the query time limit. If you choose 7 days, the page says that it was cut to
-24 hours, and the API answers `"window": "24h"` with the reason in `window_note`. A
-single address, a request ID, a domain, a URL and every search by a domain user keep
-7 days.
+An administrator's search of all domains for a network or an AS number uses a sorted copy
+of the stored requests. Requests stored before the upgrade to 2.12.0 have no copy. In the
+first seven days after that upgrade, such a search over 7 days can run past the query time
+limit, and the page then says which parts are unavailable. Choose 24 hours until then.
 
 ## Who sees what
 

@@ -8,7 +8,6 @@ use App\Models\ClientReputation;
 use App\Models\Domain;
 use App\Models\User;
 use App\Support\AnalyticsStore;
-use App\Support\Investigate\Investigation;
 use App\Support\Investigate\Subject;
 use App\Support\PlatformSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,9 +33,7 @@ class InvestigateTest extends TestCase
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
             $this->queries[] = ['sql' => $request->body(), 'query' => $query];
 
-            return Http::response(str_contains($request->body(), 'AS first_seen')
-                ? '{"requests":"3","blocked":"1","errors":"0","sent_bytes":"10","addresses":"1","first_seen":"2026-01-01 00:00:00.000","last_seen":"2026-01-01 00:01:00.000"}'
-                : (str_contains($request->body(), 'toString(client_ip) AS value') ? '{"value":"198.51.100.7","requests":"2","blocked":"0"}'."\n".'{"value":"198.51.100.9","requests":"1","blocked":"1"}' : ''));
+            return Http::response(str_contains($request->body(), 'AS kind') ? $this->traffic($request->body()) : '');
         });
     }
 
@@ -112,27 +109,44 @@ class InvestigateTest extends TestCase
         $this->assertSame([['value' => '198.51.100.0/24', 'requests' => 3, 'blocked' => 1]], $this->getJson('/api/investigate?q=AS64500')->json('data.traffic.addresses'));
     }
 
-    public function test_a_network_or_as_number_over_all_domains_is_cut_to_a_day_and_says_why(): void
+    public function test_a_week_is_read_when_asked_for_and_a_wide_search_finds_its_newest_requests_in_the_sorted_copy(): void
     {
         [$admin, $user] = $this->accounts();
         $this->enable();
+
+        foreach (['198.51.100.0/24' => true, 'AS64500' => true, '198.51.100.7' => false, '0123456789abcdef0123' => false] as $value => $wide) {
+            foreach ([[$admin, $wide], [$user, false]] as [$viewer, $copy]) {
+                $this->queries = [];
+                $this->actingAs($viewer)->getJson("/api/investigate?q={$value}&window=7d")->assertOk()->assertJsonPath('data.window', '7d');
+                $query = $this->queries[0]['query'];
+                $this->assertEqualsWithDelta(7 * 86400, strtotime($query['param_to']) - strtotime($query['param_from']), 2, (string) $value);
+                $reads = array_values(array_filter($this->queries, fn (array $query): bool => str_contains($query['sql'], 'SELECT occurred_at, request_id')));
+                $this->assertCount(1, $reads);
+                $this->assertSame($copy, str_contains($reads[0]['sql'], '(domain_id, occurred_at) GLOBAL IN (SELECT domain_id, occurred_at FROM'), (string) $value);
+            }
+        }
+    }
+
+    public function test_one_read_gives_the_totals_and_only_the_breakdowns_that_say_something(): void
+    {
+        [$admin] = $this->accounts();
+        $this->enable();
         $this->actingAs($admin);
 
-        foreach (['198.51.100.0/24', 'AS64500'] as $value) {
+        foreach ([
+            '198.51.100.7' => ['domain_id', 'country', 'asn', 'path'],
+            '0123456789abcdef0123' => ['domain_id', 'country', 'asn', 'path', 'client_ip'],
+            '198.51.100.0/24' => ['domain_id', 'country', 'asn', 'path'],
+            'AS64500' => ['domain_id', 'country', 'path', 'client_ip'],
+            'https://mine.example.test/a' => ['country', 'asn', 'client_ip'],
+        ] as $value => $columns) {
             $this->queries = [];
-            $this->getJson("/api/investigate?q={$value}&window=7d")->assertOk()->assertJsonPath('data.window', '24h')
-                ->assertJsonPath('data.window_note', Investigation::SHORTENED);
-            $query = $this->queries[0]['query'];
-            $this->assertEqualsWithDelta(86400, strtotime($query['param_to']) - strtotime($query['param_from']), 2, $value);
-        }
-        // A day or less needs no note, and one address or request ID keeps its week.
-        $this->getJson('/api/investigate?q=AS64500&window=24h')->assertJsonPath('data.window_note', null);
-        foreach (['198.51.100.7', '0123456789abcdef0123'] as $value) {
-            $this->getJson("/api/investigate?q={$value}&window=7d")->assertJsonPath('data.window', '7d')->assertJsonPath('data.window_note', null);
-        }
-        // A domain user reads only their own domains, so the week stays, also for the network one address widens to.
-        foreach (['198.51.100.0/24', 'AS64500', '198.51.100.7'] as $value) {
-            $this->actingAs($user)->getJson("/api/investigate?q={$value}&window=7d")->assertJsonPath('data.window', '7d')->assertJsonPath('data.window_note', null);
+            $this->getJson('/api/investigate?q='.urlencode((string) $value))->assertOk()->assertJsonPath('data.traffic.totals.requests', 3);
+            $reads = array_values(array_filter($this->queries, fn (array $query): bool => str_contains($query['sql'], 'AS kind')));
+            $this->assertCount(1, $reads, (string) $value);
+            $this->assertStringContainsString('GROUP BY GROUPING SETS ((), ('.implode('), (', $columns).'))', $reads[0]['sql'], (string) $value);
+            // A group-by on many addresses and paths spills instead of running out of the query's memory.
+            $this->assertLessThan((int) $reads[0]['query']['max_memory_usage'], (int) $reads[0]['query']['max_bytes_before_external_group_by']);
         }
     }
 
@@ -153,7 +167,7 @@ class InvestigateTest extends TestCase
         foreach ($this->queries as $query) {
             $this->assertSame('['.$mine->id.']', $query['query']['param_domain_ids']);
             $this->assertArrayNotHasKey('param_subject_address', $query['query']);
-            $this->assertSame('198.51.100.', $query['query']['param_subject_start']);
+            $this->assertSame(['::ffff:198.51.100.0', '::ffff:198.51.100.255'], [$query['query']['param_subject_first'], $query['query']['param_subject_last']]);
         }
         $this->assertSame([$mine->name], array_column($report['ip_lists']['items'], 'domain'));
         $this->assertSame([$mine->name], array_column($report['rules']['items'], 'domain'));
@@ -164,20 +178,19 @@ class InvestigateTest extends TestCase
         $this->getJson('/api/investigate?q=2001:db8:abcd:1::9')->assertOk()->assertJsonPath('data.subject.value', '2001:db8:abcd::/48');
     }
 
-    public function test_an_ipv4_network_is_found_by_its_first_numbers_and_compared_as_numbers_only_when_it_ends_inside_one(): void
+    public function test_a_network_is_compared_as_numbers_by_the_expression_the_stored_copy_is_sorted_by(): void
     {
         $match = new \ReflectionMethod(AnalyticsStore::class, 'subjectMatch');
         $store = app(AnalyticsStore::class);
 
-        foreach (['10.0.0.0/8' => '10.', '198.51.0.0/16' => '198.51.', '198.51.100.0/24' => '198.51.100.'] as $network => $start) {
-            $this->assertSame(['startsWith(client_ip, {subject_start:String})', ['subject_start' => $start]], $match->invoke($store, Subject::parse($network)));
+        foreach ([
+            '10.0.0.0/8' => ['= 0', '::ffff:10.0.0.0', '::ffff:10.255.255.255'],
+            '198.51.96.0/20' => ['= 0', '::ffff:198.51.96.0', '::ffff:198.51.111.255'],
+            '2001:db8:abcd::/48' => ['> 0', '2001:db8:abcd::', '2001:db8:abcd:ffff:ffff:ffff:ffff:ffff'],
+        ] as $network => [$family, $first, $last]) {
+            $this->assertSame(["(position(client_ip, ':') {$family} AND toIPv6OrDefault(client_ip) BETWEEN toIPv6({subject_first:String}) AND toIPv6({subject_last:String}))",
+                ['subject_first' => $first, 'subject_last' => $last]], $match->invoke($store, Subject::parse($network)));
         }
-        [$sql, $parameters] = $match->invoke($store, Subject::parse('198.51.96.0/20'));
-        $this->assertStringContainsString('startsWith(client_ip, {subject_start:String}) AND ifNull(toIPv4OrNull(client_ip) BETWEEN', $sql);
-        $this->assertSame(['subject_start' => '198.51.', 'subject_first' => '198.51.96.0', 'subject_last' => '198.51.111.255'], $parameters);
-        [$sql, $parameters] = $match->invoke($store, Subject::parse('2001:db8:abcd::/48'));
-        $this->assertStringContainsString("position(client_ip, ':') > 0", $sql);
-        $this->assertArrayNotHasKey('subject_start', $parameters);
     }
 
     public function test_another_tenants_domain_answers_exactly_like_one_that_does_not_exist(): void
@@ -238,6 +251,19 @@ class InvestigateTest extends TestCase
         $this->getJson('/api/investigate?q=AS1')->assertOk();
         $this->getJson('/api/investigate?q=AS1')->assertStatus(429)->assertJsonPath('code', 'too_many_requests')->assertHeader('Retry-After');
         $this->actingAs($user)->getJson('/api/investigate?q=AS1')->assertOk();
+    }
+
+    /** The one answer that carries the totals and every asked breakdown, as ClickHouse returns it. */
+    private function traffic(string $sql): string
+    {
+        $row = fn (string $kind, string $value, int $requests, int $blocked): string => json_encode(['kind' => $kind, 'value' => $value, 'requests' => (string) $requests, 'blocked' => (string) $blocked,
+            'errors' => '0', 'sent_bytes' => '10', 'addresses' => '1', 'first_seen' => '2026-01-01 00:00:00.000', 'last_seen' => '2026-01-01 00:01:00.000']);
+        $rows = [$row('', '', 3, 1)];
+        if (str_contains($sql, "'client_ip'")) {
+            array_push($rows, $row('client_ip', '198.51.100.7', 2, 0), $row('client_ip', '198.51.100.9', 1, 1));
+        }
+
+        return implode("\n", $rows);
     }
 
     private function enable(array $values = []): void

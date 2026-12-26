@@ -39,23 +39,10 @@ final class Investigation
 
     public function __construct(private readonly PlatformSettings $settings, private readonly AnalyticsStore $store, private readonly GeoIpClassifier $geo) {}
 
-    /** Why a report covers less time than was asked for, said to the reader as it is. */
-    public const SHORTENED = 'A search of all domains for a network or an AS number covers at most the last 24 hours, because a longer one can run past the query time limit.';
-
-    /**
-     * The range a report reads. A network or AS number searched over every domain matches too much to read a week of it
-     * within the limits, so it is cut to a day. A single address, a request ID and anything read within domains keep a week.
-     *
-     * @return array{0: string, 1: ?string} the window, and why it is shorter than asked
-     */
-    public static function window(Subject $subject, bool $allDomains, ?string $asked): array
+    /** The range a report reads: the one asked for, or the default of the subject. */
+    public static function window(Subject $subject, ?string $asked): string
     {
-        $window = isset(self::WINDOW_SECONDS[$asked]) ? $asked : self::defaultWindow($subject);
-        if ($window === '7d' && $allDomains && ($subject->type === 'network' || $subject->type === 'asn')) {
-            return ['24h', self::SHORTENED];
-        }
-
-        return [$window, null];
+        return isset(self::WINDOW_SECONDS[$asked]) ? $asked : self::defaultWindow($subject);
     }
 
     public static function enabled(): bool
@@ -81,7 +68,7 @@ final class Investigation
         $viewer = new Viewer($user);
         // A viewer of masked logs searches the masked network, never one address of it.
         $subject = $viewer->platform ? $asked : $asked->masked();
-        [$window, $shortened] = self::window($subject, $viewer->platform, $window);
+        $window = self::window($subject, $window);
         if ($viewer->platform && $subject->narrowerThanMask()) {
             AuditLog::record($user, 'investigate.address_searched', null, ['value' => $subject->value, 'window' => $window], $ipAddress);
         }
@@ -98,7 +85,7 @@ final class Investigation
                 'type' => $subject->type, 'value' => $subject->value, 'label' => Subject::LABELS[$subject->type],
                 'widened_from' => $subject->value === $asked->value ? null : $asked->value,
             ],
-            'window' => $window, 'window_note' => $shortened, 'from' => $range['from']->toIso8601String(), 'to' => $range['to']->toIso8601String(),
+            'window' => $window, 'from' => $range['from']->toIso8601String(), 'to' => $range['to']->toIso8601String(),
             'address' => $subject->isNetwork() ? $this->location($subject) : null,
             'domain' => $subject->host === null ? null : ($domain === null ? null : ['id' => (int) $domain->getKey(), 'name' => $domain->name, 'hostname' => $subject->host]),
             ...$this->traffic($scope, $range, $subject, $readable),
@@ -150,17 +137,19 @@ final class Investigation
             }
         };
         $traffic = $part(function () use ($store, $scope, $range, $subject): array {
-            $result = ['totals' => $store->subjectTotals($scope, $range, $subject)];
-            foreach (['domains' => 'domain_id', 'countries' => 'country', 'asns' => 'asn', 'paths' => 'path', 'addresses' => 'client_ip'] as $name => $column) {
-                // A breakdown of the subject's own value would only repeat it.
-                $repeats = match ($column) {
-                    'domain_id' => $scope instanceof Domain,
-                    'asn' => $subject->type === 'asn',
-                    'path' => $subject->type === 'url',
-                    'client_ip' => $subject->isNetwork(),
-                    default => false,
-                };
-                $result[$name] = $repeats || $result['totals']['requests'] === 0 ? [] : $store->subjectBreakdown($scope, $range, $subject, $column);
+            $columns = ['domains' => 'domain_id', 'countries' => 'country', 'asns' => 'asn', 'paths' => 'path', 'addresses' => 'client_ip'];
+            // A breakdown of the subject's own value would only repeat it.
+            $asked = array_values(array_filter($columns, fn (string $column): bool => ! match ($column) {
+                'domain_id' => $scope instanceof Domain,
+                'asn' => $subject->type === 'asn',
+                'path' => $subject->type === 'url',
+                'client_ip' => $subject->isNetwork(),
+                default => false,
+            }));
+            ['totals' => $totals, 'breakdowns' => $breakdowns] = $store->subjectTraffic($scope, $range, $subject, $asked);
+            $result = ['totals' => $totals];
+            foreach ($columns as $name => $column) {
+                $result[$name] = $breakdowns[$column] ?? [];
             }
             $names = $this->domainNames(array_column($result['domains'], 'value'));
             $result['domains'] = array_map(fn (array $row): array => ['domain_id' => (int) $row['value'], 'name' => $names[(int) $row['value']] ?? 'Removed domain', 'requests' => $row['requests'], 'blocked' => $row['blocked']], $result['domains']);

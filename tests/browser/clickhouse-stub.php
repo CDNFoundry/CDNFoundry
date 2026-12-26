@@ -30,13 +30,15 @@ if ($summary !== null) {
 
 // Investigate: totals, the five breakdowns, the decisions and two requests of whatever subject was searched.
 $investigate = match (true) {
-    str_contains($sql, 'uniq(client_ip) AS addresses') => [['requests' => '4312', 'blocked' => '3980', 'errors' => '12', 'sent_bytes' => '7340032', 'addresses' => '1',
-        'first_seen' => gmdate('Y-m-d H:i:s.000', time() - 7200), 'last_seen' => gmdate('Y-m-d H:i:s.000', time() - 60)]],
-    preg_match('/^SELECT toString\((domain_id|country|asn|path|client_ip)\) AS value/', $sql, $column) === 1 => array_map(
-        fn (array $row): array => ['value' => $row[0], 'requests' => $row[1], 'blocked' => $row[2]],
-        ['domain_id' => [['1', '4300', '3980'], ['999999', '12', '0']], 'country' => [['DE', '4300', '3980'], ['ZZ', '12', '0']], 'asn' => [['64500', '4312', '3980']],
-            'path' => [['/wp-login.php', '3980', '3980'], ['/downloads/releases/2026/an-exceptionally-long-file-name-that-keeps-going-past-the-column-width.tar.zst', '332', '0']],
-            'client_ip' => [['198.51.100.7', '4312', '3980']]][$column[1]]),
+    // One query answers the totals (an empty kind) and every breakdown it groups by.
+    str_contains($sql, 'uniq(client_ip) AS addresses') => array_merge(...array_map(
+        fn (string $kind, array $rows): array => $kind !== '' && ! str_contains($sql, "({$kind})") ? [] : array_map(
+            fn (array $row): array => ['kind' => $kind, 'value' => $row[0], 'requests' => $row[1], 'blocked' => $row[2], 'errors' => '12', 'sent_bytes' => '7340032', 'addresses' => '1',
+                'first_seen' => gmdate('Y-m-d H:i:s.000', time() - 7200), 'last_seen' => gmdate('Y-m-d H:i:s.000', time() - 60)], $rows),
+        ['', 'domain_id', 'country', 'asn', 'path', 'client_ip'],
+        [[['', '4312', '3980']], [['1', '4300', '3980'], ['999999', '12', '0']], [['DE', '4300', '3980'], ['ZZ', '12', '0']], [['64500', '4312', '3980']],
+            [['/wp-login.php', '3980', '3980'], ['/downloads/releases/2026/an-exceptionally-long-file-name-that-keeps-going-past-the-column-width.tar.zst', '332', '0']],
+            [['198.51.100.7', '4312', '3980']]])),
     str_contains($sql, 'SELECT security_action, security_reason, security_rule, shadow_rule, domain_id') => [
         ['security_action' => 'block', 'security_reason' => 'custom_rule_block', 'security_rule' => 'r1', 'shadow_rule' => '', 'domain_id' => 1, 'requests' => '3980'],
         ['security_action' => 'allow', 'security_reason' => '', 'security_rule' => '', 'shadow_rule' => 'r2', 'domain_id' => 1, 'requests' => '40']],

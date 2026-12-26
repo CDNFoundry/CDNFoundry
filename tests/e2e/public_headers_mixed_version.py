@@ -12,6 +12,7 @@ The old image is built from the commit before the public headers (the `PRE_PUBLI
 import http.client
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,8 +73,9 @@ def main() -> None:
         (temporary / "runtime.json").write_text(json.dumps({"schema_version": 1, "sequence": 4, "generation_id": "e2e-mixed-headers-1", "certificates": {}, "hosts": hosts}))
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=mixed.test", "-keyout", str(temporary / "tls.key"), "-out", str(temporary / "tls.crt"))
         main_conf = run("docker", "run", "--rm", "--entrypoint", "cat", OLD_IMAGE, "/usr/local/openresty/nginx/conf/nginx.conf").stdout
-        logged = main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json if=$cdn_log_weight;", "access_log /dev/stdout edge_json;")
-        assert logged != main_conf
+        # The old image logs every request; only a newer one carries a sampling condition on this line.
+        logged, replaced = re.subn(r"access_log syslog:server=vector:9000,[^;]* edge_json[^;]*;", "access_log /dev/stdout edge_json;", main_conf)
+        assert replaced > 0, "the old image has no edge access log line"
         (temporary / "nginx.conf").write_text(logged)
         for item in temporary.iterdir():
             item.chmod(0o644)

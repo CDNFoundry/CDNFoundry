@@ -47,7 +47,7 @@ their documented bounds. The per-user and per-domain caps are under
 | Upload scanning | 10 paths per domain; 50 files and 8 MiB per request; 8 concurrent scans per cell, 4 per domain |
 | Security rules | 1,000 per domain (lower with `security_rules_per_domain`), 500 per import, 5 conditions per rule, 100 values per list condition, 20 rate-limit rules (ceiling 50) |
 | Usage export | 10,000 rows |
-| Investigate | 20 searches per user per minute (setting), ranges up to 7 days (24 hours for a network or AS number searched over all domains), 4 s shared by the stored-event parts of one report, 50 requests in a report, 100,000 IP list entries and 2,000 rules compared |
+| Investigate | 20 searches per user per minute (setting), ranges up to 7 days, 4 s shared by the stored-event parts of one report, 50 requests in a report, 100,000 IP list entries and 2,000 rules compared |
 | Investigate summary | The last 24 hours, compared with the day before. Five values in each table, 4 s shared by its queries, an answer kept 60 s for each set of domains (15 s when a part is missing). It does not count as a search |
 | Outside domain lookup | 5 per user per minute (setting), 30 for the platform; one at a time on the platform, about 30 s for each, at most 2 minutes of waiting; 10 certificates; a 2 MB certificate answer |
 | Public threat lists | Download: 60 s; 8 MB for Tor and DROP, 32 MB per Phishing.Database file; at most 1,500,000 entries per list |

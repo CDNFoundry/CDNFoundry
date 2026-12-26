@@ -725,50 +725,59 @@ final class AnalyticsStore
     /** Columns an investigation breaks its requests down by. */
     public const SUBJECT_BREAKDOWNS = ['domain_id', 'country', 'asn', 'path', 'client_ip'];
 
-    /**
-     * Totals of the requests one investigated subject made or received, in one bounded window of stored events. The
-     * domains are the viewer's scope: null for the whole platform, an empty list for none.
-     *
-     * @param  Domain|array<int, Domain>|null  $domain
-     * @return array{requests: int, blocked: int, errors: int, bytes_sent: int, addresses: int, first_seen: ?string, last_seen: ?string}
-     */
-    public function subjectTotals(Domain|array|null $domain, array $range, Subject $subject): array
-    {
-        [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
-        $row = $this->query('SELECT '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked, '
-            .RawRequestRows::count($weighted, 'status >= 500').' AS errors, '.RawRequestRows::sum($weighted, 'bytes_sent').' AS sent_bytes, uniq(client_ip) AS addresses, '
-            ."toString(min(occurred_at)) AS first_seen, toString(max(occurred_at)) AS last_seen FROM {$source}", $parameters)[0] ?? [];
-        $requests = (int) ($row['requests'] ?? 0);
+    /** Addresses read before they are masked and added together. */
+    private const SUBJECT_ADDRESSES = 200;
 
-        return ['requests' => $requests, 'blocked' => (int) ($row['blocked'] ?? 0), 'errors' => (int) ($row['errors'] ?? 0), 'bytes_sent' => (int) ($row['sent_bytes'] ?? 0),
-            'addresses' => (int) ($row['addresses'] ?? 0), 'first_seen' => $requests > 0 ? (string) $row['first_seen'] : null, 'last_seen' => $requests > 0 ? (string) $row['last_seen'] : null];
-    }
+    /** A grouping of more distinct addresses and paths than this memory holds spills to disk instead of failing. */
+    private const SUBJECT_SPILL_BYTES = 67_108_864;
 
     /**
-     * The most frequent values of one column among a subject's requests. Client addresses are masked before they are
-     * returned, and addresses of one masked network are added together.
+     * Totals of the requests one investigated subject made or received in one bounded window of stored events, and the most
+     * frequent values of the asked columns, from one read of those events. The domains are the viewer's scope: null for the
+     * whole platform, an empty list for none. Client addresses are masked before they are returned, and addresses of one
+     * masked network are added together.
      *
      * @param  Domain|array<int, Domain>|null  $domain
-     * @param  value-of<self::SUBJECT_BREAKDOWNS>  $column
-     * @return list<array{value: string, requests: int, blocked: int}>
+     * @param  list<value-of<self::SUBJECT_BREAKDOWNS>>  $columns
+     * @return array{totals: array{requests: int, blocked: int, errors: int, bytes_sent: int, addresses: int, first_seen: ?string, last_seen: ?string}, breakdowns: array<string, list<array{value: string, requests: int, blocked: int}>>}
      */
-    public function subjectBreakdown(Domain|array|null $domain, array $range, Subject $subject, string $column): array
+    public function subjectTraffic(Domain|array|null $domain, array $range, Subject $subject, array $columns): array
     {
-        abort_unless(in_array($column, self::SUBJECT_BREAKDOWNS, true), 422);
+        abort_unless(array_diff($columns, self::SUBJECT_BREAKDOWNS) === [], 422);
         [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
-        $addresses = $column === 'client_ip';
-        $rows = $this->query("SELECT toString({$column}) AS value, ".RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked '
-            ."FROM {$source} GROUP BY value ORDER BY requests DESC, value LIMIT {limit:UInt16}", [...$parameters, 'limit' => $addresses ? 200 : self::SUBJECT_TOP]);
-        $merged = [];
+        // One grouping without a column is the totals; a value that belongs to a grouping has its column as the kind.
+        $sets = implode(', ', ['()', ...array_map(fn (string $column): string => "({$column})", $columns)]);
+        $pick = fn (callable $value): string => $columns === [] ? "''" : 'multiIf('.implode(', ', array_map(fn (string $column): string => "grouping({$column}) = 1, ".$value($column), $columns)).", '')";
+        $rows = $this->query('SELECT '.$pick(fn (string $column): string => "'{$column}'").' AS kind, '.$pick(fn (string $column): string => "toString({$column})").' AS value, '
+            .RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked, '.RawRequestRows::count($weighted, 'status >= 500').' AS errors, '
+            .RawRequestRows::sum($weighted, 'bytes_sent').' AS sent_bytes, uniq(client_ip) AS addresses, toString(min(occurred_at)) AS first_seen, toString(max(occurred_at)) AS last_seen '
+            ."FROM {$source} GROUP BY GROUPING SETS ({$sets}) ORDER BY requests DESC, value LIMIT {limit:UInt16} BY kind",
+            [...$parameters, 'limit' => self::SUBJECT_ADDRESSES], ['max_bytes_before_external_group_by' => self::SUBJECT_SPILL_BYTES, 'max_bytes_before_external_sort' => self::SUBJECT_SPILL_BYTES,
+                'force_grouping_standard_compatibility' => 0]);
+
+        $totals = ['requests' => 0, 'blocked' => 0, 'errors' => 0, 'bytes_sent' => 0, 'addresses' => 0, 'first_seen' => null, 'last_seen' => null];
+        $breakdowns = array_fill_keys($columns, []);
         foreach ($rows as $row) {
-            $value = $addresses ? $this->maskAddress((string) $row['value']) : (string) $row['value'];
-            $merged[$value] ??= ['value' => $value, 'requests' => 0, 'blocked' => 0];
-            $merged[$value]['requests'] += (int) $row['requests'];
-            $merged[$value]['blocked'] += (int) $row['blocked'];
-        }
-        usort($merged, fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
+            if ((int) $row['requests'] === 0) {
+                continue;
+            }
+            if ($row['kind'] === '') {
+                $totals = ['requests' => (int) $row['requests'], 'blocked' => (int) $row['blocked'], 'errors' => (int) $row['errors'], 'bytes_sent' => (int) $row['sent_bytes'],
+                    'addresses' => (int) $row['addresses'], 'first_seen' => (string) $row['first_seen'], 'last_seen' => (string) $row['last_seen']];
 
-        return array_slice($merged, 0, self::SUBJECT_TOP);
+                continue;
+            }
+            $value = $row['kind'] === 'client_ip' ? $this->maskAddress((string) $row['value']) : (string) $row['value'];
+            $breakdowns[$row['kind']][$value] ??= ['value' => $value, 'requests' => 0, 'blocked' => 0];
+            $breakdowns[$row['kind']][$value]['requests'] += (int) $row['requests'];
+            $breakdowns[$row['kind']][$value]['blocked'] += (int) $row['blocked'];
+        }
+
+        return ['totals' => $totals, 'breakdowns' => array_map(function (array $values): array {
+            usort($values, fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
+
+            return array_slice($values, 0, self::SUBJECT_TOP);
+        }, $breakdowns)];
     }
 
     /**
@@ -797,6 +806,11 @@ final class AnalyticsStore
     public function subjectRequests(Domain|array|null $domain, array $range, Subject $subject): array
     {
         [$source, $parameters] = $this->subjectSource($domain, $range, $subject);
+        if ($domain === null && in_array($subject->type, ['network', 'asn'], true)) {
+            // The sorted copies of the events hold no request ID, so the newest rows are found there and then read by the table's key.
+            $newest = "(domain_id, occurred_at) GLOBAL IN (SELECT domain_id, occurred_at FROM {$source} ORDER BY occurred_at DESC LIMIT {limit:UInt16} WITH TIES)";
+            $source = str_replace('cdnf.edge_events WHERE', "cdnf.edge_events PREWHERE {$newest} WHERE", $source);
+        }
         $rows = $this->query('SELECT occurred_at, request_id, domain_id, hostname, method, path, status, security_action, security_reason, security_rule, client_ip, country, asn '
             ."FROM {$source} ORDER BY occurred_at DESC, event_id DESC LIMIT {limit:UInt16}", [...$parameters, 'limit' => self::SUBJECT_EVENTS]);
 
@@ -846,21 +860,12 @@ final class AnalyticsStore
         }
         if ($subject->type === 'network') {
             [$first, $last] = $subject->bounds();
-            $convert = $subject->family() === 4 ? 'toIPv4' : 'toIPv6';
-            $inside = "ifNull({$convert}OrNull(client_ip) BETWEEN {$convert}({subject_first:String}) AND {$convert}({subject_last:String}), 0)";
+            // The stored events have a copy sorted by this expression, in which an IPv4 address is an IPv4-mapped IPv6 one.
+            $mapped = $subject->family() === 4 ? '::ffff:' : '';
+            $family = $subject->family() === 4 ? "position(client_ip, ':') = 0" : "position(client_ip, ':') > 0";
 
-            $bounds = ['subject_first' => $first, 'subject_last' => $last];
-            if ($subject->family() === 6) {
-                return ["(position(client_ip, ':') > 0 AND {$inside})", $bounds];
-            }
-            // Comparing the first numbers as text is far cheaper than reading every stored address, and exact when the prefix ends there.
-            $octets = intdiv($subject->prefix(), 8);
-            $start = ['subject_start' => implode('.', array_slice(explode('.', $first), 0, $octets)).'.'];
-            if ($subject->prefix() % 8 === 0) {
-                return ['startsWith(client_ip, {subject_start:String})', $start];
-            }
-
-            return ["(startsWith(client_ip, {subject_start:String}) AND {$inside})", [...$start, ...$bounds]];
+            return ["({$family} AND toIPv6OrDefault(client_ip) BETWEEN toIPv6({subject_first:String}) AND toIPv6({subject_last:String}))",
+                ['subject_first' => $mapped.$first, 'subject_last' => $mapped.$last]];
         }
 
         return match ($subject->type) {

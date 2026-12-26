@@ -182,7 +182,7 @@ ClickHouse materialized views roll raw events into smaller tables as they arrive
 
 | Rollup | Groups by | Kept |
 | --- | --- | --- |
-| Raw `edge_events` and `dns_events` | one row per event | 7 days |
+| Raw `edge_events` and `dns_events` | one row per event. `edge_events` also holds two sorted copies of the columns an [Investigate](../guides/investigate.md) search adds up, one by client address (`by_client`) and one by network number (`by_asn`); ClickHouse chooses them by itself, and they are deleted with the events | 7 days |
 | Edge hourly (`edge_hourly`) | domain, hour, hostname, status, cache status, geography, edge | 400 days |
 | Edge daily (`edge_daily`) | the same keys, per day | 3 years |
 | Compression hourly (`edge_compression_hourly`) | domain, hour, encoding, profile, fallback. Counters: requests, compressed bytes and the identity bytes they stand for. The platform compression view reads it. It has no backfill, so history starts at the hour it was created | 400 days |

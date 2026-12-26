@@ -20,7 +20,6 @@ admits it here, and the rules in `AGENTS.md` apply to every item.
 
 | Item | What is left |
 | --- | --- |
-| FEAT-12: Investigate page | An administrator's search for a wide network or AS number within the 4 second budget |
 | FEAT-8: response time breakdown | **Not met:** the latency rollups are 76 to 87 % of the traffic rollups (limit 25 %), and a 30-day view of 5,000 domains or the platform does not answer (limit 1 s at P95) |
 | FEAT-9: Fleet web and live topology | Running `topology-scale.spec.ts`, the render of 200 edges |
 | FEAT-19: manual installation guide | On containers: a real upgrade, database failover, a standby, the distributed object store, the usage database, the packet filter, the shared cache and Lightning Stream |

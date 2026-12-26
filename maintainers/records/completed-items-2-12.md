@@ -535,9 +535,27 @@ failed visitor requests, scheduled health checks only report, and a slow origin 
 
 Status: **implemented on `dev`, off by default** (24 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23,
 without URL scanning. Own data, public threat lists and outside domain lookups are built. By owner decision all stored-event
-parts of one search share one 4 s ClickHouse budget, so at 10 million rows an administrator's network search over all domains
-can show parts as unavailable; such a search reaches back 24 hours. The browser spec passed in both themes and widths
+parts of one search share one 4 s ClickHouse budget, and a part that does not fit is shown as unavailable. The browser spec passed in both themes and widths
 (25 December 2026), and the handbook shows it.
+
+**Wide searches and the 4 second budget (26 December 2026): met over 7 days.** An administrator's search of all domains for an
+IPv4 /24, an IPv6 /48 or an AS number no longer stops at 24 hours. Measured with `investigate_query_cost.py`, 10 million stored
+requests over 7 days, 5 repeats of every search, ClickHouse with 1 GB and 2 CPUs, load average 7 to 8 on 32 threads; every part answered:
+
+| 7 day search by an administrator | Median | Worst |
+| --- | --- | --- |
+| IPv4 /24 | 972 ms | 1,503 ms |
+| IPv6 /48 | 962 ms | 1,489 ms |
+| AS number | 760 ms | 1,551 ms |
+
+- How: two ClickHouse projections of the stored events, by client address and by AS number, with blocks of 1,024 rows; totals and
+  breakdowns from one scan with `GROUPING SETS`; and the newest requests found in the projection, then read by the table's key.
+- Cost: the stored request events grew from 594 MB to 1,004 MB (69 %), on every installation, also with Investigate off. An index
+  only projection cost about 30 % and missed the budget (7 to 11 s for one 7 day query). Dropping the projections takes it back.
+- Not covered: events stored before the upgrade have no projection, so a 7 day search can miss parts in the first week. An earlier
+  run at load 12 to 31, right after loading with 149 unmerged parts and the coarser blocks, failed.
+- `investigate_parity.py` compared the one scan with one query for each table in 87 cases and every figure was equal. The reads on a
+  cluster are in `clickhouse_cluster_queries.php`; `clickhouse_cluster.py` has not run since they were added.
 
 Today the data is spread over request logs, security events, IP lists, analytics and the shadow client reputation, which
 administrators read through the API only. No screen answers "who is this and what did it do".

@@ -28,7 +28,7 @@ class AnalyticsRollupGuardTest extends TestCase
      * Investigate looks up one value in stored events across the viewer's domains by design. Its window is at most seven days
      * (24 hours for a network or AS number over all domains, see InvestigateTest), with a row limit and a shared time budget.
      */
-    private const INVESTIGATION = ['subjectTotals', 'subjectBreakdown', 'subjectDecisions', 'subjectRequests', 'subjectDnsQueries'];
+    private const INVESTIGATION = ['subjectTraffic', 'subjectDecisions', 'subjectRequests', 'subjectDnsQueries'];
 
     private const RAW_TABLES = ['cdnf.edge_events', 'cdnf.dns_events'];
 

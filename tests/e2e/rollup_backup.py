@@ -71,7 +71,7 @@ def main() -> int:
     arguments = parser.parse_args()
     CORE = arguments.core_image
     if arguments.build_image:
-        docker('build', '--target', 'production', '-t', CORE, str(ROOT / 'core'))
+        docker('build', '--target', 'production', '--build-context', f"assistant-docs={ROOT / 'docs'}", '-t', CORE, str(ROOT / 'core'))
     CORE = docker('image', 'inspect', '--format', '{{.Id}}', CORE).stdout.strip()
     directory = pathlib.Path(tempfile.mkdtemp(prefix="cdnf-rollup-"))
     directory.chmod(0o755)
