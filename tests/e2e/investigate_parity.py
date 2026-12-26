@@ -138,10 +138,7 @@ def main() -> None:
         cost.clickhouse('', stdin=(cost.ROOT / 'docker/clickhouse/init.sql').read_text())
         cost.clickhouse(SEED)
         request = cost.clickhouse("SELECT request_id FROM cdnf.edge_events WHERE domain_id = 2 AND event_type = 'request' ORDER BY request_id LIMIT 1")
-        cost.run(*cost.COMPOSE, 'run', '-d', '--no-deps', '--name', CORE, '-e', f'CLICKHOUSE_URL=http://{CLICKHOUSE}:8123', '-e', 'CLICKHOUSE_USER=cdnf',
-                 '-e', f'CLICKHOUSE_PASSWORD={cost.PASSWORD}', '-e', 'CLICKHOUSE_CLUSTER=', '--entrypoint', 'sleep', 'core', '600')
-        cost.run('docker', 'update', '--memory', '768m', '--memory-swap', '768m', '--cpus', '2', CORE)
-        cost.run('docker', 'network', 'connect', NETWORK, CORE)
+        cost.start_core(CORE, NETWORK, CLICKHOUSE)
         result = cost.run('docker', 'exec', CORE, 'php', 'artisan', 'tinker', '--execute', PHP.replace('%(request)s', request), check=False)
         lines = [line for line in result.stdout.splitlines() if line.startswith(('PARITY ', 'DIFFERENT '))]
         assert len(lines) == 1 and lines[0].startswith('PARITY '), (lines[:1], result.stdout[-3000:], result.stderr[-3000:])

@@ -11,6 +11,7 @@ use App\Models\Domain;
 use App\Models\Operation;
 use App\Support\ServedZonePublisher;
 use App\Support\AnalyticsStore;
+use App\Support\Investigate\Subject;
 use App\Support\TelemetryDiskBudget;
 use Carbon\CarbonImmutable;
 
@@ -72,6 +73,11 @@ $calls += [
     'top blocked' => fn () => $store->topBlocked($domain, $raw, 'path'),
     'blocked breakdown' => fn () => $store->blockedBreakdown($domain, $raw, 'security_rule'),
     'false positives' => fn () => $store->falsePositiveCandidates($domain, $raw),
+    // Over every domain, these read the sorted copies of the local tables and look their newest rows up on every shard.
+    'subject traffic network' => fn () => $store->subjectTraffic(null, $raw, Subject::parse('198.51.100.0/24'), ['domain_id', 'country', 'asn', 'path']),
+    'subject requests network' => fn () => $store->subjectRequests(null, $raw, Subject::parse('198.51.100.0/24')),
+    'subject requests as number' => fn () => $store->subjectRequests(null, $raw, Subject::parse('AS64500')),
+    'subject decisions' => fn () => $store->subjectDecisions(null, $raw, Subject::parse('AS64500')),
     'usage interval' => fn () => $store->usageInterval($from, $to, [701]),
     'usage by domain' => fn () => $store->usageByDomain($from, $to),
     'usage by region' => fn () => $store->usageByRegion($from, $to),

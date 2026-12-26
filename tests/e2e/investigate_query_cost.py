@@ -4,7 +4,7 @@
 Starts a throwaway ClickHouse (1 GB, 2 CPUs) on its own network, applies docker/clickhouse/init.sql, stores generated requests
 of 1,000 domains spread over 7 days, and builds real reports through App\\Support\\Investigate\\Investigation with the shipped
 limits, as an administrator and as a domain user. The report decides which cases exist: a domain user's address is widened to
-the masked network, a URL or domain is read in one domain, and a network or AS number over all domains is cut to 24 hours.
+the masked network, and a URL or domain is read in one domain.
 Each query's rows, time and memory come from ClickHouse's query log. It requires that every part of every report answers, and
 that the searches for one address or one request ID read under a tenth of the table per query. The development stack is only
 used for the core image; no development data is read or written.
@@ -27,6 +27,7 @@ import json
 from pathlib import Path
 import statistics
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -102,6 +103,16 @@ def clickhouse(sql: str, stdin: str | None = None) -> str:
     return run('docker', 'exec', '-i', CLICKHOUSE, 'clickhouse-client', '--user', 'cdnf', '--password', PASSWORD, '--multiquery', *query, stdin=stdin).stdout.strip()
 
 
+def start_core(name: str, network: str, server: str) -> None:
+    """The application on the run's own network only, so it needs no free address on a development network."""
+    with tempfile.NamedTemporaryFile('w', suffix='.yml') as override:
+        override.write(f"services: {{core: {{networks: !override [run]}}}}\nnetworks: {{run: {{external: true, name: {network}}}}}\n")
+        override.flush()
+        run(*COMPOSE, '-f', override.name, 'run', '-d', '--no-deps', '--name', name, '-e', f'CLICKHOUSE_URL=http://{server}:8123', '-e', 'CLICKHOUSE_USER=cdnf',
+            '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_CLUSTER=', '--entrypoint', 'sleep', 'core', '5400')
+    run('docker', 'update', '--memory', '768m', '--memory-swap', '768m', '--cpus', '2', name)
+
+
 def image() -> str:
     for line in (ROOT / 'compose.dev.yml').read_text().splitlines():
         if line.strip().startswith('image: clickhouse/clickhouse-server:'):
@@ -142,8 +153,11 @@ def wait_for_clickhouse() -> None:
 def settle() -> None:
     """Wait for the background merges of the inserts to finish, as they do between the inserts of a day."""
     deadline = time.monotonic() + 600
-    while int(clickhouse('SELECT count() FROM system.merges')) > 0 and time.monotonic() < deadline:
-        time.sleep(2)
+    idle = 0
+    # One idle moment is not the end: the next merge is chosen a few seconds after the last one.
+    while idle < 4 and time.monotonic() < deadline:
+        idle = idle + 1 if int(clickhouse('SELECT count() FROM system.merges')) == 0 else 0
+        time.sleep(3)
 
 
 def settle_and_limit() -> None:
@@ -195,6 +209,7 @@ def main() -> None:
         run('docker', 'network', 'create', NETWORK)
         run('docker', 'run', '-d', '--name', CLICKHOUSE, '--network', NETWORK, '--memory', '3g' if options.one_day else '1g', '--cpus', '2', '--ulimit', 'nofile=262144:262144',
             '-e', 'CLICKHOUSE_USER=cdnf', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1', image())
+        start_core(CORE, NETWORK, CLICKHOUSE)
         wait_for_clickhouse()
         clickhouse('', stdin=(ROOT / 'docker/clickhouse/init.sql').read_text())
         if options.index_granularity:
@@ -232,10 +247,6 @@ def main() -> None:
         network = address.rsplit('.', 1)[0] + '.0/24'
         address6 = clickhouse("SELECT client_ip FROM cdnf.edge_events WHERE domain_id = 7 AND position(client_ip, ':') > 0 ORDER BY request_id LIMIT 1")
         network6 = str(ipaddress.ip_network(f'{address6}/48', strict=False))
-        run(*COMPOSE, 'run', '-d', '--no-deps', '--name', CORE, '-e', f'CLICKHOUSE_URL=http://{CLICKHOUSE}:8123', '-e', 'CLICKHOUSE_USER=cdnf',
-            '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_CLUSTER=', '--entrypoint', 'sleep', 'core', '1800')
-        run('docker', 'update', '--memory', '768m', '--memory-swap', '768m', '--cpus', '2', CORE)
-        run('docker', 'network', 'connect', NETWORK, CORE)
         clickhouse('SYSTEM FLUSH LOGS')
         result = run('docker', 'exec', CORE, 'php', 'artisan', 'tinker', '--execute', PHP % {'address': address, 'network': network, 'request': request, 'network6': network6, 'repeats': options.repeats,
                                                                               'one_day': 'true' if options.one_day else 'false'}, check=False)
