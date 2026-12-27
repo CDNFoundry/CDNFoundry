@@ -24,6 +24,26 @@
   },
   {
    "ecosystem": "composer",
+   "from": "3.15.2",
+   "id": "GHSA-3hfg-7jjg-93f8",
+   "package": "nesbot/carbon",
+   "severity": "LOW",
+   "source": "Packagist",
+   "to": "3.17.0",
+   "url": "https://github.com/CarbonPHP/carbon/security/advisories/GHSA-3hfg-7jjg-93f8"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "3.15.2",
+   "id": "GHSA-5cvh-686p-h46c",
+   "package": "nesbot/carbon",
+   "severity": "MEDIUM",
+   "source": "Packagist",
+   "to": "3.17.0",
+   "url": "https://github.com/CarbonPHP/carbon/security/advisories/GHSA-5cvh-686p-h46c"
+  },
+  {
+   "ecosystem": "composer",
    "from": "v3.8.1",
    "id": "GHSA-694h-p8j6-pw4j",
    "package": "predis/predis",
@@ -52,7 +72,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "not-fully-checked",
- "run_at": "2026-12-26T10:20:22Z",
+ "run_at": "2026-12-27T10:31:32Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.11",
  "sources": {
