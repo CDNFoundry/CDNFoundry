@@ -4,6 +4,26 @@
  "fixes": [
   {
    "ecosystem": "composer",
+   "from": "4.0.5",
+   "id": "GHSA-8fc8-4g95-gg3h",
+   "package": "egulias/email-validator",
+   "severity": "HIGH",
+   "source": "Packagist",
+   "to": "4.0.6",
+   "url": "https://github.com/egulias/EmailValidator/security/advisories/GHSA-8fc8-4g95-gg3h"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "4.0.5",
+   "id": "GHSA-gqww-hx7q-rvqm",
+   "package": "egulias/email-validator",
+   "severity": "HIGH",
+   "source": "Packagist",
+   "to": "4.0.6",
+   "url": "https://github.com/egulias/EmailValidator/security/advisories/GHSA-gqww-hx7q-rvqm"
+  },
+  {
+   "ecosystem": "composer",
    "from": "4.3.5",
    "id": "GHSA-x2qr-f49m-x39g",
    "package": "kirschbaum-development/eloquent-power-joins",
@@ -11,6 +31,26 @@
    "source": "Packagist",
    "to": "4.4.1",
    "url": "https://github.com/kirschbaum-development/eloquent-power-joins/security/advisories/GHSA-x2qr-f49m-x39g"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v4.4.10",
+   "id": "GHSA-cj62-77f8-5j8p",
+   "package": "livewire/livewire",
+   "severity": "CRITICAL",
+   "source": "Packagist",
+   "to": "v4.4.14",
+   "url": "https://github.com/livewire/livewire/security/advisories/GHSA-cj62-77f8-5j8p"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v4.2.5",
+   "id": "GHSA-gf66-crvh-w4mc",
+   "package": "nette/php-generator",
+   "severity": "HIGH",
+   "source": "Packagist",
+   "to": "v4.2.7",
+   "url": "https://github.com/nette/php-generator/security/advisories/GHSA-gf66-crvh-w4mc"
   },
   {
    "ecosystem": "composer",
@@ -54,13 +94,33 @@
   },
   {
    "ecosystem": "composer",
+   "from": "v4.1.6",
+   "id": "GHSA-hccp-p4jh-xqp3",
+   "package": "nette/utils",
+   "severity": "LOW",
+   "source": "Packagist",
+   "to": "v4.1.7",
+   "url": "https://github.com/nette/utils/security/advisories/GHSA-hccp-p4jh-xqp3"
+  },
+  {
+   "ecosystem": "composer",
    "from": "v3.8.1",
    "id": "GHSA-694h-p8j6-pw4j",
    "package": "predis/predis",
    "severity": "MEDIUM",
    "source": "Packagist",
-   "to": "v3.8.2",
+   "to": "v3.9.0",
    "url": "https://github.com/predis/predis/security/advisories/GHSA-694h-p8j6-pw4j"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v3.8.1",
+   "id": "GHSA-76pm-m236-89rf",
+   "package": "predis/predis",
+   "severity": "MEDIUM",
+   "source": "Packagist",
+   "to": "v3.9.0",
+   "url": "https://github.com/predis/predis/security/advisories/GHSA-76pm-m236-89rf"
   },
   {
    "ecosystem": "composer",
@@ -69,7 +129,7 @@
    "package": "predis/predis",
    "severity": "LOW",
    "source": "Packagist",
-   "to": "v3.8.2",
+   "to": "v3.9.0",
    "url": "https://github.com/predis/predis/security/advisories/GHSA-wq5p-q267-q2qv"
   }
  ],
@@ -82,7 +142,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "not-fully-checked",
- "run_at": "2026-12-28T11:54:51Z",
+ "run_at": "2026-12-29T11:21:10Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.11",
  "sources": {
