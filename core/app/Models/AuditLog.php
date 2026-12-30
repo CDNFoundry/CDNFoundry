@@ -38,6 +38,8 @@ class AuditLog extends Model
         return match ($action) {
             'security.automatic_state_changed' => 'Security state changed',
             'security.state_recovered' => 'Security state recovered',
+            // The name of this action before it was called acknowledge.
+            'security.client_scripts_approved', 'security.client_scripts_acknowledged' => 'Client scripts acknowledged',
             'auth.login' => 'Signed in',
             'auth.logout' => 'Signed out',
             'token.created' => 'API token created',

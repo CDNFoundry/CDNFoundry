@@ -35,7 +35,9 @@ class ClientSecurityController extends DetectionSettingsController
             'client_security' => $domain->client_security,
             'report_path' => ClientSecurityData::REPORT_PATH, 'policy' => ClientSecurityData::POLICY,
             'maximum_sightings' => ClientSecurityData::MAXIMUM_SIGHTINGS,
-            'unapproved' => $domain->clientScriptSightings()->whereNull('approved_at')->count(),
+            'unacknowledged' => $new = $domain->clientScriptSightings()->whereNull('approved_at')->count(),
+            // The earlier name of the same number.
+            'unapproved' => $new,
         ];
     }
 
@@ -43,7 +45,7 @@ class ClientSecurityController extends DetectionSettingsController
     public function sightings(Request $request, Domain $domain): JsonResponse
     {
         Gate::authorize('view', $domain);
-        $filters = $request->validate(['kind' => ['sometimes', 'in:script,connection'], 'status' => ['sometimes', 'in:new,approved'], 'page' => ['sometimes', 'string', 'max:200']]);
+        $filters = $request->validate(['kind' => ['sometimes', 'in:script,connection'], 'status' => ['sometimes', 'in:new,acknowledged,approved'], 'page' => ['sometimes', 'string', 'max:200']]);
         $query = $domain->clientScriptSightings()->orderByDesc('first_seen_at')->orderByDesc('id');
         foreach (['kind', 'page'] as $filter) {
             if (isset($filters[$filter])) {
@@ -57,8 +59,8 @@ class ClientSecurityController extends DetectionSettingsController
         return response()->json(['data' => $query->cursorPaginate(100)->through(fn (ClientScriptSighting $sighting): array => $sighting->toListing())]);
     }
 
-    /** Approves one sighting, or every unapproved one when no sighting is given. Nothing reaches a cell. */
-    public function approve(Request $request, Domain $domain, ?int $sighting = null): JsonResponse
+    /** Records that someone reviewed one sighting, or every new one when no sighting is given. It allows and enforces nothing, and nothing reaches a cell. */
+    public function acknowledge(Request $request, Domain $domain, ?int $sighting = null): JsonResponse
     {
         Gate::authorize('update', $domain);
         $query = $domain->clientScriptSightings()->whereNull('approved_at');
@@ -67,12 +69,18 @@ class ClientSecurityController extends DetectionSettingsController
         }
         $count = DB::transaction(function () use ($domain, $query, $request, $sighting): int {
             $count = $query->update(['approved_at' => now(), 'source' => 'approved']);
-            AuditLog::record($request->user(), 'security.client_scripts_approved', $domain, ['sighting_id' => $sighting, 'count' => $count], $request->ip());
+            AuditLog::record($request->user(), 'security.client_scripts_acknowledged', $domain, ['sighting_id' => $sighting, 'count' => $count], $request->ip());
 
             return $count;
         });
         abort_if($sighting !== null && $count === 0 && ! $domain->clientScriptSightings()->whereKey($sighting)->exists(), 404);
 
-        return response()->json(['data' => ['approved' => $count]]);
+        return response()->json(['data' => ['acknowledged' => $count, 'approved' => $count]]);
+    }
+
+    /** Earlier name of the acknowledge call, kept for existing clients. It does exactly the same: it allows and enforces nothing. */
+    public function approve(Request $request, Domain $domain, ?int $sighting = null): JsonResponse
+    {
+        return $this->acknowledge($request, $domain, $sighting);
     }
 }

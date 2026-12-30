@@ -145,7 +145,7 @@ the rest of the page keeps working. Procedure:
 
 Shown once you set up **Client-side** on the **Protection** card. It lists the
 scripts and connections your visitors' browsers report, marks the ones seen for
-the first time, and lets you approve them. Procedure:
+the first time, and lets you acknowledge the ones you reviewed. That is a note only: it allows and blocks nothing. Procedure:
 [Client-side security](../../guides/security.md#client-side-security).
 
 ## History

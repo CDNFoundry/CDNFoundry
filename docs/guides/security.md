@@ -250,7 +250,7 @@ Not covered: HS256 and other shared-secret algorithms, JWE, remote key sets, `jk
 `PUT /api/domains/{domain}/security/client-side` turns on script reporting.
 `maximum_reports_per_minute` (10 to 600, default 120) bounds what one cell accepts
 for the domain, and `baseline_minutes` (0 to 1,440, default 60) is the window after
-turning it on in which what browsers report is approved at once.
+turning it on in which what browsers report is acknowledged at once.
 
 The cell adds `Content-Security-Policy-Report-Only: script-src 'none'; connect-src
 'none'; report-uri /.cdnf/csp-report` to HTML responses that carry no report-only
@@ -266,15 +266,20 @@ A scheduled sync (`cdnf:client-security:sync-scripts`, every minute) records eac
 page and origin once with the day it was first seen. The first window is the
 baseline. After it, a new script or connection is marked **New**, listed in the
 domain's **Scripts and connections** tab, and sent as one `client_script.new`
-notification per run (see [notifications](notifications.md)). Approving an entry,
-or all of them, changes only the list: nothing is enforced and no cell is told.
+notification per run (see [notifications](notifications.md)). **Acknowledge**
+records that you reviewed an entry, and **Acknowledge all new** does so for all of
+them. It changes only the list. It does not say that a script is safe, it allows
+and blocks nothing, and no cell is told. For example, after you add a chat widget,
+its address shows up as **New**; you recognize it and acknowledge it, so the next
+unknown address stands out.
 `GET /api/domains/{domain}/security/client-side/scripts` lists them with cursor
-pagination, and `POST .../scripts/approve` or `.../scripts/{id}/approve` approves.
+pagination, and `POST .../scripts/acknowledge` or `.../scripts/{id}/acknowledge` acknowledges. The
+earlier `approve` calls and the `status` value `approved` keep working and mean the same.
 
 Limits: up to 1,000 entries per domain, and anyone can send a report for your domain,
 so a fake entry is possible and a missing one proves nothing. The list shows what
 browsers reported, not every script on a page, and inline scripts appear as `inline`.
-An enforced policy built from the approved list is not offered.
+An enforced policy built from the acknowledged list is not offered.
 
 ### Measured results
 

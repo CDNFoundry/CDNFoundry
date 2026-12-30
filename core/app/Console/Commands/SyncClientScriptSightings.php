@@ -87,7 +87,7 @@ class SyncClientScriptSightings extends Command
         }
         $first = $new[0];
         EventPublisher::publish('client_script.new', $domain, "New script or connection on {$domain->name}", count($new) === 1
-            ? "A browser reported {$first->resource} ({$first->kind}) on {$first->page_path}. Approve it in the domain page if it is expected."
-            : count($new).' new scripts or connections were reported, the first being '.$first->resource.' on '.$first->page_path.'. Approve them in the domain page if they are expected.');
+            ? "A browser reported {$first->resource} ({$first->kind}) on {$first->page_path}. Review it in the domain page and acknowledge it if you expected it."
+            : count($new).' new scripts or connections were reported, the first being '.$first->resource.' on '.$first->page_path.'. Review them in the domain page and acknowledge the ones you expected.');
     }
 }
