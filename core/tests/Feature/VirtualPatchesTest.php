@@ -24,9 +24,9 @@ class VirtualPatchesTest extends TestCase
 
     private const SHIPPED = 'CVE-2017-9841';
 
-    private function turnOn(): void
+    private function turnOn(bool $enabled = true): void
     {
-        app(PlatformSettings::class)->update('virtual_patches', ['enabled' => true], User::factory()->admin()->create());
+        app(PlatformSettings::class)->update('virtual_patches', ['enabled' => $enabled], User::factory()->admin()->create());
     }
 
     private function ownedDomain(): array
@@ -119,7 +119,7 @@ class VirtualPatchesTest extends TestCase
         [$user, $domain] = $this->ownedDomain();
         Filament::setCurrentPanel(Filament::getPanel('app'));
         $this->actingAs($user);
-        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertSee('Not turned on by the administrator')->assertActionHidden('virtualPatches');
+        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertDontSee('Virtual patches')->assertDontSee('Not turned on')->assertActionHidden('virtualPatches');
 
         $this->turnOn();
         $this->actingAs($user);
@@ -131,6 +131,13 @@ class VirtualPatchesTest extends TestCase
         Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertSee('Logging, 1 turned off')
             ->callAction(['virtualPatches', 'turnOff'])->assertNotified('Virtual patches turned off');
         $this->assertNull($domain->refresh()->virtual_patches);
+
+        // Once the administrator turns the feature off, a saved choice is kept but not shown as if it worked.
+        $domain->update(['virtual_patches' => ['action' => 'log', 'off' => []]]);
+        $this->turnOn(false);
+        $this->actingAs($user);
+        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertDontSee('Virtual patches');
+        $this->assertNotNull($domain->refresh()->virtual_patches);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->admin()->create());

@@ -132,8 +132,8 @@ Details: [Upload scanning](../guides/upload-scanning.md#refusals).
 
 ## A search or AI crawler is challenged or blocked
 
-1. Open the domain and read the **Verified crawlers** row on the **Protection** card. The crawler's group must be on. If the row
-   says **Not turned on by the administrator**, an administrator turns on **Verify crawlers** under **Platform settings**.
+1. Open the domain and read the **Verified crawlers** row on the **Protection** card. The crawler's group must be on. If there is
+   no such row, an administrator turns on **Verify crawlers** under **Platform settings**.
 2. Check that the crawler is [offered](../guides/security.md#verified-crawlers). Google's crawler is not.
 3. An administrator reads **Address lists** under **Platform settings → Verified crawlers**. A list that says **not read yet** has
    no address to match. **Last try refused** names why; the control node needs outbound HTTPS to the operator.
@@ -435,13 +435,13 @@ different menus. Check the condition before you suspect a fault:
 | **Public threat lists** on an Investigate report | A list that covers the searched kind of value is on |
 | **Origin pools** tab on a domain | **Platform settings → Origin load balancing** is on, or the domain still has a pool |
 | **Load balancing** on a proxied record | The domain has a pool and pools are offered, or the record still uses pools |
-| **Verified crawlers** button on a domain | **Platform settings → Verified crawlers** is on, or the domain already has a choice |
+| **Verified crawlers** row on a domain's **Protection** card | **Platform settings → Verified crawlers** is on. A domain keeps its choice while the setting is off |
 | **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. DuckDuckGo does today |
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
-| **Listed networks** button on a domain | **Spamhaus DROP** and **Let domains act on listed networks** are on under **Platform settings → Public threat lists**, or the domain already has a choice |
+| **Listed networks** row on a domain's **Protection** card | **Spamhaus DROP** and **Let domains act on listed networks** are on under **Platform settings → Public threat lists**. A domain keeps its choice while they are off |
 | **Matched in the last 7 days** in the **Listed networks** sheet | The domain has a saved choice |
 | **Origin shield** in a domain's **Cache settings** | The operator runs a [regional cache tier](../operations/cache-tier.md), or the domain already chose a region |
-| **Virtual patches** button on a domain | **Platform settings → Virtual patches** is on, or the domain already has a choice |
+| **Virtual patches** row on a domain's **Protection** card | **Platform settings → Virtual patches** is on. A domain keeps its choice while the setting is off |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
 | **Assistant**, or **Ask assistant** on a domain | **Assistant settings** enables the assistant, passes its connection test, and allows your role. It is also hidden while an administrator is logged in as you |
 | **Live operational logs** in the admin panel | A Grafana Explore address is set |

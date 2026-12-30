@@ -92,8 +92,8 @@ Choose **Mode** on the **TLS** card to change how certificates are chosen. See
 
 ### Example: let search engines past the challenge
 
-**Who:** you have edit rights, and your administrator has turned verified crawlers on. Otherwise the row reads *Not turned on by
-the administrator*.
+**Who:** you have edit rights, and your administrator has turned verified crawlers on. While it is
+off, the card has no such row.
 
 1. On the **Protection** card, choose **Set up** on the **Verified crawlers** row, or **Edit** when it is set.
 2. Turn on **Search engines**, **AI crawlers**, or both, and choose **Save**.
@@ -108,8 +108,8 @@ A verified crawler skips the challenge only. To stop using the setting, open the
 
 Choose what happens to visitors from networks that are known to be stolen or run by criminals.
 
-**Who:** you have edit rights, and your administrator has turned these actions on. Otherwise the row reads *Not turned on by the
-administrator*.
+**Who:** you have edit rights, and your administrator has turned these actions on. While it is
+off, the card has no such row.
 
 1. On the **Protection** card, choose **Set up** on the **Listed networks** row, or **Edit** when it is set.
 2. Leave **A visitor from a listed network** on **Log** and choose **Save**. Nobody is refused yet.
@@ -126,8 +126,8 @@ To stop, open the sheet and choose **Turn off**. See [Listed networks](../../gui
 
 A virtual patch records a request that tries one known vulnerability in software behind your domain.
 
-**Who:** you have edit rights, and your administrator has turned virtual patches on. Otherwise the row reads *Not turned on by
-the administrator*.
+**Who:** you have edit rights, and your administrator has turned virtual patches on. While it is
+off, the card has no such row.
 
 1. On the **Protection** card, choose **Set up** on the **Virtual patches** row, or **Edit** when it is set.
 2. **A match** is **Log**. A match is recorded and the request is still served.

@@ -263,9 +263,10 @@ class DomainDetailSections
             self::row('Credential check', $credential === null ? 'Off' : $plural(count($credential['login_paths']), 'login path'), 'text', action: self::action('credentialCheck', $setUp($credential))),
             self::row('Sensitive data', $sensitive === null ? 'Off' : collect($sensitive['kinds'])->map(fn (string $kind): string => ['card' => 'Cards', 'iban' => 'IBANs', 'private_key' => 'Private keys', 'api_key' => 'API keys'][$kind] ?? $kind)->implode(', '), 'text', action: self::action('sensitiveDataCheck', $setUp($sensitive))),
             self::row('AI protection', $ai === null ? 'Off' : $plural(count($ai['endpoints']), 'endpoint'), 'text', action: self::action('aiProtection', $setUp($ai))),
-            self::crawlersRow($domain),
-            self::listedNetworksRow($domain),
-            self::virtualPatchesRow($domain),
+            // A feature the administrator has not turned on has no row: there is nothing to read or set.
+            ...(app(CrawlerRanges::class)->enabled() ? [self::crawlersRow($domain)] : []),
+            ...(ListedNetworks::enabled() ? [self::listedNetworksRow($domain)] : []),
+            ...(VirtualPatches::enabled() ? [self::virtualPatchesRow($domain)] : []),
             self::row('API schema', $schema === null ? 'Off' : ($schema['title'] ?: 'Untitled').', '.$plural(count($schema['operations']), 'operation'), 'text', action: self::action('apiSchema', $setUp($schema))),
             self::row('JWT validation', $domain->jwt_validation === null ? 'Off' : $plural(count($domain->jwt_validation['keys']), 'key').', '.$plural(count($domain->jwt_validation['paths']), 'path'), 'text', action: self::action('jwtValidation', $setUp($domain->jwt_validation))),
             self::row('Client-side', $domain->client_security === null ? 'Off' : 'Reporting scripts', 'text', action: self::action('clientSecurity', $setUp($domain->client_security))),
@@ -276,43 +277,37 @@ class DomainDetailSections
 
     private static function listedNetworksRow(Domain $domain): array
     {
-        $available = ListedNetworks::enabled();
         $chosen = $domain->listed_networks;
         $value = match (true) {
-            ! $available => 'Not turned on by the administrator',
             $chosen === null => 'Off',
             default => ['log' => 'Logging', 'challenge' => 'Challenging', 'block' => 'Blocking'][$chosen['action']] ?? 'Off',
         };
 
-        return self::row('Listed networks', $value, 'text', action: $available || $chosen !== null ? self::action('listedNetworks', $chosen === null ? 'Set up' : 'Edit') : null);
+        return self::row('Listed networks', $value, 'text', action: self::action('listedNetworks', $chosen === null ? 'Set up' : 'Edit'));
     }
 
     private static function virtualPatchesRow(Domain $domain): array
     {
-        $available = VirtualPatches::enabled();
         $chosen = $domain->virtual_patches;
         $value = match (true) {
-            ! $available => 'Not turned on by the administrator',
             $chosen === null => 'Off',
             default => (($chosen['action'] ?? 'log') === 'block' && VirtualPatches::blockAllowed() ? 'Blocking' : 'Logging')
                 .($chosen['off'] === [] ? '' : ', '.count($chosen['off']).' turned off'),
         };
 
-        return self::row('Virtual patches', $value, 'text', action: $available || $chosen !== null ? self::action('virtualPatches', $chosen === null ? 'Set up' : 'Edit') : null);
+        return self::row('Virtual patches', $value, 'text', action: self::action('virtualPatches', $chosen === null ? 'Set up' : 'Edit'));
     }
 
     /** A page action to show on a section or a row. `state` marks a toggle shown as On or Off; `menu` puts it in the section's menu. */
     private static function crawlersRow(Domain $domain): array
     {
-        $available = app(CrawlerRanges::class)->enabled();
         $chosen = $domain->crawlers;
         $value = match (true) {
-            ! $available => 'Not turned on by the administrator',
             $chosen === null => 'Off',
             default => implode(' and ', array_filter([$chosen['search'] ? 'Search engines' : null, $chosen['ai'] ? 'AI crawlers' : null])) ?: 'Marking false crawlers',
         };
 
-        return self::row('Verified crawlers', $value, 'text', action: $available || $chosen !== null ? self::action('crawlers', $chosen === null ? 'Set up' : 'Edit') : null);
+        return self::row('Verified crawlers', $value, 'text', action: self::action('crawlers', $chosen === null ? 'Set up' : 'Edit'));
     }
 
     private static function action(string $name, string $label, ?bool $state = null, bool $menu = false): array

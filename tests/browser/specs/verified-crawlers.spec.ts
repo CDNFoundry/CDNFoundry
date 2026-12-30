@@ -26,7 +26,8 @@ test('the address lists and the domain choice appear only when the platform turn
     await expect(page.getByTestId('crawler-lists')).toBeHidden();
     await page.goto('/admin/domains/1');
     await settle(page);
-    await expect(page.getByText('Not turned on by the administrator')).toBeVisible();
+    await expect(page.getByText('Platform reputation', { exact: true })).toBeVisible();
+    await expect(page.getByText('Verified crawlers', { exact: true })).toBeHidden();
 
     await setPlatform(page, true);
     const lists = page.getByTestId('crawler-lists');

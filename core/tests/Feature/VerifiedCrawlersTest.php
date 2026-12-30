@@ -251,7 +251,7 @@ class VerifiedCrawlersTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         $this->actingAs($user);
 
-        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertSee('Not turned on by the administrator')->assertActionHidden('crawlers');
+        Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertDontSee('Verified crawlers')->assertDontSee('Not turned on')->assertActionHidden('crawlers');
         $this->turnOn();
         $this->actingAs($user);
         Livewire::test(ViewDomain::class, ['record' => $domain->id])->assertActionVisible('crawlers')
