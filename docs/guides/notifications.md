@@ -87,8 +87,11 @@ The same actions are in the API under `/api/notification-channels`.
   the last error. Fix the destination, then choose **Resume**.
 - **Addresses.** Discord and Slack addresses must use HTTPS on the provider's own host. A
   webhook goes through the same destination checks as an origin: no loopback, private,
-  link-local, metadata, or platform address. The address is resolved again and pinned when
-  the notifier connects.
+  link-local, metadata, or platform address. A public webhook address must use HTTPS.
+  Plain HTTP works only for a private address in the origin safety allow-list. The address
+  is checked again and pinned when the notifier connects.
+- **What the signature does.** The HMAC signature shows that a message came from this
+  platform. It does not hide the content; HTTPS does that.
 - **Nothing on the request path.** Delivery runs on its own `notifications` queue lane, so a
   slow or failing provider never delays another lane, and no alert is stored: only channel
   settings are saved.

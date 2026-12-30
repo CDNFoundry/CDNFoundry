@@ -67,6 +67,8 @@ class LogPushTest extends TestCase
         $this->setting(['domain_user_log_push' => true]);
         [$user, $domain] = $this->owner();
         $this->actingAs($user);
+        $this->postJson("/api/domains/{$domain->id}/log-push", ['kind' => 's3', 'name' => 'plain', 'datasets' => ['dns_queries'], 'endpoint' => 'http://93.184.216.34',
+            'bucket' => 'logs', 'region' => 'eu-west-1', 'access_key' => 'AKIAEXAMPLE1', 'secret_key' => 'secret-secret'])->assertUnprocessable()->assertJsonValidationErrors('endpoint');
         foreach (['https://127.0.0.1/x', 'https://10.1.2.3/x', 'https://169.254.169.254/x', 'https://[::1]/x', 'http://93.184.216.34/x'] as $url) {
             $this->postJson("/api/domains/{$domain->id}/log-push", [...self::HTTPS, 'url' => $url])->assertUnprocessable()->assertJsonValidationErrors('url');
         }

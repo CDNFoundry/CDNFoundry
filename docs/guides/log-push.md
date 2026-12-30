@@ -46,7 +46,8 @@ and stops deliveries within a minute.
 4. For HTTPS, give an `https://` URL and choose how the platform authenticates. **Bearer token** sends your token in the
    `Authorization` header. **Signature** adds an `X-CDNFoundry-Signature` header (`sha256=` and the HMAC-SHA256 of the body)
    and shows you the signing secret once.
-5. For S3, give the endpoint, bucket, region, an optional folder, and an access key. Each batch becomes one object named
+5. For S3, give the endpoint, bucket, region, an optional folder, and an access key. A public endpoint must use
+   `https://`; plain HTTP works only for a private store that the administrator has allow-listed. Each batch becomes one object named
    `folder/example.com/log/year/month/day/time-id.ndjson`, where the second part is the domain's hostname.
 6. Optionally truncate client addresses to `203.0.113.0` (IPv4 /24) or the first 48 bits (IPv6).
 7. Choose **Send test**. The test is an operation; it sends one line and does not move the cursor.
