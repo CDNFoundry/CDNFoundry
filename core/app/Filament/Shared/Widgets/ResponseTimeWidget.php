@@ -154,12 +154,12 @@ abstract class ResponseTimeWidget extends Widget
         $data['split'] = $this->split($overall);
 
         if ($tab === 'path' && AnalyticsStore::singleDomain($scope['domain']) === null) {
-            return [...$data, 'note' => 'Paths are read for one domain at a time. Select one domain to see them.'];
+            return [...$data, 'breakdownState' => 'not_offered', 'note' => 'Paths are read for one domain at a time. Select one domain to see them.'];
         }
         $range = $tab === 'path' ? $scope['raw'] : $scope['range'];
         if ($tab === 'path') {
             $data['note'] = $range === null
-                ? 'Request details are kept for 7 days, so this range has no paths.'
+                ? 'Request details are kept for 7 days, so this range has no paths. Select a range that ends within the last 7 days.'
                 : 'Paths cover the last '.max(1, (int) ceil($range['from']->diffInHours($range['to']))).' hours of the range.';
         }
         // Percentiles of a sampled domain come from its stored rows; its request and origin totals stay exact.
@@ -167,7 +167,7 @@ abstract class ResponseTimeWidget extends Widget
             $data['note'] = trim($data['note'].' '.RawRequestRows::ESTIMATE_TIMES);
         }
         if ($range === null) {
-            return $data;
+            return [...$data, 'breakdownState' => 'not_offered'];
         }
         try {
             $rows = $store->responseTimes($scope['domain'], $range, $tab, $measure, $scope['edge'], $cache);

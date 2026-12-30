@@ -178,7 +178,9 @@ The other numbers come from the traffic rollups over the whole range.
 Percentiles are estimates, and rollup numbers start at a whole hour. The path
 breakdown needs one domain. With more than one domain selected, and on the
 administrator card without a domain, the card says **Paths are read for one
-domain at a time. Select one domain to see them.**
+domain at a time. Select one domain to see them.** For a range older than
+7 days it says **Request details are kept for 7 days, so this range has no
+paths.** Neither case means that no request was measured.
 
 Administrators have the same card on **Traffic analytics**, with a breakdown
 by edge and the page's domain and edge filters.

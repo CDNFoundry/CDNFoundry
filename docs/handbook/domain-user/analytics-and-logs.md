@@ -42,7 +42,9 @@ The page title is **Analytics**; the menu entry is **Analytics and logs**.
 The **Paths** tab, and the path and user agent tabs of the security breakdowns, show
 the requests of one domain. With more than one domain in **Domains** they say
 **Paths are read for one domain at a time. Select one domain to see them.** Pick a
-single domain to see them.
+single domain to see them. The request details behind paths are kept for 7 days, so
+for an older range the **Paths** tab of **Response time** says so and asks for a newer one. Your other
+choices, such as the timing and the cache filter, stay as they are.
 
 Not every part of the page can follow every filter. A part that cannot says so,
 for example **Not narrowed by the path filter**, instead of showing unfiltered

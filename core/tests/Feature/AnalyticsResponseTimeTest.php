@@ -244,6 +244,26 @@ class AnalyticsResponseTimeTest extends TestCase
         });
     }
 
+    public function test_a_path_breakdown_the_selection_does_not_offer_says_why_and_never_that_nothing_was_measured(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $second = Domain::query()->create(['name' => 'second.example.test', 'display_name' => 'Second', 'lifecycle_state' => DomainLifecycleState::Active, 'revision' => 1, 'nameservers_verified_at' => now()]);
+        $second->users()->attach($user, ['created_at' => now()]);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Http::fake(['clickhouse.test*' => Http::response(json_encode([
+            'hostname' => 'www.timing.example.test', 'total_requests' => 1200, 'total_quantiles' => [0, 20, 30], 'waf_requests' => 5, 'waf_quantiles' => [0, 2, 3],
+        ]))]);
+        $card = fn (array $filters) => Livewire::withoutLazyLoading()->actingAs($user)->test(AnalyticsResponseTime::class, ['pageFilters' => $filters])
+            ->set('measure', 'waf')->set('cache', 'MISS')->call('selectTab', 'path');
+
+        $card(['range' => '24h', 'domains' => [(string) $domain->id, (string) $second->id]])
+            ->assertSee('Paths are read for one domain at a time.')->assertDontSee('No requests measured for')
+            ->assertSee('under 1 ms')->assertSet('measure', 'waf')->assertSet('cache', 'MISS')
+            ->call('selectTab', 'hostname')->assertSee('www.timing.example.test')->assertSet('measure', 'waf')->assertSet('cache', 'MISS');
+        $card(['range' => 'custom', 'from' => now()->subDays(20)->toDateString(), 'to' => now()->subDays(12)->toDateString(), 'domains' => [(string) $domain->id]])
+            ->assertSee('Request details are kept for 7 days')->assertDontSee('No requests measured for');
+    }
+
     public function test_the_administrator_card_breaks_down_by_edge(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
