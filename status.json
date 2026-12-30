@@ -54,16 +54,6 @@
   },
   {
    "ecosystem": "composer",
-   "from": "v4.32.0",
-   "id": "GHSA-84qc-g7hh-cwgg",
-   "package": "openspout/openspout",
-   "severity": "HIGH",
-   "source": "Packagist",
-   "to": "v4.33.1",
-   "url": "https://github.com/openspout/openspout/security/advisories/GHSA-84qc-g7hh-cwgg"
-  },
-  {
-   "ecosystem": "composer",
    "from": "2.11.1",
    "id": "GHSA-5gh6-chcf-gvwv",
    "package": "league/commonmark",
@@ -101,6 +91,36 @@
    "source": "Packagist",
    "to": "v4.1.7",
    "url": "https://github.com/nette/utils/security/advisories/GHSA-hccp-p4jh-xqp3"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v4.32.0",
+   "id": "GHSA-7g7f-p94m-g5hm",
+   "package": "openspout/openspout",
+   "severity": "MEDIUM",
+   "source": "Packagist",
+   "to": "v4.33.2",
+   "url": "https://github.com/openspout/openspout/security/advisories/GHSA-7g7f-p94m-g5hm"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v4.32.0",
+   "id": "GHSA-84qc-g7hh-cwgg",
+   "package": "openspout/openspout",
+   "severity": "MEDIUM",
+   "source": "Packagist",
+   "to": "v4.33.2",
+   "url": "https://github.com/openspout/openspout/security/advisories/GHSA-84qc-g7hh-cwgg"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v4.32.0",
+   "id": "GHSA-pq3h-25qj-3r5g",
+   "package": "openspout/openspout",
+   "severity": "MEDIUM",
+   "source": "Packagist",
+   "to": "v4.33.2",
+   "url": "https://github.com/openspout/openspout/security/advisories/GHSA-pq3h-25qj-3r5g"
   },
   {
    "ecosystem": "composer",
@@ -142,7 +162,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "not-fully-checked",
- "run_at": "2026-12-29T11:21:10Z",
+ "run_at": "2026-12-30T10:57:15Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.11",
  "sources": {
