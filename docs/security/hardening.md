@@ -78,8 +78,10 @@ configuration to apply it. The fleet's own node addresses are added for you.
 - Everyone else gets a bare `403` on the restricted paths: no redirect, no login
   form, no cookie. Grafana has no open path at all.
 - Add only the networks where administrators work. Do not add customer ranges.
-- The control plane checks the same list again (`MANAGEMENT_NETWORKS`), so a
-  misconfigured proxy cannot reopen the administrator panel.
+- The control plane checks the same list again (`MANAGEMENT_NETWORKS`). It also
+  refuses a request that carries any forwarding header but no valid client address.
+  A request with no forwarding header at all is treated as a direct call from the
+  private network, so a proxy that you put in front must send `X-Forwarded-For`.
 - An empty list restricts nothing. Set it on every production install, from a
   network you can still reach after the change.
 - An administrator account can still sign in at `/app` and use the customer API

@@ -13,20 +13,23 @@ use Symfony\Component\HttpFoundation\Response;
  * The customer panel (/app), the customer API, the status page, the health probes, and the edge listener stay open
  * to everyone. A refusal is a bare 403, decided before the session starts, so it sets no cookie and shows no login form.
  *
- * Callers that reach the application directly on the private container network carry no forwarded address and
- * are internal by construction. Everything that arrives through Caddy carries the client address Caddy saw.
+ * Callers that reach the application directly on the private container network carry no forwarding header and
+ * are internal by construction. Caddy sets the client address it saw, so a request that carries any forwarding
+ * header without a valid client address came through a misconfigured proxy and is refused.
  */
 class RestrictToManagementNetworks
 {
     private const RESTRICTED_PATHS = ['admin', 'admin/*', 'api/admin', 'api/admin/*', 'horizon', 'horizon/*', 'metrics', 'control-state'];
 
+    private const PROXY_HEADERS = ['X-Forwarded-For', 'X-Forwarded-Proto', 'X-Forwarded-Host', 'X-Forwarded-Port', 'X-Real-IP', 'Forwarded', 'Via'];
+
     public function handle(Request $request, Closure $next): Response
     {
         $networks = self::networks();
-        if ($networks === [] || ! $request->is(...self::RESTRICTED_PATHS) || ! $request->headers->has('X-Forwarded-For')) {
+        if ($networks === [] || ! $request->is(...self::RESTRICTED_PATHS) || ! self::cameThroughProxy($request)) {
             return $next($request);
         }
-        if (IpUtils::checkIp((string) $request->ip(), $networks)) {
+        if (self::hasClientAddress($request) && IpUtils::checkIp((string) $request->ip(), $networks)) {
             return $next($request);
         }
         if ($request->is('api/*') || $request->expectsJson()) {
@@ -34,6 +37,19 @@ class RestrictToManagementNetworks
         }
 
         return response('Forbidden', 403, ['Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store']);
+    }
+
+    private static function cameThroughProxy(Request $request): bool
+    {
+        return array_filter(self::PROXY_HEADERS, fn (string $header): bool => $request->headers->has($header)) !== [];
+    }
+
+    /** Without a valid forwarded address, ip() would answer the proxy's own private address. */
+    private static function hasClientAddress(Request $request): bool
+    {
+        $addresses = array_map('trim', explode(',', (string) $request->headers->get('X-Forwarded-For')));
+
+        return filter_var(end($addresses), FILTER_VALIDATE_IP) !== false;
     }
 
     /** @return list<string> */

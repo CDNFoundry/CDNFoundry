@@ -89,6 +89,23 @@ class ManagementNetworksTest extends TestCase
         $this->actingAs($user)->call('GET', '/admin', [], [], [], $this->viaCaddy('203.0.113.9'))->assertForbidden();
     }
 
+    public function test_a_proxied_request_without_a_valid_client_address_is_refused(): void
+    {
+        // The proxy's own address is inside the list, so only the missing client address can refuse these.
+        config(['security.management_networks' => '172.16.0.0/12']);
+        $proxy = ['REMOTE_ADDR' => '172.20.0.5'];
+
+        foreach ([
+            ['HTTP_X_FORWARDED_PROTO' => 'https'],
+            ['HTTP_VIA' => '1.1 proxy'],
+            ['HTTP_X_FORWARDED_FOR' => ''],
+            ['HTTP_X_FORWARDED_FOR' => 'not-an-address'],
+        ] as $headers) {
+            $this->assertSame(403, $this->call('GET', '/admin/login', [], [], [], $proxy + $headers)->getStatusCode(), json_encode($headers));
+        }
+        $this->assertNotSame(403, $this->call('GET', '/admin/login', [], [], [], $proxy)->getStatusCode());
+    }
+
     public function test_inside_clients_and_direct_internal_callers_pass(): void
     {
         config(['security.management_networks' => '198.51.100.0/24 2001:db8::/32']);
