@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
+ * @property bool $enabled
+ * @property string $action
  * @property string $mode
  * @property ?CarbonInterface $expires_at
  * @property ?array<string, mixed> $rate_limit

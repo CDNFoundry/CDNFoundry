@@ -87,12 +87,7 @@ class SecurityRulesRelationManager extends RelationManager
                 ->color(fn (string $state): string => match ($state) {
                     'block' => 'danger', 'challenge' => 'warning', 'allow' => 'success', default => 'gray',
                 }),
-            TextColumn::make('enabled')->label('State')->badge()
-                ->state(fn (SecurityRule $record): string => ! $record->enabled ? 'Disabled' : ($record->expires_at !== null && $record->expires_at->isPast() ? 'Ended' : ($record->mode === 'shadow' ? 'Shadow' : 'Enabled')))
-                ->color(fn (string $state): string => match ($state) {
-                    'Enabled' => 'success', 'Shadow' => 'warning', default => 'gray',
-                })
-                ->description(fn (SecurityRule $record): ?string => $record->expires_at === null || $record->expires_at->isPast() ? null : 'Ends '.$record->expires_at->diffForHumans()),
+            SecurityRuleForm::effectColumn(),
             TextColumn::make('matches')->label(FilamentHelp::label('Last 24 hours', 'Requests this rule acted on, and requests a shadow rule would have acted on. Hourly counts from the request log; a dash means they could not be read.'))
                 ->state(function (SecurityRule $record): string {
                     $counts = $this->matchCounts();
@@ -133,8 +128,8 @@ class SecurityRulesRelationManager extends RelationManager
                     ->action(fn () => $this->savePreset(SecurityPresets::HOTLINK, null, 'Hotlink protection removed')),
             ])->label('Presets')->icon('phosphor-sliders-horizontal')->button(),
         ])->recordActions([
-            Action::make('moveUp')->label('Move up')->icon('phosphor-arrow-up')->action(fn (SecurityRule $record) => $this->move($record, -1)),
-            Action::make('moveDown')->label('Move down')->icon('phosphor-arrow-down')->action(fn (SecurityRule $record) => $this->move($record, 1)),
+            Action::make('moveUp')->label('Move up')->icon('phosphor-arrow-up')->iconButton()->action(fn (SecurityRule $record) => $this->move($record, -1)),
+            Action::make('moveDown')->label('Move down')->icon('phosphor-arrow-down')->iconButton()->action(fn (SecurityRule $record) => $this->move($record, 1)),
             EditAction::make()->modalHeading('Edit rule')->modalSubmitActionLabel('Save rule')->slideOver()->modalWidth(Width::TwoExtraLarge)->using(fn (SecurityRule $record, array $data): SecurityRule => $this->updateRule($record, $data)),
             DeleteAction::make()->using(fn (SecurityRule $record): bool => $this->deleteRule($record)),
         ])->defaultSort('priority')->emptyStateHeading('No firewall rules')

@@ -143,7 +143,7 @@ test('a shadow rule shows its badge and end, and the list counts what each rule 
     const rows = page.locator('table tbody tr');
     const shadow = rows.filter({ hasText: 'Watch for scripted sign-ups' });
     await expect(shadow.getByText('Shadow', { exact: true })).toBeVisible();
-    await expect(shadow).toContainText('Ends 2 days from now');
+    await expect(shadow).toContainText('Records only. Ends 2 days from now');
     await expect(shadow).toContainText('37 would act');
     await expect(rows.first()).toContainText('1,284 acted');
     await expect(rows.nth(1)).toContainText('0');
@@ -156,7 +156,9 @@ test('the sheet offers shadow mode for block and challenge only, an end time, an
     await page.getByRole('button', { name: 'Add rule' }).click();
     const sheet = page.locator('.fi-modal-window:visible');
     await expect(sheet.getByRole('combobox', { name: /^Mode/ })).toHaveCount(0);
+    await expect(sheet.getByTestId('rule-no-mode')).toContainText('Block and Challenge can start in Shadow mode');
     await sheet.getByRole('combobox', { name: /^Action/ }).selectOption('allow');
+    await expect(sheet.getByTestId('rule-no-mode')).toContainText('No Shadow mode');
     await settle(page);
     await expect(sheet.getByRole('combobox', { name: /^Mode/ })).toHaveCount(0);
     await sheet.getByRole('combobox', { name: /^Action/ }).selectOption('block');

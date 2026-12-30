@@ -96,7 +96,7 @@ many requests of the last 24 hours it would have matched. When the numbers look
 right, choose **Enforce** on the rule.
 
 To block at once during an attack, set **Mode** to **Enforce** and type the
-ruleset's name. A ruleset whose rollout is **Shadow** records all its rules, so
+ruleset's name. A ruleset whose rollout is **Record only** records all its rules, so
 its rollout stage is the second step there. See
 [Platform rulesets](../guides/security.md#platform-rulesets).
 

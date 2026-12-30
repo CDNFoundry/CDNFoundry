@@ -406,7 +406,9 @@ foreach ([
 ] as [$name, $action, $priority, $conditions, $rate]) {
     $provider->rules()->create(['name' => $name, 'action' => $action, 'priority' => $priority, 'conditions' => $conditions, 'rate_limit' => $rate, 'fingerprint' => SecurityRuleData::fingerprint($conditions, $action, $rate)]);
 }
-PlatformRuleset::query()->create(['name' => 'Staged scanner list', 'description' => 'Records first, then enforces on one site', 'enabled' => true, 'applies_to_all' => false, 'rollout_stage' => 'shadow', 'created_by' => $admin->id]);
+$staged = PlatformRuleset::query()->create(['name' => 'Staged scanner list', 'description' => 'Records first, then enforces on one site', 'enabled' => true, 'applies_to_all' => false, 'rollout_stage' => 'shadow', 'created_by' => $admin->id]);
+$conditions = [['field' => 'path', 'operator' => 'starts_with', 'value' => '/phpmyadmin']];
+$staged->rules()->create(['name' => 'Block database admin probes', 'action' => 'block', 'priority' => 10, 'conditions' => $conditions, 'fingerprint' => SecurityRuleData::fingerprint($conditions, 'block', null)]);
 PlatformRuleset::query()->create(['name' => 'Disabled test ruleset', 'enabled' => false, 'applies_to_all' => true, 'created_by' => $admin->id]);
 
 // Log push: the switch is on, and the first assigned domain has a healthy destination and a failing one with a long error.

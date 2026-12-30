@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Shared\SecurityRuleForm;
 use App\Jobs\ReconcilePlatformRulesets;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Models\PlatformRuleset;
+use App\Models\PlatformRulesetRule;
 use App\Models\User;
 use App\Support\SecurityConfig;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,6 +37,29 @@ class StagedPlatformRulesetsTest extends TestCase
         }
 
         return $id;
+    }
+
+    public function test_the_shown_state_matches_what_the_edges_do_at_every_stage(): void
+    {
+        Queue::fake();
+        $admin = User::factory()->admin()->create();
+        $chosen = $this->domain('chosen.example');
+        $id = $this->ruleset($admin, ['rollout_stage' => 'shadow']);
+        $states = function () use ($id): array {
+            $ruleset = PlatformRuleset::query()->findOrFail($id);
+
+            return $ruleset->rules()->get()->mapWithKeys(fn (PlatformRulesetRule $rule): array => [$rule->action => SecurityRuleForm::effect($rule, $ruleset)['state']])->all();
+        };
+
+        $this->assertSame(['block' => 'Record only', 'challenge' => 'Record only', 'log' => 'Enabled'], $states());
+        $this->actingAs($admin)->patchJson("/api/admin/platform-rulesets/$id", ['rollout_stage' => 'subset', 'enforced_domain_ids' => [$chosen->id], 'confirm_name' => 'Staged'])->assertAccepted();
+        $this->assertSame(['block' => 'Enforcing', 'challenge' => 'Enforcing', 'log' => 'Enabled'], $states());
+
+        PlatformRulesetRule::query()->where('action', 'block')->update(['mode' => 'shadow']);
+        $this->assertSame('Shadow', $states()['block'], 'the own mode of a rule stays apart from the rollout');
+        $this->assertSame('shadow', $this->modes($chosen)['block']);
+        $this->actingAs($admin)->patchJson("/api/admin/platform-rulesets/$id", ['enabled' => false])->assertAccepted();
+        $this->assertSame(['block' => 'Disabled', 'challenge' => 'Disabled', 'log' => 'Disabled'], $states());
     }
 
     public function test_a_ruleset_rolls_out_from_shadow_to_a_chosen_subset_to_every_domain(): void

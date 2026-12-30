@@ -105,7 +105,10 @@ allow them, with optional rate limits. **IP lists** are named sets of addresses
 and networks that rules use. The number on the tab is how many firewall rules
 the domain has. Presets cover common needs. A block or challenge rule shows a
 **Mode** field: **Shadow** records the requests the rule would block or
-challenge and changes no response, and **Enforce** (the default) acts. Visitors
+challenge and changes no response, and **Enforce** (the default) acts. The
+**State** column shows which one applies without opening the rule: *Enforcing*,
+*Shadow* ("Records only"), *Enabled* for a log, allow, or skip rule, which never
+stops a request and so has no **Mode**, and *Ended* or *Disabled*. Visitors
 a challenge rule reaches see the browser check page described in
 [Challenge](../../guides/security.md#challenge). Procedure:
 [Firewall rules](../../guides/security.md#firewall-rules).

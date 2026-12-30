@@ -876,7 +876,7 @@ new rule there defaults to `enforce`.
 **Staged rollout.** A ruleset has a `rollout_stage`: `shadow`, `subset` or `all` (the default). In `shadow`, its `block` and
 `challenge` rules only record `platform_rule_would_block` and `platform_rule_would_challenge` on every domain it reaches. In `subset`,
 they act on the domains in `enforced_domain_ids` (each must be a domain the ruleset reaches) and keep recording on the rest. In `all`,
-they act everywhere. `allow`, `skip_managed` and `log` rules act as written at every stage. A rule that is already a shadow rule
+they act everywhere. The panel names the stages *Record only*, *Chosen domains*, and *All domains*. `allow`, `skip_managed` and `log` rules act as written at every stage. A rule that is already a shadow rule
 stays one. A stage change is one saved change and one chunked rollout, so the way back to `shadow` is as quick as the way forward.
 Watch the shadow counts on the ruleset's rules before moving on:
 

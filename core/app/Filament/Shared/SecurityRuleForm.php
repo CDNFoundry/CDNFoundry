@@ -6,6 +6,7 @@ use App\Exceptions\AnalyticsUnavailableException;
 use App\Models\Domain;
 use App\Models\PlatformRuleset;
 use App\Models\PlatformRulesetRule;
+use App\Models\SecurityRule;
 use App\Support\AnalyticsStore;
 use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
@@ -26,6 +27,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Tables\Columns\TextColumn;
 use Illuminate\Validation\ValidationException;
 
 /** The fields of one typed security rule, shared by a domain's firewall rules and the rules of a platform ruleset. */
@@ -92,7 +94,18 @@ final class SecurityRuleForm
                 Group::make(self::rateLimitFields())->statePath('rate_limit')->columns(['default' => 1, 'sm' => 2])->visible(fn (Get $get): bool => (bool) $get('rate_limited')),
                 Select::make('mode')->label(FilamentHelp::label('Mode', 'Enforce applies the action. Shadow evaluates the rule and records what it would have done, and never changes a response. Only block and challenge rules can run in shadow.'))
                     ->options(SecurityRuleData::MODES)->default($ruleset === null || $ruleset->rollout_stage === 'shadow' ? 'enforce' : 'shadow')->native(false)->live()
+                    ->helperText(fn (Get $get): string => match (true) {
+                        $get('mode') === 'shadow' => 'Records matching requests and lets them through.',
+                        $ruleset?->rollout_stage === 'shadow' => 'Only records for now: the rollout of this ruleset is Record only.',
+                        $ruleset?->rollout_stage === 'subset' => 'Acts on the domains the rollout enforces on, and only records on the rest.',
+                        default => 'Acts on matching requests. Choose Shadow to only record them first.',
+                    })
                     ->visible(fn (Get $get): bool => in_array($get('action'), SecurityRuleData::SHADOW_ACTIONS, true)),
+                Text::make(fn (Get $get): string => blank($get('action'))
+                    ? 'Block and Challenge can start in Shadow mode, which only records.'
+                    : 'No Shadow mode: this action never stops a request, so there is nothing to try first.')
+                    ->extraAttributes(['data-testid' => 'rule-no-mode', 'class' => 'cdn-row-meta'])
+                    ->visible(fn (Get $get): bool => ! in_array($get('action'), SecurityRuleData::SHADOW_ACTIONS, true)),
             ]),
             ...self::estimate($domain, $ruleset),
             Text::make(function (Get $get): string {
@@ -103,7 +116,9 @@ final class SecurityRuleForm
                     return 'Reads as: fill in a condition to see the rule in words.';
                 }
 
-                return 'Reads as: '.SecurityRuleData::describe($conditions).($action ? ', then '.strtolower($action) : '').'.';
+                $shadow = $get('mode') === 'shadow' && in_array($get('action'), SecurityRuleData::SHADOW_ACTIONS, true);
+
+                return 'Reads as: '.SecurityRuleData::describe($conditions).($action ? ($shadow ? ', then record that it would ' : ', then ').strtolower($action) : '').'.';
             })->extraAttributes(['data-testid' => 'rule-reads-as', 'class' => 'cdn-rule-reads-as']),
             Section::make('Details')->compact()->collapsed()->schema([
                 TextInput::make('name')->label('Name')->maxLength(100)->placeholder('Block the admin area from abroad'),
@@ -121,6 +136,40 @@ final class SecurityRuleForm
                     ->visible(fn (Get $get, mixed $record): bool => self::enforcesUnrecorded($ruleset, $get, $record)),
             ]),
         ];
+    }
+
+    /**
+     * What a rule does to a request right now. A rule that can stop a request reads Enforcing only when it does, so its own
+     * Shadow mode, a rollout that only records, and a disabled ruleset are each told apart.
+     *
+     * @return array{state: string, note: ?string}
+     */
+    public static function effect(SecurityRule|PlatformRulesetRule $rule, ?PlatformRuleset $ruleset = null): array
+    {
+        $ends = $rule->expires_at === null ? null : 'Ends '.$rule->expires_at->diffForHumans();
+
+        return match (true) {
+            ! $rule->enabled => ['state' => 'Disabled', 'note' => null],
+            $rule->expires_at?->isPast() === true => ['state' => 'Ended', 'note' => null],
+            $ruleset !== null && ! $ruleset->enabled => ['state' => 'Disabled', 'note' => 'The ruleset is disabled'],
+            ! in_array($rule->action, SecurityRuleData::SHADOW_ACTIONS, true) => ['state' => 'Enabled', 'note' => $ends],
+            $rule->mode === 'shadow' => ['state' => 'Shadow', 'note' => collect(['Records only', $ends])->filter()->implode('. ')],
+            $ruleset?->rollout_stage === 'shadow' => ['state' => 'Record only', 'note' => collect(['Set by the rollout', $ends])->filter()->implode('. ')],
+            $ruleset?->rollout_stage === 'subset' => ['state' => 'Enforcing', 'note' => collect(['On the chosen domains', $ends])->filter()->implode('. ')],
+            default => ['state' => 'Enforcing', 'note' => $ends],
+        };
+    }
+
+    /** The State column of both rule lists. */
+    public static function effectColumn(?PlatformRuleset $ruleset = null): TextColumn
+    {
+        return TextColumn::make('enabled')->label(FilamentHelp::label('State', 'Enforcing: the rule blocks or challenges. Shadow: this rule only records what it would have done.'
+            .($ruleset === null ? '' : ' Record only: the rollout of the ruleset holds back every blocking rule.').' Enabled: a log, allow or skip rule that applies as written.'))->badge()
+            ->state(fn (SecurityRule|PlatformRulesetRule $record): string => self::effect($record, $ruleset)['state'])
+            ->color(fn (string $state): string => match ($state) {
+                'Enforcing', 'Enabled' => 'success', 'Shadow', 'Record only' => 'warning', default => 'gray',
+            })
+            ->description(fn (SecurityRule|PlatformRulesetRule $record): ?string => self::effect($record, $ruleset)['note']);
     }
 
     /**
