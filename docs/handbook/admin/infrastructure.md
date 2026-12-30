@@ -86,9 +86,9 @@ which relays the change log and serves no traffic, and each
 serves no HTTP. **Kind** says *PoP*, *Hub* or *DNS node*, and the **Kind** filter
 narrows the list to one of them. The list shows
 each edge's **Status**, where it **Reads from**, its **Location**, when the
-**Control last heard** from it, whether other PoPs see it **Serving**, its
-**Cells**, and **Version drift** between the versions it runs and the ones it
-should run.
+**Control last heard** from it, whether other PoPs see it **Serving**, and
+**Version drift** between the versions it runs and the ones it
+should run. **Agent** and **Cells** are off until you turn them on with the columns button.
 
 | Column | Healthy looks like |
 | --- | --- |

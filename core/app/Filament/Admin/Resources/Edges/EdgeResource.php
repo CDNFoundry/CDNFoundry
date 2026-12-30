@@ -217,8 +217,8 @@ class EdgeResource extends Resource
             TextColumn::make('country_code')->label('Location')->formatStateUsing(fn (string $state, Edge $record): string => $state === Edge::UNPLACED_CODE ? 'Not set' : $state.' / '.$record->continent_code),
             TextColumn::make('last_heartbeat_at')->label('Control last heard')->since()->placeholder('Never')->sortable()
                 ->color(fn (Edge $record): string => $record->controlLinkFresh() ? 'gray' : 'warning'),
-            TextColumn::make('agent_version')->label('Agent'),
-            TextColumn::make('cells_count')->counts('cells')->label('Cells')->alignEnd(),
+            TextColumn::make('agent_version')->label('Agent')->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('cells_count')->counts('cells')->label('Cells')->alignEnd()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('desired_runtime_versions')->label('Version drift')->badge()
                 ->state(fn (Edge $record): string => $record->desired_runtime_versions !== null && $record->desired_runtime_versions !== $record->runtime_versions ? 'Drifted' : 'Aligned')
                 ->color(fn (string $state): string => $state === 'Drifted' ? 'warning' : 'success'),

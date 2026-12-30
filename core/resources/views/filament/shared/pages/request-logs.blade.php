@@ -88,7 +88,7 @@
                     <x-ui.widget-state state="no_data" description="No request in this window matches. Remove a filter or choose a longer window." data-testid="logs-empty" />
                 @else
                     <div wire:loading.class="opacity-60" wire:target="older,newer,columns">
-                        <div class="cdn-table-wrap cdn-log-table" role="region" tabindex="0" aria-label="Requests, newest first" data-testid="logs-table">
+                        <div class="cdn-table-wrap cdn-log-table" role="region" aria-label="Requests, newest first" data-testid="logs-table">
                         <table class="cdn-data-table">
                             <caption class="sr-only">Requests, newest first</caption>
                             <thead><tr>
