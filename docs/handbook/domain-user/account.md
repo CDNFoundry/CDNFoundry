@@ -65,6 +65,9 @@ the bell shows **Nameservers changed**, so you find out in the panel.
 1. Choose the bell. The notices open on the right.
 2. Choose **Mark all as read** to remove the number and keep the notices, or
    **Clear** to delete them all. The **X** on a notice deletes only that one.
+3. Choose **Open domain** on a notice to go to the domain it is about. This also
+   marks the notice as read. A notice has no **Open domain** when the domain was
+   deleted or is no longer assigned to you.
 
 **How you know it worked:** the number on the bell is gone. An open page looks
 for new notices every 30 seconds by itself.

@@ -8,6 +8,7 @@ use App\Filament\Shared\Pages\Assistant;
 use App\Filament\Shared\Pages\EditProfile;
 use App\Filament\Shared\Pages\NotificationChannels;
 use App\Http\Middleware\SendAdministratorsToTheirPanel;
+use App\Livewire\PanelNotices;
 use App\Support\Impersonation;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -36,7 +37,7 @@ class DomainPanelProvider extends PanelProvider
             ->favicon(asset('favicon.svg'))
             ->profile(EditProfile::class)
             ->readOnlyRelationManagersOnResourceViewPagesByDefault(false)
-            ->databaseNotifications()
+            ->databaseNotifications(livewireComponent: PanelNotices::class)
             ->navigationGroups(['Domains', 'Observe', 'Account'])
             ->discoverResources(in: app_path('Filament/Domain/Resources'), for: 'App\\Filament\\Domain\\Resources')
             ->discoverPages(in: app_path('Filament/Domain/Pages'), for: 'App\\Filament\\Domain\\Pages')

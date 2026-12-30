@@ -141,3 +141,20 @@ test('the bell of the domain panel shows the notices of the user', async ({ page
     await expect(bell).not.toHaveAccessibleName(/2/);
     await expect(sheet.getByRole('listitem')).toHaveCount(3);
 });
+
+test('a notice about a domain the user can open leads to it and is then read, and other notices are not links', async ({ page }) => {
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/domains');
+    await settle(page);
+    await page.locator('.fi-topbar-database-notifications-btn').click();
+    const sheet = page.getByRole('dialog', { name: /Notifications/ });
+    const changed = sheet.getByRole('listitem').filter({ hasText: 'Nameservers changed' });
+    await expect(sheet.getByRole('link')).toHaveCount(1);
+    const open = changed.getByRole('link', { name: 'Open domain' });
+    await open.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/app\/domains\/\d+/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('a-remarkably-long-customer-domain-name');
+    await page.locator('.fi-topbar-database-notifications-btn').click();
+    await expect(sheet.locator('.fi-no-notification-read-ctn').filter({ hasText: 'Nameservers changed' })).toHaveCount(1);
+});

@@ -147,11 +147,11 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     /**
      * Puts a notice under the bell of the panel. It is written now: Filament's own sendToDatabase() queues it on a queue that no
-     * worker reads, and the callers already run in the background.
+     * worker reads, and the callers already run in the background. Name the domain it is about and the bell links to it.
      */
-    public function showNotice(Notification $notice): void
+    public function showNotice(Notification $notice, ?Domain $about = null): void
     {
-        $this->notifyNow($notice->toDatabase());
+        $this->notifyNow(($about === null ? $notice : $notice->viewData(['domain_id' => $about->id]))->toDatabase());
     }
 
     public function isDisabled(): bool

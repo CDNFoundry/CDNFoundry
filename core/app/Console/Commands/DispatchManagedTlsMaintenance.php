@@ -68,7 +68,7 @@ class DispatchManagedTlsMaintenance extends Command
                 ->orderBy('expires_at')->limit($limit)->get()->each(function (TlsCertificate $certificate) use ($admins): void {
                     $notice = Notification::make()->danger()->title('TLS certificate expiring')
                         ->body("Domain {$certificate->domain->name}: certificate {$certificate->id} expires {$certificate->expires_at->toIso8601String()}.");
-                    $admins->each(fn (User $admin) => $admin->showNotice($notice));
+                    $admins->each(fn (User $admin) => $admin->showNotice($notice, $certificate->domain));
                     EventPublisher::publish('certificate.expiring', $certificate->domain, "Certificate for {$certificate->domain->name} is expiring", 'It expires '.$certificate->expires_at->toDateString().'.');
                     $certificate->update(['alerted_at' => now()]);
                 });
@@ -77,7 +77,7 @@ class DispatchManagedTlsMaintenance extends Command
                     $failedDomain = Domain::query()->find($order->domain_id);
                     $notice = Notification::make()->danger()->title('Managed TLS issuance failed')
                         ->body('Domain '.($failedDomain->name ?? Domain::nameFor($order->domain_id) ?? 'removed').': '.mb_substr($order->last_error ?? 'Unknown ACME error', 0, 500));
-                    $admins->each(fn (User $admin) => $admin->showNotice($notice));
+                    $admins->each(fn (User $admin) => $admin->showNotice($notice, $failedDomain));
                     EventPublisher::publish('certificate.failed', $failedDomain, 'Certificate issuance failed'.($failedDomain ? " for {$failedDomain->name}" : ''), mb_substr($order->last_error ?? 'Unknown ACME error', 0, 300));
                     $order->update(['alerted_at' => now()]);
                 });

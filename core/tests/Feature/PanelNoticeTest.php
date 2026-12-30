@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Domain\Resources\Domains\DomainResource;
 use App\Jobs\CheckDomainNameservers;
+use App\Livewire\PanelNotices;
 use App\Models\Domain;
 use App\Models\User;
 use Filament\Facades\Filament;
-use Filament\Livewire\DatabaseNotifications;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
@@ -42,16 +44,44 @@ class PanelNoticeTest extends TestCase
         CheckDomainNameservers::notifyUsers($own, 'Nameservers changed', 'own.test is unverified.');
         CheckDomainNameservers::notifyUsers($foreign, 'Nameservers changed', 'foreign.test is unverified.');
 
-        $this->actingAs($user)->get('/app')->assertOk()->assertSeeLivewire(DatabaseNotifications::class);
+        $this->actingAs($user)->get('/app')->assertOk()->assertSeeLivewire(PanelNotices::class);
 
         Filament::setCurrentPanel('app');
-        Livewire::actingAs($user)->test(DatabaseNotifications::class)
+        Livewire::actingAs($user)->test(PanelNotices::class)
             ->set('isOpen', true)
             ->assertSee('own.test is unverified.')
             ->assertDontSee('foreign.test')
             ->call('markAllNotificationsAsRead');
         $this->assertSame(0, $user->unreadNotifications()->count());
         $this->assertSame(1, $other->unreadNotifications()->count());
+    }
+
+    public function test_a_notice_links_to_its_domain_only_while_the_reader_may_open_it(): void
+    {
+        [$user, $admin] = [User::factory()->create(), User::factory()->admin()->create()];
+        [$kept, $lost, $deleted] = array_map(function (string $name) use ($user): Domain {
+            $domain = Domain::query()->create(['name' => $name, 'display_name' => $name, 'lifecycle_state' => 'active', 'revision' => 1]);
+            $domain->users()->attach($user);
+            CheckDomainNameservers::notifyUsers($domain, 'Nameservers changed', "{$name} is unverified.");
+
+            return $domain;
+        }, ['kept.test', 'lost.test', 'deleted.test']);
+        $user->showNotice(Notification::make()->title('No destination')->body('A notice about nothing in particular.'));
+        $admin->showNotice(Notification::make()->title('TLS certificate expiring')->body('lost.test'), $lost);
+        $lost->users()->detach($user);
+        $deleted->forceDelete();
+
+        Filament::setCurrentPanel('app');
+        $this->actingAs($user);
+        $sheet = Livewire::test(PanelNotices::class)->set('isOpen', true)
+            ->assertSee('kept.test is unverified.')->assertSee('lost.test is unverified.')->assertSee('deleted.test is unverified.')->assertSee('A notice about nothing in particular.')
+            ->assertSee(DomainResource::getUrl('view', ['record' => $kept], panel: 'app'), escape: false);
+        $this->assertSame(1, substr_count($sheet->html(), 'Open domain'));
+
+        Filament::setCurrentPanel('admin');
+        $this->actingAs($admin);
+        Livewire::test(PanelNotices::class)->set('isOpen', true)->assertSee('Open domain')
+            ->assertSee(DomainResource::getUrl('view', ['record' => $lost], panel: 'admin'), escape: false);
     }
 
     /** No worker reads the queue that Filament's sendToDatabase() uses, so a notice sent that way is never shown. */
