@@ -694,7 +694,7 @@ as token, secret, and password are hidden, and only containers the host reported
 4. Press **Read the nameserver pairs** to add the customer pair rule. Fleet reads the pairs from the active control node, the same read-only command it runs before a DNS node leaves. Opening the page never does this by itself.
 5. Press **Open Inventory to read hardware** to read the hosts, so the hardware rule can run.
 
-**Expected result:** when every rule that ran passes, the findings are replaced by "Every rule that ran passes", and the rules that did not run stay under **Not checked**. **Shared nameserver addresses** lists each shared address with its nodes and locations when you recorded any. **How each role is installed** lists the commands for all eight roles.
+**Expected result:** when every rule that ran passes, the findings are replaced by "Every rule that ran passes", and the rules that did not run stay under **Not checked**. **Anycast nameserver addresses** lists each anycast address with its nodes and locations when you recorded any. **How each role is installed** lists the commands for all eight roles.
 
 **If it fails:** a failed **Read the nameserver pairs** keeps the other rules and shows the reason under **Not checked**. See [Review your topology](review-your-topology.md) for each rule and its source.
 

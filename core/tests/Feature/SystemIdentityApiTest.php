@@ -266,6 +266,22 @@ class SystemIdentityApiTest extends TestCase
         }
     }
 
+    public function test_each_nameserver_address_carries_its_own_routing_and_the_older_shared_flag_still_works(): void
+    {
+        $this->answeringIpv6('2001:4860:4860::8888', '2606:4700:4700::1111');
+        $admin = User::factory()->admin()->create();
+        $payload = $this->validPayload();
+        $payload['nameservers'][0] = [...$payload['nameservers'][0], 'ipv6' => '2001:4860:4860::8888', 'ipv4_routing' => 'anycast', 'ipv6_routing' => 'unicast', 'shared' => false];
+        $payload['nameservers'][1] = [...$payload['nameservers'][1], 'ipv6' => null, 'shared' => true];
+
+        $saved = $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertOk()->json('data.settings.nameservers');
+        $this->assertSame(['anycast', 'unicast', true], [$saved[0]['ipv4_routing'], $saved[0]['ipv6_routing'], $saved[0]['shared']]);
+        $this->assertSame(['anycast', null, true], [$saved[1]['ipv4_routing'], $saved[1]['ipv6_routing'], $saved[1]['shared']]);
+
+        $payload['nameservers'][0]['ipv4_routing'] = 'bgp';
+        $this->actingAs($admin)->postJson('/api/admin/system/settings/dns/validate', $payload)->assertUnprocessable()->assertJsonValidationErrors(['nameservers.0.ipv4_routing']);
+    }
+
     public function test_dns_identity_refuses_a_shared_flag_that_is_not_a_boolean(): void
     {
         $admin = User::factory()->admin()->create();

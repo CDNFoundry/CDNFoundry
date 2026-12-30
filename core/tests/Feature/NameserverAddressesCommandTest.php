@@ -18,7 +18,7 @@ class NameserverAddressesCommandTest extends TestCase
             'nameservers' => [['hostname' => 'ns1.cdnf.test', 'ipv4' => '192.0.2.1', 'ipv6' => '2001:db8::1'], ['hostname' => 'ns2.cdnf.test', 'ipv4' => '192.0.2.2', 'shared' => true]],
             'customer_nameserver_pairs' => [
                 [['hostname' => 'ns1.cdnf.test', 'ipv4' => '192.0.2.1'], ['hostname' => 'ns2.cdnf.test', 'ipv4' => '192.0.2.2']],
-                [['hostname' => 'ns3.cdnf.test', 'ipv4' => '192.0.2.3', 'ipv6' => '2001:db8::3', 'shared' => true], ['hostname' => 'ns4.cdnf.test', 'ipv4' => '192.0.2.4']],
+                [['hostname' => 'ns3.cdnf.test', 'ipv4' => '192.0.2.3', 'ipv6' => '2001:db8::3', 'shared' => true], ['hostname' => 'ns4.cdnf.test', 'ipv4' => '192.0.2.4', 'ipv6' => '2001:db8::4', 'ipv4_routing' => 'anycast', 'ipv6_routing' => 'unicast', 'shared' => true]],
             ],
             'soa_primary' => 'ns1.cdnf.test', 'soa_mailbox' => 'hostmaster.cdnf.test', 'soa_refresh' => 3600, 'soa_retry' => 600,
             'soa_expire' => 604800, 'soa_minimum_ttl' => 300, 'default_ttl' => 300]);
@@ -27,10 +27,12 @@ class NameserverAddressesCommandTest extends TestCase
 
         $this->assertTrue($answer['ok']);
         $this->assertTrue($answer['configured']);
-        $this->assertCount(6, $answer['nameservers']);
+        $this->assertCount(7, $answer['nameservers']);
         $this->assertSame(['hostname' => 'ns1.cdnf.test', 'use' => 'platform', 'shared' => false, 'addresses' => ['192.0.2.1', '2001:db8::1']], $answer['nameservers'][0]);
         $this->assertTrue($answer['nameservers'][1]['shared']);
         $this->assertSame(['hostname' => 'ns3.cdnf.test', 'use' => 'pair 2', 'shared' => true, 'addresses' => ['192.0.2.3', '2001:db8::3']], $answer['nameservers'][4]);
+        // Only the anycast address of a mixed nameserver is shared.
+        $this->assertSame([[true, ['192.0.2.4']], [false, ['2001:db8::4']]], array_map(fn (array $entry): array => [$entry['shared'], $entry['addresses']], array_slice($answer['nameservers'], 5)));
     }
 
     public function test_it_answers_with_no_nameservers_before_the_identity_is_set(): void

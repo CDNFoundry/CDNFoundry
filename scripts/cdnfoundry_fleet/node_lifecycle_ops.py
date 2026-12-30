@@ -110,12 +110,12 @@ class NodeLifecycleOps:
             if not entry.get("shared"):
                 used.add(f"{entry['hostname']} ({entry['use']})")
                 continue
-            # plan_remove already counted the other nodes Fleet records for a shared address. An address marked shared that
+            # plan_remove already counted the other nodes Fleet records for an anycast address. An address marked Anycast that
             # Fleet has no record of this node serving is refused: Fleet cannot tell who else answers it.
             unrecorded |= {address for address in overlap if name not in recorded.get(address, [])}
         if unrecorded and not used:
             first = sorted(unrecorded)[0]
-            raise ValidationError(f"{', '.join(sorted(unrecorded))} is marked shared in the System DNS identity, but Fleet has no record that {name} is one of the DNS nodes "
+            raise ValidationError(f"{', '.join(sorted(unrecorded))} is marked Anycast in the System DNS identity, but Fleet has no record that {name} is one of the DNS nodes "
                                   f"that serve it. Record them with `node nameservers --address {first} --nodes ...`, then remove {name}")
         used = sorted(used)
         if used:
@@ -526,9 +526,9 @@ class NodeLifecycleOps:
         return {"nameservers": wanted, "released": sorted(set(before.values()) - set(wanted.values()))}
 
     def set_shared_address(self, address: str, nodes: list[str] | None, *, forget: bool = False) -> dict[str, Any]:
-        """Record which DNS nodes announce a shared nameserver address, or forget the address.
+        """Record which DNS nodes announce an anycast nameserver address, or forget the address.
 
-        The address must be marked shared in the System DNS identity, so the control plane and Fleet agree. Fleet records
+        The address must be marked Anycast in the System DNS identity, so the control plane and Fleet agree. Fleet records
         what the operator says; it does not announce or withdraw any route.
         """
         try:
@@ -545,18 +545,18 @@ class NodeLifecycleOps:
                    if canonical in {str(ipaddress.ip_address(a)) for a in entry.get("addresses", [])}]
         if forget:
             if any(entry.get("shared") for entry in entries):
-                raise ValidationError(f"{canonical} is still marked shared in the System DNS identity. Take it out of the identity first")
+                raise ValidationError(f"{canonical} is still marked Anycast in the System DNS identity. Take it out of the identity first")
             with self.store.transaction() as candidate:
                 recorded = dict(candidate["global"].get("shared_addresses") or {})
                 if recorded.pop(canonical, None) is None:
-                    raise ValidationError(f"Fleet has no record for the shared address {canonical}")
+                    raise ValidationError(f"Fleet has no record for the anycast address {canonical}")
                 candidate["global"]["shared_addresses"] = recorded
             return {"forgot": canonical}
         if not any(entry.get("shared") for entry in entries):
-            raise ValidationError(f"{canonical} is not marked shared in the System DNS identity. Turn on Shared address for it in the admin panel first")
+            raise ValidationError(f"{canonical} is not marked Anycast in the System DNS identity. Set its routing to Anycast in the admin panel first")
         chosen = sorted(set(nodes or []))
         if len(chosen) < 2:
-            raise ValidationError("A shared address is served by at least two DNS nodes: pass them as --nodes a,b")
+            raise ValidationError("An anycast address is served by at least two DNS nodes: pass them as --nodes a,b")
         state = self.store.load()
         for name in chosen:
             spec = state["nodes"].get(name)

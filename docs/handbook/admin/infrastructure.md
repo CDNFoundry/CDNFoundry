@@ -318,16 +318,27 @@ expire**, **SOA minimum TTL**, **Default TTL**).
 4. Check the update under **Operations**, then query a DNS node for the platform
    zone's SOA to see the new serial.
 
-Each nameserver and each customer pair name has a **Shared address** switch,
-off by default. Turn it on when several DNS nodes announce that address, for
-example by anycast that you route. The review window then shows **Shared** in
-that row, and **One node** for the others. The switch changes nothing in DNS: it
-tells Fleet that the address is not one node's own, so Fleet can let a node
-leave while two others still serve the address. CDNFoundry never announces or
-withdraws a route. After you turn it on, record the serving nodes with
+Each address of a nameserver and of a customer pair has a routing choice,
+**IPv4 routing** and, once an IPv6 address is entered, **IPv6 routing**:
+
+- **Unicast**, the default: one DNS node answers on the address.
+- **Anycast**: the same address is served from several places, by routing that
+  you or your network provider run.
+
+For example, `ns1` has `198.51.100.53` on DNS nodes in Frankfurt and Singapore,
+and your provider announces it from both: choose **Anycast**. If its IPv6 address
+exists only in Frankfurt, leave **IPv6 routing** on **Unicast**. The review window
+shows the choice in the **Routing** column.
+
+The choice changes nothing in DNS and announces no route. It tells Fleet that the
+address is not one node's own, so Fleet can let a node leave while two others
+still serve the address. After you choose Anycast, record the serving nodes with
 [`node nameservers --address`](../../operations/node-changes.md#shared-nameserver-addresses).
-The identity API accepts the same `shared` flag on every nameserver and pair
-entry; an omitted flag means `false`.
+
+The identity API takes `ipv4_routing` and `ipv6_routing` (`unicast` or `anycast`)
+on every nameserver and pair entry. The older `shared` flag still works: without
+a routing value, `shared: true` means Anycast for both addresses. An address that
+was marked **Shared address** in an earlier release shows as Anycast.
 
 **Earlier values** at the top of the page returns to an earlier identity. The
 earlier addresses are new again, so they are checked like any others.

@@ -460,7 +460,7 @@ class FleetWeb:
             parts.append("<h2>Private network links</h2>" + wt.links_section(network.section(state).get("links", {}), network.wanted(state), links, table)
                          + '<div class="actions">' + self.action_form("/topology/links", "Check the links", inline=True) + "</div>")
         if result["addresses"]:
-            parts.append("<h2>Shared nameserver addresses</h2>" + wt.addresses_table(result["addresses"], table))
+            parts.append("<h2>Anycast nameserver addresses</h2>" + wt.addresses_table(result["addresses"], table))
         parts.append("<h2>How each role is installed</h2>" + wt.install_table(result["install_paths"], table))
         return "".join(parts)
 
@@ -941,7 +941,7 @@ class FleetWeb:
         return "<ol>" + "".join(f"<li>{esc(s.label)}" + (f' <span class="hint">({esc(s.detail)})</span>' if s.detail else "") + "</li>" for s in plan.steps) + "</ol>"
 
     def _nameserver_section(self, state: dict[str, Any], name: str, node: dict[str, Any]) -> str:
-        """The platform nameserver names this DNS node answers for and the shared addresses it serves, read from the inventory."""
+        """The platform nameserver names this DNS node answers for and the anycast addresses it serves, read from the inventory."""
         if node["role"] not in {"dns", "dns-edge"}:
             return ""
         held = [f"{label}.{state['global']['platform_domain']}" for label, holder in mg.nameserver_holders(state).items() if holder == name]
@@ -951,10 +951,10 @@ class FleetWeb:
         parts.append(f"<p>Answers for the platform nameserver {', '.join(f'<b>{esc(h)}</b>' for h in held)}.</p>" if held else "<p>Holds no platform nameserver name.</p>")
         if mine:
             rows = [[esc(address), esc(", ".join(n for n in shared[address] if n != name)) or "-", str(len(shared[address]))] for address in mine]
-            parts.append(table(["Shared address", "Also served by", "Nodes"], rows, numeric={2}, label="Shared addresses this node serves"))
+            parts.append(table(["Anycast address", "Also served by", "Nodes"], rows, numeric={2}, label="Anycast addresses this node serves"))
             parts.append('<p class="hint">Fleet records these from you. It never announces or withdraws a route: stop announcing an address from this node yourself before you remove it.</p>')
         else:
-            parts.append('<p class="hint" data-testid="no-shared-addresses">This node serves no shared address. If several DNS nodes announce one address, record them with <code>node nameservers --address ADDRESS --nodes a,b,c</code>.</p>')
+            parts.append('<p class="hint" data-testid="no-shared-addresses">This node serves no anycast address. If several DNS nodes announce one address, record them with <code>node nameservers --address ADDRESS --nodes a,b,c</code>.</p>')
         return "".join(parts)
 
     def _private_address_section(self, name: str, node: dict[str, Any]) -> str:

@@ -48,7 +48,7 @@
      "groups": [
        {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architectures, Place each role."},
        {"key": "control-standby", "role": "control", "purpose": "standby", "per": "fleet", "start": 1, "min": 1, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role. Review rule control-standby-location."},
-       {"key": "dns", "role": "dns", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rules dns-node-count and nameservers-locations; a third location lets a node leave (shared address minimum)."},
+       {"key": "dns", "role": "dns", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rules dns-node-count and nameservers-locations; a third location lets a node leave (anycast address minimum)."},
        {"key": "edge", "role": "edge", "per": "city", "min": 1, "rec": 2, "stage": 1, "source": "Reference architectures: 2 or more PoPs. Capacity formulas: N+1 hosts in each PoP."},
        {"key": "hub", "role": "hub", "per": "region", "min": 2, "rec": 2, "stage": 2, "source": "Review rule hub-per-region: two hubs in each region with PoPs."},
        {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 1, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role: not on an edge."}
@@ -69,13 +69,13 @@
        {"key": "clickhouse-keeper", "role": "clickhouse-keeper", "per": "fleet", "min": 3, "rec": 3, "stage": 2, "source": "ClickHouse cluster: three Keeper members, each in its own location."},
        {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 1, "rec": 1, "stage": 2, "source": "A ClickHouse cluster needs telemetry on a dedicated monitoring host when the database can move."}
      ]},
-    {"id": "anycast", "title": "Anycast", "for": "Shared addresses that your own routing announces. CDNFoundry never announces a route.", "production": true, "min_locations": 2,
+    {"id": "anycast", "title": "Anycast", "for": "Anycast addresses that your own routing announces. CDNFoundry never announces a route.", "production": true, "min_locations": 2,
      "compare": ["multi-region", "small"],
-     "not_covered": ["BGP, route health and convergence are yours.", "Record each shared address with node nameservers --address after you announce it."],
+     "not_covered": ["BGP, route health and convergence are yours.", "Record each anycast address with node nameservers --address after you announce it."],
      "groups": [
        {"key": "control", "role": "control", "per": "fleet", "min": 1, "rec": 1, "stage": 1, "source": "Reference architectures, Place each role."},
        {"key": "control-standby", "role": "control", "purpose": "standby", "per": "fleet", "start": 1, "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role."},
-       {"key": "dns-edge", "role": "dns-edge", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rule shared-address-locations: 2 locations. Fleet lets a node leave a shared address only while 2 others serve it, so 3 is recommended."},
+       {"key": "dns-edge", "role": "dns-edge", "per": "fleet", "min": 2, "rec": 3, "stage": 1, "source": "Review rule shared-address-locations: 2 locations. Fleet lets a node leave an anycast address only while 2 others serve it, so 3 is recommended."},
        {"key": "monitoring", "role": "monitoring", "per": "fleet", "min": 0, "rec": 1, "stage": 2, "source": "Reference architectures, Place each role."}
      ]},
     {"id": "dns-only", "title": "DNS only", "for": "Nameservers in several locations, without PoPs.", "production": true, "min_locations": 2,

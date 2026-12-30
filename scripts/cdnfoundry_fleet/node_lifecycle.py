@@ -18,7 +18,7 @@ DNS_ROLES = frozenset({"dns", "dns-edge"})
 # A role change keeps the host's other services and data. Any other change of role is a new host: remove one, add the other.
 ROLE_CHANGES = {("edge", "dns-edge"), ("dns-edge", "edge"), ("dns", "dns-edge"), ("dns-edge", "dns")}
 MINIMUM_DNS_NODES = 2
-# A shared address stays safe to serve when one node fails only if two others still announce it.
+# An anycast address stays safe to serve when one node fails only if two others still announce it.
 MINIMUM_SHARED_SERVERS = 2
 # Parent zones commonly hand out nameserver glue with a two-day TTL: a resolver may keep asking the old address that long.
 GLUE_HOLD_SECONDS = 172_800
@@ -61,8 +61,8 @@ def _dns_removal_refusal(state: dict[str, Any], name: str, now: dt.datetime | No
     for address, nodes in shared_addresses(state).items():
         others = [n for n in nodes if n != name and n in remaining]
         if name in nodes and len(others) < MINIMUM_SHARED_SERVERS:
-            return (f"{name} is one of {len(nodes)} DNS nodes that serve the shared address {address}. Removing its DNS leaves "
-                    f"{len(others)}, and a shared address needs at least {MINIMUM_SHARED_SERVERS} others. Add a DNS node that serves it and run "
+            return (f"{name} is one of {len(nodes)} DNS nodes that serve the anycast address {address}. Removing its DNS leaves "
+                    f"{len(others)}, and an anycast address needs at least {MINIMUM_SHARED_SERVERS} others. Add a DNS node that serves it and run "
                     f"`node nameservers --address {address} --nodes ...` to record it, or take {address} out of the System DNS identity and run `node nameservers --address {address} --forget`")
     left = glue_wait_left(state, name, now)
     if left:
@@ -220,7 +220,7 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
             return _refuse(plan, reason)
         steps.append(PlanStep(f"check with the control plane that no platform nameserver or customer nameserver pair points at {name}", "withdraw it from any anycast route you run first"))
         for address in shared_addresses_of(state, name):
-            steps.append(PlanStep(f"check that at least {MINIMUM_SHARED_SERVERS} other DNS nodes still serve the shared address {address}", "Fleet does not withdraw the route; stop announcing it from this node yourself"))
+            steps.append(PlanStep(f"check that at least {MINIMUM_SHARED_SERVERS} other DNS nodes still serve the anycast address {address}", "Fleet does not withdraw the route; stop announcing it from this node yourself"))
     if role == "hub":
         steps += [PlanStep(f"stop listing {name} on the edges", "apply-config; each edge moves to its other hub or to the control region"),
                   PlanStep("wait one heartbeat interval so every edge has its new hub list")]

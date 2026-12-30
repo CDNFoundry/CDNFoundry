@@ -34,7 +34,7 @@ Numbers marked as estimates come from the sizing calculator (see [Sizing](../dep
 | One region, highly available (`regional-ha`) | A spare for each role that would otherwise stop the platform, in one region |
 | Several regions (`multi-region`) | PoPs in many cities, regional hubs, and a control region with a standby |
 | Many domains (`many-domains`) | Application nodes, database failover, a ClickHouse cluster and object storage first, PoPs second. It needs at least three cities |
-| Anycast (`anycast`) | Shared addresses that your own routing announces. CDNFoundry never announces a route |
+| Anycast (`anycast`) | Anycast addresses that your own routing announces. CDNFoundry never announces a route |
 | DNS only (`dns-only`) | Nameservers in several locations, without PoPs |
 | Expand what I have (`expand`) | Starts from your running fleet: another city, another region, more capacity, or a spare for a role that has none |
 

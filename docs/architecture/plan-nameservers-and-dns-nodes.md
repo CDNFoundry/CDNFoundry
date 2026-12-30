@@ -73,7 +73,7 @@ Fleet refuses a change that would leave a delegated name with nothing behind it:
 - it does not remove a node, or drop its DNS role, while `ns1`, `ns2`, or any customer pair name points at its address, and for 48 hours after you moved `ns1` or `ns2` away;
 - adding a DNS node never moves `ns1` or `ns2`.
 
-Fleet compares names with each node's own public addresses. For an anycast address, mark it **Shared address** in the System DNS identity and record the nodes that announce it with `node nameservers --address`. Fleet then lets a node leave while at least two others still serve the address, and refuses the removal that would leave fewer. See [Shared nameserver addresses](../operations/node-changes.md#shared-nameserver-addresses). Fleet takes your word for who announces an address and never changes a route: withdraw the node's route yourself before you remove it.
+Fleet compares names with each node's own public addresses. For an anycast address, set its routing to **Anycast** in the System DNS identity and record the nodes that announce it with `node nameservers --address`. Fleet then lets a node leave while at least two others still serve the address, and refuses the removal that would leave fewer. See [Anycast nameserver addresses](../operations/node-changes.md#shared-nameserver-addresses). Fleet takes your word for who announces an address and never changes a route: withdraw the node's route yourself before you remove it.
 
 ## Check your plan
 
@@ -84,6 +84,6 @@ Fleet compares names with each node's own public addresses. For an anycast addre
 - [ ] With anycast, each address is announced from at least two locations, and you tested a withdrawal.
 - [ ] You know which domains each pair carries before you move a name: moving one changes what every domain on it must set at its registrar.
 
-Run `scripts/cdnfoundry-fleet topology review` to check most of this list against your inventory. It tests the placement of `ns1` and `ns2`, the customer pairs, and the shared addresses, and names the next DNS node to add. See [Review your topology](../operations/review-your-topology.md).
+Run `scripts/cdnfoundry-fleet topology review` to check most of this list against your inventory. It tests the placement of `ns1` and `ns2`, the customer pairs, and the anycast addresses, and names the next DNS node to add. See [Review your topology](../operations/review-your-topology.md).
 
 For the other roles (control, hubs, monitoring, object store), see [Production reference architectures](production-reference-architectures.md).

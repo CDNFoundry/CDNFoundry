@@ -83,7 +83,7 @@ For example, `scripts/cdnfoundry-fleet node add --node dns-fra-1` installs a `dn
 
 A `dns` host installed by an earlier release has no agent and receives no zones. The next `upgrade` enrolls it and starts `dns-agent`.
 
-Fleet keeps `ns1` and `ns2` on the nodes that hold them when you add a DNS node. Move a name only with [the nameserver procedure](node-changes.md#move-ns1-or-ns2). An address that several DNS nodes announce is a [shared nameserver address](node-changes.md#shared-nameserver-addresses). To decide how many nodes, names, and pairs to run and where, see [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md).
+Fleet keeps `ns1` and `ns2` on the nodes that hold them when you add a DNS node. Move a name only with [the nameserver procedure](node-changes.md#move-ns1-or-ns2). An address that several DNS nodes announce is an [anycast nameserver address](node-changes.md#shared-nameserver-addresses). To decide how many nodes, names, and pairs to run and where, see [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md).
 
 On its first synchronization, the agent installs the transfer key and creates the catalog consumer. The node then fills itself with zones. It keeps them in a local SQLite store that the primary can always rebuild, so a node needs no database and no backup.
 

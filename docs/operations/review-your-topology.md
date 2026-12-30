@@ -61,7 +61,7 @@ Each threshold comes from a page of this documentation or from the check Fleet a
 | `dns-node-count` | Fewer than 2 enabled `dns` or `dns-edge` nodes | Error | [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md#how-fleet-protects-the-names): Fleet keeps at least two DNS nodes |
 | `nameservers-locations` | The nodes behind `ns1` and `ns2` are all in one location (error), or all have the same provider label (warning) | Error or warning | [Check your plan](../architecture/plan-nameservers-and-dns-nodes.md#check-your-plan) |
 | `customer-pair-locations` | The two names of a customer pair are in one location or with one provider | Error or warning | The same checklist. It needs the control plane |
-| `shared-address-locations` | A shared nameserver address is announced from fewer than 2 locations | Warning | The same checklist: with anycast, announce each address from at least two locations |
+| `shared-address-locations` | An anycast nameserver address is announced from fewer than 2 locations | Warning | The same checklist: with anycast, announce each address from at least two locations |
 | `edge-pops` | Fewer than 2 PoPs with an edge host, or all of them in one location | Warning | [Place each role](../architecture/production-reference-architectures.md#place-each-role): 2 or more PoPs, each in its own location |
 | `hub-per-region` | A region that has PoPs has fewer than 2 hubs in service. Only checked when the fleet has a hub | Warning | [Run a regional hub](regional-hubs.md): run two hubs per region |
 | `hub-not-on-pop` | A hub shares its PoP label with an edge host | Warning | Place each role: a hub is in the region, not on a PoP host |
@@ -83,7 +83,7 @@ Notes on the rules:
 - The `hub`, `object-store`, `usage`, and `application` minimums are estimates from their container limits, not load tests. The review checks disk size for none of the roles, because installed and usable sizes differ.
 - A `dns-edge` host runs both services and is held to the edge minimum.
 - An address that is not one of your DNS nodes, for example a load balancer, cannot be placed. The review skips that pair rather than guess.
-- A shared address counts every node you recorded with `node nameservers --address`. See [Shared nameserver addresses](node-changes.md#shared-nameserver-addresses).
+- An anycast address counts every node you recorded with `node nameservers --address`. See [Anycast nameserver addresses](node-changes.md#shared-nameserver-addresses).
 
 ## When the control plane cannot be read
 
