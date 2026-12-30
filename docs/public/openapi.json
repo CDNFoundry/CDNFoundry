@@ -11264,6 +11264,24 @@
                                                 },
                                                 "shared": {
                                                     "type": "boolean"
+                                                },
+                                                "ipv4_routing": {
+                                                    "enum": [
+                                                        "unicast",
+                                                        "anycast"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "ipv6_routing": {
+                                                    "enum": [
+                                                        "unicast",
+                                                        "anycast",
+                                                        null
+                                                    ],
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 }
                                             },
                                             "required": [
@@ -11299,6 +11317,24 @@
                                                     },
                                                     "shared": {
                                                         "type": "boolean"
+                                                    },
+                                                    "ipv4_routing": {
+                                                        "enum": [
+                                                            "unicast",
+                                                            "anycast"
+                                                        ],
+                                                        "type": "string"
+                                                    },
+                                                    "ipv6_routing": {
+                                                        "enum": [
+                                                            "unicast",
+                                                            "anycast",
+                                                            null
+                                                        ],
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
                                                     }
                                                 },
                                                 "required": [
@@ -11451,6 +11487,24 @@
                                                 },
                                                 "shared": {
                                                     "type": "boolean"
+                                                },
+                                                "ipv4_routing": {
+                                                    "enum": [
+                                                        "unicast",
+                                                        "anycast"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "ipv6_routing": {
+                                                    "enum": [
+                                                        "unicast",
+                                                        "anycast",
+                                                        null
+                                                    ],
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 }
                                             },
                                             "required": [
@@ -11486,6 +11540,24 @@
                                                     },
                                                     "shared": {
                                                         "type": "boolean"
+                                                    },
+                                                    "ipv4_routing": {
+                                                        "enum": [
+                                                            "unicast",
+                                                            "anycast"
+                                                        ],
+                                                        "type": "string"
+                                                    },
+                                                    "ipv6_routing": {
+                                                        "enum": [
+                                                            "unicast",
+                                                            "anycast",
+                                                            null
+                                                        ],
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
                                                     }
                                                 },
                                                 "required": [
@@ -24316,6 +24388,7 @@
                         "schema": {
                             "enum": [
                                 "new",
+                                "acknowledged",
                                 "approved"
                             ],
                             "type": "string"
@@ -24343,11 +24416,11 @@
                 }
             }
         },
-        "/domains/{domain}/security/client-side/scripts/approve": {
+        "/domains/{domain}/security/client-side/scripts/acknowledge": {
             "post": {
-                "operationId": "post.domains.domain.security.client-side.scripts.approve",
-                "summary": "Approve client side scripts",
-                "description": "Approves one sighting, or every unapproved one when no sighting is given. Nothing reaches a cell.",
+                "operationId": "post.domains.domain.security.client-side.scripts.acknowledge",
+                "summary": "Acknowledge client side scripts",
+                "description": "Records that someone reviewed one sighting, or every new one when no sighting is given. It allows and enforces nothing, and nothing reaches a cell.",
                 "tags": [
                     "Security"
                 ],
@@ -24384,6 +24457,7 @@
                                         "data": {
                                             "type": "object",
                                             "properties": {
+                                                "acknowledged": {},
                                                 "approved": {}
                                             }
                                         },
@@ -24413,6 +24487,7 @@
                                         "data": {
                                             "type": "object",
                                             "properties": {
+                                                "acknowledged": {},
                                                 "approved": {}
                                             }
                                         },
@@ -24450,11 +24525,66 @@
                 }
             }
         },
-        "/domains/{domain}/security/client-side/scripts/{sighting}/approve": {
+        "/domains/{domain}/security/client-side/scripts/approve": {
             "post": {
-                "operationId": "post.domains.domain.security.client-side.scripts.sighting.approve",
-                "summary": "Approve client side script",
-                "description": "Approves one sighting, or every unapproved one when no sighting is given. Nothing reaches a cell.",
+                "operationId": "post.domains.domain.security.client-side.scripts.approve",
+                "summary": "Approve client side scripts",
+                "description": "Earlier name of the acknowledge call, kept for existing clients. It does exactly the same: it allows and enforces nothing.",
+                "tags": [
+                    "Security"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "domain",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/domains/{domain}/security/client-side/scripts/{sighting}/acknowledge": {
+            "post": {
+                "operationId": "post.domains.domain.security.client-side.scripts.sighting.acknowledge",
+                "summary": "Acknowledge client side script",
+                "description": "Records that someone reviewed one sighting, or every new one when no sighting is given. It allows and enforces nothing, and nothing reaches a cell.",
                 "tags": [
                     "Security"
                 ],
@@ -24500,6 +24630,7 @@
                                         "data": {
                                             "type": "object",
                                             "properties": {
+                                                "acknowledged": {},
                                                 "approved": {}
                                             }
                                         },
@@ -24529,6 +24660,7 @@
                                         "data": {
                                             "type": "object",
                                             "properties": {
+                                                "acknowledged": {},
                                                 "approved": {}
                                             }
                                         },
@@ -24544,6 +24676,70 @@
                                 }
                             }
                         }
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/domains/{domain}/security/client-side/scripts/{sighting}/approve": {
+            "post": {
+                "operationId": "post.domains.domain.security.client-side.scripts.sighting.approve",
+                "summary": "Approve client side script",
+                "description": "Earlier name of the acknowledge call, kept for existing clients. It does exactly the same: it allows and enforces nothing.",
+                "tags": [
+                    "Security"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "domain",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "sighting",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
                     },
                     "202": {
                         "$ref": "#/components/responses/Accepted"

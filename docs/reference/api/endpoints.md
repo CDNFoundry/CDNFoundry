@@ -130,7 +130,9 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/domains/{domain}/security/api-schema` | Get security API schema | Required | No | `get.domains.domain.security.api-schema` |
 | `PUT` | `/domains/{domain}/security/api-schema` | Update security API schema | Required | Supported | `put.domains.domain.security.api-schema` |
 | `GET` | `/domains/{domain}/security/client-keys` | List client key fields | Required | No | `get.domains.domain.security.client-keys` |
+| `POST` | `/domains/{domain}/security/client-side/scripts/acknowledge` | Acknowledge client side scripts | Required | Supported | `post.domains.domain.security.client-side.scripts.acknowledge` |
 | `POST` | `/domains/{domain}/security/client-side/scripts/approve` | Approve client side scripts | Required | Supported | `post.domains.domain.security.client-side.scripts.approve` |
+| `POST` | `/domains/{domain}/security/client-side/scripts/{sighting}/acknowledge` | Acknowledge client side script | Required | Supported | `post.domains.domain.security.client-side.scripts.sighting.acknowledge` |
 | `POST` | `/domains/{domain}/security/client-side/scripts/{sighting}/approve` | Approve client side script | Required | Supported | `post.domains.domain.security.client-side.scripts.sighting.approve` |
 | `GET` | `/domains/{domain}/security/client-side/scripts` | Get client side scripts | Required | No | `get.domains.domain.security.client-side.scripts` |
 | `DELETE` | `/domains/{domain}/security/client-side` | Delete security client side | Required | Supported | `delete.domains.domain.security.client-side` |
