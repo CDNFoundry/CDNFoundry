@@ -306,8 +306,8 @@ objects until it fits.
 | Metrics gauge snapshot | Rebuilt every minute; a scrape runs no database query |
 | Domains in one Analytics or log view | 5,000 |
 | Response time card and API | 3 seconds for each query, 4 seconds for the card; a large view over weeks can exceed it (see [response time](../guides/analytics.md#response-time)) |
-| Vector batch, request and DNS sinks | 1,000 events or 2 seconds |
-| Vector batch, security sink | 500 events or 1 second |
+| Vector batch, request and DNS sinks | 1,000 events or 10 seconds, whichever comes first |
+| Vector batch, security sink | 500 events or 10 seconds, whichever comes first |
 | Vector disk buffer, request sink | 1 GiB |
 | Vector disk buffer, security and DNS sinks | 256 MiB each |
 | Vector buffer when full | Drops the newest events; serving never stops |

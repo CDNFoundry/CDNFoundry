@@ -208,6 +208,8 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 
 ### Telemetry count parity
 
+`python3 tests/e2e/telemetry_insert_cost.py` measures what storing events costs at low traffic. It runs the shipped Vector batches beside the 1 and 2 second ones they replaced, counts insert flushes and CPU time in ClickHouse, and checks that a ClickHouse restart loses no event.
+
 `python3 tests/e2e/telemetry_count_parity.py` sends a known set of requests through a real cell and the production Vector pipeline into a disposable ClickHouse: cache misses and hits, origin 404 and 502 answers, blocked requests, over IPv4 and IPv6, and failed TLS handshakes. ClickHouse is stopped for the second half of the traffic. The count must then be exactly the client's on every surface: the raw table, `edge_hourly`, `edge_traffic_1m`, `edge_usage_5m`, `edge_volume_1m`, the Grafana ClickHouse account, the analytics API, a request log export and one Log Push run. TLS failures must match in the raw table and the hourly rollup. Log Push sends to an address the HTTP fake answers, so delivery over the network is left to `log_push.py`; DNS counts are left to `telemetry_analytics.py`.
 
 It runs in `make dev-analytics-e2e`, which builds the cell image first, and in CI with the CI images (`--edge-image`, `--core-image`). A change that makes raw rows selective must keep it passing, or change the export and Log Push promises first.

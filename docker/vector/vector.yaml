@@ -535,7 +535,7 @@ sinks:
     table: origin_probe_observations
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 500, timeout_secs: 1 }
+    batch: { max_events: 500, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_edge:
@@ -546,7 +546,7 @@ sinks:
     table: edge_events
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 1000, timeout_secs: 2 }
+    batch: { max_events: 1000, timeout_secs: 10 }
     buffer: { type: disk, max_size: 1073741824, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_edge_counts:
@@ -558,7 +558,7 @@ sinks:
     skip_unknown_fields: true
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 1000, timeout_secs: 2 }
+    batch: { max_events: 1000, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_security:
@@ -569,7 +569,7 @@ sinks:
     table: edge_events
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 500, timeout_secs: 1 }
+    batch: { max_events: 500, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_dns:
@@ -580,7 +580,7 @@ sinks:
     table: dns_events
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 1000, timeout_secs: 2 }
+    batch: { max_events: 1000, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   prometheus:

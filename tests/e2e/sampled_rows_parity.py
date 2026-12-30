@@ -204,7 +204,7 @@ def main() -> None:
                 time.sleep(1)
             else:
                 raise RuntimeError("the counts of the ClickHouse outage did not arrive")
-            time.sleep(8)
+            time.sleep(16)
             run("docker", "stop", names["vector"])
             traffic("c")
             reload()

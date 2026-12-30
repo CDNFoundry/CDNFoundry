@@ -568,9 +568,18 @@ the gateway (`gateway_invalid_hello`, `gateway_unknown_route`,
 `gateway_handshake_budget`) is reported by the edge agent, which reads the
 gateway's counters about every heartbeat and sends up to 50 events per reason
 per report. Both feed `tls_failures_hourly`, so a refusal shows in the rollup
-within one heartbeat interval plus the two-second Vector batch. Under a flood
+within one heartbeat interval plus the ten-second Vector batch. Under a flood
 the rollup is a bounded sample; the exact count is the Prometheus series
 `cdnfoundry_gateway_tls_handshakes_rejected_by_reason_total` on the gateway.
+
+## How fresh the numbers are
+
+A request shows in analytics and logs about 10 seconds after it was served. Vector collects events for up to 10 seconds, or until
+1,000 are waiting, and then stores them in one insert. Every insert also updates all the summary tables, so few larger inserts cost
+far less than many small ones. For example, a quiet platform with 3 requests a second stores one batch of about 35 rows every
+10 seconds. A busy one fills the 1,000 rows sooner, so its numbers are fresher.
+
+Alerts and live Prometheus figures do not wait for this: Vector counts those events as they arrive.
 
 ## Telemetry loss
 
