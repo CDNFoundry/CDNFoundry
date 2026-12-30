@@ -56,6 +56,7 @@ be issued or expire soon.
 | **API tokens** | Security and access | Always | Your own tokens, including admin abilities | [Security and access](security-and-access.md#api-tokens) |
 | **Audit logs** | Security and access | Always | Who changed what, and when | [Security and access](security-and-access.md#audit-logs) |
 | **Platform settings** | Settings | Always | Every platform-wide setting | [Settings](settings.md#platform-settings) |
+| **Optional features** | Settings | Always | What each feature does, needs, and costs, and why it starts on or off | [Settings](settings.md#optional-features) |
 | **Assistant settings** | Settings | Always | Connect and enable the assistant | [Settings](settings.md#assistant-settings) |
 | **Notifications** | Settings | Always | Platform channels for alerts and every domain event | [Settings](settings.md#notifications) |
 | **First-run setup** | Settings | Only on a fresh install, until finished or skipped | Walk through the first settings | [Settings](settings.md#first-run-setup) |

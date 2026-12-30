@@ -134,6 +134,27 @@ release that serves it. Turning it off refuses new and changed wildcard records.
 The existing ones keep serving. See
 [Wildcard records](../../reference/dns-records.md#wildcard-records).
 
+## Optional features
+
+**Where:** **Settings → Optional features**, at `/admin/optional-features`.
+**Who:** administrators.
+
+<Screenshot name="admin-optional-features" alt="The Optional features page with one line for each feature: its name, what it can do, and whether it is on, and one feature opened to show its facts." caption="Optional features. Choose a line to see what the feature needs and why it starts on or off." />
+
+The page lists every optional feature in two parts: **For the whole platform**,
+with *On* or *Off* as it is now, and **For each domain**, with the default of a
+new domain. The words beside the name say what a feature can do: *Passive*,
+*Changes requests*, *Contacts outside*, or *Changes operations*.
+
+1. Choose a feature to open **What it does**, **Needs**, **Cost**, and
+   **Default**, with the reason for the default.
+2. Choose the link under **Where** to go to the setting. The page itself changes
+   nothing.
+
+For example, before you turn on **Verify crawlers** you read here that the control
+node needs outbound HTTPS. The same list, to read without the panel:
+[Optional features](../../reference/optional-features.md).
+
 ## Assistant settings
 
 **Where:** **Settings → Assistant settings**, at `/admin/assistant-settings`.

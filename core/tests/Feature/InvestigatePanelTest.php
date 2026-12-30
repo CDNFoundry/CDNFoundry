@@ -29,6 +29,7 @@ class InvestigatePanelTest extends TestCase
     public function test_the_pages_exist_only_while_the_feature_is_on(): void
     {
         [$admin, $user] = $this->accounts();
+        $this->enable(['enabled' => false]);
 
         $this->actingAs($admin)->get('/admin/investigate')->assertForbidden();
         $this->actingAs($user)->get('/app/investigate')->assertForbidden();

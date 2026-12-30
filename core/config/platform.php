@@ -178,7 +178,7 @@ return [
             'label' => 'Investigate',
             'description' => 'One search for an address, network, AS number, domain, URL or request ID. It reads stored data and changes no traffic.',
             'fields' => [
-                'enabled' => ['type' => 'boolean', 'label' => 'Investigate is available', 'default' => false, 'description' => 'When off, the Investigate page is hidden in both panels and its API answers 403.', 'rules' => ['required', 'boolean']],
+                'enabled' => ['type' => 'boolean', 'label' => 'Investigate is available', 'default' => true, 'description' => 'When off, the Investigate page is hidden in both panels and its API answers 403.', 'rules' => ['required', 'boolean']],
                 'searches_per_minute' => ['type' => 'integer', 'label' => 'Searches per user per minute', 'default' => 20, 'description' => 'Each search reads several parts of the stored events. A search over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,120']],
                 'outside_lookups' => ['type' => 'boolean', 'label' => 'Outside domain lookups', 'default' => false, 'description' => 'When on, a user can ask for the registration, DNS and certificate details of a domain. The domain name is sent to DNS, to the registry of its ending and to crt.sh.', 'rules' => ['required', 'boolean']],
                 'lookups_per_minute' => ['type' => 'integer', 'label' => 'Outside lookups per user per minute', 'default' => 5, 'description' => 'The platform as a whole runs at most 30 a minute, to stay polite to the outside services.', 'rules' => ['required', 'integer', 'between:1,30']],

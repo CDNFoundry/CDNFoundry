@@ -303,6 +303,7 @@ const scenes: Scene[] = [
     { name: 'admin-api-tokens', panel: 'admin', path: '/admin/tokens' },
     { name: 'admin-audit-logs', panel: 'admin', path: '/admin/audit-logs' },
     { name: 'admin-platform-settings', panel: 'admin', path: '/admin/platform-settings' },
+    { name: 'admin-optional-features', panel: 'admin', path: '/admin/optional-features', act: async (page) => { await page.getByText('Verify crawlers', { exact: true }).click(); } },
     { name: 'admin-settings-crawlers', panel: 'admin', path: '/admin/platform-settings#settings-crawlers', needs: crawlers, act: (page) => showSettings(page, 'crawlers') },
     { name: 'admin-assistant-settings', panel: 'admin', path: '/admin/assistant-settings' },
     { name: 'admin-notifications', panel: 'admin', path: '/admin/notifications' },

@@ -371,7 +371,7 @@ serving traffic.
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `enabled` | off | on or off |
+| `enabled` | on in a new installation, off after an upgrade that adds it | on or off |
 | `searches_per_minute` | 20 | 1 to 120, per user |
 | `outside_lookups` | off | on or off |
 | `lookups_per_minute` | 5 | 1 to 30, per user; 30 for the platform as a whole |

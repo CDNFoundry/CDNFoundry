@@ -6,6 +6,7 @@ use App\Filament\Admin\Pages\AdminDashboard;
 use App\Filament\Admin\Pages\AssistantSettings;
 use App\Filament\Admin\Pages\FirstRunSetup;
 use App\Filament\Admin\Pages\Investigate;
+use App\Filament\Admin\Pages\OptionalFeatures;
 use App\Filament\Admin\Pages\PlatformSettings;
 use App\Filament\Admin\Pages\RequestLogs;
 use App\Filament\Admin\Pages\SystemDnsIdentity;
@@ -53,7 +54,7 @@ final class AdminNavigation
                 UserResource::class, PlatformRulesetResource::class, UpdateRequestResource::class, ApiTokens::class, AuditLogResource::class,
             ])),
             self::group('Settings', 'phosphor-sliders-horizontal', self::items([
-                PlatformSettings::class, AssistantSettings::class, NotificationChannels::class, FirstRunSetup::class,
+                PlatformSettings::class, OptionalFeatures::class, AssistantSettings::class, NotificationChannels::class, FirstRunSetup::class,
             ])),
         ]);
     }

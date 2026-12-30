@@ -20,15 +20,16 @@ which parts are unavailable. A public list that cannot be downloaded keeps the l
 good copy and shows its age. Investigating changes no traffic.
 
 **Who needs it:** anyone who answers security questions about their domains. It is
-off until an administrator turns it on, and turning it off removes the page.
+on in a new installation, because it only reads. An upgrade that adds it leaves it off
+until an administrator turns it on. Turning it off removes the page.
 
-## Turn it on
+## Turn it on or off
 
 Open **Platform settings → Investigate** as an administrator.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Investigate is available** | off | Shows the page in both panels and opens the API |
+| **Investigate is available** | on; off after an upgrade that adds it | Shows the page in both panels and opens the API |
 | **Searches per user per minute** | 20 | A search over the limit answers 429 |
 | **Outside domain lookups** | off | Lets users [look up a domain outside the platform](#look-up-a-domain-outside-the-platform) |
 | **Outside lookups per user per minute** | 5 | The platform as a whole runs at most 30 a minute |

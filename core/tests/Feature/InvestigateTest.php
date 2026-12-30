@@ -37,13 +37,13 @@ class InvestigateTest extends TestCase
         });
     }
 
-    public function test_it_is_off_until_an_administrator_turns_it_on(): void
+    public function test_it_reads_nothing_while_an_administrator_has_it_off(): void
     {
         [$admin] = $this->accounts();
+        $this->enable(['enabled' => false]);
 
         $this->actingAs($admin)->getJson('/api/investigate?q=203.0.113.9')->assertForbidden();
         $this->assertSame([], $this->queries);
-
     }
 
     public function test_the_search_box_reads_each_kind_of_value(): void

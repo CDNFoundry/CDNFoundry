@@ -306,6 +306,7 @@ const reference = [
       { text: 'Reference index', link: '/reference/' },
       { text: 'Configuration', link: '/reference/configuration' },
       { text: 'Platform settings', link: '/reference/platform-settings' },
+      { text: 'Optional features', link: '/reference/optional-features' },
       { text: 'Services and ports', link: '/reference/services-and-ports' },
       { text: 'DNS records', link: '/reference/dns-records' },
       { text: 'Firewall rules', link: '/reference/security-rules' },
