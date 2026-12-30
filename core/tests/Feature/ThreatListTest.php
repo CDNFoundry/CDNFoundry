@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Jobs\UpdateThreatList;
 use App\Models\User;
 use App\Support\Investigate\Subject;
+use App\Support\Lists\PublicFileDownload;
+use App\Support\Lists\PublicFileException;
 use App\Support\PlatformSettings;
 use App\Support\ThreatLists\ThreatLists;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -117,6 +119,28 @@ class ThreatListTest extends TestCase
         $this->assertFalse(ThreatLists::matches(Subject::parse('45.0.0.1'))[0]['available']);
     }
 
+    public function test_a_download_that_the_disk_cuts_short_is_refused_and_a_partial_write_continues(): void
+    {
+        stream_wrapper_register('slowdisk', SlowDisk::class);
+        try {
+            SlowDisk::$written = '';
+            SlowDisk::$capacity = 100;
+            $handle = fopen('slowdisk://list', 'wb');
+            PublicFileDownload::write($handle, str_repeat('a', 25));
+            $this->assertSame(str_repeat('a', 25), SlowDisk::$written);
+
+            SlowDisk::$capacity = 30;
+            try {
+                PublicFileDownload::write($handle, str_repeat('b', 25));
+                $this->fail('A full disk must refuse the download.');
+            } catch (PublicFileException $exception) {
+                $this->assertSame('download_not_stored', $exception->reason);
+            }
+        } finally {
+            stream_wrapper_unregister('slowdisk');
+        }
+    }
+
     public function test_force_accepts_a_large_change_and_an_unchanged_file_keeps_its_version(): void
     {
         $this->enable('spamhaus_drop');
@@ -200,4 +224,30 @@ class ThreatListTest extends TestCase
     {
         Http::fake(['*drop_v4.json' => Http::response($this->rows($four)), '*drop_v6.json' => Http::response($this->rows($six))]);
     }
+}
+
+/** A disk that takes seven bytes at a time and is full at $capacity. */
+final class SlowDisk
+{
+    public static string $written = '';
+
+    public static int $capacity = 0;
+
+    /** @var resource|null */
+    public $context;
+
+    public function stream_open(): bool
+    {
+        return true;
+    }
+
+    public function stream_write(string $data): int
+    {
+        $part = substr($data, 0, max(0, min(7, self::$capacity - strlen(self::$written))));
+        self::$written .= $part;
+
+        return strlen($part);
+    }
+
+    public function stream_close(): void {}
 }

@@ -36,6 +36,9 @@ final class PublicFileDownload
             }
             $body = $response->toPsrResponse()->getBody();
             $handle = fopen($path, 'wb');
+            if ($handle === false) {
+                throw self::notStored();
+            }
             $hash = hash_init('sha256');
             $bytes = 0;
             $deadline = hrtime(true) + self::TIMEOUT_SECONDS * 1_000_000_000;
@@ -50,7 +53,10 @@ final class PublicFileDownload
                         throw new PublicFileException('download_failed', 'The download took too long.');
                     }
                     hash_update($hash, $chunk);
-                    fwrite($handle, $chunk);
+                    self::write($handle, $chunk);
+                }
+                if (! fflush($handle)) {
+                    throw self::notStored();
                 }
             } finally {
                 fclose($handle);
@@ -61,9 +67,15 @@ final class PublicFileDownload
             if ($bytes === 0 || (ctype_digit($length) && $response->header('Content-Encoding') === '' && (int) $length !== $bytes)) {
                 throw new PublicFileException('download_truncated', 'The download was empty or cut off.');
             }
+            $sha = hash_final($hash);
+            clearstatcache(true, $path);
+            // The caller parses the file, so the file and not only the stream has to match.
+            if (filesize($path) !== $bytes || hash_file('sha256', $path) !== $sha) {
+                throw self::notStored();
+            }
             $modified = strtotime($response->header('Last-Modified'));
 
-            return ['path' => $path, 'sha256' => hash_final($hash), 'bytes' => $bytes, 'modified_at' => $modified === false ? null : CarbonImmutable::createFromTimestampUTC($modified)];
+            return ['path' => $path, 'sha256' => $sha, 'bytes' => $bytes, 'modified_at' => $modified === false ? null : CarbonImmutable::createFromTimestampUTC($modified)];
         } catch (PublicFileException $exception) {
             @unlink($path);
             throw $exception;
@@ -71,5 +83,26 @@ final class PublicFileDownload
             @unlink($path);
             throw new PublicFileException('download_failed', 'The source could not be reached.', previous: $exception);
         }
+    }
+
+    /**
+     * A stream may take fewer bytes than it was given; none at all means the disk is full or failing.
+     *
+     * @param  resource  $handle
+     */
+    public static function write($handle, string $chunk): void
+    {
+        while ($chunk !== '') {
+            $written = @fwrite($handle, $chunk);
+            if ($written === false || $written === 0) {
+                throw self::notStored();
+            }
+            $chunk = substr($chunk, $written);
+        }
+    }
+
+    private static function notStored(): PublicFileException
+    {
+        return new PublicFileException('download_not_stored', 'The file could not be written completely to the local disk.');
     }
 }
