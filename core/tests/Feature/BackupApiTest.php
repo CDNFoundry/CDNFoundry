@@ -61,7 +61,7 @@ class BackupApiTest extends TestCase
     public function test_deleting_a_backup_ends_the_preflights_that_wait_for_it(): void
     {
         $backup = Backup::query()->create(['status' => 'deleting', 'snapshot_id' => str_repeat('a', 64)]);
-        $passed = ['status' => 'running', 'type' => 'backup.restore', 'result' => ['preflight' => 'passed']];
+        $passed = ['status' => 'succeeded', 'type' => 'backup.restore', 'result' => ['preflight' => 'passed']];
         $waiting = Operation::query()->create($passed + ['input' => ['backup_id' => $backup->id]]);
         $other = Operation::query()->create($passed + ['input' => ['backup_id' => (string) Str::uuid()]]);
         $delete = Operation::query()->create(['type' => 'backup.delete', 'status' => 'pending', 'input' => ['backup_id' => $backup->id]]);
@@ -71,7 +71,7 @@ class BackupApiTest extends TestCase
 
         $this->assertSame(['cancelled', 'backup_deleted'], [$waiting->refresh()->status, $waiting->result['preflight']]);
         $this->assertNotNull($waiting->finished_at);
-        $this->assertSame('running', $other->refresh()->status);
+        $this->assertSame(['succeeded', 'passed'], [$other->refresh()->status, $other->result['preflight']]);
         $this->assertSame('succeeded', $delete->refresh()->status);
     }
 
@@ -147,7 +147,7 @@ class BackupApiTest extends TestCase
         }
     }
 
-    public function test_restore_preflight_remains_running_until_maintenance_executor_finishes(): void
+    public function test_a_passed_restore_preflight_succeeds_and_is_never_closed_as_stale(): void
     {
         $snapshot = str_repeat('e', 64);
         $backup = Backup::query()->create(['status' => 'succeeded', 'snapshot_id' => $snapshot, 'verified_at' => now()]);
@@ -160,9 +160,20 @@ class BackupApiTest extends TestCase
         (new PreflightBackupRestore($backup->id, $operation->id))->handle($repository);
 
         $operation->refresh();
-        $this->assertSame('running', $operation->status);
+        $this->assertSame('succeeded', $operation->status);
         $this->assertSame('passed', $operation->result['preflight']);
         $this->assertSame('present', $operation->result['usage_rollups']);
-        $this->assertNull($operation->finished_at);
+        $this->assertNotNull($operation->finished_at);
+
+        $this->travel(PreflightBackupRestore::VALID_DAYS + 1)->days();
+        $this->artisan('cdnf:operations:prune')->assertSuccessful();
+        $this->assertSame(['succeeded', null], [$operation->refresh()->status, $operation->error]);
+        putenv('BACKUP_RESTORE_ALLOWED=true');
+        try {
+            $this->artisan('cdnf:backups:restore', ['operation' => $operation->id])
+                ->expectsOutput('A restore preflight operation that passed in the last 3 days is required.')->assertFailed();
+        } finally {
+            putenv('BACKUP_RESTORE_ALLOWED');
+        }
     }
 }
