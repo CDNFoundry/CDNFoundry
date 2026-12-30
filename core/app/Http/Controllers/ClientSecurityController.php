@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\ClientScriptSighting;
 use App\Models\Domain;
 use App\Support\ClientSecurityData;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +57,11 @@ class ClientSecurityController extends DetectionSettingsController
             $filters['status'] === 'new' ? $query->whereNull('approved_at') : $query->whereNotNull('approved_at');
         }
 
-        return response()->json(['data' => $query->cursorPaginate(100)->through(fn (ClientScriptSighting $sighting): array => $sighting->toListing())]);
+        return response()->json(['data' => $query->cursorPaginate(100)->through(function (Model $sighting): array {
+            assert($sighting instanceof ClientScriptSighting);
+
+            return $sighting->toListing();
+        })]);
     }
 
     /** Records that someone reviewed one sighting, or every new one when no sighting is given. It allows and enforces nothing, and nothing reaches a cell. */

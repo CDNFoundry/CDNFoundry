@@ -811,12 +811,6 @@ parameters:
 			path: app/Filament/Domain/Resources/Domains/RelationManagers/ClientScriptsRelationManager.php
 
 		-
-			message: '#^Parameter \#2 \$domain of method App\\Http\\Controllers\\ClientSecurityController\:\:approve\(\) expects App\\Models\\Domain, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 2
-			path: app/Filament/Domain/Resources/Domains/RelationManagers/ClientScriptsRelationManager.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$disabled_at\.$#'
 			identifier: property.notFound
 			count: 1
@@ -1169,12 +1163,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Http/Controllers/AuthController.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Pagination\\AbstractCursorPaginator\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:through\(\) expects callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: array\{id\: int, kind\: string, page\: string, resource\: string, first_seen_at\: string, last_seen_at\: string, status\: string, approved_at\: string\|null\}, Closure\(App\\Models\\ClientScriptSighting\)\: array\{id\: int, kind\: string, page\: string, resource\: string, first_seen_at\: string, last_seen_at\: string, status\: string, approved_at\: string\|null\} given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/ClientSecurityController.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
@@ -2247,12 +2235,6 @@ parameters:
 		-
 			message: '#^Call to an undefined method Laravel\\Sanctum\\PersonalAccessToken\:\:domains\(\)\.$#'
 			identifier: method.notFound
-			count: 1
-			path: app/Models/User.php
-
-		-
-			message: '#^Empty array passed to foreach\.$#'
-			identifier: foreach.emptyArray
 			count: 1
 			path: app/Models/User.php
 

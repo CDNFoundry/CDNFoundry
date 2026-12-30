@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
  */
 class PanelNotices extends DatabaseNotifications
 {
-    /** @var array<int, true> */
+    /** @var array<int, bool> */
     private array $reachable = [];
 
     public function getNotifications(): DatabaseNotificationCollection|Paginator

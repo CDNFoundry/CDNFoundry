@@ -63,7 +63,7 @@ class ClientScriptsRelationManager extends RelationManager
                 Action::make('acknowledge')->label('Acknowledge')->icon('phosphor-check-circle')->extraAttributes(['data-testid' => 'client-script-acknowledge'])
                     ->visible(fn (ClientScriptSighting $record): bool => $record->approved_at === null)
                     ->action(function (ClientScriptSighting $record): void {
-                        app(ClientSecurityController::class)->acknowledge(request(), $this->getOwnerRecord(), $record->id);
+                        app(ClientSecurityController::class)->acknowledge(request(), $this->domain(), $record->id);
                         Notification::make()->success()->title('Acknowledged')->send();
                     }),
             ])
@@ -73,12 +73,20 @@ class ClientScriptsRelationManager extends RelationManager
                     ->modalDescription('This records that you reviewed them. It does not allow, block, or trust any of them, and nothing changes for your visitors.')
                     ->visible(fn (): bool => $this->getOwnerRecord()->clientScriptSightings()->whereNull('approved_at')->exists())
                     ->action(function (): void {
-                        app(ClientSecurityController::class)->acknowledge(request(), $this->getOwnerRecord());
+                        app(ClientSecurityController::class)->acknowledge(request(), $this->domain());
                         Notification::make()->success()->title('All new scripts acknowledged')->send();
                     }),
             ])
             ->emptyStateHeading('No scripts reported yet')
             ->emptyStateDescription('Browsers report scripts and connections while visitors load your HTML pages. Reports arrive within a few minutes.')
             ->defaultSort('first_seen_at', 'desc')->defaultPaginationPageOption(25)->paginated([25, 50]);
+    }
+
+    private function domain(): Domain
+    {
+        /** @var Domain $domain */
+        $domain = $this->getOwnerRecord();
+
+        return $domain;
     }
 }

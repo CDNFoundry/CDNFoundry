@@ -68,7 +68,7 @@ class DispatchManagedTlsMaintenance extends Command
                 ->orderBy('expires_at')->limit($limit)->get()->each(function (TlsCertificate $certificate) use ($admins): void {
                     $notice = Notification::make()->danger()->title('TLS certificate expiring')
                         ->body("Domain {$certificate->domain->name}: certificate {$certificate->id} expires {$certificate->expires_at->toIso8601String()}.");
-                    $admins->each(fn (User $admin) => $admin->showNotice($notice, $certificate->domain));
+                    $admins->each(fn (User $admin) => $admin->showNotice($notice, Domain::query()->find($certificate->domain_id)));
                     EventPublisher::publish('certificate.expiring', $certificate->domain, "Certificate for {$certificate->domain->name} is expiring", 'It expires '.$certificate->expires_at->toDateString().'.');
                     $certificate->update(['alerted_at' => now()]);
                 });
