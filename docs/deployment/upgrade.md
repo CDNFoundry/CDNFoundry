@@ -227,7 +227,12 @@ are coming from a release older than 2.3.0.
   every domain it was limited to had been deleted.
 - **DNS records:** an NS record for the domain itself, a TXT value with a line break, and two redirects that send visitors in
   a circle are now refused when you save them.
-- **New capabilities:** nothing optional is on after the upgrade. Turn each one on from its own page.
+- **Webhooks and S3 log push:** a public address must use HTTPS. Change a public destination that still starts with `http://`
+  before the upgrade; its deliveries fail afterwards. A private address needs an entry in the origin safety allow-list.
+- **Your own proxy in front of the panel:** when you use management networks, it must send `X-Forwarded-For`. A request with
+  another forwarding header but no valid client address is refused. See [Hardening](../security/hardening.md).
+- **New capabilities:** nothing optional is on after the upgrade, Investigate included. **Settings → Optional features** lists
+  each one and where to turn it on.
 - **Horizon memory:** the default limit of the Horizon container is now 3 GiB (`HORIZON_MEMORY`). Its idle workers use
   about 2 GiB, so under the old limit of 1.5 GiB part of them went to swap, and a host without swap lost workers. Remove a
   lower `HORIZON_MEMORY` you set yourself.

@@ -11,6 +11,14 @@ single source of truth; `make version-check` enforces it.
 
 ### Added
 
+- **A page of all optional features.** **Settings → Optional features** in the admin panel lists every feature that can be turned on or
+  off, whether it is on, its default, why, and where to change it. See [Optional features](docs/reference/optional-features.md).
+- **Unicast or anycast for every nameserver address.** The choice is made for IPv4 and IPv6 separately and replaces **Shared address**;
+  an address that was shared shows as Anycast. It changes nothing in DNS. See
+  [Infrastructure](docs/handbook/admin/infrastructure.md).
+- **A bell notice opens its domain.** A notice about a domain has an **Open domain** link while you may open that domain.
+- **Finalized usage says what differs.** An hour whose cell counters and analytics disagree shows both values, the difference and
+  the likely cause. See [Analytics](docs/guides/analytics.md).
 - **Application nodes and Octane mode with a two-node control plane.** Both were refused. Application nodes now work with
   whichever control node is active: `control promote` and `switchover` move them, and the gateway uses a node only after it
   was deployed against the new active one. `control follow` moves a node a promotion could not reach. See
@@ -55,7 +63,8 @@ single source of truth; `make version-check` enforces it.
   decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
   (DNS, registration, certificates) runs only when you ask for it. An administrator can search all
   domains for a network or an AS number over 7 days. For that, new request events are also stored in two sorted copies, which
-  makes them about two thirds larger on disk, also while the page is off. In both panels, off by default. See [Investigate](docs/guides/investigate.md).
+  makes them about two thirds larger on disk, also while the page is off. In both panels. On in a new installation; an upgrade leaves it off.
+  See [Investigate](docs/guides/investigate.md).
 - **Origin pools.** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
   leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
   pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
@@ -80,6 +89,19 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **No list scrolls sideways.** A table that is wider than its screen wraps its text, and then shows one card per row, in both panels
+  and in Fleet web. Fleet web has a menu button on a phone.
+- **ClickHouse needs far less CPU at low traffic.** Vector now stores events every 10 seconds instead of every 1 or 2, so analytics and
+  logs show a request about 10 seconds after it was served. At 3.4 events a second, inserts took 5.5 instead of 25.9 CPU seconds a
+  minute in our test. See [How fresh the numbers are](docs/guides/analytics.md#how-fresh-the-numbers-are).
+- **A firewall rule shows what it does now**: **Enforcing**, **Shadow**, **Record only**, **Enabled**, **Ended** or **Disabled**, and the
+  rollout of a platform rule says on which domains it acts. See [Security and access](docs/handbook/admin/security-and-access.md).
+- **A reported script is acknowledged, not approved.** The review never allowed or blocked anything, and the new word says so. The
+  `approve` API calls keep working. See [Security](docs/guides/security.md).
+- **The Protection card leaves out a feature that the administrator has not turned on.** A domain keeps its choice.
+- **A public webhook or S3 address must use HTTPS.** Plain HTTP works only for a private address that the administrator allowed.
+- **A proxy in front of the control plane must send `X-Forwarded-For`** when management networks are set. An administrator request with
+  another forwarding header but no valid client address is refused. See [Hardening](docs/security/hardening.md).
 - **A cached request costs an edge less CPU.** More of the request path now runs as compiled code, because a few inline callbacks
   were moved out of it and each worker raises the limits of the Lua compiler. Behaviour, headers and logs are unchanged. In a
   local comparison on a shared host a cached 10 KB request used about 15 % less cell CPU. One worker's compiled code stays within
@@ -87,6 +109,17 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **The Paths tab of Response time says why it has no data** when the time range or the number of domains does not allow it, instead of
+  "No requests measured".
+- **Copy buttons for a new token and a signing secret** copied nothing. They now copy the value and say so, or say that the copy failed.
+- **API sign-in accepts a two-factor recovery code**, and each sign-in code only once.
+- **A passed restore check is a finished operation.** It was later listed as failed. It now ends as `succeeded` and is valid for 3 days. See
+  [Restore](docs/operations/backup-and-recovery.md).
+- **The operations report says when a source did not answer**, instead of an empty section that reads like a quiet week, and lists all
+  incidents in one time order. See [Read the operations report](docs/operations/reports.md#read-the-operations-report).
+- **A threat list that the disk could not store completely is refused** and the last good list stays in use.
+- **Verified crawlers: the administrator's status and the edges agree** on the moment a list becomes stale.
+- **The daily security patch run reads images from quay.io** and ends red when it could not check the latest release.
 - **Horizon was killed at every stop.** It got the image's stop signal, `SIGQUIT`, which it ignores, so each deployment or
   switchover waited two minutes and then killed the running jobs. It now gets `SIGTERM` and finishes them first.
 - **Horizon had less memory than its workers use.** The default limit of the Horizon container was 1.5 GiB while its idle
