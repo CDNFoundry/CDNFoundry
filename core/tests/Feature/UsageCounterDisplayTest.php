@@ -40,6 +40,31 @@ class UsageCounterDisplayTest extends TestCase
         $this->assertSame('Corrected', $make(['status' => 'corrected', 'reconciliation' => ['state' => 'agreed']])->stateBadge()['label'], 'a corrected interval is never shown as agreeing');
     }
 
+    public function test_a_state_explains_which_measure_differs_and_whether_the_data_was_complete(): void
+    {
+        $make = fn (array $attributes): UsageRollup => new UsageRollup(['status' => 'finalized', 'source_finalized_at' => now(), 'counter_state' => 'complete', ...$attributes]);
+        $differs = fn (array $differences): array => ['reconciliation' => ['state' => 'disagreed', 'differences' => $differences]];
+
+        $this->assertNull($make([])->stateReason());
+        $this->assertNull($make(['status' => 'reconciled', 'reconciliation' => ['state' => 'agreed']])->stateReason());
+
+        $lost = $make($differs(['requests' => ['analytics' => 900, 'counted' => 1000, 'ratio' => 0.1], 'bytes_out' => ['analytics' => 0, 'counted' => 50, 'ratio' => 1]]))->stateReason();
+        $this->assertSame([
+            ['measure' => 'Requests', 'analytics' => 900, 'counted' => 1000, 'delta' => -100, 'percent' => 10.0],
+            ['measure' => 'Bytes sent', 'analytics' => 0, 'counted' => 50, 'delta' => -50, 'percent' => 100.0],
+        ], $lost['differences']);
+        $this->assertStringContainsString('lost or delayed', $lost['reason']);
+        $this->assertSame(['analytics' => true, 'counters' => true], $lost['complete']);
+        $this->assertStringContainsString('delivered twice', $make($differs(['requests' => ['analytics' => 2000, 'counted' => 1000, 'ratio' => 0.5]]))->stateReason()['reason']);
+        $this->assertStringContainsString('were not stored', $make($differs([]))->stateReason()['reason']);
+
+        $partial = $make(['counter_state' => 'partial', 'reconciliation' => ['state' => 'partial']]);
+        $this->assertSame('Not compared', $partial->stateBadge()['label']);
+        $this->assertSame([['analytics' => true, 'counters' => false], []], [$partial->stateReason()['complete'], $partial->stateReason()['differences']]);
+        $this->assertSame(['analytics' => false, 'counters' => true], $make(['reconciliation' => ['state' => 'counted']])->stateReason()['complete']);
+        $this->assertStringContainsString('arrived after', $make(['status' => 'corrected'])->stateReason()['reason']);
+    }
+
     public function test_the_counter_strip_counts_hours_and_intervals_and_is_absent_without_counters(): void
     {
         $user = User::factory()->create();
@@ -52,7 +77,7 @@ class UsageCounterDisplayTest extends TestCase
         Livewire::actingAs($user)->test(AnalyticsUsage::class, $filters)->assertDontSee('Cell counters');
 
         $this->row($domain, 2, ['status' => 'reconciled', 'counter_state' => 'complete', 'reconciliation' => ['state' => 'agreed']]);
-        $this->row($domain, 3, ['counter_state' => 'complete', 'reconciliation' => ['state' => 'disagreed']]);
+        $this->row($domain, 3, ['counter_state' => 'complete', 'reconciliation' => ['state' => 'disagreed', 'differences' => ['requests' => ['analytics' => 900, 'counted' => 1000, 'ratio' => 0.1]]]]);
         $this->row($domain, 4, ['counter_state' => 'partial', 'reconciliation' => ['state' => 'partial']]);
         $this->row($domain, 5, ['counter_state' => 'complete', 'reconciliation' => ['state' => 'counted']]);
         $this->row($other, 2, ['counter_state' => 'complete', 'reconciliation' => ['state' => 'disagreed']]);
@@ -61,6 +86,7 @@ class UsageCounterDisplayTest extends TestCase
             ->assertSee('Cell counters')->assertSee('3 hours covered')->assertSee('1 partial')->assertSee('1 agree with analytics')
             ->assertSee('1 differ from analytics')->assertSee('1 counted from cells')
             ->assertSee('Reconciled')->assertSee('Differs')->assertSee('Counted')
+            ->assertSee('What differs')->assertSee('Analytics 900, cell counters 1,000')->assertSee('-100 (10%)')->assertSee('Not compared')
             ->assertDontSee('2 differ', false);
     }
 }

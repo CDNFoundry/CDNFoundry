@@ -1065,6 +1065,52 @@ body,
     width: 8.5rem;
 }
 
+/* Why a usage interval differs, under its row. */
+.cdn-data-table tbody tr.cdn-usage-reason {
+    border-top: 0;
+}
+
+.cdn-data-table--fixed .cdn-usage-reason td {
+    padding-top: 0;
+    white-space: normal;
+}
+
+.cdn-usage-reason summary {
+    width: fit-content;
+    color: var(--cdn-text-subtle);
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.cdn-usage-reason :is(p, dl) {
+    max-width: 44rem;
+    margin-top: var(--cdn-space-2);
+}
+
+.cdn-usage-reason dl > div {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr) auto;
+    column-gap: var(--cdn-space-4);
+    border-top: 1px solid var(--cdn-hairline);
+    padding-block: 0.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cdn-usage-reason dt {
+    font-weight: 500;
+}
+
+@media (max-width: 639px) {
+    .cdn-usage-reason dl > div {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .cdn-usage-reason dl > div > dd:nth-of-type(1) {
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
+}
+
 /* A time column holds "2026-12-03 07:00" and is cut to its year without this; below the medium width the cell prints the short form. */
 .cdn-data-table--fixed .cdn-col-time {
     width: 8rem;

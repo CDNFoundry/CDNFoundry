@@ -67,6 +67,14 @@ test('stored usage shows incomplete coverage and the build age', async ({ page }
     await expect(states.filter({ hasText: 'Differs' })).toHaveCount(1);
     await expect(states.filter({ hasText: 'Counted' })).toHaveCount(1);
     await expect(states.filter({ hasText: 'Corrected' })).toHaveCount(1);
+    await expect(states.filter({ hasText: 'Not compared' })).toHaveCount(1);
+    // A reason stays closed until asked for, opens with the keyboard, and names every measure with both values.
+    const reason = page.getByTestId('usage-state-reason').filter({ hasText: 'What differs' });
+    await expect(reason.getByText('Analytics 987, cell counters 1,040')).toBeHidden();
+    await reason.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(reason.getByText('Analytics 987, cell counters 1,040')).toBeVisible();
+    await expect(reason.getByText('-53 (5.1%)')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     // The seed is relative to now, so the interval times differ every day.
     const intervals = page.getByTestId('analytics-usage').locator('tbody td').filter({ hasText: /\d{2}-\d{2} \d{2}:\d{2}/ });

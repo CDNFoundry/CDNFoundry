@@ -464,7 +464,8 @@ foreach ([
         'domain_id' => $navigationReview->id, 'interval_start' => $usageStart, 'interval_end' => $usageStart->copy()->addHour(), 'granularity' => 'hour',
         'requests' => $usageRequests, 'bytes_in' => $usageRequests * 900, 'bytes_out' => $usageRequests * 52000, 'cache_hits' => intdiv($usageRequests * 3, 4),
         'status' => $usageStatus, 'source_finalized_at' => $usageStart->copy()->addHour(), 'domain_name' => $navigationReview->name,
-        'counter_state' => $counterState, 'reconciliation' => $reconciliationState === null ? null : ['state' => $reconciliationState],
+        'counter_state' => $counterState, 'reconciliation' => $reconciliationState === null ? null : ['state' => $reconciliationState, ...$reconciliationState !== 'disagreed' ? [] : ['differences' => [
+            'requests' => ['analytics' => 987, 'counted' => 1040, 'ratio' => 0.051], 'bytes_out' => ['analytics' => 51324000, 'counted' => 54080000, 'ratio' => 0.051]]]],
     ]);
 }
 // The topology map reads service health and Prometheus, which this stack does not have. A fixed answer keeps its telemetry row stable.

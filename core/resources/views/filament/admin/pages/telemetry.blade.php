@@ -291,6 +291,7 @@
                     <x-slot:header><tr><th>Domain / interval</th><th class="text-right">Requests</th><th class="hidden text-right md:table-cell">Transfer</th><th class="hidden text-right md:table-cell">DNS</th><th class="cdn-col-state">State</th></tr></x-slot:header>
                             @forelse ($state['usage'] as $row)
                                 <tr><td class="px-3 py-2"><div class="font-medium">{{ $row['domain'] }}</div><div class="text-xs text-gray-500">{{ $display->formatTimestamp($row['interval']) }}</div></td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['requests']) }}</td><td class="hidden px-3 py-2 text-right tabular-nums md:table-cell">{{ $formatBytes($row['bytes']) }}</td><td class="hidden px-3 py-2 text-right tabular-nums md:table-cell">{{ number_format($row['dns_queries']) }}</td><td class="cdn-col-state px-3 py-2"><x-ui.status-pill :tone="$row['state']['tone']" appearance="dot" :title="$row['state']['title']">{{ $row['state']['label'] }}</x-ui.status-pill></td></tr>
+                                @include('filament.shared.usage-state-reason', ['reason' => $row['reason'], 'columns' => 5])
                             @empty
                                 <tr><td colspan="5" class="px-3 py-6 text-center text-gray-500">No finalized usage intervals are available yet.</td></tr>
                             @endforelse

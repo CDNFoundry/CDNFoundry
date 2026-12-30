@@ -68,6 +68,7 @@ class AnalyticsUsage extends Widget
                 'bytes' => $this->formatBytes($row->bytes_in + $row->bytes_out),
                 'dns' => number_format($row->dns_queries),
                 'state' => $row->stateBadge(),
+                'reason' => $row->stateReason(),
             ])->all(),
             'hasMore' => $rows->count() > $this->limit,
         ];

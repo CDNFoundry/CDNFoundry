@@ -443,8 +443,15 @@ intervals agree with, differ from, or were counted instead of the analytics valu
 Each interval in the table carries one state word: Finalized, Reconciled (the counters
 cover the hour and agree), Differs (they disagree; the analytics values are kept),
 Counted (the analytics path had nothing and the counters supplied the values) or
-Corrected (a late report changed it). Without counters the strip is absent and the
-state is Finalized.
+Corrected (a late report changed it) or Not compared (the counters miss part of the
+hour, so no comparison was made). Without counters the strip is absent and the state
+is Finalized.
+
+A state that needs a reason has a line under its row, such as **What differs**. Open
+it to read each measure with both values, the difference, the likely cause, and
+whether each measurement had complete data. For example, *Requests: Analytics 900,
+cell counters 1,000, -100 (10%)* means 100 requests never reached ClickHouse. The
+stored values are never changed to hide a difference.
 
 Usage is an operational measure built from telemetry that is delivered at least
 once and can be lost when a buffer is full. It is not an invoice-grade record.
