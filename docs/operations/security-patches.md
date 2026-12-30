@@ -166,7 +166,9 @@ qualifying fix publishes nothing.
 The run ends successfully when there is nothing it can fix. A finding without a fix stays in the feed as blocked. A fix
 the package manager cannot install beside the other requirements is left out, listed as blocked, and the other fixes are
 still patched. When any source or registry does not answer, the run publishes no patch and reports `not-fully-checked`.
-It tries again the next day. The run fails only on a real error, such as a patch that breaks the content rule above.
+It tries again the next day. Fixes that other sources did report wait as well, because a patch is released as one checked
+set. The run fails on a real error, such as a patch that breaks the content rule above, and also when it ends
+`not-fully-checked` or `blocked`, so that nobody reads a release that was not checked as a safe one.
 
 ### The status feed {#status-feed}
 

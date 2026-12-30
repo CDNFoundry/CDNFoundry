@@ -250,10 +250,11 @@ def split_image(reference: str) -> tuple[str, str, str | None, str | None]:
 
 
 class Registry:
-    """Anonymous, read-only access to Docker Hub and GHCR: tag lists and manifest digests."""
+    """Anonymous, read-only access to Docker Hub, GHCR and Quay: tag lists and manifest digests."""
 
     TOKENS = {"registry-1.docker.io": "https://auth.docker.io/token?service=registry.docker.io&scope=repository:{path}:pull",
-              "ghcr.io": "https://ghcr.io/token?scope=repository:{path}:pull"}
+              "ghcr.io": "https://ghcr.io/token?scope=repository:{path}:pull",
+              "quay.io": "https://quay.io/v2/auth?service=quay.io&scope=repository:{path}:pull"}
     ACCEPT = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
               "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
 

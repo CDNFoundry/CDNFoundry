@@ -262,3 +262,13 @@ jobs:
           git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${SHA}:refs/heads/autopatch/status"
           git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${LEGACY_SHA}:refs/heads/security-status"
           echo "Published status.json on autopatch/status and security-status." >> "${GITHUB_STEP_SUMMARY}"
+      # The feed is published first, so Fleet shows the reason. The red run is what tells a maintainer.
+      - name: Fail the run when the latest release could not be checked
+        run: |
+          set -euo pipefail
+          result="$(jq -r .result security-patches/status.json)"
+          case "${result}" in
+            not-fully-checked|blocked)
+              echo "::error::Security patches: ${result}. No patch was prepared for the latest release. The plan summary names the reason."
+              exit 1 ;;
+          esac
