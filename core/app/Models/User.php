@@ -8,6 +8,7 @@ use App\Support\Protection\Freeze;
 use App\Support\Protection\ProtectedAction;
 use App\Support\Protection\Protection;
 use Database\Factories\UserFactory;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Models\Contracts\FilamentUser;
@@ -23,7 +24,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\NewAccessToken;
-use PragmaRX\Google2FA\Google2FA;
 
 #[Fillable(['name', 'email', 'password', 'type', 'disabled_at'])]
 #[Hidden(['password', 'remember_token', 'app_authentication_secret', 'app_authentication_recovery_codes'])]
@@ -120,28 +120,19 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return filled($this->app_authentication_secret);
     }
 
-    /** Accept a current code, or burn one recovery code. */
+    /** Accept a current code once, or burn one recovery code. Replay protection and locking are shared with the panel sign-in. */
     public function passesTwoStepChallenge(?string $code): bool
     {
         $code = preg_replace('/\s+/', '', (string) $code);
         if ($code === '') {
             return false;
         }
+        $verifier = AppAuthentication::make()->recoverable()->codeWindow(1);
         if (preg_match('/^\d{6}$/', $code) === 1) {
-            return (new Google2FA)->verifyKey((string) $this->app_authentication_secret, $code, 1);
+            return $verifier->verifyCode($code, (string) $this->app_authentication_secret, shouldPreventCodeReuse: true);
         }
 
-        $codes = $this->app_authentication_recovery_codes ?? [];
-        foreach ($codes as $index => $stored) {
-            if (hash_equals((string) $stored, $code)) {
-                unset($codes[$index]);
-                $this->saveAppAuthenticationRecoveryCodes(array_values($codes));
-
-                return true;
-            }
-        }
-
-        return false;
+        return ($this->app_authentication_recovery_codes ?? []) !== [] && $verifier->verifyRecoveryCode($code, $this);
     }
 
     public function isAdmin(): bool

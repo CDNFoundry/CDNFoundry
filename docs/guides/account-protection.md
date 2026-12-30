@@ -96,7 +96,8 @@ curl -X POST https://panel.example.com/api/me/confirm \
 ```
 
 Five wrong entries stop further tries for one minute. A recovery code works and
-is used up.
+is used up. An authenticator code also works once: one already used to sign in is
+refused here, so wait for the next code.
 
 Creating or promoting an administrator, and setting another administrator's
 password, do not ask today.
