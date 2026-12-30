@@ -3,11 +3,11 @@
 <x-filament-panels::page>
     @if ($signingSecret)
         <x-filament::section heading="Copy the signing secret" description="It is shown only this once. Your receiver uses it to check the X-CDNFoundry-Signature header." icon="phosphor-key" data-testid="notification-secret">
-            <div class="flex items-start gap-2" x-data="{ done: false }">
-                <code class="cdn-secret-value min-w-0 flex-1" data-testid="notification-secret-value">{{ $signingSecret }}</code>
+            <div class="flex items-start gap-2" x-data="{ status: '' }">
+                <code class="cdn-secret-value min-w-0 flex-1" x-ref="secret" data-testid="notification-secret-value">{{ $signingSecret }}</code>
                 <x-filament::icon-button icon="phosphor-copy" label="Copy signing secret" color="gray" data-testid="notification-secret-copy"
-                    x-on:click="navigator.clipboard.writeText(@js($signingSecret)); done = true; setTimeout(() => done = false, 1500)" />
-                <span class="sr-only" role="status" x-text="done ? 'Copied' : ''"></span>
+                    x-on:click="(navigator.clipboard ? navigator.clipboard.writeText($refs.secret.textContent.trim()) : Promise.reject()).then(() => status = 'Copied', () => status = 'Not copied. Select the value and copy it by hand.')" />
+                <span class="text-sm" role="status" x-text="status"></span>
             </div>
         </x-filament::section>
     @endif

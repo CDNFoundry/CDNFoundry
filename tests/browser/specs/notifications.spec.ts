@@ -61,6 +61,10 @@ test('a webhook shows its signing secret once', async ({ page }) => {
     const secret = page.getByTestId('notification-secret-value');
     await expect(secret).toBeVisible();
     expect((await secret.textContent())?.length).toBe(48);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByTestId('notification-secret-copy').click();
+    await expect(page.getByTestId('notification-secret').getByRole('status')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe((await secret.textContent())?.trim());
     await page.reload();
     await settle(page);
     await expect(page.getByTestId('notification-secret')).toHaveCount(0);
