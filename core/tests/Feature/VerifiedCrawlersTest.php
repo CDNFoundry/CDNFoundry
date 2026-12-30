@@ -20,6 +20,7 @@ use App\Support\PlatformSettings;
 use App\Support\SecurityConfig;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -199,6 +200,20 @@ class VerifiedCrawlersTest extends TestCase
         $this->travelTo('2027-01-02 00:00:00 UTC');
         $this->assertSame($first['current_until'], app(CrawlerRanges::class)->document()['crawlers'][0]['current_until']);
         $this->assertFalse(app(CrawlerRanges::class)->status()[0]['current']);
+    }
+
+    public function test_the_panel_and_the_edge_stop_trusting_a_list_at_the_same_second(): void
+    {
+        Http::fake(fn () => Http::response(self::file('93.184.0.0/24')));
+        $this->turnOn();
+        $this->travelTo('2026-12-24 15:30:00 UTC');
+        app(CrawlerRanges::class)->refresh();
+        $until = app(CrawlerRanges::class)->document()['crawlers'][0]['current_until'];
+
+        foreach ([$until - 1 => true, $until => false, $until + 1 => false] as $second => $current) {
+            $this->travelTo(Carbon::createFromTimestampUTC($second));
+            $this->assertSame($current, app(CrawlerRanges::class)->status()[0]['current'], (string) ($second - $until));
+        }
     }
 
     public function test_an_edge_receives_the_signed_set_and_an_unchanged_checksum_returns_nothing_more(): void

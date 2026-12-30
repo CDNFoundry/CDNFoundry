@@ -6,6 +6,7 @@ use App\Models\CrawlerRange;
 use App\Models\SystemSetting;
 use App\Support\IpListData;
 use App\Support\PlatformSettings;
+use Carbon\CarbonInterface;
 
 /**
  * The verified crawler data set: refreshed from the operators' files and compiled into the one document every edge applies.
@@ -61,7 +62,7 @@ final class CrawlerRanges
 
     /**
      * The document an edge applies, empty while the feature is off. `current_until` is when a list that could not be read again
-     * stops naming false crawlers; it moves in whole days, so an unchanged list changes the document at most once a day.
+     * stops naming false crawlers.
      *
      * @return array{schema_version: int, crawlers: list<array<string, mixed>>}
      */
@@ -78,13 +79,22 @@ final class CrawlerRanges
                 }
                 $crawlers[] = [
                     'name' => $name, 'group' => $crawler['group'], 'agent' => $crawler['agent'], 'complete' => $crawler['complete'] === true,
-                    'current_until' => $row->fetched_at->utc()->startOfDay()->addDays($days)->getTimestamp(),
+                    'current_until' => self::currentUntil($row->fetched_at, $days)->getTimestamp(),
                     ...IpListData::compile($row->prefixes),
                 ];
             }
         }
 
         return ['schema_version' => 1, 'crawlers' => $crawlers];
+    }
+
+    /**
+     * When a list stops being current, for the edge and the administrator alike: 00:00 UTC, the configured number of days after
+     * the day it was read. Whole days, so an unchanged list changes the edge document at most once a day.
+     */
+    private static function currentUntil(CarbonInterface $fetchedAt, int $days): CarbonInterface
+    {
+        return $fetchedAt->copy()->utc()->startOfDay()->addDays($days);
     }
 
     /**
@@ -95,9 +105,9 @@ final class CrawlerRanges
     public function status(): array
     {
         $rows = CrawlerRange::query()->get()->keyBy('crawler');
-        $stale = now()->subDays((int) $this->settings->get('crawlers', 'stale_after_days'));
+        $days = (int) $this->settings->get('crawlers', 'stale_after_days');
 
-        return collect(config('crawlers.crawlers'))->map(function (array $crawler, string $name) use ($rows, $stale): array {
+        return collect(config('crawlers.crawlers'))->map(function (array $crawler, string $name) use ($rows, $days): array {
             $row = $rows->get($name);
 
             return [
@@ -105,7 +115,7 @@ final class CrawlerRanges
                 'source' => $crawler['url'], 'complete' => $crawler['complete'] === true,
                 'networks' => (int) ($row->prefix_count ?? 0), 'read_at' => $row?->fetched_at?->toIso8601String(),
                 'changed_at' => $row?->changed_at?->toIso8601String(), 'failure' => $row?->failure,
-                'current' => $row?->fetched_at !== null && $row->fetched_at->greaterThan($stale),
+                'current' => $row?->fetched_at !== null && now()->lessThan(self::currentUntil($row->fetched_at, $days)),
             ];
         })->values()->all();
     }

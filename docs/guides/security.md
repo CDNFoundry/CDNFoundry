@@ -609,7 +609,9 @@ never marked as a false crawler.
 `DuckDuckBot`, and that address is not on DuckDuckGo's list. With **Log** the visitor gets the page as before, and Security events
 shows `crawler_false`. Read those events for some days first. Then prefer **Challenge** over **Block**: a person who was marked by
 mistake can still pass a challenge. The action comes after your own rules, so a client that an `allow` rule trusts is not touched. A
-list that could not be read for longer than **List is stale after (days)** stops marking anyone.
+list that could not be read for longer than **List is stale after (days)** stops marking anyone. The days are counted from 00:00 UTC of
+the day it was last read, for the edges and for the status shown to administrators alike: with 7 days, a list read on 1 March at 15:30
+is stale from 8 March 00:00 UTC.
 
 **Privacy and load.** The edge compares the address only when the user agent names one of the crawlers. No request waits for a
 download or a DNS lookup, and no visitor address is sent to any operator.
