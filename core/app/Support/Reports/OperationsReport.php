@@ -2,12 +2,13 @@
 
 namespace App\Support\Reports;
 
+use App\Exceptions\AnalyticsUnavailableException;
 use App\Models\EmergencyMode;
 use App\Models\Operation;
 use App\Support\AnalyticsStore;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
-use Throwable;
 
 /** The weekly operations report: SLO results, incidents, top errors, top attacked domains, and the capacity forecast. */
 final class OperationsReport
@@ -19,13 +20,35 @@ final class OperationsReport
         $from = $week->utc()->startOfWeek();
         $to = $from->addWeek();
 
+        $period = $from->toIso8601String().' to '.$to->toIso8601String();
+
         return new Report('CDNFoundry operations report '.$from->format('o-\WW'), [
-            ['title' => 'SLO results (30 days)', 'headers' => ['slo', 'bad_ratio', 'budget_remaining'], 'rows' => $this->slos()],
-            ['title' => 'Incidents', 'headers' => ['when', 'kind', 'detail'], 'rows' => $this->incidents($from, $to)],
-            ['title' => 'Top errors by domain', 'headers' => ['hostname', 'server_errors'], 'rows' => $this->safely(fn (): array => array_map(fn (array $row): array => [$row['hostname'], (int) $row['errors']], $this->analytics->topErrorHostnames($from, $to)))],
-            ['title' => 'Top attacked domains', 'headers' => ['hostname', 'blocked_requests'], 'rows' => $this->safely(fn (): array => array_map(fn (array $row): array => [$row['hostname'], (int) $row['blocked']], $this->analytics->topAttackedHostnames($from, $to)))],
-            ['title' => 'Capacity forecast (cache fill in 30 days)', 'headers' => ['pop', 'cell', 'forecast_fill_ratio'], 'rows' => $this->forecast()],
+            $this->section('SLO results (30 days)', 'Prometheus', '30 days before this report was built', ['slo', 'bad_ratio', 'budget_remaining'], $this->slos(...)),
+            $this->section('Incidents', 'Control database', $period, ['when', 'kind', 'detail'], fn (): array => $this->incidents($from, $to)),
+            $this->section('Top errors by domain', 'ClickHouse', $period, ['hostname', 'server_errors'], fn (): array => array_map(fn (array $row): array => [$row['hostname'], (int) $row['errors']], $this->analytics->topErrorHostnames($from, $to))),
+            $this->section('Top attacked domains', 'ClickHouse', $period, ['hostname', 'blocked_requests'], fn (): array => array_map(fn (array $row): array => [$row['hostname'], (int) $row['blocked']], $this->analytics->topAttackedHostnames($from, $to))),
+            $this->section('Capacity forecast (cache fill in 30 days)', 'Prometheus', '7 days before this report was built', ['pop', 'cell', 'forecast_fill_ratio'], $this->forecast(...)),
         ]);
+    }
+
+    /**
+     * One section with its source, period, and whether the source answered, so a missing answer never reads as a quiet week.
+     *
+     * @param  list<string>  $headers
+     * @param  callable(): list<list<int|float|string>>  $query
+     * @return array{title: string, notes: list<list<string>>, headers: list<string>, rows: list<list<int|float|string>>}
+     */
+    private function section(string $title, string $source, string $period, array $headers, callable $query): array
+    {
+        try {
+            $rows = $query();
+            $status = $rows === [] ? 'answered, no entries' : 'answered';
+        } catch (AnalyticsUnavailableException|MonitoringUnavailable) {
+            $rows = [];
+            $status = 'UNAVAILABLE, the figures are missing and not zero';
+        }
+
+        return ['title' => $title, 'notes' => [['Period', $period], [$source, $status]], 'headers' => $headers, 'rows' => $rows];
     }
 
     /** @return list<list<int|float|string>> */
@@ -45,11 +68,15 @@ final class OperationsReport
     private function incidents(CarbonImmutable $from, CarbonImmutable $to): array
     {
         $rows = Operation::query()->where('status', 'failed')->where('updated_at', '>=', $from)->where('updated_at', '<', $to)->orderBy('updated_at')->limit(50)
-            ->get(['type', 'error', 'updated_at'])->map(fn (Operation $operation): array => [$operation->updated_at->toIso8601String(), 'failed operation', $operation->type.': '.mb_substr((string) $operation->error, 0, 120)])->all();
+            ->get(['type', 'error', 'updated_at'])->map(fn (Operation $operation): array => [$operation->updated_at->utc()->toIso8601String(), 'failed operation', $operation->type.': '.mb_substr((string) $operation->error, 0, 120)])->all();
         $modes = EmergencyMode::query()->where('created_at', '>=', $from)->where('created_at', '<', $to)->orderBy('created_at')->limit(50)
-            ->get(['target_type', 'target_id', 'created_at'])->map(fn (EmergencyMode $mode): array => [$mode->created_at->toIso8601String(), 'emergency mode', $mode->target_type.' '.$mode->target_id])->all();
+            ->get(['target_type', 'target_id', 'created_at'])->map(fn (EmergencyMode $mode): array => [$mode->created_at->utc()->toIso8601String(), 'emergency mode', $mode->target_type.' '.$mode->target_id])->all();
 
-        return array_values(array_merge($rows, $modes));
+        // Every time is UTC in one format, so the text order is the time order; kind and detail settle a tie.
+        $timeline = [...$rows, ...$modes];
+        sort($timeline);
+
+        return $timeline;
     }
 
     /** @return list<list<int|float|string>> */
@@ -68,23 +95,11 @@ final class OperationsReport
     {
         try {
             $response = Http::timeout(10)->get(rtrim((string) config('services.prometheus.url'), '/').'/api/v1/query', ['query' => $expression]);
-
-            return $response->successful() ? ($response->json('data.result') ?? []) : [];
-        } catch (Throwable) {
-            return [];
+        } catch (ConnectionException $exception) {
+            throw new MonitoringUnavailable('Prometheus did not answer.', previous: $exception);
         }
-    }
+        $result = $response->successful() && $response->json('status') === 'success' ? $response->json('data.result') : null;
 
-    /**
-     * @param  callable(): list<list<int|float|string>>  $query
-     * @return list<list<int|float|string>>
-     */
-    private function safely(callable $query): array
-    {
-        try {
-            return $query();
-        } catch (Throwable) {
-            return [];
-        }
+        return is_array($result) ? $result : throw new MonitoringUnavailable('Prometheus did not answer the query.');
     }
 }

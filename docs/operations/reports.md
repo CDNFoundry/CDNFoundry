@@ -55,6 +55,20 @@ download is the file.
 
 There is no screen for reports in the admin panel. Use the API.
 
+## Read the operations report
+
+Under each section of the operations report, the file names the period it covers (in UTC) and says whether its data sources answered:
+
+| The line says | Meaning |
+| --- | --- |
+| `answered` | The figures are complete. |
+| `answered, no entries` | The source was reached and has nothing for this week. For example, no domain was attacked. |
+| `UNAVAILABLE, the figures are missing and not zero` | Prometheus or ClickHouse did not answer when the report was built. Do not read the empty section as a good result. |
+
+For example, if Prometheus was down on Monday morning, the SLO section says `UNAVAILABLE` and the other sections still hold their figures. Start the source again and [build the report again](#build-a-report-on-demand).
+
+The **Incidents** section is one list in time order. Failed operations and emergency modes stand between each other at the moment they happened.
+
 ## Build a report on demand
 
 Use this to build a past period, or to rebuild one:

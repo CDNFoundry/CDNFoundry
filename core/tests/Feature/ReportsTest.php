@@ -3,10 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\Domain;
+use App\Models\EmergencyMode;
 use App\Models\GeneratedReport;
+use App\Models\Operation;
 use App\Models\UsageRollup;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -77,18 +81,54 @@ class ReportsTest extends TestCase
         }
     }
 
-    public function test_the_operations_report_builds_when_prometheus_and_clickhouse_answer_nothing(): void
+    /** @param  callable(string): mixed  $prometheus  @param  callable(): mixed  $clickhouse */
+    private function operationsCsv(callable $prometheus, callable $clickhouse): string
     {
         Storage::fake('local');
-        $this->seedUsage();
-        Http::fake(['*' => Http::response('', 500)]);
-
+        config(['services.clickhouse.url' => 'http://clickhouse.test:8123', 'services.prometheus.url' => 'http://prometheus.test:9090']);
+        Http::fake(fn ($request) => str_contains($request->url(), 'prometheus.test') ? $prometheus($request->url()) : $clickhouse());
         $this->artisan('cdnf:reports:build', ['kind' => 'operations', '--period' => '2026-W40'])->assertSuccessful();
+        $this->assertStringContainsString('Period: 2026-09-28T00:00:00', Storage::disk('local')->get('reports/operations-2026-W40.pdf'));
 
-        $csv = Storage::disk('local')->get('reports/operations-2026-W40.csv');
+        return (string) Storage::disk('local')->get('reports/operations-2026-W40.csv');
+    }
+
+    public function test_the_operations_report_says_when_a_source_did_not_answer(): void
+    {
+        $empty = fn () => Http::response(['status' => 'success', 'data' => ['result' => []]]);
+        $failures = [
+            'http error' => fn () => Http::response('', 500),
+            'no connection' => fn () => throw new ConnectionException('refused'),
+            'query error' => fn () => Http::response(['status' => 'error', 'error' => 'bad query']),
+        ];
+        foreach ($failures as $name => $failure) {
+            Http::swap(new Factory);
+            $csv = $this->operationsCsv($failure, fn () => Http::response(''));
+            $this->assertSame(2, substr_count($csv, 'Prometheus,"UNAVAILABLE'), $name);
+            $this->assertSame(2, substr_count($csv, 'ClickHouse,"answered, no entries"'), $name);
+        }
+
+        Http::swap(new Factory);
+        $csv = $this->operationsCsv($empty, fn () => Http::response('', 500));
+        $this->assertSame(2, substr_count($csv, 'Prometheus,"answered, no entries"'));
+        $this->assertSame(2, substr_count($csv, 'ClickHouse,"UNAVAILABLE'));
         foreach (['SLO results (30 days)', 'Incidents', 'Top errors by domain', 'Top attacked domains', 'Capacity forecast'] as $section) {
             $this->assertStringContainsString($section, $csv);
         }
+        $this->assertStringContainsString('UNAVAILABLE', Storage::disk('local')->get('reports/operations-2026-W40.pdf'));
+    }
+
+    public function test_incidents_of_both_kinds_form_one_timeline(): void
+    {
+        foreach (['2026-09-29 08:00:00' => 'late.op', '2026-09-28 08:00:00' => 'early.op', '2026-09-28 12:00:00' => 'b.same', '2026-09-28 12:00:01' => 'after.same'] as $at => $type) {
+            $this->travelTo($at, fn () => Operation::query()->create(['type' => $type, 'status' => 'failed', 'input' => [], 'error' => 'x']));
+        }
+        $this->travelTo('2026-09-28 12:00:00', fn () => EmergencyMode::query()->forceCreate(['target_type' => 'domain', 'target_id' => 7, 'actions' => ['challenge']]));
+
+        $csv = $this->operationsCsv(fn () => Http::response(['status' => 'success', 'data' => ['result' => []]]), fn () => Http::response(''));
+
+        preg_match_all('/early\.op|emergency mode|b\.same|after\.same|late\.op/', $csv, $order);
+        $this->assertSame(['early.op', 'emergency mode', 'b.same', 'after.same', 'late.op'], $order[0]);
     }
 
     public function test_an_unfinished_period_is_refused(): void
