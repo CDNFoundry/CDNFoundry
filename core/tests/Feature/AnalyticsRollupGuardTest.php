@@ -138,6 +138,7 @@ class AnalyticsRollupGuardTest extends TestCase
             'operationalTrafficSeries' => ['hour' => fn (AnalyticsStore $store) => $store->operationalTrafficSeries($scope, $range)],
             'operationalDnsSeries' => ['hour' => fn (AnalyticsStore $store) => $store->operationalDnsSeries($scope, $range)],
             'investigation' => array_combine(['traffic', 'cache', 'origin', 'dns'], array_map(fn (string $view): callable => fn (AnalyticsStore $store) => $store->investigation($scope, $range, $day, $view, '5xx'), ['traffic', 'cache', 'origin', 'dns'])),
+            'responseTimesWithBreakdown' => array_combine(['hostname', 'country', 'edge'], array_map(fn (string $by): callable => fn (AnalyticsStore $store) => $store->responseTimesWithBreakdown($scope, $range, $by), ['hostname', 'country', 'edge'])),
             'responseTimes' => array_combine(['all', 'hostname', 'path', 'country', 'edge'], array_map(fn (?string $by): callable => fn (AnalyticsStore $store) => $store->responseTimes($scope, $by === 'path' ? $day : $range, $by === 'all' ? null : $by), ['all', 'hostname', 'path', 'country', 'edge'])),
             'refusalTotals' => ['day' => fn (AnalyticsStore $store) => $store->refusalTotals($scope, $range['to'])],
             'refusedRequests' => ['day' => fn (AnalyticsStore $store) => $store->refusedRequests($scope, $range['to'])],

@@ -61,9 +61,8 @@ foreach ($scopes as $name => $scope) {
                     $component = $store->withinWidgetBudget();
                     $started = hrtime(true);
                     try {
-                        $overall = $component->responseTimes($scope, $range, cache: $cache);
-                        $rows = $component->responseTimes($scope, $range, $by, $measure, null, $cache);
-                        $outcome = $overall === [] || $rows === [] ? 'empty' : 'ok';
+                        ['overall' => $overall, 'rows' => $rows] = $component->responseTimesWithBreakdown($scope, $range, $by, $measure, null, $cache);
+                        $outcome = ($overall['total_requests'] ?? 0) === 0 || $rows === [] ? 'empty' : 'ok';
                     } catch (Throwable $error) {
                         $outcome = 'FAIL '.class_basename($error);
                     }

@@ -458,7 +458,7 @@ final class AnalyticsStore
      * P50, P95, and P99 of response time measures with the requests each was measured on. Without a breakdown the answer is
      * one row for the whole scope with every measure. With one, each group carries total time, origin response time, and the
      * measure that ranks the groups. Paths are read from raw events, so that range is at most 24 hours; everything else
-     * comes from the rollup percentile states.
+     * comes from the rollup histograms.
      *
      * The path breakdown measures only the busiest paths, picked as amongBusiest() describes.
      *
@@ -474,6 +474,28 @@ final class AnalyticsStore
      */
     public function responseTimes(Domain|array|null $domain, array $range, ?string $by = null, string $order = 'total', ?string $edgeId = null, ?string $cache = null): array
     {
+        return $this->readResponseTimes($domain, $range, $by, $order, $edgeId, $cache, false);
+    }
+
+    /**
+     * The overall figures and one breakdown. One query reads both from the histograms, because reading them is most of the work.
+     * Percentile states cost a merge for each measure and row, so a range that still has them is read with two queries.
+     *
+     * @return array{overall: array<string, mixed>|null, rows: list<array<string, mixed>>}
+     */
+    public function responseTimesWithBreakdown(Domain|array|null $domain, array $range, string $by, string $order = 'total', ?string $edgeId = null, ?string $cache = null): array
+    {
+        if ($by === 'path' || $this->hasResponseTimeStates($range)) {
+            return ['overall' => $this->responseTimes($domain, $range, null, 'total', $edgeId, $cache)[0] ?? null, 'rows' => $this->responseTimes($domain, $range, $by, $order, $edgeId, $cache)];
+        }
+        $rows = $this->readResponseTimes($domain, $range, $by, $order, $edgeId, $cache, true);
+
+        return ['overall' => isset($rows[0]) ? array_diff_key($rows[0], array_flip(self::RESPONSE_TIME_DIMENSIONS[$by])) : null, 'rows' => array_slice($rows, 1)];
+    }
+
+    /** With $overall, the first row is every request together and each row has every measure. */
+    private function readResponseTimes(Domain|array|null $domain, array $range, ?string $by, string $order, ?string $edgeId, ?string $cache, bool $overall): array
+    {
         $keys = $by === null ? [] : (self::RESPONSE_TIME_DIMENSIONS[$by] ?? throw ValidationException::withMessages(['by' => 'The response time breakdown is invalid.']));
         if (! array_key_exists($order, self::RESPONSE_TIME_MEASURES)) {
             throw ValidationException::withMessages(['order' => 'The response time measure is invalid.']);
@@ -481,7 +503,7 @@ final class AnalyticsStore
         if ($cache !== null && ! in_array($cache, self::RESPONSE_TIME_CACHE_RESULTS, true)) {
             throw ValidationException::withMessages(['cache' => 'The cache result is invalid.']);
         }
-        $measures = $by === null ? array_keys(self::RESPONSE_TIME_MEASURES) : array_values(array_unique(['total', 'origin', $order]));
+        $measures = $by === null || $overall ? array_keys(self::RESPONSE_TIME_MEASURES) : array_values(array_unique(['total', 'origin', $order]));
         $scope = $this->edgeScope($domain);
         $parameters = $this->edgeParameters($range, $domain);
         // Only the breakdown by path reads request rows.
@@ -526,7 +548,11 @@ final class AnalyticsStore
             }
         }
         $columns = implode(', ', $keys);
-        $grouping = $by === null ? '' : " GROUP BY {$columns} HAVING {$order}_requests > 0 ORDER BY {$order}_requests DESC, {$columns} LIMIT ".self::RESPONSE_TIME_ROWS;
+        $grouping = match (true) {
+            $by === null => '',
+            $overall => " GROUP BY GROUPING SETS (({$columns}), ()) HAVING {$order}_requests > 0 OR grouping({$keys[0]}) = 1 ORDER BY grouping({$keys[0]}) DESC, {$order}_requests DESC, {$columns} LIMIT ".(self::RESPONSE_TIME_ROWS + 1),
+            default => " GROUP BY {$columns} HAVING {$order}_requests > 0 ORDER BY {$order}_requests DESC, {$columns} LIMIT ".self::RESPONSE_TIME_ROWS,
+        };
         $rows = $this->query('SELECT '.($by === null ? '' : "{$columns}, ").implode(', ', $select)." FROM {$source}{$grouping}", $parameters, $settings);
 
         return array_map(function (array $row) use ($keys, $measures): array {
@@ -574,7 +600,7 @@ final class AnalyticsStore
             return "SELECT {$names}intDiv(slot, 256) AS measure, slot % 256 AS step, if(measure IN ({$slotsOf($measures)}), requests * {$points}, 0) AS weight FROM ({$slots})";
         };
         $since = $this->histogramsSince();
-        if ($since === null || $range['from'] >= $since) {
+        if ($since === null || ! $this->hasResponseTimeStates($range)) {
             $parts = [$counted($scope, $measures)];
         } else {
             $boundary = "toDateTime('".$since->format('Y-m-d H:i:s')."', 'UTC')";
@@ -600,6 +626,13 @@ final class AnalyticsStore
         }
 
         return ["(SELECT {$names}toUInt16(measure) AS measure, toUInt16(step) AS step, toUInt64(sum(weight)) AS weight FROM (".implode(' UNION ALL ', $parts).") GROUP BY {$names}measure, step)", $days];
+    }
+
+    private function hasResponseTimeStates(array $range): bool
+    {
+        $since = $this->histogramsSince();
+
+        return $since !== null && $range['from'] < $since;
     }
 
     /**

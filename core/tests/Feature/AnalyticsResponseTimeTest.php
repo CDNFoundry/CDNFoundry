@@ -243,6 +243,24 @@ class AnalyticsResponseTimeTest extends TestCase
             ->assertStatus(503)->assertJsonPath('code', 'analytics_unavailable');
     }
 
+    public function test_the_card_reads_the_overall_figures_and_the_breakdown_with_one_query_once_every_day_has_histograms(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        Cache::put('analytics:histograms-applied', now()->subDays(60)->toDateTimeString(), 3600);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Http::fake(['clickhouse.test*' => Http::response(implode("\n", [
+            json_encode(['hostname' => '', 'country' => '', 'total_requests' => 1500, 'total_quantiles' => [10, 20, 30], 'waf_requests' => 7, 'waf_quantiles' => [1000, 2000, 3000]]),
+            json_encode(['hostname' => 'www.timing.example.test', 'country' => 'SG', 'total_requests' => 900, 'total_quantiles' => [11, 21, 31], 'waf_requests' => 0, 'waf_quantiles' => [null, null, null]]),
+        ]))]);
+
+        Livewire::withoutLazyLoading()->actingAs($user)->test(AnalyticsResponseTime::class, ['pageFilters' => ['range' => '30d', 'domains' => [(string) $domain->id]]])
+            ->call('selectTab', 'country')->assertSee('1,500')->assertSee('Singapore')->assertSee('900');
+
+        $queries = Http::recorded()->map(fn (array $pair): string => $pair[0]->body())->filter(fn (string $sql): bool => str_contains($sql, 'edge_latency') && str_contains($sql, 'country'));
+        $this->assertCount(1, $queries);
+        $this->assertStringContainsString('GROUP BY GROUPING SETS ((country), ()) HAVING total_requests > 0 OR grouping(country) = 1 ORDER BY grouping(country) DESC, total_requests DESC, country LIMIT 101', $queries->first());
+    }
+
     public function test_the_domain_card_shows_every_measure_for_assigned_domains_only(): void
     {
         [$user, $domain] = $this->ownedDomain();

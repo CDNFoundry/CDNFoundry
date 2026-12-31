@@ -139,8 +139,13 @@ abstract class ResponseTimeWidget extends Widget
         }
         $data['filtered'] = $scope['filtered'];
         $store = app(AnalyticsStore::class)->withinWidgetBudget();
+        $rows = null;
         try {
-            $overall = $store->responseTimes($scope['domain'], $scope['range'], edgeId: $scope['edge'], cache: $cache)[0] ?? null;
+            if ($tab === 'path') {
+                $overall = $store->responseTimes($scope['domain'], $scope['range'], edgeId: $scope['edge'], cache: $cache)[0] ?? null;
+            } else {
+                ['overall' => $overall, 'rows' => $rows] = $store->responseTimesWithBreakdown($scope['domain'], $scope['range'], $tab, $measure, $scope['edge'], $cache);
+            }
         } catch (Throwable) {
             return [...$data, 'state' => 'unavailable'];
         }
@@ -170,7 +175,7 @@ abstract class ResponseTimeWidget extends Widget
             return [...$data, 'breakdownState' => 'not_offered'];
         }
         try {
-            $rows = $store->responseTimes($scope['domain'], $range, $tab, $measure, $scope['edge'], $cache);
+            $rows ??= $store->responseTimes($scope['domain'], $range, $tab, $measure, $scope['edge'], $cache);
         } catch (Throwable) {
             return [...$data, 'breakdownState' => 'unavailable'];
         }

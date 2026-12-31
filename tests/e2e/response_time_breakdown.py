@@ -51,6 +51,12 @@ foreach ($ranges as $source => $range) {
         foreach (['processing', 'origin_ttfb', 'connect', 'waf', 'transfer', 'ttfb'] as $order) {
             foreach (['hostname', 'country', 'edge'] as $by) {
                 echo 'RESULT ' . json_encode([$source, $cache ?? 'ALL', "{$by}:{$order}", $store->responseTimes($known, $range, $by, $order, null, $cache)]) . "\n";
+                // The panel reads both in one query: the same overall figures and the same groups in the same order.
+                $card = $store->responseTimesWithBreakdown($known, $range, $by, $order, null, $cache);
+                $groups = $store->responseTimes($known, $range, $by, $order, null, $cache);
+                $same = $card['overall'] == $store->responseTimes($known, $range, null, 'total', null, $cache)[0]
+                    && array_map(fn (array $row, array $group): array => array_intersect_key($row, $group), $card['rows'], $groups) == $groups;
+                echo 'CARD ' . ($same ? 'same' : json_encode([$source, $cache, $by, $order, $card, $groups])) . "\n";
             }
         }
     }
@@ -129,13 +135,18 @@ def main() -> None:
               f"SELECT now64(3) - INTERVAL 1 HOUR, {DOMAIN}, 'timing.example.test', 'tls', 1 FROM numbers(7)")
 
         results: dict[tuple, list] = {}
+        cards = 0
         for line in tinker(READS % {'domain': DOMAIN}).splitlines():
+            if line.startswith('CARD '):
+                assert line == 'CARD same', line
+                cards += 1
             if line.startswith('RESULT '):
                 source, cache, order, rows = json.loads(line.removeprefix('RESULT '))
                 results[(source, cache, order)] = rows
         assert results, 'no results were read'
 
         # The path read is raw events from one hour ago; the rollup reads hold both ages, so daily doubles.
+        assert cards == 2 * 3 * 6 * 3, cards
         for source, copies in (('hourly', 1), ('daily', 2), ('path', 1)):
             everything = results[(source, 'ALL', None)][0]
             hits = results[(source, 'HIT', None)][0]
