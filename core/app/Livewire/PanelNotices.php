@@ -4,7 +4,7 @@ namespace App\Livewire;
 
 use App\Filament\Domain\Resources\Domains\DomainResource;
 use Filament\Actions\Action;
-use Filament\Notifications\Livewire\DatabaseNotifications;
+use Filament\Livewire\DatabaseNotifications;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Notifications\DatabaseNotification;

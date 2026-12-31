@@ -48,6 +48,7 @@ class PanelNoticeTest extends TestCase
 
         Filament::setCurrentPanel('app');
         Livewire::actingAs($user)->test(PanelNotices::class)
+            ->assertSeeHtml('fi-topbar-database-notifications-btn')
             ->set('isOpen', true)
             ->assertSee('own.test is unverified.')
             ->assertDontSee('foreign.test')
