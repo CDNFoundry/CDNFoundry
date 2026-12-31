@@ -546,7 +546,7 @@ check setting.
 - **Monitoring**: off, on the control node, or on its own host. Its own host needs a host with the monitoring role that can reach the control database over a private network. See [Set up a dedicated monitoring host](../deployment/production-fleet.md#set-up-a-dedicated-monitoring-host).
 - **Central logs**: off, or on, with the log host and the endpoint.
 - **Backups**: off, the control plane, or every stateful host, with the restic repository, region, and the S3 access key ID and secret access key. The keys are write-only: they go into the Fleet vault, the page never shows them again, and leaving the fields empty keeps the saved keys.
-- **Origin health-check worker**: allow one small container beside each edge agent to run scheduled or manual origin checks and the measurements of [Internet Intelligence](../guides/internet-intelligence.md). Fleet reads Platform settings from the installed control node when planning and applying the change. After turning off all three, apply the Fleet configuration to stop existing workers. The worker joins only the egress network and talks to the agent over a local socket.
+- **Origin health-check worker**: on in a new fleet. It allows one small container beside each edge agent to run scheduled or manual origin checks and the measurements of [Internet Intelligence](../guides/internet-intelligence.md). Fleet reads Platform settings from the installed control node when planning and applying the change. After turning off all three, apply the Fleet configuration to stop existing workers. The worker joins only the egress network and talks to the agent over a local socket.
 
 Saving a feature changes the plan only. Nothing reaches a host until you deploy.
 

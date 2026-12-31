@@ -331,10 +331,10 @@ Add a profile on each edge host:
 
 ```bash
 dc --profile edge --profile upload-scanner up -d --wait      # ClamAV; about 3 GB of memory
-dc --profile edge --profile origin-probe up -d --wait        # origin health checks
+dc --profile edge --profile origin-probe up -d --wait        # origin checks and measurements
 ```
 
-The scanner also needs the pool setting **Offer upload scanning** and each domain's mode: see [upload scanning](../../guides/upload-scanning.md). Turn the pool setting on only when every edge of the pool runs the scanner. The origin probe runs only while the platform setting for origin monitoring is on. **Off:** `dc --profile upload-scanner stop upload-scanner`, after the pool stops offering it.
+The scanner also needs the pool setting **Offer upload scanning** and each domain's mode: see [upload scanning](../../guides/upload-scanning.md). Turn the pool setting on only when every edge of the pool runs the scanner. The origin check worker is needed for active origin monitoring, manual origin tests and the measurements of [Internet Intelligence](../../guides/internet-intelligence.md). Without it, the panel says **No edge can measure**. **Off:** `dc --profile upload-scanner stop upload-scanner`, after the pool stops offering it.
 
 ## DNS distribution through an object store {#dns-distribution}
 

@@ -187,17 +187,24 @@ def test_fleet_reads_probe_policy_from_the_installed_primary(tmp_path: Path, mon
     assert len(calls) == 2
 
     # A control node whose core container is mid-restart (its own image pull and migration, not just a brief blip)
-    # answers badly for a while; this waits as long as node_gate already waits for a node to come back before
-    # giving up, so a real upgrade's own restart window never blocks an unrelated edge-only apply.
+    # answers badly for a while. A deploy then keeps the workers as they are, so it can repair that control node; only
+    # the command that exists to apply the policy refuses.
     answer.ok = False
+    assert not engine._origin_probe_allowed(state)
+    assert len(calls) == 8
+    path = engine._profile_file("edge")
+    path.parent.mkdir(parents=True)
+    path.write_text('{"services":{"edge-agent":"x","origin-probe":"y"}}')
+    assert engine._origin_probe_allowed(state)
+    assert len(calls) == 14
     with pytest.raises(ValidationError, match="could not read origin probe policy"):
-        engine._origin_probe_allowed(state)
-    assert len(calls) == 20  # gate_with_retry's default 18 attempts
+        engine._origin_probe_allowed(state, required=True)
+    assert len(calls) == 32
 
     answer.ok = True
     state["features"]["origin_probe"]["mode"] = "disabled"
     assert not engine._origin_probe_allowed(state)
-    assert len(calls) == 20  # the feature check short-circuits before it ever reaches the control node
+    assert len(calls) == 32  # the feature check short-circuits before it ever reaches the control node
 
 
 def test_probe_policy_reconciliation_uses_only_the_installed_worker_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -206,7 +213,7 @@ def test_probe_policy_reconciliation_uses_only_the_installed_worker_plan(tmp_pat
     state = {"nodes": nodes, "global": {"release": "v2.0.0"}}
     monkeypatch.setattr(engine, "state", lambda: state)
     monkeypatch.setattr(engine, "installed", lambda: {"pop"})
-    monkeypatch.setattr(engine, "_origin_probe_allowed", lambda _: True)
+    monkeypatch.setattr(engine, "_origin_probe_allowed", lambda _, required: True)
     manifest = {"release": "v2.0.0"}
     monkeypatch.setattr(engine, "release_manifest", lambda: manifest)
     path = engine._profile_file("pop")

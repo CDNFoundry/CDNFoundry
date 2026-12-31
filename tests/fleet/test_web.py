@@ -709,7 +709,8 @@ def test_config_page_turns_the_origin_probe_worker_on_and_off_like_the_cli(serve
     web, port = served
     add_node(web, port)
     assert 'data-testid="origin-probe-mode"' in get(port, "/config")[1]
-    assert web.read(lambda e: e.features()).get("origin_probe", {"mode": "disabled"})["mode"] == "disabled"
+    assert web.read(lambda e: e.features())["origin_probe"]["mode"] == "enabled", "a new fleet allows the worker; the control plane decides whether it runs"
+    assert post(port, "/config/feature/origin_probe", {"csrf": web.csrf, "mode": "disabled"})[0] == 303
     assert post(port, "/config/feature/origin_probe", {"csrf": web.csrf, "mode": "enabled"})[0] == 303
     assert web.read(lambda e: e.features())["origin_probe"] == {"mode": "enabled"}
     assert post(port, "/config/feature/origin_probe", {"csrf": web.csrf, "mode": "sometimes"})[0] != 303

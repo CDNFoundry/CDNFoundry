@@ -301,7 +301,17 @@ class FleetEngine:
                 say("Backups are disabled: this install has no recovery point. Run configure-backups, then backup-now.")
         return None
 
-    def _origin_probe_allowed(self, state: dict[str, Any]) -> bool:
+    def _origin_probe_running(self, state: dict[str, Any]) -> bool:
+        """Whether an installed edge host runs the worker now, from the services Fleet recorded at its last deploy."""
+        for name, node in state["nodes"].items():
+            path = self._profile_file(name)
+            if node["role"] in {"edge", "dns-edge"} and path.exists() and "origin-probe" in (load_json(path).get("services") or {}):
+                return True
+        return False
+
+    def _origin_probe_allowed(self, state: dict[str, Any], *, required: bool = False) -> bool:
+        """Whether a platform setting needs the worker. While the control plane does not answer, the workers stay as they are,
+        so a broken control node never blocks the deploy that repairs it. `required` refuses instead."""
         if state["features"].get("origin_probe", {}).get("mode") != "enabled":
             return False
         if not any(node["role"] in {"edge", "dns-edge"} and node.get("enabled", True)
@@ -334,11 +344,16 @@ class FleetEngine:
             return result.ok and read_answer in {"allowed", "disabled"}, detail or "empty answer"
 
         # The control node's core container can be mid-restart during its own upgrade, including the time its own
-        # image pull and migration take; a render for an unrelated node must not fail hard on that window, so this
-        # waits as long as node_gate already waits for a node to come back, not a shorter hand-picked budget.
-        self.say(f"{control}: reading the origin probe policy from the control plane (up to {18 * 10} seconds of retries)")
-        if not gate_with_retry(read, report=lambda text: self.say(f"{control}: origin probe policy, {text}"))[0]:
-            raise ValidationError(f"{control}: could not read origin probe policy. Check the control plane before applying Fleet changes.")
+        # image pull and migration take, so the question is repeated for a minute before the present state is kept.
+        attempts = 18 if required else 6
+        self.say(f"{control}: reading the origin probe policy from the control plane (up to {attempts * 10} seconds of retries)")
+        if not gate_with_retry(read, attempts=attempts, report=lambda text: self.say(f"{control}: origin probe policy, {text}"))[0]:
+            if not required:
+                running = self._origin_probe_running(state)
+                self.say(f"{control}: could not read the origin probe policy. The origin check workers stay {'on' if running else 'off'}. "
+                         "Run reconcile-origin-probe when the control plane answers again.")
+                return running
+            raise ValidationError(f"{control}: could not read origin probe policy. Check the control plane, then try again.")
         return read_answer == "allowed"
 
     def _render(self, state: dict[str, Any], *, origin_probe_allowed: bool | None = None) -> dict[str, tuple[str, str]]:
@@ -848,7 +863,7 @@ class FleetEngine:
     def reconcile_origin_probe(self) -> actions.Outcome:
         """Apply changes to the optional worker using the installed release and recorded service hashes."""
         state = self.state()
-        allowed = self._origin_probe_allowed(state)
+        allowed = self._origin_probe_allowed(state, required=True)
         installed = self.installed()
         changed = set()
         for name, node in state["nodes"].items():

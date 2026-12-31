@@ -185,7 +185,8 @@ class FleetState:
                 "monitoring": {"mode": "disabled", "host": None},
                 "logs": {"mode": "disabled", "host": None},
                 "backups": {"mode": "disabled", "repository": None, "region": None},
-                "origin_probe": {"mode": "disabled"},
+                # The worker still starts only while a platform setting needs it; the engine asks the control plane.
+                "origin_probe": {"mode": "enabled"},
                 "upload_scanner": {"mode": "disabled"},
                 "object_store": {"mode": "auto"},
                 "dns_distribution": {"mode": "axfr", "packet_cache_entries": 0, "packet_cache_max_ttl": 3},

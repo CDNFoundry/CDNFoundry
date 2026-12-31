@@ -405,6 +405,13 @@ setting allows it. It stops the running worker when it is not needed or Fleet
 does not allow it. Repeating the command after
 the recorded profile matches has no host side effects.
 
+A new fleet allows the worker from the start. A fleet made before 2.12.0 keeps its stored setting, off unless you
+changed it; allow it with `configure-origin-probe --mode enabled`.
+
+Every deploy asks the same question. When the control plane does not answer for a minute, the deploy goes on and
+leaves the workers as they are, so you can always repair a broken control node. `reconcile-origin-probe` refuses
+instead.
+
 Schedule the command on the Fleet operator host, for example once a minute with
 a systemd timer. Use the existing Fleet user's vault, pinned SSH access and a
 passphrase file supplied through `CDNF_FLEET_PASSPHRASE_FILE`. Run from the

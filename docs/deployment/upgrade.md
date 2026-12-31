@@ -233,6 +233,9 @@ are coming from a release older than 2.3.0.
   before the upgrade; its deliveries fail afterwards. A private address needs an entry in the origin safety allow-list.
 - **Your own proxy in front of the panel:** when you use management networks, it must send `X-Forwarded-For`. A request with
   another forwarding header but no valid client address is refused. See [Hardening](../security/hardening.md).
+- **Measurements and manual origin tests:** both need the origin health-check worker, and an upgrade does not start it. When you turn
+  on Internet Intelligence, active origin monitoring or manual tests, run `cdnfoundry-fleet configure-origin-probe --mode enabled`
+  and then `cdnfoundry-fleet reconcile-origin-probe`. Without it the panel says **No edge can measure** and names these commands.
 - **New capabilities:** nothing optional is on after the upgrade, Investigate included. **Settings → Optional features** lists
   each one and where to turn it on.
 - **Horizon memory:** the default limit of the Horizon container is now 3 GiB (`HORIZON_MEMORY`). Its idle workers use
