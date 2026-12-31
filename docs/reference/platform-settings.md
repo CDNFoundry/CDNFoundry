@@ -571,6 +571,7 @@ proxy-loop destinations. The blocked lists add to the built-in rules.
 | `http_versions` | `1.1`, `2` | one or both |
 | `retry_count` | 0 | 0–2 |
 | `diagnostic_response_headers` | false | boolean |
+| `localized_error_pages` | false | boolean |
 
 `enabled`, `redirect_https`, `http_versions`, and `retry_count` are copied into the
 edge snapshot only when a domain has no explicit value of its own. `retry_count`
@@ -590,6 +591,11 @@ log. A new domain inherits, and an existing platform value that was on stays on 
 the default. A rollback restores the domain's previous choice. Changing a value
 queues a global edge reconciliation, so it reaches every edge as one signed revision.
 The `Server` header never shows a version, whatever the setting.
+
+`localized_error_pages` is the platform default for the language of the pages the edge writes itself, such as `403`, and of the
+browser check. When it is on, a visitor reads them in the language of their country. When it is off, they are in English. A domain
+chooses **Inherit the platform default** (the default), **English**, or **Language of the visitor's country** in its Proxy defaults. See
+[Show the pages in the visitor's language](../guides/proxy-and-origins.md#show-the-pages-in-the-visitor-s-language).
 
 ## Active origin monitoring
 

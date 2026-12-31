@@ -262,6 +262,7 @@ The first column names the switch in **Platform settings**. Every switch that is
 | Virtual patches | New, off | Records nothing | Upgrade the edges first |
 | Origin pools (LB) | New, off | Uses the record's own origin | Upgrade the edges before you depend on a pool |
 | Wildcard records | New, off | A proxied one is refused with the reason while such an edge is enabled | Upgrade every edge, then add it |
+| Error pages in the visitor's language | New, off | Shows its page in English | Upgrade the edges first |
 | Full snapshots and removal of old change log entries | New, off | Not involved until you turn them on | Turn them on after every edge is upgraded |
 | Redirect HTTP to HTTPS | As you set it | Redirects also a hostname that has no certificate yet | Turn it on after every edge is upgraded |
 | Every other switch | As you set it | Works as before | Nothing |

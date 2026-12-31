@@ -202,8 +202,9 @@ record's row menu shows the length of the current failure and when it started:
 - **Failing for** means only some do, for example one region.
 
 **Recent down times** lists the last 10 finished down times with their start,
-end, and duration. The domain's **Needs attention** box shows the length of the
-current failure too.
+end, and duration, for example `26 min 42 s`. Older ones are dropped when a new
+one ends, so the list stays short however often an origin fails. The domain's
+**Needs attention** box shows the length of the current failure too.
 
 - The times come from the scheduled check, so they are as exact as its interval.
   A failing origin is checked less often, up to five times its interval, so the
@@ -540,7 +541,8 @@ after one origin failure.
 ## Proxy defaults
 
 Domain proxy settings cover: enablement, HTTPS redirect, HTTP versions (`1.1`,
-`2`), retry count, and an optional maintenance response. Platform `proxy_defaults`
+`2`), retry count, diagnostic headers, the [language of the error pages](#show-the-pages-in-the-visitor-s-language), and an
+optional maintenance response. Platform `proxy_defaults`
 fill any value the domain does not set. In the panel, choose **Proxy defaults** on
 the domain. In the API, use `GET` and `PATCH /api/domains/{domain}/proxy`.
 Settings are revisioned and delivered as signed artifacts.
@@ -562,9 +564,19 @@ does answer on UDP.
 ## Pages the edge writes itself
 
 When the edge refuses a request or cannot complete it, it answers with one small neutral page instead of the web
-server's built-in one. The page has a plain heading, one or two short sentences and a reference. It uses the system
-font, adapts to a light or dark browser setting, and loads nothing from outside. It names no product, project,
-vendor or runtime, and the `Server` header is never sent.
+server's built-in one. For example, a visitor whom a firewall rule blocks sees the hostname, `403`, **Access
+denied**, one or two short sentences, and a strip at the bottom of the page:
+
+| In the strip | Example | Use |
+| --- | --- | --- |
+| Your IP address | `203.0.113.42` | The address your rules and logs see. Behind a [trusted proxy](security.md) it is the address that proxy forwards |
+| Time | `2026-12-31 14:05:22 UTC` | When the edge answered |
+| Reference | 32 letters and digits | Search the request logs for it |
+
+A visitor who writes to you can copy these three values, and you find the request at once. The page uses the system
+font, adapts to a light or dark browser setting and to a phone, and loads nothing from outside. It names no product,
+project, vendor or runtime, and the `Server` header is never sent. The browser check looks the same, with the
+heading **Please be patient** and a progress bar.
 
 | Situation | Status |
 | --- | --- |
@@ -576,9 +588,43 @@ vendor or runtime, and the `Server` header is never sent.
 | The origin did not answer in time | 504 |
 | The origin has no capacity left, or its circuit is open | 503, with `Retry-After` |
 
+### Show the pages in the visitor's language
+
+For example, a visitor from Germany reads **Zugriff verweigert** instead of **Access denied**, and a visitor from Saudi Arabia
+reads the page in Arabic, from right to left.
+
+The pages are in English until somebody chooses otherwise:
+
+| Who | Where | Choices |
+| --- | --- | --- |
+| Administrator, for every domain that inherits | **Platform settings → Proxy defaults → Error pages in the visitor's language by default** | Off (English) at first |
+| Anyone who can edit the domain | The domain, **Proxy defaults → Language of error pages** | **Inherit the platform default**, **English**, or **Language of the visitor's country** |
+
+In the API, send `page_language` with `inherit`, `english`, or `country` in `PATCH /api/domains/{domain}/proxy`. The choice
+applies to the browser check too.
+
+- The country comes from the visitor's address, so a VPN can change it, and a traveler reads the language of the country
+  they are in. In a country with several of these languages, such as Switzerland, Canada, or India, the browser's own language decides
+  among them.
+- Every country has a language. Where the country's own language is not in the list, visitors get another language that is
+  widely used there, such as English, French, or Russian. An address without a known country gets English.
+- Languages: Albanian, Amharic, Arabic, Armenian, Azerbaijani, Bengali, Bosnian, Bulgarian, Burmese, Chinese (simplified and
+  traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Filipino, Finnish, French, Georgian, German, Greek, Hebrew,
+  Hindi, Hungarian, Icelandic, Indonesian, Italian, Japanese, Kazakh, Khmer, Korean, Lao, Latvian, Lithuanian, Macedonian,
+  Malay, Mongolian, Nepali, Norwegian, Persian, Polish, Portuguese, Romanian, Russian, Serbian, Sinhala, Slovak, Slovenian,
+  Spanish, Swahili, Swedish, Thai, Turkish, Ukrainian, Urdu, Uzbek, and Vietnamese.
+- A less common status, such as `405` or `413`, shows a general sentence in the visitor's language. The status number
+  stays the same.
+- The JSON answer for programs is always in English. A page your origin writes is never translated.
+- Every edge needs release 2.12.0. An older edge keeps showing its English page.
+
+To check it, open a blocked address from that country and look for the `Content-Language` response header.
+
+### Who gets which answer
+
 A browser (a request whose `Accept` lists `text/html`) gets the page. Any other client gets a short JSON body with
-the same status, a message and the reference. A `HEAD` request gets the status and headers without a body. These
-responses are never cached and never expose an origin address, a version, a rule or the topology. The reference is
+the same status, a message and the reference, without the address. A `HEAD` request gets the status and headers without a body. These
+responses are never cached and never expose an edge or origin address, a version, a rule or the topology. The reference is
 the request identifier: it equals the `ray` public header and the `request_id` in the logs.
 
 A response your origin writes itself, including its own error page, passes through unchanged. A stale cached copy is
