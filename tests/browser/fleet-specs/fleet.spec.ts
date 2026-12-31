@@ -23,9 +23,23 @@ function collect(page: Page): string[] {
     return problems;
 }
 
+/** Neither the page nor any box in it scrolls sideways, also in the sections that are closed at first. */
 async function noHorizontalOverflow(page: Page): Promise<void> {
+    const sections = await page.locator('main details:not([open])').elementHandles();
+    await Promise.all(sections.map((section) => section.evaluate((details) => ((details as HTMLDetailsElement).open = true))));
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('body *')]
+        .filter((box) => ['auto', 'scroll'].includes(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth + 1)
+        .map((box) => `${box.tagName.toLowerCase()}.${box.className} ${box.getAttribute('aria-label') ?? ''}: ${box.scrollWidth} in ${box.clientWidth}`)), 'a box scrolls sideways').toEqual([]);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, 'the page scrolls sideways').toBeLessThanOrEqual(0);
+    await Promise.all(sections.map((section) => section.evaluate((details) => ((details as HTMLDetailsElement).open = false))));
+}
+
+/** On a phone the links stand behind the Menu button. */
+async function navigate(page: Page, label: string): Promise<void> {
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
 }
 
 for (const [name, path] of pages) {
@@ -62,7 +76,7 @@ test('navigation reaches every page and marks the current one', async ({ page })
     await page.goto('/');
     for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Design', '/design'], ['Network', '/network'], ['Databases', '/databases'], ['Clusters', '/clusters'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
         ['Backups', '/backups'], ['HA', '/ha'], ['Secrets', '/secrets'], ['History', '/history'], ['Overview', '/']] as const) {
-        await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
+        await navigate(page, label);
         await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}$`));
         await expect(page.locator('nav a[aria-current=page]')).toHaveText(label);
     }
@@ -73,6 +87,26 @@ test('keyboard users can tab to the navigation with a visible focus ring', async
     await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
     expect(outline).not.toBe('none');
+});
+
+test('the phone menu opens from its button and closes with Escape', async ({ page }, info) => {
+    await page.goto('/');
+    const menu = page.locator('[data-menu-toggle]');
+    const links = page.locator('#fleet-nav');
+    if (info.project.name.endsWith('desktop')) {
+        await expect(menu).toBeHidden();
+        await expect(links).toBeVisible();
+        return;
+    }
+    await expect(links).toBeHidden();
+    await menu.click();
+    await expect(links).toBeVisible();
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page.locator('.side')).toHaveScreenshot('menu.png');
+    await page.keyboard.press('Escape');
+    await expect(links).toBeHidden();
+    await expect(menu).toBeFocused();
 });
 
 test('overview draws the topology with an accessible name and every seeded node', async ({ page }) => {
@@ -218,8 +252,10 @@ test('inventory asks for a first read and the nodes page lists the live columns'
     await expect(page.getByText('has not read any host')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Read hardware of every host' })).toBeVisible();
     await page.goto('/nodes');
-    await expect(page.getByRole('columnheader', { name: 'Memory' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Cores' })).toBeVisible();
+    // A phone shows one card per node, with the column name over each value.
+    for (const name of ['Memory', 'Cores']) {
+        await expect(page.getByRole('columnheader', { name }).or(page.locator(`.is-stacked td[data-label="${name}"]`)).first()).toBeVisible();
+    }
 });
 
 test('the topology page lists the finding of the seeded fleet with its fix and names the next node', async ({ page }) => {
@@ -378,7 +414,7 @@ test('turning on automatic security patches asks for a window in the right shape
 test('rollout settings are saved on their own page, not on Upgrade', async ({ page }) => {
     await page.goto('/upgrade');
     await expect(page.getByRole('button', { name: 'Save rollout settings' })).toHaveCount(0);
-    await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: 'Rollout', exact: true }).click();
+    await navigate(page, 'Rollout');
     await expect(page).toHaveURL(/\/rollout$/);
     await page.getByLabel('Rollout mode').selectOption({ label: 'In waves' });
     await page.getByLabel('Soak after each wave (seconds)').fill('60');

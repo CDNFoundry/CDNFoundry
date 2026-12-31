@@ -149,11 +149,16 @@ def state_word(kind: str, label: str) -> str:
     return f'<span class="state {kind}">{esc(label)}</span>'
 
 
+def label_attribute(headers: list[str], column: int) -> str:
+    """The column name of a value, shown over it when the table is laid out as one card per row. The first value names the row."""
+    return f' data-label="{esc(headers[column])}"' if 0 < column < len(headers) and headers[column] else ""
+
+
 def table(headers: list[str], rows: list[list[str]], numeric: set[int] | None = None, label: str = "Table") -> str:
     numeric = numeric or set()
     head = "".join(f'<th{" class=num" if i in numeric else ""}>{esc(h)}</th>' for i, h in enumerate(headers))
-    body = "".join("<tr>" + "".join(f'<td{" class=num" if i in numeric else ""}>{c}</td>' for i, c in enumerate(r)) + "</tr>" for r in rows)
-    # A table that scrolls sideways on a phone must be reachable by keyboard.
+    body = "".join("<tr>" + "".join(f'<td{" class=num" if i in numeric else ""}{label_attribute(headers, i)}>{c}</td>' for i, c in enumerate(r)) + "</tr>" for r in rows)
+    # fleet.js stacks a table that does not fit. Only without it can the box scroll, and then the keyboard must reach it.
     return f'<div class="tablewrap" role="region" tabindex="0" aria-label="{esc(label)}"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
@@ -291,7 +296,7 @@ class FleetWeb:
         return (
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             f'{meta}<title>{esc(title)} - CDNFoundry Fleet</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/fleet.css"><script src="/assets/fleet.js" defer></script>{season_head()}</head>'
-            f'<body><div class="shell"><aside class="side"><div class="brand"><span>CDNFoundry Fleet</span>{theme_button()}</div><nav aria-label="Fleet">{nav}</nav></aside>'
+            f'<body><div class="shell"><aside class="side"><div class="brand"><span>CDNFoundry Fleet</span><button type="button" class="menu-button" data-menu-toggle aria-expanded="false" aria-controls="fleet-nav" hidden>Menu</button>{theme_button()}</div><nav id="fleet-nav" aria-label="Fleet">{nav}</nav></aside>'
             f'<main><header class="page-head"><h1>{esc(title)}</h1>{lede}</header>{notice}{guide}{body}</main></div></body></html>'
         )
 
