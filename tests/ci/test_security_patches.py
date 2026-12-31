@@ -517,7 +517,7 @@ def test_every_image_the_release_uses_comes_from_a_registry_the_run_can_read() -
                for found in map(sp.patch_policy.FROM_LINE.match, (ROOT / path).read_text().splitlines()) if found]
     pinned = [i for i in images if "@sha256:" in i and "$" not in i]
     registries = {sp.sources.split_image(i)[0] for i in pinned}
-    assert "quay.io" in registries
+    assert registries >= {"quay.io"}
     assert registries - set(sp.sources.Registry.TOKENS) == set()
 
 
