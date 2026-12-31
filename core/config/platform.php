@@ -184,6 +184,19 @@ return [
                 'lookups_per_minute' => ['type' => 'integer', 'label' => 'Outside lookups per user per minute', 'default' => 5, 'description' => 'The platform as a whole runs at most 30 a minute, to stay polite to the outside services.', 'rules' => ['required', 'integer', 'between:1,30']],
             ],
         ],
+        'internet' => [
+            'label' => 'Internet Intelligence',
+            'description' => 'Measures watched addresses from the edges, and shows how the Internet routes them and who holds them. It changes no traffic.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Internet Intelligence is available', 'default' => false, 'description' => 'When on, edges with an origin check worker measure the addresses an administrator watches or asks about. When off, its pages are hidden, its API answers 403 and nothing is measured. Stored results are kept until their age limit.', 'rules' => ['required', 'boolean']],
+                'public_sources' => ['type' => 'boolean', 'label' => 'Read public routing and registry data', 'default' => false, 'description' => 'When on, the watched or searched address, network, AS number or domain is sent to RIPEstat, RouteViews, IANA and the registry that holds it. No key or account is used.', 'rules' => ['required', 'boolean']],
+                'probes_per_target' => ['type' => 'integer', 'label' => 'Edges per target', 'default' => 3, 'description' => 'How many edges measure one target, chosen from different places. The same edges are kept, so results stay comparable. One edge alone can never confirm where a problem is.', 'rules' => ['required', 'integer', 'between:1,6']],
+                'requests_per_minute' => ['type' => 'integer', 'label' => 'Lookups and measurements per administrator per minute', 'default' => 10, 'description' => 'A request over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,60']],
+                'public_questions_per_day' => ['type' => 'integer', 'label' => 'Questions to public sources per day', 'default' => 500, 'description' => 'The whole platform together. Routing is read at most hourly, and less often when many targets share this number.', 'rules' => ['required', 'integer', 'between:50,1000']],
+                'confirm_rounds' => ['type' => 'integer', 'label' => 'Rounds before an incident opens', 'default' => 2, 'description' => 'An edge must see the same problem this many times in a row. One observation never opens an incident.', 'rules' => ['required', 'integer', 'between:2,10']],
+                'retention_days' => ['type' => 'integer', 'label' => 'History kept (days)', 'default' => 30, 'description' => 'Measurements, routing changes and recovered incidents older than this are deleted once a day.', 'rules' => ['required', 'integer', 'between:1,90']],
+            ],
+        ],
         'threat_lists' => [
             'label' => 'Public threat lists',
             'description' => 'Lists downloaded to this platform and compared locally, so no searched value or visitor address is sent to a list provider. They label results. A visitor is acted on only when actions are on here and a domain chose one.',

@@ -35,6 +35,8 @@ Set in **Platform settings**. Fields, limits, and API names are in the [platform
 | Request logs are available | Passive | On | ClickHouse | Reads stored events, within the analytics budget | Read-only, and the events are stored either way. |
 | Investigate is available | Passive | On | ClickHouse | Reads stored events, limited per user | Read-only, each user sees only their domains, and the events are stored either way. An upgrade keeps it off. |
 | Outside domain lookups | Contacts outside | Off | Outbound DNS and HTTPS from the control node | A few lookups a minute | It sends the searched domain name to outside services. |
+| Internet Intelligence is available | Changes operations | Off | Edges with an origin check worker | A few probes from up to six edges for each target | It sends traffic from your edges to addresses you name. |
+| Read public routing and registry data | Contacts outside | Off | Outbound HTTPS from the control node | At most 500 questions a day unless changed | It sends the watched addresses and names to public services. |
 | Un-verify domains whose nameservers changed | Changes operations | On | Outbound DNS from the control node | One DNS lookup per domain and interval | A domain that moved away must not keep serving. It pauses when many domains seem to move at once. |
 | Proxy enabled by default | Changes requests | On | Edges | Traffic passes the edges | Proxying is what a proxied record asks for. |
 | Redirect HTTP to HTTPS | Changes requests | Off | A valid certificate | None | It changes the address every visitor uses. |

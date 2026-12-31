@@ -39,8 +39,8 @@ class Operation extends Model
      */
     public function scopeUnresolvedFailures(Builder $query): Builder
     {
-        // A log export or outside lookup an account asked for and that failed is that account's to retry, not an operator's to resolve.
-        return $query->where('operations.status', 'failed')->whereNotIn('operations.type', ['logs.export', 'investigate.lookup'])->whereNull('operations.acknowledged_at')
+        // A log export, lookup or measurement an account asked for and that failed is that account's to retry, not an operator's to resolve.
+        return $query->where('operations.status', 'failed')->whereNotIn('operations.type', ['logs.export', 'investigate.lookup', 'internet.lookup', 'internet.measure'])->whereNull('operations.acknowledged_at')
             ->where(fn ($target) => $target->whereNull('operations.input->domain_id')->orWhereExists(fn ($domain) => $domain->selectRaw('1')
                 ->from('domains')->whereColumn('domains.id', 'operations.domain_id')->whereNull('domains.deleted_at')))
             ->whereNotExists(function ($recovered): void {

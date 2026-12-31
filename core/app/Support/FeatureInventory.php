@@ -24,6 +24,8 @@ final class FeatureInventory
         'request_logs.enabled' => ['passive', 'Reads stored events, within the analytics budget', 'ClickHouse', 'Read-only, and the events are stored either way.'],
         'investigate.enabled' => ['passive', 'Reads stored events, limited per user', 'ClickHouse', 'Read-only, each user sees only their domains, and the events are stored either way. An upgrade keeps it off.'],
         'investigate.outside_lookups' => ['outside', 'A few lookups a minute', 'Outbound DNS and HTTPS from the control node', 'It sends the searched domain name to outside services.'],
+        'internet.enabled' => ['operations', 'A few probes from up to six edges for each target', 'Edges with an origin check worker', 'It sends traffic from your edges to addresses you name.'],
+        'internet.public_sources' => ['outside', 'At most 500 questions a day unless changed', 'Outbound HTTPS from the control node', 'It sends the watched addresses and names to public services.'],
         'domain_monitoring.nameserver_enforcement' => ['operations', 'One DNS lookup per domain and interval', 'Outbound DNS from the control node', 'A domain that moved away must not keep serving. It pauses when many domains seem to move at once.'],
         'proxy_defaults.enabled' => ['requests', 'Traffic passes the edges', 'Edges', 'Proxying is what a proxied record asks for.'],
         'proxy_defaults.redirect_https' => ['requests', 'None', 'A valid certificate', 'It changes the address every visitor uses.'],
