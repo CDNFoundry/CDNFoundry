@@ -20,30 +20,29 @@ answer, the page shows its state and the age of the last answer.
 
 **Who needs it:** administrators who run their own network or who must explain an outage. Leave
 it off if you only want to know whether an origin is healthy:
-[active origin monitoring](proxy-and-origins.md) does that. It is off by default, and domain users
-never see it.
+[active origin monitoring](proxy-and-origins.md) does that. In a new installation the pages are on and nothing is
+measured until you name an address. An upgrade leaves it off. Domain users never see it.
 
 ## Turn it on
 
 You need at least one edge that runs the **origin health-check worker**, a small container beside
 the edge agent. A measurement runs there, never in the part that serves visitors.
 
-1. In Fleet, allow the worker:
+1. In Fleet, allow the worker. A fleet made with 2.12.0 or later already allows it. An older one does not until you run:
 
    ```sh
    cdnfoundry-fleet configure-origin-probe --mode enabled
    ```
 
    In Fleet web it is **Features → Origin health-check worker**.
-2. In the admin panel, open **Settings → Platform settings → Internet Intelligence**, turn on
+2. After an upgrade only: in the admin panel, open **Settings → Platform settings → Internet Intelligence**, turn on
    **Internet Intelligence is available**, and choose **Save changes**. The menu gets a group **Internet**.
-3. Turn on **Read public routing and registry data** if you also want routing and registry data. Read
+3. After an upgrade only: turn on **Read public routing and registry data** if you also want routing and registry data. Read
    [What leaves the platform](#what-leaves-the-platform) first.
-4. Deploy the Fleet configuration. Fleet starts the worker only while a platform setting needs
-   it, so do this after step 2:
+4. Start the worker. Fleet runs it only while a platform setting needs it, so do this after step 2:
 
    ```sh
-   cdnfoundry-fleet apply-config
+   cdnfoundry-fleet reconcile-origin-probe
    ```
 
 5. Open **Internet → Internet overview**. After a minute, **Edges that measure** counts your edges.
@@ -214,7 +213,10 @@ All numbers are in the [limits reference](../reference/limits.md), and all setti
 
 | You see | Do this |
 | --- | --- |
-| **No edge can measure** on the overview | Do steps 1, 2 and 4 of [Turn it on](#turn-it-on). The edge must run 2.12.0 or later and must have sent a heartbeat lately |
+| **No edge can measure**: no edge is connected | Open **Edges** and bring one back. An edge must have sent a heartbeat lately |
+| **No edge can measure**: no edge runs the worker | Do steps 1 and 4 of [Turn it on](#turn-it-on). The edge must run 2.12.0 or later |
+| **Not measured**: this is an IPv6 address | No measuring edge has IPv6. Measure the IPv4 address or the host name, or give an edge IPv6 |
+| Your servers run without Fleet | Start the worker on each edge host: `dc --profile edge --profile origin-probe up -d --wait`. See [Manual Compose](../deployment/manual/optional-features.md) |
 | Fleet did not start the worker | The setting was still off when you deployed. Run `cdnfoundry-fleet reconcile-origin-probe` |
 | **No route on this edge** for IPv6 | The edge host has no IPv6 network, or its containers do not. See [Edge host network](../operations/edge-host-network.md) |
 | **Not possible on this edge** for ping or path MTU | The host does not let containers send ping. TCP and HTTP still work |

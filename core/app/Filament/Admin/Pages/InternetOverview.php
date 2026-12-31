@@ -45,7 +45,7 @@ class InternetOverview extends Page
         $edges = Measurements::capableEdges();
 
         return [
-            'targets' => $targets, 'connectivity' => $connectivity, 'edges' => $edges, 'serving' => Edge::query()->where('enabled', true)->count(),
+            'targets' => $targets, 'connectivity' => $connectivity, 'edges' => $edges, 'obstacle' => Measurements::obstacle(), 'serving' => Edge::query()->where('enabled', true)->count(),
             'incidents' => NetworkIncident::query()->with('target')->where('status', 'open')->orderByDesc('started_at')->limit(5)->get(),
             'openIncidents' => NetworkIncident::query()->where('status', 'open')->count(),
             'answering' => $connectivity->where('answers', true)->count(), 'known' => $connectivity->whereNotNull('answers')->count(),

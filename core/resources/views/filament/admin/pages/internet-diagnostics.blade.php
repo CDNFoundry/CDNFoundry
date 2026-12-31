@@ -44,6 +44,10 @@
             <x-ui.widget-state state="invalid" title="This was not asked" :description="$problem" data-testid="internet-refused" />
         @endif
 
+        @if ($measurement === null && ($obstacle = \App\Support\Internet\Measurements::obstacle()))
+            <x-ui.widget-state state="unavailable" title="No edge can measure" :description="$obstacle" data-testid="internet-no-edges" />
+        @endif
+
         @if ($measurement === null && $lookup === null && ! $problem)
             <section class="cdn-panel">
                 <x-ui.empty-state icon="phosphor-compass" title="Nothing asked yet" :description="$this->publicSources() ? 'Measure sends test packets from the edges. Look up asks the registries, RIPE RIS and RouteViews.' : 'Measure sends test packets from the edges. Lookups are off: turn on Read public routing and registry data under Platform settings.'" />

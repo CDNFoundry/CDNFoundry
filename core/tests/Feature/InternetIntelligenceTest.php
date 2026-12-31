@@ -173,7 +173,18 @@ class InternetIntelligenceTest extends TestCase
     {
         $this->edge('edge-a', 'europe', ['origin_probe_ipv6' => false]);
         $operation = $this->diagnose('2001:4860:4860::8888');
-        $this->assertSame(['failed', 'No edge can measure this address now.'], [$operation->status, $operation->error]);
+        $this->assertSame(['failed', 'This is an IPv6 address, and no edge that measures has an IPv6 connection.'], [$operation->status, $operation->error]);
+    }
+
+    public function test_a_measurement_that_cannot_start_says_what_is_missing(): void
+    {
+        $this->assertStringStartsWith('No edge is connected', (string) $this->diagnose('8.8.8.8')->error);
+
+        $this->edge('edge-a', 'europe', ['origin_probe_worker_ready' => false, 'capacity' => ['network_measurements' => false]]);
+        $error = (string) $this->diagnose('8.8.8.8')->error;
+        $this->assertStringContainsString('origin health-check worker', $error);
+        $this->assertStringContainsString('configure-origin-probe --mode enabled', $error);
+        $this->actingAs($this->admin)->get('/admin/internet-lookup')->assertOk()->assertSee('No edge can measure')->assertSee('configure-origin-probe --mode enabled');
     }
 
     public function test_edges_come_from_different_places_and_stay_the_same_for_a_target(): void
@@ -476,6 +487,8 @@ class InternetIntelligenceTest extends TestCase
 
     public function test_fleet_keeps_the_worker_that_measures_while_origin_monitoring_is_off(): void
     {
+        $this->turnOff('origin_monitoring.enabled');
+        $this->turnOff('origin_monitoring.manual_tests_when_off');
         $this->assertFalse(OriginMonitoring::manualAllowed());
         $this->assertTrue(OriginMonitoring::workerNeeded());
 

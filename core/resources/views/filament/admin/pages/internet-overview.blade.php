@@ -17,8 +17,8 @@
             ['label' => 'Public questions today', 'value' => $publicSources ? number_format($asked) : 'Off', 'note' => $publicSources ? 'Of '.number_format($allowed).' a day' : null],
         ]" />
 
-        @if ($edges->isEmpty())
-            <x-ui.widget-state state="unavailable" title="No edge can measure" description="An edge measures when its origin health-check worker runs. Turn the worker on in Fleet with configure-origin-probe, then deploy." data-testid="internet-no-edges" />
+        @if ($obstacle)
+            <x-ui.widget-state state="unavailable" title="No edge can measure" :description="$obstacle" data-testid="internet-no-edges" />
         @endif
 
         @if ($incidents->isNotEmpty())

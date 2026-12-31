@@ -33,11 +33,20 @@ abstract class TestCase extends BaseTestCase
         return $this->withToken($token)->get('/metrics');
     }
 
-    /** Active origin monitoring is off for a new installation; tests that exercise checks turn it on the way an administrator would. */
+    /** Turns active origin monitoring on or off the way an administrator would. */
     protected function enableOriginMonitoring(bool $enabled = true): void
     {
         $row = SystemSetting::query()->findOrFail('origin_monitoring');
         $row->update(['values' => [...$row->values, 'enabled' => $enabled]]);
+        app()->forgetInstance(PlatformSettings::class);
+    }
+
+    /** Many optional features start on in a new installation. A test about the refusal while one is off turns it off first. */
+    protected function turnOff(string $setting): void
+    {
+        [$group, $field] = explode('.', $setting);
+        $row = SystemSetting::query()->findOrFail($group);
+        $row->update(['values' => [...$row->values, $field => false]]);
         app()->forgetInstance(PlatformSettings::class);
     }
 

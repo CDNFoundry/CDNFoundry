@@ -35,6 +35,22 @@ final class Measurements
                 && collect($family === null ? [4, 6] : [$family])->contains(fn (int $version): bool => OriginProbePlanner::supports($edge, $version, $fresh)))->values();
     }
 
+    /** Why no edge can measure, and what to do about it; null while at least one can. */
+    public static function obstacle(?int $family = null): ?string
+    {
+        if (self::capableEdges($family)->isNotEmpty()) {
+            return null;
+        }
+        if ($family !== null && self::capableEdges()->isNotEmpty()) {
+            return "This is an IPv{$family} address, and no edge that measures has an IPv{$family} connection.";
+        }
+        $fresh = now()->subSeconds(app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'));
+
+        return Edge::query()->where('enabled', true)->whereNull('identity_revoked_at')->where('last_heartbeat_at', '>=', $fresh)->exists()
+            ? 'No edge runs the origin health-check worker, which makes the measurements. On the Fleet host, run cdnfoundry-fleet configure-origin-probe --mode enabled, then cdnfoundry-fleet reconcile-origin-probe. Edges report the worker within a minute.'
+            : 'No edge is connected, so nothing can be measured. See Edges for the state of each one.';
+    }
+
     /**
      * The edges for one target: one from each place first, in an order fixed by the target, so the same edges measure it again.
      *

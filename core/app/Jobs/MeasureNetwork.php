@@ -44,7 +44,8 @@ class MeasureNetwork implements ShouldQueue
         $operation?->update(['status' => 'running', 'started_at' => now()]);
         try {
             $tasks = Measurements::dispatch($asked['kind'], $asked['value'], $asked['checks'], $asked['port'], $asked['scheme'], $target, $operation);
-            $problem = $tasks > 0 ? null : 'No edge can measure this address now.';
+            $family = $asked['kind'] === 'address' ? (str_contains($asked['value'], ':') ? 6 : 4) : null;
+            $problem = $tasks > 0 ? null : (Measurements::obstacle($family) ?? 'No edge that measures has a connection of the address family this name uses.');
         } catch (ValidationException) {
             $problem = 'The name did not resolve, or it resolves to an address that is not allowed.';
         }
