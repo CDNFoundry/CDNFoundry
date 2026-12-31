@@ -22539,6 +22539,14 @@
                                             "disabled"
                                         ],
                                         "type": "string"
+                                    },
+                                    "page_language": {
+                                        "enum": [
+                                            "inherit",
+                                            "english",
+                                            "country"
+                                        ],
+                                        "type": "string"
                                     }
                                 },
                                 "required": [
@@ -23473,7 +23481,7 @@
                                         "type": "integer"
                                     },
                                     "hosts": {
-                                        "description": "Required for merge_hosts: the hostnames to redirect.",
+                                        "description": "Required for merge_hosts, the hostnames to redirect, and for keep_out_of_search, the hostnames to keep out.",
                                         "type": "array",
                                         "minItems": 1,
                                         "maxItems": 20,
@@ -27748,6 +27756,206 @@
                                     "values",
                                     "action"
                                 ],
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            }
+        },
+        "/domains/{domain}/security/presets/{preset}": {
+            "delete": {
+                "operationId": "delete.domains.domain.security.presets.preset",
+                "summary": "Remove a firewall preset",
+                "tags": [
+                    "Security"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "domain",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "preset",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/Success"
+                    },
+                    "201": {
+                        "$ref": "#/components/responses/Created"
+                    },
+                    "202": {
+                        "$ref": "#/components/responses/Accepted"
+                    },
+                    "204": {
+                        "description": "The mutation completed with no response body."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/StableError"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                }
+            },
+            "put": {
+                "operationId": "put.domains.domain.security.presets.preset",
+                "summary": "Apply a firewall preset",
+                "tags": [
+                    "Security"
+                ],
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "domain",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "preset",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "action": {
+                                        "enum": [
+                                            "block",
+                                            "challenge",
+                                            "log"
+                                        ],
+                                        "description": "Required for every preset. private-paths accepts block and log.",
+                                        "type": "string"
+                                    },
+                                    "paths": {
+                                        "description": "Required for probe-paths, private-paths and sign-in-limit.",
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 20,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 128
+                                        }
+                                    },
+                                    "addresses": {
+                                        "description": "Required for private-paths: the addresses or networks that may open the paths.",
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 64
+                                        }
+                                    },
+                                    "mode": {
+                                        "enum": [
+                                            "block",
+                                            "allow"
+                                        ],
+                                        "description": "Required for countries: block the listed countries, or allow only them.",
+                                        "type": "string"
+                                    },
+                                    "countries": {
+                                        "description": "Required for countries: two-letter codes.",
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "items": {
+                                            "type": "string",
+                                            "minLength": 2,
+                                            "maxLength": 2
+                                        }
+                                    },
+                                    "requests": {
+                                        "description": "Required for sign-in-limit and request-limit: requests per minute from one address, counted by each cell.",
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 100000
+                                    },
+                                    "block_minutes": {
+                                        "description": "Required for sign-in-limit and request-limit.",
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 1440
+                                    },
+                                    "path": {
+                                        "description": "Required for request-limit: the path prefix that is counted.",
+                                        "type": "string",
+                                        "maxLength": 128
+                                    }
+                                },
                                 "additionalProperties": true
                             }
                         }

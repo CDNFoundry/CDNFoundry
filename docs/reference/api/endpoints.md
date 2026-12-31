@@ -168,6 +168,8 @@ for authentication, pagination, response, and retry behaviour.
 | `PUT` | `/domains/{domain}/security/presets/hotlink` | Update presets hotlink | Required | Supported | `put.domains.domain.security.presets.hotlink` |
 | `DELETE` | `/domains/{domain}/security/presets/user-agent` | Delete presets user agent | Required | Supported | `delete.domains.domain.security.presets.user-agent` |
 | `PUT` | `/domains/{domain}/security/presets/user-agent` | Update presets user agent | Required | Supported | `put.domains.domain.security.presets.user-agent` |
+| `DELETE` | `/domains/{domain}/security/presets/{preset}` | Remove a firewall preset | Required | Supported | `delete.domains.domain.security.presets.preset` |
+| `PUT` | `/domains/{domain}/security/presets/{preset}` | Apply a firewall preset | Required | Supported | `put.domains.domain.security.presets.preset` |
 | `GET` | `/domains/{domain}/security/presets` | Get security presets | Required | No | `get.domains.domain.security.presets` |
 | `POST` | `/domains/{domain}/security/rules/estimate` | Estimate a security rule | Required | No | `post.domains.domain.security.rules.estimate` |
 | `POST` | `/domains/{domain}/security/rules/import` | Import security rules | Required | Supported | `post.domains.domain.security.rules.import` |
