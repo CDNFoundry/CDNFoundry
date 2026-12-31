@@ -30,7 +30,7 @@ test('the language of the error pages is chosen in the proxy defaults sheet and 
         await expect(language).toContainText(from);
         await language.click();
         await page.getByRole('option', { name: to, exact: true }).click();
-        await sheet.getByRole('button', { name: 'Submit' }).click();
+        await sheet.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(sheet).toHaveCount(0);
         await settle(page);
     };
