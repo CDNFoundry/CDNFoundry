@@ -867,7 +867,7 @@ class ViewDomain extends ViewRecord
                 ->action(function (array $data): void {
                     app(ClientSecurityController::class)->update(request()->merge($data), $this->record);
                     $this->record->refresh();
-                    Notification::make()->success()->title('Client-side security saved')->body('Scripts appear in the Scripts and connections tab once browsers report them.')->send();
+                    Notification::make()->success()->title('Client-side security saved')->body('Scripts appear in the Scripts tab once browsers report them.')->send();
                 }),
             Action::make('reputationSharing')->label('Platform reputation')->icon('phosphor-shield-check')->extraAttributes(['data-testid' => 'reputation-sharing-action'])
                 ->modalHeading('Share client signals with platform reputation')

@@ -101,7 +101,7 @@ class DomainDashboard extends Dashboard
                 $add('Log push is failing', 'A destination has refused several deliveries in a row. Open Log push to see why.', 'warning', 'log-push');
             }
             if ($domain->new_scripts_count > 0) {
-                $add($domain->new_scripts_count.' new '.str('script')->plural($domain->new_scripts_count).' or connections to review', 'Approve the ones you expect in Scripts and connections.', 'warning', 'scripts');
+                $add($domain->new_scripts_count.' new '.str('script')->plural($domain->new_scripts_count).' or connections to review', 'Approve the ones you expect in the Scripts tab.', 'warning', 'scripts');
             }
         }
         usort($items, fn (array $a, array $b): int => ($a['tone'] === 'danger' ? 0 : 1) <=> ($b['tone'] === 'danger' ? 0 : 1));
