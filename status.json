@@ -95,11 +95,21 @@
   {
    "ecosystem": "composer",
    "from": "v4.32.0",
+   "id": "GHSA-2fvc-2hc6-3v92",
+   "package": "openspout/openspout",
+   "severity": "MEDIUM",
+   "source": "Packagist",
+   "to": "v4.33.3",
+   "url": "https://github.com/openspout/openspout/security/advisories/GHSA-2fvc-2hc6-3v92"
+  },
+  {
+   "ecosystem": "composer",
+   "from": "v4.32.0",
    "id": "GHSA-7g7f-p94m-g5hm",
    "package": "openspout/openspout",
    "severity": "MEDIUM",
    "source": "Packagist",
-   "to": "v4.33.2",
+   "to": "v4.33.3",
    "url": "https://github.com/openspout/openspout/security/advisories/GHSA-7g7f-p94m-g5hm"
   },
   {
@@ -109,7 +119,7 @@
    "package": "openspout/openspout",
    "severity": "MEDIUM",
    "source": "Packagist",
-   "to": "v4.33.2",
+   "to": "v4.33.3",
    "url": "https://github.com/openspout/openspout/security/advisories/GHSA-84qc-g7hh-cwgg"
   },
   {
@@ -119,7 +129,7 @@
    "package": "openspout/openspout",
    "severity": "MEDIUM",
    "source": "Packagist",
-   "to": "v4.33.2",
+   "to": "v4.33.3",
    "url": "https://github.com/openspout/openspout/security/advisories/GHSA-pq3h-25qj-3r5g"
   },
   {
@@ -162,7 +172,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "not-fully-checked",
- "run_at": "2026-12-30T10:57:15Z",
+ "run_at": "2026-12-31T11:17:05Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.11",
  "sources": {
