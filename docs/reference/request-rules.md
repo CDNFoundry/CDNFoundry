@@ -198,6 +198,7 @@ of its rules by hand turns that rule into an ordinary rule.
 | Header | Add security headers | One response rule that sets `Strict-Transport-Security` (optional, with a chosen lifetime and subdomains), `X-Content-Type-Options: nosniff`, `X-Frame-Options` (optional), `Referrer-Policy`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()` |
 | Header | Hide origin software headers | One response rule that removes `Server`, `X-Powered-By`, `X-AspNet-Version`, `X-AspNetMvc-Version`, and `X-Generator` |
 | Header | Allow cross-origin use of static files | **File extension is one of** the listed extensions, setting `Access-Control-Allow-Origin` to `*` or one origin |
+| Header | Keep pages out of search engines | **Hostname is one of** the listed names (up to 20), setting `X-Robots-Tag: noindex, nofollow` for a test or staging site. Search engines that respect the header do not list it; it hides nothing from visitors |
 | Cache | Cache static files longer | **File extension is one of** the listed extensions (up to 50), with an edge TTL of 1 to 365 days and a browser TTL of 0 to 365 days |
 | Cache | Bypass the cache for admin and sign-in paths | One bypass rule per path prefix (up to 20); each prefix starts with `/` |
 | Cache | Bypass the cache for signed-in visitors | One bypass rule per cookie name (up to 20): **Cookie is present** |
@@ -291,6 +292,7 @@ The actions of the other types:
 | `security_headers` | `hsts_max_age` (0 to send none), `hsts_subdomains`, `frame_options` (`DENY`, `SAMEORIGIN`, or `none`), `referrer_policy` |
 | `hide_origin_headers` | none |
 | `cors_static` | `extensions` (list), `origin` |
+| `keep_out_of_search` | `hosts` (list) |
 | `cache_static` | `extensions` (list), `edge_ttl_days`, `browser_ttl_days` |
 | `bypass_paths` | `paths` (list) |
 | `bypass_cookies` | `cookies` (list) |

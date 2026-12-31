@@ -760,25 +760,60 @@ Limits of this stage:
 - Verified crawlers are not excluded yet. This matters only once bands reach cells, which this stage does not do.
 - Counts are per cell; they are added up after the heartbeat, so a band lags an attack by one heartbeat and up to one minute of aggregation.
 
-### Presets: user agents and hotlinks
+### Presets
 
-Two presets write ordinary firewall rules, so they follow the same order, limits,
-and revisions as any rule. In the panel they are under **Presets** on the rules
-tab. In the API they are `PUT` and `DELETE` on
-`/api/domains/{domain}/security/presets/user-agent` and `.../hotlink`, and
-`GET .../security/presets` reads them back.
+A preset asks a few questions and writes ordinary firewall rules for you, so its
+rules follow the same order, limits, and revisions as any rule. Open the domain,
+then **Firewall → Presets**.
 
-- **User agents.** A list of up to 50 words and an action, `block` or `challenge`.
-  Each word becomes one rule that matches when the user agent contains it, without
-  regard to case. Saving again replaces the whole set in one revision.
-- **Hotlink protection.** A list of file extensions and a list of allowed referer
-  hosts. One rule blocks requests for those extensions that carry a Referer from
-  any other host. Your own domain and its `www` form are always allowed, and a
-  request with no Referer is never blocked. Hosts match exactly, so list each one
-  you want, such as `www.partner.example`. The port and any user name in the
-  Referer are ignored.
-- A preset rule that you edit by hand becomes an ordinary rule, and the preset no
-  longer lists it. Deleting a preset removes only its own rules.
+For example, to stop programs that guess passwords, choose **Limit sign-in
+attempts**, keep `/login`, 10 requests per minute and 10 minutes, and save. An
+address that sends the form more often than 10 times in a minute gets a `403`
+for 10 minutes. Opening the page is not counted.
+
+| Preset | What it writes | Starts with |
+| --- | --- | --- |
+| Block probes for secret files | One rule per path (up to 20) for requests whose path contains it | `/.env`, `/.git/`, `/.aws/`, `/.ssh/`, `/.svn/`, `/wp-config.php`, block |
+| Open private pages only to your addresses | One rule per path prefix (up to 20) for every address that is not on your list | `/admin`, `/wp-admin`, the address you use now, block |
+| Allow or block countries | One rule for the listed countries, or for every other country | An empty list, block |
+| Limit sign-in attempts | One rate limit per address on `POST` requests to exact paths (up to 20) | `/login`, `/wp-login.php`, 10 a minute, block for 10 minutes |
+| Limit requests per visitor | One rate limit per address under a path prefix | `/api/`, 300 a minute, log for 5 minutes |
+| Block user agents | One rule per word (up to 50) that the user agent contains, in any case | An empty list |
+| Hotlink protection | One rule for the listed file extensions when the Referer names another host | Common image extensions |
+
+- **Saving again** replaces all rules of that preset in one revision. A rule that
+  you edit by hand becomes an ordinary rule, and the preset no longer lists it.
+  Removing a preset removes only its own rules.
+- **Action.** Block answers `403`, challenge shows the browser check, and log
+  only records. Private pages offer block and log, because a browser check would let
+  strangers in. User agents offer block and challenge, and hotlink protection always
+  blocks. Not sure what a rule would stop? Save it with **Log**, look at the
+  **Security events** tab, and then change the action.
+- **Private pages.** If your own address changes, you lose access to these pages
+  until you change the list. The panel itself is not affected.
+- **Countries** come from the visitor's address, so a VPN can hide them. When only
+  the listed countries are allowed, a visitor whose country is not known is
+  handled too.
+- **Rate limits** count each address in each cell of an edge. An office or a mobile
+  network can share one address, so do not start too low. Both limits count
+  toward the rate-limit rules of the domain.
+- **Hotlink protection.** Your own domain and its `www` form are always allowed,
+  and a request with no Referer is never blocked. Hosts match exactly, so list
+  each one you want, such as `www.partner.example`. The port and any user name in
+  the Referer are ignored.
+
+In the API, `GET /api/domains/{domain}/security/presets` reads all presets, and
+`PUT` and `DELETE` on `.../security/presets/{preset}` save and remove one:
+
+| Preset ID | Values |
+| --- | --- |
+| `probe-paths` | `paths` (list), `action` |
+| `private-paths` | `paths` (list), `addresses` (list of addresses or networks), `action` (`block` or `log`) |
+| `countries` | `mode` (`block` or `allow`), `countries` (two-letter codes), `action` |
+| `sign-in-limit` | `paths` (list), `requests` (per minute), `block_minutes`, `action` |
+| `request-limit` | `path`, `requests` (per minute), `block_minutes`, `action` |
+| `user-agent` | `values` (list), `action` (`block` or `challenge`) |
+| `hotlink` | `extensions` (list), `allowed_hosts` (list) |
 
 ### IP lists
 

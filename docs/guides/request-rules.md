@@ -113,6 +113,7 @@ See the [telemetry schema](../reference/telemetry-schema.md).
 
 Open **Presets** within the rule type. Presets include HTTP-to-HTTPS and hostname
 redirects, prefix changes, security headers, hiding origin software headers,
+keeping a staging hostname out of search engines,
 static-file caching, and bypasses for sign-in paths or cookies.
 
 Review the values before saving. A preset creates ordinary rules; saving the

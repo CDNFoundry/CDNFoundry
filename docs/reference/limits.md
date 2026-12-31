@@ -42,7 +42,7 @@ their documented bounds. The per-user and per-domain caps are under
 | Purge log cache on a hub | 64 MiB in memory |
 | Outstanding purges (pending or running) | 1,000 per domain |
 | Platform rulesets | 10 rulesets, 100 rules per ruleset, 500 listed domains per ruleset |
-| Rule presets | 50 user agents, 50 file extensions, and 48 allowed referer hosts per domain |
+| Firewall presets | 50 user agents, 50 file extensions, 48 allowed referer hosts, and 20 paths in each path preset per domain |
 | Managed WAF adjustments | 100 disabled rules and 100 log-only rules per domain, from the pinned ruleset's catalog |
 | Upload scanning | 10 paths per domain; 50 files and 8 MiB per request; 8 concurrent scans per cell, 4 per domain |
 | Security rules | 1,000 per domain (lower with `security_rules_per_domain`), 500 per import, 5 conditions per rule, 100 values per list condition, 20 rate-limit rules (ceiling 50) |

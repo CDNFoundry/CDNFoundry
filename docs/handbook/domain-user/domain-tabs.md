@@ -105,7 +105,9 @@ The tab has two tables. **Firewall rules** match requests by typed fields
 (path, country, ASN, IP list, header, and more) and block, challenge, log, or
 allow them, with optional rate limits. **IP lists** are named sets of addresses
 and networks that rules use. The number on the tab is how many firewall rules
-the domain has. Presets cover common needs. A block or challenge rule shows a
+the domain has. **Presets** write rules for common needs: probes for secret
+files, private pages, countries, sign-in and request limits, user agents, and
+hotlinks ([what each one writes](../../guides/security.md#presets)). A block or challenge rule shows a
 **Mode** field: **Shadow** records the requests the rule would block or
 challenge and changes no response, and **Enforce** (the default) acts. The
 **State** column shows which one applies without opening the rule: *Enforcing*,
