@@ -41,3 +41,8 @@ export function internetDocumentationAddress(address: string): void {
     run(`App\\Models\\Operation::query()->where('type', 'like', 'internet.%')->get()->each(function ($asked) { $asked->update(['input' => [...$asked->input, 'value' => '${address}']]);
         App\\Models\\NetworkMeasurement::query()->where('operation_id', $asked->id)->update(['address' => '${address}']); }); echo 'done';`);
 }
+
+/** Gives the origins of every pool documentation addresses, so that no picture shows a real one. */
+export function originDocumentationAddresses(): void {
+    run("App\\Models\\OriginPoolOrigin::query()->orderBy('id')->get()->each(fn ($origin, $index) => $origin->forceFill(['endpoint' => [...$origin->endpoint, 'host' => '203.0.113.'.(10 + $index)]])->save()); echo 'done';");
+}

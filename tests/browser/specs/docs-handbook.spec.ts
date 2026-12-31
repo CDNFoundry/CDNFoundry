@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 import { documentationCaptureDirectory as output } from './documentation-artifacts';
-import { internetAnswer, internetDocumentationAddress, internetOn, internetReset } from './internet-fixture';
+import { internetAnswer, internetDocumentationAddress, internetOn, internetReset, originDocumentationAddresses } from './internet-fixture';
 
 // Captures the screenshots of the Admin and Domain User handbooks from the disposable seeded browser stack, in both
 // themes, at one desktop size. Every capture is of a real screen after a real action in that stack; nothing is drawn.
@@ -102,9 +102,13 @@ async function addPool(page: Page): Promise<void> {
     await sheet.getByRole('button', { name: 'Add pool' }).click();
     await expect(sheet).toBeHidden();
     await settle(page);
-    await page.locator('.fi-no-notification').getByRole('button', { name: 'Close' }).click();
+    // The form refuses documentation addresses, and a picture shows no real one.
+    originDocumentationAddresses();
+    await page.reload();
+    await settle(page);
+    await openTab(page, 'Origin pools \\(LB\\)');
     const row = page.locator('table tbody tr').filter({ hasText: 'singapore' });
-    await expect(row).toBeVisible();
+    await expect(row).toContainText('203.0.113.10');
     await row.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 }
 
