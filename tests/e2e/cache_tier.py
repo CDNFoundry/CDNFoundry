@@ -112,6 +112,7 @@ def serving(name, hosts=HOSTS):
 
 def context(work, name, certificate=True):
     found = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    found.minimum_version = ssl.TLSVersion.TLSv1_2
     found.check_hostname = False
     found.load_verify_locations(work / name / "tier/ca.crt")
     if certificate:
