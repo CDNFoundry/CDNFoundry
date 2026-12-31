@@ -1,6 +1,6 @@
 ---
 title: Domain tabs
-description: The tabs of a domain page in the domain panel. DNS records, Firewall, Rules, Security events, Scripts and connections, History, Log push, and WAF exclusions.
+description: The tabs of a domain page in the domain panel. DNS records, Firewall, Rules, Security events, Scripts, History, Log push, and WAF exclusions.
 pageClass: cdnf-wide
 ---
 
@@ -10,6 +10,8 @@ pageClass: cdnf-wide
 **Who:** every user assigned to the domain, and administrators.
 
 For example, to block a path you use **Firewall**, and to send `/old-page` to `/new-page` you use **Rules**.
+
+The tabs that do not fit your screen are in the **More** menu at the end of the row.
 
 Each tab has its own address, so you can bookmark or share it:
 `/app/domains/<number>?relation=<key>`. The keys are listed with each tab.
@@ -22,7 +24,7 @@ shown.
 | [Firewall](#firewall) | `firewall` | Verified domains | Firewall rules and named IP lists |
 | [Rules](#rules) | `rules` | Verified domains | Redirects, URL rewrites, header rules, cache rules |
 | [Security events](#security-events) | `events` | Verified domains | Requests the protections acted on |
-| [Scripts and connections](#scripts-and-connections) | `scripts` | Once client-side security is set up | Resources browsers report loading |
+| [Scripts](#scripts) | `scripts` | Once client-side security is set up | Resources browsers report loading |
 | [History](#history) | `history` | Always | Every change to the domain, by whom |
 | [Log push](#log-push) | `log-push` | When the platform allows log push, or the domain already has a destination | Destinations for this domain's logs |
 | [WAF exclusions](#waf-exclusions) | `exclusions` | Only while old exclusions remain | Exclusions saved before they were retired |
@@ -148,7 +150,7 @@ Events come from the analytics store. If it is unavailable, the tab says so and
 the rest of the page keeps working. Procedure:
 [Security events](../../guides/security.md#security-events).
 
-## Scripts and connections
+## Scripts
 
 Shown once you set up **Client-side** on the **Protection** card. It lists the
 scripts and connections your visitors' browsers report, marks the ones seen for

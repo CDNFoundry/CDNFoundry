@@ -428,6 +428,7 @@ different menus. Check the condition before you suspect a fault:
 
 | Missing | Shown when |
 | --- | --- |
+| A tab at the end of a tab row | The screen is wide enough for it. Otherwise it is in the **More** menu at the end of the row |
 | **Request logs** in either panel | **Platform settings → Request logs** is on |
 | **Investigate** in either panel | **Platform settings → Investigate** is on |
 | **Look up** on an Investigate report | Outside domain lookups are on, and the report is about a domain or a URL |
@@ -459,7 +460,7 @@ different menus. Check the condition before you suspect a fault:
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **OpenTelemetry (OTLP)** as a destination type | Domain-user log push and **Domain users can add OpenTelemetry destinations** are both on |
-| **Scripts and connections** tab | Client-side security is set up on the domain |
+| **Scripts** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
 | **Request rows** row, or its **Edit** button, on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
 | **Edges reading from this hub** tab and **Hub report** on an edge page | The row is a hub. A PoP shows **Live edge status**, **Cells**, and **Pool endpoints** instead |

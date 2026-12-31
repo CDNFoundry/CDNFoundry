@@ -285,7 +285,7 @@ Vector into ClickHouse with the request log.
 A scheduled sync (`cdnf:client-security:sync-scripts`, every minute) records each
 page and origin once with the day it was first seen. The first window is the
 baseline. After it, a new script or connection is marked **New**, listed in the
-domain's **Scripts and connections** tab, and sent as one `client_script.new`
+domain's **Scripts** tab, and sent as one `client_script.new`
 notification per run (see [notifications](notifications.md)). **Acknowledge**
 records that you reviewed an entry, and **Acknowledge all new** does so for all of
 them. It changes only the list. It does not say that a script is safe, it allows

@@ -19,7 +19,7 @@ no account or password is created. The administrator can also assign that user
 from the domain's Users tab.
 
 On a normal domain, open **Client-side security** from its overview, enable it,
-and save. The **Scripts and connections** tab then appears. Browser reports fill
+and save. The **Scripts** tab then appears. Browser reports fill
 it; enabling the feature alone does not invent scripts. IP lists are inside
 **Firewall**. Administrators can always inspect Log push on verified domains;
 domain users see it when its platform permission is enabled or a destination exists.
