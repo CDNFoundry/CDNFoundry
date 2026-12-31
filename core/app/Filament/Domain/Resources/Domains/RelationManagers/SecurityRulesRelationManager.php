@@ -13,6 +13,7 @@ use App\Models\SecurityRule;
 use App\Support\AnalyticsStore;
 use App\Support\DomainSecurityRules;
 use App\Support\FilamentHelp;
+use App\Support\GeoVocabulary;
 use App\Support\PlatformRulesets;
 use App\Support\SecurityPresets;
 use App\Support\SecurityRuleData;
@@ -24,6 +25,7 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
@@ -102,6 +104,7 @@ class SecurityRulesRelationManager extends RelationManager
         ])->headerActions([
             CreateAction::make()->label('Add rule')->modalHeading('Add rule')->modalSubmitActionLabel('Add rule')->slideOver()->modalWidth(Width::TwoExtraLarge)->createAnother(false)->using(fn (array $data): SecurityRule => $this->createRule($data)),
             ActionGroup::make([
+                ...$this->commonPresetActions(),
                 Action::make('userAgentPreset')->label('Block user agents')->icon('phosphor-robot')->modalHeading('Block or challenge user agents')
                     ->modalDescription('Each word becomes one firewall rule. They are saved together, and saving again replaces them.')
                     ->schema([
@@ -134,6 +137,62 @@ class SecurityRulesRelationManager extends RelationManager
             DeleteAction::make()->using(fn (SecurityRule $record): bool => $this->deleteRule($record)),
         ])->defaultSort('priority')->emptyStateHeading('No firewall rules')
             ->emptyStateDescription('Add a rule to block, challenge, log, or allow requests that match up to five conditions.');
+    }
+
+    /** @return list<Action> each common preset with its form, and its removal while its rules exist */
+    private function commonPresetActions(): array
+    {
+        $icons = [SecurityPresets::PROBE_PATHS => 'phosphor-detective', SecurityPresets::PRIVATE_PATHS => 'phosphor-lock-key', SecurityPresets::COUNTRIES => 'phosphor-globe-hemisphere-west',
+            SecurityPresets::SIGN_IN_LIMIT => 'phosphor-sign-in', SecurityPresets::REQUEST_LIMIT => 'phosphor-gauge'];
+        $actions = [];
+        foreach (SecurityPresets::COMMON as $preset => $definition) {
+            [$description, $fields] = $this->commonPresetForm($preset);
+            $actions[] = Action::make('preset_'.$preset)->label($definition['label'])->icon($icons[$preset])->modalHeading($definition['label'])
+                ->modalDescription($description)->schema($fields)->modalSubmitActionLabel('Save rules')
+                ->fillForm(fn (): array => SecurityPresets::current($this->domain(), $preset) ?? SecurityPresets::defaults($preset, request()->ip()))
+                ->action(function (array $data) use ($preset, $definition): void {
+                    try {
+                        $rules = SecurityPresets::commonRules($preset, $data);
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn (array $messages, string $field): array => ['mountedActions.0.data.'.explode('.', $field)[0] => $messages])->all());
+                    }
+                    $this->savePreset($preset, $rules, $definition['label'].': saved');
+                });
+            $actions[] = Action::make('remove_'.$preset)->label($definition['remove'])->icon('phosphor-trash')->color('danger')->requiresConfirmation()
+                ->visible(fn (): bool => $this->domain()->securityRules()->where('preset', $preset)->exists())
+                ->action(fn () => $this->savePreset($preset, null, $definition['label'].': removed'));
+        }
+
+        return $actions;
+    }
+
+    /** @return array{0: string, 1: list<mixed>} */
+    private function commonPresetForm(string $preset): array
+    {
+        $paths = fn (string $help, string $example): TagsInput => TagsInput::make('paths')->label(FilamentHelp::label('Paths', $help))->required()->placeholder($example)->helperText('Type a path and press Enter.');
+        $action = Select::make('action')->label(FilamentHelp::label('Action', 'Block answers 403. Challenge asks a browser for a short proof of work and refuses scripts. Log only records the request, which is a good first step.'))
+            ->options($preset === SecurityPresets::PRIVATE_PATHS ? ['block' => 'Block', 'log' => 'Log'] : ['block' => 'Block', 'challenge' => 'Challenge', 'log' => 'Log'])->required()->selectablePlaceholder(false);
+        $rate = [
+            TextInput::make('requests')->label(FilamentHelp::label('Requests per minute', 'From one address. Each cell of an edge counts on its own, so a visitor who reaches several cells can send more.'))->integer()->minValue(1)->maxValue(100000)->required()->placeholder('10'),
+            TextInput::make('block_minutes')->label(FilamentHelp::label('For how long (minutes)', 'How long the action applies to an address that went over the limit.'))->integer()->minValue(1)->maxValue(1440)->required()->placeholder('10'),
+        ];
+
+        return match ($preset) {
+            SecurityPresets::PROBE_PATHS => ['Scanners look for files such as /.env that no visitor opens. One rule per path stops them before they reach your origin.', [
+                $paths('A request is handled when its path contains one of these. Up to '.SecurityPresets::MAXIMUM_PATHS.'.', '/.env'), $action]],
+            SecurityPresets::PRIVATE_PATHS => ['Only the addresses you list can open these pages. Everyone else gets a 403.', [
+                $paths('Everything whose path starts with one of these is private. Up to '.SecurityPresets::MAXIMUM_PATHS.'.', '/admin'),
+                TagsInput::make('addresses')->label(FilamentHelp::label('Allowed addresses', 'IPv4 or IPv6 addresses or networks. If your own address changes, you lose access to these pages until you change this list.'))
+                    ->required()->placeholder('203.0.113.7')->helperText('Starts with the address you use now. Type another and press Enter.'), $action]],
+            SecurityPresets::COUNTRIES => ['The country comes from the visitor\'s address, so a VPN can hide it.', [
+                Select::make('mode')->label(FilamentHelp::label('Countries below are', 'With the only ones allowed, a visitor whose country is not known is handled too.'))
+                    ->options(['block' => 'Blocked', 'allow' => 'The only ones allowed'])->required()->selectablePlaceholder(false),
+                Select::make('countries')->label('Countries')->options(GeoVocabulary::countryOptions())->multiple()->searchable()->required()->placeholder('Search by name or code'), $action]],
+            SecurityPresets::SIGN_IN_LIMIT => ['Stops programs that try many passwords. Only sent forms (POST) are counted, so opening the page is free.', [
+                $paths('The exact addresses your sign-in form is sent to. Up to '.SecurityPresets::MAXIMUM_PATHS.'.', '/login'), ...$rate, $action]],
+            default => ['One visitor cannot send more than this. Start with Log to see who would be stopped: offices and mobile networks share one address.', [
+                TextInput::make('path')->label(FilamentHelp::label('Path starts with', 'Only requests under this path are counted. Use / for the whole site, images and scripts included.'))->required()->maxLength(128)->placeholder('/api/'), ...$rate, $action]],
+        };
     }
 
     private function createRule(array $input): SecurityRule

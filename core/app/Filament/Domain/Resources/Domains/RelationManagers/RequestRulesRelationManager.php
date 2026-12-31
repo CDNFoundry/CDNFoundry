@@ -65,7 +65,7 @@ class RequestRulesRelationManager extends RelationManager
         RequestRulePresets::ADD_PREFIX => 'phosphor-plus-square', RequestRulePresets::SECURITY_HEADERS => 'phosphor-shield-check',
         RequestRulePresets::HIDE_ORIGIN_HEADERS => 'phosphor-eye-slash', RequestRulePresets::CORS_STATIC => 'phosphor-globe',
         RequestRulePresets::CACHE_STATIC => 'phosphor-clock', RequestRulePresets::BYPASS_PATHS => 'phosphor-prohibit',
-        RequestRulePresets::BYPASS_COOKIES => 'phosphor-cookie',
+        RequestRulePresets::BYPASS_COOKIES => 'phosphor-cookie', RequestRulePresets::KEEP_OUT_OF_SEARCH => 'phosphor-magnifying-glass-minus',
     ];
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
@@ -342,6 +342,9 @@ class RequestRulesRelationManager extends RelationManager
             RequestRulePresets::CORS_STATIC => ['Files with these extensions may be used by pages on other sites, such as fonts loaded from another domain.', [
                 TagsInput::make('extensions')->label('File extensions')->required()->placeholder('woff2')->helperText('Type an extension and press Enter.'),
                 TextInput::make('origin')->label(FilamentHelp::label('Allowed origin', 'Use * for any site, or one address such as https://app.example.com.'))->required()->maxLength(253)->placeholder('*'),
+            ]],
+            RequestRulePresets::KEEP_OUT_OF_SEARCH => ['Search engines that respect the X-Robots-Tag header do not list anything on these hostnames. Use it for a test or staging site. It hides nothing from visitors.', [
+                TagsInput::make('hosts')->label(FilamentHelp::label('Hostnames', 'Hostnames of this domain that search engines should not list. A hostname you do not name stays listed.'))->required()->placeholder("staging.$domain")->helperText('Type a hostname and press Enter.'),
             ]],
             RequestRulePresets::CACHE_STATIC => ['Files with these extensions stay longer at the edge and in browsers.', [
                 TagsInput::make('extensions')->label('File extensions')->required()->placeholder('png')->helperText('Type an extension and press Enter.'),

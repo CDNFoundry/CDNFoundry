@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool $enabled
  * @property string $action
  * @property string $mode
+ * @property list<array<string, mixed>> $conditions
  * @property ?CarbonInterface $expires_at
  * @property ?array<string, mixed> $rate_limit
  */

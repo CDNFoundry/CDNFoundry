@@ -142,7 +142,7 @@ final class ProxyRevisionRollback
             $expiresAt = isset($rule['expires_at']) ? CarbonImmutable::createFromTimestampUTC((int) $rule['expires_at']) : null;
             $valid = SecurityRuleData::validate(Arr::except($rule, ['expires_at']));
 
-            return SecurityRuleData::row(['preset' => in_array($rule['preset'] ?? null, [SecurityPresets::USER_AGENT, SecurityPresets::HOTLINK], true) ? $rule['preset'] : null, 'name' => $valid['name'], 'conditions' => $valid['conditions'], 'rate_limit' => $valid['rate_limit'], 'fingerprint' => $valid['fingerprint'], 'action' => $valid['action'], 'priority' => $valid['priority'], 'mode' => $valid['mode'], 'expires_at' => $expiresAt]);
+            return SecurityRuleData::row(['preset' => in_array($rule['preset'] ?? null, SecurityPresets::ALL, true) ? $rule['preset'] : null, 'name' => $valid['name'], 'conditions' => $valid['conditions'], 'rate_limit' => $valid['rate_limit'], 'fingerprint' => $valid['fingerprint'], 'action' => $valid['action'], 'priority' => $valid['priority'], 'mode' => $valid['mode'], 'expires_at' => $expiresAt]);
         }, array_values($liveRules));
 
         $requestRules = [];

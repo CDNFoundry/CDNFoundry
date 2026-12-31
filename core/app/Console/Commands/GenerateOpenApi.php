@@ -24,6 +24,7 @@ class GenerateOpenApi extends Command
     private const SUMMARIES = [
         'GET /domains/{domain}/logs/dns' => 'List DNS query logs', 'PUT /domains/{domain}/request-rules/presets/{preset}' => 'Apply a request rule preset',
         'DELETE /domains/{domain}/request-rules/presets/{preset}' => 'Remove a request rule preset',
+        'PUT /domains/{domain}/security/presets/{preset}' => 'Apply a firewall preset', 'DELETE /domains/{domain}/security/presets/{preset}' => 'Remove a firewall preset',
         'GET /admin/analytics/volume/cells' => 'Get traffic volume by cell', 'GET /admin/analytics/volume/countries' => 'Get traffic volume by country',
         'GET /admin/analytics/volume/domains' => 'Get traffic volume by domain', 'GET /admin/analytics/volume/edges' => 'Get traffic volume by edge',
         'GET /domains/{domain}/analytics/volume/cells' => 'Get traffic volume by cell', 'GET /domains/{domain}/analytics/volume/countries' => 'Get traffic volume by country',

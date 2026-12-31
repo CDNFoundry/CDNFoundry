@@ -913,12 +913,6 @@ parameters:
 			path: app/Filament/Domain/Resources/Domains/RelationManagers/SecurityEventsRelationManager.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\SecurityRule\:\:\$conditions\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Filament/Domain/Resources/Domains/RelationManagers/SecurityRulesRelationManager.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
 			identifier: property.notFound
 			count: 3
@@ -2549,30 +2543,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: app/Support/PowerDnsZone.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$action\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/SecurityPresets.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$conditions\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Support/SecurityPresets.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$enabled\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/SecurityPresets.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Support\\HigherOrderCollectionProxy\<string, Illuminate\\Database\\Eloquent\\Model, Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\>\>\:\:\$enabled\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/SecurityPresets.php
 
 		-
 			message: '#^Match expression does not handle remaining value\: string$#'

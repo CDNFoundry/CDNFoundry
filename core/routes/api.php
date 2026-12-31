@@ -231,6 +231,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'token.scope', 'freeze', 't
     Route::delete('/domains/{domain}/security/presets/user-agent', [SecurityPresetController::class, 'destroyUserAgent'])->middleware('idempotent');
     Route::put('/domains/{domain}/security/presets/hotlink', [SecurityPresetController::class, 'updateHotlink'])->middleware('idempotent');
     Route::delete('/domains/{domain}/security/presets/hotlink', [SecurityPresetController::class, 'destroyHotlink'])->middleware('idempotent');
+    Route::put('/domains/{domain}/security/presets/{preset}', [SecurityPresetController::class, 'savePreset'])->middleware('idempotent');
+    Route::delete('/domains/{domain}/security/presets/{preset}', [SecurityPresetController::class, 'destroyPreset'])->middleware('idempotent');
     Route::get('/domains/{domain}/security/ddos', [SecurityController::class, 'ddos']);
     Route::patch('/domains/{domain}/security/ddos', [SecurityController::class, 'updateDdos'])->middleware('idempotent');
     Route::get('/domains/{domain}/security/ddos/status', [SecurityController::class, 'status']);

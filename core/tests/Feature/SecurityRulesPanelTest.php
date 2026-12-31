@@ -131,6 +131,29 @@ class SecurityRulesPanelTest extends TestCase
         $this->manager($domain)->assertTableActionHidden('removeUserAgentPreset');
     }
 
+    public function test_the_common_presets_open_with_working_defaults_and_can_be_removed(): void
+    {
+        Queue::fake();
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $user = User::factory()->create();
+        $domain = Domain::query()->create(['name' => 'common-presets.example', 'display_name' => 'Presets', 'revision' => 1, 'lifecycle_state' => 'active', 'nameservers_verified_at' => now()]);
+        $domain->users()->attach($user->id);
+        $this->actingAs($user);
+
+        foreach (['probe_paths' => [], 'private_paths' => [], 'countries' => ['countries' => ['SG']], 'sign_in_limit' => [], 'request_limit' => []] as $preset => $data) {
+            $this->manager($domain)->assertTableActionHidden("remove_$preset")->callTableAction("preset_$preset", data: $data)->assertHasNoTableActionErrors();
+            $this->assertTrue($domain->securityRules()->where('preset', $preset)->exists(), $preset);
+        }
+        // The visitor's own address is in the list from the start, so saving the defaults does not lock them out.
+        $this->assertSame(['127.0.0.1/32'], array_map(fn (string $address): string => str_contains($address, '/') ? $address : "$address/32", $domain->securityRules()->where('preset', 'private_paths')->firstOrFail()->conditions[1]['value']));
+
+        $this->manager($domain)->callTableAction('preset_probe_paths', data: ['paths' => ['env'], 'action' => 'block'])->assertHasTableActionErrors(['paths']);
+        foreach (['probe_paths', 'private_paths', 'countries', 'sign_in_limit', 'request_limit'] as $preset) {
+            $this->manager($domain)->callTableAction("remove_$preset");
+        }
+        $this->assertSame(0, $domain->securityRules()->count());
+    }
+
     public function test_editing_a_rule_opens_with_every_saved_value_in_its_own_input(): void
     {
         Queue::fake();
