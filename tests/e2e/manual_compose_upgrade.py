@@ -65,7 +65,7 @@ def running(shells: dict[str, install.Shell], images: dict[str, str]) -> None:
     """Every product container runs an image of the release that is meant to be there."""
     wanted = {image.rsplit("@", 1)[1] for image in images.values()}
     for host, shell in shells.items():
-        output = shell.run_script("docker ps --format 'RUNS:{{.Image}}'")
+        output = shell.run_script("docker inspect -f 'RUNS:{{.Config.Image}}' $(docker ps -q)")
         used = {line.rsplit("@", 1)[1].strip() for line in output.splitlines() if "RUNS:" in line and install.PREFIX in line}
         assert used and used <= wanted, (host, used - wanted)
 
