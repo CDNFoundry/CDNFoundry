@@ -98,6 +98,7 @@ class NotificationChannelTest extends TestCase
 
     public function test_domain_users_cannot_add_channels_until_the_administrator_switch_is_on_and_never_a_webhook(): void
     {
+        $this->turnOff('notifications.domain_user_channels');
         $user = User::factory()->create();
         $payload = [...self::TELEGRAM, 'events' => ['certificate.failed']];
         $this->actingAs($user)->postJson('/api/notification-channels', $payload)->assertForbidden();

@@ -20,7 +20,7 @@ oldest rows.
 [request logs](logs.md) are enough, leave it off.
 
 **You need:** access to a verified domain, and an administrator who has turned on
-**Platform settings, Log push, Domain users can push logs to their own endpoint**. It is off by default.
+**Platform settings, Log push, Domain users can push logs to their own endpoint**. It is on in a new installation; an upgrade keeps your choice.
 
 Administrators can always open **Log push** on a verified domain, even while the
 switch is off and no destination exists. Choose **Log push settings** there to
@@ -63,8 +63,8 @@ OpenTelemetry destination the platform sends the same rows as log records, so yo
 **Example:** your team already runs an OpenTelemetry Collector at `https://otel.example.com:4318`. You add it as a
 destination, and each request for `www.example.com` shows up there as one log record within about two minutes.
 
-An administrator must also turn on **Platform settings, Log push, Domain users can add OpenTelemetry destinations**. It is
-off by default.
+It also needs **Platform settings, Log push, Domain users can add OpenTelemetry destinations**. It is on in a new
+installation. After an upgrade, an administrator turns it on.
 
 1. Choose **Add destination**, then **OpenTelemetry (OTLP)** as the type.
 2. Give the **OTLP endpoint**, the base `https://` address of the receiver. The platform adds `/v1/logs`. An address that

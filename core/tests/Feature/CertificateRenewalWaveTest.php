@@ -129,7 +129,7 @@ class CertificateRenewalWaveTest extends TestCase
     {
         $this->assertSame(['primary'], array_column(AcmeAuthorities::enabled(), 'name'));
         $this->assertSame(1, AcmeAuthorities::accountsPerAuthority());
-        $this->assertFalse(app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_ari_enabled'));
+        $this->assertTrue(app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_ari_enabled'));
         $this->assertSame(0, app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_renewal_window_days'));
         Cache::flush();
         $budget = (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_order_budget_per_hour');

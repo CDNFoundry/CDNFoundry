@@ -31,7 +31,7 @@ Open **Platform settings → Investigate** as an administrator.
 | --- | --- | --- |
 | **Investigate is available** | on; off after an upgrade that adds it | Shows the page in both panels and opens the API |
 | **Searches per user per minute** | 20 | A search over the limit answers 429 |
-| **Outside domain lookups** | off | Lets users [look up a domain outside the platform](#look-up-a-domain-outside-the-platform) |
+| **Outside domain lookups** | on in a new installation, off after an upgrade that adds it | Lets users [look up a domain outside the platform](#look-up-a-domain-outside-the-platform) |
 | **Outside lookups per user per minute** | 5 | The platform as a whole runs at most 30 a minute |
 
 ## The summary before a search
@@ -105,7 +105,8 @@ something only where a rule uses it. The page never blocks anything by itself.
 ## Public threat lists
 
 An administrator can let the report say whether a value is on a public list. Turn
-lists on under **Platform settings → Public threat lists**. All are off by default.
+lists on under **Platform settings → Public threat lists**. The Tor list starts on in
+a new installation. The others start off: Spamhaus has terms you accept by turning it on, and Phishing.Database is large.
 
 | List | Marks | Read every |
 | --- | --- | --- |

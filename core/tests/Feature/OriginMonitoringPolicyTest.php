@@ -34,9 +34,9 @@ class OriginMonitoringPolicyTest extends TestCase
             'origin' => ['host' => '8.8.8.8', 'port' => 80, 'scheme' => 'http', 'host_header' => $domain->name, 'sni' => null, 'verify_tls' => false, 'connect_timeout_ms' => 1000, 'response_timeout_ms' => 5000, 'retry_count' => 0, 'websocket' => false, 'health_check' => $health]]);
     }
 
-    public function test_a_new_installation_has_monitoring_off_and_an_upgrade_with_a_scheduled_check_keeps_it_on(): void
+    public function test_a_new_installation_offers_monitoring_and_the_upgrade_that_added_it_followed_the_existing_checks(): void
     {
-        $this->assertFalse(OriginMonitoring::enabled());
+        $this->assertTrue(OriginMonitoring::enabled());
         $this->record(['enabled' => false, 'path' => '/', 'interval_seconds' => 60]);
         SystemSetting::query()->where('group', 'origin_monitoring')->delete();
         (require base_path('database/migrations/2026_12_01_000300_add_origin_monitoring_setting.php'))->up();
@@ -54,6 +54,7 @@ class OriginMonitoringPolicyTest extends TestCase
 
     public function test_the_scheduler_does_nothing_while_monitoring_is_off_and_keeps_the_platform_floor_when_on(): void
     {
+        $this->turnOff('origin_monitoring.enabled');
         Queue::fake();
         $record = $this->record(['enabled' => true, 'path' => '/h', 'interval_seconds' => 60]);
         Artisan::call('cdnf:edge:dispatch-origin-checks');
@@ -91,6 +92,8 @@ class OriginMonitoringPolicyTest extends TestCase
 
     public function test_a_manual_test_is_refused_while_monitoring_is_off_unless_the_administrator_allows_it(): void
     {
+        $this->turnOff('origin_monitoring.enabled');
+        $this->turnOff('origin_monitoring.manual_tests_when_off');
         Queue::fake();
         $user = User::factory()->create();
         $record = $this->record();

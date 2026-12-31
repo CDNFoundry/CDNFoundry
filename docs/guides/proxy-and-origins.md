@@ -272,8 +272,8 @@ every edge; live traffic may report a different result.
 
 ## Origin pools
 
-A pool is a list of origins that share the work of one hostname. It is optional and
-off until an administrator turns it on.
+An origin pool is a load balancer (LB) for your origins: a list of origins that share the work of one hostname. It is optional: nothing
+changes until you create one. After an upgrade, an administrator turns the feature on first.
 
 **The problem it solves, by example:** `www.example.com` has two web servers in
 Singapore and one in Frankfurt. Put the two in a pool `singapore` with weights 3
@@ -302,7 +302,7 @@ served from cache to a visitor in Singapore.
 <DocTabs :labels="['Domain panel', 'API']">
 <template #tab-1>
 
-1. Open the domain, then **Origin pools**, then **Add pool**. Give it a name and
+1. Open the domain, then **Origin pools (LB)**, then **Add pool**. Give it a name and
    add its origins, each with an address, scheme, port, Host header and weight.
 2. Under **Health check**, turn on **Check the origins** and set a path.
 3. On the **DNS records** tab, open the proxied record's menu and choose

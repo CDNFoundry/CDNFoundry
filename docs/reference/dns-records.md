@@ -63,7 +63,7 @@ For example, `*.example.com` with the address `192.0.2.10` answers for
 `anna.example.com` and `ben.example.com`. `www.example.com` has its own record,
 so it keeps its own answer.
 
-Wildcard records are off until an administrator turns on **Wildcard records** in
+Wildcard records start on in a new installation. After an upgrade they are off until an administrator turns on **Wildcard records** in
 [Platform settings](platform-settings.md#dns-records). While they are off, the
 panel, the API, bulk changes, and zone imports refuse a wildcard name, for
 administrators too. Records that already exist keep answering and can be

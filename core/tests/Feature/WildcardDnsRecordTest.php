@@ -28,8 +28,9 @@ class WildcardDnsRecordTest extends TestCase
 
     private const REFUSAL = 'Wildcard records are turned off. An administrator can turn them on in Platform settings.';
 
-    public function test_wildcard_records_are_off_by_default_for_every_role(): void
+    public function test_wildcard_records_are_refused_for_every_role_while_the_setting_is_off(): void
     {
+        $this->turnOff('dns_records.wildcard_records');
         [$user, $domain] = $this->ownedDomain();
         $record = ['type' => 'A', 'name' => '*', 'content' => '192.0.2.10', 'ttl' => 300];
 
@@ -47,6 +48,7 @@ class WildcardDnsRecordTest extends TestCase
 
     public function test_only_an_administrator_can_turn_the_setting_on(): void
     {
+        $this->turnOff('dns_records.wildcard_records');
         [$user] = $this->ownedDomain();
         $admin = User::factory()->admin()->create();
 
@@ -131,6 +133,7 @@ class WildcardDnsRecordTest extends TestCase
 
     public function test_a_proxied_wildcard_waits_for_edges_that_can_serve_it(): void
     {
+        $this->turnOff('dns_records.wildcard_records');
         [$user, $domain] = $this->ownedDomain();
         $domain->forceFill(['nameservers_verified_at' => now()])->save();
         $records = "/api/domains/{$domain->id}/dns/records";

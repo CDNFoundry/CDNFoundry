@@ -73,7 +73,7 @@ The same actions are in the API under `/api/admin/notification-channels`.
 ## Add a channel as a domain user
 
 An administrator turns this on in **Settings → Platform settings**, group **Notifications** ("Domain users can
-add notification channels"). It is off by default. When it is on, **Account → Notifications**
+add notification channels"). It starts on in a new installation. When it is on, **Account → Notifications**
 appears in your menu. Pick at least one event. When the switch is turned off, your channels
 stop sending within one minute and are kept.
 

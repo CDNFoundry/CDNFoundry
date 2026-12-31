@@ -12,7 +12,7 @@ on the Internet.
 For example, one address does not answer from Singapore, and you look here to see whether the server or the way to it is
 the problem.
 
-**Who:** administrators, when **Internet Intelligence is available** is on in Platform settings. It is off by default. What the
+**Who:** administrators, when **Internet Intelligence is available** is on in Platform settings. A new installation starts with it on; an upgrade leaves it off. What the
 checks, words and rules mean, and how to turn it on: [Internet Intelligence](../../guides/internet-intelligence.md).
 
 ## Internet overview

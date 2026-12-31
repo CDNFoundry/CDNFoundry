@@ -9,7 +9,6 @@ use App\Jobs\RefreshCrawlerRanges;
 use App\Models\CrawlerRange;
 use App\Models\Domain;
 use App\Models\Edge;
-use App\Models\SystemSetting;
 use App\Models\User;
 use App\Support\ArtifactSigner;
 use App\Support\Crawlers\CrawlerListDownload;
@@ -60,8 +59,9 @@ class VerifiedCrawlersTest extends TestCase
             fn (string $prefix): array => [str_contains($prefix, ':') ? 'ipv6Prefix' : 'ipv4Prefix' => $prefix], $prefixes)]);
     }
 
-    public function test_it_is_off_for_the_platform_and_for_every_domain(): void
+    public function test_no_domain_can_use_it_while_the_platform_switch_is_off(): void
     {
+        $this->turnOff('crawlers.enabled');
         Queue::fake();
         Http::fake();
         [$user, $domain] = $this->ownedDomain();
@@ -80,6 +80,7 @@ class VerifiedCrawlersTest extends TestCase
 
     public function test_turning_the_platform_switch_on_queues_the_download_and_only_an_administrator_can(): void
     {
+        $this->turnOff('crawlers.enabled');
         Queue::fake();
         [$user] = $this->ownedDomain();
 
@@ -241,11 +242,11 @@ class VerifiedCrawlersTest extends TestCase
             $this->assertStringStartsWith('https://', $crawler['url']);
             $this->assertContains($crawler['group'], ['search', 'ai']);
         }
-        $this->assertFalse(SystemSetting::query()->findOrFail('crawlers')->values['enabled']);
     }
 
     public function test_the_domain_page_offers_the_choice_only_after_the_administrator_and_the_settings_page_shows_the_lists(): void
     {
+        $this->turnOff('crawlers.enabled');
         Queue::fake();
         [$user, $domain] = $this->ownedDomain();
         Filament::setCurrentPanel(Filament::getPanel('app'));

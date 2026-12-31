@@ -81,11 +81,10 @@ class LogPushOtlpTest extends TestCase
         return $destination->refresh();
     }
 
-    public function test_it_is_off_by_default_and_needs_both_switches(): void
+    public function test_it_needs_both_switches(): void
     {
         $domain = $this->domain();
-        $this->setting(['domain_user_log_push' => true]);
-        $this->assertFalse(app(PlatformSettings::class)->get('log_push', 'otlp_export'));
+        $this->turnOff('log_push.otlp_export');
         $this->postJson("/api/domains/{$domain->id}/log-push", self::OTLP)->assertForbidden();
         $destination = $this->destination($domain);
         $this->setting(['otlp_export' => false]);

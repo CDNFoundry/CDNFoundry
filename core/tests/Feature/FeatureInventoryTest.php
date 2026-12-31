@@ -26,13 +26,13 @@ class FeatureInventoryTest extends TestCase
         $this->assertSame($switches, collect(FeatureInventory::platform(app(PlatformSettings::class)))->pluck('key')->sort()->values()->all());
     }
 
-    public function test_only_a_passive_feature_or_a_known_exception_starts_on(): void
+    public function test_only_a_feature_that_waits_for_a_person_or_a_known_exception_starts_on(): void
     {
         // Each exception is what a domain owner expects of a CDN, or keeps the behavior of earlier releases.
-        $exceptions = ['domain_monitoring.nameserver_enforcement', 'protection.tokens_run_dangerous_actions', 'proxy_defaults.enabled', 'public_headers.enabled'];
-        $on = collect(FeatureInventory::platform(app(PlatformSettings::class)))->where('default', 'On');
+        $exceptions = ['domain_monitoring.nameserver_enforcement', 'protection.tokens_run_dangerous_actions', 'proxy_defaults.enabled', 'public_headers.enabled', 'request_logs.enabled'];
+        $on = collect(FeatureInventory::platform(app(PlatformSettings::class)))->where('default', 'On')->pluck('key');
 
-        $this->assertSame($exceptions, $on->where('effect', '!=', 'passive')->pluck('key')->sort()->values()->all());
+        $this->assertSame(collect([...$exceptions, ...PlatformSettings::ON_IN_A_NEW_INSTALLATION])->sort()->values()->all(), $on->sort()->values()->all());
         foreach (FeatureInventory::domain() as $feature) {
             $this->assertArrayHasKey($feature['effect'], FeatureInventory::EFFECTS);
         }
@@ -77,10 +77,35 @@ class FeatureInventoryTest extends TestCase
         $this->assertFalse($enabled(), 'an installation that already has users');
     }
 
+    public function test_an_upgrade_turns_nothing_on_and_a_new_installation_starts_with_the_features_that_wait_for_a_person(): void
+    {
+        $migration = require database_path('migrations/2026_12_31_000200_start_optional_features_on_in_a_new_installation.php');
+        $before = [];
+        foreach (PlatformSettings::ON_IN_A_NEW_INSTALLATION as $key) {
+            [$group, $field] = explode('.', $key);
+            $values = json_decode(DB::table('system_settings')->where('group', $group)->value('values'), true);
+            $this->assertTrue($values[$field], "{$key} in a new installation");
+            DB::table('system_settings')->where('group', $group)->update(['values' => json_encode([...$values, $field => false])]);
+        }
+        foreach (DB::table('system_settings')->pluck('values', 'group') as $group => $values) {
+            $before[$group] = json_decode($values, true);
+        }
+
+        $user = User::factory()->admin()->create();
+        $migration->up();
+        $this->assertEquals($before, DB::table('system_settings')->pluck('values', 'group')->map(fn (string $values): array => json_decode($values, true))->all(), 'an installation that already has users');
+
+        // While the additive migration of a group is still waiting, its switch stays off too.
+        DB::table('system_settings')->whereIn('group', ['crawlers', 'internet'])->delete();
+        $this->assertFalse((new PlatformSettings)->valueOrDefault('internet', 'enabled'));
+
+        $user->forceDelete();
+    }
+
     public function test_administrators_read_the_inventory_and_domain_users_do_not(): void
     {
         $page = $this->actingAs(User::factory()->admin()->create())->get(OptionalFeatures::getUrl(panel: 'admin'))->assertOk()
-            ->assertSee('Investigate is available')->assertSee('An upgrade keeps it off.')->assertSee('settings-origin-monitoring', escape: false);
+            ->assertSee('Investigate is available')->assertSee('It measures only addresses an administrator names.')->assertSee('settings-origin-monitoring', escape: false);
         foreach (FeatureInventory::domain() as $feature) {
             $page->assertSee($feature['name']);
         }

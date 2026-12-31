@@ -223,7 +223,7 @@ month.
 | `tls_expiry_alert_days` | 14 | 1–60 |
 | `acme_authorities` | `primary` | Any of `primary`, `zerossl`, `google`; at least one |
 | `acme_accounts_per_authority` | 1 | 1–10 |
-| `acme_ari_enabled` | off | On or off |
+| `acme_ari_enabled` | on in a new installation; an upgrade keeps your choice | On or off |
 | `acme_renewal_window_days` | 0 | 0–23 |
 | `tls_shared_key_sealing` | off | On or off |
 | `tls_key_epoch_rotation_days` | 30 | 1–365 |
@@ -331,7 +331,7 @@ serving traffic.
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `domain_user_channels` | off | on or off |
+| `domain_user_channels` | on in a new installation; an upgrade keeps your choice | on or off |
 | `max_channels_per_user` | 5 | 1–20 |
 | `max_platform_channels` | 20 | 1–100 |
 | `channel_messages_per_minute` | 6 | 1–60 |
@@ -355,7 +355,7 @@ serving traffic.
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `wildcard_records` | off | on or off |
+| `wildcard_records` | on in a new installation, off after an upgrade that adds it | on or off |
 
 - `wildcard_records`: lets users add [wildcard records](dns-records.md#wildcard-records), such as `*.example.com`, to the domains assigned to them. When turned off, the panel, the API, and zone imports refuse new and changed wildcard records. Records that already exist keep serving and can be deleted. A [proxied wildcard](dns-records.md#proxied-wildcards) also needs every enabled edge to run a release that serves it.
 
@@ -373,7 +373,7 @@ serving traffic.
 | --- | --- | --- |
 | `enabled` | on in a new installation, off after an upgrade that adds it | on or off |
 | `searches_per_minute` | 20 | 1 to 120, per user |
-| `outside_lookups` | off | on or off |
+| `outside_lookups` | on in a new installation, off after an upgrade that adds it | on or off |
 | `lookups_per_minute` | 5 | 1 to 30, per user; 30 for the platform as a whole |
 
 See [Investigate](../guides/investigate.md). While `enabled` is off the page is hidden and the API answers 403.
@@ -384,8 +384,8 @@ The group is `internet`.
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `enabled` | off | on or off |
-| `public_sources` | off | on or off |
+| `enabled` | on in a new installation, off after an upgrade that adds it | on or off |
+| `public_sources` | on in a new installation, off after an upgrade that adds it | on or off |
 | `probes_per_target` | 3 | 1 to 6 edges |
 | `requests_per_minute` | 10 | 1 to 60, per administrator |
 | `public_questions_per_day` | 500 | 50 to 1,000, for the platform as a whole |
@@ -403,7 +403,7 @@ The group is `threat_lists`.
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `tor_exits` | off | on or off |
+| `tor_exits` | on in a new installation, off after an upgrade that adds it | on or off |
 | `spamhaus_drop` | off | on or off |
 | `phishing_database` | off | on or off |
 | `edge_actions` | off | on or off |
@@ -419,8 +419,8 @@ A list that is on is downloaded in the background and only labels [Investigate](
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `domain_user_log_push` | off | on or off |
-| `otlp_export` | off | on or off |
+| `domain_user_log_push` | on in a new installation; an upgrade keeps your choice | on or off |
+| `otlp_export` | on in a new installation; an upgrade keeps your choice | on or off |
 | `max_destinations_per_domain` | 2 | 1–5 |
 | `max_destinations` | 2,000 | 1–20,000 |
 | `batch_rows` | 5,000 | 100–50,000 |
@@ -470,7 +470,7 @@ or delete them, but cannot add more.
 
 ## Account protection
 
-API group `protection`. All off by default. What each does: [Account protection](../guides/account-protection.md).
+API group `protection`. What each does: [Account protection](../guides/account-protection.md).
 
 | Field | Label | Default | Allowed |
 | --- | --- | --- | --- |
@@ -479,7 +479,7 @@ API group `protection`. All off by default. What each does: [Account protection]
 | `confirmation_minutes` | A confirmation lasts (minutes) | `10` | 1 to 60 |
 | `tokens_run_dangerous_actions` | API tokens may run dangerous actions | `true` | `true` or `false` |
 | `backup_protection_days` | Backup protection (days) | `0` | 0 to 3650. 0 protects nothing |
-| `export_audit_entries` | Copy audit entries to the operational logs | `false` | `true` or `false` |
+| `export_audit_entries` | Copy audit entries to the operational logs | on in a new installation; an upgrade keeps your choice | `true` or `false` |
 
 ## API rate limits
 
@@ -567,14 +567,16 @@ proxy-loop destinations. The blocked lists add to the built-in rules.
 | Field | Default | Allowed |
 | --- | --- | --- |
 | `enabled` | true | boolean |
-| `redirect_https` | false | boolean |
+| `redirect_https` | on in a new installation; an upgrade keeps your choice | boolean |
 | `http_versions` | `1.1`, `2` | one or both |
 | `retry_count` | 0 | 0–2 |
 | `diagnostic_response_headers` | false | boolean |
 
 `enabled`, `redirect_https`, `http_versions`, and `retry_count` are copied into the
 edge snapshot only when a domain has no explicit value of its own. `retry_count`
-applies to failed idempotent origin connections.
+applies to failed idempotent origin connections. `redirect_https` answers a plain HTTP request with a 308 to the same
+address over HTTPS. A hostname without a valid certificate keeps answering over HTTP, so a new domain works while its
+certificate is being issued.
 
 `diagnostic_response_headers` is the platform default for diagnostic headers. A
 domain chooses **Inherit** (the default), **On** or **Off** in its Proxy defaults,
@@ -593,17 +595,17 @@ The `Server` header never shows a version, whatever the setting.
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `enabled` | false | boolean |
+| `enabled` | on in a new installation; an upgrade keeps your choice | boolean |
 | `minimum_interval_seconds` | 60 | 30–3600 |
 | `max_representatives` | 3 | 1–5 |
-| `manual_tests_when_off` | false | boolean |
+| `manual_tests_when_off` | on in a new installation; an upgrade keeps your choice | boolean |
 | `domain_probes_per_minute` | 300 | 1–10,000 |
 | `account_probes_per_minute` | 300 | 1–100,000 |
 | `worker_slot_seconds_per_minute` | 240 | 10–3,600 |
 
-Active monitoring is the scheduled health check of a proxied origin. It is off for a new installation. An upgrade
-turns it on only when a proxied origin already had a scheduled check, so the upgrade changes no behavior; an
-administrator can turn it off at any time.
+Active monitoring is the scheduled health check of a proxied origin. It is on in a new installation, and an
+origin is checked only when its record has a health check. An upgrade keeps your choice. An administrator can turn it off
+at any time.
 
 `enabled` is a platform switch that overrides every domain and origin setting. When it is off, no check is
 scheduled, every queued or running check is stopped in the same transaction, no probe leaves an edge, and each
@@ -623,7 +625,7 @@ Recognizes real search and AI crawlers by their address. See [Verified crawlers]
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `enabled` | `false` | `true` or `false` |
+| `enabled` | on in a new installation, off after an upgrade that adds it | `true` or `false` |
 | `stale_after_days` | 7 | 1–30 |
 
 With `enabled` on, the platform downloads the operators' address lists at once and then every six hours, on the
@@ -647,18 +649,20 @@ Narrow rules against known vulnerabilities. See [Virtual patches](../guides/secu
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `enabled` | `false` | `true` or `false` |
+| `enabled` | on in a new installation, off after an upgrade that adds it | `true` or `false` |
 
 With `enabled` off, no patch runs on any domain, whatever the domain chose. A change sends new configuration to the edges. The
 domain's choice is kept and applies again when you turn the switch on.
 
-## Origin load balancing
+## Origin pools (LB)
+
+API group `load_balancing`. LB stands for load balancer.
 
 Offers [origin pools](../guides/proxy-and-origins.md#origin-pools) to domains.
 
 | Field | Default | Allowed |
 | --- | --- | --- |
-| `enabled` | `false` | `true` or `false` |
+| `enabled` | on in a new installation, off after an upgrade that adds it | `true` or `false` |
 
 With `enabled` off, no pool can be created or assigned, edges receive no pools, and
 every hostname uses its own origin. Pools and choices are kept. Changing the field
@@ -671,7 +675,7 @@ this release keeps using the hostname's own origin.
 | --- | --- | --- |
 | `enabled` | true | boolean |
 | `prefix` | `cdnf-` | lowercase words joined by hyphens, ending in a hyphen, at most 24 characters |
-| `show_pop_location` | false | boolean; send the serving PoP country code |
+| `show_pop_location` | on in a new installation; an upgrade keeps your choice | boolean; send the serving PoP country code |
 
 With the default prefix a proxied response carries up to four short headers:
 

@@ -1,7 +1,9 @@
 # Public threat list sources
 
 Which public lists the Investigate page may download, and why. Checked on 24 December 2026.
-The sources themselves are fixed in `core/config/threat_lists.php`. All are off by default.
+The sources themselves are fixed in `core/config/threat_lists.php`. Tor starts on in a new installation (owner decision, 31 December 2026: optional features start on
+where nothing speaks against it). Spamhaus DROP stays off, because its terms bind the operator who turns it on. Phishing.Database
+stays off for its size.
 
 Rule: a source is added only when its own page, and the pages of the lists it combines,
 allow use inside an open source product. A source with an unclear licence is not added.

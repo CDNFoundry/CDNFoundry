@@ -6,8 +6,8 @@ use Illuminate\Support\Collection;
 
 /**
  * Every optional feature an administrator or a domain can turn on: what it is for, whether it acts on requests, what it costs,
- * what it needs, and why its default is what it is. A passive, read-only feature of negligible cost starts on; one that changes
- * requests, sends data outside, or costs capacity waits for a decision. FeatureInventoryTest keeps the list complete.
+ * what it needs, and why its default is what it is. A feature that only reads, waits for somebody to use it, or has no real drawback
+ * starts on in a new installation; one that can stop a visitor, lock somebody out, binds you to terms, or costs capacity waits for a decision. FeatureInventoryTest keeps the list complete.
  */
 final class FeatureInventory
 {
@@ -22,35 +22,35 @@ final class FeatureInventory
     /** Platform switches: setting => [effect, cost, needs, reason for the default]. Label, purpose and default come from the setting. */
     private const PLATFORM = [
         'request_logs.enabled' => ['passive', 'Reads stored events, within the analytics budget', 'ClickHouse', 'Read-only, and the events are stored either way.'],
-        'investigate.enabled' => ['passive', 'Reads stored events, limited per user', 'ClickHouse', 'Read-only, each user sees only their domains, and the events are stored either way. An upgrade keeps it off.'],
-        'investigate.outside_lookups' => ['outside', 'A few lookups a minute', 'Outbound DNS and HTTPS from the control node', 'It sends the searched domain name to outside services.'],
-        'internet.enabled' => ['operations', 'A few probes from up to six edges for each target', 'Edges with an origin check worker', 'It sends traffic from your edges to addresses you name.'],
-        'internet.public_sources' => ['outside', 'At most 500 questions a day unless changed', 'Outbound HTTPS from the control node', 'It sends the watched addresses and names to public services.'],
+        'investigate.enabled' => ['passive', 'Reads stored events, limited per user', 'ClickHouse', 'Read-only, each user sees only their domains, and the events are stored either way.'],
+        'investigate.outside_lookups' => ['outside', 'A few lookups a minute', 'Outbound DNS and HTTPS from the control node', 'It asks only when a user presses the button for one domain name, and says where the name goes.'],
+        'internet.enabled' => ['operations', 'A few probes from up to six edges for each target', 'Edges with an origin check worker', 'It measures only addresses an administrator names.'],
+        'internet.public_sources' => ['outside', 'At most 500 questions a day unless changed', 'Outbound HTTPS from the control node', 'It asks only about what an administrator watches or searches.'],
         'domain_monitoring.nameserver_enforcement' => ['operations', 'One DNS lookup per domain and interval', 'Outbound DNS from the control node', 'A domain that moved away must not keep serving. It pauses when many domains seem to move at once.'],
         'proxy_defaults.enabled' => ['requests', 'Traffic passes the edges', 'Edges', 'Proxying is what a proxied record asks for.'],
-        'proxy_defaults.redirect_https' => ['requests', 'None', 'A valid certificate', 'It changes the address every visitor uses.'],
+        'proxy_defaults.redirect_https' => ['requests', 'None', 'A valid certificate', 'It keeps visitors off plain HTTP, and starts only once the hostname has a valid certificate. A domain can turn it off.'],
         'proxy_defaults.diagnostic_response_headers' => ['requests', 'One response header', 'Edges', 'It tells every visitor how the origin answered.'],
         'public_headers.enabled' => ['requests', 'A few response headers', 'Edges', 'Support needs the request ID and cache status, and they hold no private detail.'],
-        'public_headers.show_pop_location' => ['requests', 'One response header', 'Edges with a location', 'It tells every visitor where your edges are.'],
-        'origin_monitoring.enabled' => ['operations', 'Probes from the edges to every origin', 'Edge agents', 'It sends traffic to servers you do not own.'],
-        'origin_monitoring.manual_tests_when_off' => ['operations', 'One probe per test', 'Edge agents', 'It sends traffic to an origin although monitoring is off.'],
-        'load_balancing.enabled' => ['requests', 'More health data on the edges', 'Edges of this release', 'It changes which origin answers a visitor.'],
-        'dns_records.wildcard_records' => ['requests', 'None', 'DNS nodes of this release', 'One record answers for every name that was not planned.'],
-        'crawlers.enabled' => ['requests', 'One small download every six hours', 'Outbound HTTPS from the control node', 'A verified crawler can pass a challenge that would stop another client.'],
-        'virtual_patches.enabled' => ['requests', 'A few more checks per request', 'Managed WAF on the edges', 'A patch can block a request.'],
-        'threat_lists.tor_exits' => ['outside', 'One small download every six hours', 'Outbound HTTPS from the control node', 'It contacts an outside service under its terms.'],
-        'threat_lists.spamhaus_drop' => ['outside', 'One small download a day', 'Outbound HTTPS from the control node', 'It contacts an outside service under its terms.'],
+        'public_headers.show_pop_location' => ['requests', 'One response header', 'Edges with a location', 'Support sees at once which country answered. It names no host and no address.'],
+        'origin_monitoring.enabled' => ['operations', 'A few probes a minute for each origin that asks', 'Edge agents', 'Only an origin whose record has a health check is checked.'],
+        'origin_monitoring.manual_tests_when_off' => ['operations', 'One probe per test', 'Edge agents', 'A person starts each test, and one origin gets at most one every 30 seconds.'],
+        'load_balancing.enabled' => ['requests', 'More health data on the edges', 'Edges of this release', 'Nothing changes until somebody creates a pool and gives it to a record.'],
+        'dns_records.wildcard_records' => ['requests', 'None', 'DNS nodes of this release', 'Nothing changes until somebody adds a record that starts with *.'],
+        'crawlers.enabled' => ['requests', 'One small download every six hours', 'Outbound HTTPS from the control node', 'It only keeps the address lists ready. Each domain chooses whether a verified crawler may pass a challenge.'],
+        'virtual_patches.enabled' => ['requests', 'A few more checks per request', 'Managed WAF on the edges', 'Each domain chooses, and a patch only records requests: blocking is not offered yet.'],
+        'threat_lists.tor_exits' => ['outside', 'One small download every six hours', 'Outbound HTTPS from the control node', 'A small list in the public domain. It is a label in Investigate and stops nobody.'],
+        'threat_lists.spamhaus_drop' => ['outside', 'One small download a day', 'Outbound HTTPS from the control node', 'The list has terms of its own, so you accept them by turning it on.'],
         'threat_lists.phishing_database' => ['outside', '15 MB a day and 450,000 rows in the control database', 'Outbound HTTPS from the control node', 'It is large, and contacts an outside service.'],
         'threat_lists.edge_actions' => ['requests', 'One lookup per request on domains that use it', 'The Spamhaus DROP list', 'It lets a domain block visitors by a list others maintain.'],
-        'notifications.domain_user_channels' => ['outside', 'One message per event', 'Outbound HTTPS from the control node', 'Domain users choose where messages go.'],
-        'log_push.domain_user_log_push' => ['outside', 'Reads and sends every chosen log row', 'The log pusher', 'It sends visitor data to servers that domain users choose.'],
-        'log_push.otlp_export' => ['outside', 'As log push', 'Log push for domain users', 'It sends visitor data to servers that domain users choose.'],
+        'notifications.domain_user_channels' => ['outside', 'One message per event', 'Outbound HTTPS from the control node', 'Nothing is sent until a user adds a channel, and only events of that user\'s domains.'],
+        'log_push.domain_user_log_push' => ['outside', 'Reads and sends every chosen log row', 'The log pusher', 'Nothing is sent until a user adds a destination, and only the logs of that user\'s domains.'],
+        'log_push.otlp_export' => ['outside', 'As log push', 'Log push for domain users', 'One more destination type. Nothing is sent until a user adds one.'],
         'protection.require_two_factor' => ['operations', 'None', 'An authenticator app for every administrator', 'It would lock out an administrator who has not set it up. Turn it on once you have.'],
         'protection.confirm_dangerous_actions' => ['operations', 'None', 'Nothing', 'It adds a password step to daily work.'],
         'protection.tokens_run_dangerous_actions' => ['operations', 'None', 'Nothing', 'Automation of earlier releases depends on it.'],
-        'protection.export_audit_entries' => ['operations', 'One log line per change', 'A log path you keep', 'It copies the audit trail to wherever your logs go.'],
-        'certificates.acme_ari_enabled' => ['operations', 'One question per certificate', 'An authority that offers it', 'It lets the authority move your renewal times.'],
-        'certificates.tls_shared_key_sealing' => ['operations', 'Less work with many edges', 'Edges of this release', 'Older hosts cannot open the shared form.'],
+        'protection.export_audit_entries' => ['operations', 'One log line per change', 'A log path you keep', 'A copy outside the database shows later changes to the trail. It holds no addresses and no details.'],
+        'certificates.acme_ari_enabled' => ['operations', 'One question per certificate', 'An authority that offers it', 'It renews in time when an authority must revoke early. Without an answer, your renewal window applies.'],
+        'certificates.tls_shared_key_sealing' => ['operations', 'Less work with many edges', 'Edges of this release', 'One key then opens every certificate on every edge, so a stolen host reveals more.'],
         'edge_runtime.publish_placement' => ['operations', 'More change log entries', 'Hosts that follow the change log', 'Only an edge that follows the change log reads it.'],
         'edge_runtime.acknowledge_by_sequence' => ['operations', 'Fewer writes with many edges', 'Hosts that follow the change log', 'It changes how a deployment is counted as finished.'],
         'change_log.snapshots_enabled' => ['operations', 'One signed list every six hours', 'The change log', 'Useful with many edges, and disk space without them.'],

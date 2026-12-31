@@ -22,8 +22,9 @@ class OriginPoolTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_the_platform_switch_is_off_and_refuses_new_pools(): void
+    public function test_a_platform_that_turned_the_switch_off_refuses_new_pools(): void
     {
+        $this->turnOff('load_balancing.enabled');
         [$owner, $domain] = $this->proxiedRecord();
 
         $this->assertFalse(app(PlatformSettings::class)->get('load_balancing', 'enabled'));

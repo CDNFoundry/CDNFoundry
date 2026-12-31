@@ -151,6 +151,7 @@ class AuditChainTest extends TestCase
 
     public function test_entries_are_copied_to_the_log_path_only_when_asked_and_without_details(): void
     {
+        $this->turnOff('protection.export_audit_entries');
         AuditLog::record(null, 'test.entry', null, ['email' => 'person@example.com'], '192.0.2.1');
         AuditChain::seal();
         Log::spy();

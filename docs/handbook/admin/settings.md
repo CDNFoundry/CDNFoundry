@@ -23,7 +23,7 @@ The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, DNS
 records, Request logs, Investigate, Internet Intelligence, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
-Active origin monitoring, Verified crawlers, Virtual patches, Origin load balancing, Public response headers, and Proxy defaults. **Search
+Active origin monitoring, Verified crawlers, Virtual patches, Origin pools (LB), Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
 1. Change the fields you need. A value outside its limits is refused, with the
@@ -31,15 +31,16 @@ settings** finds a field by name.
 2. Choose **Save changes** at the bottom. It stays disabled until you change
    something, and it saves every group you changed at once.
 3. Check that it took effect:
-   - **Edge runtime**, **Origin destination safety**, **Origin load balancing**,
+   - **Edge runtime**, **Origin destination safety**, **Origin pools (LB)**,
      **Proxy defaults**, and **Public response headers** start one platform-wide edge reconcile. Follow it under **Operations**; it is done
      when it succeeds and the domains' **Latest change** cards are *Live*.
    - Every other group applies to the next request or the next scheduled run.
      Nothing is rewritten.
 
-**Origin load balancing** lets domains use [origin pools](../../guides/proxy-and-origins.md#origin-pools).
-It is off at first. Turn on **Offer origin pools** and choose **Save changes**. It took effect when the reconcile
-under **Operations** succeeds and domains show an **Origin pools** tab.
+**Origin pools (LB)** lets domains spread a hostname over several origins, as a load balancer does. See
+[origin pools](../../guides/proxy-and-origins.md#origin-pools).
+It starts on in a new installation. After an upgrade, turn on **Offer origin pools (LB)** and choose **Save changes**. It took effect when the reconcile
+under **Operations** succeeds and domains show an **Origin pools (LB)** tab.
 
 **Earlier values** at the top of the page lists what each group held before a
 change, shows what returning would change, and returns to it. See
@@ -48,7 +49,7 @@ change, shows what returning would change, and returns to it. See
 **Account protection** decides what a stolen password, session, or token can do:
 required two-factor sign-in, confirming again before dangerous actions, whether
 tokens may run them, how long backups are protected, and whether audit entries
-are copied to the logs. All of it is off at first. You cannot require two-factor
+are copied to the logs. In a new installation only that copy is on. You cannot require two-factor
 sign-in while you have none: the field says so and nothing is saved. See
 [Account protection](../../guides/account-protection.md).
 
@@ -60,7 +61,7 @@ platform serves while you examine an incident.
 3. When you are done, choose **Lift freeze**. It asks you to confirm it is you.
    A freeze set on the control host is lifted there.
 
-**Verified crawlers** lets domains admit real search and AI crawlers past the challenge. It is off at first.
+**Verified crawlers** lets domains admit real search and AI crawlers past the challenge. It starts on in a new installation. After an upgrade:
 
 1. Turn on **Verify crawlers** and choose **Save changes**.
 2. It took effect when **Address lists** in the same group shows a network count and a read time for each crawler. This takes up
@@ -72,7 +73,7 @@ platform serves while you examine an incident.
 See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
 [settings reference](../../reference/platform-settings.md#verified-crawlers).
 
-**Virtual patches** lets domains run narrow rules against known vulnerabilities. It is off at first.
+**Virtual patches** lets domains run narrow rules against known vulnerabilities. It starts on in a new installation. After an upgrade:
 
 1. Turn on **Offer virtual patches** and choose **Save changes**.
 2. It took effect when a domain's **Protection** card offers **Set up** on the **Virtual patches** row.
@@ -81,7 +82,7 @@ See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
 See [Virtual patches](../../guides/security.md#virtual-patches).
 
 **Public threat lists** labels [Investigate](../../guides/investigate.md#public-threat-lists) results, and can let domains act on
-visitors from known bad networks. All of it is off at first.
+visitors from known bad networks. In a new installation only the Tor list is on.
 
 1. Turn on **Spamhaus DROP** and **Let domains act on listed networks**, and choose **Save changes**.
 2. It took effect when a domain's **Protection** card offers **Set up** on the **Listed networks** row.
@@ -129,7 +130,7 @@ threat lists** labels its results. See [Investigate](../../guides/investigate.md
 Every field, its default, its limits, and its effect:
 [Platform settings reference](../../reference/platform-settings.md).
 
-**DNS records** holds **Wildcard records**, off by default. Turn it on to let users
+**DNS records** holds **Wildcard records**, on in a new installation and off after an upgrade. While it is on, users can
 add names such as `*.example.com`, which answer every name below that point that
 has no record of its own. A proxied wildcard also needs every enabled edge to run a
 release that serves it. Turning it off refuses new and changed wildcard records.

@@ -66,6 +66,7 @@ class LogPushPanelTest extends TestCase
 
     public function test_the_tab_follows_the_switch_and_a_user_adds_and_removes_a_destination(): void
     {
+        $this->switchOn(false);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         $user = User::factory()->create();
         $domain = Domain::query()->create(['name' => 'panel-push.example', 'display_name' => 'Panel', 'revision' => 1, 'lifecycle_state' => 'active']);

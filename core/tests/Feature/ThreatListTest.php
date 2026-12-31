@@ -32,8 +32,9 @@ class ThreatListTest extends TestCase
             'threat_lists.sources.phishing_database.minimum' => 1, 'threat_lists.sources.tor_exits.minimum' => 1]);
     }
 
-    public function test_every_source_is_off_and_nothing_is_downloaded(): void
+    public function test_nothing_is_downloaded_while_every_source_is_off(): void
     {
+        $this->turnOff('threat_lists.tor_exits');
         Queue::fake();
         Http::preventStrayRequests();
 

@@ -38,8 +38,9 @@ class VirtualPatchesTest extends TestCase
         return [$user, $domain, "/api/domains/{$domain->id}/security/virtual-patches"];
     }
 
-    public function test_it_is_off_for_the_platform_and_for_every_domain(): void
+    public function test_no_domain_can_use_it_while_the_platform_switch_is_off(): void
     {
+        $this->turnOff('virtual_patches.enabled');
         Queue::fake();
         [$user, $domain, $url] = $this->ownedDomain();
 
@@ -53,6 +54,7 @@ class VirtualPatchesTest extends TestCase
 
     public function test_only_an_administrator_turns_the_platform_switch_and_it_reaches_every_edge_domain(): void
     {
+        $this->turnOff('virtual_patches.enabled');
         Queue::fake();
         $this->actingAs(User::factory()->create())->patchJson('/api/admin/system/settings/virtual_patches', ['values' => ['enabled' => true]])->assertForbidden();
         $this->actingAs(User::factory()->admin()->create())->patchJson('/api/admin/system/settings/virtual_patches', ['values' => ['enabled' => true]])->assertSuccessful();
@@ -115,6 +117,7 @@ class VirtualPatchesTest extends TestCase
 
     public function test_the_panels_offer_log_only(): void
     {
+        $this->turnOff('virtual_patches.enabled');
         Queue::fake();
         [$user, $domain] = $this->ownedDomain();
         Filament::setCurrentPanel(Filament::getPanel('app'));
