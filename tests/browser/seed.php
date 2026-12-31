@@ -221,6 +221,9 @@ $showcase->dnsRecords()->whereIn('name', ['@', 'www'])->whereIn('type', ['A', 'A
 
 $monitoring = SystemSetting::query()->findOrFail('origin_monitoring');
 $monitoring->update(['values' => [...$monitoring->values, 'enabled' => true]]);
+// A new installation starts with Investigate on. The suite turns it on only in the specs that need it, so the menus of all others stay the same.
+$investigate = SystemSetting::query()->findOrFail('investigate');
+$investigate->update(['values' => [...$investigate->values, 'enabled' => false]]);
 app()->forgetInstance(\App\Support\PlatformSettings::class);
 $healthDomain = $domains['tenant-30.example.net'];
 $healthOrigin = ['host' => '8.8.8.8', 'port' => 443, 'scheme' => 'https', 'host_header' => 'origin.example', 'sni' => 'origin.example', 'verify_tls' => true,

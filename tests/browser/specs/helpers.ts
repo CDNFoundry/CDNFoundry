@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 export const adminPassword = process.env.CDNF_BROWSER_ADMIN_PASSWORD ?? '';
 export const userPassword = process.env.CDNF_BROWSER_USER_PASSWORD ?? '';
@@ -54,6 +54,14 @@ export async function settle(page: Page): Promise<void> {
     });
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(400);
+}
+
+/**
+ * The column of a list as the reader sees it: its header, or, where the list shows one card per row, the name over the value in
+ * the first row. The accessible name of a hidden header is not enough, because the reader would not see it.
+ */
+export function column(page: Page | Locator, name: RegExp | string): Locator {
+    return page.getByRole('columnheader', { name }).or(page.locator('.cdn-stacked .fi-ta-cell-label:visible, .cdn-stacked td[data-label]:visible').filter({ hasText: name })).first();
 }
 
 /** Waits until dialogs, menus and messages have finished fading: half-transparent text is not what a reader gets. Endless animations are not waited for. */

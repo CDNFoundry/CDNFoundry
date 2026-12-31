@@ -8,7 +8,7 @@ import { expectAccessible, settle, userPassword } from './helpers';
 
 const email = 'portfolio@browser.test';
 const run = (php: string): void => {
-    const output = execFileSync('docker', ['exec', '-e', 'HOME=/tmp', 'cdnfoundry-browser-app', 'php', 'artisan', 'tinker', `--execute=${php} echo 'seeded';`], { encoding: 'utf8', timeout: 120_000 });
+    const output = execFileSync('docker', ['exec', '-e', 'HOME=/tmp', process.env.CDNF_BROWSER_CONTAINER ?? 'cdnfoundry-browser-app', 'php', 'artisan', 'tinker', `--execute=${php} echo 'seeded';`], { encoding: 'utf8', timeout: 120_000 });
     // Tinker reports an exception as text, so the last statement is the proof that every one before it ran.
     expect(output).toContain('seeded');
 };

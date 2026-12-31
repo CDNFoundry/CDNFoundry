@@ -25,6 +25,8 @@ test('requiring two-factor sign-in without having it is refused beside the field
 });
 
 test('the freeze shows a banner, refuses a change and is lifted again', async ({ page }) => {
+    // Lifting the freeze must never run out of time: every later test on this stack would be refused.
+    test.slow();
     await openAdmin(page, '/admin/platform-settings');
     await page.getByRole('button', { name: 'Freeze changes' }).click();
     const sheet = page.locator('.fi-modal-window:visible');

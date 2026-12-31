@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn } from './helpers';
+import { adminPassword, column, expectAccessible, settle, signIn } from './helpers';
 
 // A row starts with the edge's own name, so a row that only mentions another host in its Reads from cell does not match.
-const rowOf = (page: Page, name: string) => page.getByRole('row').filter({ hasText: new RegExp(`^\\s*${name}\\b`) });
+// Where the list shows one card per row, the name of the column comes before the name of the edge.
+const rowOf = (page: Page, name: string) => page.getByRole('row').filter({ hasText: new RegExp(`^[A-Za-z\\s]*?${name}\\b`) });
 
 // Relative times such as "13 seconds ago" change with the run time, so the pictures mask them.
 const volatile = (page: Page) => [page.getByText(/\d+ (seconds?|minutes?) ago/)];
@@ -19,10 +20,10 @@ test('the Edges list marks hubs, filters by kind, and says where each edge reads
     await expect(hub.getByTestId('edge-kind-hub').getByText('Hub', { exact: true })).toBeVisible();
     const reader = rowOf(page, 'edge-singapore-a');
     await expect(reader.getByTestId('edge-kind-pop').getByText('PoP', { exact: true })).toBeVisible();
-    await expect(reader.getByTestId('edge-reads-from')).toHaveText('hub-singapore-a');
-    await expect(rowOf(page, 'edge-singapore-b').getByTestId('edge-reads-from')).toHaveText('Control');
-    await expect(rowOf(page, 'edge-frankfurt-a').getByTestId('edge-reads-from')).toHaveText('Not reported');
-    await expect(page.getByRole('columnheader', { name: /Reads from/ })).toBeVisible();
+    await expect(reader.getByTestId('edge-reads-from')).toContainText('hub-singapore-a');
+    await expect(rowOf(page, 'edge-singapore-b').getByTestId('edge-reads-from')).toContainText('Control');
+    await expect(rowOf(page, 'edge-frankfurt-a').getByTestId('edge-reads-from')).toContainText('Not reported');
+    await expect(column(page, /Reads from/)).toBeVisible();
     await expectAccessible(page);
     await page.mouse.move(0, 0);
     await page.mouse.move(0, 0);

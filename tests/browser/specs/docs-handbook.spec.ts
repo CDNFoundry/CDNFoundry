@@ -43,7 +43,7 @@ async function firstLink(page: Page, list: string, pattern: RegExp): Promise<str
 async function hubPage(page: Page): Promise<string> {
     await page.goto('/admin/edges');
     await settle(page);
-    const href = await page.getByRole('row').filter({ hasText: /^\s*hub-singapore-a\b/ }).getByRole('link').first().getAttribute('href');
+    const href = await page.getByRole('row').filter({ hasText: /^[A-Za-z\s]*hub-singapore-a\b/ }).getByRole('link').first().getAttribute('href');
     expect(href, 'the seeded hub on /admin/edges').not.toBeNull();
     return new URL(href!, page.url()).pathname;
 }
