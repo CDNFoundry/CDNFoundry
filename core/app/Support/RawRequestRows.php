@@ -73,7 +73,7 @@ final class RawRequestRows
 
     public const ESTIMATE = 'Request rows are sampled, so these counts are estimates.';
 
-    public const ESTIMATE_TIMES = 'Request rows are sampled, so timings are estimates.';
+    public const ESTIMATE_TIMES = 'Request rows are sampled, so the timings and request counts here are estimates.';
 
     /** The one sentence a screen that lists raw rows shows when they are sampled. */
     public const NOTICE = 'Request rows are sampled: every error and security event is listed, and only a share of the other requests. Totals in the analytics are exact.';

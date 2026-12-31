@@ -209,6 +209,9 @@ domain answers over 30 days.
 - **Edge processing** is not measured for a request that reached the origin but
   got no response headers, because the wait cannot be separated from the cell's own
   time.
+- For a [sampled domain](logs.md#which-requests-are-kept), the timings and the
+  request counts of this card come from the kept rows and are estimates. The card
+  says so. Requests in the summary, the traffic charts and usage stay exact.
 - **WAF** has no sample for requests the WAF did not inspect.
 - History from before the cell reported the TTFB has no TTFB, edge processing, or
   content transfer. Those read **No requests measured** for older ranges, and

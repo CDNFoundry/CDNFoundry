@@ -178,7 +178,7 @@ so a container on the same host cannot forge events.
 
 ## Aggregates
 
-ClickHouse materialized views roll raw events into smaller tables as they arrive. Requests of a sampled domain reach the same tables from their counts; their rows add only latency percentiles, each weighed by `sample_weight`, so those percentiles are estimates.
+ClickHouse materialized views roll raw events into smaller tables as they arrive. Requests of a sampled domain reach the same tables from their counts; their rows add only the response time histograms, each weighed by `sample_weight`, so response times and their request counts are estimates.
 
 | Rollup | Groups by | Kept |
 | --- | --- | --- |

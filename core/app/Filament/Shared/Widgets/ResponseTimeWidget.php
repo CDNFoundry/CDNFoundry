@@ -167,7 +167,7 @@ abstract class ResponseTimeWidget extends Widget
                 ? 'Request details are kept for 7 days, so this range has no paths. Select a range that ends within the last 7 days.'
                 : 'Paths cover the last '.max(1, (int) ceil($range['from']->diffInHours($range['to']))).' hours of the range.';
         }
-        // Percentiles of a sampled domain come from its stored rows; its request and origin totals stay exact.
+        // The histograms of a sampled domain are built from its stored rows. Its exact totals are in the summary and the traffic charts.
         if (RawRequestRows::anyPartial($scope['domain'])) {
             $data['note'] = trim($data['note'].' '.RawRequestRows::ESTIMATE_TIMES);
         }
