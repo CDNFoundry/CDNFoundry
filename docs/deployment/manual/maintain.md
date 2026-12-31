@@ -21,7 +21,7 @@ dc() { docker compose --env-file .env.prod -f compose.prod.yml "$@"; }
 ```
 
 ::: warning What was run
-Run on test containers: the control host's migrate and recreate commands (without a change of release), the refusal to drain the only edge, the status and undrain commands, and removing a DNS host. Backup, restore, a real upgrade, and rollback were checked against the Compose files and the code and were not run. Practise them on a test installation first.
+Run on test containers as written: an upgrade from 2.11.0 and the roll back, backup and restore onto a control host that had lost its data, the refusal to drain the only edge, the status and undrain commands, and removing a DNS host. None of it was run on real hardware. Practise it on a test installation first.
 :::
 
 ## Back up {#back-up}
@@ -69,7 +69,9 @@ Read the [upgrade notes](../upgrade.md) of every release between yours and the n
 
    Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`. An `.env.prod` you wrote by hand for an older release needs the [`EDGE_ANYCAST_*` values](prepare-hosts.md#anycast-values) on every host.
 2. Compare your `compose.override.yml` with the new `compose.prod.yml`.
-3. A control or application host in [Octane mode](../../operations/octane.md#a-manual-compose-installation) keeps the extra file, the profile, and the two `up` commands on every `up`, here and in a rollback.
+3. Add every profile you turned on to each `up` and `pull` below, here and in a rollback. For example, an edge with origin checks uses `dc --profile edge --profile origin-probe up -d --wait`. A service whose profile is missing keeps running the old release, and nothing warns you. `docker ps` shows the image of each container.
+
+   A control or application host in [Octane mode](../../operations/octane.md#a-manual-compose-installation) keeps the extra file, the profile, and the two `up` commands on every `up`, here and in a rollback.
 4. On every host, run `dc config --quiet`, then pull the images of that host's profiles, for example `dc --profile dns --profile edge pull`. Do not restart anything yet.
 5. Control host: migrate, then recreate.
 
@@ -97,7 +99,7 @@ Read the [upgrade notes](../upgrade.md) of every release between yours and the n
 
 ## Roll back {#roll-back}
 
-Roll back only if the new release ran no irreversible database migration; its upgrade notes say so. One host at a time, in the reverse order (edge, DNS, control), check out the old tag, bring the old environment file back with `cp -p .env.prod.before-upgrade .env.prod`, and run `dc config --quiet` and the same `up` command as in the upgrade. Do not downgrade a schema by hand. If a migration cannot be undone, [restore](#restore) from the backup or ship a fix forward. Edges keep serving their last valid configuration meanwhile.
+Roll back only if the new release ran no irreversible database migration; its upgrade notes say so. One host at a time, in the reverse order (edge, DNS, control), check out the old tag, bring the old environment file back with `cp -p .env.prod.before-upgrade .env.prod`, and run `dc config --quiet` and the same `up` command as in the upgrade, with the same profiles. Do not downgrade a schema by hand. If a migration cannot be undone, [restore](#restore) from the backup or ship a fix forward. Edges keep serving their last valid configuration meanwhile.
 
 ## Restore {#restore}
 

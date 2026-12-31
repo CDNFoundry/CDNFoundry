@@ -50,7 +50,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Octane mode](#octane) | Control, application | Extra Compose file and profile |
 
 ::: warning What was run
-Run on test containers as written: the runtime store, host network mode, HTTP/3 (UDP 443 listens, no HTTP/3 request was sent), connection pooling, your own management certificate on the control host, and Octane mode. Every other feature on this page was checked against the Compose files and the code and was not run. Try it on a test host first.
+Run on test containers as written: the runtime store, host network mode, HTTP/3 (UDP 443 listens, no HTTP/3 request was sent), connection pooling, the packet filter, the shared cache of a PoP, your own management certificate on the control host, and Octane mode. Every other feature on this page was checked against the Compose files and the code and was not run. Try it on a test host first.
 :::
 
 ## Runtime store {#runtime-store}
