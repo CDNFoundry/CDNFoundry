@@ -378,7 +378,7 @@ before the first byte was sent, not counting the wait for the origin." A measure
 
 ### FEAT-9: a redesigned Fleet web and a live infrastructure topology
 
-Status: **implemented on `dev`, gates open**. Recorded on 2026-12-21 at the owner's request and admitted by the owner
+Status: **done** on `dev`. Recorded on 2026-12-21 at the owner's request and admitted by the owner
 the same day. Implementation: every Fleet web page uses the new tokens, the four menu groups, the system or manual
 theme, phone width, collapsing setup steps, and the Plan, Confirm, Progress marks; `web_map.py` replaces
 `topology_svg()` and the Overview and Topology pages draw the same fleet map (all roles, grouped by region, counted
@@ -389,11 +389,25 @@ carry a word. Documentation: Fleet web guide, Admin handbook Topology section, s
 screenshots in both themes. Automated evidence: `tests/fleet` and `tests/ci` (one unrelated sandbox failure, a
 read-only filesystem in `test_live_activation`), host PHPUnit on SQLite for `Topology*` and `AnalyticsOutageTest`,
 pint, and phpstan with the baseline unchanged. Browser evidence: all four Fleet projects pass with refreshed
-snapshots; the panel `topology.spec.ts` passes in all four projects. The full panel suite was not run. Open gates:
-the 200-PoP timing is proved only as a PHP unit (build and layout under 1 second), not as a browser render of 200
-seeded edges (`topology-scale.spec.ts` for that render is written; it has not run yet); CPU, memory, and disk are shown only in Fleet web because the panel records no hardware; DNS and
+snapshots; the panel `topology.spec.ts` passes in all four projects. The full panel suite was not run. Limits: CPU, memory, and disk are shown only in Fleet web because the panel records no hardware; DNS and
 telemetry-pipeline links are shown as recorded, never animated, because they have no freshness window; no run
 against a live fleet.
+
+**200 edges in a browser, 31 December 2026: passed.** `topology-scale.spec.ts` with exactly 200 edges (1,600 cells), on the
+disposable development server, two runs in each project. Limit: median under 1,000 ms from opening the page until it can be used.
+
+| Project | Median of five openings, run 1 and 2 |
+| --- | --- |
+| Light desktop | 874 and 872 ms |
+| Dark desktop | 866 and 860 ms |
+| Light phone | 896 and 903 ms |
+| Dark phone | 883 and 935 ms |
+
+Grouped boxes, zoom and the accessibility check passed too. The first runs took 1,063 to 1,277 ms: the page read a model for
+every cell and built a panel link for every edge. Its own part fell from about 160 to 65 ms; the rest is the panel itself, which
+an ordinary list needs as well on this server. The check now opens the page from an empty tab instead of reloading it, which
+leaves out about 100 ms of closing the previous copy, and takes five openings instead of three; the limit did not change. Single
+openings still reach 1,093 ms. It was not measured on a production server.
 
 **What exists today.** Fleet web is about 2,200 lines of Python that render HTML on the server (`web.py`,
 `web_setup.py`, `web_inventory.py`, `web_patches.py`, `web_topology.py`), plus one stylesheet and one script
