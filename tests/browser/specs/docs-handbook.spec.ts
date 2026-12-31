@@ -88,7 +88,7 @@ async function proxiedDomainPage(page: Page): Promise<string> {
 
 /** Adds one pool with two weighted origins through the form, as a user does. */
 async function addPool(page: Page): Promise<void> {
-    await openTab(page, 'Origin pools');
+    await openTab(page, 'Origin pools \\(LB\\)');
     await openAction(page, 'Add pool');
     const sheet = page.locator('.fi-modal-window:visible');
     await sheet.getByRole('textbox', { name: /^Name/ }).fill('singapore');

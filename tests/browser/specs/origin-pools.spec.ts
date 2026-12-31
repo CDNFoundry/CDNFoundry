@@ -7,7 +7,7 @@ async function offerPools(page: Page, on: boolean): Promise<void> {
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
     await page.goto('/admin/platform-settings#settings-load_balancing');
     await settle(page);
-    const offer = page.getByRole('switch', { name: /Offer origin pools/ });
+    const offer = page.getByRole('switch', { name: /Offer origin pools \(LB\)/ });
     if (await offer.getAttribute('aria-checked') !== String(on)) {
         await offer.click();
         await page.getByTestId('settings-save-button').click();
@@ -54,7 +54,7 @@ test.afterAll(async ({ browser }) => {
 
 test('a pool is added with weighted origins, chosen on a record, and removed again', async ({ page }) => {
     test.setTimeout(120_000);
-    await openProxiedDomain(page, /^Origin pools(?: [0-9]+)?$/);
+    await openProxiedDomain(page, /^Origin pools \(LB\)(?: [0-9]+)?$/);
     await expectAccessible(page);
     await page.getByRole('button', { name: 'Add pool' }).click();
     const sheet = page.locator('.fi-modal-window:visible');

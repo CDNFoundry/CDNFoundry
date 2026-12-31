@@ -72,11 +72,13 @@ shown in the **TLS** card. Procedures: [DNS](../../guides/dns.md),
 
 ## Origin pools
 
-**Where:** a domain, then **Origin pools**. **Who:** users of the domain. The tab
-shows while **Platform settings → Origin load balancing** is on, or while the
+A pool is a load balancer (LB) for your origins: it spreads the requests of a hostname over several of them.
+
+**Where:** a domain, then **Origin pools (LB)**. **Who:** users of the domain. The tab
+shows while **Platform settings → Origin pools (LB)** is on, or while the
 domain still has a pool.
 
-<Screenshot name="app-origin-pools" alt="The Origin pools tab with one pool of two weighted origins, in the seeded test stack." caption="Origin pools. The numbers after the origins are their weights." />
+<Screenshot name="app-origin-pools" alt="The Origin pools (LB) tab with one pool of two weighted origins, in the seeded test stack." caption="Origin pools. The numbers after the origins are their weights." />
 
 | Column | What it shows |
 | --- | --- |

@@ -341,7 +341,7 @@ class DnsRecordsRelationManager extends RelationManager
                 ->visible(fn (DnsRecord $record): bool => $record->mode === 'proxied' && ($record->load_balancing !== null
                     || (LoadBalancing::enabled() && $this->domain()->originPools()->exists())))
                 ->slideOver()->modalHeading(fn (DnsRecord $record): string => 'Load balancing for '.$this->relativeName($record->name))
-                ->modalDescription('With a default pool the record is served by its pools instead of its own origin. Leave the default pool empty to return to the record\'s origin.')
+                ->modalDescription('A pool spreads the requests of this record over several origins. With a default pool the record is served by its pools instead of its own origin. Leave the default pool empty to return to the record\'s origin.')
                 ->modalSubmitActionLabel('Save')->fillForm(fn (DnsRecord $record): array => $this->loadBalancingForm($record))
                 ->schema(fn (): array => $this->loadBalancingSchema())
                 ->action(fn (DnsRecord $record, array $data) => $this->saveLoadBalancing($record, $data)),

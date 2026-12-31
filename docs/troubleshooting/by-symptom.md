@@ -411,7 +411,7 @@ Details: [Revisions and operations](../concepts/revisions-and-operations.md).
 
 ## Visitors do not reach the origin pool you expect
 
-1. Check that **Offer origin pools** is on and that the record's **Load balancing**
+1. Check that **Offer origin pools (LB)** is on and that the record's **Load balancing**
    has a **Default pool**. Without one the record uses its own origin.
 2. The pool is chosen by the visitor's country as the edge's GeoIP data sees it. An
    unknown location uses the default pool.
@@ -435,7 +435,7 @@ different menus. Check the condition before you suspect a fault:
 | The **Internet** group in the admin menu | **Platform settings → Internet Intelligence** is on |
 | **Look up** on **Look up and measure**, and **Read routing now** on a network or an AS number | **Read public routing and registry data** is on. See [No edge measures](../guides/internet-intelligence.md#no-edge-measures) when **Measure** gives no result |
 | **Public threat lists** on an Investigate report | A list that covers the searched kind of value is on |
-| **Origin pools** tab on a domain | **Platform settings → Origin load balancing** is on, or the domain still has a pool |
+| **Origin pools (LB)** tab on a domain | **Platform settings → Origin pools (LB)** is on, or the domain still has a pool |
 | **Load balancing** on a proxied record | The domain has a pool and pools are offered, or the record still uses pools |
 | **Verified crawlers** row on a domain's **Protection** card | **Platform settings → Verified crawlers** is on. A domain keeps its choice while the setting is off |
 | **False crawlers** field in the **Verified crawlers** sheet | An offered operator says its address list is complete. DuckDuckGo does today |

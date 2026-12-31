@@ -36,7 +36,7 @@ class OriginPoolsRelationManager extends RelationManager
 
     protected static string $relationship = 'originPools';
 
-    protected static ?string $title = 'Origin pools';
+    protected static ?string $title = 'Origin pools (LB)';
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
@@ -133,7 +133,7 @@ class OriginPoolsRelationManager extends RelationManager
                 return true;
             }),
         ])->modifyQueryUsing(fn ($query) => $query->with('origins'))->defaultSort('name')->emptyStateHeading('No origin pools')
-            ->emptyStateDescription('A pool spreads requests over up to '.OriginPoolData::MAX_ORIGINS_PER_POOL.' origins by weight. Add one, then choose it on a proxied record.');
+            ->emptyStateDescription('A pool is a load balancer for your origins: it spreads requests over up to '.OriginPoolData::MAX_ORIGINS_PER_POOL.' origins by weight. Add one, then choose it on a proxied record.');
     }
 
     /** @return array<string, mixed> */
