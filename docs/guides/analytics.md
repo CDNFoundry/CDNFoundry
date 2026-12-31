@@ -174,8 +174,10 @@ first, at most 100. Paths are not in the rollups, so that breakdown reads the
 request events of at most the last 24 hours of the range, which are kept for
 7 days. It first picks the busiest paths with a bounded estimate, then measures
 those exactly, so paths with very few requests can differ between two readings.
-The other numbers come from the traffic rollups over the whole range.
-Percentiles are estimates, and rollup numbers start at a whole hour. The path
+The other numbers come from the latency rollups over the whole range.
+Percentiles from the rollups are estimates, at most 10 % away from the measured
+time: a request of 100 ms can read as 99 ms, and one of 150 ms as 140 ms. The path
+breakdown measures more closely. Rollup numbers start at a whole hour. The path
 breakdown needs one domain. With more than one domain selected, and on the
 administrator card without a domain, the card says **Paths are read for one
 domain at a time. Select one domain to see them.** For a range older than

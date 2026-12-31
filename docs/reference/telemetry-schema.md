@@ -189,7 +189,7 @@ ClickHouse materialized views roll raw events into smaller tables as they arrive
 | Edge usage hourly (`edge_usage_hourly`) | domain, hour. Counters: allowed requests, `bytes_in`, `bytes_out` (bytes sent) and cache hits, the same definitions as the cell counters. Blocked requests and other events are not counted. `edge_usage_hourly_start` records the first hour it holds in full | 400 days |
 | Traffic 1-minute (`edge_traffic_1m`) | domain, PoP, region, edge, method, protocol, IP version, status, cache status, origin role, WAF action, security class, country. It has no hostname, so it stays small | 48 hours |
 | Traffic hourly and daily (`edge_traffic_hourly`, `edge_traffic_daily`) | the 1-minute keys plus hostname and TLS version and cipher | 400 days, 3 years |
-| Latency hourly and daily (`edge_latency_hourly`, `edge_latency_daily`) | domain, hostname, country, edge, cache status. One P50, P95, and P99 state for each of edge time to first byte, edge processing, content transfer, origin connect (new connections only), and WAF time (microseconds), with the requests counted for each, and the number of origin first byte samples. The total, origin response, and origin first byte states stay in the traffic rollups. It has no backfill, so history starts when it was created | 400 days, 3 years |
+| Latency hourly and daily (`edge_latency_hourly`, `edge_latency_daily`) | domain, hostname, country, edge, cache status. One column, `timings`, holds a histogram of all eight [response times](../guides/analytics.md#response-time): how many requests took how long. See [Response time histograms](#response-time-histograms). It has no backfill: days from before release 2.12.0 are read from the percentile states that the traffic rollups and the older columns of these tables hold | 400 days, 3 years |
 | Volume 1-minute and hourly (`edge_volume_1m`, `edge_volume_hourly`) | domain, PoP, region, edge, cell, country. Counters: requests, `bytes_in` (upload) and `bytes_sent` (download). Nothing per hostname, path, or client | 48 hours, 400 days |
 | DNS hourly (`dns_hourly`) | domain, zone, hour, type, response code, geography, cluster | 400 days |
 | Refused requests (`refused_hourly`) | domain, hour, reason, rule, network number, client address, hostname. Only requests that were blocked or challenged; the hostname is empty for a name no domain serves. The [Investigate summary](../guides/investigate.md#the-summary-before-a-search) reads it. It holds client addresses, so it is kept as long as the raw events. The migration fills it once from the refused requests still stored | 7 days |
@@ -214,6 +214,31 @@ only when the request had no origin attempt or the origin sent its headers.
 Content transfer is `request_time_ms` minus the edge time to first byte. Both are
 computed when the rollup row is written and in the 24-hour path query, never
 stored on the raw event.
+
+### Response time histograms {#response-time-histograms}
+
+A percentile cannot be calculated from other percentiles, so each row must keep enough to work it out again. Since 2.12.0 a
+row counts how many requests fell into each step of time. Four steps double the time, so one step covers for example 91 to
+108 ms, and it reads as its middle, 99 ms. A percentile is therefore at most about 10 % away from the measured time.
+
+`timings` is a map. Its key is the number of the measure times 256 plus the step, and its value is the number of requests:
+
+| Measure | Number | Unit |
+| --- | --- | --- |
+| Total time | 0 | milliseconds |
+| Edge time to first byte | 1 | milliseconds |
+| Edge processing | 2 | milliseconds |
+| WAF | 3 | microseconds |
+| Origin connect, new connections only | 4 | milliseconds |
+| Origin time to first byte | 5 | milliseconds |
+| Origin response | 6 | milliseconds |
+| Content transfer | 7 | milliseconds |
+
+Step 0 is a time of zero. Step `n` covers the times from `2^((n - 1) / 4)` up to `2^(n / 4)`. For example, the key 27 counts
+the requests whose total time was 91 to 108 ms, and the key 283 (1 × 256 + 27) those with that time to the first byte.
+
+Adding up counts is much faster than merging percentile states, so 30 days of 5,000 domains can be read at once. For the
+first 30 days after the upgrade to 2.12.0, a long range still reads the older states for its first days and is slower.
 
 ### Assistant usage
 
