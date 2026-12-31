@@ -59,12 +59,10 @@ $domains = array_map($domain, range(1, 20));
 $day = ['from' => $to->subDay(), 'to' => $to, 'raw' => true];
 $views = [
     'top-urls one domain' => fn () => $store->topUrls($domains[0], $day),
-    'top-urls twenty domains' => fn () => $store->topUrls($domains, $day),
     'focus traffic' => fn () => $store->investigation(null, $day, $day, 'traffic'),
     'focus cache' => fn () => $store->investigation(null, $day, $day, 'cache'),
     'focus origin' => fn () => $store->investigation(null, $day, $day, 'origin'),
     'security paths' => fn () => $store->aggregate($domains[0], $day, 'security-paths'),
-    'security paths all domains' => fn () => $store->aggregate(null, $day, 'security-paths'),
     'blocked paths' => fn () => $store->blockedBreakdown($domains[0], $day, 'path'),
 ];
 foreach ($views as $name => $view) {
@@ -91,7 +89,8 @@ foreach ([1, 7, 30, %(days)d] as $days) {
     foreach ($scopes as $name => $scope) {
         foreach (['hostname', 'country', 'edge', 'path'] as $by) {
             $range = ['from' => $to->subDays($days), 'to' => $to];
-            if ($by === 'path' && $days > 1) {
+            // Paths are read for one domain at a time, over at most 24 hours.
+            if ($by === 'path' && ($days > 1 || $scope !== $domains[0])) {
                 continue;
             }
             $component = $store->withinWidgetBudget();
@@ -192,7 +191,8 @@ def main() -> None:
             assert row['total_requests'] == 100 * copies and row['origin_requests'] == 40 * copies, (source, row)
             for key, expected in {'total_p50_ms': 50, 'total_p95_ms': 95, 'total_p99_ms': 99,
                                   'origin_p50_ms': 1020, 'origin_p95_ms': 1037, 'origin_p99_ms': 1039}.items():
-                assert abs(row[key] - expected) <= 2, (source, key, row[key], expected)
+                # Paths read raw events; the rollups keep histogram steps, whose middle is up to about 9 percent off.
+                assert abs(row[key] - expected) <= (2 if source == 'path' else max(2, expected * 0.1)), (source, key, row[key], expected)
         print('correctness passed: ' + json.dumps(results))
 
         query('INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, cache_status, country, edge_id, event_type, server_protocol, request_time_ms, origin_latency_ms, security_action) '
@@ -204,6 +204,8 @@ def main() -> None:
             query('INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, path, status, event_type, server_protocol, request_time_ms) '
                   f"SELECT now64(3) - INTERVAL 1 HOUR, 1, 'h0.example.test', '{path}', 200, 'request', 'h2', 5 FROM numbers({requests})")
         # Raw events expire after seven days, so older history goes straight into the hourly rollup; the daily view follows it.
+        # It is history from before the histograms, kept as percentile states: the slowest case, the first weeks after an upgrade.
+        query("INSERT INTO cdnf.schema_migrations (name, checksum) VALUES ('2026_12_31_response_time_histograms.sql', '')")
         for day in range(2, options.days + 1):
             query('INSERT INTO cdnf.edge_traffic_hourly (interval_start, domain_id, hostname, country, edge_id, protocol, status, requests, origin_latency_samples, edge_latency_q, origin_latency_q) '
                   f"SELECT toStartOfDay(now()) - INTERVAL {day} DAY + toIntervalHour(intDiv(g, {options.combinations})) AS hour, 1 + c % 20, concat('h', toString(c % 200), '.example.test'), "
