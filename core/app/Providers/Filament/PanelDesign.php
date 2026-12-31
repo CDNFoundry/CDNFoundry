@@ -9,6 +9,7 @@ use App\Filament\Shared\ProtectionNotices;
 use App\Support\Season;
 use Closure;
 use Filament\Panel;
+use Filament\Schemas\Components\Tabs;
 use Filament\Support\Colors\Color;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Support\Facades\Blade;
@@ -18,6 +19,9 @@ class PanelDesign
 {
     /** Kumo's brand blue as Filament's primary 600, the shade Filament fills buttons with. */
     public const BRAND = 'oklch(0.5772 0.2324 260)';
+
+    /** The end of every tab row, where the "More" menu sits. */
+    private const TABS_END = 'cdn::tabs.end';
 
     /** Neutral greys whose darkest shades are a soft charcoal, so dark mode is never pure black. */
     public const GRAY = [
@@ -37,6 +41,7 @@ class PanelDesign
     public static function apply(Panel $panel): Panel
     {
         PhosphorIcons::register();
+        Tabs::configureUsing(fn (Tabs $tabs): Tabs => $tabs->endRenderHooks([self::TABS_END]));
 
         self::decorate($panel);
 
@@ -55,7 +60,8 @@ class PanelDesign
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->globalSearchDebounce('300ms')
             ->spa()
-            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => Blade::render("@vite(['resources/js/lists.js', 'resources/js/notices.js'])"))
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => Blade::render("@vite(['resources/js/lists.js', 'resources/js/notices.js', 'resources/js/tabs.js'])"))
+            ->renderHook(self::TABS_END, fn (): string => Blade::render('<x-ui.tabs-more />'))
             ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => Blade::render('<x-ui.sidebar-footer />'))
             ->renderHook(PanelsRenderHook::BODY_START, fn (): string => ProtectionNotices::banner());
     }

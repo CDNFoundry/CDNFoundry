@@ -1520,6 +1520,74 @@ body,
     padding: 0;
 }
 
+/* The tabs that do not fit the row sit in its "More" menu (resources/js/tabs.js). They stay in the tablist and are only placed here. */
+.fi-sc-tabs > .fi-tabs {
+    --cdn-tab-height: 2.25rem;
+    position: relative;
+    /* Filament scrolls the row, which would cut the menu below it. */
+    overflow: visible;
+}
+
+@media (pointer: coarse) {
+    .fi-sc-tabs > .fi-tabs {
+        --cdn-tab-height: 2.75rem;
+    }
+}
+
+.cdn-tabs-more .fi-icon {
+    width: 1rem;
+    height: 1rem;
+    color: inherit;
+}
+
+.cdn-tabs-more[hidden],
+.cdn-tabs-menu {
+    display: none;
+}
+
+.cdn-tabs-open > .cdn-tabs-more {
+    color: var(--cdn-text-strong);
+}
+
+.cdn-tabs-open > .cdn-tabs-menu {
+    display: block;
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 0.25rem);
+    left: var(--cdn-tabs-start);
+    width: var(--cdn-tabs-width);
+    height: calc(var(--cdn-tabs-count) * var(--cdn-tab-height) + 0.5rem);
+    border-radius: var(--cdn-radius-lg);
+    background: var(--cdn-overlay);
+    box-shadow: var(--cdn-shadow-popover);
+}
+
+.fi-tabs-item.cdn-tab-moved {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.cdn-tabs-open .fi-tabs-item.cdn-tab-moved {
+    z-index: 31;
+    top: calc(100% + 0.5rem + var(--cdn-tab-index) * var(--cdn-tab-height));
+    left: calc(var(--cdn-tabs-start) + 0.25rem);
+    justify-content: space-between;
+    width: calc(var(--cdn-tabs-width) - 0.5rem);
+    height: var(--cdn-tab-height);
+    border-radius: var(--cdn-radius-md);
+    padding-inline: 0.5rem;
+    clip-path: none;
+    color: var(--cdn-text-default);
+}
+
+.cdn-tabs-open .fi-tabs-item.cdn-tab-moved:is(:hover, :focus-visible) {
+    background: var(--cdn-tint);
+}
+
 /* ---------------------------------------------------------------- dropdowns, tooltips, notifications */
 
 .fi-dropdown-panel {
