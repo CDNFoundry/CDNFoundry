@@ -101,6 +101,7 @@ type client struct {
 	longRate                           []map[string]any
 	offenders                          []map[string]any
 	uploadScanner                      map[string]any
+	readyCells                         map[string]bool
 	statusURLs                         []string
 	usageSyncedAt                      time.Time
 	cellAssignments                    map[string]string
@@ -1569,7 +1570,7 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 			return writeHostGeneration(candidate, generationID, c.gatewayActiveRevision(s.Sequence), listeners)
 		}
 		if c.gatewayBindings != "" {
-			gateway, err := compileGateway(c.gatewayActiveRevision(s.Sequence), pools, c.gatewayBindings)
+			gateway, err := compileGateway(c.gatewayActiveRevision(s.Sequence), pools, c.gatewayBindings, c.servingCell())
 			if err != nil {
 				return err
 			}
@@ -2120,15 +2121,50 @@ func validGatewayEndpoint(endpoint string) bool {
 		(net.ParseIP(host) != nil || validPoolName(host))
 }
 
-func compileGateway(sequence uint64, pools map[string]map[string]any, raw string) (map[string]any, error) {
+// servingCell chooses between two cells of one pool that hold the same hostname, which happens while a domain moves from one to the
+// other, and for a pool that keeps copies. A cell that is ready wins, then the one that receives the hostname's traffic already, so
+// a move sends no visitor to the new cell before the control plane has seen it work. The old map is read only when it is needed.
+func (c *client) servingCell() func(address, hostname, first, second string) string {
+	var current map[string]string
+	return func(address, hostname, first, second string) string {
+		if current == nil {
+			current = map[string]string{}
+			var gateway struct {
+				Routes []struct{ Address, Hostname, Cell string } `json:"routes"`
+			}
+			if body, err := os.ReadFile(filepath.Join(c.runtimeDir, "current", "gateway.json")); err == nil && json.Unmarshal(body, &gateway) == nil {
+				for _, route := range gateway.Routes {
+					current[route.Address+"|"+route.Hostname] = route.Cell
+				}
+			}
+		}
+		rank := func(cell string) int {
+			value := 0
+			if c.readyCells[cell] {
+				value += 2
+			}
+			if current[address+"|"+hostname] == cell {
+				value++
+			}
+			return value
+		}
+		if rank(second) > rank(first) {
+			return second
+		}
+		return first
+	}
+}
+
+func compileGateway(sequence uint64, pools map[string]map[string]any, raw string, choose func(address, hostname, first, second string) string) (map[string]any, error) {
 	var bindings []gatewayBinding
 	if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &bindings) != nil || len(bindings) > 32 {
 		return nil, errors.New("invalid gateway bindings")
 	}
 	listenerSet := map[string]bool{}
 	routes := []map[string]any{}
-	routeSet := map[string]bool{}
+	routeIndex := map[string]int{}
 	for _, binding := range bindings {
+		bindingStart := len(routes)
 		address := net.ParseIP(binding.Address)
 		poolRuntime := pools[binding.Pool]
 		hosts, _ := poolRuntime["hosts"].(map[string]any)
@@ -2176,14 +2212,21 @@ func compileGateway(sequence uint64, pools map[string]map[string]any, raw string
 			sort.Strings(names)
 			for _, name := range names {
 				key := address.String() + "|" + name
-				if routeSet[key] {
-					return nil, errors.New("duplicate gateway address and hostname")
-				}
-				routeSet[key] = true
-				routes = append(routes, map[string]any{
+				route := map[string]any{
 					"address": address.String(), "hostname": name, "http": target.http, "https": target.https, "cell": target.name,
 					"tls_handshakes_per_second": tlsHandshakeBudget(target.hosts[name]),
-				})
+				}
+				if index, seen := routeIndex[key]; seen {
+					if index < bindingStart {
+						return nil, errors.New("duplicate gateway address and hostname")
+					}
+					if choose(address.String(), name, routes[index]["cell"].(string), target.name) == target.name {
+						routes[index] = route
+					}
+					continue
+				}
+				routeIndex[key] = len(routes)
+				routes = append(routes, route)
 			}
 		}
 	}
@@ -2439,6 +2482,7 @@ func (c *client) runtimeStatus() ([]map[string]any, []map[string]any, []map[stri
 	c.longRate = c.longRate[:0]
 	c.offenders = c.offenders[:0]
 	c.uploadScanner = nil
+	c.readyCells = map[string]bool{}
 	for _, endpoint := range c.statusURLs {
 		decoded, ok := c.runtimeEndpointStatus(endpoint)
 		if !ok {
@@ -2456,6 +2500,7 @@ func (c *client) runtimeStatus() ([]map[string]any, []map[string]any, []map[stri
 		c.pushChallengeKeys(endpoint, decoded.Cell["challenge_keys_version"])
 		c.pushRateMitigations(endpoint, decoded.Cell["rate_mitigations_version"])
 		cellName, _ := decoded.Cell["name"].(string)
+		c.readyCells[cellName] = decoded.Cell["status"] == "ready"
 		c.collectLongRate(cellName, decoded.Cell["long_rate"])
 		c.collectOffenders(cellName, decoded.Cell["client_offenders"])
 		if report, ok := decoded.Cell["upload_scanner"].(map[string]any); ok {

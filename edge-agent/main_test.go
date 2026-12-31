@@ -464,7 +464,7 @@ func TestCompileGatewayRoutesByAddressAndPool(t *testing.T) {
 	compiled, err := compileGateway(41, pools, `[
 		{"address":"192.0.2.10","pool":"shared-default","http":"edge-a:8081","https":"edge-a:8444"},
 		{"address":"2001:db8::10","pool":"shared-default","http":"edge-a:8081","https":"edge-a:8444"}
-	]`)
+	]`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,9 +609,48 @@ func TestCompileGatewayRejectsUnknownPoolDuplicateAndBounds(t *testing.T) {
 		`[{"address":"192.0.2.10","pool":"shared","http":"cell:8081","https":"cell:8444"},{"address":"192.0.2.10","pool":"shared","http":"cell:8081","https":"cell:8444"}]`,
 		`[{"address":"not-an-ip","pool":"shared","http":"cell:8081","https":"cell:8444"}]`,
 	} {
-		if _, err := compileGateway(1, pools, raw); err == nil {
+		if _, err := compileGateway(1, pools, raw, nil); err == nil {
 			t.Fatalf("invalid gateway bindings passed: %s", raw)
 		}
+	}
+}
+
+// A domain that moves between two cells of its pool is on both for a while. The map must stay valid, or the edge would take no
+// configuration of any domain again.
+func TestCompileGatewayRoutesAMovingDomainToOneCell(t *testing.T) {
+	moving := map[string]any{"www.example.test": map[string]any{}}
+	pools := map[string]map[string]any{"cell-01": {"hosts": moving}, "cell-02": {"hosts": moving}}
+	bindings := `[{"address":"192.0.2.10","pool":"shared","cells":[{"name":"cell-01","http":"a:8081","https":"a:8444"},{"name":"cell-02","http":"b:8081","https":"b:8444"}]},
+		{"address":"2001:db8::10","pool":"shared","cells":[{"name":"cell-01","http":"a:8081","https":"a:8444"},{"name":"cell-02","http":"b:8081","https":"b:8444"}]}]`
+	c := &client{runtimeDir: t.TempDir()}
+	if err := os.Mkdir(filepath.Join(c.runtimeDir, "current"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	compile := func() string {
+		t.Helper()
+		compiled, err := compileGateway(7, pools, bindings, c.servingCell())
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes := compiled["routes"].([]map[string]any)
+		if len(routes) != 2 || routes[0]["cell"] != routes[1]["cell"] || routes[0]["http"] != map[any]string{"cell-01": "a:8081", "cell-02": "b:8081"}[routes[0]["cell"]] {
+			t.Fatalf("one route for each address was expected: %#v", routes)
+		}
+		if err := atomicJSON(filepath.Join(c.runtimeDir, "current", "gateway.json"), compiled); err != nil {
+			t.Fatal(err)
+		}
+		return routes[0]["cell"].(string)
+	}
+	if cell := compile(); cell != "cell-01" {
+		t.Fatalf("without a map the first cell serves: %s", cell)
+	}
+	c.readyCells = map[string]bool{"cell-02": true}
+	if cell := compile(); cell != "cell-02" {
+		t.Fatalf("a cell that does not answer must lose the traffic: %s", cell)
+	}
+	c.readyCells["cell-01"] = true
+	if cell := compile(); cell != "cell-02" {
+		t.Fatalf("the serving cell keeps the traffic while it is ready: %s", cell)
 	}
 }
 

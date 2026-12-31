@@ -135,7 +135,7 @@ func TestGatewayRoutesCarryEachHostsHandshakeBudget(t *testing.T) {
 		"plain.test":  map[string]any{},
 		"absurd.test": map[string]any{"security": map[string]any{"limits": map[string]any{"tls_handshakes_per_second": float64(1e9)}}},
 	}}}
-	gateway, err := compileGateway(1, pools, `[{"address":"192.0.2.1","pool":"shared","http":"127.0.0.1:8081","https":"127.0.0.1:8444"}]`)
+	gateway, err := compileGateway(1, pools, `[{"address":"192.0.2.1","pool":"shared","http":"127.0.0.1:8081","https":"127.0.0.1:8444"}]`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
