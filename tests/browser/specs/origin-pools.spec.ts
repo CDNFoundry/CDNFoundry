@@ -16,6 +16,16 @@ async function offerPools(page: Page, on: boolean): Promise<void> {
     await page.context().clearCookies();
 }
 
+/** Opens a tab and scrolls to its list. A list loads when it scrolls into view, and on a phone it is below the fold. */
+async function openTab(page: Page, name: RegExp): Promise<void> {
+    const tab = page.getByRole('tab', { name });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tabpanel', { name }).scrollIntoViewIfNeeded();
+    await settle(page);
+    await page.getByRole('tabpanel', { name }).scrollIntoViewIfNeeded();
+}
+
 /** The seeded domain with proxied records. */
 async function openProxiedDomain(page: Page, tab: RegExp): Promise<void> {
     await signIn(page, 'app', 'user@browser.test', userPassword);
@@ -25,8 +35,7 @@ async function openProxiedDomain(page: Page, tab: RegExp): Promise<void> {
     await settle(page);
     await page.getByRole('link', { name: 'tenant-30.example.net', exact: true }).click();
     await settle(page);
-    await page.getByRole('tab', { name: tab }).click();
-    await settle(page);
+    await openTab(page, tab);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -67,8 +76,7 @@ test('a pool is added with weighted origins, chosen on a record, and removed aga
     await expect(row).toContainText('No records');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
-    await page.getByRole('tab', { name: /^DNS/ }).click();
-    await settle(page);
+    await openTab(page, /^DNS/);
     const record = page.locator('table tbody tr').filter({ hasText: 'Proxied' }).first();
     await record.getByRole('button', { name: 'Load balancing' }).click();
     const choice = page.locator('.fi-modal-window:visible');
@@ -84,8 +92,7 @@ test('a pool is added with weighted origins, chosen on a record, and removed aga
     await choice.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('The record uses its own origin', { exact: true })).toBeVisible();
 
-    await page.getByRole('tab', { name: /^Origin pools/ }).click();
-    await settle(page);
+    await openTab(page, /^Origin pools/);
     await row.getByRole('button', { name: 'Delete' }).click();
     await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Delete' }).click();
     await settle(page);
