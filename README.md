@@ -95,8 +95,8 @@ Limits protect each server, but an attack larger than your uplink needs help fro
 | Traffic of a domain | Firewall rules |
 | --- | --- |
 | ![The analytics page of a domain, with seeded test data.](docs/public/screenshots/light/app-analytics.png#gh-light-mode-only)![The analytics page of a domain, with seeded test data.](docs/public/screenshots/dark/app-analytics.png#gh-dark-mode-only) | ![The firewall rules of a domain, with seeded test data.](docs/public/screenshots/light/app-firewall-rules.png#gh-light-mode-only)![The firewall rules of a domain, with seeded test data.](docs/public/screenshots/dark/app-firewall-rules.png#gh-dark-mode-only) |
-| **Your whole platform** | **Dashboards in Grafana** |
-| ![The topology page of the admin panel, with seeded test data.](docs/public/screenshots/light/admin-topology.png#gh-light-mode-only)![The topology page of the admin panel, with seeded test data.](docs/public/screenshots/dark/admin-topology.png#gh-dark-mode-only) | ![The global traffic dashboard in Grafana, with seeded test data.](docs/public/screenshots/light/grafana-global-traffic.png#gh-light-mode-only)![The global traffic dashboard in Grafana, with seeded test data.](docs/public/screenshots/dark/grafana-global-traffic.png#gh-dark-mode-only) |
+| **Who was blocked, and why** | **Dashboards in Grafana** |
+| ![The Investigate page of the admin panel, with seeded test data.](docs/public/screenshots/light/admin-investigate-summary.png#gh-light-mode-only)![The Investigate page of the admin panel, with seeded test data.](docs/public/screenshots/dark/admin-investigate-summary.png#gh-dark-mode-only) | ![The global traffic dashboard in Grafana, with seeded test data.](docs/public/screenshots/light/grafana-global-traffic.png#gh-light-mode-only)![The global traffic dashboard in Grafana, with seeded test data.](docs/public/screenshots/dark/grafana-global-traffic.png#gh-dark-mode-only) |
 
 The [Domain User handbook](docs/handbook/domain-user/index.md) and the [Admin handbook](docs/handbook/admin/index.md) show every screen.
 

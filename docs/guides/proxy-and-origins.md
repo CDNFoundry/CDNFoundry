@@ -541,7 +541,7 @@ after one origin failure.
 ## Proxy defaults
 
 Domain proxy settings cover: enablement, HTTPS redirect, HTTP versions (`1.1`,
-`2`), retry count, diagnostic headers, the [language of the error pages](#show-the-pages-in-the-visitor-s-language), and an
+`2`), retry count, diagnostic headers, the [language of the error pages](#show-the-pages-in-the-language-of-a-country), and an
 optional maintenance response. Platform `proxy_defaults`
 fill any value the domain does not set. In the panel, choose **Proxy defaults** on
 the domain. In the API, use `GET` and `PATCH /api/domains/{domain}/proxy`.
@@ -588,7 +588,7 @@ heading **Please be patient** and a progress bar.
 | The origin did not answer in time | 504 |
 | The origin has no capacity left, or its circuit is open | 503, with `Retry-After` |
 
-### Show the pages in the visitor's language
+### Show the pages in the language of a country
 
 For example, a visitor from Germany reads **Zugriff verweigert** instead of **Access denied**, and a visitor from Saudi Arabia
 reads the page in Arabic, from right to left.

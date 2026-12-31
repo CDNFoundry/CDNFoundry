@@ -595,7 +595,7 @@ The `Server` header never shows a version, whatever the setting.
 `localized_error_pages` is the platform default for the language of the pages the edge writes itself, such as `403`, and of the
 browser check. When it is on, a visitor reads them in the language of their country. When it is off, they are in English. A domain
 chooses **Inherit the platform default** (the default), **English**, or **Language of the visitor's country** in its Proxy defaults. See
-[Show the pages in the visitor's language](../guides/proxy-and-origins.md#show-the-pages-in-the-visitor-s-language).
+[Show the pages in the language of a country](../guides/proxy-and-origins.md#show-the-pages-in-the-language-of-a-country).
 
 ## Active origin monitoring
 

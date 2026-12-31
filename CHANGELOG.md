@@ -73,7 +73,7 @@ single source of truth; `make version-check` enforces it.
 - **Error pages in the visitor's language.** The pages the edge writes itself, and the browser check, can use the language of the
   visitor's country. Every country has one, among 59 languages, also from right to left. An administrator sets the default for the
   platform, English at first, and each domain can choose for itself. See
-  [Show the pages in the visitor's language](docs/guides/proxy-and-origins.md#show-the-pages-in-the-visitor-s-language).
+  [Show the pages in the language of a country](docs/guides/proxy-and-origins.md#show-the-pages-in-the-language-of-a-country).
 - **More presets for firewall and request rules.** Five new firewall presets block probes for secret files such as `/.env`, open private
   pages only to your addresses, allow or block countries, limit sign-in attempts, and limit requests per visitor. A new header preset keeps
   a staging hostname out of search engines. Each writes ordinary rules that you can change. See [Presets](docs/guides/security.md#presets).
