@@ -29,7 +29,7 @@ single source of truth; `make version-check` enforces it.
 - **Wildcard DNS records.** An administrator can allow records such as `*.example.com`, which answer every name below that
   point that has no record of its own: `anna.example.com` answers, while `www.example.com` keeps its own record. DNS only,
   Geo-DNS, and proxied records. A proxied wildcard serves one label (`anna.example.com`, not `a.anna.example.com`), needs
-  every enabled edge to run this release, and request log rows gain `requested_hostname`. Off by default. See
+  every enabled edge to run this release, and request log rows gain `requested_hostname`. A new installation starts with it on; an upgrade leaves it off. See
   [Wildcard records](docs/reference/dns-records.md#wildcard-records).
 - **Move the monitoring host with a plan and a rollback.** `cdnfoundry-fleet monitoring move` starts and checks the new host,
   waits until the Grafana and telemetry names point at it, and only then stops the old one. History is not copied; it stays
@@ -46,13 +46,13 @@ single source of truth; `make version-check` enforces it.
 - **Verified crawlers.** A domain can let real search engine and AI crawlers skip the challenge. A crawler is recognized by its
   address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
   WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
-  you choose so. Off by default. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+  you choose so. A new installation starts with it on; an upgrade leaves it off. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
 - **Listed networks.** A domain can log, challenge or block visitors from networks on the Spamhaus DROP list, which names networks
   that are hijacked or leased to criminals. It starts with log, and the sheet shows how many requests it matched before you choose
   more. Off by default. See [Listed networks](docs/guides/security.md#listed-networks).
 - **Virtual patches.** 54 narrow rules recognize requests that try a known vulnerability (CVE) in common software, such as
   WordPress plugins, Grafana, GitLab and Confluence. A match is recorded with its CVE and the request is still served; blocking is
-  not offered yet. A domain can turn single patches off. Off by default. See
+  not offered yet. A domain can turn single patches off. A new installation starts with it on; an upgrade leaves it off. See
   [Virtual patches](docs/guides/security.md#virtual-patches).
 - **Regional cache tier (origin shield).** A few edge hosts that you choose fetch from the origin for all PoPs of their region, so a
   new file is fetched once per region instead of once per PoP. A domain can choose one region near its origin, and is then
@@ -68,12 +68,12 @@ single source of truth; `make version-check` enforces it.
 - **Internet Intelligence.** Administrators can watch host names, addresses, networks and AS numbers. The edges measure them with ping,
   TCP, path, path MTU, DNS, HTTP and TLS over IPv4 and IPv6, and two public collections (RIPE RIS and RouteViews) show how they are
   routed, with the RPKI state. An incident keeps what was measured apart from the likely cause. Registry entries are looked up
-  on request. It needs the origin check worker on an edge, which Fleet now also keeps for this. Off by default.
+  on request. It needs the origin check worker on an edge, which Fleet now also keeps for this. A new installation starts with it on; an upgrade leaves it off.
   See [Internet Intelligence](docs/guides/internet-intelligence.md).
-- **Origin pools.** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
+- **Origin pools (load balancing).** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
   leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
   pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
-  of pools. Off by default. See [Proxy and origins](docs/guides/proxy-and-origins.md).
+  of pools. A new installation starts with it on; an upgrade leaves it off. See [Proxy and origins](docs/guides/proxy-and-origins.md).
 - **Return the control database to any minute.** Fleet can keep hourly backups and a continuous log of the control database, and
   restore a chosen minute into a new database. It shows what you would lose and asks before it switches, keeps the replaced
   database, and can finish or undo a switch that was cut off. A single deleted domain can be put back alone. Access that was
@@ -86,7 +86,7 @@ single source of truth; `make version-check` enforces it.
   pages stand under headings. See [Fleet web](docs/operations/fleet-web.md).
 
 - **Logs to OpenTelemetry tools.** Log push can send a domain's logs in the OpenTelemetry format (OTLP over HTTPS) to a Collector
-  or another tool that reads it, with up to ten headers for its API key. Off by default. See
+  or another tool that reads it, with up to ten headers for its API key. On in a new installation; an upgrade leaves it off. See
   [OpenTelemetry logs](docs/guides/log-push.md#opentelemetry-logs).
 - **A bell in the domain panel.** Domain users now see notices about their own domains: the nameservers were verified or changed,
   or the registration ends soon. These notices were written before, but only administrators had a bell. See
@@ -94,6 +94,19 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **More features are ready in a new installation.** Features that wait for somebody to use them, or have no real drawback, now start on: wildcard
+  records, origin pools, verified crawlers, virtual patches, Internet Intelligence, outside lookups, the Tor list, notification
+  channels and log push of domain users, scheduled and manual origin checks, the HTTPS redirect, the PoP country header, ACME renewal information and the log copy of audit entries. An upgrade changes
+  none of your settings. See [Optional features](docs/reference/optional-features.md).
+- **The HTTPS redirect waits for a certificate.** A hostname without a valid certificate now keeps answering over HTTP. Before, the
+  redirect sent visitors to an HTTPS address that could not answer yet.
+- **A new fleet allows the origin check worker.** It starts by itself when a platform setting needs it. A deploy no longer stops when
+  the control plane cannot say whether it is needed: the workers stay as they are.
+- **A measurement that cannot start says why** and names the commands that fix it, instead of "No edge can measure this address now".
+- **The leaked password check explains itself.** The sheet says what it is for and asks what should happen when a login uses a leaked password.
+  A check that no firewall rule uses now says so on the domain page. See
+  [Leaked passwords](docs/guides/security.md#leaked-passwords).
+- **Each nameserver of a customer pair has a line of its own** on **System DNS identity**.
 - **No list scrolls sideways.** A table that is wider than its screen wraps its text, and then shows one card per row, in both panels
   and in Fleet web. Fleet web has a menu button on a phone.
 - **ClickHouse needs far less CPU at low traffic.** Vector now stores events every 10 seconds instead of every 1 or 2, so analytics and
