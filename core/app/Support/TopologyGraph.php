@@ -45,7 +45,8 @@ class TopologyGraph
         $nodes = [];
         $links = [];
         $heartbeatSeconds = app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds');
-        $fresh = fn (?CarbonInterface $at, int $seconds): string => $at === null ? 'unknown' : ($at->gte(now()->subSeconds($seconds)) ? 'live' : 'stale');
+        $heartbeatLimit = now()->subSeconds($heartbeatSeconds);
+        $fresh = fn (?CarbonInterface $at, CarbonInterface $limit): string => $at === null ? 'unknown' : ($at->gte($limit) ? 'live' : 'stale');
 
         $controls = ControlNode::query()->orderBy('role')->orderBy('name')->limit(4)->get();
         $controlIds = [];
@@ -62,7 +63,7 @@ class TopologyGraph
             $controlReports[$id] = $control->reported_at;
         }
         if (count($controlIds) === 2) {
-            $links[] = ['from' => $controlIds[0], 'to' => $controlIds[1], 'kind' => 'replication', 'activity' => $fresh($controlReports[$controlIds[1]], 300)];
+            $links[] = ['from' => $controlIds[0], 'to' => $controlIds[1], 'kind' => 'replication', 'activity' => $fresh($controlReports[$controlIds[1]], now()->subSeconds(300))];
         }
         $primary = $controlIds[0];
 
@@ -73,15 +74,19 @@ class TopologyGraph
             $links[] = ['from' => $primary, 'to' => $id, 'kind' => 'zone', 'activity' => $this->recordedActivity($cluster)];
         }
 
+        // One link with the id left open: building a panel link for each of 200 edges takes longer than reading them.
+        $edgeUrl = EdgeResource::getUrl('view', ['record' => 'EDGE_ID'], isAbsolute: false, panel: 'admin');
+        $url = fn (Edge $edge): string => str_replace('EDGE_ID', (string) $edge->getRouteKey(), $edgeUrl);
+
         $hubs = Edge::withHubs()->where('kind', Edge::KIND_HUB)->orderBy('name')->limit(self::MAX_HUBS)->get();
         foreach ($hubs as $hub) {
             $status = match (true) {
                 ! $hub->enabled => 'disabled',
-                $hub->last_heartbeat_at === null || $hub->last_heartbeat_at->lt(now()->subSeconds($heartbeatSeconds)) => 'failed',
+                $hub->last_heartbeat_at === null || $hub->last_heartbeat_at->lt($heartbeatLimit) => 'failed',
                 default => 'healthy',
             };
-            $nodes[] = $this->node('edge:'.$hub->id, 'hub', $hub->name, $status, $hub->country_code, version: $hub->agent_version, region: $hub->region, reportedAt: $hub->last_heartbeat_at, url: EdgeResource::getUrl('view', ['record' => $hub], isAbsolute: false, panel: 'admin'));
-            $links[] = ['from' => $primary, 'to' => 'edge:'.$hub->id, 'kind' => 'heartbeat', 'activity' => $fresh($hub->last_heartbeat_at, $heartbeatSeconds)];
+            $nodes[] = $this->node('edge:'.$hub->id, 'hub', $hub->name, $status, $hub->country_code, version: $hub->agent_version, region: $hub->region, reportedAt: $hub->last_heartbeat_at, url: $url($hub));
+            $links[] = ['from' => $primary, 'to' => 'edge:'.$hub->id, 'kind' => 'heartbeat', 'activity' => $fresh($hub->last_heartbeat_at, $heartbeatLimit)];
         }
         $hubIds = $hubs->pluck('id')->map(fn ($id): string => (string) $id)->all();
 
@@ -90,17 +95,18 @@ class TopologyGraph
         $cells = $withCells ? EdgeCell::query()->whereIn('edge_id', $edges->pluck('id'))->orderBy('edge_id')->orderBy('slot')->toBase()->get(['id', 'edge_id', 'name', 'status', 'drained'])->groupBy('edge_id') : collect();
         foreach ($edges as $edge) {
             $id = 'edge:'.$edge->id;
-            $stale = $edge->last_heartbeat_at === null || $edge->last_heartbeat_at->lt(now()->subSeconds($heartbeatSeconds));
+            $heartbeat = $edge->last_heartbeat_at;
+            $stale = $heartbeat === null || $heartbeat->lt($heartbeatLimit);
             $status = match (true) {
                 ! $edge->enabled => 'disabled',
                 $stale => 'failed',
                 $edge->drained => 'pending',
                 default => 'healthy',
             };
-            $nodes[] = $this->node($id, 'edge', $edge->name, $status, $edge->country_code.($edge->drained ? ', drained' : '').($edge->cells_count > self::MAX_CELLS_PER_EDGE ? ", {$edge->cells_count} cells" : ''), version: $edge->agent_version, region: $edge->region, cells: $edge->cells_count, reportedAt: $edge->last_heartbeat_at, url: EdgeResource::getUrl('view', ['record' => $edge], isAbsolute: false, panel: 'admin'));
-            $links[] = ['from' => $primary, 'to' => $id, 'kind' => 'heartbeat', 'activity' => $edge->enabled ? $fresh($edge->last_heartbeat_at, $heartbeatSeconds) : 'unknown'];
+            $nodes[] = $this->node($id, 'edge', $edge->name, $status, $edge->country_code.($edge->drained ? ', drained' : '').($edge->cells_count > self::MAX_CELLS_PER_EDGE ? ", {$edge->cells_count} cells" : ''), version: $edge->agent_version, region: $edge->region, cells: $edge->cells_count, reportedAt: $heartbeat, url: $url($edge));
+            $links[] = ['from' => $primary, 'to' => $id, 'kind' => 'heartbeat', 'activity' => $edge->enabled ? $fresh($heartbeat, $heartbeatLimit) : 'unknown'];
             if ($edge->change_log_source !== null && in_array($edge->change_log_source, $hubIds, true)) {
-                $links[] = ['from' => $id, 'to' => 'edge:'.$edge->change_log_source, 'kind' => 'changelog', 'activity' => $edge->enabled ? $fresh(Carbon::make($edge->change_log_source_reported_at), $heartbeatSeconds) : 'unknown'];
+                $links[] = ['from' => $id, 'to' => 'edge:'.$edge->change_log_source, 'kind' => 'changelog', 'activity' => $edge->enabled ? $fresh(Carbon::make($edge->change_log_source_reported_at), $heartbeatLimit) : 'unknown'];
             }
             foreach (($cells[$edge->id] ?? collect())->take(self::MAX_CELLS_PER_EDGE) as $cell) {
                 $cellStatus = match (true) {
