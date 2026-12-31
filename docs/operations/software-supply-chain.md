@@ -73,7 +73,7 @@ cosign verify-blob \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   release-manifest.json
 jq -e --arg commit "$CDNF_SOURCE_COMMIT" '.source_commit == $commit and
-  (.images | length == 8 and all(.image | test("@sha256:[0-9a-f]{64}$")))' release-manifest.json
+  (.images | length == 9 and all(.image | test("@sha256:[0-9a-f]{64}$")))' release-manifest.json
 ```
 
 For every digest in the manifest:
