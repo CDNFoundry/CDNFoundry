@@ -778,10 +778,13 @@ database, the packet filter, the shared cache, Lightning Stream, and real hardwa
 
 ### FEAT-20: documentation that explains every feature simply, with examples
 
-Status: **in progress for 2.11.0** (24 December 2026). Admitted by the owner on 2026-12-23. The concept, guide, operations,
+Status: **done, without a test by a new reader** (31 December 2026). Admitted by the owner on 2026-12-23. The concept, guide, operations,
 deployment, handbook and hand-written reference pages open with the problem and an example, and the documentation check
 passes. On 24 December 2026 the first questions below and nine more were answered from the site alone; three answers were added
-to the FAQ. The check was made by an agent, not by a new reader.
+to the FAQ. The check was made by an agent, not by a new reader. On 31 December 2026 the owner closed
+GitHub issue 148 without that test. A comparison of the code with the pages found every platform setting, `cdnf:` command, Fleet
+command, panel screen and tab, notification event and service described; three error codes and a worked example on one page were missing, and
+two of the codes and the example were added (the third is an answer between an edge agent and the control plane). Nobody has shown that a first-time operator can work from the site alone.
 
 | Field | Content |
 | --- | --- |
