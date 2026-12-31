@@ -483,7 +483,7 @@ final class AnalyticsStore
         }
         $measures = $by === null ? array_keys(self::RESPONSE_TIME_MEASURES) : array_values(array_unique(['total', 'origin', $order]));
         $scope = $this->edgeScope($domain);
-        $parameters = $this->parameters($range, $domain);
+        $parameters = $this->edgeParameters($range, $domain);
         // Only the breakdown by path reads request rows.
         $weighted = in_array('path', $keys, true) && self::singleDomain($domain) !== null && RawRequestRows::anyPartial($domain);
         if ($edgeId !== null) {
@@ -516,6 +516,8 @@ final class AnalyticsStore
         } else {
             [$source, $days] = $this->responseTimeSlots($scope, $range, $keys, $measures);
             $parameters = [...$parameters, ...$days];
+            // A row holds up to a few hundred counts, so ClickHouse must not wait for 163,840 rows before it uses a second thread.
+            $settings = ['merge_tree_min_rows_for_concurrent_read' => 8192, 'merge_tree_min_bytes_for_concurrent_read' => 1_048_576];
             foreach ($measures as $measure) {
                 $slot = self::RESPONSE_TIME_MEASURES[$measure]['slot'];
                 // The middle of a step stands for its times, so a percentile is at most 10 percent off; a time of zero has a step of its own.
@@ -557,33 +559,63 @@ final class AnalyticsStore
      */
     private function responseTimeSlots(string $scope, array $range, array $keys, array $measures): array
     {
-        $slots = array_map(fn (string $measure): int => self::RESPONSE_TIME_MEASURES[$measure]['slot'], $measures);
-        // The first full day with histograms. A database that never had states has no such migration to wait for.
-        $since = "(SELECT toStartOfDay(max(applied_at), 'UTC') + INTERVAL 1 DAY FROM cdnf.schema_migrations WHERE name = '2026_12_31_response_time_histograms.sql')";
-        $names = $keys === [] ? '' : implode(', ', $keys).', ';
-        [$pair, $days] = $this->hourlyAndDaily('edge_latency', "{$names}interval_start, timings", $scope, $range);
         $points = array_sum(self::STATE_POINTS);
-        // The day of the migration has both: the pair holds each request once, but the traffic rollups hold every state of that day.
-        $stateMeasures = implode(', ', array_map(fn (string $measure): int => self::RESPONSE_TIME_MEASURES[$measure]['slot'], ['total', 'origin_ttfb', 'origin']));
-        $counted = "SELECT {$names}intDiv(slot, 256) AS measure, slot % 256 AS step, requests * {$points} AS weight FROM ({$pair}) "
-            .'ARRAY JOIN mapKeys(timings) AS slot, mapValues(timings) AS requests '
-            .'WHERE measure IN ('.implode(', ', $slots).") AND (interval_start >= {$since} OR measure NOT IN ({$stateMeasures}))";
+        $names = $keys === [] ? '' : implode(', ', $keys).', ';
+        $slotsOf = fn (array $of): string => implode(', ', array_map(fn (string $measure): int => self::RESPONSE_TIME_MEASURES[$measure]['slot'], $of));
+        $days = [];
+        $counted = function (string $scope, array $measures) use ($names, $points, $slotsOf, $range, &$days, $keys): string {
+            [$pair, $days] = $this->hourlyAndDaily('edge_latency', "{$names}timings", $scope, $range);
+            // Added up first and split into measures and steps after that: splitting every stored row by a hostname as well is four times slower.
+            $slots = $keys === []
+                ? "SELECT slot, sum(requests) AS requests FROM ({$pair}) ARRAY JOIN mapKeys(timings) AS slot, mapValues(timings) AS requests GROUP BY slot"
+                : "SELECT {$names}slot, requests FROM (SELECT {$names}sumMap(timings) AS timings FROM ({$pair}) GROUP BY ".implode(', ', $keys).') ARRAY JOIN mapKeys(timings) AS slot, mapValues(timings) AS requests';
 
-        $levels = '('.implode(', ', array_keys(self::STATE_POINTS)).')';
-        $states = [];
-        foreach ($measures as $measure) {
-            [$samples, $quantiles] = match ($measure) {
-                'total' => ["sumIf(requests, protocol != '')", "quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '')"],
-                default => ["sum({$measure}_samples)", "quantilesTDigestMerge{$levels}({$measure}_q)"],
-            };
-            $states[] = '('.self::RESPONSE_TIME_MEASURES[$measure]['slot'].", {$samples}, arrayMap(value -> toFloat64(value), {$quantiles}))";
+            // The measure decides the weight instead of filtering, because ClickHouse would check a filter for every entry before adding up.
+            return "SELECT {$names}intDiv(slot, 256) AS measure, slot % 256 AS step, if(measure IN ({$slotsOf($measures)}), requests * {$points}, 0) AS weight FROM ({$slots})";
+        };
+        $since = $this->histogramsSince();
+        if ($since === null || $range['from'] >= $since) {
+            $parts = [$counted($scope, $measures)];
+        } else {
+            $boundary = "toDateTime('".$since->format('Y-m-d H:i:s')."', 'UTC')";
+            $parts = [$counted("{$scope} AND interval_start >= {$boundary}", $measures)];
+            // The day of the migration has both: the pair holds each request once, but the traffic rollups hold every state of that day.
+            $inPair = array_values(array_diff($measures, ['total', 'origin_ttfb', 'origin']));
+            if ($inPair !== []) {
+                $parts[] = $counted("{$scope} AND interval_start < {$boundary}", $inPair);
+            }
+            $levels = '('.implode(', ', array_keys(self::STATE_POINTS)).')';
+            $states = [];
+            foreach ($measures as $measure) {
+                [$samples, $quantiles] = match ($measure) {
+                    'total' => ["sumIf(requests, protocol != '')", "quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '')"],
+                    default => ["sum({$measure}_samples)", "quantilesTDigestMerge{$levels}({$measure}_q)"],
+                };
+                $states[] = '('.self::RESPONSE_TIME_MEASURES[$measure]['slot'].", {$samples}, arrayMap(value -> toFloat64(value), {$quantiles}))";
+            }
+            $rollup = $this->responseTimeRollup("{$scope} AND interval_start < {$boundary}", $range, $keys, $measures);
+            $parts[] = "SELECT {$names}state.1 AS measure, if(point.1 < 1, 0, 1 + floor(4 * log2(point.1))) AS step, state.2 * point.2 AS weight FROM "
+                .'(SELECT '.$names.'['.implode(', ', $states)."] AS states FROM {$rollup}".($keys === [] ? '' : ' GROUP BY '.implode(', ', $keys)).') '
+                .'ARRAY JOIN states AS state ARRAY JOIN arrayZip(state.3, ['.implode(', ', self::STATE_POINTS).']) AS point WHERE state.2 > 0';
         }
-        $rollup = $this->responseTimeRollup("{$scope} AND interval_start < {$since}", $range, $keys, $measures);
-        $estimated = "SELECT {$names}state.1 AS measure, if(point.1 < 1, 0, 1 + floor(4 * log2(point.1))) AS step, state.2 * point.2 AS weight FROM "
-            .'(SELECT '.$names.'['.implode(', ', $states)."] AS states FROM {$rollup}".($keys === [] ? '' : ' GROUP BY '.implode(', ', $keys)).') '
-            .'ARRAY JOIN states AS state ARRAY JOIN arrayZip(state.3, ['.implode(', ', self::STATE_POINTS).']) AS point WHERE state.2 > 0';
 
-        return ["(SELECT {$names}toUInt16(measure) AS measure, toUInt16(step) AS step, toUInt64(sum(weight)) AS weight FROM ({$counted} UNION ALL {$estimated}) GROUP BY {$names}measure, step)", $days];
+        return ["(SELECT {$names}toUInt16(measure) AS measure, toUInt16(step) AS step, toUInt64(sum(weight)) AS weight FROM (".implode(' UNION ALL ', $parts).") GROUP BY {$names}measure, step)", $days];
+    }
+
+    /**
+     * The first full day with histograms, or null for a database that never had percentile states. The date never changes once the
+     * migration has run, so it is asked for at most once an hour.
+     */
+    private function histogramsSince(): ?CarbonImmutable
+    {
+        $applied = Cache::get('analytics:histograms-applied');
+        if (! is_string($applied)) {
+            $applied = (string) ($this->query("SELECT toString(toTimeZone(max(applied_at), 'UTC')) AS applied FROM cdnf.schema_migrations "
+                ."WHERE name = '2026_12_31_response_time_histograms.sql' HAVING count() > 0", [])[0]['applied'] ?? '');
+            Cache::put('analytics:histograms-applied', $applied, $applied === '' ? 60 : 3600);
+        }
+
+        return $applied === '' ? null : CarbonImmutable::parse($applied, 'UTC')->startOfDay()->addDay();
     }
 
     /**
@@ -1517,6 +1549,20 @@ final class AnalyticsStore
         return [...$dns, ...$this->baseParameters($range, $domain)];
     }
 
+    /** Edge rows need no ownership dates. Reading the date of 5,000 domains takes a quarter of a second, so it is left out here. */
+    private function edgeParameters(array $range, Domain|array|null $domain): array
+    {
+        $set = is_array($domain) ? $this->domainSet($domain) : [];
+
+        return [...$this->baseParameters($range, is_array($domain) ? null : $domain), ...($set === [] ? [] : ['domain_ids' => $this->idList($set)])];
+    }
+
+    /** @param list<Domain> $domains */
+    private function idList(array $domains): string
+    {
+        return '['.implode(',', array_map(fn (Domain $domain): int => (int) $domain->getKey(), $domains)).']';
+    }
+
     /** @param list<Domain> $domains */
     private function setParameters(array $range, array $domains): array
     {
@@ -1524,7 +1570,7 @@ final class AnalyticsStore
         if ($domains === []) {
             return $parameters;
         }
-        $parameters['domain_ids'] = '['.implode(',', array_map(fn (Domain $domain): int => (int) $domain->getKey(), $domains)).']';
+        $parameters['domain_ids'] = $this->idList($domains);
         // Unix seconds (domain rows are stored to the second). ClickHouse refuses one URL parameter of about 100 KB; at
         // MAX_SCOPE_DOMAINS each list stays near half of that.
         $parameters['owned_since_list'] = '['.implode(',', array_map(fn (Domain $domain): int => ($domain->created_at ?? now())->getTimestamp(), $domains)).']';
