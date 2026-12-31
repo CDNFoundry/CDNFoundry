@@ -3716,6 +3716,11 @@ button.cdn-outcome-bar:focus-visible {
     min-height: 2.75rem;
 }
 
+/* An address or a network needs more room than a count, so a card holds two values in a line, not three. */
+.cdn-internet-table .cdn-data-table.cdn-stacked > tbody > tr {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+}
+
 .cdn-internet-port {
     width: 6rem;
 }

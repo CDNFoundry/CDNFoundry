@@ -126,7 +126,7 @@ class NetworkTargetResource extends Resource
     {
         $state = $target->sources[$source] ?? [];
         $at = $state['checked_at'] ?? null;
-        if ($at === null) {
+        if ($at === null || ($source === 'probes' && ! $target->isMeasured())) {
             return null;
         }
         $good = ($state['error'] ?? null) !== null && isset($state['ok_at']) ? ', last answer '.CarbonImmutable::parse($state['ok_at'])->diffForHumans() : '';
@@ -164,7 +164,7 @@ class NetworkTargetResource extends Resource
 
     public static function readNowAction(): Action
     {
-        return Action::make('readNow')->label('Measure now')->icon('phosphor-play')->color('gray')->extraAttributes(['data-testid' => 'internet-target-measure'])
+        return Action::make('readNow')->label(fn (NetworkTarget $record): string => $record->isMeasured() ? 'Measure now' : 'Read routing now')->icon('phosphor-play')->color('gray')->extraAttributes(['data-testid' => 'internet-target-measure'])
             ->visible(fn (NetworkTarget $record): bool => $record->isMeasured() || InternetIntelligence::publicSources())
             ->action(function (NetworkTarget $record): void {
                 $refusal = self::refusal(fn () => InternetController::readNow(request(), $record));

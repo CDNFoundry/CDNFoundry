@@ -11,6 +11,6 @@ class ListNetworkIncidents extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Problems that several measurements or both route collections agree on.';
+        return 'Problems seen several times in a row, and what they point to.';
     }
 }

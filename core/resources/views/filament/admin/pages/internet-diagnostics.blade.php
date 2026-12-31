@@ -58,10 +58,10 @@
                 @elseif ($results->isEmpty())
                     <x-ui.widget-state state="unavailable" title="Not measured" :description="$measurement->error ?? 'The measurement could not be started.'" data-testid="internet-not-measured" />
                 @else
-                    <x-ui.data-table caption="Results of each edge" class="cdn-investigate-table">
+                    <x-ui.data-table caption="Results of each edge" class="cdn-investigate-table cdn-internet-table">
                         <x-slot name="header"><tr>
                             @foreach (['Edge', 'Address', 'Result', 'Ping', 'TCP', 'HTTP and TLS', 'Path'] as $column)<th scope="col">{{ $column }}</th>@endforeach
-                            <th scope="col"><span class="sr-only">Details</span></th>
+                            <th scope="col" aria-label="Details"></th>
                         </tr></x-slot>
                         @foreach ($results as $row)
                             @php($hops = $row->result['trace']['hops'] ?? [])

@@ -25,11 +25,10 @@
             <section class="cdn-panel" aria-label="Open incidents" data-testid="internet-open-incidents">
                 <h3 class="cdn-panel-title">Open incidents</h3>
                 <x-ui.data-table caption="Open incidents" class="cdn-investigate-table">
-                    <x-slot name="header">{!! $head(['Incident', 'Likely cause', 'Confidence', 'Started']) !!}</x-slot>
+                    <x-slot name="header">{!! $head(['Incident', 'Confidence', 'Started']) !!}</x-slot>
                     @foreach ($incidents as $incident)
                         <tr>
-                            <td><a class="cdn-widget-link" href="{{ NetworkTargetResource::getUrl('view', ['record' => $incident->target]) }}">{{ $incident->title }}</a></td>
-                            <td>{{ $incident->inference }}</td>
+                            <td><a class="cdn-widget-link" href="{{ NetworkTargetResource::getUrl('view', ['record' => $incident->target]) }}">{{ $incident->title }}</a><p class="cdn-row-meta">Likely cause: {{ $incident->inference }}</p></td>
                             <td><x-ui.status-pill :tone="InternetDetail::CONFIDENCE_TONES[$incident->confidence] ?? 'neutral'" appearance="dot">{{ ucfirst($incident->confidence) }}</x-ui.status-pill></td>
                             <td><time datetime="{{ $incident->started_at->toIso8601String() }}" title="{{ $incident->started_at->format('Y-m-d H:i:s') }} UTC">{{ $incident->started_at->diffForHumans() }}</time></td>
                         </tr>
@@ -79,7 +78,7 @@
         @if ($routing->isNotEmpty())
             <section class="cdn-panel" aria-label="Routed on the Internet" data-testid="internet-routing">
                 <h3 class="cdn-panel-title">Routed on the Internet</h3>
-                <x-ui.data-table caption="Routed on the Internet" class="cdn-investigate-table">
+                <x-ui.data-table caption="Routed on the Internet" class="cdn-investigate-table cdn-internet-table">
                     <x-slot name="header">{!! $head(['Target', 'Network', 'RIPE RIS', 'RouteViews', 'Origin AS', 'RPKI', 'Read']) !!}</x-slot>
                     @foreach ($routing as $row)
                         @php($route = $row['routes']->get('ris') ?? $row['routes']->first())
@@ -117,13 +116,12 @@
             <section class="cdn-panel" aria-label="Edges that measure" data-testid="internet-edges">
                 <h3 class="cdn-panel-title">Edges that measure</h3>
                 <x-ui.data-table caption="Edges that measure" class="cdn-investigate-table">
-                    <x-slot name="header">{!! $head(['Edge', 'Place', 'Can use', 'Last heard']) !!}</x-slot>
+                    <x-slot name="header">{!! $head(['Edge', 'Place', 'Can use']) !!}</x-slot>
                     @foreach ($edges->take(20) as $edge)
                         <tr>
                             <td>{{ $edge->name }}</td>
                             <td>{{ \App\Support\Internet\Measurements::place($edge) }}</td>
                             <td>{{ implode(' and ', array_filter([$edge->origin_probe_ipv4 ? 'IPv4' : null, $edge->origin_probe_ipv6 ? 'IPv6' : null])) }}</td>
-                            <td>{{ $edge->last_heartbeat_at?->diffForHumans() }}</td>
                         </tr>
                     @endforeach
                 </x-ui.data-table>
