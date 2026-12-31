@@ -511,12 +511,12 @@ GROUP BY interval_start, hostname, domain_id, pop, region, edge_id, method, prot
 -- The state and sample columns are not written; they hold the history of a database that is older than `timings`.
 CREATE TABLE IF NOT EXISTS cdnf.edge_latency_hourly
 (
-    interval_start DateTime('UTC'),
+    interval_start DateTime('UTC') CODEC(ZSTD(6)),
     domain_id UInt64,
-    hostname String,
-    country LowCardinality(String),
-    edge_id LowCardinality(String),
-    cache_status LowCardinality(String),
+    hostname String CODEC(ZSTD(6)),
+    country LowCardinality(String) CODEC(ZSTD(6)),
+    edge_id LowCardinality(String) CODEC(ZSTD(6)),
+    cache_status LowCardinality(String) CODEC(ZSTD(6)),
     ttfb_samples SimpleAggregateFunction(sum, UInt64),
     processing_samples SimpleAggregateFunction(sum, UInt64),
     transfer_samples SimpleAggregateFunction(sum, UInt64),
@@ -559,12 +559,12 @@ GROUP BY interval_start, domain_id, hostname, country, edge_id, cache_status;
 
 CREATE TABLE IF NOT EXISTS cdnf.edge_latency_daily
 (
-    interval_start DateTime('UTC'),
+    interval_start DateTime('UTC') CODEC(ZSTD(6)),
     domain_id UInt64,
-    hostname String,
-    country LowCardinality(String),
-    edge_id LowCardinality(String),
-    cache_status LowCardinality(String),
+    hostname String CODEC(ZSTD(6)),
+    country LowCardinality(String) CODEC(ZSTD(6)),
+    edge_id LowCardinality(String) CODEC(ZSTD(6)),
+    cache_status LowCardinality(String) CODEC(ZSTD(6)),
     ttfb_samples SimpleAggregateFunction(sum, UInt64),
     processing_samples SimpleAggregateFunction(sum, UInt64),
     transfer_samples SimpleAggregateFunction(sum, UInt64),

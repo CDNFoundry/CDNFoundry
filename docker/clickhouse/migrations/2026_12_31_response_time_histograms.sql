@@ -8,6 +8,20 @@
 ALTER TABLE cdnf.edge_latency_hourly ADD COLUMN IF NOT EXISTS timings SimpleAggregateFunction(sumMap, Map(UInt16, UInt64)) CODEC(ZSTD(6));
 ALTER TABLE cdnf.edge_latency_daily ADD COLUMN IF NOT EXISTS timings SimpleAggregateFunction(sumMap, Map(UInt16, UInt64)) CODEC(ZSTD(6));
 
+-- The keys of a row are now a visible part of its size. This changes no stored part; new parts and merges use the codec.
+ALTER TABLE cdnf.edge_latency_hourly
+    MODIFY COLUMN interval_start DateTime('UTC') CODEC(ZSTD(6)),
+    MODIFY COLUMN hostname String CODEC(ZSTD(6)),
+    MODIFY COLUMN country LowCardinality(String) CODEC(ZSTD(6)),
+    MODIFY COLUMN edge_id LowCardinality(String) CODEC(ZSTD(6)),
+    MODIFY COLUMN cache_status LowCardinality(String) CODEC(ZSTD(6));
+ALTER TABLE cdnf.edge_latency_daily
+    MODIFY COLUMN interval_start DateTime('UTC') CODEC(ZSTD(6)),
+    MODIFY COLUMN hostname String CODEC(ZSTD(6)),
+    MODIFY COLUMN country LowCardinality(String) CODEC(ZSTD(6)),
+    MODIFY COLUMN edge_id LowCardinality(String) CODEC(ZSTD(6)),
+    MODIFY COLUMN cache_status LowCardinality(String) CODEC(ZSTD(6));
+
 -- The daily view first, so no hourly row is written that it cannot read.
 ALTER TABLE cdnf.edge_latency_daily_mv MODIFY QUERY
 SELECT toStartOfDay(interval_start) AS interval_start, domain_id, hostname, country, edge_id, cache_status, sumMap(timings) AS timings
