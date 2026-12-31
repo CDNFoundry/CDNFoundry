@@ -395,11 +395,14 @@ The filter also goes away whenever its loader stops, for any reason: the kernel 
 
 ## Origin probe policy reconciliation
 
-`cdnfoundry-fleet reconcile-origin-probe` reads the active control plane's
-origin monitoring policy and compares it with each installed edge's recorded
-worker profile. Fleet starts the optional worker and waits for its health
-check when the platform and Fleet settings both enable it. It stops the
-running worker when either setting disables it. Repeating the command after
+`cdnfoundry-fleet reconcile-origin-probe` asks the active control plane whether
+the edges need the origin check worker, and compares the answer with each
+installed edge's recorded worker profile. The control plane needs it while
+scheduled origin monitoring, manual origin tests or
+[Internet Intelligence](../guides/internet-intelligence.md) is on. Fleet starts
+the worker and waits for its health check when it is needed and the Fleet
+setting allows it. It stops the running worker when it is not needed or Fleet
+does not allow it. Repeating the command after
 the recorded profile matches has no host side effects.
 
 Schedule the command on the Fleet operator host, for example once a minute with

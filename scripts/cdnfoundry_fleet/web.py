@@ -743,7 +743,7 @@ class FleetWeb:
         probe = self.action_form(
             "/config/feature/origin_probe", "Save origin checks", fields=(
                 f'<label>Origin health-check worker<select name="mode" data-testid="origin-probe-mode">{options(("disabled", "enabled"), features.get("origin_probe", {}).get("mode", "disabled"), {"disabled": "Off", "enabled": "On every edge host"})}</select>'
-                '<span class="tip"><span>Starts one small container beside each edge agent to run the origin checks. Turn on Active origin monitoring in Platform settings too; with it off the container stays idle.</span></span></label>'))
+                '<span class="tip"><span>Starts one small container beside each edge agent for origin checks and network measurements. It runs only while Platform settings need it: active origin monitoring, manual origin tests, or Internet Intelligence.</span></span></label>'))
         scanner = self.action_form(
             "/config/feature/upload_scanner", "Save upload scanner", fields=(
                 f'<label>Upload scanner<select name="mode" data-testid="upload-scanner-mode">{options(("disabled", "enabled"), features.get("upload_scanner", {}).get("mode", "disabled"), {"disabled": "Off", "enabled": "On every edge host"})}</select>'
