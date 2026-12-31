@@ -313,6 +313,18 @@ for authentication, pagination, response, and retry behaviour.
 | `GET` | `/admin/fleet/rollouts/{rollout}` | Get a Fleet rollout | Required | No | `get.admin.fleet.rollouts.rollout` |
 | `GET` | `/admin/fleet/rollouts` | List Fleet rollouts | Required | No | `get.admin.fleet.rollouts` |
 | `POST` | `/admin/fleet/rollouts` | Start a Fleet rollout | Required | Supported | `post.admin.fleet.rollouts` |
+| `POST` | `/admin/internet/diagnostics` | Diagnose internet diagnostics | Required | Supported | `post.admin.internet.diagnostics` |
+| `GET` | `/admin/internet/events` | Get internet events | Required | No | `get.admin.internet.events` |
+| `GET` | `/admin/internet/incidents` | Get internet incidents | Required | No | `get.admin.internet.incidents` |
+| `POST` | `/admin/internet/lookups` | Lookup internet | Required | Supported | `post.admin.internet.lookups` |
+| `GET` | `/admin/internet/measurements` | Get internet measurements | Required | No | `get.admin.internet.measurements` |
+| `GET` | `/admin/internet/routes` | Get internet routes | Required | No | `get.admin.internet.routes` |
+| `POST` | `/admin/internet/targets/{target}/measure` | Measure internet target | Required | Supported | `post.admin.internet.targets.target.measure` |
+| `DELETE` | `/admin/internet/targets/{target}` | Delete internet target | Required | Supported | `delete.admin.internet.targets.target` |
+| `GET` | `/admin/internet/targets/{target}` | Get internet target | Required | No | `get.admin.internet.targets.target` |
+| `PATCH` | `/admin/internet/targets/{target}` | Update internet target | Required | Supported | `patch.admin.internet.targets.target` |
+| `GET` | `/admin/internet/targets` | List internet targets | Required | No | `get.admin.internet.targets` |
+| `POST` | `/admin/internet/targets` | Create internet target | Required | Supported | `post.admin.internet.targets` |
 | `POST` | `/admin/jobs/failed/{job}/retry` | Retry a failed job | Required | Supported | `post.admin.jobs.failed.job.retry` |
 | `DELETE` | `/admin/jobs/failed/{job}` | Delete a failed job | Required | Supported | `delete.admin.jobs.failed.job` |
 | `GET` | `/admin/jobs/failed` | List failed jobs | Required | No | `get.admin.jobs.failed` |

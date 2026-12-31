@@ -244,7 +244,7 @@ final class SystemHealth
 
         $failedPurges = CachePurge::query()->where('status', 'failed')->count();
         // A failed origin test says the customer's origin did not answer; it says nothing about the edge that ran it.
-        $failedTasks = EdgeTask::query()->where('status', 'failed')->where('type', '!=', 'origin_test')->count();
+        $failedTasks = EdgeTask::query()->where('status', 'failed')->whereNotIn('type', ['origin_test', 'network_measurement'])->count();
         $components['runtime_tasks'] = $this->state(($failedPurges + $failedTasks) > 0 ? 'degraded' : 'healthy', ['failed_purges' => $failedPurges, 'failed_edge_tasks' => $failedTasks, 'customer_failed_origin_tests' => $this->failedOriginTests()]);
         $pendingPurges = CachePurge::query()->whereIn('status', ['pending', 'running'])->count();
         $components['purges'] = $this->state($failedPurges > 0 ? 'degraded' : 'healthy', ['failed' => $failedPurges, 'pending' => $pendingPurges]);

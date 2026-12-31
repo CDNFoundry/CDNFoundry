@@ -64,6 +64,8 @@ $run('cdnf:log-push:dispatch')->everyMinute()->withoutOverlapping();
 $run('cdnf:health:publish')->everyMinute()->withoutOverlapping();
 $run('cdnf:metrics:snapshot')->everyMinute()->withoutOverlapping();
 $run('cdnf:waf:expire-exclusions')->everyMinute()->withoutOverlapping();
+// Watched addresses of Internet Intelligence; nothing is measured or asked while it is off.
+$run('cdnf:internet:run')->everyMinute()->withoutOverlapping();
 // Public lists an administrator turned on; each source is read on its own interval.
 $run('cdnf:threat-lists:update')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('cdnf:usage:finalize')->hourlyAt(20)->withoutOverlapping();

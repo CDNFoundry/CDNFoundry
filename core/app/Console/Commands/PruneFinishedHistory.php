@@ -9,6 +9,7 @@ use App\Models\CachePurge;
 use App\Models\DomainNameTombstone;
 use App\Models\EdgeTask;
 use App\Models\TlsOrder;
+use App\Support\Internet\InternetIntelligence;
 use App\Support\PlatformSettings;
 use App\Support\PurgeLog;
 use Illuminate\Console\Command;
@@ -56,13 +57,14 @@ class PruneFinishedHistory extends Command
             $holds = DomainNameTombstone::query()->where('reclaim_after', '<', now()->subDays(30))->orderBy('reclaim_after')->limit($batch)->pluck('id');
             $holdsNow = $holds->isEmpty() ? 0 : DomainNameTombstone::query()->whereIn('id', $holds)->delete();
 
+            $internetNow = InternetIntelligence::prune($batch);
             $conversationsNow = $this->pruneConversations(min(100, $batch));
             foreach (['purges' => $purgesNow, 'tasks' => $tasksNow, 'orders' => $ordersNow, 'holds' => $holdsNow, 'conversations' => $conversationsNow] as $kind => $count) {
                 $deleted[$kind] += $count;
             }
 
             // Conversations go in batches of 100, so a full one of those also asks for another round.
-            return $conversationsNow >= min(100, $batch) ? $batch : max($purgesNow, $tasksNow, $ordersNow, $holdsNow);
+            return $conversationsNow >= min(100, $batch) ? $batch : max($purgesNow, $tasksNow, $ordersNow, $holdsNow, $internetNow);
         });
         $this->info("Deleted {$deleted['purges']} cache purges, {$deleted['tasks']} edge tasks, {$deleted['orders']} certificate orders, {$deleted['holds']} name holds, and {$deleted['conversations']} assistant conversations.");
 

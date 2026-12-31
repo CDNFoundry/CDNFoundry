@@ -42,6 +42,8 @@ class OperationResource extends Resource
         'dns.global_reconcile' => 'Global DNS reconciliation',
         'edge.domain_reconcile' => 'Edge domain deployment',
         'edge.origin_test' => 'Edge origin test',
+        'internet.lookup' => 'Internet lookup',
+        'internet.measure' => 'Internet measurement',
         'edge.global_reconcile' => 'Global edge reconciliation',
         'tls.managed_certificate' => 'Managed certificate',
     ];

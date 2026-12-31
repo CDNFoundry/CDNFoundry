@@ -22,6 +22,7 @@ use App\Models\EdgeProbeResult;
 use App\Models\EdgeTask;
 use App\Models\FleetRolloutEdge;
 use App\Models\NameserverAddressProbe;
+use App\Models\NetworkMeasurement;
 use App\Models\Operation;
 use App\Models\TlsCertificate;
 use App\Support\ArtifactSigner;
@@ -33,6 +34,8 @@ use App\Support\Crawlers\CrawlerRanges;
 use App\Support\EdgeCertificateAuthority;
 use App\Support\EdgeKeyEnvelope;
 use App\Support\EdgeRejectionReasons;
+use App\Support\Internet\InternetIntelligence;
+use App\Support\Internet\MeasurementData;
 use App\Support\LongWindowRateLimits;
 use App\Support\OriginHealth;
 use App\Support\OriginPolicy;
@@ -316,7 +319,7 @@ class EdgeAgentController extends Controller
     {
         $edge = $request->attributes->get('edge');
         $data = $request->validate([
-            'wildcard_hosts' => ['sometimes', 'boolean'],
+            'wildcard_hosts' => ['sometimes', 'boolean'], 'network_measurements' => ['sometimes', 'boolean'],
             'agent_version' => ['required', 'string', 'max:40'], 'listener_ready' => ['required', 'boolean'],
             'origin_probe_worker' => ['sometimes', 'required', 'array:ready,ipv4,ipv6'],
             'origin_probe_worker.ready' => ['required_with:origin_probe_worker', 'boolean'],
@@ -489,6 +492,7 @@ class EdgeAgentController extends Controller
             'capacity' => array_merge($edge->capacity ?? [], [
                 'listener_ready' => $listenerReady, 'gateway' => $data['gateway'] ?? null,
                 'wildcard_hosts' => $servesWildcards,
+                'network_measurements' => (bool) ($data['network_measurements'] ?? false),
                 // When the listener stopped being ready, so a change still loading reads as updating, not as a fault.
                 'listener_not_ready_since' => $listenerReady ? null
                     : (($edge->capacity['listener_ready'] ?? false) === false && isset($edge->capacity['listener_not_ready_since'])
@@ -908,7 +912,7 @@ class EdgeAgentController extends Controller
         $tasks = $edge->tasks()->where('status', 'pending')
             ->where(fn ($query) => $query->whereNull('available_at')->orWhere('available_at', '<=', now()))
             ->orderBy('created_at')->limit(100)->get()->filter(function (EdgeTask $task) use ($edge): bool {
-                if ($task->type !== 'origin_test') {
+                if (! in_array($task->type, ['origin_test', MeasurementData::TASK], true)) {
                     return true;
                 }
 
@@ -918,9 +922,10 @@ class EdgeAgentController extends Controller
                     if ($current === null || $current->status !== 'pending' || $current->available_at?->isFuture()) {
                         return false;
                     }
-                    $expiresAt = min((int) ($current->payload['probe_expires_at'] ?? 0), now()->addMinute()->timestamp);
-                    if ($current->available_at === null && $expiresAt > now()->timestamp && $current->currentOriginRecord() !== null) {
-                        $encoded = ArtifactSigner::encode(['id' => $current->id, 'edge_id' => $edge->id, 'type' => 'origin_test', 'payload' => $current->payload]);
+                    $expiresAt = min((int) ($current->payload['probe_expires_at'] ?? 0), now()->addSeconds($current->type === 'origin_test' ? 60 : 150)->timestamp);
+                    if ($current->available_at === null && $expiresAt > now()->timestamp
+                        && ($current->type === 'origin_test' ? $current->currentOriginRecord() !== null : InternetIntelligence::enabled())) {
+                        $encoded = ArtifactSigner::encode(['id' => $current->id, 'edge_id' => $edge->id, 'type' => $current->type, 'payload' => $current->payload]);
                         $checksum = hash('sha256', $encoded);
                         // The same task is never issued twice. An unanswered lease expires into
                         // a worker failure; confirmation uses a fresh task on another worker.
@@ -934,7 +939,7 @@ class EdgeAgentController extends Controller
                         return true;
                     }
                     $cancel = Request::create('/edge/v1/tasks/'.$task->id.'/result', 'POST', [
-                        'status' => 'failed', 'result' => ['status' => 'unhealthy', 'failure_reason' => $current->available_at !== null ? 'worker_unavailable' : 'task_cancelled'],
+                        'status' => 'failed', 'result' => ['status' => $current->type === 'origin_test' ? 'unhealthy' : 'failed', 'failure_reason' => $current->available_at !== null ? 'worker_unavailable' : 'task_cancelled'],
                     ]);
                     $this->applyTaskResult($cancel, $edge, $current);
 
@@ -981,7 +986,16 @@ class EdgeAgentController extends Controller
             'result.status' => ['required', 'in:completed,failed'],
             'result.failure_reason' => ['nullable', 'string', 'max:100'],
         ];
+        if ($row->type === MeasurementData::TASK) {
+            $rules['result.failure_reason'] = ['nullable', Rule::in(array_keys(MeasurementData::FAILURES))];
+        }
         $data = $request->validate($rules);
+        if ($row->type === MeasurementData::TASK) {
+            $completed = $data['status'] === 'succeeded' && $data['result']['status'] === 'completed';
+            NetworkMeasurement::query()->where('edge_task_id', $row->id)->first()?->finish($completed, $request->input('result'), $data['result']['failure_reason'] ?? null);
+            // The measurement holds the checked result, so the task keeps only how it ended.
+            $data['result'] = Arr::only($data['result'], ['status', 'failure_reason']);
+        }
         if ($row->type === 'origin_test' && $row->available_at?->isPast()) {
             $data = ['status' => 'failed', 'result' => ['status' => 'unhealthy', 'failure_reason' => 'worker_unavailable']];
         }

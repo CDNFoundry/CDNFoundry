@@ -89,12 +89,18 @@ class OutsideLookup
         if ($host === '' || filter_var($host, FILTER_VALIDATE_IP) !== false) {
             throw ValidationException::withMessages(['q' => 'An outside lookup takes a domain name, or a URL with a domain name.']);
         }
-        $labels = explode('.', $host);
-        if (in_array(end($labels), self::INTERNAL_ENDINGS, true) || $this->belongsToPlatform($host)) {
-            throw ValidationException::withMessages(['q' => 'This is an internal name. It is not looked up outside the platform.']);
-        }
+        $this->requirePublicName($host);
 
         return $host;
+    }
+
+    /** @throws ValidationException for a name that is internal or belongs to the platform */
+    public function requirePublicName(string $host, string $field = 'q'): void
+    {
+        $labels = explode('.', $host);
+        if (in_array(end($labels), self::INTERNAL_ENDINGS, true) || $this->belongsToPlatform($host)) {
+            throw ValidationException::withMessages([$field => 'This is an internal name. It is not looked up outside the platform.']);
+        }
     }
 
     /**
