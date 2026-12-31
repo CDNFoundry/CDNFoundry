@@ -55,7 +55,7 @@ class PanelDesign
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->globalSearchDebounce('300ms')
             ->spa()
-            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => Blade::render("@vite('resources/js/lists.js')"))
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => Blade::render("@vite(['resources/js/lists.js', 'resources/js/notices.js'])"))
             ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => Blade::render('<x-ui.sidebar-footer />'))
             ->renderHook(PanelsRenderHook::BODY_START, fn (): string => ProtectionNotices::banner());
     }

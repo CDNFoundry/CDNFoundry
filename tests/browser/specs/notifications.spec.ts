@@ -155,6 +155,7 @@ test('a notice about a domain the user can open leads to it and is then read, an
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/app\/domains\/\d+/);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('a-remarkably-long-customer-domain-name');
+    await expect(sheet.locator('.fi-modal-window'), 'the sheet does not cover the page it led to').toBeHidden();
     await page.locator('.fi-topbar-database-notifications-btn').click();
     await expect(sheet.locator('.fi-no-notification-read-ctn').filter({ hasText: 'Nameservers changed' })).toHaveCount(1);
 });
