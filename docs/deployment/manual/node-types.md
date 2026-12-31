@@ -78,13 +78,36 @@ It is the only layout that uses scripts from the repository, in `deploy/producti
 | --- | --- |
 | `ha/` | The scripts of `deploy/production/ha/` (mode `0700`) |
 | `ha/ha.env` | `HA_NODE` (this node's name), `HA_ROLE` (`active` or `standby`), `HA_SELF_ADDRESS`, `HA_PEER_ADDRESS` (private addresses), `HA_CONTROL_DB_PORT=5432`, `HA_PDNS_DB_PORT=5433` |
-| `ha/pg_hba.conf` | Local and Docker network access, and `host replication replicator <peer>/32 scram-sha-256` |
+| `ha/pg_hba.conf` | Access for the host's own containers, and replication from the other control host only (below) |
 | `ha/replication.pgpass` | `<peer>:5432:*:replicator:<password>` and the same line for port `5433`; owner `70:70`, mode `0600` |
-| `secrets/replication-password`, `secrets/valkey-cache.conf` | The replication password; the cache's `requirepass` line |
+| `secrets/replication-password`, `secrets/valkey-cache.conf` | The replication password; the cache's `requirepass` line. Both mode `0640`, the second with group `1000` |
 | `secrets/valkey.conf` | On both: `requirepass` and `masterauth`. On the standby also `replicaof <active private address> 6379` |
 | `compose.override.yml` | Publishes the replication listeners and mounts the files (below) |
 
-The scripts run `docker compose --env-file .env.prod` without `-f`, so give them the file names they expect: link `compose.yml` to `compose.prod.yml`. Compose then also reads `compose.override.yml`. On `control-1`, with its private address `10.213.0.1`:
+`control-2` uses the same secrets as `control-1`: copy `/etc/cdnfoundry` and `.env.prod`. The scripts run `docker compose --env-file .env.prod` without `-f` and look for `pki/` and `secrets/` beside it, so give them the names they expect. Compose then also reads `compose.override.yml`. On both hosts:
+
+```bash
+cd /opt/cdnfoundry
+ln -s compose.prod.yml compose.yml
+ln -s /etc/cdnfoundry/pki pki
+ln -s /etc/cdnfoundry/secrets secrets
+install -d -m 0700 ha
+install -m 0700 deploy/production/ha/*.sh ha/
+```
+
+`ha/pg_hba.conf` on `control-1`, whose peer has the private address `10.213.0.2`:
+
+```text
+local all all trust
+host all all 127.0.0.1/32 trust
+local replication all trust
+host all all 172.16.0.0/12 scram-sha-256
+host all all 192.168.0.0/16 scram-sha-256
+host replication replicator 10.213.0.2/32 scram-sha-256
+host postgres replicator 10.213.0.2/32 scram-sha-256
+```
+
+The last line lets a former active node catch up without a full copy. `compose.override.yml` on `control-1`, with its private address `10.213.0.1`:
 
 ```yaml
 services:

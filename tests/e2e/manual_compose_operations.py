@@ -5,7 +5,7 @@ Each operation follows its section of docs/deployment/manual/node-types.md or op
 configuration files come from the page, and only the example addresses, names and passwords are replaced. An operation that
 fails is reported and the next one still runs; the last line is `manual_compose_operations=passed` only when all passed.
 
-    python3 tests/e2e/manual_compose_operations.py [usage] [packet-filter] [external-store] [distributed-store] [database]
+    python3 tests/e2e/manual_compose_operations.py [usage] [packet-filter] [external-store] [distributed-store] [database] [standby]
 
 The control host is installed with the control blocks of the small installation. Three more hosts, `db-1`, `db-2` and `db-3`,
 hold only a checkout and an environment file. Everything is removed at the end; CDNF_MANUAL_KEEP=1 keeps it.
@@ -254,7 +254,45 @@ def database() -> str:
     return f"failover on, the primary stopped, the standby took over and the panel was ready again within {took:.0f} s, and the old primary came back as a standby"
 
 
-OPERATIONS = {"usage": usage, "packet-filter": packet_filter, "external-store": external_store, "distributed-store": distributed_store, "database": database}
+def standby() -> str:
+    text = section(NODE_TYPES, "control-standby")
+    nodes = {"control": ("control-1", "active", control_address, EXTRA["db-1"]), "db-1": ("control-2", "standby", EXTRA["db-1"], control_address)}
+    valkey = re.search(r"VALKEY:(\S+)", shells["control"].run_script("sed -n 's/^requirepass /VALKEY:/p' /etc/cdnfoundry/secrets/valkey.conf")).group(1)
+    password = PASSWORDS["CONTROL_REPLICATION_PASSWORD"]
+    # The second control host starts as a copy of the files of the first.
+    for path in ("/etc/cdnfoundry", "/opt/cdnfoundry/.env.prod"):
+        packed = install.subprocess.run(["docker", "exec", f"{install.PREFIX}-control", "tar", "-C", "/", "-cf", "-", path.lstrip("/")], capture_output=True, check=True).stdout
+        install.subprocess.run(["docker", "exec", "-i", f"{install.PREFIX}-db-1", "tar", "-C", "/", "-xf", "-"], input=packed, check=True)
+    for host, (name, role, own, peer) in nodes.items():
+        def addressed(content: str) -> str:
+            return content.replace("10.213.0.1:", f"{own}:").replace("10.213.0.2/", f"{peer}/")
+
+        shells[host].run_script(fenced(text, "bash")[0])
+        write(host, "/opt/cdnfoundry/ha/ha.env", f"HA_NODE={name}\nHA_ROLE={role}\nHA_SELF_ADDRESS={own}\nHA_PEER_ADDRESS={peer}\nHA_CONTROL_DB_PORT=5432\nHA_PDNS_DB_PORT=5433", "0600")
+        write(host, "/opt/cdnfoundry/ha/pg_hba.conf", addressed(fenced(text, "text")[0]))
+        write(host, "/opt/cdnfoundry/ha/replication.pgpass", f"{peer}:5432:*:replicator:{password}\n{peer}:5433:*:replicator:{password}", "0600")
+        write(host, "/etc/cdnfoundry/secrets/replication-password", password, "0640")
+        write(host, "/etc/cdnfoundry/secrets/valkey-cache.conf", f"requirepass {valkey}", "0640")
+        write(host, "/etc/cdnfoundry/secrets/valkey.conf", f"requirepass {valkey}\nmasterauth {valkey}" + (f"\nreplicaof {peer} 6379" if role == "standby" else ""), "0640")
+        write(host, "/opt/cdnfoundry/compose.override.yml", addressed(fenced(text, "yaml")[0]))
+        shells[host].run_script(f"chown 70:70 ha/replication.pgpass; chgrp 1000 secrets/valkey.conf secrets/valkey-cache.conf\nset_env CONTROL_NODE_NAME {name}\nset_env CONTROL_PEER_ADDRESSES {peer}\n{OVERRIDE}")
+    active, passive = shells["control"], shells["db-1"]
+    before = query(active, "select count(*) from users")
+    active.run_script("./ha/prepare-source.sh\ndc --profile control up -d --wait --wait-timeout 300")
+    passive.run_script("./ha/seed-standby.sh")
+    streaming = r'"control_db":\{[^}]*"streaming_replicas":1[^}]*\},"pdns_db":\{[^}]*"streaming_replicas":1'
+    wait_for("control", "./ha/status.sh", streaming, 120)
+    positions = re.search(r"^(control-db=\S+)", active.run_script("./ha/demote.sh"), re.M).group(1).strip()
+    passive.run_script(f"./ha/promote.sh '{positions}'\ndc --profile control up -d")
+    wait_for("db-1", "curl --silent --show-error http://127.0.0.1:8080/api/ready", r'"ready"', 240)
+    assert query(passive, "select count(*) from users") == before, "the data is not on the promoted node"
+    rejoined = active.run_script("./ha/rejoin.sh 2>&1")
+    wait_for("db-1", "./ha/status.sh", streaming, 120)
+    way = "with pg_rewind" if "control-db rewound" in rejoined else "with a new copy"
+    return f"both databases stream, the switchover keeps the data, the promoted node is ready, and the old one came back {way}"
+
+
+OPERATIONS = {"usage": usage, "packet-filter": packet_filter, "external-store": external_store, "distributed-store": distributed_store, "database": database, "standby": standby}
 
 
 def main() -> int:
