@@ -4,6 +4,8 @@
 The older release is installed by running every command block of its own small installation page, with its own images, by the
 machinery of `manual_compose_install.py`. Then the commands of docs/deployment/manual/maintain.md, sections Upgrade and Roll
 back, run as this working tree has them. While the control host changes, DNS and the edge are asked every second and must answer.
+`manual_compose_features.py` checks the optional features at each step: with a new control host and an old edge, after the edge, and
+after the roll back.
 
     python3 tests/e2e/manual_compose_upgrade.py [v2.11.0]
 
@@ -19,6 +21,7 @@ import tempfile
 import threading
 import time
 
+import manual_compose_features
 import manual_compose_install as install
 from manual_compose_backup import MAINTAIN, fenced, query, section
 
@@ -92,6 +95,8 @@ def main() -> int:
         running(shells, old)
         print(f"{OLD} installed", flush=True)
         control = shells["control"]
+        features = manual_compose_features.Features(shells)
+        features.started()
         counted = "select (select count(*) from users), (select platform_domain from platform_dns_settings limit 1), (select count(*) from edges)"
         before = query(control, counted)
 
@@ -106,6 +111,7 @@ def main() -> int:
         probe.start()
         control.run_script(control_steps)
         print("control host upgraded; meanwhile " + probe.finish(), flush=True)
+        features.mixed()
         shells["dns"].run_script(dns_up)
         refused = control.run_script(f"{drain} 2>&1 || echo DRAIN_REFUSED")
         assert "DRAIN_REFUSED" in refused, "the only edge was drained"
@@ -115,20 +121,24 @@ def main() -> int:
         running(shells, new)
         control.run_script("curl --fail --silent --show-error http://127.0.0.1:8080/api/ready")
         assert before and query(control, counted) == before
+        features.upgraded()
         probe = Probe(before.split("|")[1])
         probe.start()
         time.sleep(15)
         print("upgrade passed: the data is there, every container runs the new release, the edge reports 8 ready cells; " + probe.finish(), flush=True)
 
+        features.before_roll_back()
         # Roll back in the reverse order: the old tree and the environment file the upgrade kept.
         command = re.search(r"`(cp -p [^`]*before-upgrade[^`]*)`", back).group(1)
         install.check_out(old, OLD)
-        for host, up in (("edge", edge_up), ("dns", dns_up), ("control", control_steps.strip().splitlines()[-1])):
+        # The guide asks for every profile that was turned on; the origin check worker was, meanwhile.
+        for host, up in (("edge", edge_up.replace("--profile edge", "--profile edge --profile origin-probe")), ("dns", dns_up), ("control", control_steps.strip().splitlines()[-1])):
             shells[host].run_script(f"{command}\ndc config --quiet\n{up}")
         edge_report(shells)
         running(shells, old)
         control.run_script("curl --fail --silent --show-error http://127.0.0.1:8080/api/ready")
         assert query(control, counted) == before
+        features.rolled_back()
         print(f"roll back to {OLD} passed: it runs on the upgraded database, and the edge reports 8 ready cells")
         print("manual_compose_upgrade=passed")
         return 0
@@ -136,6 +146,7 @@ def main() -> int:
         if os.environ.get("CDNF_MANUAL_KEEP"):
             print(f"kept: containers and network {install.PREFIX}")
         else:
+            manual_compose_features.Features.cleanup()
             install.cleanup()
 
 
