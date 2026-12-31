@@ -34,7 +34,7 @@ class Topology extends Page
     {
         $platform = Cache::remember('topology:platform', self::PLATFORM_TTL, fn (): array => ['components' => app(SystemHealth::class)->components(), 'telemetry' => app(TelemetryMetrics::class)->read()]);
 
-        return app(TopologyGraph::class)->build($platform['components'], $platform['telemetry']);
+        return app(TopologyGraph::class)->build($platform['components'], $platform['telemetry'], withCells: false);
     }
 
     /** @return array<string, mixed> */

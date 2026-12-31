@@ -38,8 +38,9 @@ class TopologyGraph
     /**
      * @param  array<string, array<string, mixed>>  $components  output of SystemHealth::components()
      * @param  array{sent: float, lost: float, pops: int, up: array<string, bool>}|null  $telemetry  output of TelemetryMetrics::read()
+     * @param  bool  $withCells  a node for each cell; the map counts cells in their PoP instead, and 1,600 of them take most of its time
      */
-    public function build(array $components, ?array $telemetry = null): array
+    public function build(array $components, ?array $telemetry = null, bool $withCells = true): array
     {
         $nodes = [];
         $links = [];
@@ -85,8 +86,8 @@ class TopologyGraph
         $hubIds = $hubs->pluck('id')->map(fn ($id): string => (string) $id)->all();
 
         $edges = Edge::query()->withCount('cells')->orderBy('name')->limit(self::MAX_EDGES)->get();
-        // Plain rows: 200 edges have 1,600 cells, and a model for each one takes most of the page's time.
-        $cells = EdgeCell::query()->whereIn('edge_id', $edges->pluck('id'))->orderBy('edge_id')->orderBy('slot')->toBase()->get(['id', 'edge_id', 'name', 'status', 'drained'])->groupBy('edge_id');
+        // Plain rows, because a model for each of 1,600 cells is slow as well.
+        $cells = $withCells ? EdgeCell::query()->whereIn('edge_id', $edges->pluck('id'))->orderBy('edge_id')->orderBy('slot')->toBase()->get(['id', 'edge_id', 'name', 'status', 'drained'])->groupBy('edge_id') : collect();
         foreach ($edges as $edge) {
             $id = 'edge:'.$edge->id;
             $stale = $edge->last_heartbeat_at === null || $edge->last_heartbeat_at->lt(now()->subSeconds($heartbeatSeconds));
