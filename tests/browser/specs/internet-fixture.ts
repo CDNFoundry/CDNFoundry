@@ -18,10 +18,17 @@ export function internetOn(): void {
     run(file('internet-fixture.php'));
 }
 
-/** Turns it off again, which hides its pages and leaves every other spec as it was. */
+/** Turns it off, which hides its pages. */
 export function internetOff(): void {
-    run(`$row = App\\Models\\SystemSetting::query()->findOrFail('internet'); $row->update(['values' => [...$row->values, 'enabled' => false, 'public_sources' => false]]);
-        App\\Models\\NetworkTarget::query()->delete(); App\\Models\\NetworkMeasurement::query()->delete(); App\\Models\\Operation::query()->where('type', 'like', 'internet.%')->delete(); App\\Models\\AuditLog::query()->where('action', 'like', 'internet.%')->delete(); echo 'done';`);
+    run("$row = App\\Models\\SystemSetting::query()->findOrFail('internet'); $row->update(['values' => [...$row->values, 'enabled' => false]]); echo 'done';");
+}
+
+/** Back to a new installation: on, with nothing watched or measured, and the edges as they were. */
+export function internetReset(): void {
+    run(`$row = App\\Models\\SystemSetting::query()->findOrFail('internet'); $row->update(['values' => [...$row->values, 'enabled' => true, 'public_sources' => true]]);
+        App\\Models\\NetworkTarget::query()->delete(); App\\Models\\NetworkMeasurement::query()->delete(); App\\Models\\Operation::query()->where('type', 'like', 'internet.%')->delete(); App\\Models\\AuditLog::query()->where('action', 'like', 'internet.%')->delete();
+        $kept = '/tmp/internet-fixture-edges.json';
+        if (is_file($kept)) { foreach (json_decode(file_get_contents($kept), true) as $edge) { Illuminate\\Support\\Facades\\DB::table('edges')->where('id', $edge['id'])->update($edge); } unlink($kept); } echo 'done';`);
 }
 
 /** Answers what the Look up and measure page asked last. */

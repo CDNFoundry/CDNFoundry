@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
 
-// Wildcard records are off by default, so the run turns the setting on and off again, which keeps the
-// record form of every other spec unchanged.
+// Wildcard records are on in a new installation, so the run turns the setting off for one test and leaves it on.
 
 // Two sign-ins and two panels in one test need more than the default minute.
 test.describe.configure({ mode: 'serial', timeout: 150_000 });
@@ -40,7 +39,7 @@ async function openRecordForm(page: Page, name: string): Promise<void> {
 
 test.afterAll(async ({ browser }) => {
     const page = await browser.newPage();
-    await setWildcards(page, false);
+    await setWildcards(page, true);
     await page.close();
 });
 

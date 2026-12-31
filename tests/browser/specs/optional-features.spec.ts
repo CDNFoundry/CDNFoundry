@@ -14,7 +14,7 @@ test('the inventory shows each feature on one line, opens its facts with the key
 
     await row.locator('summary').focus();
     await page.keyboard.press('Enter');
-    await expect(row.getByText('It sends traffic to servers you do not own.')).toBeVisible();
+    await expect(row.getByText('Only an origin whose record has a health check is checked.')).toBeVisible();
     await expectAccessible(page);
     await row.getByRole('link', { name: /Platform settings/ }).click();
     await expect(page).toHaveURL(/platform-settings#settings-origin-monitoring$/);

@@ -112,6 +112,8 @@ async function setOpenTelemetry(page: import('@playwright/test').Page, on: boole
 }
 
 test('OpenTelemetry is offered only when allowed, and header fields stay out of autofill', async ({ page }) => {
+    // On in a new installation, and left on at the end.
+    await setOpenTelemetry(page, false);
     await openLogPush(page);
     await page.getByRole('button', { name: 'Add destination' }).click();
     const modal = page.locator('.fi-modal-window:visible');
@@ -137,6 +139,6 @@ test('OpenTelemetry is offered only when allowed, and header fields stay out of 
         await page.keyboard.press('Escape');
         await page.context().clearCookies();
     } finally {
-        await setOpenTelemetry(page, false);
+        await setOpenTelemetry(page, true);
     }
 });

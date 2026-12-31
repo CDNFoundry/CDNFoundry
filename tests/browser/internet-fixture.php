@@ -1,7 +1,7 @@
 <?php
 
-// Internet Intelligence with rich, awkward data, for the specs that need it. The feature stays off in the normal seed, so the
-// menus and lists of every other spec stay the same. Runs through tinker inside the disposable browser stack.
+// Internet Intelligence with rich, awkward data, for the specs that need it. The normal seed has the feature on
+// and nothing watched. Runs through tinker inside the disposable browser stack.
 // Addresses, names and AS numbers are the ones reserved for documentation. Times are whole days, so no snapshot changes by the minute.
 
 use App\Models\Edge;
@@ -14,6 +14,12 @@ if (! in_array(config('database.default'), ['sqlite'], true)) {
 }
 $setting = SystemSetting::query()->findOrFail('internet');
 $setting->update(['values' => [...$setting->values, 'enabled' => true, 'public_sources' => true]]);
+// The reset puts back what the fixture changes on the edges.
+$kept = '/tmp/internet-fixture-edges.json';
+if (! is_file($kept)) {
+    file_put_contents($kept, json_encode(Edge::query()->get()->map(fn (Edge $edge): array => collect($edge->getAttributes())
+        ->only(['id', 'last_heartbeat_at', 'origin_probe_worker_ready', 'origin_probe_ipv4', 'origin_probe_ipv6', 'origin_probe_reported_at', 'capacity'])->all())));
+}
 Edge::query()->whereIn('name', ['edge-singapore-a', 'edge-singapore-b', 'edge-with-a-very-long-point-of-presence-name'])->get()->each(fn (Edge $edge) => $edge->update([
     'last_heartbeat_at' => now(), 'origin_probe_worker_ready' => true, 'origin_probe_ipv4' => true, 'origin_probe_ipv6' => $edge->name !== 'edge-singapore-b', 'origin_probe_reported_at' => now(),
     'capacity' => [...$edge->capacity, 'network_measurements' => true]]));

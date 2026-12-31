@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { adminPassword, expectAccessible, settle, signIn } from './helpers';
 
-// Virtual patches: off for the platform at first, turned on by an administrator, then chosen on one domain. The seeded
-// database is shared by every project, so the test leaves both switches off again.
+// Virtual patches: hidden from a domain while the platform does not offer them, then chosen on one domain. The platform switch is on in
+// a new installation, so the test leaves it on, and turns the domain's own choice off again.
 
 async function setPlatform(page: Page, on: boolean): Promise<void> {
     await page.goto('/admin/platform-settings#settings-virtual-patches');
@@ -48,6 +48,4 @@ test('a domain can watch with virtual patches only when the platform offers them
     await modal.getByRole('button', { name: 'Turn off', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Virtual patches turned off')).toBeVisible();
-
-    await setPlatform(page, false);
 });

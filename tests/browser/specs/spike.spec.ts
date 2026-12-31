@@ -115,7 +115,7 @@ test.describe('platform settings', () => {
         const location = page.getByRole('switch', { name: /^Show serving PoP location/ });
         const save = page.getByTestId('settings-save-button');
         await expect(master).toHaveAttribute('aria-checked', 'true');
-        await expect(location).toHaveAttribute('aria-checked', 'false');
+        await expect(location).toHaveAttribute('aria-checked', 'true');
         await master.click();
         await location.click();
         await expect(save).toBeEnabled();
@@ -124,7 +124,7 @@ test.describe('platform settings', () => {
         await page.reload();
         await settle(page);
         await expect(master).toHaveAttribute('aria-checked', 'false');
-        await expect(location).toHaveAttribute('aria-checked', 'true');
+        await expect(location).toHaveAttribute('aria-checked', 'false');
         await expect(save).toBeDisabled();
         await expectAccessible(page);
         await master.click();
@@ -134,10 +134,12 @@ test.describe('platform settings', () => {
         await page.reload();
         await settle(page);
         await expect(master).toHaveAttribute('aria-checked', 'true');
-        await expect(location).toHaveAttribute('aria-checked', 'false');
+        await expect(location).toHaveAttribute('aria-checked', 'true');
     });
 
     test('save is disabled until a value changes, and reset restores the default', async ({ page }) => {
+        // The picture of the whole settings page takes most of the usual limit.
+        test.slow();
         await signIn(page, 'admin', 'admin@browser.test', adminPassword);
         await page.goto('/admin/platform-settings');
         await settle(page);
@@ -148,7 +150,7 @@ test.describe('platform settings', () => {
         const save = page.getByTestId('settings-save-button');
         await expect(save).toBeDisabled();
         await expectAccessible(page);
-        await expect(page).toHaveScreenshot('platform-settings.png', { fullPage: true });
+        await expect(page).toHaveScreenshot('platform-settings.png', { fullPage: true, timeout: 30_000 });
         const firstNumber = page.locator('[data-testid^="setting-"] input[inputmode="numeric"]').first();
         const original = await firstNumber.inputValue();
         await firstNumber.fill(String(Number(original) + 1));

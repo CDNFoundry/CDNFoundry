@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { adminPassword, expectAccessible, settle, signIn } from './helpers';
 
-// Verified crawlers: off for the platform at first, turned on by an administrator, then chosen on one domain. The seeded
-// database is shared by every project, so the test leaves both switches off again.
+// Verified crawlers: hidden from a domain while the platform does not offer them, then chosen on one domain. The platform switch is on in
+// a new installation, so the test leaves it on, and turns the domain's own choice off again.
 
 async function setPlatform(page: Page, on: boolean): Promise<void> {
     await page.goto('/admin/platform-settings#settings-crawlers');
@@ -70,6 +70,4 @@ test('the address lists and the domain choice appear only when the platform turn
     await modal.getByRole('button', { name: 'Turn off', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Verified crawlers turned off')).toBeVisible();
-
-    await setPlatform(page, false);
 });

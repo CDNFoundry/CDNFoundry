@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { adminPassword, animationsFinished, expectAccessible, settle, signIn } from './helpers';
-import { internetAnswer, internetOff, internetOn } from './internet-fixture';
+import { internetAnswer, internetOff, internetOn, internetReset } from './internet-fixture';
 import { measureTabs } from './sideways';
 
-// Internet Intelligence for administrators. It is off by default, so this file turns it on with its own data and off again.
+// Internet Intelligence for administrators, with its own data, which is removed again at the end.
 
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(() => internetOn());
-test.afterAll(() => internetOff());
+test.afterAll(() => internetReset());
 test.beforeEach(async ({ page }) => signIn(page, 'admin', 'admin@browser.test', adminPassword));
 
 async function sheet(page: Page, name: string): Promise<void> {

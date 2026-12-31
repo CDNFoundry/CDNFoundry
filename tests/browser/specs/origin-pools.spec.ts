@@ -46,12 +46,6 @@ test.beforeAll(async ({ browser }) => {
     await page.close();
 });
 
-test.afterAll(async ({ browser }) => {
-    const page = await browser.newPage();
-    await offerPools(page, false);
-    await page.close();
-});
-
 test('a pool is added with weighted origins, chosen on a record, and removed again', async ({ page }) => {
     test.setTimeout(120_000);
     await openProxiedDomain(page, /^Origin pools \(LB\)(?: [0-9]+)?$/);

@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 
-// The Investigate page in both panels. It is off by default, so each test turns it on and off again,
-// which keeps the menus of every other spec unchanged.
+// The Investigate page in both panels. It is on in a new installation, so it is turned off for one test only and on again after it.
 
 test.describe.configure({ mode: 'serial' });
 
@@ -20,10 +19,12 @@ async function setInvestigate(page: Page, on: boolean): Promise<void> {
 
 test.afterEach(async ({ page }) => {
     await page.context().clearCookies();
-    await setInvestigate(page, false);
+    await setInvestigate(page, true);
 });
 
 test('the page is missing while the feature is off', async ({ page }) => {
+    await setInvestigate(page, false);
+    await page.context().clearCookies();
     await signIn(page, 'app', 'user@browser.test', userPassword);
     const response = await page.goto('/app/investigate');
     expect(response?.status()).toBe(403);

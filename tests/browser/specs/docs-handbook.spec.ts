@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 import { documentationCaptureDirectory as output } from './documentation-artifacts';
-import { internetAnswer, internetDocumentationAddress, internetOff, internetOn } from './internet-fixture';
+import { internetAnswer, internetDocumentationAddress, internetOn, internetReset } from './internet-fixture';
 
 // Captures the screenshots of the Admin and Domain User handbooks from the disposable seeded browser stack, in both
 // themes, at one desktop size. Every capture is of a real screen after a real action in that stack; nothing is drawn.
@@ -21,7 +21,7 @@ type Scene = {
     act?: (page: Page) => Promise<void>;
     // Capture only this element, instead of the window.
     clip?: (page: Page) => ReturnType<Page['locator']>;
-    // A platform setting that is off by default and that the screen needs. It is turned off again after the capture.
+    // A platform setting that is off in a new installation and that the screen needs. It is turned off again after the capture.
     needs?: { fields: RegExp[] };
     // The screen needs Internet Intelligence with its own data, which is removed again after the capture.
     internet?: boolean;
@@ -118,9 +118,6 @@ async function deletePool(page: Page): Promise<void> {
     await expect(page.locator('table tbody tr').filter({ hasText: 'singapore' })).toHaveCount(0);
 }
 
-const investigate = { fields: [/Investigate is available/] };
-const crawlers = { fields: [/Verify crawlers/] };
-const virtualPatches = { fields: [/Offer virtual patches/] };
 const listedNetworks = { fields: [/Spamhaus DROP/, /Let domains act on listed networks/] };
 
 const domainPage = (page: Page) => firstLink(page, '/app/domains', /\/app\/domains\/\d+$/);
@@ -229,14 +226,14 @@ const scenes: Scene[] = [
     },
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
     {
-        name: 'app-investigate-summary', panel: 'app', path: '/app/investigate', needs: investigate,
+        name: 'app-investigate-summary', panel: 'app', path: '/app/investigate',
         act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
     },
-    { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7', needs: investigate },
-    { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, needs: { fields: [/Offer origin pools/] }, act: addPool, undo: deletePool },
-    { name: 'app-verified-crawlers', panel: 'app', path: domainPage, needs: crawlers, act: (page) => openOverviewAction(page, 'crawlers') },
+    { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7' },
+    { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, act: addPool, undo: deletePool },
+    { name: 'app-verified-crawlers', panel: 'app', path: domainPage, act: (page) => openOverviewAction(page, 'crawlers') },
     { name: 'app-listed-networks', panel: 'app', path: domainPage, needs: listedNetworks, act: (page) => openOverviewAction(page, 'listed-networks') },
-    { name: 'app-virtual-patches', panel: 'app', path: domainPage, needs: virtualPatches, act: (page) => openOverviewAction(page, 'virtual-patches') },
+    { name: 'app-virtual-patches', panel: 'app', path: domainPage, act: (page) => openOverviewAction(page, 'virtual-patches') },
     { name: 'app-api-tokens', panel: 'app', path: '/app/tokens' },
     { name: 'app-notifications', panel: 'app', path: '/app/notifications' },
     { name: 'app-assistant', panel: 'app', path: '/app/assistant' },
@@ -286,10 +283,10 @@ const scenes: Scene[] = [
     { name: 'admin-telemetry', panel: 'admin', path: '/admin/telemetry' },
     { name: 'admin-request-logs', panel: 'admin', path: '/admin/logs' },
     {
-        name: 'admin-investigate-summary', panel: 'admin', path: '/admin/investigate', needs: investigate,
+        name: 'admin-investigate-summary', panel: 'admin', path: '/admin/investigate',
         act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
     },
-    { name: 'admin-investigate', panel: 'admin', path: '/admin/investigate?q=198.51.100.7', needs: investigate },
+    { name: 'admin-investigate', panel: 'admin', path: '/admin/investigate?q=198.51.100.7' },
     { name: 'admin-internet-overview', panel: 'admin', path: '/admin/internet', internet: true },
     {
         name: 'admin-internet-target', panel: 'admin', internet: true, path: async (page) => {
@@ -337,7 +334,7 @@ const scenes: Scene[] = [
     { name: 'admin-audit-logs', panel: 'admin', path: '/admin/audit-logs' },
     { name: 'admin-platform-settings', panel: 'admin', path: '/admin/platform-settings' },
     { name: 'admin-optional-features', panel: 'admin', path: '/admin/optional-features', act: async (page) => { await page.getByText('Verify crawlers', { exact: true }).click(); } },
-    { name: 'admin-settings-crawlers', panel: 'admin', path: '/admin/platform-settings#settings-crawlers', needs: crawlers, act: (page) => showSettings(page, 'crawlers') },
+    { name: 'admin-settings-crawlers', panel: 'admin', path: '/admin/platform-settings#settings-crawlers', act: (page) => showSettings(page, 'crawlers') },
     { name: 'admin-assistant-settings', panel: 'admin', path: '/admin/assistant-settings' },
     { name: 'admin-notifications', panel: 'admin', path: '/admin/notifications' },
 ];
@@ -368,7 +365,7 @@ test.afterEach(async ({ browser }, info) => {
         await setPlatform(browser, scene.needs, false);
     }
     if (scene?.internet && info.status !== 'skipped') {
-        internetOff();
+        internetReset();
     }
 });
 
@@ -378,6 +375,8 @@ for (const scene of scenes) {
         test.setTimeout(180_000);
         // The assistant screens exist only with the assistant fixture: run the captures with CDNF_BROWSER_ASSISTANT=true.
         test.skip(['app-assistant', 'admin-assistant'].includes(scene.name) && process.env.CDNF_BROWSER_ASSISTANT !== 'true', 'needs CDNF_BROWSER_ASSISTANT=true');
+        // A domain user's summary is a quiet day without the analytics fixture, and the handbook shows a busy one.
+        test.skip(scene.name === 'app-investigate-summary' && process.env.CDNF_BROWSER_ANALYTICS_DATA !== 'true', 'needs CDNF_BROWSER_ANALYTICS_DATA=true');
         const scheme = info.project.name.startsWith('dark') ? 'dark' : 'light';
         if (scene.needs) {
             await setPlatform(browser, scene.needs, true);
