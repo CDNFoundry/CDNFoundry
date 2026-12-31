@@ -438,26 +438,89 @@ local function record_security_event(reason)
 end
 
 -- The answer for a response the edge itself refuses or cannot complete: one small neutral page for a browser, a short JSON body for any
--- other client, no body for HEAD, never cached. It names no product, project, vendor or runtime and carries no version, address,
--- rule or topology. The reference is the request identifier, the same value the visitor receives in the public header.
-M.EDGE_PAGES = {
-    [400] = {"Bad request", "The request could not be understood."}, [403] = {"Access denied", "This request was not allowed."},
-    [404] = {"Not found", "There is nothing at this address."}, [405] = {"Method not allowed", "This address does not accept that request method."},
-    [408] = {"Request timeout", "The request took too long to arrive. Try again."}, [413] = {"Request too large", "The request is larger than this site accepts."},
-    [414] = {"Address too long", "The address in the request is too long."}, [421] = {"Unknown site", "This address is not served here."},
-    [429] = {"Too many requests", "Too many requests were sent. Wait a moment and try again."}, [431] = {"Request headers too large", "The request headers are larger than this site accepts."},
-    [500] = {"Something went wrong", "The request could not be completed. Try again shortly."}, [502] = {"Site unavailable", "The site could not be reached. Try again shortly."},
-    [503] = {"Temporarily unavailable", "This site cannot answer right now. Try again shortly."}, [504] = {"Site did not answer", "The site took too long to answer. Try again shortly."},
-}
+-- other client, no body for HEAD, never cached. It names no product, project, vendor or runtime and carries no version, edge or origin
+-- address, rule or topology. The reference is the request identifier, the same value the visitor receives in the public header.
+-- The words are in edge_pages.lua.
+M.EDGE_PAGES = require "edge_pages"
+
+-- The one look of every page the edge writes: the site's name, one large line, a short explanation, and a strip with what the visitor
+-- can send to the site owner. The colors keep at least 4.5:1 in both schemes.
+M.PAGE_STYLE = table.concat({
+    ':root{color-scheme:light dark;--bg:#fff;--ink:#14213a;--muted:#55607a;--line:#dbe1ec;--tint:#f3f6fb;--accent:#1a4fb4;--hover:#153f90;--on:#fff}',
+    '@media (prefers-color-scheme:dark){:root{--bg:#10141c;--ink:#e9edf5;--muted:#a3adc2;--line:#2b3445;--tint:#19202c;--accent:#8fb3ff;--hover:#b0c9ff;--on:#10141c}}',
+    '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;grid-template-rows:1fr auto;background:var(--bg);color:var(--ink);font:1.0625rem/1.55 system-ui,"Segoe UI",sans-serif}',
+    'main{width:100%;max-width:64rem;padding:12vh 8vw 3rem}p{margin:0;max-width:38rem;overflow-wrap:anywhere}.site{margin-bottom:1rem;color:var(--muted);font-size:1rem;font-weight:600}',
+    '.code{color:var(--accent);font-size:clamp(2.5rem,8vw,4.75rem);font-weight:700;line-height:1;letter-spacing:-.03em}h1{margin:.75rem 0 .5rem;font-size:2rem;line-height:1.2;letter-spacing:-.01em}',
+    '.hint{margin-top:.5rem;color:var(--muted);font-size:1rem}footer{padding:1.15rem 8vw;border-top:1px solid var(--line);background:var(--tint)}',
+    'dl{display:flex;flex-wrap:wrap;gap:.9rem 2.5rem;margin:0;font-size:.875rem}dt{color:var(--muted)}dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}',
+    '@media (max-width:36rem){main{padding:3.5rem 1.25rem 2rem}footer{padding:1.15rem 1.25rem}h1{font-size:1.6rem}dl{flex-direction:column}}',
+    -- Joined scripts break apart with letter spacing.
+    '[dir=rtl] h1{letter-spacing:0}',
+})
+
+-- The loopback server behind the cache. Only the cell itself can connect to it, so the headers the cell sends along are its own.
+function M.on_origin_hop() return ngx.var.server_port == "9081" end
+
+-- The visitor's own address, as the rules and the logs see it. A refusal can come before the request phase resolved it, so it is
+-- resolved here then. On the hop to the origin the connection is the cell's own, and the address is the one the cell sent along.
+function M.visitor_address()
+    local address
+    if M.on_origin_hop() then address = ngx.var.http_x_cdn_client_address or "-" else address = ngx.var.cdn_client_ip end
+    if not address or address == "" then
+        address = ngx.var.remote_addr or ""
+        local resolved, config = pcall(M.served_config)
+        if resolved and config and type(config.security) == "table" then
+            local found, client = pcall(M.client_address, config.security)
+            if found then address = client end
+        end
+    end
+    -- Only the characters of an address ever reach the page.
+    return #address <= 45 and address:find("^[%x%.:]+$") and address or nil
+end
+
+-- English, or the language of the visitor's country when the domain or its platform default asks for it.
+function M.page_language()
+    local resolved, config = pcall(M.served_config)
+    local settings = resolved and config and config.settings
+    if type(settings) ~= "table" or settings.localized_pages ~= true then return "en" end
+    local address = M.visitor_address()
+    local located, country = pcall(geoip.geography, address or "")
+    return M.EDGE_PAGES.language(located and country or nil, ngx.var.http_accept_language)
+end
+
+-- A whole page. The name in the request is the visitor's own input, so it is shown only when it has the characters of a hostname.
+function M.page(options)
+    local site = ngx.var.cdn_original_host
+    if not site or site == "" then site = M.request_host() end
+    local address = M.visitor_address()
+    local nonce, language, text = tostring(options.nonce), options.language, M.EDGE_PAGES.texts(options.language)
+    ngx.header["Content-Language"] = language
+    return table.concat({
+        '<!doctype html><html lang="', language, '" dir="', M.EDGE_PAGES.direction(language), '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<title>', options.title, '</title><meta name="robots" content="noindex"><style nonce="', nonce, '">', M.PAGE_STYLE, options.style or '', '</style></head><body><main>',
+        #site <= 253 and site:find("^[%w%.%-_]+$") and ('<p class="site">' .. site .. '</p>') or '',
+        options.main, '</main><footer><dl>',
+        address and ('<div><dt>' .. text.address .. '</dt><dd><bdi class="ip" dir="ltr">' .. address .. '</bdi></dd></div>') or '',
+        '<div><dt>', text.time, '</dt><dd><bdi class="time" dir="ltr">', os.date("!%Y-%m-%d %H:%M:%S UTC", ngx.time()), '</bdi></dd></div>',
+        options.reference and ('<div><dt>' .. text.reference .. '</dt><dd><bdi class="ref" dir="ltr">' .. tostring(options.reference) .. '</bdi></dd></div>') or '',
+        '</dl></footer>', options.script or '', '</body></html>',
+    })
+end
 
 function M.error_response(status, retry_after)
-    local entry = M.EDGE_PAGES[status] or {"Request not completed", "The request could not be completed."}
+    local accept = ngx.var.http_accept or ""
+    local html = accept:find("text/html", 1, true) ~= nil
+    -- A program reads the English message; only the page a person sees is translated.
+    local language = html and ngx.req.get_method() ~= "HEAD" and M.page_language() or "en"
+    local text = M.EDGE_PAGES.texts(language)
+    local entry = text[status] or text.other
+    -- The hop to the origin has an identifier of its own; the visitor's reference is the one the cell sent along.
     local reference = ngx.var.request_id
+    local outer = M.on_origin_hop() and ngx.var.http_x_cdn_request_id
+    if outer and #outer <= 64 and outer:find("^%w+$") then reference = outer end
     ngx.status = status
     ngx.header["Cache-Control"] = "no-store"
     if retry_after then ngx.header["Retry-After"] = tostring(math.max(1, math.ceil(retry_after))) end
-    local accept = ngx.var.http_accept or ""
-    local html = accept:find("text/html", 1, true) ~= nil
     if html then
         ngx.header["Content-Type"] = "text/html; charset=utf-8"
         ngx.header["Content-Security-Policy"] = "default-src 'none'; style-src 'nonce-" .. tostring(reference) .. "'"
@@ -466,16 +529,10 @@ function M.error_response(status, retry_after)
     end
     if ngx.req.get_method() ~= "HEAD" then
         if html then
-            ngx.print(table.concat({
-                '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-                '<title>', entry[1], '</title><meta name="robots" content="noindex">',
-                '<style nonce="', tostring(reference), '">body{margin:0;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;background:#fff;color:#1a1a1a}',
-                'main{max-width:30rem;padding:1.5rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}.ref{color:#595959;font-size:.875rem}',
-                '@media (prefers-color-scheme:dark){body{background:#141414;color:#ececec}.ref{color:#a8a8a8}}</style></head><body><main>',
-                '<h1>', entry[1], '</h1><p>', entry[2], '</p>',
-                reference and ('<p class="ref">Reference: ' .. tostring(reference) .. '</p>') or '',
-                '</main></body></html>',
-            }))
+            local hint = status == 403 and text.mistake or status >= 500 and text.repeated or nil
+            ngx.print(M.page({language = language, title = entry[1], nonce = reference, reference = reference, main = table.concat({
+                '<p class="code">', tostring(status), '</p><h1>', entry[1], '</h1><p>', entry[2], '</p>', hint and ('<p class="hint">' .. hint .. '</p>') or '',
+            })}))
         else
             ngx.print(cjson.encode({error = "request_not_completed", status = status, message = entry[2], reference = reference}))
         end
@@ -741,48 +798,46 @@ end
 -- takes too long, and offers Try again from the keyboard. It returns only by reloading the page that was asked for, and it stops
 -- instead of looping when the browser did not keep the token cookie of a check it just passed.
 local function challenge_page(seed, nonce, bits)
-    return table.concat({
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-        '<title>Checking your browser</title><meta name="robots" content="noindex">',
-        '<style nonce="', nonce, '">body{margin:0;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;background:#fff;color:#1a1a1a}',
-        'main{max-width:30rem;width:100%;box-sizing:border-box;padding:1.5rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}',
-        'progress{display:block;width:100%;height:.5rem;margin:1rem 0;accent-color:#1a56db}',
-        'button{font:inherit;padding:.5rem 1rem;margin-top:.5rem;border:1px solid #1a56db;border-radius:.375rem;background:#1a56db;color:#fff;cursor:pointer}',
-        'button:hover{background:#1e429f;border-color:#1e429f}button:active{transform:translateY(1px)}button:focus-visible{outline:3px solid #1a56db;outline-offset:2px}[hidden]{display:none!important}',
+    local language = M.page_language()
+    local text, words = M.EDGE_PAGES.texts(language), {}
+    for _, name in ipairs({"wait", "checking", "confirming", "done", "failed", "refused", "unreachable", "slow", "not_kept", "cookies"}) do words[name] = text[name] end
+    return M.page({language = language, title = text.check, nonce = nonce, reference = ngx.var.request_id, style = table.concat({
+        'h1{margin-top:0;font-size:clamp(2.2rem,6vw,3.6rem)}progress{display:block;width:100%;max-width:38rem;height:.75rem;margin-top:1.5rem;accent-color:var(--accent)}',
+        'button{font:inherit;padding:.6rem 1.25rem;margin-top:1.25rem;border:1px solid var(--accent);border-radius:.375rem;background:var(--accent);color:var(--on);cursor:pointer}',
+        'button:hover{background:var(--hover);border-color:var(--hover)}button:active{transform:translateY(1px)}button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}',
         '@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}',
-        '@media (prefers-color-scheme:dark){body{background:#141414;color:#ececec}progress{accent-color:#7aa2f7}',
-        'button{background:#7aa2f7;border-color:#7aa2f7;color:#141414}button:hover{background:#a4c1fa;border-color:#a4c1fa}button:focus-visible{outline-color:#7aa2f7}}</style></head><body><main>',
-        '<h1>Checking your browser</h1>',
+    }), main = table.concat({
+        -- The script replaces the heading at once; it stays only where no script runs.
+        '<h1 id="title">', text.script, '</h1>',
         '<p id="status" role="status" aria-live="polite"></p>',
-        '<progress id="progress" max="100" value="0" aria-label="Progress of the check" hidden></progress>',
-        '<p id="problem" role="alert" hidden></p><button id="retry" type="button" hidden>Try again</button>',
-        '<noscript><p>This site is handling a flood of requests and needs JavaScript to confirm that a person is visiting. ',
-        'Turn JavaScript on and reload, or contact the site owner.</p></noscript>',
+        '<progress id="progress" max="100" value="0" aria-label="', text.progress, '" hidden></progress>',
+        '<p id="problem" role="alert" hidden></p><button id="retry" type="button" hidden>', text.retry, '</button>',
+        '<noscript><p>', text.script_text, '</p></noscript>',
+    }), script = table.concat({
         '<script id="solver" nonce="', nonce, '">', CHAL.solver_source(), '</script>',
-        '<script nonce="', nonce, '">(function(){var seed="', seed, '",bits=', tostring(bits), ',started=Date.now(),',
+        '<script nonce="', nonce, '">(function(){var seed="', seed, '",bits=', tostring(bits), ',text=', cjson.encode(words), ',started=Date.now(),',
         'status=document.getElementById("status"),bar=document.getElementById("progress"),problem=document.getElementById("problem"),',
-        'retry=document.getElementById("retry"),done=false,workers=[],tried=0,expected=Math.pow(2,bits),timer=0,KEY="chk-passed";',
+        'retry=document.getElementById("retry"),title=document.getElementById("title"),done=false,workers=[],tried=0,expected=Math.pow(2,bits),timer=0,KEY="chk-passed";',
         'function stop(){workers.forEach(function(w){w.terminate()});workers=[]}',
         'function again(){try{sessionStorage.removeItem(KEY)}catch(e){}location.reload()}',
-        'function show(text,action){stop();done=true;clearTimeout(timer);bar.hidden=true;status.textContent="";problem.textContent=text;',
+        'function show(message,action){stop();done=true;title.textContent=text.failed;clearTimeout(timer);bar.hidden=true;status.textContent="";problem.textContent=message;',
         'problem.hidden=false;retry.hidden=false;retry.onclick=action;retry.focus()}',
         'function progress(n){tried+=n;var p=Math.min(95,Math.round(100*(1-Math.exp(-tried/expected))));if(p>bar.value)bar.value=p}',
-        'function send(counter){problem.hidden=true;retry.hidden=true;bar.hidden=false;status.textContent="Confirming with the site.";',
+        'function send(counter){title.textContent=text.wait;problem.hidden=true;retry.hidden=true;bar.hidden=false;status.textContent=text.confirming;',
         'var abort=window.AbortController?new AbortController():null,wait=setTimeout(function(){if(abort)abort.abort()},10000);',
         'fetch("', CHALLENGE_PATH, '",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},credentials:"same-origin",',
         'body:"seed="+encodeURIComponent(seed)+"&counter="+counter,signal:abort?abort.signal:undefined})',
-        '.then(function(r){clearTimeout(wait);if(r.ok){bar.value=100;status.textContent="Done. Opening the site.";',
+        '.then(function(r){clearTimeout(wait);if(r.ok){bar.value=100;status.textContent=text.done;',
         'try{sessionStorage.setItem(KEY,String(Date.now()))}catch(e){}location.reload()}',
-        'else{show("The site did not accept the check. Choose Try again to start a new one.",again)}},',
-        'function(){clearTimeout(wait);show("The check could not reach the site. Check your connection, then choose Try again.",',
+        'else{show(text.refused,again)}},',
+        'function(){clearTimeout(wait);show(text.unreachable,',
         'function(){if(Date.now()-started<', tostring((CHALLENGE_SEED_SECONDS - 30) * 1000), '){send(counter)}else{again()}})})}',
         'function finish(counter){if(done)return;done=true;clearTimeout(timer);stop();send(counter)}',
         'var passed=0;try{passed=+sessionStorage.getItem(KEY)||0}catch(e){}',
-        'if(!navigator.cookieEnabled){show("This check needs cookies. Allow cookies for this site, then choose Try again.",again);return}',
-        'if(passed&&Date.now()-passed<60000){show("Your browser did not keep the result of the check, so the site asked again. ',
-        'Allow cookies for this site, then choose Try again.",again);return}',
-        'status.textContent="This takes a few seconds. The page continues on its own.";bar.hidden=false;',
-        'timer=setTimeout(function(){show("This is taking longer than it should. Choose Try again to start a new check.",again)},30000);',
+        'if(!navigator.cookieEnabled){show(text.cookies,again);return}',
+        'if(passed&&Date.now()-passed<60000){show(text.not_kept,again);return}',
+        'title.textContent=text.wait;status.textContent=text.checking;bar.hidden=false;',
+        'timer=setTimeout(function(){show(text.slow,again)},30000);',
         -- The work is split over a few workers so the page stays responsive and a phone with several cores uses them; if a worker cannot
         -- start, the page's own thread does the same search in short slices.
         'function inline(){var next=0,slice=function(){if(done)return;var c=window.chkSolver.search(seed,bits,next,1,5000);next+=5000;',
@@ -792,8 +847,8 @@ local function challenge_page(seed, nonce, bits)
         'for(var i=0;i<count;i++){var worker=new Worker(url);worker.onmessage=function(e){if(e.data&&e.data.tried){progress(e.data.tried)}else if(e.data){finish(e.data.found)}};',
         'worker.onerror=function(){if(!done&&workers.length){stop();inline()}};',
         'workers.push(worker);worker.postMessage({seed:seed,bits:bits,start:i,step:count})}}',
-        'catch(e){workers=[];inline()}})();</script></main></body></html>',
-    })
+        'catch(e){workers=[];inline()}})();</script>',
+    })})
 end
 
 -- The solver the challenge page runs, read once from the image. A cell without the file cannot serve a challenge page, so the failure
@@ -1615,6 +1670,8 @@ local function client_address(security)
     end
     return entries[1] or remote
 end
+
+M.client_address = client_address
 
 local function geography(ip)
     return geoip.geography(ip)

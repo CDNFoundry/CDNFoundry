@@ -73,7 +73,7 @@ def check_family(visitors: base.Visitors, family: int) -> None:
     assert gained(811, "listed_network_log") == 1
 
     refused = get("block.listed.test", True)
-    assert refused["status"] == 403 and "Checking your browser" not in refused["body"], refused
+    assert refused["status"] == 403 and "Please be patient" not in refused["body"], refused
     assert gained(812, "listed_network_block") == 1
     assert get("block.listed.test", True, path="/allowed")["status"] == 404, "the domain's own allow rule comes first"
     assert get("block.listed.test", True, SEARCH)["status"] == 200, "a verified crawler is never acted on"

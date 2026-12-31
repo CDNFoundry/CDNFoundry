@@ -110,6 +110,8 @@ COPY docker/nginx/origin-proxy.conf /etc/nginx/origin-proxy.conf
 COPY docker/openresty/runtime.lua /etc/cdnfoundry/runtime.lua
 COPY docker/openresty/runtime_store.lua /etc/cdnfoundry/runtime_store.lua
 COPY docker/openresty/geoip.lua /etc/cdnfoundry/geoip.lua
+COPY docker/openresty/edge_pages.lua /etc/cdnfoundry/edge_pages.lua
+COPY docker/openresty/edge_pages_short.lua /etc/cdnfoundry/edge_pages_short.lua
 COPY docker/openresty/cache_key.lua /etc/cdnfoundry/cache_key.lua
 COPY docker/openresty/waf_body.lua /etc/cdnfoundry/waf_body.lua
 COPY docker/openresty/safe_upload.lua /etc/cdnfoundry/safe_upload.lua

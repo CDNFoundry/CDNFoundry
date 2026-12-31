@@ -171,7 +171,7 @@ def data_set() -> dict:
 
 
 def challenged(answer: dict) -> bool:
-    return answer["status"] == 403 and "Checking your browser" in answer["body"]
+    return answer["status"] == 403 and "Please be patient" in answer["body"]
 
 
 def leading_zero_bits(digest: bytes) -> int:
@@ -219,7 +219,7 @@ def check_family(visitors: Visitors, family: int) -> None:
     assert challenged(get("log.crawler.test", False, SEARCH))
     assert gained(801, "crawler_false") == 1
     refused = get("block.crawler.test", False, SEARCH)
-    assert refused["status"] == 403 and "Checking your browser" not in refused["body"], refused
+    assert refused["status"] == 403 and "Please be patient" not in refused["body"], refused
     assert gained(802, "crawler_false_block") == 1
     # 404 is the origin's answer for a path it does not have: the request reached it.
     assert get("block.crawler.test", False, SEARCH, "/allowed")["status"] == 404, "the domain's own allow rule comes first"
@@ -255,7 +255,7 @@ def check_family(visitors: Visitors, family: int) -> None:
     limited = [get("rules.crawler.test", True, SEARCH, "/limited", source)["status"] for _ in range(5)]
     assert limited[:3] == [404, 404, 404] and set(limited[3:]) == {429}, limited
     attack = get("rules.crawler.test", True, SEARCH, "/?q=%3Cscript%3Ealert(1)%3C/script%3E")
-    assert attack["status"] == 403 and "Checking your browser" not in attack["body"], attack
+    assert attack["status"] == 403 and "Please be patient" not in attack["body"], attack
     print(f"IPv{family}: true, false and unknown visitors behaved as documented")
 
 

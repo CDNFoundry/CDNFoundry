@@ -13,6 +13,9 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/e2e"))
+from mmdb_fixture import write_mmdb  # noqa: E402
+
 IMAGE = os.environ.get("CDNF_CHALLENGE_IMAGE", "cdnfoundry/edge-runtime:challenge-browser")
 NETWORK = "cdnf-challenge-browser"
 ORIGIN = "cdnf-challenge-browser-origin"
@@ -68,9 +71,16 @@ def main() -> None:
         refused = {**plain, "domain": "refused.localhost", "domain_id": 802, "origin": {**config["origin"], "port": 81}}
         slow = {**plain, "domain": "slow.localhost", "domain_id": 803, "origin": {**config["origin"], "host": slow_ip, "response_timeout_ms": 1000}}
         maintenance = {**plain, "domain": "maintenance.localhost", "domain_id": 804, "settings": {"enabled": False}}
+        # The visitor's country comes from the address a trusted proxy forwards, so a test chooses it with a header.
+        country = {**config, "domain": "country.localhost", "domain_id": 805, "settings": {"enabled": True, "localized_pages": True},
+                   "security": {**config["security"], "trusted_proxy_cidrs": ["0.0.0.0/0"]}}
+        geography = temporary / "geography.mmdb"
+        write_mmdb(geography, {f"198.51.100.{number}": {"country": {"iso_code": code}, "continent": {"code": continent}}
+                               for number, (code, continent) in enumerate((("DE", "EU"), ("CH", "EU"), ("SA", "AS"), ("US", "NA"), ("JP", "AS"), ("IR", "AS"), ("SE", "EU")), 1)}, "GeoLite2-City")
+        geography.chmod(0o644)
         runtime = temporary / "runtime.json"
         runtime.write_text(json.dumps({"schema_version": 1, "sequence": 1, "generation_id": "challenge-browser-1", "certificates": {},
-                                       "hosts": {HOSTNAME: config, "refused.localhost": refused, "slow.localhost": slow, "maintenance.localhost": maintenance}}))
+                                       "hosts": {HOSTNAME: config, "refused.localhost": refused, "slow.localhost": slow, "maintenance.localhost": maintenance, "country.localhost": country}}))
         runtime.chmod(0o644)
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", f"/CN={HOSTNAME}", "-keyout", str(temporary / "tls.key"), "-out", str(temporary / "tls.crt"))
         for item in (temporary / "tls.key", temporary / "tls.crt"):
@@ -79,6 +89,7 @@ def main() -> None:
             run("docker", "run", "-d", "--name", name, "--network", NETWORK, "-p", f"127.0.0.1:{port}:8080",
                 "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", "EDGE_STATUS_TOKEN=browser",
                 "-e", f"EDGE_CHALLENGE_BITS={bits}", "-e", f"EDGE_CHALLENGE_MAX_BITS={cap}",
+                "-e", "GEOIP_DATABASE=/run/edge/geography.mmdb", "-v", f"{geography}:/run/edge/geography.mmdb:ro",
                 "-v", f"{runtime}:/var/lib/cdnfoundry/runtime/active.json:ro", "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
                 "--tmpfs", "/var/cache/nginx:rw,noexec,nosuid,size=64m,mode=0777", IMAGE)
         deadline = time.monotonic() + 90

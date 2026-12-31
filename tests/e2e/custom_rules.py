@@ -293,7 +293,7 @@ def qualify(directory: pathlib.Path) -> None:
     html = "Accept: text/html"
     expect(get("challenge.example", "/open"), 200)
     code, head, body = get("challenge.example", "/members", html)
-    assert code == 403 and "Checking your browser" in body, (code, head)
+    assert code == 403 and "Please be patient" in body, (code, head)
     expect(get("challenge.example", "/members", "Accept: */*"), 403, "challenge_required")
     seed = re.search(r'var seed="([0-9a-z.]+)"', body).group(1)
     code, head, _ = get("challenge.example", "/.cdnf/challenge", method="POST", data=f"seed={seed}&counter={runtime.solve_challenge(seed, int(seed.split(".")[3]))}")
@@ -359,7 +359,7 @@ def qualify(directory: pathlib.Path) -> None:
     for _ in range(2):
         expect(get("ratechallenge.example", "/members", "Accept: text/html", f"Cookie: x={_}"), 200)
     code, head, body = get("ratechallenge.example", "/members", "Accept: text/html")
-    assert code == 403 and "Checking your browser" in body, (code, head)
+    assert code == 403 and "Please be patient" in body, (code, head)
     # the mitigation lasts its duration and the client then starts again with a fresh allowance
     time.sleep(11)
     expect(get("ratepath.example", "/limited"), 200)
@@ -394,7 +394,7 @@ def qualify(directory: pathlib.Path) -> None:
     expect(get("uapreset.example", "/", "User-Agent: Mozilla/5.0 Firefox"), 200)
     expect(get("uapreset.example", "/"), 403, "challenge_required")                                        # the test client is curl, so it is challenged
     code, head, body = get("uapreset.example", "/", "Accept: text/html")
-    assert code == 403 and "Checking your browser" in body, (code, head)
+    assert code == 403 and "Please be patient" in body, (code, head)
 
     # platform rulesets run before the domain's own rules: the block holds on both domains, even where a domain rule would allow it
     platform_reason = "platform_rule_block"

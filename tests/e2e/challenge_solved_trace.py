@@ -26,7 +26,7 @@ CELL, ORIGIN = "cdnf-e2e-challenge-solved", "cdnf-e2e-challenge-solved-origin"
 def page_of(ip: str) -> str:
     """The challenge page a new visitor gets: it must carry no product name, and must post to the neutral path."""
     status, _, page = request(ip, "198.51.100.12")
-    assert status == 403 and "Checking your browser" in page and "/.chk/verify" in page, (status, page[:200])
+    assert status == 403 and "Please be patient" in page and "/.chk/verify" in page, (status, page[:200])
     assert not re.search(r"cdnf|cdnfoundry|foundry", page, re.IGNORECASE), "the challenge page names the product"
     return ""
 

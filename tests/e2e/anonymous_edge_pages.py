@@ -72,7 +72,10 @@ def check(label: str, status: int, response, accept: str, method: str = "GET") -
     elif accept == API:
         assert headers["content-type"].startswith("application/json") and json.loads(body)["status"] == status, (label, body)
     else:
-        assert headers["content-type"].startswith("text/html") and "<h1>" in body and "Reference: " in body, (label, body[:300])
+        assert headers["content-type"].startswith("text/html") and "<h1>" in body and re.search(r'class="ref" dir="ltr">[0-9a-f]{32}<', body), (label, body[:300])
+        assert re.search(r'class="time" dir="ltr">\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC<', body) and f'class="code">{status}<' in body, (label, body[-600:])
+        if "edge-ray" in headers:
+            assert f'class="ref" dir="ltr">{headers["edge-ray"]}<' in body, f"{label}: the reference is not the request identifier"
     assert "server" not in headers, (label, headers)
 
 
@@ -87,6 +90,10 @@ def main() -> None:
         "refused.pages.test": domain("refused.pages.test", 822, ok_ip),
         "slow.pages.test": domain("slow.pages.test", 823, slow_ip),
     }
+    hosts["proxied.pages.test"] = domain("proxied.pages.test", 825, ok_ip, block)
+    hosts["proxied.pages.test"]["security"]["trusted_proxy_cidrs"] = ["0.0.0.0/0"]
+    hosts["full.pages.test"] = domain("full.pages.test", 826, ok_ip)
+    hosts["full.pages.test"]["security"]["limits"]["origin_max_connections"] = 0
     hosts["refused.pages.test"]["origin"]["port"] = 81  # nothing listens there: the connection is refused
     run("docker", "rm", "-f", STALE_ORIGIN, check=False)
     run("docker", "run", "-d", "--name", STALE_ORIGIN, "--network", NETWORK, "nginx:1.30.3-alpine")
@@ -116,7 +123,7 @@ def main() -> None:
         (temporary / "nginx.conf").write_text(main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json if=$cdn_log_weight;", "access_log /dev/stdout edge_json;"))
         (temporary / "nginx.conf").chmod(0o644)
         # The working-tree configuration and runtime replace the image's, so the audit runs the code under change.
-        mounts = {"docker/openresty/runtime.lua": "/etc/cdnfoundry/runtime.lua", "docker/openresty/challenge_solver.js": "/etc/cdnfoundry/challenge_solver.js",
+        mounts = {"docker/openresty/runtime.lua": "/etc/cdnfoundry/runtime.lua", "docker/openresty/edge_pages.lua": "/etc/cdnfoundry/edge_pages.lua", "docker/openresty/edge_pages_short.lua": "/etc/cdnfoundry/edge_pages_short.lua", "docker/openresty/challenge_solver.js": "/etc/cdnfoundry/challenge_solver.js",
                   "docker/nginx/edge-runtime.conf": "/etc/nginx/conf.d/default.conf", "docker/nginx/proxy-cache.conf": "/etc/nginx/proxy-cache.conf",
                   "docker/nginx/cache-upstream.conf": "/etc/nginx/cache-upstream.conf"}
         arguments = ["-v", f"{temporary / 'nginx.conf'}:/usr/local/openresty/nginx/conf/nginx.conf:ro"]
@@ -147,6 +154,24 @@ def main() -> None:
                 check(f"slow origin {accept}", 504, call(ip, "slow.pages.test", "/x", accept=accept), accept)
             check("block HEAD", 403, call(ip, "ok.pages.test", "/blocked", "HEAD"), HTML, "HEAD")
             check("refused HEAD", 502, call(ip, "refused.pages.test", "/y", "HEAD"), HTML, "HEAD")
+            # The visitor reads their own address and the site's name. A name with other characters is left out, never written into the page.
+            gateway = json.loads(run("docker", "inspect", CELL).stdout)[0]["NetworkSettings"]["Networks"][NETWORK]["Gateway"]
+            for label, response in {"block": call(ip, "ok.pages.test", "/blocked"), "unknown host": call(ip, "nobody.pages.test", "/"), "origin": call(ip, "refused.pages.test", "/x"),
+                                    "method": call(ip, "ok.pages.test", "/", "PUT")}.items():
+                assert f'class="ip" dir="ltr">{gateway}<' in response[2] and '.pages.test</p>' in response[2], (label, response[2][-900:])
+            for family, own in (("4", "127.0.0.1"), ("6", "::1")):
+                assert f'class="ip" dir="ltr">{own}<' in curl([], "refused.pages.test", "/p", 8080, family)[2], f"IPv{family}"
+            forged = call(ip, "ok.pages.test", "/blocked", headers={"X-Forwarded-For": "198.51.100.9", "X-CDN-Client-Address": "198.51.100.9"})
+            assert "198.51.100.9" not in forged[2], forged[2][-600:]
+            # Behind a proxy the domain trusts, the address is the one that proxy forwards, as in the rules and the logs.
+            behind = call(ip, "proxied.pages.test", "/blocked", headers={"X-Forwarded-For": "2001:db8::9"})
+            assert behind[0] == 403 and 'class="ip" dir="ltr">2001:db8::9<' in behind[2], behind[2][-600:]
+            injected = call(ip, "<b>x.pages.test", "/")
+            assert injected[0] in (400, 421) and "<b>" not in injected[2], injected[2][-600:]
+            # No free connection to the origin is refused on the hop behind the cache; the visitor still sees their own address and reference.
+            full = call(ip, "full.pages.test", "/x")
+            check("origin without capacity", 503, full, HTML)
+            assert f'class="ip" dir="ltr">{gateway}<' in full[2], full[2][-600:]
             retry = call(ip, "ok.pages.test", "/", "PUT")
             assert retry[0] == 405
 
