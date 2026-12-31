@@ -292,6 +292,10 @@ class InternetIntelligenceTest extends TestCase
         $this->answers = ['api.routeviews.org/guest/prefix/193.0.4.0/24' => [$this->routeViews('193.0.0.0/21', 64500)]];
         $views = app(RoutingSources::class)->read('routeviews', '193.0.4.0/24');
         $this->assertSame(['not_announced', '193.0.0.0/21', []], [$views['state'], $views['covering_prefix'], $views['origins']]);
+        // An address is asked about as the smallest network and answered with the one that routes it.
+        $this->answers = ['api.routeviews.org/guest/prefix/193.0.6.139/32' => [$this->routeViews('193.0.0.0/21', 64500)]];
+        $views = app(RoutingSources::class)->read('routeviews', '193.0.6.139');
+        $this->assertSame(['announced', '193.0.0.0/21', [64500]], [$views['state'], $views['resource'], $views['origins']]);
     }
 
     public function test_an_empty_routing_table_is_believed_only_while_it_is_current(): void

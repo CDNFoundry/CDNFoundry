@@ -105,13 +105,15 @@ class RoutingSources
 
     private function routeViewsNetwork(string $resource): array
     {
-        $rows = $this->source->json(self::ROUTEVIEWS."prefix/{$resource}") ?? [];
+        // It takes a network only, so an address is asked about as the smallest one.
+        $asked = str_contains($resource, '/') ? $resource : $resource.(str_contains($resource, ':') ? '/128' : '/32');
+        $rows = $this->source->json(self::ROUTEVIEWS."prefix/{$asked}") ?? [];
         if (! array_is_list($rows)) {
             throw new PublicSourceException('not_readable');
         }
         $rows = array_values(array_filter($rows, fn (mixed $row): bool => is_array($row) && self::isNetwork($row['prefix'] ?? null)));
         // An address is answered with the network that covers it; a network that is not announced is answered with a wider one.
-        $network = str_contains($resource, '/') ? $resource : ($rows[0]['prefix'] ?? $resource.(str_contains($resource, ':') ? '/128' : '/32'));
+        $network = str_contains($resource, '/') ? $resource : ($rows[0]['prefix'] ?? $asked);
         $exact = array_values(array_filter($rows, fn (array $row): bool => $row['prefix'] === $network));
         $peers = $roas = $states = [];
         foreach ($exact as $row) {
