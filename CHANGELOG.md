@@ -131,6 +131,11 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **An edge takes new configuration while a domain changes its cell.** When a cell was missing for a moment, for example while the
+  containers of an edge restarted, a domain changed in that moment got another cell. The edge then refused every new configuration.
+  It now sends the domain to one cell until the move is done, and a cell that is missing for less than three minutes keeps its domains.
+- **Origin checks work on an edge installed without Fleet.** The edge agent looked for the check worker only when `EDGE_PROBE_SOCKET`
+  was set, which the manual guide did not say. The path is now the default.
 - **The Paths tab of Response time says why it has no data** when the time range or the number of domains does not allow it, instead of
   "No requests measured".
 - **Copy buttons for a new token and a signing secret** copied nothing. They now copy the value and say so, or say that the copy failed.
