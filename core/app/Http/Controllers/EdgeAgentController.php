@@ -464,7 +464,9 @@ class EdgeAgentController extends Controller
             $edge->cells()->where('name', $cell['name'])->limit(1)->update(['status' => $cell['status'], 'capacity' => $cell['capacity']]);
         }
         $reportedNames = collect($data['cells'])->pluck('name');
-        $edge->cells()->whereNotIn('name', $reportedNames)->whereNotNull('edge_pool_id')->update(['status' => 'degraded', 'capacity' => null]);
+        // A cell that stopped reporting keeps the time it was missed first, so a short restart does not move its domains.
+        $edge->cells()->whereNotIn('name', $reportedNames)->whereNotNull('edge_pool_id')->where(fn ($cell) => $cell->where('status', '!=', 'degraded')->orWhereNull('capacity->missing_since'))
+            ->update(['status' => 'degraded', 'capacity' => json_encode(['missing_since' => now()->toIso8601String()])]);
         $edge->cells()->whereNotIn('name', $reportedNames)->whereNull('edge_pool_id')->update(['status' => 'stopped', 'capacity' => null]);
         foreach (collect($longRate)->filter(fn ($entry): bool => is_array($entry) && is_string($entry['cell'] ?? null) && $knownCells->has($entry['cell']))->groupBy('cell') as $cellName => $entries) {
             LongWindowRateLimits::record($edge->id, (string) $cellName, $entries->all());

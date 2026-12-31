@@ -22,9 +22,13 @@ final class PlanDomainEdgeCells
         $planned = collect();
 
         foreach ($edges as $edge) {
+            // A degraded cell takes no new domain. It keeps the ones it has while it only restarts: a move would throw their cache away.
+            $assigned = DomainEdgeCell::query()->where('domain_id', $domain->id)->where('edge_id', $edge->id)->get()
+                ->flatMap(fn (DomainEdgeCell $row): array => [$row->active_cell_id, $row->target_cell_id])->filter()->all();
             $candidates = $edge->cells()->where('edge_pool_id', $target->id)->where('drained', false)
                 ->whereHas('edge.poolEndpoints', fn ($endpoints) => $endpoints->where('edge_pool_id', $target->id))
-                ->whereNotIn('status', ['degraded', 'drained', 'stopped'])->orderBy('id')->get();
+                ->whereNotIn('status', ['drained', 'stopped'])->orderBy('id')->get()
+                ->filter(fn (EdgeCell $cell): bool => $cell->status !== 'degraded' || ($cell->restarting() && in_array($cell->id, $assigned, true)))->values();
             if ($candidates->isEmpty()) {
                 // A row that never became active has nothing to keep: clearing its target would leave no cell at all.
                 DomainEdgeCell::query()->where('domain_id', $domain->id)->where('edge_id', $edge->id)->whereNull('active_cell_id')->delete();

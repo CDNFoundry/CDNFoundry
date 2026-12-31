@@ -90,6 +90,13 @@ Both calls return `202 Accepted` with an operation ID. Only a proxied domain can
 
 Neither error withdraws the source. If a target stays unready, check the cell heartbeat status, endpoint readiness, artifact rejection, and the gateway candidate-rejection metrics. Never clear the source runtime by hand.
 
+## When a cell stops answering {#missing-cell}
+
+A cell that is missing from the edge's reports gets no new domain. The domains it has stay on it for three minutes, so a restart
+does not empty their cache. After that, a domain moves to another cell of the pool on the same edge the next time its configuration
+is published. During such a move both cells hold the domain, and the gateway sends its visitors to one of them: the cell that is ready,
+and of two ready cells the one that served it before.
+
 ## Where the state lives
 
 Placement uses durable rows in PostgreSQL. Edge snapshots, per-cell runtime files, gateway maps, and cache contents are derived and can be rebuilt. Adding unrelated domains or cells does not reshuffle valid assignments.
