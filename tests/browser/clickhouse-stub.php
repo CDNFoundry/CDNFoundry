@@ -173,6 +173,10 @@ if (str_contains($sql, '_quantiles')) {
     if (preg_match('/HAVING (\w+)_requests > 0/', $sql, $ranked) && ! in_array($ranked[1], ['total', 'ttfb', 'processing'], true)) {
         $groups = array_slice($groups, 0, 1);
     }
+    // The card reads the overall figures as the first row of its breakdown query.
+    if (str_contains($sql, 'GROUPING SETS')) {
+        echo json_encode(array_map(fn (): string => '', $groups[0]) + $timing(true), JSON_UNESCAPED_SLASHES)."\n";
+    }
     foreach ($groups as $index => $group) {
         echo json_encode($group + $timing($index === 0), JSON_UNESCAPED_SLASHES)."\n";
     }
