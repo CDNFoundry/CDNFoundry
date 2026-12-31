@@ -229,10 +229,29 @@ an install path, so every role a later item adds joins the review.
 
 ### FEAT-8: a fuller latency breakdown in the response time panel
 
-Status: **implemented on `dev`, three gates open**. Recorded and admitted on 2026-12-21.
-Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. Open gates: the rollup size limit and the 30-day panel time are **not met** (measured below); throughput of one cell at 0.5 CPU is not measured ([staging checks](../staging-checks.md)). Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
+Status: **done** on `dev` (2026-12-31); one measurement is left for [staging](../staging-checks.md). Recorded and admitted on 2026-12-21.
+Implementation: done (edge time to first byte column, narrow latency rollup pair, Vector validation, cell log field, eight measures with a Cache filter, split bar, and tooltips). Documentation: done (analytics guide, telemetry schema, both handbooks, OpenAPI, two screenshots; `make docs-check` passed). Automated and runtime: PHP feature tests, Vector tests, PHPStan, and the e2e scripts `response_time_breakdown.py`, `edge_latency_breakdown.py`, and `clickhouse_upgrade.py` passed. Browser: `response-time.spec.ts` passed in all four projects with regenerated snapshots; the full suite was not run. The rollup size limit and the 30-day panel time were missed on 26 December and are met since 31 December (both measured below); throughput of one cell at 0.5 CPU is not measured ([staging checks](../staging-checks.md)). Origin connect delay injection is not possible in the real-cell e2e, so that definition is covered on the ClickHouse side only.
 
-#### Measured on 26 December 2026
+#### Measured on 31 December 2026, after the change to histograms
+
+The percentile states were replaced by one histogram of counts for each row, and the card reads its overall figures and its breakdown
+with one query. Same check, same machine: `tests/e2e/latency_rollup_gates.py`.
+
+**Size: met.** The latency pair takes 24.1 % of the traffic rollups (limit 25 %), at scale 1.
+
+**Speed: met.** 30 days, 5,000 domains, every call three times, none failed. The limit is P95 under 1 s.
+
+| Scope | Calls | P50 | P95 | Slowest |
+| --- | --- | --- | --- | --- |
+| One domain | 144 | 107 ms | 138 ms | 276 ms |
+| Portfolio of 5,000 domains | 144 | 728 ms | 909 ms | 1,037 ms |
+| Whole platform | 144 | 565 ms | 765 ms | 869 ms |
+
+What it costs: a percentile can be up to about 10 % off, and the request counts of the card are estimates for a domain that keeps only a
+sample of its rows (they were exact for total time). `sampled_rows_parity.py` passed with that rule; the summary, traffic and usage
+figures of such a domain stay exact.
+
+#### Measured on 26 December 2026, before that change
 
 `tests/e2e/latency_rollup_gates.py` on a disposable ClickHouse on one 32-core development machine.
 

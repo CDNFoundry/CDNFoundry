@@ -20,7 +20,6 @@ admits it here, and the rules in `AGENTS.md` apply to every item.
 
 | Item | What is left |
 | --- | --- |
-| FEAT-8: response time breakdown | **Not met:** the latency rollups are 76 to 87 % of the traffic rollups (limit 25 %), and a 30-day view of 5,000 domains or the platform does not answer (limit 1 s at P95) |
 | FEAT-19: manual installation guide | On containers: a real upgrade, database failover, a standby, the distributed object store, the usage database, the packet filter, the shared cache and Lightning Stream |
 
 Then the release itself: the full check on `dev`, the README, a pull request into `main`, and the owner's signed tag.
