@@ -21,6 +21,7 @@ These are the project's internal records and plans for maintainers. They are not
 - [ml-waf-feasibility.md](security/ml-waf-feasibility.md)
 - [security-acceptance-thresholds.md](security/security-acceptance-thresholds.md)
 - [security-and-analytics-programme-record.md](security/security-and-analytics-programme-record.md)
+- [security-modernization-plan.md](security/security-modernization-plan.md)
 - [verified-crawler-sources.md](security/verified-crawler-sources.md)
 
 ## Dated qualification, performance and staging records
