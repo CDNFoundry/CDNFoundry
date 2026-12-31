@@ -51,7 +51,8 @@ def section(page: pathlib.Path, anchor: str) -> str:
 
 
 def fenced(text: str, language: str) -> list[str]:
-    return [re.sub(r"^ {3}", "", body, flags=re.M) for body in re.findall(r"^ *```" + language + r"\n(.*?)^ *```$", text, re.M | re.S)]
+    # A block inside a list item is indented with its fence, and only by as much.
+    return [re.sub("^" + indent, "", body, flags=re.M) for indent, body in re.findall(r"^( *)```" + language + r"\n(.*?)^ *```$", text, re.M | re.S)]
 
 
 def start_s3() -> None:

@@ -121,7 +121,8 @@ class Shell:
         return output
 
 
-def start_hosts(images: dict[str, str]) -> None:
+def start_hosts(images: dict[str, str], revision: str = "") -> None:
+    """Start the hosts of ADDRESSES with this working tree, or with the tree of a Git revision, in /opt/cdnfoundry."""
     names = [f"{name}.ops.example.com" for name in ("control", "edge-control", "telemetry", "grafana")]
     records = [f"--address=/{name}/{ADDRESSES['control']}" for name in names]
     blocked = [f"--address=/{name}/0.0.0.0" for name in ("letsencrypt.org", "zerossl.com", "pki.goog")]
@@ -131,10 +132,6 @@ def start_hosts(images: dict[str, str]) -> None:
         run("docker", "run", "-d", "--privileged", "--name", f"{PREFIX}-{host}", "--hostname", HOSTNAMES[host], "--network", PREFIX,
             "--ip", address, "-e", "DOCKER_TLS_CERTDIR=", "-v", f"{DATA / host}:/var/lib/docker", "docker:29-dind", "dockerd", "--host=unix:///var/run/docker.sock",
             f"--insecure-registry={REGISTRY}:5000", f"--dns={RESOLVER}")
-    swap = len(pathlib.Path("/proc/swaps").read_text().splitlines()) > 1
-    files = run("git", "-C", str(ROOT), "ls-files", "-z").stdout
-    archive = subprocess.run(["tar", "-C", str(ROOT), "--null", "-T", "-", "-cf", "-"], input=files.encode(), capture_output=True, check=True).stdout
-    manifest = json.dumps({"images": [{"component": name, "image": ref} for name, ref in images.items()]})
     for host in ADDRESSES:
         container = f"{PREFIX}-{host}"
         for attempt in range(90):
@@ -145,6 +142,20 @@ def start_hosts(images: dict[str, str]) -> None:
             raise SystemExit(f"dockerd did not start on {host}")
         run("docker", "exec", container, "sh", "-c",
             "mount --make-rshared / && apk add --no-cache bash python3 openssl curl bind-tools iptables >/dev/null && mkdir -p /opt/cdnfoundry")
+    check_out(images, revision)
+
+
+def check_out(images: dict[str, str], revision: str = "") -> None:
+    """Put a release tree and its manifest on every host. On a host that has one, this is the checkout of another release tag."""
+    if revision:
+        archive = subprocess.run(["git", "-C", str(ROOT), "archive", revision], capture_output=True, check=True).stdout
+    else:
+        files = run("git", "-C", str(ROOT), "ls-files", "-z").stdout
+        archive = subprocess.run(["tar", "-C", str(ROOT), "--null", "-T", "-", "-cf", "-"], input=files.encode(), capture_output=True, check=True).stdout
+    manifest = json.dumps({"images": [{"component": name, "image": ref} for name, ref in images.items()]})
+    swap = len(pathlib.Path("/proc/swaps").read_text().splitlines()) > 1
+    for host in ADDRESSES:
+        container = f"{PREFIX}-{host}"
         subprocess.run(["docker", "exec", "-i", container, "tar", "-C", "/opt/cdnfoundry", "-xf", "-"], input=archive, check=True)
         run("docker", "exec", "-i", container, "sh", "-c", "cat > /opt/cdnfoundry/release-manifest.json", input=manifest)
         if swap:
@@ -158,15 +169,14 @@ def start_hosts(images: dict[str, str]) -> None:
         print("this machine has swap: in this run the cells do not require memory-only keys and the agent sees an empty swap table")
 
 
-def publish_images() -> dict[str, str]:
-    run("docker", "run", "-d", "--name", f"{PREFIX}-registry", "--network", PREFIX, "--ip", REGISTRY, "-p", "127.0.0.1::5000",
-        "-v", f"{DATA / 'registry'}:/var/lib/registry", "registry:2")
+def publish_images(pattern: str = IMAGES) -> dict[str, str]:
+    if run("docker", "inspect", f"{PREFIX}-registry", check=False).returncode:
+        start_registry()
     port = run("docker", "port", f"{PREFIX}-registry", "5000/tcp").stdout.strip().rsplit(":", 1)[1]
-    time.sleep(3)
     images = {}
     for component in COMPONENTS:
         local = f"127.0.0.1:{port}/{PREFIX}/{component}:test"
-        run("docker", "tag", IMAGES.format(component), local)
+        run("docker", "tag", pattern.format(component), local)
         try:
             digest = re.search(r"digest: (sha256:[0-9a-f]{64})", run("docker", "push", local).stdout).group(1)
         finally:
@@ -175,6 +185,12 @@ def publish_images() -> dict[str, str]:
     for component in UNUSED:
         images[component] = f"{REGISTRY}:5000/{PREFIX}/{component}@sha256:{'0' * 64}"
     return images
+
+
+def start_registry() -> None:
+    run("docker", "run", "-d", "--name", f"{PREFIX}-registry", "--network", PREFIX, "--ip", REGISTRY, "-p", "127.0.0.1::5000",
+        "-v", f"{DATA / 'registry'}:/var/lib/registry", "registry:2")
+    time.sleep(3)
 
 
 def transfer_node_folders(body: str, control: Shell) -> None:
@@ -186,39 +202,43 @@ def transfer_node_folders(body: str, control: Shell) -> None:
     control.run_script("\n".join(line for line in body.splitlines() if line.startswith("rm ")))
 
 
+def install_page(shells: dict[str, Shell], page: list[tuple[list[str], str | None, str]]) -> None:
+    """Run the blocks of the page in order and check what the page promises after each."""
+    skipped = []
+    for number, (hosts, reason, body) in enumerate(page, start=1):
+        first = body.strip().splitlines()[0]
+        if reason:
+            skipped.append(f"block {number} ({reason})")
+            if "ssh " in body:
+                transfer_node_folders(body, shells["control"])
+            continue
+        for documented, host in DOCUMENTED.items():
+            if body.startswith("export CONTROL_IP"):
+                body = body.replace(documented, ADDRESSES[host])
+        for host in hosts:
+            began = time.monotonic()
+            output = shells[host].run_script(body)
+            print(f"block {number} on {host}: passed in {time.monotonic() - began:.0f} s  [{first[:60]}]", flush=True)
+            for marker, expected in EXPECTED:
+                if marker in body:
+                    missing = [text for text in expected if text not in output]
+                    assert not missing, f"block {number} on {host} did not show {missing}\n{output[-4000:]}"
+            if "proxy.$PLATFORM_ZONE\" A\ncurl" in body:
+                lines = [line.strip() for line in output.splitlines() if line.strip()]
+                assert any(line.startswith("ns1.example.net.") for line in lines), output[-2000:]
+                assert ADDRESSES["edge"] in lines, output[-2000:]
+                assert any(re.fullmatch(r"[2-5]\d\d", line) for line in lines), output[-2000:]
+                print("answers:", [line for line in lines if not line.startswith("__")][-3:])
+    print("not run: " + "; ".join(skipped))
+
+
 def main() -> int:
     page = blocks()
-    skipped, outputs = [], []
     try:
         run("docker", "network", "create", "--subnet", f"{SUBNET}.0/24", PREFIX)
         start_hosts(publish_images())
         shells = {host: Shell(host) for host in ADDRESSES}
-        for number, (hosts, reason, body) in enumerate(page, start=1):
-            first = body.strip().splitlines()[0]
-            if reason:
-                skipped.append(f"block {number} ({reason})")
-                if "ssh " in body:
-                    transfer_node_folders(body, shells["control"])
-                continue
-            for documented, host in DOCUMENTED.items():
-                if body.startswith("export CONTROL_IP"):
-                    body = body.replace(documented, ADDRESSES[host])
-            for host in hosts:
-                began = time.monotonic()
-                output = shells[host].run_script(body)
-                outputs.append(output)
-                print(f"block {number} on {host}: passed in {time.monotonic() - began:.0f} s  [{first[:60]}]", flush=True)
-                for marker, expected in EXPECTED:
-                    if marker in body:
-                        missing = [text for text in expected if text not in output]
-                        assert not missing, f"block {number} on {host} did not show {missing}\n{output[-4000:]}"
-                if "proxy.$PLATFORM_ZONE\" A\ncurl" in body:
-                    lines = [line.strip() for line in output.splitlines() if line.strip()]
-                    assert any(line.startswith("ns1.example.net.") for line in lines), output[-2000:]
-                    assert ADDRESSES["edge"] in lines, output[-2000:]
-                    assert any(re.fullmatch(r"[2-5]\d\d", line) for line in lines), output[-2000:]
-                    print("answers:", [line for line in lines if not line.startswith("__")][-3:])
-        print("not run: " + "; ".join(skipped))
+        install_page(shells, page)
         print("manual_compose_install=passed")
         return 0
     finally:
@@ -229,7 +249,7 @@ def main() -> int:
 
 
 def cleanup() -> None:
-    for name in ("control", "dns", "edge", "resolver", "registry"):
+    for name in (*ADDRESSES, "resolver", "registry"):
         run("docker", "rm", "-f", f"{PREFIX}-{name}", check=False)
     run("docker", "network", "rm", PREFIX, check=False)
     shutil.rmtree(DATA, ignore_errors=True)
