@@ -2267,10 +2267,12 @@ func (c *client) heartbeat(sequence uint64) error {
 			delete(capacity, "listen_digest")
 		}
 	}
+	probe := c.originProbeStatus()
 	payload := map[string]any{
 		"agent_version": version, "wildcard_hosts": true, "listener_ready": listenerReady, "active_sequence": sequence,
 		"active_generation": expectedGeneration, "cells": cells, "passive_origins": failures, "noisy_domains": security, "gateway": gateway,
-		"origin_probe_worker": c.originProbeStatus(),
+		// The measurement flag stands on its own: a control plane of an earlier release refuses an unknown field inside the worker status.
+		"origin_probe_worker": map[string]bool{"ready": probe.Ready, "ipv4": probe.IPv4, "ipv6": probe.IPv6}, "network_measurements": probe.Measures,
 	}
 	if len(c.offenders) > 0 {
 		payload["client_offenders"] = c.offenders
