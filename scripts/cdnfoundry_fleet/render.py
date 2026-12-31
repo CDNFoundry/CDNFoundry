@@ -557,8 +557,6 @@ class Renderer:
             "EDGE_STATE_ENCRYPTION_KEY_FILE": "/dev/shm/cdnfoundry/edge-state-encryption.key",
             # A PoP that also runs a DNS node lets its agent drive the node's local PowerDNS API.
             "EDGE_DNS_API_URL": "http://pdns-auth:8081" if node["role"] == "dns-edge" and not dns_module.lightning_enabled(state) else "",
-            # Without the worker socket the agent reports worker_unavailable; it never probes on the serving agent.
-            "EDGE_PROBE_SOCKET": "/run/probe/probe.sock" if node["role"] in {"edge", "dns-edge"} else "",
             "EDGE_DNS_API_KEY": self._optional_node_secret("pdns-api-key", node) if node["role"] == "dns-edge" else "",
             "LOG_ROLE": node["role"],
             "LOG_HOST": node["name"],

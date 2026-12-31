@@ -105,7 +105,8 @@ def test_the_origin_probe_worker_runs_only_on_edge_hosts_and_only_while_the_feat
             assert list(worker["networks"]) == ["egress"], "the worker joins the egress network alone"
             assert "ports" not in worker
             assert "grep -Fxq origin-probe" in start and "up -d --no-deps --wait --wait-timeout 60 origin-probe" in start
-            assert "EDGE_PROBE_SOCKET=/run/probe/probe.sock" in (out / name / ".env.prod").read_text()
+            # The agent looks for the worker at the path the worker listens on; without one it offers no checks.
+            assert services(name)["edge-agent"]["environment"]["EDGE_PROBE_SOCKET"] == "${EDGE_PROBE_SOCKET:-%s}" % worker["environment"]["EDGE_PROBE_SOCKET"]
             done = subprocess.run(["docker", "compose", "--env-file", ".env.prod", "--profile", "origin-probe", "--profile", "edge", "config", "--quiet"], cwd=out / name,
                                   capture_output=True, text=True, check=False)
             assert done.returncode == 0, f"{name}: {done.stderr.strip()[-400:]}"
