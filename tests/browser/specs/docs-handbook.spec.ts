@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 import { documentationCaptureDirectory as output } from './documentation-artifacts';
+import { internetAnswer, internetDocumentationAddress, internetOff, internetOn } from './internet-fixture';
 
 // Captures the screenshots of the Admin and Domain User handbooks from the disposable seeded browser stack, in both
 // themes, at one desktop size. Every capture is of a real screen after a real action in that stack; nothing is drawn.
@@ -22,6 +23,8 @@ type Scene = {
     clip?: (page: Page) => ReturnType<Page['locator']>;
     // A platform setting that is off by default and that the screen needs. It is turned off again after the capture.
     needs?: { fields: RegExp[] };
+    // The screen needs Internet Intelligence with its own data, which is removed again after the capture.
+    internet?: boolean;
     // Removes what the scene created.
     undo?: (page: Page) => Promise<void>;
 };
@@ -287,6 +290,36 @@ const scenes: Scene[] = [
         act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
     },
     { name: 'admin-investigate', panel: 'admin', path: '/admin/investigate?q=198.51.100.7', needs: investigate },
+    { name: 'admin-internet-overview', panel: 'admin', path: '/admin/internet', internet: true },
+    {
+        name: 'admin-internet-target', panel: 'admin', internet: true, path: async (page) => {
+            await page.goto('/admin/internet');
+            await settle(page);
+            return new URL((await page.getByTestId('internet-open-incidents').getByRole('link').first().getAttribute('href'))!, page.url()).pathname;
+        },
+    },
+    {
+        name: 'admin-internet-incident', panel: 'admin', path: '/admin/internet-incidents', internet: true,
+        act: async (page) => {
+            await page.getByRole('row').filter({ hasText: 'does not answer from some edges' }).getByTestId('internet-incident-details').click();
+            await expect(page.getByTestId('internet-incident-detail')).toContainText('Likely cause');
+        },
+    },
+    {
+        name: 'admin-internet-lookup', panel: 'admin', path: '/admin/internet-lookup', internet: true,
+        act: async (page) => {
+            await page.getByTestId('internet-query').fill('8.8.8.8');
+            await page.getByTestId('internet-measure').click();
+            await expect(page.getByTestId('internet-results')).toBeVisible();
+            await page.getByTestId('internet-lookup').click();
+            await expect(page.getByTestId('internet-lookup-running')).toBeVisible();
+            internetDocumentationAddress('198.51.100.7');
+            internetAnswer();
+            await page.getByTestId('internet-query').fill('198.51.100.7');
+            await expect(page.getByTestId('internet-results')).toContainText('198.51.100.7, measured');
+            await expect(page.getByTestId('internet-lookup-result')).toBeVisible({ timeout: 20000 });
+        },
+    },
     { name: 'admin-topology', panel: 'admin', path: '/admin/topology' },
     { name: 'admin-edges', panel: 'admin', path: '/admin/edges' },
     { name: 'admin-edge-view', panel: 'admin', path: (page) => firstLink(page, '/admin/edges', /\/admin\/edges\/[0-9a-f]{8}-[0-9a-f-]+$/) },
@@ -334,6 +367,9 @@ test.afterEach(async ({ browser }, info) => {
     if (scene?.needs && info.status !== 'skipped') {
         await setPlatform(browser, scene.needs, false);
     }
+    if (scene?.internet && info.status !== 'skipped') {
+        internetOff();
+    }
 });
 
 for (const scene of scenes) {
@@ -345,6 +381,9 @@ for (const scene of scenes) {
         const scheme = info.project.name.startsWith('dark') ? 'dark' : 'light';
         if (scene.needs) {
             await setPlatform(browser, scene.needs, true);
+        }
+        if (scene.internet) {
+            internetOn();
         }
         if (scene.panel === 'admin') {
             await signIn(page, 'admin', 'admin@browser.test', adminPassword);

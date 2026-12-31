@@ -28,3 +28,9 @@ export function internetOff(): void {
 export function internetAnswer(): void {
     run(file('internet-answer.php'));
 }
+
+/** Renames the address asked last to a documentation address, which the page itself refuses, so that no picture shows a real one. */
+export function internetDocumentationAddress(address: string): void {
+    run(`App\\Models\\Operation::query()->where('type', 'like', 'internet.%')->get()->each(function ($asked) { $asked->update(['input' => [...$asked->input, 'value' => '${address}']]);
+        App\\Models\\NetworkMeasurement::query()->where('operation_id', $asked->id)->update(['address' => '${address}']); }); echo 'done';`);
+}
