@@ -3691,6 +3691,35 @@ button.cdn-outcome-bar:focus-visible {
     padding: var(--cdn-space-2) var(--cdn-space-4);
 }
 
+/* ---------------------------------------------------------------- look up and measure: one question and its options */
+
+.cdn-internet-form {
+    display: grid;
+    gap: var(--cdn-space-3);
+    padding: var(--cdn-space-4);
+}
+
+.cdn-internet-options,
+.cdn-internet-checks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2) var(--cdn-space-5);
+    font-size: 0.875rem;
+}
+
+.cdn-internet-checks label,
+.cdn-internet-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cdn-space-2);
+    min-height: 2.75rem;
+}
+
+.cdn-internet-port {
+    width: 6rem;
+}
+
 /* ---------------------------------------------------------------- optional features: one line each, the facts under it */
 
 .cdn-features > li + li {

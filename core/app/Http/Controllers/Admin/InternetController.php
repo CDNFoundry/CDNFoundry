@@ -65,16 +65,30 @@ class InternetController extends Controller
     public function destroy(Request $request, NetworkTarget $target): JsonResponse
     {
         InternetIntelligence::requireEnabled();
-        AuditLog::record($request->user(), 'internet.target_deleted', $target, ['value' => $target->value], $request->ip());
-        $target->delete();
+        self::remove($target, $request);
 
         return response()->json(null, 204);
+    }
+
+    public static function remove(NetworkTarget $target, Request $request): bool
+    {
+        AuditLog::record($request->user(), 'internet.target_deleted', $target, ['value' => $target->value], $request->ip());
+
+        return (bool) $target->delete();
     }
 
     public function measureTarget(Request $request, NetworkTarget $target): JsonResponse
     {
         InternetIntelligence::requireEnabled();
         InternetIntelligence::throttle($request->user());
+        $operation = self::readNow($request, $target);
+
+        return response()->json(['data' => ['operation_id' => $operation?->id, 'status' => $operation->status ?? 'queued']], 202);
+    }
+
+    /** Measures a target and reads its routing now. The operation is null when no edge can measure this kind of target. */
+    public static function readNow(Request $request, NetworkTarget $target): ?Operation
+    {
         $operation = null;
         if ($target->isMeasured()) {
             $operation = Measurements::request($request->user(), $target->kind, $target->value, ['checks' => $target->checks, 'port' => $target->port, 'scheme' => $target->scheme], $target, $request->ip());
@@ -84,7 +98,7 @@ class InternetController extends Controller
             ReadTargetRouting::dispatch($target->id)->afterCommit();
         }
 
-        return response()->json(['data' => ['operation_id' => $operation?->id, 'status' => $operation->status ?? 'queued']], 202);
+        return $operation;
     }
 
     public function lookup(Request $request): JsonResponse
@@ -93,10 +107,17 @@ class InternetController extends Controller
         abort_unless(InternetIntelligence::publicSources(), 403, 'Public routing and registry data is turned off.');
         $data = $request->validate(['q' => ['required', 'string', 'max:'.Subject::MAXIMUM_INPUT]]);
         InternetIntelligence::throttle($request->user());
-        $operation = InternetLookup::request($request->user(), TargetData::subject($data['q']), $request->ip());
-        LookupInternetResource::dispatch($operation->id)->afterCommit();
+        $operation = self::startLookup($request, $data['q']);
 
         return response()->json(['data' => ['operation_id' => $operation->id, 'status' => $operation->status]], 202);
+    }
+
+    public static function startLookup(Request $request, string $question): Operation
+    {
+        $operation = InternetLookup::request($request->user(), TargetData::subject($question), $request->ip());
+        LookupInternetResource::dispatch($operation->id)->afterCommit();
+
+        return $operation;
     }
 
     public function diagnose(Request $request): JsonResponse
