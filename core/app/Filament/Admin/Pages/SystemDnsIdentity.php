@@ -21,6 +21,7 @@ use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -110,17 +111,22 @@ class SystemDnsIdentity extends Page
                     Repeater::make('customer_pairs')->label(FilamentHelp::label('Customer nameserver pairs', 'The pairs customers set at their registrar. A domain is assigned one pair.'))
                         ->helperText('Readable pairs offered to customers for delegation, separate from the apex NS set above. Each pair needs two hostnames inside the platform domain with public addresses. A competing claim on a name always gets a different pair, so offer at least two.')
                         ->addActionLabel('Add pair')->minItems(1)->maxItems(8)->schema([
-                            TextInput::make('first_hostname')->label('First hostname')->placeholder('ada.ns.cdn.example.net')->required()->maxLength(253),
-                            TextInput::make('first_ipv4')->label('First IPv4')->placeholder('192.0.2.53')->required()->ipv4(),
-                            TextInput::make('first_ipv6')->label('First IPv6')->placeholder('2001:db8::53')->ipv6()->live(onBlur: true),
-                            self::routing('first_ipv4_routing', 'First IPv4 routing'),
-                            self::routing('first_ipv6_routing', 'First IPv6 routing')->visible(fn (Get $get): bool => filled($get('first_ipv6'))),
-                            TextInput::make('second_hostname')->label('Second hostname')->placeholder('bob.ns.cdn.example.net')->required()->maxLength(253),
-                            TextInput::make('second_ipv4')->label('Second IPv4')->placeholder('198.51.100.53')->required()->ipv4(),
-                            TextInput::make('second_ipv6')->label('Second IPv6')->placeholder('2001:db8:1::53')->ipv6()->live(onBlur: true),
-                            self::routing('second_ipv4_routing', 'Second IPv4 routing'),
-                            self::routing('second_ipv6_routing', 'Second IPv6 routing')->visible(fn (Get $get): bool => filled($get('second_ipv6'))),
-                        ])->columns(['default' => 1, 'md' => 2, 'xl' => 5]),
+                            // One line for each nameserver, so the two are never mixed.
+                            Grid::make(['default' => 1, 'md' => 2, 'xl' => 5])->schema([
+                                TextInput::make('first_hostname')->label('First hostname')->placeholder('ada.ns.cdn.example.net')->required()->maxLength(253),
+                                TextInput::make('first_ipv4')->label('First IPv4')->placeholder('192.0.2.53')->required()->ipv4(),
+                                TextInput::make('first_ipv6')->label('First IPv6')->placeholder('2001:db8::53')->ipv6()->live(onBlur: true),
+                                self::routing('first_ipv4_routing', 'First IPv4 routing'),
+                                self::routing('first_ipv6_routing', 'First IPv6 routing')->visible(fn (Get $get): bool => filled($get('first_ipv6'))),
+                            ]),
+                            Grid::make(['default' => 1, 'md' => 2, 'xl' => 5])->schema([
+                                TextInput::make('second_hostname')->label('Second hostname')->placeholder('bob.ns.cdn.example.net')->required()->maxLength(253),
+                                TextInput::make('second_ipv4')->label('Second IPv4')->placeholder('198.51.100.53')->required()->ipv4(),
+                                TextInput::make('second_ipv6')->label('Second IPv6')->placeholder('2001:db8:1::53')->ipv6()->live(onBlur: true),
+                                self::routing('second_ipv4_routing', 'Second IPv4 routing'),
+                                self::routing('second_ipv6_routing', 'Second IPv6 routing')->visible(fn (Get $get): bool => filled($get('second_ipv6'))),
+                            ]),
+                        ]),
                     TextEntry::make('hidden_primary')
                         ->label('Hidden primary')
                         ->state(fn (): array => $this->hiddenPrimaries())
