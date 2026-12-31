@@ -6,6 +6,11 @@
 
 $sql = (string) file_get_contents('php://input');
 
+// No percentile states from before the histograms: the answer of a database that never had them.
+if (str_contains($sql, 'cdnf.schema_migrations')) {
+    return;
+}
+
 // The Investigate summary. An administrator reads a busy day with awkward values; a domain user a quiet one, except in the
 // documentation captures. No row falls in the running hour of the day before, so the change in words never moves with the clock.
 $quiet = isset($_GET['param_domain_ids']) && getenv('CDNF_BROWSER_ANALYTICS_DATA') !== 'true';
