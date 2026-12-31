@@ -29,7 +29,7 @@ func (c *client) verifyOriginProbeLease(task edgeTask) (edgeTask, error) {
 		EdgeID string `json:"edge_id"`
 		edgeTask
 	}
-	if json.Unmarshal(payload, &signed) != nil || signed.EdgeID != c.id.EdgeID || signed.ID != task.ID || signed.Type != "origin_test" || signed.Payload.ProbeExpiresAt < lease.ExpiresAt {
+	if json.Unmarshal(payload, &signed) != nil || signed.EdgeID != c.id.EdgeID || signed.ID != task.ID || signed.Type != task.Type || (signed.Type != "origin_test" && signed.Type != measurementType) || signed.Payload.ProbeExpiresAt < lease.ExpiresAt {
 		return edgeTask{}, errors.New("probe lease assignment or deadline mismatch")
 	}
 	// The worker uses the lease deadline, which can be shorter than the scheduling interval.

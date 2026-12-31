@@ -428,35 +428,36 @@ type edgeTask struct {
 	ID         string            `json:"id"`
 	Type       string            `json:"type"`
 	Payload    struct {
-		CellName           string            `json:"cell_name"`
-		Addresses          []string          `json:"addresses"`
-		AddressFamily      int               `json:"address_family,omitempty"`
-		Allowlist          []string          `json:"private_allowlist"`
-		BlockedNetworks    []string          `json:"blocked_networks"`
-		Domain             string            `json:"domain"`
-		ProbeAddress       string            `json:"address"`
-		ProbeZone          string            `json:"zone"`
-		PurgeType          string            `json:"type"`
-		CacheEpoch         uint64            `json:"cache_epoch"`
-		PurgeID            uint64            `json:"purge_id"`
-		CacheKeys          []string          `json:"cache_keys"`
-		CellNames          []string          `json:"cell_names"`
-		EmergencyActive    bool              `json:"active"`
-		EmergencyActions   []string          `json:"actions"`
-		EmergencyExpiresAt *int64            `json:"expires_at"`
-		Versions           map[string]string `json:"versions"`
-		ProbeExpiresAt     int64             `json:"probe_expires_at"`
-		DomainID           int64             `json:"domain_id"`
-		RecordID           int64             `json:"record_id"`
-		OriginRole         string            `json:"origin_role"`
-		ProbeGroup         string            `json:"probe_group"`
-		ProbeSignal        string            `json:"probe_signal"`
-		OriginChecksum     string            `json:"origin_checksum"`
-		OperationID        string            `json:"operation_id"`
-		OverlaySequence    uint64            `json:"overlay_sequence"`
-		OverlayState       string            `json:"state"`
-		OverlayLimits      map[string]int64  `json:"limits"`
-		OverlayIncident    *securityIncident `json:"incident"`
+		CellName           string              `json:"cell_name"`
+		Addresses          []string            `json:"addresses"`
+		AddressFamily      int                 `json:"address_family,omitempty"`
+		Allowlist          []string            `json:"private_allowlist"`
+		BlockedNetworks    []string            `json:"blocked_networks"`
+		Domain             string              `json:"domain"`
+		ProbeAddress       string              `json:"address"`
+		ProbeZone          string              `json:"zone"`
+		PurgeType          string              `json:"type"`
+		CacheEpoch         uint64              `json:"cache_epoch"`
+		PurgeID            uint64              `json:"purge_id"`
+		CacheKeys          []string            `json:"cache_keys"`
+		CellNames          []string            `json:"cell_names"`
+		EmergencyActive    bool                `json:"active"`
+		EmergencyActions   []string            `json:"actions"`
+		EmergencyExpiresAt *int64              `json:"expires_at"`
+		Versions           map[string]string   `json:"versions"`
+		ProbeExpiresAt     int64               `json:"probe_expires_at"`
+		DomainID           int64               `json:"domain_id"`
+		RecordID           int64               `json:"record_id"`
+		OriginRole         string              `json:"origin_role"`
+		ProbeGroup         string              `json:"probe_group"`
+		ProbeSignal        string              `json:"probe_signal"`
+		OriginChecksum     string              `json:"origin_checksum"`
+		OperationID        string              `json:"operation_id"`
+		OverlaySequence    uint64              `json:"overlay_sequence"`
+		OverlayState       string              `json:"state"`
+		OverlayLimits      map[string]int64    `json:"limits"`
+		OverlayIncident    *securityIncident   `json:"incident"`
+		Measurement        *networkMeasurement `json:"measurement,omitempty"`
 		Origin             struct {
 			Host              string `json:"host"`
 			Scheme            string `json:"scheme"`
@@ -495,6 +496,15 @@ func (c *client) processTasks() error {
 				return err
 			}
 			logger.Info("edge task completed", "event", "edge_task_result", "task_id", task.ID, "task_type", task.Type, "status", status, "edge_id", c.id.EdgeID, "duration_ms", time.Since(startedAt).Milliseconds())
+			continue
+		}
+		if task.Type == measurementType {
+			verified, err := c.verifyOriginProbeLease(task)
+			if err != nil {
+				logger.Error("network measurement lease rejected", "event", "network_measurement_lease_rejected", "task_id", task.ID, "edge_id", c.id.EdgeID, "error", err.Error())
+				continue
+			}
+			go c.runMeasurementTask(verified)
 			continue
 		}
 		result := map[string]any{"status": "failed", "failure_reason": "cell_supervisor_unavailable"}

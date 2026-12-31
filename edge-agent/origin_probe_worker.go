@@ -33,10 +33,15 @@ type probeWorker struct {
 	waiting      chan struct{}
 	run          func(edgeTask) map[string]any
 	capabilities func() originProbeWorkerStatus
+	// Network measurements have their own slot, so they never delay an origin check.
+	measurements   chan struct{}
+	queued         chan struct{}
+	runMeasurement func(edgeTask) map[string]any
 }
 
 func newProbeWorker() *probeWorker {
-	return &probeWorker{slots: make(chan struct{}, probeWorkerSlots), waiting: make(chan struct{}, probeWorkerSlots+probeWorkerQueue), run: runOriginTest, capabilities: workerEgressStatus}
+	return &probeWorker{slots: make(chan struct{}, probeWorkerSlots), waiting: make(chan struct{}, probeWorkerSlots+probeWorkerQueue), run: runOriginTest, capabilities: workerEgressStatus,
+		measurements: make(chan struct{}, measurementSlots), queued: make(chan struct{}, measurementSlots+measurementWaiting), runMeasurement: runNetworkMeasurement}
 }
 
 func (w *probeWorker) handler() http.Handler {
@@ -82,6 +87,7 @@ func (w *probeWorker) handler() http.Handler {
 		response.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(response).Encode(w.run(task))
 	})
+	mux.HandleFunc("/measure", w.measure)
 	mux.HandleFunc("/healthz", func(response http.ResponseWriter, _ *http.Request) { response.WriteHeader(http.StatusNoContent) })
 	return mux
 }
@@ -102,7 +108,7 @@ func runProbeWorker(socket string) error {
 	if err := os.Chmod(socket, 0o660); err != nil {
 		return err
 	}
-	server := &http.Server{Handler: newProbeWorker().handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: probeTotalCeiling + 10*time.Second}
+	server := &http.Server{Handler: newProbeWorker().handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: measurementWait + measurementCeiling + 10*time.Second}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
