@@ -221,6 +221,8 @@ are coming from a release older than 2.3.0.
   more space. The copies are made also while Investigate is off. Check the free space on the ClickHouse host first: when less
   than 15 % is free, the oldest telemetry is dropped. See
   [Telemetry disk budget](../operations/runbooks.md#telemetry-disk-budget).
+- **Response times:** days from before the upgrade keep their old form and stay slower to read. A long range over thousands of
+  domains gets its full speed once the whole range is newer than the upgrade, for example 30 days later for a 30-day range.
 - **Control and edges together:** security event counts after a cell restart, and limits behind trusted proxies, need both
   the control plane and the edge nodes on 2.12.0. A proxied wildcard record waits until every enabled edge can serve it.
 - **API tokens limited to domains:** review them. In 2.11.0 such a token could reach the other domains of its owner after

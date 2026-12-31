@@ -94,6 +94,9 @@ single source of truth; `make version-check` enforces it.
 - **ClickHouse needs far less CPU at low traffic.** Vector now stores events every 10 seconds instead of every 1 or 2, so analytics and
   logs show a request about 10 seconds after it was served. At 3.4 events a second, inserts took 5.5 instead of 25.9 CPU seconds a
   minute in our test. See [How fresh the numbers are](docs/guides/analytics.md#how-fresh-the-numbers-are).
+- **Response times of long ranges and many domains.** They are kept as counts of requests per time step instead of percentile states,
+  so a range of 30 days over 5,000 domains answers where it timed out before. A percentile is now up to about 10 % off. Days from
+  before the upgrade keep their old form. See [Response time](docs/guides/analytics.md#response-time).
 - **A firewall rule shows what it does now**: **Enforcing**, **Shadow**, **Record only**, **Enabled**, **Ended** or **Disabled**, and the
   rollout of a platform rule says on which domains it acts. See [Security and access](docs/handbook/admin/security-and-access.md).
 - **A reported script is acknowledged, not approved.** The review never allowed or blocked anything, and the new word says so. The
