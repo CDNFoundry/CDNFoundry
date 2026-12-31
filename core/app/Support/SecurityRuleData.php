@@ -337,13 +337,20 @@ final class SecurityRuleData
         IpListData::assertListsExist($domain, $conditions, $path);
     }
 
+    /** How many firewall rules of the domain act on a detection. Without one, the detection has no effect. */
+    public static function rulesUsing(Domain $domain, string $column): int
+    {
+        $fields = array_keys(array_filter(self::FIELD_REQUIREMENTS, fn (string $needs): bool => $needs === $column));
+
+        return $domain->securityRules()->pluck('conditions')
+            ->filter(fn (mixed $conditions): bool => collect(is_string($conditions) ? json_decode($conditions, true) : $conditions)
+                ->contains(fn (mixed $condition): bool => is_array($condition) && in_array($condition['field'] ?? null, $fields, true)))->count();
+    }
+
     /** Refuses removing a detection while rules of the domain still use one of its fields. */
     public static function assertDetectionUnused(Domain $domain, string $column): void
     {
-        $fields = array_keys(array_filter(self::FIELD_REQUIREMENTS, fn (string $needs): bool => $needs === $column));
-        $count = $domain->securityRules()->pluck('conditions')
-            ->filter(fn (mixed $conditions): bool => collect(is_string($conditions) ? json_decode($conditions, true) : $conditions)
-                ->contains(fn (mixed $condition): bool => is_array($condition) && in_array($condition['field'] ?? null, $fields, true)))->count();
+        $count = self::rulesUsing($domain, $column);
         abort_if($count > 0, 409, self::REQUIREMENT_LABELS[$column]." is used by $count firewall ".str('rule')->plural($count).'. Delete or change '.($count === 1 ? 'it' : 'them').' first.');
     }
 

@@ -50,6 +50,7 @@ use App\Support\Crawlers\CrawlerRanges;
 use App\Support\CredentialCheckData;
 use App\Support\DnsZoneImporter;
 use App\Support\DomainNameserverVerification;
+use App\Support\DomainSecurityRules;
 use App\Support\FilamentHelp;
 use App\Support\IncidentProfile;
 use App\Support\JwtValidationData;
@@ -60,6 +61,7 @@ use App\Support\RawRequestRows;
 use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
+use App\Support\SecurityRuleData;
 use App\Support\SensitiveDataCheckData;
 use App\Support\ThreatLists\ListedNetworks;
 use App\Support\UploadedCertificate;
@@ -660,22 +662,34 @@ class ViewDomain extends ViewRecord
                 }),
             Action::make('credentialCheck')->label('Credential check')->icon('phosphor-key')->extraAttributes(['data-testid' => 'credential-check-action'])
                 ->modalHeading('Check logins against leaked passwords')
-                ->modalDescription('Name the login paths and where the password is sent. Rules can then act on Leaked password. The password is checked on the cell and is never stored or logged.')
+                ->modalDescription('Attackers try well-known passwords, such as 123456, on many accounts until one opens. Name your login addresses, and the edge compares each password sent there with about 100 of the most used leaked ones. The password is never stored or logged.')
                 ->extraModalFooterActions(fn (): array => $this->turnOffAction('credential_check', CredentialCheckController::class, 'Credential check turned off', 'Turn off'))
                 ->schema([
-                    Repeater::make('login_paths')->label(FilamentHelp::label('Login paths', 'Each path that receives a username and password, how the body is sent, and the names of its fields. Up to '.CredentialCheckData::MAXIMUM_LOGIN_PATHS.'.'))->minItems(1)->maxItems(CredentialCheckData::MAXIMUM_LOGIN_PATHS)->addActionLabel('Add login path')->table([
-                        TableColumn::make('Path'), TableColumn::make('Format'), TableColumn::make('Password field'), TableColumn::make('Username field'),
-                    ])->schema([
-                        TextInput::make('path')->label('Path')->required()->maxLength(200)->placeholder('/api/login')->extraInputAttributes(['data-testid' => 'credential-path']),
-                        Select::make('format')->label('Format')->options(['form' => 'Form fields', 'json' => 'JSON'])->default('json')->required()->extraInputAttributes(['aria-label' => 'Body format']),
-                        TextInput::make('password_field')->label('Password field')->required()->maxLength(64)->placeholder('password'),
-                        TextInput::make('username_field')->label('Username field')->maxLength(64)->placeholder('email'),
-                    ])->default([['format' => 'json']]),
-                ])->fillForm(fn (): array => $this->record->credential_check ?? ['login_paths' => [['path' => '', 'format' => 'json', 'password_field' => '', 'username_field' => '']]])
+                    Repeater::make('login_paths')->label(FilamentHelp::label('Login paths', 'The address your login form sends to, not the page that shows the form. Up to '.CredentialCheckData::MAXIMUM_LOGIN_PATHS.'.'))->minItems(1)->maxItems(CredentialCheckData::MAXIMUM_LOGIN_PATHS)->addActionLabel('Add login path')
+                        ->helperText('For example, a form with action="/login" and an input named "password" has the path /login, the format Form fields and the password field password.')->table([
+                            TableColumn::make('Path'), TableColumn::make('Format'), TableColumn::make('Password field'),
+                        ])->schema([
+                            TextInput::make('path')->label('Path')->required()->maxLength(200)->placeholder('/api/login')->extraInputAttributes(['data-testid' => 'credential-path']),
+                            Select::make('format')->label('Format')->options(['form' => 'Form fields', 'json' => 'JSON'])->default('form')->required()->extraInputAttributes(['aria-label' => 'Body format']),
+                            TextInput::make('password_field')->label('Password field')->required()->maxLength(64)->placeholder('password'),
+                        ])->default([['format' => 'form']]),
+                    Select::make('reaction')->label('When a login uses one')->options([
+                        'log' => 'Record it, and let the login through', 'challenge' => 'Ask the browser to pass a challenge', 'block' => 'Block the login', 'none' => 'Nothing yet',
+                    ])->default('log')->required()->selectablePlaceholder(false)
+                        ->helperText('This adds a firewall rule that you can change later. Start by recording: a real customer can have such a password too.')
+                        ->visible(fn (): bool => SecurityRuleData::rulesUsing($this->domain(), 'credential_check') === 0)
+                        ->extraInputAttributes(['data-testid' => 'credential-reaction']),
+                ])->fillForm(fn (): array => [...($this->record->credential_check ?? ['login_paths' => [['path' => '', 'format' => 'form', 'password_field' => '']]]), 'reaction' => 'log'])
                 ->action(function (array $data): void {
-                    app(CredentialCheckController::class)->update(request()->merge($data), $this->record);
+                    $reaction = $data['reaction'] ?? 'none';
+                    app(CredentialCheckController::class)->update(request()->merge(Arr::only($data, ['login_paths'])), $this->record);
                     $this->record->refresh();
-                    Notification::make()->success()->title('Credential check saved')->body('Add a rule on Leaked password to log, challenge, or block those logins.')->send();
+                    if ($reaction !== 'none') {
+                        DomainSecurityRules::create($this->domain(), ['name' => 'Leaked password', 'action' => $reaction, 'priority' => (int) ($this->domain()->securityRules()->max('priority') ?? 90) + 10, 'enabled' => true,
+                            'conditions' => [['field' => 'leaked_password', 'operator' => 'equals', 'value' => true]]], auth()->user(), request()->ip());
+                        $this->record->refresh();
+                    }
+                    Notification::make()->success()->title('Credential check saved')->body($reaction === 'none' ? 'Nothing happens until a firewall rule uses Leaked password.' : 'Matches appear in Security events. The rule is on the Firewall rules tab.')->send();
                 }),
             Action::make('sensitiveDataCheck')->label('Sensitive data check')->icon('phosphor-eye-slash')->extraAttributes(['data-testid' => 'sensitive-data-action'])
                 ->modalHeading('Watch responses for sensitive data')

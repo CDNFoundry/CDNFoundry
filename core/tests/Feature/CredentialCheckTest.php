@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Domain\Resources\Domains\Pages\ViewDomain;
 use App\Jobs\ReconcileEdgeDomain;
 use App\Models\Domain;
 use App\Models\User;
 use App\Support\SecurityConfig;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class CredentialCheckTest extends TestCase
@@ -99,5 +102,28 @@ class CredentialCheckTest extends TestCase
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $rule(true))->assertCreated();
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $rule('yes'))->assertUnprocessable();
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/rules", $rule(true, 'contains'))->assertUnprocessable();
+    }
+
+    public function test_the_sheet_adds_the_rule_that_makes_the_check_act_and_the_page_says_when_none_does(): void
+    {
+        Queue::fake();
+        [$user, $domain] = $this->ownedDomain();
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $this->actingAs($user);
+        $page = fn () => Livewire::test(ViewDomain::class, ['record' => $domain->id]);
+        $paths = ['login_paths' => [['path' => '/login', 'format' => 'form', 'password_field' => 'password']]];
+
+        $page()->callAction('credentialCheck', [...$paths, 'reaction' => 'none'])->assertHasNoActionErrors()->assertNotified('Credential check saved');
+        $this->assertSame(0, $domain->securityRules()->count());
+        $page()->assertSee('1 login path, no firewall rule of this domain uses it');
+
+        $page()->callAction('credentialCheck', [...$paths, 'reaction' => 'challenge'])->assertHasNoActionErrors();
+        $rule = $domain->securityRules()->sole();
+        $this->assertSame(['challenge', 'leaked_password', true], [$rule->action, $rule->conditions[0]['field'], $rule->conditions[0]['value']]);
+        $page()->assertDontSee('no firewall rule of this domain uses it');
+
+        // The rule is the user's from now on: saving the paths again adds no second one.
+        $page()->callAction('credentialCheck', $paths)->assertHasNoActionErrors();
+        $this->assertSame(1, $domain->securityRules()->count());
     }
 }

@@ -17,6 +17,7 @@ use App\Support\RawRequestRows;
 use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
+use App\Support\SecurityRuleData;
 use App\Support\ThreatLists\ListedNetworks;
 use App\Support\VirtualPatches;
 
@@ -240,6 +241,8 @@ class DomainDetailSections
         $ai = $domain->ai_protection;
         $schema = $domain->api_schema;
         $plural = fn (int $count, string $word): string => $count.' '.str($word)->plural($count);
+        // These four only set a field; without a rule that reads it they do nothing, and the row says so.
+        $unused = fn (string $column): string => SecurityRuleData::rulesUsing($domain, $column) === 0 ? ', no firewall rule of this domain uses it' : '';
         $setUp = fn (mixed $settings): string => $settings === null ? 'Set up' : 'Edit';
 
         return ['title' => 'Protection', 'actions' => [
@@ -260,15 +263,15 @@ class DomainDetailSections
             }, 'text', action: self::action('wafProfile', 'Edit')),
             self::row('Upload scanning', SafeUploadData::enabled($domain) ? (SafeUploadData::forDomain($domain)['mode'] === 'block' ? 'Block' : 'Observe').' on '.$plural(count(SafeUploadData::forDomain($domain)['endpoints']), 'path') : 'Off', 'text', action: self::action('safeUpload', $setUp($domain->safe_upload))),
             self::row('Security alert', $alert === null ? 'Off' : number_format((int) $alert['threshold']).' blocked in '.SecurityAlertData::PERIODS[$alert['period_minutes']], 'text', action: self::action('securityAlert', $setUp($alert))),
-            self::row('Credential check', $credential === null ? 'Off' : $plural(count($credential['login_paths']), 'login path'), 'text', action: self::action('credentialCheck', $setUp($credential))),
+            self::row('Credential check', $credential === null ? 'Off' : $plural(count($credential['login_paths']), 'login path').$unused('credential_check'), 'text', action: self::action('credentialCheck', $setUp($credential))),
             self::row('Sensitive data', $sensitive === null ? 'Off' : collect($sensitive['kinds'])->map(fn (string $kind): string => ['card' => 'Cards', 'iban' => 'IBANs', 'private_key' => 'Private keys', 'api_key' => 'API keys'][$kind] ?? $kind)->implode(', '), 'text', action: self::action('sensitiveDataCheck', $setUp($sensitive))),
-            self::row('AI protection', $ai === null ? 'Off' : $plural(count($ai['endpoints']), 'endpoint'), 'text', action: self::action('aiProtection', $setUp($ai))),
+            self::row('AI protection', $ai === null ? 'Off' : $plural(count($ai['endpoints']), 'endpoint').$unused('ai_protection'), 'text', action: self::action('aiProtection', $setUp($ai))),
             // A feature the administrator has not turned on has no row: there is nothing to read or set.
             ...(app(CrawlerRanges::class)->enabled() ? [self::crawlersRow($domain)] : []),
             ...(ListedNetworks::enabled() ? [self::listedNetworksRow($domain)] : []),
             ...(VirtualPatches::enabled() ? [self::virtualPatchesRow($domain)] : []),
-            self::row('API schema', $schema === null ? 'Off' : ($schema['title'] ?: 'Untitled').', '.$plural(count($schema['operations']), 'operation'), 'text', action: self::action('apiSchema', $setUp($schema))),
-            self::row('JWT validation', $domain->jwt_validation === null ? 'Off' : $plural(count($domain->jwt_validation['keys']), 'key').', '.$plural(count($domain->jwt_validation['paths']), 'path'), 'text', action: self::action('jwtValidation', $setUp($domain->jwt_validation))),
+            self::row('API schema', $schema === null ? 'Off' : ($schema['title'] ?: 'Untitled').', '.$plural(count($schema['operations']), 'operation').$unused('api_schema'), 'text', action: self::action('apiSchema', $setUp($schema))),
+            self::row('JWT validation', $domain->jwt_validation === null ? 'Off' : $plural(count($domain->jwt_validation['keys']), 'key').', '.$plural(count($domain->jwt_validation['paths']), 'path').$unused('jwt_validation'), 'text', action: self::action('jwtValidation', $setUp($domain->jwt_validation))),
             self::row('Client-side', $domain->client_security === null ? 'Off' : 'Reporting scripts', 'text', action: self::action('clientSecurity', $setUp($domain->client_security))),
             self::row('Platform reputation', $domain->reputation_sharing ? 'Shadow, no effect on traffic' : 'Off', 'text', action: self::action('reputationSharing', $domain->reputation_sharing ? 'Edit' : 'Set up')),
             self::row('Recent events', $events ?: null, 'list', collapse: 3),

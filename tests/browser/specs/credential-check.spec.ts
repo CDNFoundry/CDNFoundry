@@ -17,17 +17,20 @@ test('every input shows an example and the sheet explains itself', async ({ page
     const modal = await openSheet(page);
     await expect(modal.getByPlaceholder('/api/login')).toBeVisible();
     await expect(modal.getByPlaceholder('password', { exact: true })).toBeVisible();
-    await expect(modal.getByPlaceholder('email', { exact: true })).toBeVisible();
+    await expect(modal.getByTestId('credential-reaction')).toHaveValue('log');
     await expect(modal.getByText('never stored or logged')).toBeVisible();
     await expectAccessible(page);
+    await expect(modal).toHaveScreenshot('credential-check-sheet.png');
 });
 
 test('a login path is saved and shown again, and the check can be removed', async ({ page }) => {
     const modal = await openSheet(page);
     await modal.getByTestId('credential-path').first().fill('/api/login');
     await modal.getByPlaceholder('password', { exact: true }).first().fill('password');
+    await modal.getByTestId('credential-reaction').selectOption('none');
     await modal.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Credential check saved')).toBeVisible();
+    await expect(page.getByText('no firewall rule of this domain uses it').first()).toBeVisible();
     await page.getByTestId('overview-action-credential-check').click();
     await expect(page.locator('.fi-modal-window:visible').getByTestId('credential-path').first()).toHaveValue('/api/login');
     await page.keyboard.press('Escape');

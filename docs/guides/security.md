@@ -137,28 +137,48 @@ string. A visitor whose country, continent, or ASN is unknown never matches
 
 ### Leaked passwords
 
-A detection never blocks by itself: it sets a field, and a firewall rule decides what
-to do with it. `leaked_password` is set for login requests only.
+**What it is for.** Attackers take passwords that leaked from other sites, and try them on your login page, one account
+after another. When a visitor of yours uses such a password, the attacker gets in with a normal login. This check tells you
+when a login uses one, and can stop it before it reaches your server.
 
-1. Name the login paths of the domain (up to 5 exact paths such as `/api/login`),
-   the body format (form fields or a JSON object), and the field that holds the
-   password. A JSON field may be nested with dots, such as `user.password`. The
-   username field is recorded for reference and is not read.
-   `PUT /api/domains/{domain}/security/credential-check` saves the paths and
-   `DELETE` removes them. Saving is one signed revision and returns `202`.
-2. On a `POST`, `PUT`, or `PATCH` to one of those paths, the cell reads at most the
-   first 8 KiB of the body, hashes the password, and looks the first 8 bytes of the
-   hash up in a leaked-password set held in fixed shared memory. The set is built
-   from a list that ships inside the cell image of the release. It is never
-   downloaded at runtime and is never changed by a domain.
-3. Add a firewall rule on `leaked_password` equals `true` with the action `log`,
-   `challenge`, or `block`.
+**Example.** Somebody sends 5,000 logins to `https://shop.example.com/login` with the password `123456` and a new email address each
+time. Your server only sees 5,000 failed logins. With the check on, each one is recorded under **Security events** as a match of
+your rule. With **Ask the browser to pass a challenge**, a script does not get past the first request.
 
-The password and its hash are never logged, stored, or sent anywhere. A request is
-read only while a rule of the domain or a platform ruleset uses `leaked_password`.
-A request that is not a login request, or whose password could not be read, leaves
-the flag unset, so neither a `true` nor a `false` condition matches it. The set is
-a short list of the most common leaked passwords; it is not a full breach corpus.
+**What it cannot do.** The list holds about 100 of the most used leaked passwords. It finds guessing with common passwords. It
+does not know whether the password of one person leaked. For that, let your own application check new passwords against a full
+breach list. Keep a [rate limit](../reference/security-rules.md) on the login path as well.
+
+**Turn it on.**
+
+1. Find where your login form sends the password. In the page source, `<form action="/login" method="post">` with
+   `<input name="password">` gives the path `/login`, the format **Form fields**, and the password field `password`. An app that
+   sends `{"email": "...", "password": "..."}` to `/api/login` gives `/api/login`, **JSON**, and `password`.
+2. Open the domain's **Overview**. On the **Protection** card, choose **Set up** on the **Credential check** row.
+3. Enter the path, the format, and the password field. You can add up to 5 paths.
+4. Under **When a login uses one**, choose what happens:
+
+   | Choice | Effect |
+   | --- | --- |
+   | Record it, and let the login through | You see how often it happens. Start here |
+   | Ask the browser to pass a challenge | A person passes, most scripts do not |
+   | Block the login | Your real customers with such a password cannot log in either |
+   | Nothing yet | Only saves the paths. You add a firewall rule yourself |
+
+5. Choose **Save**. The choice becomes a rule named **Leaked password** on the **Firewall rules** tab, where you can change it.
+
+**Check that it works.** Log in once with the password `123456`. A match appears under **Security events** within a minute. When
+the **Credential check** row says **no firewall rule of this domain uses it**, the check has no effect: add a rule on
+**Leaked password**.
+
+To turn the check off, delete the rule first, then choose **Edit** and **Turn off**.
+
+**Details.** `PUT /api/domains/{domain}/security/credential-check` saves the paths and returns `202`; `DELETE` removes them. The API
+does not add a rule. A JSON field may be nested with dots, such as `user.password`. The optional `username_field` is kept and not
+read. On a `POST`, `PUT`, or `PATCH` to one of the paths, the cell reads at most the first 8 KiB of the body, hashes the password,
+and looks it up in memory. The list ships inside the release and is never downloaded. The password and its hash are never
+logged, stored, or sent anywhere. A request is read only while a rule uses `leaked_password`. When the password could not be read,
+the field stays unset and no rule on it matches.
 
 ### Sensitive data in responses
 
@@ -554,7 +574,7 @@ humanity, and these are not offered until that evidence does.
 
 ### Verified crawlers
 
-**You need:** an administrator to turn it on for the platform, then edit rights on the domain.
+**You need:** edit rights on the domain. After an upgrade, an administrator turns it on for the platform first.
 
 A verified crawler is a search engine or AI service that proves it is who it says by its address. You can let it skip the
 challenge, and nothing else.
@@ -573,7 +593,8 @@ you never challenge anybody: it changes nothing then.
 
 **Turn it on.**
 
-1. An administrator turns on **Verify crawlers** under **Platform settings → Verified crawlers**. The platform then downloads the
+1. After an upgrade, an administrator turns on **Verify crawlers** under **Platform settings → Verified crawlers**. In a new
+   installation it is already on. The platform downloads the
    lists. The same group shows each list: how many networks it has, when it was read, and why the last try was refused.
 2. On the domain, choose **Set up** on the **Verified crawlers** row of the **Protection** card.
 3. Turn on **Search engines**, **AI crawlers**, or both, and choose **Save**.
@@ -656,7 +677,7 @@ for a lookup. List: The Spamhaus Project, under the [DROP terms](https://www.spa
 
 ### Virtual patches
 
-**You need:** an administrator to turn it on for the platform, then edit rights on the domain.
+**You need:** edit rights on the domain. After an upgrade, an administrator turns it on for the platform first.
 
 A virtual patch is one narrow rule that recognizes a request trying one known software vulnerability (a CVE). It buys time
 until you update the software. It does not fix the software.
@@ -679,7 +700,7 @@ a normal request. This release cannot yet check the third rule for each patch an
 
 **Turn it on.**
 
-1. An administrator turns on **Offer virtual patches** under **Platform settings → Virtual patches**.
+1. After an upgrade, an administrator turns on **Offer virtual patches** under **Platform settings → Virtual patches**.
 2. On the domain, choose **Set up** on the **Virtual patches** row of the **Protection** card.
 3. Choose **Save**. All patches in the release then run. Under **Turn off patches** you can tick the ones you do not want.
 4. It took effect when the row reads *Logging* and **Latest change** shows *Live*.
