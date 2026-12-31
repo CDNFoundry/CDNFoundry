@@ -56,7 +56,18 @@ An empty `RESTIC_REPOSITORY` means **there is no backup**.
 
 Read the [upgrade notes](../upgrade.md) of every release between yours and the new one, and take a [backup](#back-up). Then:
 
-1. On every host, check out the new tag and write the new images into `.env.prod`, the same way as in [step 2 of the small installation](small-installation.md). Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`. An `.env.prod` you wrote by hand for an older release needs the [`EDGE_ANYCAST_*` values](prepare-hosts.md#anycast-values) on every host.
+1. On every host, check out the new tag and put the new `release-manifest.json` beside it, as in [step 2 of the small installation](small-installation.md). Its last command writes the new images to `images.env`. Then put them into `.env.prod`; everything else in that file stays, and the old file is kept for a rollback:
+
+   ```bash
+   cp -p .env.prod .env.prod.before-upgrade
+   {
+     grep -vE '^CDNF_(RELEASE|[A-Z_]+_IMAGE)=' .env.prod.before-upgrade
+     cat images.env
+     echo "CDNF_RELEASE=vX.Y.Z"   # the new tag
+   } > .env.prod
+   ```
+
+   Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`. An `.env.prod` you wrote by hand for an older release needs the [`EDGE_ANYCAST_*` values](prepare-hosts.md#anycast-values) on every host.
 2. Compare your `compose.override.yml` with the new `compose.prod.yml`.
 3. A control or application host in [Octane mode](../../operations/octane.md#a-manual-compose-installation) keeps the extra file, the profile, and the two `up` commands on every `up`, here and in a rollback.
 4. On every host, run `dc config --quiet`, then pull the images of that host's profiles, for example `dc --profile dns --profile edge pull`. Do not restart anything yet.
@@ -86,7 +97,7 @@ Read the [upgrade notes](../upgrade.md) of every release between yours and the n
 
 ## Roll back {#roll-back}
 
-Roll back only if the new release ran no irreversible database migration; its upgrade notes say so. Put the old tag and the old image references back on each host, run `dc config --quiet` and `up -d --wait`, one host at a time, in the reverse order. Do not downgrade a schema by hand. If a migration cannot be undone, [restore](#restore) from the backup or ship a fix forward. Edges keep serving their last valid configuration meanwhile.
+Roll back only if the new release ran no irreversible database migration; its upgrade notes say so. One host at a time, in the reverse order (edge, DNS, control), check out the old tag, bring the old environment file back with `cp -p .env.prod.before-upgrade .env.prod`, and run `dc config --quiet` and the same `up` command as in the upgrade. Do not downgrade a schema by hand. If a migration cannot be undone, [restore](#restore) from the backup or ship a fix forward. Edges keep serving their last valid configuration meanwhile.
 
 ## Restore {#restore}
 
