@@ -35,7 +35,7 @@ Some features that start on contact a server outside your platform: the crawler 
 asks for, and a notification channel or log destination somebody adds. If your control node has no Internet access, turn these off in **Platform
 settings**. Nothing else depends on them.
 
-An upgrade never turns a feature on. It keeps every stored choice and adds each new switch turned off, also where a new installation starts with it on.
+An upgrade never turns a feature on. It keeps every stored choice and adds each new switch turned off, also where a new installation starts with it on. [Which feature works during the upgrade](../deployment/upgrade.md#compatibility-2-12-0) lists what an edge of the older release does with each one.
 
 The column **Effect** says what the feature can do while it is on: *Passive* only reads or reports, *Changes requests* can change what a visitor gets, *Contacts outside* talks to a server that is not yours, and *Changes operations* changes how the platform runs itself.
 

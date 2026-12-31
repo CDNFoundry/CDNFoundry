@@ -235,12 +235,46 @@ are coming from a release older than 2.3.0.
   another forwarding header but no valid client address is refused. See [Hardening](../security/hardening.md).
 - **Measurements and manual origin tests:** both need the origin health-check worker, and an upgrade does not start it. When you turn
   on Internet Intelligence, active origin monitoring or manual tests, run `cdnfoundry-fleet configure-origin-probe --mode enabled`
-  and then `cdnfoundry-fleet reconcile-origin-probe`. Without it the panel says **No edge can measure** and names these commands.
+  and then `cdnfoundry-fleet reconcile-origin-probe`. Without Fleet, start the `origin-probe` profile, see
+  [Manual Compose](manual/optional-features.md#scanner-and-probe). Without the worker the panel says **No edge can measure** and names these commands.
 - **New capabilities:** nothing optional is on after the upgrade, Investigate included. **Settings → Optional features** lists
   each one and where to turn it on.
 - **Horizon memory:** the default limit of the Horizon container is now 3 GiB (`HORIZON_MEMORY`). Its idle workers use
   about 2 GiB, so under the old limit of 1.5 GiB part of them went to swap, and a host without swap lost workers. Remove a
   lower `HORIZON_MEMORY` you set yourself.
+
+### Which feature works during the upgrade {#compatibility-2-12-0}
+
+During an upgrade the control plane is new while some edges are still old. For example, you give a record an origin pool, but one
+edge still runs 2.11.0. That edge goes on using the record's own origin, and starts to use the pool once it is upgraded. You do not
+save anything again.
+
+The first column names the switch in **Platform settings**. Every switch that is new in 2.12.0 is off after the upgrade.
+
+| Feature | After the upgrade | An edge that still runs 2.11.0 | What to do |
+| --- | --- | --- | --- |
+| Investigate, outside domain lookups | New, off | Not involved | Turn it on when the control host and ClickHouse are upgraded |
+| Tor exit relays, Spamhaus DROP, Phishing.Database | New, off | Not involved, the lists are labels in the panel | Turn it on at any time |
+| Let domains act on listed networks | New, off | Does not act on the lists | Upgrade the edges first |
+| Domain users can add OpenTelemetry destinations | New, off | Not involved | Turn it on when the log pusher is upgraded |
+| Internet Intelligence, public routing data | New, off | Is not asked to measure | Upgrade the edges and start the origin check worker |
+| Verified crawlers | New, off | Still challenges the crawler | Upgrade the edges first |
+| Virtual patches | New, off | Records nothing | Upgrade the edges first |
+| Origin pools (LB) | New, off | Uses the record's own origin | Upgrade the edges before you depend on a pool |
+| Wildcard records | New, off | A proxied one is refused with the reason while such an edge is enabled | Upgrade every edge, then add it |
+| Full snapshots and removal of old change log entries | New, off | Not involved until you turn them on | Turn them on after every edge is upgraded |
+| Redirect HTTP to HTTPS | As you set it | Redirects also a hostname that has no certificate yet | Turn it on after every edge is upgraded |
+| Every other switch | As you set it | Works as before | Nothing |
+
+::: danger Before you roll an edge back to 2.11.0
+Delete each proxied record whose name starts with `*`, or change it to DNS only, and wait until the edges have the change. The
+gateway of 2.11.0 does not start while the edge holds such a record, and then the edge serves no domain at all.
+:::
+
+After a roll back the domains go on working on the upgraded database. A record with a pool uses its own origin again.
+
+This was run on test containers with traffic: 2.11.0 installed, the control host upgraded, the features turned on with the old edge,
+then the edge upgraded, then everything rolled back. A large fleet that runs both releases for days was not tested.
 
 ## From 2.10.0 to 2.11.0 {#from-2-10-0}
 
