@@ -19,11 +19,7 @@ admits it here, and the rules in `AGENTS.md` apply to every item.
 
 ## Open for 2.12.0
 
-| Item | What is left |
-| --- | --- |
-| FEAT-19: manual installation guide | On containers: a real upgrade, database failover, a standby, the distributed object store, the usage database, the packet filter, the shared cache and Lightning Stream |
-
-Then the release itself: the full check on `dev`, the README, a pull request into `main`, and the owner's signed tag.
+No feature is open. What is left is the release itself: the full check on `dev`, the README, a pull request into `main`, and the owner's signed tag.
 
 ## After 2.12.0: security modernization and optional post-quantum cryptography
 

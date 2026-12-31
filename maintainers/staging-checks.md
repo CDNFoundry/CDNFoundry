@@ -22,7 +22,7 @@ Needs a release or a signed candidate on the staging hosts, which only the owner
 | FEAT-6 | A nameserver address shared by several DNS nodes, with one node removed |
 | FEAT-17 | WireGuard on real hosts: package installation, start after a reboot, a deployment and a database failover over the tunnel, a real NAT, and cells that share a cache over it |
 | FEAT-18 | The Fleet web forms run against real hosts |
-| FEAT-19 | The manual installation on real hardware |
+| FEAT-19 | The manual installation on real hardware, and DNS distribution with Lightning Stream without Fleet |
 | FEAT-21 | An edge that is not upgraded yet and asks for an IPv4 nameserver address |
 | FEAT-22 | Backup and restore to any minute against a real storage provider |
 | FEAT-23 | Object lock against a real storage provider, and a freeze while a certificate renews |

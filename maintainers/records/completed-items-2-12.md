@@ -778,15 +778,17 @@ themes and widths. The commands of later features, such as the database restore 
 
 ### FEAT-19: complete documentation for a manual Compose installation
 
-Status: **implemented on `dev`, gates open** (24 December 2026). Admitted by the owner on 2026-12-23. The guide has an entry
+Status: **done** on `dev` (31 December 2026), planned for 2.12.0. Admitted by the owner on 2026-12-23. The guide has an entry
 page and five pages. `tests/e2e/manual_compose_install.py` ran the small installation from its own page on three disposable
 hosts: 21 of 24 blocks, without cloning the repository, copying over SSH and changing swap. Its images were built before the
 ClickHouse and private network merges. Runtime store, host network mode, pooling, Octane and host removal were run by hand.
 On 26 December 2026 `tests/e2e/manual_compose_backup.py` passed: backup, restore onto a control host that had lost its
 containers and volumes, and the single-node object store, which received one appended change. It found that the pages did not
 say how to find the snapshot ID after such a loss, and that the store's last two commands came too early; both are fixed.
-**Not tested yet:** a real upgrade, database failover, a standby, the distributed or an external object store, the usage
-database, the packet filter, the shared cache, Lightning Stream, and real hardware.
+On 31 December 2026 these passed on disposable containers, with the commands of the pages: an upgrade from 2.11.0 and the roll
+back with traffic (`tests/e2e/manual_compose_upgrade.py`), a standby with a switch in both directions, database failover, the usage
+database, an external and a distributed object store, the packet filter (`tests/e2e/manual_compose_operations.py`), and the shared
+cache. **Not tested:** Lightning Stream, whose image could not be built on the development machine, and real hardware.
 
 | Field | Content |
 | --- | --- |
