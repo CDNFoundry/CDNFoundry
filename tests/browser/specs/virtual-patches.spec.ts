@@ -18,6 +18,8 @@ async function setPlatform(page: Page, on: boolean): Promise<void> {
 }
 
 test('a domain can watch with virtual patches only when the platform offers them', async ({ page }) => {
+    // Two rounds of platform settings and three sheets take more than a minute on a busy machine.
+    test.setTimeout(120_000);
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
 
     await setPlatform(page, false);
