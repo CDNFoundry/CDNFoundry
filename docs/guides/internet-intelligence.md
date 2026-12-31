@@ -34,7 +34,8 @@ the edge agent. A measurement runs there, never in the part that serves visitors
    cdnfoundry-fleet configure-origin-probe --mode enabled
    ```
 
-   In Fleet web it is **Features → Origin health-check worker**.
+   In Fleet web it is **Features → Origin health-check worker**. Without Fleet, start the worker as described in
+   [Manual Compose: origin checks](../deployment/manual/optional-features.md#scanner-and-probe) and skip step 4.
 2. After an upgrade only: in the admin panel, open **Settings → Platform settings → Internet Intelligence**, turn on
    **Internet Intelligence is available**, and choose **Save changes**. The menu gets a group **Internet**.
 3. After an upgrade only: turn on **Read public routing and registry data** if you also want routing and registry data. Read

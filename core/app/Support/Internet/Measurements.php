@@ -47,7 +47,7 @@ final class Measurements
         $fresh = now()->subSeconds(app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'));
 
         return Edge::query()->where('enabled', true)->whereNull('identity_revoked_at')->where('last_heartbeat_at', '>=', $fresh)->exists()
-            ? 'No edge runs the origin health-check worker, which makes the measurements. On the Fleet host, run cdnfoundry-fleet configure-origin-probe --mode enabled, then cdnfoundry-fleet reconcile-origin-probe. Edges report the worker within a minute.'
+            ? 'No edge runs the origin health-check worker, which makes the measurements. On the Fleet host, run cdnfoundry-fleet configure-origin-probe --mode enabled, then cdnfoundry-fleet reconcile-origin-probe. Without Fleet, start the origin-probe profile on an edge host. Edges report the worker within a minute.'
             : 'No edge is connected, so nothing can be measured. See Edges for the state of each one.';
     }
 

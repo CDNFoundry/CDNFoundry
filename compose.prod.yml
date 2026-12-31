@@ -1490,7 +1490,7 @@ services:
       EDGE_DNS_API_URL: ${EDGE_DNS_API_URL}
       EDGE_DNS_API_KEY: ${EDGE_DNS_API_KEY}
       # Keep the socket path stable while Fleet starts and stops the optional probe worker.
-      EDGE_PROBE_SOCKET: ${EDGE_PROBE_SOCKET}
+      EDGE_PROBE_SOCKET: ${EDGE_PROBE_SOCKET:-/run/probe/probe.sock}
       # Signed serve or withdraw statement for the operator's route speaker (docs/operations/simple-anycast.md). Off by default.
       EDGE_ANYCAST_HEALTH: ${EDGE_ANYCAST_HEALTH}
       EDGE_ANYCAST_ADDRESSES: ${EDGE_ANYCAST_ADDRESSES}
