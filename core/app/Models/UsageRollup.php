@@ -40,7 +40,63 @@ class UsageRollup extends Model
             $reconciliation === 'disagreed' => ['label' => 'Differs', 'tone' => 'warning', 'title' => 'Cell counters and analytics differ by more than 1 percent'],
             $this->status === 'reconciled' => ['label' => 'Reconciled', 'tone' => 'success', 'title' => 'Cell counters and analytics agree'],
             $reconciliation === 'counted' => ['label' => 'Counted', 'tone' => 'info', 'title' => 'Analytics had nothing for this interval, so the values are the cell counters'],
+            $reconciliation === 'partial' => ['label' => 'Not compared', 'tone' => 'neutral', 'title' => 'The cell counters do not cover this whole hour'],
             default => ['label' => 'Finalized', 'tone' => 'success', 'title' => null],
+        };
+    }
+
+    private const MEASURES = ['requests' => 'Requests', 'bytes_in' => 'Bytes received', 'bytes_out' => 'Bytes sent', 'cache_hits' => 'Cache hits'];
+
+    /**
+     * Why the interval carries its state, for a state that needs a reason: which data each measurement had, and for a disagreement
+     * every measure that differs with both values. Null when there is nothing to explain.
+     *
+     * @return array{title: string, reason: string, complete: array{analytics: bool, counters: bool}, differences: list<array{measure: string, analytics: int, counted: int, delta: int, percent: float}>}|null
+     */
+    public function stateReason(): ?array
+    {
+        $record = is_array($this->reconciliation) ? $this->reconciliation : [];
+        $state = $record['state'] ?? null;
+        $complete = ['analytics' => $state !== 'counted' && $this->source_finalized_at !== null, 'counters' => $this->counter_state === 'complete'];
+        $explain = static fn (string $title, string $reason, array $differences = []): array => ['title' => $title, 'reason' => $reason, 'complete' => $complete, 'differences' => $differences];
+        if ($this->status === 'corrected') {
+            return $explain('Why corrected', 'Events arrived after this hour was first stored, so the totals were built again. The totals shown include them.');
+        }
+
+        return match ($state) {
+            'disagreed' => $explain('What differs', self::likelyCause($differences = self::differences($record)), $differences),
+            'counted' => $explain('Why counted', 'Analytics had no data for this hour, for example because ClickHouse was down. The values come from the cell counters, which cover the whole hour.'),
+            'partial' => $explain('Why not compared', 'A cell or an edge did not report its counters for part of this hour. The analytics values are shown, and nothing says that they are wrong.'),
+            default => null,
+        };
+    }
+
+    /** @return list<array{measure: string, analytics: int, counted: int, delta: int, percent: float}> */
+    private static function differences(array $record): array
+    {
+        $rows = [];
+        foreach (self::MEASURES as $key => $label) {
+            $values = $record['differences'][$key] ?? null;
+            if (is_array($values)) {
+                [$analytics, $counted] = [(int) $values['analytics'], (int) $values['counted']];
+                $rows[] = ['measure' => $label, 'analytics' => $analytics, 'counted' => $counted, 'delta' => $analytics - $counted, 'percent' => round(100 * (float) $values['ratio'], 1)];
+            }
+        }
+
+        return $rows;
+    }
+
+    /** The usual reasons for a difference in one direction. They are possibilities, not a finding. */
+    private static function likelyCause(array $differences): string
+    {
+        $kept = 'The analytics values are kept and shown.';
+        $signs = array_unique(array_map(static fn (array $row): int => $row['delta'] <=> 0, $differences));
+
+        return match (true) {
+            $differences === [] => 'The two measurements differ by more than 1 percent. The values of this older comparison were not stored. '.$kept,
+            $signs === [1] => 'Analytics counted more than the cells. Events may have been delivered twice after a collector restart. '.$kept,
+            $signs === [-1] => 'Analytics counted less than the cells. Events may have been lost or delayed on the way to ClickHouse. '.$kept,
+            default => 'Analytics counted more of one measure and less of another. '.$kept,
         };
     }
 

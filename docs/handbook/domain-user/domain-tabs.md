@@ -47,6 +47,16 @@ value, and choose **Create**. Set **Mode** to *Proxied* on an A, AAAA, or CNAME
 record and give the **Origin server**, or to *Geo-DNS* to answer by location.
 Both modes are offered only once the nameservers are verified.
 
+**Add a wildcard record:** when an administrator has turned wildcard records on,
+give the name `*`, or `*.shop` for the names below `shop`. It answers every such
+name that has no record of its own, and its **Mode** is *DNS only*, *Geo-DNS*, or
+*Proxied*. A proxied wildcard serves one label, so `anna.example.com` but not
+`a.anna.example.com`; the form says so under **Name**. A **Host header** equal to the
+record name, such as `*.example.com`, sends the origin the name the visitor asked for.
+While the setting is off, the form refuses the name; a wildcard record you already have
+keeps answering and can be deleted. Rules:
+[Wildcard records](../../reference/dns-records.md#wildcard-records).
+
 <Screenshot name="app-dns-record-form" alt="The Add record sheet with fields for type, name, value, TTL, and proxy status." caption="Add record. The fields change with the record type and the proxy status." />
 
 Each row's menu holds **Test origin**, **Test backup**, **Origin health**,
@@ -60,6 +70,33 @@ shown in the **TLS** card. Procedures: [DNS](../../guides/dns.md),
 [Proxy and origins](../../guides/proxy-and-origins.md), and
 [Geo-DNS](../../guides/geo-dns.md).
 
+## Origin pools
+
+A pool is a load balancer (LB) for your origins: it spreads the requests of a hostname over several of them.
+
+**Where:** a domain, then **Origin pools (LB)**. **Who:** users of the domain. The tab
+shows while **Platform settings → Origin pools (LB)** is on, or while the
+domain still has a pool.
+
+<Screenshot name="app-origin-pools" alt="The Origin pools (LB) tab with one pool of two weighted origins, in the seeded test stack." caption="Origin pools. The numbers after the origins are their weights." />
+
+| Column | What it shows |
+| --- | --- |
+| **Pool** | The pool's name |
+| **Origins** | Each origin with its weight, and **(disabled)** when it receives nothing |
+| **Used by** | The proxied records that use the pool |
+| **Changed** | When the pool was last saved |
+
+1. Choose **Add pool**, give a **Name**, and add the origins.
+2. Optionally set **Steering** and **Health check**, then **Add pool**.
+3. On **DNS records**, open a proxied record's menu, choose **Load balancing**,
+   and choose the **Default pool**. **Load balancing** shows on a proxied record
+   when the domain has a pool, or while the record still uses one.
+4. The change is live when **Latest change** says so.
+
+**Edit** shows only while pools are offered. **Delete** is refused while a record
+uses the pool. How the edges choose: [Origin pools](../../guides/proxy-and-origins.md#origin-pools).
+
 ## Firewall
 
 <Screenshot name="app-firewall-rules" alt="The Firewall tab with firewall rules and, below them, named IP lists, in the seeded test stack." caption="Firewall. Rules run in order; IP lists are named sets the rules refer to." />
@@ -68,9 +105,14 @@ The tab has two tables. **Firewall rules** match requests by typed fields
 (path, country, ASN, IP list, header, and more) and block, challenge, log, or
 allow them, with optional rate limits. **IP lists** are named sets of addresses
 and networks that rules use. The number on the tab is how many firewall rules
-the domain has. Presets cover common needs. A block or challenge rule shows a
+the domain has. **Presets** write rules for common needs: probes for secret
+files, private pages, countries, sign-in and request limits, user agents, and
+hotlinks ([what each one writes](../../guides/security.md#presets)). A block or challenge rule shows a
 **Mode** field: **Shadow** records the requests the rule would block or
-challenge and changes no response, and **Enforce** (the default) acts. Visitors
+challenge and changes no response, and **Enforce** (the default) acts. The
+**State** column shows which one applies without opening the rule: *Enforcing*,
+*Shadow* ("Records only"), *Enabled* for a log, allow, or skip rule, which never
+stops a request and so has no **Mode**, and *Ended* or *Disabled*. Visitors
 a challenge rule reaches see the browser check page described in
 [Challenge](../../guides/security.md#challenge). Procedure:
 [Firewall rules](../../guides/security.md#firewall-rules).
@@ -110,7 +152,7 @@ the rest of the page keeps working. Procedure:
 
 Shown once you set up **Client-side** on the **Protection** card. It lists the
 scripts and connections your visitors' browsers report, marks the ones seen for
-the first time, and lets you approve them. Procedure:
+the first time, and lets you acknowledge the ones you reviewed. That is a note only: it allows and blocks nothing. Procedure:
 [Client-side security](../../guides/security.md#client-side-security).
 
 ## History
@@ -125,7 +167,9 @@ checks. Filter by **Source** to separate people from the platform.
 
 Shown when the platform allows domain users to push logs, or when the domain
 already has a destination. **Add destination** sends this domain's request logs
-to your own HTTPS endpoint or storage bucket; **Send test** checks it. Procedure:
+to your own HTTPS endpoint or storage bucket, and, when the administrator allows it, as
+[OpenTelemetry logs](../../guides/log-push.md#opentelemetry-logs); **Send test** checks it. The **Status** column
+reads *Rows missed* or *Rows rejected* for a day after rows were lost. Procedure:
 [Log push](../../guides/log-push.md).
 
 ## WAF exclusions

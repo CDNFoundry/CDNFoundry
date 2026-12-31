@@ -151,6 +151,16 @@ func rehydrateDomain(record []byte, resolver logObjectResolver, placement domain
 	prefix, _ := publicHeaders["prefix"].(string)
 	compiled["diagnostics"] = choice
 	compiled["diagnostic_headers"] = diagnostics
+	// Both fields are there only when they say something, as CompileDomainSnapshot writes them.
+	language, _ := compiled["page_language"].(string)
+	localized := language == "country"
+	if language != "country" && language != "english" {
+		delete(compiled, "page_language")
+		localized, _ = proxyDefaults["localized_error_pages"].(bool)
+	}
+	if localized {
+		compiled["localized_pages"] = true
+	}
 	compiled["public_headers"] = map[string]any{"enabled": headersEnabled, "prefix": prefix, "pop": placement.Pop, "diagnostics": diagnostics}
 	domain["settings"] = compiled
 

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Jobs\ReconcileEdgeDomain;
 use App\Models\AuditLog;
 use App\Models\DnsRecord;
 use App\Models\Domain;
@@ -41,6 +42,7 @@ final class DnsZoneImporter
             }
             AccountLimits::assertDnsRecords($domain, $final);
             DnsZoneValidator::assertValid($final, $domain->name);
+            $proxiedWildcard = $domain->dnsRecords()->where('mode', 'proxied')->where('name', 'like', '*.%')->exists();
             if ($replaceExisting) {
                 $domain->dnsRecords()->delete();
             }
@@ -51,6 +53,10 @@ final class DnsZoneImporter
             AuditLog::record($actor, 'dns.zone_imported', $domain, [
                 'revision' => $domain->revision, 'records' => count($records), 'replaced' => $replaceExisting,
             ], $ipAddress);
+            // An imported name under a proxied wildcard is no longer served by the wildcard.
+            if ($proxiedWildcard) {
+                ReconcileEdgeDomain::dispatch($domain->id)->afterCommit();
+            }
 
             return ['domain_id' => $domain->id, 'revision' => $domain->revision, 'imported' => count($records), 'replaced' => $replaceExisting];
         });

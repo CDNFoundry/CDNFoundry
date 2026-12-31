@@ -41,8 +41,8 @@ class PlatformRulesetResource extends Resource
                 ->helperText('Domain owners see the name and this description, never the rules.'),
             Toggle::make('enabled')->label(FilamentHelp::label('Enabled', 'A disabled ruleset stays saved and stops applying to every domain.'))->default(true),
             Toggle::make('applies_to_all')->label(FilamentHelp::label('Apply to all domains', 'Every domain gets this ruleset ahead of its own rules. Turn it off to choose domains.'))->live()->default(false),
-            Select::make('rollout_stage')->label(FilamentHelp::label('Rollout', 'Shadow: blocking and challenging rules only record what they would have done. Chosen domains: they act on the domains below and record on the rest. All: they act everywhere. Allow, skip and log rules always act as written.'))
-                ->options(['shadow' => 'Shadow, record only', 'subset' => 'Chosen domains, record on the rest', 'all' => 'All domains'])->default('all')->required()->live(),
+            Select::make('rollout_stage')->label(FilamentHelp::label('Rollout', 'Where the blocking and challenging rules of this ruleset act. It covers the whole ruleset; each rule also has its own Mode, and a rule in Shadow mode only records at every stage. Allow, skip and log rules always act as written.'))
+                ->options(['shadow' => 'Record only on every domain', 'subset' => 'Act on chosen domains, record on the rest', 'all' => 'Act on every domain'])->default('all')->required()->live(),
             Select::make('enforced_domain_ids')->label(FilamentHelp::label('Enforce on', 'Blocking and challenging rules act on these domains. Pick from the domains this ruleset reaches.'))
                 ->multiple()->searchable()->maxItems((int) config('security.maximum_platform_ruleset_domains'))->placeholder('Search by domain name')
                 ->getSearchResultsUsing(fn (string $search): array => Domain::query()->verified()->where('name', 'like', '%'.addcslashes($search, '%_\\').'%')->orderBy('name')->limit(50)->pluck('name', 'id')->all())
@@ -63,7 +63,7 @@ class PlatformRulesetResource extends Resource
             TextColumn::make('reach')->label('Applies to')->state(fn (PlatformRuleset $record): string => $record->applies_to_all ? 'All domains' : number_format($record->domains_count).' '.($record->domains_count === 1 ? 'domain' : 'domains')),
             TextColumn::make('rules_count')->label('Rules')->numeric()->alignEnd(),
             TextColumn::make('rollout_stage')->label('Rollout')->badge()
-                ->formatStateUsing(fn (string $state): string => ['shadow' => 'Shadow', 'subset' => 'Chosen domains', 'all' => 'All domains'][$state] ?? $state)
+                ->formatStateUsing(fn (string $state): string => ['shadow' => 'Record only', 'subset' => 'Chosen domains', 'all' => 'All domains'][$state] ?? $state)
                 ->color(fn (string $state): string => $state === 'all' ? 'success' : 'warning'),
             TextColumn::make('enabled')->label('State')->badge()
                 ->formatStateUsing(fn (bool $state): string => $state ? 'Enabled' : 'Disabled')

@@ -70,7 +70,7 @@ SCENARIOS: dict[str, tuple[list[tuple[str, str]], dict[str, int]]] = {
                        (f'node_filesystem_size_bytes{{job="node",mountpoint="/",fstype="ext4",{HOST}}}', "100x20")],
                       {"LokiHostFilesystemPressure": 15, "LokiHostFilesystemCritical": 15}),
     "error log spike": ([(f'cdnfoundry_operational_log_events{{{VECTOR},service="core",level="error"}}', "0+100x20")], {"OperationalErrorLogSpike": 10}),
-    "silent service": ([(f'cdnfoundry_operational_log_events{{{VECTOR},service="core",level="info"}}', "0+10x40 400x60")], {"OperationalCriticalServiceSilent": 90}),
+    "silent service": ([(f'cdnfoundry_operational_log_events{{{VECTOR},service="edge-agent",level="info"}}', "0+10x40 400x60")], {"OperationalCriticalServiceSilent": 90}),
     "5xx": ([requests("2xx", 60), requests("5xx", 30), (f"cdnf_edge_origin_failures_total{{{EDGE}}}", "0+30x40"),
              (f"cdnf_edge_origin_duration_seconds_count{{{EDGE}}}", "0+90x40")],
             {"EdgeGlobal5xxRatioHigh": 20, "EdgePop5xxRatioHigh": 20, "EdgeOriginFailureRatioHigh": 20}),

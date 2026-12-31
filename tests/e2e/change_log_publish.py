@@ -138,6 +138,68 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 for ($i = 0; $i < 25; $i++) { App\Actions\AppendChangeLogEntries::execute([['kind' => 'domain', 'key' => "writer-{$argv[1]}-$i.example.test", 'body' => ['n' => $i, 'writer' => $argv[1]]]]); }
 """
 
+SNAPSHOT = r"""<?php
+// Writes a full snapshot after many revisions, applies retention, and reads the result back from the store alone.
+require '/app/vendor/autoload.php';
+$app = require '/app/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+use App\Actions\AppendChangeLogEntries;
+use App\Actions\PruneChangeLogHistory;
+use App\Jobs\PublishChangeLogSegments;
+use App\Jobs\WriteChangeLogSnapshot;
+use App\Support\ArtifactSigner;
+use Illuminate\Support\Facades\DB;
+
+config(['change_log.retention.object_grace_minutes' => 0, 'change_log.retention.chunk' => 7, 'change_log.snapshot.part_entries' => 40]);
+$revise = function (int $from, int $to): void {
+    for ($revision = $from; $revision <= $to; $revision++) {
+        $objects = [];
+        foreach (range(0, 9) as $domain) {
+            $objects[] = ['kind' => 'domain', 'key' => "busy-$domain.example.test", 'body' => ['domain' => $domain, 'v' => $revision]];
+        }
+        AppendChangeLogEntries::execute($objects);
+        (new PublishChangeLogSegments)->handle();
+    }
+};
+$disk = Illuminate\Support\Facades\Storage::build(config('filesystems.disks.change_log'));
+$check = function () use ($disk): array {
+    $file = json_decode($disk->get('snapshot.json'), true);
+    $document = ArtifactSigner::encode($file['document']);
+    if (hash('sha256', $document) !== $file['digest']) { throw new RuntimeException('snapshot digest mismatch'); }
+    $message = "change-log-snapshot|{$file['digest']}|{$file['document']['sequence']}|{$file['document']['segment_digest']}";
+    if (! sodium_crypto_sign_verify_detached(sodium_hex2bin($file['signature']), $message, sodium_hex2bin(ArtifactSigner::publicKey()))) { throw new RuntimeException('bad snapshot signature'); }
+    $listed = 0;
+    foreach ($file['document']['parts'] as $part) {
+        $body = $disk->get('objects/'.substr($part['digest'], 0, 2).'/'.$part['digest']);
+        if (hash('sha256', $body) !== $part['digest']) { throw new RuntimeException('snapshot part mismatch'); }
+        foreach (json_decode($body, true)['entries'] as [$sequence, $kind, $key, $digest]) {
+            $object = $disk->get('objects/'.substr($digest, 0, 2).'/'.$digest);
+            if ($object === null || hash('sha256', $object) !== $digest) { throw new RuntimeException("snapshot names a missing object for $key"); }
+            $listed++;
+        }
+    }
+    if ($listed !== $file['document']['entries']) { throw new RuntimeException('entry count mismatch'); }
+    return ['sequence' => $file['document']['sequence'], 'entries' => $listed, 'parts' => count($file['document']['parts'])];
+};
+$revise(1, 6);
+(new WriteChangeLogSnapshot)->handle();
+$first = $check();
+// Every head that moved after the snapshot sequence is looked up in the entries.
+$revise(7, 8);
+(new WriteChangeLogSnapshot)->handle();
+$second = $check();
+$before = (int) DB::table('change_log')->count();
+$floor = PruneChangeLogHistory::floor();
+$result = PruneChangeLogHistory::execute();
+$again = PruneChangeLogHistory::execute();
+$kept = DB::table('change_log')->selectRaw('count(*) as revisions')->where('key', 'like', 'busy-%')->groupBy('key')->pluck('revisions')->unique()->values();
+$revise(9, 9);
+(new WriteChangeLogSnapshot)->handle();
+$third = $check();
+echo json_encode(['first' => $first, 'second' => $second, 'third' => $third, 'floor' => $floor, 'removed_entries' => $result['entries'], 'removed_segments' => count($result['segments']),
+    'removed_objects' => count($result['objects']), 'again' => $again['entries'], 'before' => $before, 'revisions_kept' => $kept]);
+"""
+
 
 def wait(check, what: str, seconds: int = 90) -> None:
     deadline = time.time() + seconds
@@ -156,6 +218,7 @@ def main() -> None:
         (work / "verify.php").write_text(VERIFY)
         (work / "append.php").write_text(APPEND)
         (work / "publish.php").write_text(PUBLISH)
+        (work / "snapshot.php").write_text(SNAPSHOT)
         s3 = {"identities": [{"name": "cdnfoundry", "credentials": [{"accessKey": ACCESS_KEY, "secretKey": SECRET_KEY}], "actions": ["Admin", "Read", "Write", "List"]}]}
         (work / "s3.json").write_text(json.dumps(s3))
         (work / "s3.json").chmod(0o644)
@@ -229,6 +292,17 @@ def main() -> None:
             php(pathlib.Path("/work/publish.php"), work)
             rebuilt = json.loads(php(pathlib.Path("/work/verify.php"), work).stdout.strip().splitlines()[-1])
             assert rebuilt == verified, (rebuilt, verified)
+
+            # A signed full snapshot and retention, on PostgreSQL and the real store: the snapshot reads back complete, 3
+            # revisions of a busy object stay, the older snapshot bounds what goes, and every listed object is still there.
+            snapshot = json.loads(php(pathlib.Path("/work/snapshot.php"), work).stdout.strip().splitlines()[-1])
+            assert snapshot["second"]["sequence"] > snapshot["first"]["sequence"] == snapshot["floor"], snapshot
+            assert snapshot["second"]["entries"] == snapshot["first"]["entries"] and snapshot["first"]["parts"] > 1, snapshot
+            # At least the bodies of the removed entries go; earlier steps can leave a body no entry names, which goes too.
+            assert snapshot["removed_entries"] == 50 and snapshot["removed_objects"] >= 50 and snapshot["removed_segments"] > 0 and snapshot["again"] == 0, snapshot
+            assert snapshot["revisions_kept"] == [3], snapshot
+            assert snapshot["third"]["entries"] == snapshot["first"]["entries"], snapshot
+            print(f"snapshot: {snapshot['third']['entries']} objects; retention removed {snapshot['removed_entries']} entries and {snapshot['removed_segments']} segments")
         finally:
             sh("docker", "rm", "-f", STORE, DATABASE, check=False)
             sh("docker", "network", "rm", NETWORK, check=False)

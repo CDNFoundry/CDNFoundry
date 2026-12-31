@@ -49,6 +49,7 @@ test('a ruleset page lists its rules in words, including the rate limit', async 
     const rows = page.locator('table tbody tr');
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText('Block admin page probes');
+    await expect(rows.first().getByText('Enforcing', { exact: true })).toBeVisible();
     await expect(rows.first()).toContainText('Path starts with /wp-admin');
     await expect(rows.nth(1)).toContainText('Limit: 20 requests per 1 minute per client ip and path, then block for 5 min.');
     await expectAccessible(page);
@@ -75,10 +76,17 @@ test('a domain owner sees which platform rulesets apply but not their rules', as
     await expectAccessible(page);
 });
 
-test('a ruleset in shadow shows its rollout stage in the list and a staged form', async ({ page }) => {
+test('a ruleset that only records shows its rollout stage in the list and a staged form', async ({ page }) => {
     await openAdmin(page, '/admin/platform-rulesets');
     const staged = page.locator('table tbody tr').filter({ hasText: 'Staged scanner list' });
-    await expect(staged.getByText('Shadow', { exact: true })).toBeVisible();
+    await expect(staged.getByText('Record only', { exact: true })).toBeVisible();
+    // A rule of its own in Enforce mode still says that the rollout holds it back.
+    await staged.getByRole('link', { name: 'Edit' }).click();
+    await settle(page);
+    const rule = page.locator('table tbody tr').first();
+    await expect(rule.getByText('Record only', { exact: true })).toBeVisible();
+    await expect(rule).toContainText('Set by the rollout');
+    await expect(rule.getByText('Enforcing', { exact: true })).toHaveCount(0);
     await page.goto('/admin/platform-rulesets/create');
     await settle(page);
     await expect(page.getByRole('combobox', { name: /^Rollout/ })).toBeVisible();

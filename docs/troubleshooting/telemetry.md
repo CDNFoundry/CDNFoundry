@@ -104,12 +104,14 @@ mapping depends on enriched events.
 2. Confirm the `cdnf:usage:finalize` command runs. The scheduler starts it hourly,
    at 20 minutes past the hour.
 3. Check ClickHouse availability.
-4. Find the newest finalized `usage_rollups.interval_end`.
+4. Find the newest `usage_coverage.interval_end`. Each row is one hour that was built.
 
 </div>
 
 **Expected result:** the Usage rollups component is healthy. It becomes degraded
-when no finalized interval exists or the newest one is more than three hours old.
+when no hour was built or the newest built hour ended more than three hours ago. An
+hour without traffic counts as built. Up to 2.11.0 the component stayed healthy
+even when usage had stopped, so check step 4 on those releases.
 
 The live 24-hour analytics range includes the newest `finalization_delay_minutes`
 window. The blue **Live window included** label is information, not a health problem.

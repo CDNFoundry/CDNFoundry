@@ -64,6 +64,15 @@
     "jwt_invalid",
     "client_temporarily_blocked",
     "request_duration_exceeded",
+    "crawler_challenge_skipped",
+    "crawler_false",
+    "crawler_false_challenge",
+    "crawler_false_block",
+    "virtual_patch_log",
+    "virtual_patch_block",
+    "listed_network_log",
+    "listed_network_challenge",
+    "listed_network_block",
     "challenge_solved"
   ],
   "non_escalating": [
@@ -109,6 +118,15 @@
     "upload_detected",
     "upload_unsupported",
     "upload_scan_unavailable",
+    "crawler_challenge_skipped",
+    "crawler_false",
+    "crawler_false_challenge",
+    "crawler_false_block",
+    "virtual_patch_log",
+    "virtual_patch_block",
+    "listed_network_log",
+    "listed_network_challenge",
+    "listed_network_block",
     "challenge_solved"
   ]
 }

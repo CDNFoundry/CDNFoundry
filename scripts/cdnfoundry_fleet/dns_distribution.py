@@ -88,3 +88,16 @@ def store_endpoint_for_nodes(state: dict[str, Any]) -> str:
 def store_endpoint_for_primary(state: dict[str, Any]) -> str:
     """The primary is on the control node, where the balancer (distributed) or the service address (external) is the same one the control plane uses."""
     return "http://object-store:8333" if store_module.kind(state) == "distributed" else str(store_module.entry(state)["endpoint"])
+
+
+def needs_agent(state: dict[str, Any], node: dict[str, Any]) -> bool:
+    """A DNS-only host whose zones arrive by transfer: an agent gives it the transfer key, the catalog zone and each change.
+
+    A dns-edge host has its PoP agent for that, and with Lightning Stream the object store carries the zones.
+    """
+    return node["role"] == "dns" and not lightning_enabled(state)
+
+
+def agent_runs(state: dict[str, Any], node: dict[str, Any]) -> bool:
+    """The agent starts only once the control plane has given the node an identity."""
+    return needs_agent(state, node) and bool(node.get("extra_env", {}).get("EDGE_ID"))

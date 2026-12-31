@@ -97,6 +97,16 @@ async function openType(page: Page, tab: RegExp): Promise<void> {
     await settle(page);
 }
 
+test('the search engine preset names one staging hostname of the domain', async ({ page }) => {
+    await openType(page, /^Headers/);
+    await page.getByRole('button', { name: 'Presets' }).click();
+    await page.getByRole('menuitem', { name: 'Keep pages out of search engines' }).click();
+    const dialog = page.locator('.fi-modal-window:visible');
+    await expect(dialog).toContainText('It hides nothing from visitors');
+    await expect(dialog.getByText(/^staging\./)).toBeVisible();
+    await expectAccessible(page);
+});
+
 test('one click switches the rule type, active indicator, create action, and presets together', async ({ page }) => {
     await openRules(page);
     const manager = page.locator('.fi-resource-relation-manager');

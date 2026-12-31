@@ -12,13 +12,15 @@ type originProbeWorkerStatus struct {
 	Ready bool `json:"ready"`
 	IPv4  bool `json:"ipv4"`
 	IPv6  bool `json:"ipv6"`
+	// Measures says that this worker also runs network measurements. A worker of an earlier release does not send it.
+	Measures bool `json:"measures"`
 }
 
 // A UDP connect asks the worker's own network namespace for a route without
 // sending a packet. It establishes family availability, not origin health or
 // proof that an upstream firewall permits traffic. No DNS or remote service is used.
 func originProbeEgress(dial func(string, string) (net.Conn, error)) originProbeWorkerStatus {
-	status := originProbeWorkerStatus{Ready: true}
+	status := originProbeWorkerStatus{Ready: true, Measures: true}
 	for _, route := range []struct {
 		network string
 		address string
@@ -58,12 +60,13 @@ func readProbeWorkerStatus(socket string) originProbeWorkerStatus {
 		return unknown
 	}
 	var status struct {
-		Ready *bool `json:"ready"`
-		IPv4  *bool `json:"ipv4"`
-		IPv6  *bool `json:"ipv6"`
+		Ready    *bool `json:"ready"`
+		IPv4     *bool `json:"ipv4"`
+		IPv6     *bool `json:"ipv6"`
+		Measures bool  `json:"measures"`
 	}
 	if err := json.Unmarshal(body, &status); err != nil || status.Ready == nil || status.IPv4 == nil || status.IPv6 == nil || !*status.Ready {
 		return unknown
 	}
-	return originProbeWorkerStatus{Ready: true, IPv4: *status.IPv4, IPv6: *status.IPv6}
+	return originProbeWorkerStatus{Ready: true, IPv4: *status.IPv4, IPv6: *status.IPv6, Measures: status.Measures}
 }

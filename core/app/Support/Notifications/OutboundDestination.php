@@ -10,7 +10,7 @@ use RuntimeException;
 /**
  * Destination checks for notification egress. Provider URLs must be HTTPS on the provider's own host. The generic
  * webhook gets the origin checks: no loopback, link-local, metadata, multicast, or platform address, and the resolved
- * address is checked again and pinned at connection time.
+ * address is checked again and pinned at connection time. Plain HTTP is only for allow-listed private addresses.
  */
 final class OutboundDestination
 {
@@ -66,6 +66,9 @@ final class OutboundDestination
         foreach ($addresses as $address) {
             if (self::refused($address)) {
                 throw new RuntimeException('The webhook host resolves to a loopback, private, link-local, metadata, or platform address.');
+            }
+            if ($scheme === 'http' && ! NetworkAddress::isPrivate($address)) {
+                throw new RuntimeException('A public destination must use https://.');
             }
         }
 

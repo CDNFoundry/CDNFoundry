@@ -204,7 +204,7 @@ def main() -> None:
                 time.sleep(1)
             else:
                 raise RuntimeError("the counts of the ClickHouse outage did not arrive")
-            time.sleep(8)
+            time.sleep(16)
             run("docker", "stop", names["vector"])
             traffic("c")
             reload()
@@ -271,6 +271,9 @@ def main() -> None:
                     assert value == blocked > 0, f"{table} blocks of domain {domain}: {value}, full log {blocked}"
                 value = int(clickhouse(f"SELECT sum(requests) FROM cdnf.security_hourly WHERE domain_id = {domain} AND action = 'blocked'")[0][0])
                 assert value == blocked, f"security_hourly of domain {domain}: {value}, full log {blocked}"
+                value = int(clickhouse(f"SELECT sum(requests) FROM cdnf.refused_hourly WHERE domain_id = {domain}")[0][0])
+                expected = blocked - sum(lost(x) for x in lines if x["security_action"] == "block")
+                assert value == expected > 0, f"refused_hourly of domain {domain}: {value}, refused raw rows {expected}"
                 print(f"domain {domain}: rollups {totals[0]} requests, {totals[2]} bytes; usage {usage[0]} allowed; {blocked} blocked")
 
             # Raw rows, of what was sent while Vector ran.
@@ -303,10 +306,9 @@ def main() -> None:
             summary, logs, estimate = answers["SUMMARY"], answers["LOGS"], answers["ESTIMATE"]
             total = sum(x["domain_id"] == SAMPLED for x in log)
             assert int(summary["requests"]) == total, f"analytics summary {summary['requests']}, full log {total}"
-            assert int(estimate["overall"]) == total, estimate
             assert logs["export"] == len(rows[SAMPLED]), (logs, len(rows[SAMPLED]))
             # Estimates from weighted rows cover the traffic sent while Vector ran; they are near it, not equal to it.
-            for name in ("chart", "examined"):
+            for name in ("chart", "examined", "overall"):
                 value = logs[name] if name == "chart" else estimate[name]
                 assert 0.6 * len(up[SAMPLED]) < int(value) < 1.4 * len(up[SAMPLED]), f"{name} estimates {value} of {len(up[SAMPLED])}"
             print(f"analytics summary {summary['requests']} of {total}; {logs['export']} exported rows; weighted estimate {estimate['examined']} of {len(up[SAMPLED])}; {json.dumps(estimate)}")

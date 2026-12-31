@@ -251,3 +251,34 @@ func TestReadHTTPKeepsAPipelinedRequest(t *testing.T) {
 		t.Fatalf("pipelined bytes were lost: err=%v prefix=%q", err, prefix)
 	}
 }
+
+func TestAWildcardRouteAnswersOneLabelAfterExactNames(t *testing.T) {
+	table, err := validate(config{SchemaVersion: 1, Revision: 1, GenerationID: strings.Repeat("a", 32), Listeners: []string{"192.0.2.1:443", "[2001:db8::1]:443"}, Routes: []route{
+		{Address: "192.0.2.1", Hostname: "*.example.test", HTTPS: "cell-01:8444", TLSHandshakesPerSecond: 7},
+		{Address: "192.0.2.1", Hostname: "www.example.test", HTTPS: "cell-02:8444"},
+		{Address: "2001:db8::1", Hostname: "*.example.test", HTTPS: "cell-01:8444"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []struct{ address, requested, route, target string }{
+		{"192.0.2.1", "anna.example.test", "*.example.test", "cell-01:8444"},
+		{"2001:db8::1", "anna.example.test", "*.example.test", "cell-01:8444"},
+		{"192.0.2.1", "www.example.test", "www.example.test", "cell-02:8444"},
+		{"192.0.2.1", "a.b.example.test", "a.b.example.test", ""},
+		{"192.0.2.1", "example.test", "example.test", ""},
+	} {
+		route, target := table.lookup("https", expected.address, expected.requested)
+		if route != expected.route || target != expected.target {
+			t.Fatalf("%s: got %q %q", expected.requested, route, target)
+		}
+	}
+	if table.tlsBudgets["*.example.test"] != 7 {
+		t.Fatal("the handshake budget belongs to the wildcard route")
+	}
+	for _, hostname := range []string{"*", "*.", "a*.example.test", "www.*.example.test", "*.*.example.test"} {
+		if routeHostname(hostname) != "" {
+			t.Fatalf("%q must not be a route", hostname)
+		}
+	}
+}

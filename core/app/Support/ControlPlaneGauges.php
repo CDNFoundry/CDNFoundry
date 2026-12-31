@@ -288,6 +288,7 @@ class ControlPlaneGauges
             }
         });
         array_push($lines, ...$this->routeHealthLines());
+        array_push($lines, ...$this->runtimeStoreLines());
         array_push($lines, ...$this->uploadScannerLines());
         $lines[] = '# HELP cdnfoundry_emergency_modes_active Emergency modes switched on and not yet expired.';
         $lines[] = '# TYPE cdnfoundry_emergency_modes_active gauge';
@@ -296,6 +297,7 @@ class ControlPlaneGauges
         $lines[] = '# TYPE cdnfoundry_admin_logins_new_network_recent gauge';
         $lines[] = 'cdnfoundry_admin_logins_new_network_recent '.$this->newNetworkAdminLogins();
         array_push($lines, ...$this->protectionLines());
+        array_push($lines, ...$this->databaseRecoveryLines());
         $lines[] = '# HELP cdnfoundry_waf_scoring_failures_recent Requests the managed WAF could not score in the last 15 minutes, so inline inspection with unadjusted rules decided them.';
         $lines[] = '# TYPE cdnfoundry_waf_scoring_failures_recent gauge';
         $lines[] = 'cdnfoundry_waf_scoring_failures_recent '.$this->recentScoringFailures();
@@ -307,6 +309,51 @@ class ControlPlaneGauges
         $lines[] = 'cdnfoundry_update_requests_stalled '.UpdateRequest::query()->where('status', 'deploying')->where('updated_at', '<', now()->subHours(4))->count();
         $lines[] = 'cdnfoundry_fleet_rollouts_paused '.FleetRollout::query()->where('status', 'paused')->count();
         $lines[] = 'cdnfoundry_tls_certificates_expiring '.TlsCertificate::query()->where('status', 'active')->where('expires_at', '<=', now()->addDays((int) app(PlatformSettings::class)->valueOrDefault('certificates', 'tls_expiry_alert_days')))->count();
+
+        return $lines;
+    }
+
+    /**
+     * The runtime store of the hosts that report one, while their heartbeat is fresh, and the records their cells refused.
+     * One series per host or cell, none per domain. The lines of each metric are kept together, as the text format asks.
+     *
+     * @return list<string>
+     */
+    private function runtimeStoreLines(): array
+    {
+        $families = [
+            'cdnfoundry_edge_store_used_ratio' => ['gauge', 'Size of the runtime store data file of an edge host divided by the map size or its volume size, whichever is smaller.'],
+            'cdnfoundry_edge_store_write_failed' => ['gauge', 'Whether the last write to the runtime store of an edge host was refused.'],
+            'cdnfoundry_edge_store_write_failures_total' => ['counter', 'Writes the runtime store of an edge host refused since its agent started.'],
+            'cdnfoundry_cell_store_errors_total' => ['counter', 'Records a cell refused, or times it could not read the runtime store, since it started.'],
+        ];
+        $series = array_fill_keys(array_keys($families), []);
+        $fresh = now()->subSeconds(app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds'));
+        Edge::query()->with('cells.pool')->where('enabled', true)->where('last_heartbeat_at', '>=', $fresh)->orderBy('id')->limit(1000)->get()->each(function (Edge $edge) use (&$series): void {
+            $labels = sprintf('edge="%s",pop="%s"', $edge->id, $this->label($edge->name));
+            $store = $edge->capacity['store'] ?? null;
+            if (is_array($store)) {
+                // Whichever fills first: the map, or the volume, which is usually far smaller than the map's address space.
+                $limit = min(array_filter([$store['map_bytes'] ?? 0, $store['volume_bytes'] ?? 0], fn (mixed $bytes): bool => $bytes > 0) ?: [0]);
+                if (is_numeric($store['data_bytes'] ?? null) && $limit > 0) {
+                    $series['cdnfoundry_edge_store_used_ratio'][] = sprintf('{%s} %.6f', $labels, $store['data_bytes'] / $limit);
+                }
+                $series['cdnfoundry_edge_store_write_failed'][] = sprintf('{%s} %d', $labels, $store['last_write_failed'] ? 1 : 0);
+                $series['cdnfoundry_edge_store_write_failures_total'][] = sprintf('{%s} %d', $labels, $store['write_failures']);
+            }
+            foreach ($edge->cells as $cell) {
+                /** @var EdgeCell $cell */
+                if (is_numeric($cell->capacity['store_errors'] ?? null)) {
+                    $series['cdnfoundry_cell_store_errors_total'][] = sprintf('{%s,pool="%s",cell="%s"} %d', $labels, $this->label($cell->pool->name ?? 'unassigned'), $cell->name, $cell->capacity['store_errors']);
+                }
+            }
+        });
+        $lines = [];
+        foreach ($families as $metric => [$type, $help]) {
+            if ($series[$metric] !== []) {
+                array_push($lines, "# HELP {$metric} {$help}", "# TYPE {$metric} {$type}", ...array_map(fn (string $line): string => $metric.$line, $series[$metric]));
+            }
+        }
 
         return $lines;
     }
@@ -403,6 +450,44 @@ class ControlPlaneGauges
         $lines[] = '# HELP cdnfoundry_acme_issuance_seconds_max Longest issuance of a managed certificate finished in the last 24 hours.';
         $lines[] = '# TYPE cdnfoundry_acme_issuance_seconds_max gauge';
         $lines[] = 'cdnfoundry_acme_issuance_seconds_max '.(int) $issued->map(fn (TlsOrder $order): int => $span($order->started_at, $order->finished_at))->max();
+
+        return $lines;
+    }
+
+    /**
+     * What the database recovery service last recorded. Without a record recovery is off, and no line is written, so its
+     * alerts stay quiet. Ages grow while the record stands still, so a stopped service is noticed.
+     *
+     * @return list<string>
+     */
+    private function databaseRecoveryLines(): array
+    {
+        $row = DB::table('database_recovery_status')->where('id', 1)->first();
+        if ($row === null) {
+            return [];
+        }
+        $status = json_decode((string) $row->data, true) ?: [];
+        $since = CarbonImmutable::parse($row->updated_at);
+        // What never happened is as old as the service's watching of it.
+        $age = fn (string $key): int => (int) max(0, now()->getTimestamp() - (int) (($status[$key] ?? 0) ?: ($status['watching_since'] ?? $since->getTimestamp())));
+        $lines = [];
+        foreach ([
+            'cdnfoundry_database_log_stored_age_seconds' => ['Seconds since the backup repository last confirmed new write-ahead log.', $age('log_stored_at')],
+            'cdnfoundry_database_log_waiting_bytes' => ['Write-ahead log waiting on the database host to be stored.', (int) ($status['waiting_log_bytes'] ?? 0)],
+            'cdnfoundry_database_copy_age_seconds' => ['Age of the newest backup of the control database in the repository.', $age('newest_copy_at')],
+            'cdnfoundry_database_copies' => ['Backups of the control database held in the repository.', (int) ($status['copies'] ?? 0)],
+        ] as $name => [$help, $value]) {
+            array_push($lines, "# HELP {$name} {$help}", "# TYPE {$name} gauge", "{$name} {$value}");
+        }
+        if (isset($status['trial_at'])) {
+            foreach ([
+                'cdnfoundry_database_trial_restore_success' => ['Whether the last trial restore of the control database succeeded.', ($status['trial_ok'] ?? false) ? 1 : 0],
+                'cdnfoundry_database_trial_restore_age_seconds' => ['Seconds since the last trial restore of the control database.', $age('trial_at')],
+                'cdnfoundry_database_trial_restore_duration_seconds' => ['How long the last trial restore of the control database took.', (float) ($status['trial_seconds'] ?? 0)],
+            ] as $name => [$help, $value]) {
+                array_push($lines, "# HELP {$name} {$help}", "# TYPE {$name} gauge", "{$name} {$value}");
+            }
+        }
 
         return $lines;
     }

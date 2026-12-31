@@ -341,7 +341,7 @@ A `monitoring`-role host always runs the whole telemetry stack (Prometheus, Graf
    Leave out the two `SSLMODE` settings when your PostgreSQL endpoint has a certificate that Fleet's `verify-full` default accepts. `render` fails with `Dedicated monitoring requires an externally reachable control PostgreSQL endpoint` while `GRAFANA_POSTGRES_HOST` is not set, and with `has the monitoring role, but monitoring is colocated` while the mode is still `colocated`.
 4. Check it: `cdnfoundry-fleet watch` shows the host `online`, and Grafana answers on the monitoring name.
 
-The Grafana ClickHouse plugin is downloaded from `grafana.com` the first time the stack starts. If your network blocks that host, download the pinned version once from a machine that can, unpack it into the `grafana-plugins` volume, and the start step finds it present. To remove the host, run `configure-monitoring --mode colocated`, then `remove-node`, then clean the host as described in [Removing a node](../operations/fleet-engine.md#removing-a-node).
+The Grafana ClickHouse plugin is downloaded from `grafana.com` the first time the stack starts. If your network blocks that host, download the pinned version once from a machine that can, unpack it into the `grafana-plugins` volume, and the start step finds it present. On a fleet that is already installed, use [`monitoring move`](../operations/node-changes.md#move-the-monitoring-host) instead of `configure-monitoring`: it starts and checks the new host before the old one stops. To remove the host, move monitoring away with it, then run `remove-node`, and clean the host as described in [Removing a node](../operations/fleet-engine.md#removing-a-node).
 
 ## Backup modes
 

@@ -13,7 +13,7 @@ final class DecisionTrace
     public const UNAVAILABLE = [
         'reputation_band' => 'Client reputation runs in shadow mode and is not logged per request.',
         'bot_components' => 'Bot signals are not logged per request.',
-        'platform_datasets' => 'Signed platform datasets are not delivered to cells, so no dataset version applies.',
+        'platform_datasets' => 'The version of a platform data set, such as the crawler address lists, is not logged per request.',
     ];
 
     /**

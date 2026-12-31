@@ -10,9 +10,9 @@ import { expectAccessible } from '../specs/helpers';
 test.beforeEach(async ({ page }) => page.route('**/assets/season.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' })));
 
 const pages = [
-    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['topology', '/topology'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
+    ['overview', '/'], ['nodes', '/nodes'], ['inventory', '/inventory'], ['topology', '/topology'], ['design', '/design'], ['security', '/security'], ['upgrade', '/upgrade'], ['rollout', '/rollout'],
     ['config', '/config'], ['rollback', '/rollback'], ['backups', '/backups'], ['ha', '/ha'], ['secrets', '/secrets'], ['history', '/history'],
-    ['node-detail', '/nodes/pop-singapore-a'],
+    ['node-detail', '/nodes/pop-singapore-a'], ['network', '/network'], ['databases', '/databases'], ['clusters', '/clusters'],
 ] as const;
 
 function collect(page: Page): string[] {
@@ -23,9 +23,23 @@ function collect(page: Page): string[] {
     return problems;
 }
 
+/** Neither the page nor any box in it scrolls sideways, also in the sections that are closed at first. */
 async function noHorizontalOverflow(page: Page): Promise<void> {
+    const sections = await page.locator('main details:not([open])').elementHandles();
+    await Promise.all(sections.map((section) => section.evaluate((details) => ((details as HTMLDetailsElement).open = true))));
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('body *')]
+        .filter((box) => ['auto', 'scroll'].includes(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth + 1)
+        .map((box) => `${box.tagName.toLowerCase()}.${box.className} ${box.getAttribute('aria-label') ?? ''}: ${box.scrollWidth} in ${box.clientWidth}`)), 'a box scrolls sideways').toEqual([]);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, 'the page scrolls sideways').toBeLessThanOrEqual(0);
+    await Promise.all(sections.map((section) => section.evaluate((details) => ((details as HTMLDetailsElement).open = false))));
+}
+
+/** On a phone the links stand behind the Menu button. */
+async function navigate(page: Page, label: string): Promise<void> {
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
 }
 
 for (const [name, path] of pages) {
@@ -60,9 +74,9 @@ test('backup history refresh shows full snapshot IDs and remains usable on a pho
 
 test('navigation reaches every page and marks the current one', async ({ page }) => {
     await page.goto('/');
-    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
+    for (const [label, path] of [['Nodes', '/nodes'], ['Inventory', '/inventory'], ['Topology', '/topology'], ['Design', '/design'], ['Network', '/network'], ['Databases', '/databases'], ['Clusters', '/clusters'], ['Security', '/security'], ['Upgrade', '/upgrade'], ['Rollout', '/rollout'], ['Config', '/config'], ['Rollback', '/rollback'],
         ['Backups', '/backups'], ['HA', '/ha'], ['Secrets', '/secrets'], ['History', '/history'], ['Overview', '/']] as const) {
-        await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: label, exact: true }).click();
+        await navigate(page, label);
         await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}$`));
         await expect(page.locator('nav a[aria-current=page]')).toHaveText(label);
     }
@@ -73,6 +87,26 @@ test('keyboard users can tab to the navigation with a visible focus ring', async
     await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
     expect(outline).not.toBe('none');
+});
+
+test('the phone menu opens from its button and closes with Escape', async ({ page }, info) => {
+    await page.goto('/');
+    const menu = page.locator('[data-menu-toggle]');
+    const links = page.locator('#fleet-nav');
+    if (info.project.name.endsWith('desktop')) {
+        await expect(menu).toBeHidden();
+        await expect(links).toBeVisible();
+        return;
+    }
+    await expect(links).toBeHidden();
+    await menu.click();
+    await expect(links).toBeVisible();
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page.locator('.side')).toHaveScreenshot('menu.png');
+    await page.keyboard.press('Escape');
+    await expect(links).toBeHidden();
+    await expect(menu).toBeFocused();
 });
 
 test('overview draws the topology with an accessible name and every seeded node', async ({ page }) => {
@@ -131,7 +165,8 @@ test('node page shows the plan with the PoP enrollment step and asks for its loc
 
 test('destructive actions cannot be submitted without their typed confirmation', async ({ page }) => {
     await page.goto('/secrets');
-    const field = page.getByLabel(/Type ROTATE to confirm/);
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Rotate and deploy' }) });
+    const field = form.getByLabel(/Type ROTATE to confirm/);
     await field.fill('yes');
     await page.getByRole('button', { name: 'Rotate and deploy' }).click();
     await expect(page).toHaveURL(/\/secrets$/);
@@ -162,7 +197,8 @@ test('upgrade offers the release of the checkout with one button, and refuses an
     await expect(page.getByRole('button', { name: /^Use release .* for the first install$/ })).toBeVisible();
     await expect(page.getByLabel('Release public key (PEM)')).toBeHidden();
     await page.getByText('I sign releases myself').click();
-    await page.getByLabel('Signed release manifest (JSON)').fill('{"manifest": {"release": "v9"}}');
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Use this manifest' }) });
+    await form.getByLabel('Signed release manifest (JSON)').fill('{"manifest": {"release": "v9"}}');
     await page.getByRole('button', { name: 'Use this manifest' }).click();
     await expect(page.getByRole('alert')).toContainText(/signed|release/);
     await expectAccessible(page);
@@ -216,8 +252,10 @@ test('inventory asks for a first read and the nodes page lists the live columns'
     await expect(page.getByText('has not read any host')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Read hardware of every host' })).toBeVisible();
     await page.goto('/nodes');
-    await expect(page.getByRole('columnheader', { name: 'Memory' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Cores' })).toBeVisible();
+    // A phone shows one card per node, with the column name over each value.
+    for (const name of ['Memory', 'Cores']) {
+        await expect(page.getByRole('columnheader', { name }).or(page.locator(`.is-stacked td[data-label="${name}"]`)).first()).toBeVisible();
+    }
 });
 
 test('the topology page lists the finding of the seeded fleet with its fix and names the next node', async ({ page }) => {
@@ -376,7 +414,7 @@ test('turning on automatic security patches asks for a window in the right shape
 test('rollout settings are saved on their own page, not on Upgrade', async ({ page }) => {
     await page.goto('/upgrade');
     await expect(page.getByRole('button', { name: 'Save rollout settings' })).toHaveCount(0);
-    await page.getByRole('navigation', { name: 'Fleet' }).getByRole('link', { name: 'Rollout', exact: true }).click();
+    await navigate(page, 'Rollout');
     await expect(page).toHaveURL(/\/rollout$/);
     await page.getByLabel('Rollout mode').selectOption({ label: 'In waves' });
     await page.getByLabel('Soak after each wave (seconds)').fill('60');
@@ -601,4 +639,70 @@ test('the deploy page lists its steps, and the navigation has four groups', asyn
     await expect(page.locator('details.step[data-state="open"]').first()).toHaveAttribute('open', '');
     await expect(page.locator('.nav-label')).toHaveText(['Set up', 'Nodes', 'Operate', 'Security']);
     await expectAccessible(page);
+});
+
+test('a command form opens with the keyboard, runs, and shows its output', async ({ page }) => {
+    await page.goto('/nodes');
+    const form = page.getByTestId('command-show-start-order');
+    await form.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('command-show-start-order-submit').click();
+    await expect(page).toHaveURL(/\/jobs\//);
+    await expect(page.getByTestId('job-state')).toContainText('Finished', { timeout: 30_000 });
+    await expect(page.getByTestId('job-log')).toContainText('pop-singapore-a');
+});
+
+test('an open command form is accessible, fits the width, and asks for its word', async ({ page }) => {
+    await page.goto('/databases');
+    await expect(page.locator('h3.command-group')).toHaveCount(6);
+    await page.getByTestId('command-database-switchover').locator('summary').click();
+    await page.getByTestId('command-configure-database').locator('summary').click();
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page).toHaveScreenshot('databases-open.png', { fullPage: true });
+    await page.getByTestId('command-database-switchover-submit').click();
+    await expect(page).toHaveURL(/\/databases$/);
+    await expect(page.getByTestId('command-database-switchover-confirm')).toBeFocused();
+});
+
+// Runs last: it keeps a design in the vault, which the pages above must not inherit.
+test('a design is compared, chosen, and filled one server at a time', async ({ page }) => {
+    const problems = collect(page);
+    await page.goto('/design?goal=multi-region&regions=eu:frankfurt,amsterdam;as:singapore');
+    await expect(page.getByTestId('proposed-counts')).toHaveCount(0);
+    await expect(page.getByTestId('design-multi-region')).toBeVisible();
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+
+    await page.getByTestId('design-multi-region').getByRole('button', { name: /^Choose/ }).click();
+    await expect(page.getByTestId('place-map')).toBeVisible();
+    await expect(page.getByTestId('stage-1')).toBeVisible();
+    await expect(page.locator('[data-testid^="place-"][data-state="in-service"], [data-testid^="place-"][data-state="assigned"]').first()).toBeVisible();
+
+    const free = page.locator('li.place[data-state="free"]').first();
+    const id = await free.getAttribute('data-testid');
+    await free.getByRole('button', { name: 'Skip' }).click();
+    await expect(page.getByTestId(id!)).toHaveAttribute('data-state', 'skipped');
+    await page.getByTestId(id!).getByRole('button', { name: 'Take back' }).click();
+    await expect(page.getByTestId(id!)).toHaveAttribute('data-state', 'free');
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await expect(page).toHaveScreenshot('design-map.png', { fullPage: true });
+
+    const form = page.getByTestId('design-propose');
+    await form.getByLabel('Node name').fill('pop-ams');
+    await form.getByLabel('Public IPv4 address').fill('192.0.2.21');
+    await form.getByLabel(/^Location/).fill('amsterdam');
+    await form.getByLabel('Region', { exact: true }).fill('eu');
+    // The address is a documentation address, so the hardware is typed and no login is tried.
+    await form.getByLabel(/Read its hardware/).uncheck();
+    await form.getByLabel(/^CPU cores/).fill('8');
+    await form.getByLabel(/^Memory in GB/).fill('16');
+    await form.getByRole('button', { name: 'Propose a place' }).click();
+    await expect(page.getByTestId('proposal')).toContainText('amsterdam');
+    await expectAccessible(page);
+    await noHorizontalOverflow(page);
+    await page.getByRole('button', { name: 'Add to this place' }).click();
+    await expect(page.getByTestId('place-map').getByRole('link', { name: 'pop-ams' })).toBeVisible();
+    expect(problems).toEqual([]);
 });

@@ -84,6 +84,7 @@ final class LogFilters
 
         $fields = [
             'hostname' => $field('request', 'Hostname', 'hostname', 'text', self::TEXT, 'www.example.com', 'The host the client asked for.', ['max' => 253]),
+            'requested_hostname' => $field('request', 'Requested hostname', 'requested_hostname', 'text', self::TEXT, 'anna.example.com', 'The name asked for when a wildcard record answered. Hostname then holds the wildcard.', ['max' => 253]),
             'path' => $field('request', 'Path', 'path', 'text', self::TEXT, '/checkout', 'The path as the client sent it, without the query string.'),
             'method' => $field('request', 'Method', 'method', 'upper', self::EXACT, 'POST', 'The HTTP method.', ['max' => 16]),
             'request_id' => $field('request', 'Request ID', 'request_id', 'exact', ['equals'], '4fa1c2d9e0b34a7d', 'The ID of one request.', ['max' => 64]),
@@ -103,7 +104,7 @@ final class LogFilters
             'cache_status' => $field('cache', 'Cache status', 'cache_status', 'choice', self::EXACT, 'MISS', 'What the cache did with the request.', $choice([...self::FROM_CACHE, ...self::FROM_ORIGIN])),
             'origin_error' => $field('origin', 'Origin error', 'origin_error', 'text', self::TEXT, '502', 'The failure the edge recorded for the origin.', ['max' => 256]),
             'origin_time_ms' => $field('origin', 'Origin time (ms)', 'origin_latency_ms', 'number', self::BOUNDS, '500', 'The origin\'s response time. Requests that never reached it have none.', ['min' => 0, 'max' => 3600000]),
-            'origin_role' => $field('origin', 'Origin used', 'origin_role', 'choice', self::EXACT, 'backup', 'The primary or the backup origin.', $choice(['primary', 'backup'])),
+            'origin_role' => $field('origin', 'Origin used', 'origin_role', 'choice', self::EXACT, 'backup', 'The primary or the backup origin, or an origin pool.', $choice(['primary', 'backup', 'pool'])),
             'security_action' => $field('security', 'Action', 'security_action', 'choice', self::EXACT, 'block', 'What the edge did.', ['options' => ['allow' => 'Allowed', 'block' => 'Blocked']]),
             'security_reason' => $field('security', 'Reason', 'security_reason', 'text', self::TEXT, 'waf_block', 'The reason code the edge recorded.', ['max' => 64]),
             'security_rule' => $field('security', 'Rule reference', 'security_rule', 'exact', self::EXACT, 'r12', 'r12 is a rule of the domain, p5 a platform rule, and waf the managed firewall.', ['max' => 24]),

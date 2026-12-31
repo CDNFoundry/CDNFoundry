@@ -6,6 +6,7 @@ use App\Models\Domain;
 use App\Models\User;
 use App\Support\DnsRecordData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class DnsRecordApiTest extends TestCase
@@ -38,6 +39,50 @@ class DnsRecordApiTest extends TestCase
         $this->assertDatabaseHas('dns_records', ['type' => 'MX', 'name' => 'example.com', 'content' => 'mail.example.net.', 'priority' => 10]);
         $this->assertDatabaseHas('dns_records', ['type' => 'CAA', 'name' => 'example.com', 'content' => '0 issue "letsencrypt.org"']);
         $this->assertDatabaseHas('dns_records', ['type' => 'NS', 'content' => 'ns1.example.net.']);
+    }
+
+    public function test_service_names_with_underscores_are_accepted_and_host_names_with_them_are_refused(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $admin = User::factory()->admin()->create();
+        $post = fn (array $record) => $this->actingAs($admin)->postJson("/api/domains/{$domain->id}/dns/records", $record + ['ttl' => 300]);
+
+        $post(['type' => 'TXT', 'name' => '_dmarc', 'content' => 'v=DMARC1; p=none'])->assertCreated();
+        $post(['type' => 'TXT', 'name' => 's1._domainkey', 'content' => 'v=DKIM1; p=abc'])->assertCreated();
+        $post(['type' => 'CNAME', 'name' => 's2._domainkey', 'content' => 's2._domainkey.mail.example.net'])->assertCreated()->assertJsonPath('data.content', 's2._domainkey.mail.example.net.');
+        $post(['type' => 'TXT', 'name' => '_acme-challenge.vpn', 'content' => 'token'])->assertCreated();
+        $revision = $domain->refresh()->revision;
+
+        $post(['type' => 'A', 'name' => 'my_host', 'content' => '192.0.2.1'])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $post(['type' => 'MX', 'name' => '@', 'content' => 'my_host.example.net', 'priority' => 1])->assertUnprocessable();
+        // The platform writes its certificate checks at this name, and a CNAME or a delegation there would stop them.
+        $post(['type' => 'CNAME', 'name' => '_acme-challenge', 'content' => 'x.example.net'])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $post(['type' => 'NS', 'name' => '_acme-challenge.www', 'content' => 'ns1.example.net'])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertSame($revision, $domain->refresh()->revision);
+
+        try {
+            DnsRecordData::validate(['type' => 'CNAME', 'name' => 'my_host', 'ttl' => 300, 'mode' => 'proxied', 'origin' => ['host' => '192.0.2.1']], $domain->name);
+            $this->fail('A proxied name with an underscore was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('name', $exception->errors());
+        }
+    }
+
+    public function test_a_value_or_name_the_dns_servers_cannot_publish_is_refused(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $admin = User::factory()->admin()->create();
+        $post = fn (array $record) => $this->actingAs($admin)->postJson("/api/domains/{$domain->id}/dns/records", $record + ['ttl' => 300]);
+
+        foreach (["a\nb", "a\tb", "caf\u{e9}", "a\x7fb"] as $text) {
+            $post(['type' => 'TXT', 'name' => 'note', 'content' => $text])->assertUnprocessable();
+        }
+        $post(['type' => 'A', 'name' => 'www.other.test.', 'content' => '192.0.2.1'])->assertUnprocessable();
+        $post(['type' => 'NS', 'name' => '@', 'content' => 'ns1.other.test'])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertDatabaseCount('dns_records', 0);
+
+        $post(['type' => 'TXT', 'name' => 'note', 'content' => 'say "hi" \\ (back); ok'])->assertCreated();
+        $post(['type' => 'A', 'name' => 'www.example.com.', 'content' => '192.0.2.1'])->assertCreated()->assertJsonPath('data.name', 'www.example.com');
     }
 
     public function test_a_target_made_only_of_dots_is_a_validation_error(): void

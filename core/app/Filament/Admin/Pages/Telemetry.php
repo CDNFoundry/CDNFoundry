@@ -260,6 +260,7 @@ class Telemetry extends Page
                 'dns_queries' => $row->dns_queries,
                 'status' => $row->status,
                 'state' => $row->stateBadge(),
+                'reason' => $row->stateReason(),
             ])->all();
     }
 

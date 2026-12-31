@@ -66,6 +66,33 @@ class TlsApiTest extends TestCase
         $this->assertSame(0, TlsCertificate::query()->count());
     }
 
+    public function test_text_that_is_not_pem_is_refused_and_never_opened_as_a_file(): void
+    {
+        [$user, $domain] = $this->proxiedDomain();
+        $bundle = $this->certificate(['example.test', '*.example.test']);
+        $url = "/api/domains/{$domain->id}/tls/upload";
+        $broken = "-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n";
+        $paths = [];
+        foreach (['certificate', 'private_key'] as $part) {
+            $paths[$part] = tempnam(sys_get_temp_dir(), 'tls-upload-');
+            file_put_contents($paths[$part], $bundle[$part]);
+        }
+        try {
+            foreach (['x', $broken, 'file://'.$paths['certificate']] as $certificate) {
+                $this->actingAs($user)->postJson($url, [...$bundle, 'certificate' => $certificate])->assertUnprocessable()->assertJsonValidationErrors('certificate');
+            }
+            foreach (['x', 'file://'.$paths['private_key']] as $key) {
+                $this->actingAs($user)->postJson($url, [...$bundle, 'private_key' => $key])->assertUnprocessable()->assertJsonValidationErrors('certificate');
+            }
+            $this->actingAs($user)->postJson($url, [...$bundle, 'chain' => $broken])->assertUnprocessable()->assertJsonValidationErrors('chain');
+            $this->assertSame(0, TlsCertificate::query()->count());
+        } finally {
+            array_map('unlink', $paths);
+        }
+        // Text around the PEM blocks, as some tools write it, does not matter.
+        $this->actingAs($user)->postJson($url, [...$bundle, 'certificate' => "Bag Attributes\n".$bundle['certificate']])->assertAccepted();
+    }
+
     public function test_tls_mode_requires_custom_certificate_and_deletion_returns_to_managed(): void
     {
         [$user, $domain] = $this->proxiedDomain();

@@ -194,6 +194,7 @@ command or route prefix; that shows a test exists, not that it passes. Passing i
 | `e2e.py` | non-UI end-to-end qualification against the real development stack. |
 | `edge_cell_benchmark.py` | Reproducible capacity benchmark of one OpenResty cell, with cgroup CPU accounting. |
 | `edge_control_mtls.py` | Qualify real edge-control TLS, certificate provenance and leaf constraints. |
+| `edge_data_sets.py` | Listed networks and verified crawlers from the platform settings to a refused visitor, over IPv4 and IPv6. |
 | `edge_distribution.py` | Real control-plane, edge distribution, pool migration, and PowerDNS qualification. |
 | `edge_purge_protocol.py` | Check the Go full-purge command against an isolated, pinned real OpenResty cell. |
 | `edge_security.py` | Real control-plane and OpenResty qualification; no browser automation. |

@@ -15,7 +15,7 @@ Your control host `control-1` is at full CPU every morning, when many users open
 
 **When it fails:** if `app-1` stops, the gateway notices within a few seconds and sends requests to `control-1`. A change that was running on `app-1` at that moment can fail, and you repeat it. If `control-1` stops, the panels and the API stop too, because the databases are there. Visitors of your sites are served in both cases.
 
-**Who needs it:** a fleet whose control host is short of CPU, or where losing one PHP host must not stop the panel. A small fleet with a quiet panel does not. You cannot use it together with a two-node control plane.
+**Who needs it:** a fleet whose control host is short of CPU, or where losing one PHP host must not stop the panel. A small fleet with a quiet panel does not. It works together with [a two-node control plane](control-plane-high-availability.md#application-nodes-beside-the-pair).
 
 ## What runs where
 
@@ -70,8 +70,9 @@ Each node runs Horizon with its own lanes, so bulk work on one lane does not tak
 - The control node is still a single point of failure for the databases, Valkey, the gateway, and the local files. Application nodes add PHP capacity and survive the loss of a PHP host, not the loss of the control node.
 - Valkey has no automatic failover. The database can have it: see [Database failover](database-failover.md).
 - Edge agents reach `edge-control` on the control node only.
-- Application nodes and [a two-node control plane](control-plane-high-availability.md) cannot be used together. Fleet refuses it.
-- Fleet does not size Horizon for you. The lane limits are the same on every node.
+- With [a two-node control plane](control-plane-high-availability.md#application-nodes-beside-the-pair), the application nodes move to the promoted node as part of `control promote`. A node Fleet cannot reach is left out of the gateway until `control follow`.
+- Fleet does not size Horizon for you. The lane limits are the same on every node. With application nodes, the idle Horizon
+  of the control node uses about 2.1 GiB of its 3 GiB limit (`HORIZON_MEMORY`).
 
 ## Related pages
 

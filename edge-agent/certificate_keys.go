@@ -84,13 +84,17 @@ func (c *client) keyDirectory() string { return filepath.Join(c.dir, "keys") }
 // reading the local cache and fetching missing keys over mTLS. A certificate
 // that control reports as unassigned is left out of the result.
 func (c *client) certificateKeys(s state) (map[string]string, error) {
-	ids, err := requiredCertificateIDs(s)
+	ids, err := c.memo.certificateIDs(s)
 	if err != nil {
 		return nil, candidateError{err}
 	}
 	keys := make(map[string]string, len(ids))
 	for _, id := range ids {
 		path := filepath.Join(c.keyDirectory(), id+".pem")
+		if held, ok := c.memo.key(id); ok {
+			keys[id] = held
+			continue
+		}
 		if cached, err := os.ReadFile(path); err == nil && len(cached) > 0 {
 			keys[id] = string(cached)
 			continue

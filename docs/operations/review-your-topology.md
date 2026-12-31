@@ -5,7 +5,7 @@ description: Check that a Fleet design survives the loss of a host, a location, 
 
 # Review your topology
 
-Use the topology review before you build a design, and again after every node you add or remove. It reads the inventory Fleet already holds and tells you which placement rules the design breaks, with the change that fixes each one. It changes nothing.
+Use the topology review before you build a design, and again after every node you add or remove. To have Fleet propose the design and tell you where each new server goes, see [Choose and build a topology](choose-and-build-a-topology.md). When a chosen design has no PoPs, such as DNS only, the `edge-pops` rule is skipped. It reads the inventory Fleet already holds and tells you which placement rules the design breaks, with the change that fixes each one. It changes nothing.
 
 For example, your two nameserver hosts are both in one data centre. Everything works until that data centre fails, and then no domain resolves. The review finds this beforehand and prints the fix. Run it on any fleet with more than a test machine.
 
@@ -61,7 +61,7 @@ Each threshold comes from a page of this documentation or from the check Fleet a
 | `dns-node-count` | Fewer than 2 enabled `dns` or `dns-edge` nodes | Error | [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md#how-fleet-protects-the-names): Fleet keeps at least two DNS nodes |
 | `nameservers-locations` | The nodes behind `ns1` and `ns2` are all in one location (error), or all have the same provider label (warning) | Error or warning | [Check your plan](../architecture/plan-nameservers-and-dns-nodes.md#check-your-plan) |
 | `customer-pair-locations` | The two names of a customer pair are in one location or with one provider | Error or warning | The same checklist. It needs the control plane |
-| `shared-address-locations` | A shared nameserver address is announced from fewer than 2 locations | Warning | The same checklist: with anycast, announce each address from at least two locations |
+| `shared-address-locations` | An anycast nameserver address is announced from fewer than 2 locations | Warning | The same checklist: with anycast, announce each address from at least two locations |
 | `edge-pops` | Fewer than 2 PoPs with an edge host, or all of them in one location | Warning | [Place each role](../architecture/production-reference-architectures.md#place-each-role): 2 or more PoPs, each in its own location |
 | `hub-per-region` | A region that has PoPs has fewer than 2 hubs in service. Only checked when the fleet has a hub | Warning | [Run a regional hub](regional-hubs.md): run two hubs per region |
 | `hub-not-on-pop` | A hub shares its PoP label with an edge host | Warning | Place each role: a hub is in the region, not on a PoP host |
@@ -83,7 +83,7 @@ Notes on the rules:
 - The `hub`, `object-store`, `usage`, and `application` minimums are estimates from their container limits, not load tests. The review checks disk size for none of the roles, because installed and usable sizes differ.
 - A `dns-edge` host runs both services and is held to the edge minimum.
 - An address that is not one of your DNS nodes, for example a load balancer, cannot be placed. The review skips that pair rather than guess.
-- A shared address counts every node you recorded with `node nameservers --address`. See [Shared nameserver addresses](node-changes.md#shared-nameserver-addresses).
+- An anycast address counts every node you recorded with `node nameservers --address`. See [Anycast nameserver addresses](node-changes.md#shared-nameserver-addresses).
 
 ## When the control plane cannot be read
 
@@ -106,11 +106,11 @@ Every role can be installed with Fleet. Eight roles go through `add-node` and th
 | `control` | `setup` and `deploy`, then `control add-standby <address>` for the second node | The first control node starts the control plane. A second one is a warm standby that Fleet copies and switches over, so `node add` refuses it |
 | `usage` | `add-node`, then `bootstrap --node NAME`, then `configure-database` | A usage node holds a database. `node add` refuses it, and Fleet does not move its data |
 | `edge`, `dns-edge` | `add-node`, then `node add --country CC --continent XX` | The country and continent place the PoP in Geo-DNS |
-| `dns` | `add-node`, then `node add` | Only with the [Lightning Stream distribution](dns-nodes.md#distribute-zones-with-lightning-stream). Otherwise use `dns-edge`, whose edge agent sets up the zones |
+| `dns` | `add-node`, then `node add` | Serves DNS only. Fleet enrolls and starts its DNS agent |
 | `hub` | `add-node --draining`, then `node add` | Draining keeps the hub out of the edges' lists until it holds the change log |
 | `object-store` | `add-node`, then `node add` (which runs `object-store add`) | |
 | `application` | `add-node`, then `node add`. With the [private network](node-connections.md) off, also `--private-address` on the new node and on the control node | A new application node is held out of the gateway until it answers its health check |
-| `monitoring` | `add-node`, then `node add`, then `configure-monitoring --mode dedicated --host NAME` | |
+| `monitoring` | `add-node`, then `monitoring move --member NAME` | Save the login with `node-ssh` first. See [Move the monitoring host](node-changes.md#move-the-monitoring-host) |
 | `observability` | `add-node --private-address`, then `node add`, then `monitoring add` | The host runs nothing until it has a [monitoring member](monitoring-cluster.md) |
 | `clickhouse` | `add-node --private-address`, then `node add`, then `clickhouse add` | The host runs nothing until it holds a copy of a [shard](clickhouse-cluster.md) |
 | `clickhouse-keeper` | `add-node --private-address`, then `node add`, then `clickhouse enable` | The host runs nothing until the cluster names it as a Keeper member |
@@ -136,6 +136,7 @@ If a finding is a trade you accept, for example one location in a lab, leave it.
 
 ## Related pages
 
+- [Choose and build a topology](choose-and-build-a-topology.md)
 - [Plan nameservers and DNS nodes](../architecture/plan-nameservers-and-dns-nodes.md)
 - [Production reference architectures](../architecture/production-reference-architectures.md)
 - [Fleet web guide](fleet-web.md#topology)

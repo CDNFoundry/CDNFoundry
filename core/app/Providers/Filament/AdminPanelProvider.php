@@ -9,6 +9,7 @@ use App\Filament\Shared\Pages\Assistant;
 use App\Filament\Shared\Pages\EditProfile;
 use App\Filament\Shared\Pages\NotificationChannels;
 use App\Http\Middleware\RequireAdministratorTwoFactor;
+use App\Livewire\PanelNotices;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -40,7 +41,7 @@ class AdminPanelProvider extends PanelProvider
             // Also on the requests an already open page sends.
             ->persistentMiddleware([RequireAdministratorTwoFactor::class])
             ->readOnlyRelationManagersOnResourceViewPagesByDefault(false)
-            ->databaseNotifications()
+            ->databaseNotifications(livewireComponent: PanelNotices::class)
             ->navigation(AdminNavigation::build(...))
             ->discoverResources(in: app_path('Filament/Admin/Resources'), for: 'App\\Filament\\Admin\\Resources')
             ->resources([DomainResource::class])

@@ -209,16 +209,19 @@ def syn_flood(mac, name, family, count):
 
 
 def flooding(mac, name, family):
-    """Keep the source's SYNs well above its limit in the background, for at most 15 seconds."""
+    """Keep the source's SYNs well above its limit in the background, for at most 15 seconds. A busy machine sends more
+    slowly, so it also sends at least 1,500 frames: the caller checks that more than 1,000 of them were dropped."""
     stop = threading.Event()
 
     def send():
         deadline = time.monotonic() + 15
         source, destination = SOURCES[family][name], server_of(name, family)
         frame = ip_frame(mac, source, destination, 6, tcp_header(19999, 0x02))
+        sent = 0
         with raw() as sender:
-            while not stop.is_set() and time.monotonic() < deadline:
+            while (not stop.is_set() or sent < 1500) and time.monotonic() < deadline:
                 sender.send(frame)
+                sent += 1
                 time.sleep(0.001)  # about 1,000 a second against a limit of 50: no allowance ever builds up
 
     worker = threading.Thread(target=send, daemon=True)

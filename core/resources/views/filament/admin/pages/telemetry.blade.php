@@ -96,7 +96,7 @@
                     @if (isset($failed['traffic']))
                         <x-ui.empty-state title="Traffic analytics unavailable" />
                     @else
-                        <x-ui.data-table caption="Global hourly traffic" auto class="[&_.cdn-data-table]:min-w-[24rem]" role="region" tabindex="0" aria-label="Global hourly traffic, scrolls sideways on a narrow screen">
+                        <x-ui.data-table caption="Global hourly traffic" auto role="region" aria-label="Global hourly traffic">
                             <x-slot:header><tr><th>Hour</th><th class="text-right">Requests</th><th class="text-right">Transfer</th></tr></x-slot:header>
                                     @forelse ($state['traffic']['items'] as $row)
                                         <tr><td class="px-3 py-2" title="{{ $display->formatTimestamp($row['bucket'] ?? null) }}">{{ $display->formatTimestamp($row['bucket'] ?? null, 'M j, H:i') }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format((int) ($row['requests'] ?? 0)) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ $formatBytes(((int) ($row['bytes_in'] ?? 0)) + ((int) ($row['bytes_out'] ?? 0))) }}</td></tr>
@@ -121,7 +121,7 @@
                     @if (isset($failed['dns']))
                         <x-ui.empty-state title="DNS analytics unavailable" />
                     @else
-                        <x-ui.data-table caption="Global DNS responses" auto class="[&_.cdn-data-table]:min-w-[24rem]" role="region" tabindex="0" aria-label="Global DNS responses, scrolls sideways on a narrow screen">
+                        <x-ui.data-table caption="Global DNS responses" auto role="region" aria-label="Global DNS responses">
                             <x-slot:header><tr><th>Type</th><th>Response</th><th class="text-right">Queries</th></tr></x-slot:header>
                                     @forelse ($state['dns']['items'] as $row)
                                         <tr><td class="px-3 py-2 font-medium">{{ $row['qtype'] ?? 'Unknown' }}</td><td class="px-3 py-2">{{ $row['rcode'] ?? 'Unknown' }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format((int) ($row['queries'] ?? 0)) }}</td></tr>
@@ -147,7 +147,7 @@
                 @if (isset($failed['compression']))
                     <x-ui.empty-state title="Compression analytics unavailable" />
                 @else
-                    <x-ui.data-table caption="Compression savings by encoding" class="[&_.cdn-data-table]:min-w-[48rem]" role="region" tabindex="0" aria-label="Compression savings by encoding">
+                    <x-ui.data-table caption="Compression savings by encoding" role="region" aria-label="Compression savings by encoding">
                         <x-slot:header><tr><th class="text-left">Encoding / profile</th><th class="text-left">Fallback</th><th class="text-right">Requests</th><th class="text-right">Delivered</th><th class="text-right">Saved</th><th class="text-right">Savings</th></tr></x-slot:header>
                         @forelse ($state['compression']['items'] as $row)
                             @php
@@ -291,6 +291,7 @@
                     <x-slot:header><tr><th>Domain / interval</th><th class="text-right">Requests</th><th class="hidden text-right md:table-cell">Transfer</th><th class="hidden text-right md:table-cell">DNS</th><th class="cdn-col-state">State</th></tr></x-slot:header>
                             @forelse ($state['usage'] as $row)
                                 <tr><td class="px-3 py-2"><div class="font-medium">{{ $row['domain'] }}</div><div class="text-xs text-gray-500">{{ $display->formatTimestamp($row['interval']) }}</div></td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['requests']) }}</td><td class="hidden px-3 py-2 text-right tabular-nums md:table-cell">{{ $formatBytes($row['bytes']) }}</td><td class="hidden px-3 py-2 text-right tabular-nums md:table-cell">{{ number_format($row['dns_queries']) }}</td><td class="cdn-col-state px-3 py-2"><x-ui.status-pill :tone="$row['state']['tone']" appearance="dot" :title="$row['state']['title']">{{ $row['state']['label'] }}</x-ui.status-pill></td></tr>
+                                @include('filament.shared.usage-state-reason', ['reason' => $row['reason'], 'columns' => 5])
                             @empty
                                 <tr><td colspan="5" class="px-3 py-6 text-center text-gray-500">No finalized usage intervals are available yet.</td></tr>
                             @endforelse

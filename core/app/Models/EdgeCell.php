@@ -4,12 +4,16 @@ namespace App\Models;
 
 use App\Actions\AppendEdgeLocationEntries;
 use App\Models\Concerns\BindsIntegerRouteKeys;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EdgeCell extends Model
 {
     use BindsIntegerRouteKeys;
+
+    /** How long a cell may be missing from the heartbeats before its domains get another cell. */
+    private const RESTART_SECONDS = 180;
 
     protected $guarded = [];
 
@@ -41,6 +45,14 @@ class EdgeCell extends Model
                 AppendEdgeLocationEntries::changed($edge);
             }
         });
+    }
+
+    /** Whether the cell went missing only moments ago, as it does while it restarts. */
+    public function restarting(): bool
+    {
+        $since = $this->status === 'degraded' ? data_get($this->capacity, 'missing_since') : null;
+
+        return is_string($since) && CarbonImmutable::parse($since)->gte(now()->subSeconds(self::RESTART_SECONDS));
     }
 
     public function edge(): BelongsTo

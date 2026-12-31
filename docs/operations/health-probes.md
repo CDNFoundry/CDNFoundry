@@ -45,7 +45,19 @@ A PoP is withdrawn from DNS only when **all** of these hold:
 - their reports are fresh, within 180 seconds (`edge_runtime.probe_result_max_age_seconds`);
 - more than half of them failed.
 
-A fleet with fewer than two other PoPs never withdraws a PoP on probes. For an
+::: warning A fleet of two PoPs does not fail over by itself
+Each PoP then has only one other PoP to check it, and one report is never enough:
+the fault could be on the checking side. If one PoP stops completely, its address
+stays in DNS, and visitors sent there get errors until it is back. Drain the dead PoP
+by hand: **Infrastructure → Edges**, open the edge, **Drain**. DNS then answers with
+the other PoP. A third PoP makes this automatic.
+:::
+
+For example, in a fleet of three PoPs, PoP A loses power. B and C both report that its
+ports refuse connections, so A leaves DNS. In a fleet of only A and B, B's report
+stands alone and A stays.
+
+For an
 Anycast pool, set each PoP's endpoint address to its own unicast address, so the
 probe reaches that PoP and not the nearest one.
 

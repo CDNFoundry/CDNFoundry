@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
+ * @property bool $enabled
  * @property string $rollout_stage shadow, subset or all
  */
 class PlatformRuleset extends Model

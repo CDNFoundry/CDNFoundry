@@ -37,7 +37,7 @@ import (
 	"time"
 )
 
-var version = "2.11.0"
+var version = "2.12.0"
 
 const (
 	generationMismatchGrace       = 15 * time.Second
@@ -74,6 +74,10 @@ type generationMismatchReport struct {
 	suppressed uint64
 }
 type client struct {
+	// securityTotals holds this agent's own running totals, which never go down when a cell restarts or stops reporting a reason.
+	securityTotals map[securityKey]*securityTotal
+	// securityStarted overrides the start of the process as the moment this agent began to count.
+	securityStarted time.Time
 	// reportedSecurity holds the security-event totals the control plane last accepted, so a heartbeat carries only what changed.
 	reportedSecurity map[securityKey]float64
 	// reportedSecurityAt is, per domain, the count of the accepted heartbeat that last carried it, so the domain reported longest ago goes first.
@@ -97,6 +101,7 @@ type client struct {
 	longRate                           []map[string]any
 	offenders                          []map[string]any
 	uploadScanner                      map[string]any
+	readyCells                         map[string]bool
 	statusURLs                         []string
 	usageSyncedAt                      time.Time
 	cellAssignments                    map[string]string
@@ -109,6 +114,14 @@ type client struct {
 	originPolicy                       originPolicy
 	originPolicyChecksum               string
 	originPolicyLoaded                 bool
+	crawlers                           crawlerRanges
+	crawlersChecksum                   string
+	crawlersLoaded                     bool
+	crawlersFetched                    time.Time
+	listed                             listedNetworks
+	listedChecksum                     string
+	listedLoaded                       bool
+	listedFetched                      time.Time
 	storedDigests                      map[string]string
 	dns                                dnsState
 	dnsAPIURL, dnsAPIKey               string
@@ -137,6 +150,9 @@ type client struct {
 	logApply *logApplyState
 	// purges is set only with EDGE_PURGE_MARKERS: the agent then follows the purge log and writes markers into the store.
 	purges *purgeFollower
+	// memo is set only when the store is filled from the change log: an activation then compiles and encodes only
+	// the domains that changed.
+	memo *activationMemo
 	// routes is set only with EDGE_ANYCAST_HEALTH: it publishes the signed serve or withdraw statement for the route speaker.
 	routes *routeHealth
 }
@@ -177,9 +193,14 @@ func main() {
 		return
 	}
 	hubMode := len(os.Args) == 2 && os.Args[1] == "--hub"
+	// A DNS-only host: the agent sets up and pulls the zones of the node-local PowerDNS and nothing else.
+	dnsMode := len(os.Args) == 2 && os.Args[1] == "--dns"
 	runtimeDir := env("EDGE_RUNTIME_DIR", "")
-	if !hubMode {
+	if !hubMode && !dnsMode {
 		runtimeDir = required("EDGE_RUNTIME_DIR")
+	}
+	if dnsMode {
+		required("EDGE_DNS_API_URL")
 	}
 	c := &client{
 		base: strings.TrimRight(required("EDGE_CONTROL_URL"), "/"), dir: env("EDGE_STATE_DIR", "/var/lib/cdnfoundry/agent"),
@@ -278,6 +299,14 @@ func main() {
 		if err := c.runHub(ctx); err != nil {
 			fatal(err)
 		}
+		return
+	}
+	if dnsMode {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		c.lifetime = ctx
+		logger.Info("edge agent started", "event", "service_started", "edge_id", c.id.EdgeID, "version", version, "mode", "dns")
+		c.runDNSNode(ctx)
 		return
 	}
 	c.restoreHostBindings()
@@ -400,35 +429,36 @@ type edgeTask struct {
 	ID         string            `json:"id"`
 	Type       string            `json:"type"`
 	Payload    struct {
-		CellName           string            `json:"cell_name"`
-		Addresses          []string          `json:"addresses"`
-		AddressFamily      int               `json:"address_family,omitempty"`
-		Allowlist          []string          `json:"private_allowlist"`
-		BlockedNetworks    []string          `json:"blocked_networks"`
-		Domain             string            `json:"domain"`
-		ProbeAddress       string            `json:"address"`
-		ProbeZone          string            `json:"zone"`
-		PurgeType          string            `json:"type"`
-		CacheEpoch         uint64            `json:"cache_epoch"`
-		PurgeID            uint64            `json:"purge_id"`
-		CacheKeys          []string          `json:"cache_keys"`
-		CellNames          []string          `json:"cell_names"`
-		EmergencyActive    bool              `json:"active"`
-		EmergencyActions   []string          `json:"actions"`
-		EmergencyExpiresAt *int64            `json:"expires_at"`
-		Versions           map[string]string `json:"versions"`
-		ProbeExpiresAt     int64             `json:"probe_expires_at"`
-		DomainID           int64             `json:"domain_id"`
-		RecordID           int64             `json:"record_id"`
-		OriginRole         string            `json:"origin_role"`
-		ProbeGroup         string            `json:"probe_group"`
-		ProbeSignal        string            `json:"probe_signal"`
-		OriginChecksum     string            `json:"origin_checksum"`
-		OperationID        string            `json:"operation_id"`
-		OverlaySequence    uint64            `json:"overlay_sequence"`
-		OverlayState       string            `json:"state"`
-		OverlayLimits      map[string]int64  `json:"limits"`
-		OverlayIncident    *securityIncident `json:"incident"`
+		CellName           string              `json:"cell_name"`
+		Addresses          []string            `json:"addresses"`
+		AddressFamily      int                 `json:"address_family,omitempty"`
+		Allowlist          []string            `json:"private_allowlist"`
+		BlockedNetworks    []string            `json:"blocked_networks"`
+		Domain             string              `json:"domain"`
+		ProbeAddress       string              `json:"address"`
+		ProbeZone          string              `json:"zone"`
+		PurgeType          string              `json:"type"`
+		CacheEpoch         uint64              `json:"cache_epoch"`
+		PurgeID            uint64              `json:"purge_id"`
+		CacheKeys          []string            `json:"cache_keys"`
+		CellNames          []string            `json:"cell_names"`
+		EmergencyActive    bool                `json:"active"`
+		EmergencyActions   []string            `json:"actions"`
+		EmergencyExpiresAt *int64              `json:"expires_at"`
+		Versions           map[string]string   `json:"versions"`
+		ProbeExpiresAt     int64               `json:"probe_expires_at"`
+		DomainID           int64               `json:"domain_id"`
+		RecordID           int64               `json:"record_id"`
+		OriginRole         string              `json:"origin_role"`
+		ProbeGroup         string              `json:"probe_group"`
+		ProbeSignal        string              `json:"probe_signal"`
+		OriginChecksum     string              `json:"origin_checksum"`
+		OperationID        string              `json:"operation_id"`
+		OverlaySequence    uint64              `json:"overlay_sequence"`
+		OverlayState       string              `json:"state"`
+		OverlayLimits      map[string]int64    `json:"limits"`
+		OverlayIncident    *securityIncident   `json:"incident"`
+		Measurement        *networkMeasurement `json:"measurement,omitempty"`
 		Origin             struct {
 			Host              string `json:"host"`
 			Scheme            string `json:"scheme"`
@@ -467,6 +497,15 @@ func (c *client) processTasks() error {
 				return err
 			}
 			logger.Info("edge task completed", "event", "edge_task_result", "task_id", task.ID, "task_type", task.Type, "status", status, "edge_id", c.id.EdgeID, "duration_ms", time.Since(startedAt).Milliseconds())
+			continue
+		}
+		if task.Type == measurementType {
+			verified, err := c.verifyOriginProbeLease(task)
+			if err != nil {
+				logger.Error("network measurement lease rejected", "event", "network_measurement_lease_rejected", "task_id", task.ID, "edge_id", c.id.EdgeID, "error", err.Error())
+				continue
+			}
+			go c.runMeasurementTask(verified)
 			continue
 		}
 		result := map[string]any{"status": "failed", "failure_reason": "cell_supervisor_unavailable"}
@@ -1007,14 +1046,22 @@ func (c *client) loadOrRegister() error {
 		}
 	}
 	edgeID := required("EDGE_ID")
-	if c.id.EdgeID != "" && c.id.EdgeID != edgeID {
-		return errors.New("EDGE_ID does not match the persisted edge identity")
+	// A role change retires the host's row and enrolls it again under a new ID, while the state volume keeps the old
+	// identity. Only the control plane can say that the old one is retired; until it does, nothing here is replaced.
+	previous := ""
+	if c.id.EdgeID != edgeID {
+		previous = c.id.EdgeID
 	}
 	pendingPath := filepath.Join(c.dir, "pending-registration.json")
 	var pending struct {
 		EdgeID, CSR, PrivateKey string
 	}
-	if err := c.readAgentSecret(pendingPath, &pending); err == nil {
+	err := c.readAgentSecret(pendingPath, &pending)
+	// A registration started for another ID never became an identity and cannot be finished with this token.
+	if err == nil && pending.EdgeID != edgeID && pending.EdgeID != "" {
+		pending.EdgeID, pending.CSR, pending.PrivateKey, err = "", "", "", os.ErrNotExist
+	}
+	if err == nil {
 		if pending.EdgeID != edgeID || pending.CSR == "" || pending.PrivateKey == "" {
 			return errors.New("invalid pending edge registration; rotate the bootstrap identity")
 		}
@@ -1032,12 +1079,25 @@ func (c *client) loadOrRegister() error {
 	}
 	bootstrapToken = required("EDGE_BOOTSTRAP_TOKEN")
 	body := map[string]any{"edge_id": edgeID, "bootstrap_token": bootstrapToken, "agent_version": version, "certificate_request": pending.CSR}
+	if previous != "" {
+		body["previous_edge_id"] = previous
+	}
 	// Explicit decode avoids relying on field-name matching for snake_case.
 	var raw struct {
 		Data map[string]string `json:"data"`
 	}
 	if err := c.request("POST", "/edge/v1/register", body, &raw, false); err != nil {
 		return err
+	}
+	if previous != "" {
+		if raw.Data["previous_identity_retired"] != "true" {
+			return errors.New("the control plane did not confirm that the persisted edge identity is retired; it is kept")
+		}
+		// The new identity starts like one on an empty volume: what was acknowledged or applied belonged to the old row.
+		if err := c.clearRetiredState(); err != nil {
+			return err
+		}
+		logger.Info("retired edge identity replaced", "event", "edge_identity_replaced", "edge_id", raw.Data["edge_id"], "previous_edge_id", previous)
 	}
 	c.id = identity{
 		EdgeID: raw.Data["edge_id"], Certificate: raw.Data["identity_certificate"], PrivateKey: pending.PrivateKey,
@@ -1050,6 +1110,20 @@ func (c *client) loadOrRegister() error {
 		return err
 	}
 	return nil
+}
+
+// clearRetiredState removes the files of a retired identity and keeps the directories. identity.json is overwritten by
+// the caller afterwards, so an interrupted replacement is asked about again.
+func (c *client) clearRetiredState() error {
+	return filepath.WalkDir(c.dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		if path == filepath.Join(c.dir, "identity.json") || path == filepath.Join(c.dir, "pending-registration.json") {
+			return nil
+		}
+		return os.Remove(path)
+	})
 }
 
 func hashToken(token string) string {
@@ -1109,6 +1183,8 @@ func (c *client) sync() error {
 	if err != nil {
 		return err
 	}
+	crawlersChanged := c.syncCrawlerRanges()
+	listedChanged := c.syncListedNetworks()
 	current, err := c.loadStoredState()
 	if errors.Is(err, os.ErrNotExist) {
 		return c.full()
@@ -1119,8 +1195,8 @@ func (c *client) sync() error {
 	if err := c.ensureDerivedRuntime(current); err != nil {
 		return err
 	}
-	if policyChanged {
-		// Only the agent recompiles; no domain artifact changes when the policy does.
+	if policyChanged || crawlersChanged || listedChanged {
+		// Only the agent recompiles; no domain artifact changes when the policy or a platform data set does.
 		if err := c.activate(current); err != nil {
 			return err
 		}
@@ -1453,13 +1529,15 @@ func (c *client) activate(s state) error {
 		return err
 	}
 	c.pruneCertificateKeys(keys)
+	c.memo.sweep(keys)
 	return nil
 }
 
 func (c *client) activateWithKeys(s state, keys map[string]string) error {
 	logger.Info("runtime generation activation started", "event", "runtime_generation_activation_started", "edge_id", c.id.EdgeID, "revision_id", s.Sequence)
 	manifest, err := replaceGeneration(c.runtimeDir, c.gatewayActiveRevision(s.Sequence), func(candidate, generationID string) error {
-		runtime, pools, err := compileRuntime(c.effectiveState(s), keys)
+		c.memo.begin(c.originPolicy)
+		runtime, pools, err := compileRuntimeWith(c.effectiveState(s), keys, c.memo)
 		if err != nil {
 			return candidateError{err}
 		}
@@ -1482,6 +1560,8 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 				return candidateError{err}
 			}
 		}
+		applyCrawlerRanges(pools, c.crawlers)
+		applyListedNetworks(pools, c.listed)
 		if err := c.writeCellRuntimesAt(candidate, s.Sequence, pools); err != nil {
 			return err
 		}
@@ -1490,7 +1570,7 @@ func (c *client) activateWithKeys(s state, keys map[string]string) error {
 			return writeHostGeneration(candidate, generationID, c.gatewayActiveRevision(s.Sequence), listeners)
 		}
 		if c.gatewayBindings != "" {
-			gateway, err := compileGateway(c.gatewayActiveRevision(s.Sequence), pools, c.gatewayBindings)
+			gateway, err := compileGateway(c.gatewayActiveRevision(s.Sequence), pools, c.gatewayBindings, c.servingCell())
 			if err != nil {
 				return err
 			}
@@ -1553,7 +1633,7 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 	cells := make([]storeCell, 0, len(names))
 	for _, cellName := range names {
 		runtime := pools[cellName]
-		identity, err := cellRuntimeIdentity(runtime, true)
+		identity, err := c.cellIdentity(runtime)
 		if err != nil {
 			return err
 		}
@@ -1565,7 +1645,7 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 		}
 		cells = append(cells, storeCell{Name: cellName, Identity: identity, Sequence: changedAt, Runtime: runtime})
 	}
-	plan, err := buildStorePlan(cells)
+	plan, err := buildStorePlanWith(cells, c.memo)
 	if err != nil {
 		return candidateError{err}
 	}
@@ -1588,7 +1668,12 @@ func (c *client) writeCellStore(directory string, sequence uint64, assignments m
 				_ = os.Remove(runtimeStampPath(file))
 			}
 		}
-		body, err := json.Marshal(storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount))
+		pointer := storeCellPointer(runtime, cell.Name, cell.Identity, storeID, "", cell.Sequence, plan.Meta[cell.Name].HostCount)
+		if c.memo != nil {
+			// The cell may keep the decoded form of every record that is still the same (runtime_store.lua).
+			pointer["store"].(map[string]any)["keep_unchanged"] = true
+		}
+		body, err := json.Marshal(pointer)
 		if err != nil {
 			return err
 		}
@@ -1703,7 +1788,177 @@ func validCellName(name string) bool {
 	return err == nil && slot >= 1 && slot <= 32 && fmt.Sprintf("cell-%02d", slot) == name
 }
 
+// compiledHost is the record of one hostname, and the certificate it presents.
+type compiledHost struct {
+	name          string
+	config        map[string]any
+	certificateID string
+}
+
+// compiledDomain is everything one domain document contributes to a runtime.
+type compiledDomain struct {
+	id           string
+	cells, pools []string
+	listRanges   int
+	lists        any
+	hosts        []compiledHost
+}
+
+// compileDomain validates and compiles one domain document. It adds the certificates the domain has a key for to
+// certificates and the ones it has none for to unassigned, and reads nothing from any other domain.
+func compileDomain(raw json.RawMessage, keys map[string]string, certificates map[string]any, unassigned map[string]bool) (*compiledDomain, error) {
+	var domain struct {
+		SchemaVersion int            `json:"schema_version"`
+		Domain        string         `json:"domain"`
+		DomainID      uint64         `json:"domain_id"`
+		Revision      uint64         `json:"revision"`
+		Settings      map[string]any `json:"settings"`
+		Cache         map[string]any `json:"cache"`
+		Compression   map[string]any `json:"compression"`
+		Security      map[string]any `json:"security"`
+		WAF           map[string]any `json:"waf"`
+		SafeUpload    map[string]any `json:"safe_upload"`
+		RawLog        map[string]any `json:"raw_log"`
+		Rules         map[string]any `json:"rules"`
+		TLS           map[string]any `json:"tls"`
+		Pools         []string       `json:"pools"`
+		Cells         []string       `json:"cells"`
+		Hostnames     []struct {
+			Hostname         string         `json:"hostname"`
+			Origin           map[string]any `json:"origin"`
+			LoadBalancing    map[string]any `json:"load_balancing"`
+			TLSCertificateID string         `json:"tls_certificate_id"`
+			// A wildcard lying wholly inside a subdomain added as its own domain, and the names under it that
+			// are the apex of one.
+			Shadowed bool     `json:"shadowed"`
+			Excluded []string `json:"excluded"`
+		} `json:"hostnames"`
+	}
+	if err := json.Unmarshal(raw, &domain); err != nil {
+		return nil, err
+	}
+	if domain.SchemaVersion != 1 || domain.Domain == "" || len(domain.Hostnames) > 10000 {
+		return nil, errors.New("invalid runtime domain")
+	}
+	if domain.Settings == nil {
+		domain.Settings = map[string]any{}
+	}
+	if domain.Cache == nil {
+		domain.Cache = map[string]any{}
+	}
+	if domain.Security == nil {
+		domain.Security = map[string]any{}
+	}
+	if domain.Compression == nil {
+		domain.Compression = map[string]any{}
+	}
+	if domain.WAF == nil {
+		domain.WAF = map[string]any{}
+	}
+	// A snapshot without request rules carries no rules.
+	if domain.Rules == nil {
+		domain.Rules = map[string]any{}
+	}
+	if err := validateRequestRules(domain.Rules); err != nil {
+		return nil, err
+	}
+	// Lists are carried once per domain beside the hosts, not copied into every hostname of the domain.
+	domainLists := domain.Security["ip_lists"]
+	delete(domain.Security, "ip_lists")
+	listRanges, err := validateIPLists(domainLists)
+	if err != nil {
+		return nil, err
+	}
+	if domain.TLS == nil {
+		domain.TLS = map[string]any{}
+	}
+	tlsReference := map[string]any{"mode": domain.TLS["mode"]}
+	var certificateID string
+	if certificateList, ok := domain.TLS["certificates"].([]any); ok {
+		if len(certificateList) > 100 {
+			return nil, errors.New("too many runtime certificates for domain")
+		}
+		for _, item := range certificateList {
+			certificate, ok := item.(map[string]any)
+			if !ok {
+				return nil, errors.New("invalid runtime certificate")
+			}
+			id, _ := certificate["id"].(string)
+			if id == "" || certificate["certificate_pem"] == nil {
+				return nil, errors.New("invalid runtime certificate")
+			}
+			key, available := keys[id]
+			if !available {
+				unassigned[id] = true
+				continue
+			}
+			certificate["private_key_pem"] = key
+			certificates[id] = certificate
+		}
+	}
+	if certificate, ok := domain.TLS["certificate"].(map[string]any); ok && certificate != nil {
+		certificateID, _ = certificate["id"].(string)
+		if certificateID == "" || certificate["certificate_pem"] == nil {
+			return nil, errors.New("invalid runtime certificate")
+		}
+		if key, available := keys[certificateID]; available {
+			certificate["private_key_pem"] = key
+			certificates[certificateID] = certificate
+			tlsReference["certificate_id"] = certificateID
+		} else {
+			unassigned[certificateID] = true
+			certificateID = ""
+		}
+	}
+	var compiledDomainHosts []compiledHost
+	for _, host := range domain.Hostnames {
+		name := strings.ToLower(strings.TrimSuffix(host.Hostname, "."))
+		if host.Shadowed {
+			continue
+		}
+		if name == "" || host.Origin["host"] == nil {
+			return nil, errors.New("invalid or duplicate runtime hostname")
+		}
+		hostTLS := map[string]any{"mode": domain.TLS["mode"]}
+		hostCertificateID := host.TLSCertificateID
+		if hostCertificateID == "" {
+			hostCertificateID = certificateID
+		}
+		if hostCertificateID != "" && unassigned[hostCertificateID] {
+			hostCertificateID = ""
+		}
+		if hostCertificateID != "" {
+			if certificates[hostCertificateID] == nil {
+				return nil, errors.New("runtime hostname references an unavailable certificate")
+			}
+			hostTLS["certificate_id"] = hostCertificateID
+		}
+		compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
+		if len(host.Excluded) > 0 {
+			compiled["wildcard_excluded"] = host.Excluded
+		}
+		// The origin pools of a hostname; absent when its own origin serves it.
+		if host.LoadBalancing != nil {
+			compiled["load_balancing"] = host.LoadBalancing
+		}
+		if domain.SafeUpload != nil {
+			compiled["safe_upload"] = domain.SafeUpload
+		}
+		if domain.RawLog != nil {
+			compiled["raw_log"] = domain.RawLog
+		}
+		compiledDomainHosts = append(compiledDomainHosts, compiledHost{name: name, config: compiled, certificateID: hostCertificateID})
+	}
+	return &compiledDomain{id: strconv.FormatUint(domain.DomainID, 10), cells: domain.Cells, pools: domain.Pools, listRanges: listRanges, lists: domainLists, hosts: compiledDomainHosts}, nil
+}
+
 func compileRuntime(s state, keys map[string]string) (map[string]any, map[string]map[string]any, error) {
+	return compileRuntimeWith(s, keys, nil)
+}
+
+// compileRuntimeWith compiles a state. With a memo, a domain whose document and keys did not change is not compiled
+// again; without one, every domain is.
+func compileRuntimeWith(s state, keys map[string]string, memo *activationMemo) (map[string]any, map[string]map[string]any, error) {
 	hosts := map[string]any{}
 	poolHosts := map[string]map[string]any{}
 	certificates := map[string]any{}
@@ -1716,135 +1971,38 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 	cellLists := map[string]map[string]any{}
 	cellListRanges := map[string]int{}
 	for _, raw := range s.Domains {
-		var domain struct {
-			SchemaVersion int            `json:"schema_version"`
-			Domain        string         `json:"domain"`
-			DomainID      uint64         `json:"domain_id"`
-			Revision      uint64         `json:"revision"`
-			Settings      map[string]any `json:"settings"`
-			Cache         map[string]any `json:"cache"`
-			Compression   map[string]any `json:"compression"`
-			Security      map[string]any `json:"security"`
-			WAF           map[string]any `json:"waf"`
-			SafeUpload    map[string]any `json:"safe_upload"`
-			RawLog        map[string]any `json:"raw_log"`
-			Rules         map[string]any `json:"rules"`
-			TLS           map[string]any `json:"tls"`
-			Pools         []string       `json:"pools"`
-			Cells         []string       `json:"cells"`
-			Hostnames     []struct {
-				Hostname         string         `json:"hostname"`
-				Origin           map[string]any `json:"origin"`
-				TLSCertificateID string         `json:"tls_certificate_id"`
-			} `json:"hostnames"`
-		}
-		if err := json.Unmarshal(raw, &domain); err != nil {
-			return nil, nil, err
-		}
-		if domain.SchemaVersion != 1 || domain.Domain == "" || len(domain.Hostnames) > 10000 {
-			return nil, nil, errors.New("invalid runtime domain")
-		}
-		if domain.Settings == nil {
-			domain.Settings = map[string]any{}
-		}
-		if domain.Cache == nil {
-			domain.Cache = map[string]any{}
-		}
-		if domain.Security == nil {
-			domain.Security = map[string]any{}
-		}
-		if domain.Compression == nil {
-			domain.Compression = map[string]any{}
-		}
-		if domain.WAF == nil {
-			domain.WAF = map[string]any{}
-		}
-		// A snapshot without request rules carries no rules.
-		if domain.Rules == nil {
-			domain.Rules = map[string]any{}
-		}
-		if err := validateRequestRules(domain.Rules); err != nil {
-			return nil, nil, err
-		}
-		// Lists are carried once per domain beside the hosts, not copied into every hostname of the domain.
-		domainLists := domain.Security["ip_lists"]
-		delete(domain.Security, "ip_lists")
-		listRanges, err := validateIPLists(domainLists)
+		domain, err := memo.compile(raw, keys, certificates, unassigned)
 		if err != nil {
 			return nil, nil, err
 		}
-		if listRanges > 0 {
-			combinedLists[strconv.FormatUint(domain.DomainID, 10)] = domainLists
+		if domain.listRanges > 0 {
+			combinedLists[domain.id] = domain.lists
 		}
-		if domain.TLS == nil {
-			domain.TLS = map[string]any{}
-		}
-		tlsReference := map[string]any{"mode": domain.TLS["mode"]}
-		var certificateID string
-		if certificateList, ok := domain.TLS["certificates"].([]any); ok {
-			if len(certificateList) > 100 {
-				return nil, nil, errors.New("too many runtime certificates for domain")
-			}
-			for _, item := range certificateList {
-				certificate, ok := item.(map[string]any)
-				if !ok {
-					return nil, nil, errors.New("invalid runtime certificate")
-				}
-				id, _ := certificate["id"].(string)
-				if id == "" || certificate["certificate_pem"] == nil {
-					return nil, nil, errors.New("invalid runtime certificate")
-				}
-				key, available := keys[id]
-				if !available {
-					unassigned[id] = true
+		for _, host := range domain.hosts {
+			name, compiled, hostCertificateID := host.name, host.config, host.certificateID
+			// Until a parent is recompiled after its subdomain was added, both can carry one wildcard. The
+			// subdomain answers for it, as in DNS.
+			if previous, ok := hosts[name].(map[string]any); ok && strings.HasPrefix(name, "*.") {
+				other, _ := previous["domain"].(string)
+				current, _ := compiled["domain"].(string)
+				if len(other) > len(current) {
 					continue
 				}
-				certificate["private_key_pem"] = key
-				certificates[id] = certificate
+				if len(other) < len(current) {
+					delete(hosts, name)
+					for _, assigned := range cellHosts {
+						delete(assigned, name)
+					}
+					for _, assigned := range poolHosts {
+						delete(assigned, name)
+					}
+				}
 			}
-		}
-		if certificate, ok := domain.TLS["certificate"].(map[string]any); ok && certificate != nil {
-			certificateID, _ = certificate["id"].(string)
-			if certificateID == "" || certificate["certificate_pem"] == nil {
-				return nil, nil, errors.New("invalid runtime certificate")
-			}
-			if key, available := keys[certificateID]; available {
-				certificate["private_key_pem"] = key
-				certificates[certificateID] = certificate
-				tlsReference["certificate_id"] = certificateID
-			} else {
-				unassigned[certificateID] = true
-				certificateID = ""
-			}
-		}
-		for _, host := range domain.Hostnames {
-			name := strings.ToLower(strings.TrimSuffix(host.Hostname, "."))
-			if name == "" || host.Origin["host"] == nil || hosts[name] != nil {
+			if hosts[name] != nil {
 				return nil, nil, errors.New("invalid or duplicate runtime hostname")
 			}
-			hostTLS := map[string]any{"mode": domain.TLS["mode"]}
-			hostCertificateID := host.TLSCertificateID
-			if hostCertificateID == "" {
-				hostCertificateID = certificateID
-			}
-			if hostCertificateID != "" && unassigned[hostCertificateID] {
-				hostCertificateID = ""
-			}
-			if hostCertificateID != "" {
-				if certificates[hostCertificateID] == nil {
-					return nil, nil, errors.New("runtime hostname references an unavailable certificate")
-				}
-				hostTLS["certificate_id"] = hostCertificateID
-			}
-			compiled := map[string]any{"domain": domain.Domain, "domain_id": domain.DomainID, "revision": domain.Revision, "settings": domain.Settings, "cache": domain.Cache, "compression": domain.Compression, "security": domain.Security, "waf": domain.WAF, "rules": domain.Rules, "tls": hostTLS, "origin": host.Origin}
-			if domain.SafeUpload != nil {
-				compiled["safe_upload"] = domain.SafeUpload
-			}
-			if domain.RawLog != nil {
-				compiled["raw_log"] = domain.RawLog
-			}
 			hosts[name] = compiled
-			for _, cell := range domain.Cells {
+			for _, cell := range domain.cells {
 				if !validCellName(cell) {
 					return nil, nil, errors.New("invalid runtime cell name")
 				}
@@ -1856,12 +2014,12 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 					return nil, nil, errors.New("duplicate runtime cell hostname")
 				}
 				cellHosts[cell][name] = compiled
-				if listRanges > 0 && cellLists[cell][strconv.FormatUint(domain.DomainID, 10)] == nil {
+				if domain.listRanges > 0 && cellLists[cell][domain.id] == nil {
 					if cellLists[cell] == nil {
 						cellLists[cell] = map[string]any{}
 					}
-					cellLists[cell][strconv.FormatUint(domain.DomainID, 10)] = domainLists
-					cellListRanges[cell] += listRanges
+					cellLists[cell][domain.id] = domain.lists
+					cellListRanges[cell] += domain.listRanges
 					if cellListRanges[cell] > maximumIPListRangesPerCell {
 						return nil, nil, errors.New("ip lists exceed the cell budget")
 					}
@@ -1870,18 +2028,18 @@ func compileRuntime(s state, keys map[string]string) (map[string]any, map[string
 					cellCertificates[cell][hostCertificateID] = certificates[hostCertificateID]
 				}
 			}
-			for _, pool := range domain.Pools {
+			for _, pool := range domain.pools {
 				if !validPoolName(pool) {
 					return nil, nil, errors.New("invalid runtime pool name")
 				}
-				if len(domain.Cells) > 0 {
+				if len(domain.cells) > 0 {
 					continue
 				}
-				if listRanges > 0 {
+				if domain.listRanges > 0 {
 					if poolLists[pool] == nil {
 						poolLists[pool] = map[string]any{}
 					}
-					poolLists[pool][strconv.FormatUint(domain.DomainID, 10)] = domainLists
+					poolLists[pool][domain.id] = domain.lists
 				}
 				if poolHosts[pool] == nil {
 					poolHosts[pool] = map[string]any{}
@@ -1963,15 +2121,50 @@ func validGatewayEndpoint(endpoint string) bool {
 		(net.ParseIP(host) != nil || validPoolName(host))
 }
 
-func compileGateway(sequence uint64, pools map[string]map[string]any, raw string) (map[string]any, error) {
+// servingCell chooses between two cells of one pool that hold the same hostname, which happens while a domain moves from one to the
+// other, and for a pool that keeps copies. A cell that is ready wins, then the one that receives the hostname's traffic already, so
+// a move sends no visitor to the new cell before the control plane has seen it work. The old map is read only when it is needed.
+func (c *client) servingCell() func(address, hostname, first, second string) string {
+	var current map[string]string
+	return func(address, hostname, first, second string) string {
+		if current == nil {
+			current = map[string]string{}
+			var gateway struct {
+				Routes []struct{ Address, Hostname, Cell string } `json:"routes"`
+			}
+			if body, err := os.ReadFile(filepath.Join(c.runtimeDir, "current", "gateway.json")); err == nil && json.Unmarshal(body, &gateway) == nil {
+				for _, route := range gateway.Routes {
+					current[route.Address+"|"+route.Hostname] = route.Cell
+				}
+			}
+		}
+		rank := func(cell string) int {
+			value := 0
+			if c.readyCells[cell] {
+				value += 2
+			}
+			if current[address+"|"+hostname] == cell {
+				value++
+			}
+			return value
+		}
+		if rank(second) > rank(first) {
+			return second
+		}
+		return first
+	}
+}
+
+func compileGateway(sequence uint64, pools map[string]map[string]any, raw string, choose func(address, hostname, first, second string) string) (map[string]any, error) {
 	var bindings []gatewayBinding
 	if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &bindings) != nil || len(bindings) > 32 {
 		return nil, errors.New("invalid gateway bindings")
 	}
 	listenerSet := map[string]bool{}
 	routes := []map[string]any{}
-	routeSet := map[string]bool{}
+	routeIndex := map[string]int{}
 	for _, binding := range bindings {
+		bindingStart := len(routes)
 		address := net.ParseIP(binding.Address)
 		poolRuntime := pools[binding.Pool]
 		hosts, _ := poolRuntime["hosts"].(map[string]any)
@@ -2019,14 +2212,21 @@ func compileGateway(sequence uint64, pools map[string]map[string]any, raw string
 			sort.Strings(names)
 			for _, name := range names {
 				key := address.String() + "|" + name
-				if routeSet[key] {
-					return nil, errors.New("duplicate gateway address and hostname")
-				}
-				routeSet[key] = true
-				routes = append(routes, map[string]any{
+				route := map[string]any{
 					"address": address.String(), "hostname": name, "http": target.http, "https": target.https, "cell": target.name,
 					"tls_handshakes_per_second": tlsHandshakeBudget(target.hosts[name]),
-				})
+				}
+				if index, seen := routeIndex[key]; seen {
+					if index < bindingStart {
+						return nil, errors.New("duplicate gateway address and hostname")
+					}
+					if choose(address.String(), name, routes[index]["cell"].(string), target.name) == target.name {
+						routes[index] = route
+					}
+					continue
+				}
+				routeIndex[key] = len(routes)
+				routes = append(routes, route)
 			}
 		}
 	}
@@ -2110,10 +2310,12 @@ func (c *client) heartbeat(sequence uint64) error {
 			delete(capacity, "listen_digest")
 		}
 	}
+	probe := c.originProbeStatus()
 	payload := map[string]any{
-		"agent_version": version, "listener_ready": listenerReady, "active_sequence": sequence,
+		"agent_version": version, "wildcard_hosts": true, "listener_ready": listenerReady, "active_sequence": sequence,
 		"active_generation": expectedGeneration, "cells": cells, "passive_origins": failures, "noisy_domains": security, "gateway": gateway,
-		"origin_probe_worker": c.originProbeStatus(),
+		// The measurement flag stands on its own: a control plane of an earlier release refuses an unknown field inside the worker status.
+		"origin_probe_worker": map[string]bool{"ready": probe.Ready, "ipv4": probe.IPv4, "ipv6": probe.IPv6}, "network_measurements": probe.Measures,
 	}
 	if len(c.offenders) > 0 {
 		payload["client_offenders"] = c.offenders
@@ -2137,6 +2339,9 @@ func (c *client) heartbeat(sequence uint64) error {
 		payload["change_log_applied_sequence"] = applied
 		payload["change_log_served_sequence"] = c.logServedSequence()
 		payload["change_log_shadow"] = c.logStatus()
+	}
+	if store := c.storeStatus(); store != nil {
+		payload["store"] = store
 	}
 	if c.purges != nil {
 		payload["purge_log_applied_sequence"] = c.purges.applied.Load()
@@ -2277,6 +2482,7 @@ func (c *client) runtimeStatus() ([]map[string]any, []map[string]any, []map[stri
 	c.longRate = c.longRate[:0]
 	c.offenders = c.offenders[:0]
 	c.uploadScanner = nil
+	c.readyCells = map[string]bool{}
 	for _, endpoint := range c.statusURLs {
 		decoded, ok := c.runtimeEndpointStatus(endpoint)
 		if !ok {
@@ -2294,6 +2500,7 @@ func (c *client) runtimeStatus() ([]map[string]any, []map[string]any, []map[stri
 		c.pushChallengeKeys(endpoint, decoded.Cell["challenge_keys_version"])
 		c.pushRateMitigations(endpoint, decoded.Cell["rate_mitigations_version"])
 		cellName, _ := decoded.Cell["name"].(string)
+		c.readyCells[cellName] = decoded.Cell["status"] == "ready"
 		c.collectLongRate(cellName, decoded.Cell["long_rate"])
 		c.collectOffenders(cellName, decoded.Cell["client_offenders"])
 		if report, ok := decoded.Cell["upload_scanner"].(map[string]any); ok {
@@ -2330,17 +2537,18 @@ func (c *client) runtimeStatus() ([]map[string]any, []map[string]any, []map[stri
 		}
 		for _, failure := range decoded.Data {
 			if len(failures) >= 100 {
-				return cells, failures, mergeSecurityEvents(security)
+				return cells, failures, c.totalSecurityEvents(mergeSecurityEvents(security))
 			}
 			failures = append(failures, failure)
 		}
 		// Every cell's events are kept here; heartbeat chooses fairly among those that changed.
+		c.countSecurityEvents(cellName, decoded.Security, sampledAt)
 		security = append(security, decoded.Security...)
 	}
 	if cellsWithHeadroom > 0 && cellsWithHeadroom == len(c.statusURLs) {
 		c.probeHeadroomAt = sampledAt
 	}
-	return cells, failures, mergeSecurityEvents(security)
+	return cells, failures, c.totalSecurityEvents(mergeSecurityEvents(security))
 }
 
 // The cells of a host share one scanner, so one report describes it: a cell that cannot reach it wins over one that can,

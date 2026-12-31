@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A TLS request may only address a Host that its SNI's certificate covers."""
+"""A TLS request may only address a Host that its SNI's certificate covers, and only a host with a certificate redirects to HTTPS."""
 from __future__ import annotations
 
 import json
@@ -35,7 +35,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix=name) as directory:
         target = Path(directory)
         target.chmod(0o755)
-        hosts = ['a.sni.test', 'b.sni.test', 'x.wild.test', 'y.wild.test']
+        hosts = ['a.sni.test', 'b.sni.test', 'x.wild.test', 'y.wild.test', 'waiting.test', 'expired.test', 'disabled.test']
         runtime = state({host: host for host in hosts}, 1)
         a_pem, a_key = certificate(target, 'a', ['a.sni.test'])
         b_pem, b_key = certificate(target, 'b', ['b.sni.test'])
@@ -50,6 +50,12 @@ def main() -> None:
                                                    'expires_at': expiry, 'names': names}
             for host in covered:
                 runtime['hosts'][host]['tls'] = {'mode': 'custom', 'certificate_id': identifier}
+        runtime['certificates']['cert-old'] = {**runtime['certificates']['cert-a'], 'id': 'cert-old', 'expires_at': int(time.time()) - 60}
+        runtime['hosts']['waiting.test']['tls'] = {'mode': 'managed'}
+        runtime['hosts']['expired.test']['tls'] = {'mode': 'custom', 'certificate_id': 'cert-old'}
+        runtime['hosts']['disabled.test']['tls'] = {'mode': 'disabled', 'certificate_id': 'cert-a'}
+        for host in hosts:
+            runtime['hosts'][host]['settings'] = {**(runtime['hosts'][host].get('settings') or {}), 'redirect_https': True}
         (target / 'runtime.json').write_text(json.dumps(runtime))
         for item in target.iterdir():
             item.chmod(0o644)
@@ -79,6 +85,10 @@ def main() -> None:
                          '-H', f'Host: {host}', f'https://{sni}:8443/', check=False)
             return result.stdout.strip()
 
+        def plain(host: str) -> str:
+            return run('docker', 'run', '--rm', '--network', f'container:{name}', 'curlimages/curl:8.16.0', '-s', '-o', '/dev/null',
+                       '-w', '%{http_code} %{redirect_url}', '--connect-timeout', '3', '-H', f'Host: {host}', 'http://127.0.0.1:8080/x?y=1', check=False).stdout.strip()
+
         try:
             run(*command, image)
             for _ in range(40):
@@ -90,7 +100,11 @@ def main() -> None:
             assert status('a.sni.test', 'a.sni.test') != '421', 'matching SNI and Host were rejected'
             assert status('x.wild.test', 'y.wild.test') != '421', 'a wildcard certificate that covers Host was rejected'
             assert status('x.wild.test', 'b.sni.test') == '421', 'a wildcard SNI fronted an uncovered tenant'
-            print(json.dumps({'qualification': 'sni_host_binding', 'mismatch_rejected': 'passed', 'covered_host_allowed': 'passed'}))
+            for host in ('a.sni.test', 'x.wild.test'):
+                assert plain(host) == f'308 https://{host}/x?y=1', (host, plain(host))
+            for host in ('waiting.test', 'expired.test', 'disabled.test'):
+                assert not plain(host).startswith('3'), f'{host} sent a visitor to HTTPS without a usable certificate: {plain(host)}'
+            print(json.dumps({'qualification': 'sni_host_binding', 'mismatch_rejected': 'passed', 'covered_host_allowed': 'passed', 'redirect_waits_for_certificate': 'passed'}))
         finally:
             run('docker', 'rm', '-f', name, check=False)
 

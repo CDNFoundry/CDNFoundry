@@ -21,7 +21,7 @@ dc() { docker compose --env-file .env.prod -f compose.prod.yml "$@"; }
 ```
 
 ::: warning What was run
-Run on test containers: the control host's migrate and recreate commands (without a change of release), the refusal to drain the only edge, the status and undrain commands, and removing a DNS host. Backup, restore, a real upgrade, and rollback were checked against the Compose files and the code and were not run. Practise them on a test installation first.
+Run on test containers as written: an upgrade from 2.11.0 and the roll back, backup and restore onto a control host that had lost its data, the refusal to drain the only edge, the status and undrain commands, and removing a DNS host. None of it was run on real hardware. Practise it on a test installation first.
 :::
 
 ## Back up {#back-up}
@@ -56,9 +56,22 @@ An empty `RESTIC_REPOSITORY` means **there is no backup**.
 
 Read the [upgrade notes](../upgrade.md) of every release between yours and the new one, and take a [backup](#back-up). Then:
 
-1. On every host, check out the new tag and write the new images into `.env.prod`, the same way as in [step 2 of the small installation](small-installation.md). Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`. An `.env.prod` you wrote by hand for an older release needs the [`EDGE_ANYCAST_*` values](prepare-hosts.md#anycast-values) on every host.
+1. On every host, check out the new tag and put the new `release-manifest.json` beside it, as in [step 2 of the small installation](small-installation.md). Its last command writes the new images to `images.env`. Then put them into `.env.prod`; everything else in that file stays, and the old file is kept for a rollback:
+
+   ```bash
+   cp -p .env.prod .env.prod.before-upgrade
+   {
+     grep -vE '^CDNF_(RELEASE|[A-Z_]+_IMAGE)=' .env.prod.before-upgrade
+     cat images.env
+     echo "CDNF_RELEASE=vX.Y.Z"   # the new tag
+   } > .env.prod
+   ```
+
+   Compare `.env.prod.example` with your `.env.prod` and add new variables. A missing required variable stops `config`. An `.env.prod` you wrote by hand for an older release needs the [`EDGE_ANYCAST_*` values](prepare-hosts.md#anycast-values) on every host.
 2. Compare your `compose.override.yml` with the new `compose.prod.yml`.
-3. A control or application host in [Octane mode](../../operations/octane.md#a-manual-compose-installation) keeps the extra file, the profile, and the two `up` commands on every `up`, here and in a rollback.
+3. Add every profile you turned on to each `up` and `pull` below, here and in a rollback. For example, an edge with origin checks uses `dc --profile edge --profile origin-probe up -d --wait`. A service whose profile is missing keeps running the old release, and nothing warns you. `docker ps` shows the image of each container.
+
+   A control or application host in [Octane mode](../../operations/octane.md#a-manual-compose-installation) keeps the extra file, the profile, and the two `up` commands on every `up`, here and in a rollback.
 4. On every host, run `dc config --quiet`, then pull the images of that host's profiles, for example `dc --profile dns --profile edge pull`. Do not restart anything yet.
 5. Control host: migrate, then recreate.
 
@@ -86,7 +99,7 @@ Read the [upgrade notes](../upgrade.md) of every release between yours and the n
 
 ## Roll back {#roll-back}
 
-Roll back only if the new release ran no irreversible database migration; its upgrade notes say so. Put the old tag and the old image references back on each host, run `dc config --quiet` and `up -d --wait`, one host at a time, in the reverse order. Do not downgrade a schema by hand. If a migration cannot be undone, [restore](#restore) from the backup or ship a fix forward. Edges keep serving their last valid configuration meanwhile.
+Roll back only if the new release ran no irreversible database migration; its upgrade notes say so. One host at a time, in the reverse order (edge, DNS, control), check out the old tag, bring the old environment file back with `cp -p .env.prod.before-upgrade .env.prod`, and run `dc config --quiet` and the same `up` command as in the upgrade, with the same profiles. Do not downgrade a schema by hand. If a migration cannot be undone, [restore](#restore) from the backup or ship a fix forward. Edges keep serving their last valid configuration meanwhile.
 
 ## Restore {#restore}
 
@@ -94,14 +107,24 @@ Restore on a replacement host or in planned maintenance, never beside a running 
 
 1. Install the same release and put back your secrets, above all `APP_KEY`, `EDGE_ARTIFACT_SIGNING_KEY`, and the certificate authorities.
 2. Start the control database, both Valkey instances, and `mmdb-updater`, and run `migrate`, as in the small installation. Do not create an administrator.
-3. Run the restore with the permission only in this one container:
+3. Find the snapshot ID. The database that recorded it is gone, so ask the repository:
+
+   ```bash
+   dc --profile control run --rm --no-deps core sh -c \
+     'AWS_ACCESS_KEY_ID="$BACKUP_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET_ACCESS_KEY" \
+      AWS_DEFAULT_REGION="$BACKUP_DEFAULT_REGION" RESTIC_CACHE_DIR=/tmp/restic-cache restic snapshots --tag cdnfoundry-control'
+   ```
+
+   The first column of the newest line is the ID.
+
+4. Run the restore with the permission only in this one container:
 
    ```bash
    dc --profile control run --rm --no-deps -e BACKUP_RESTORE_ALLOWED=true core \
      php artisan cdnf:backups:restore --snapshot=<snapshot ID>
    ```
 
-4. Start the rest with `dc --profile control up -d --wait`, then work through [post-restore qualification](../../operations/backup-and-recovery.md#post-restore-qualification).
+5. Start the rest with `dc --profile control up -d --wait`, then work through [post-restore qualification](../../operations/backup-and-recovery.md#post-restore-qualification).
 
 A DNS or edge host is not restored. Install it again and enroll it again. An edge whose agent state survived keeps its identity.
 

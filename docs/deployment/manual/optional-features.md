@@ -37,6 +37,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Fill the store from the change log, purge log](#change-log) | Edge | `.env.prod`, platform settings |
 | [Host network mode and HTTP/3](#host-network-and-http3) | Edge | Override, firewall |
 | [Shared cache per PoP](#peer-cache) | Edges of one PoP | Override, certificates, firewall |
+| [Regional cache tier](#cache-tier) | All edges, and control | Override, certificates, firewall |
 | [Packet filter](#packet-filter) | Edge, DNS | Override |
 | [Anycast health signal](#anycast) | Edge | `.env.prod` |
 | [Upload scanner and origin checks](#scanner-and-probe) | Edge | Profiles |
@@ -49,7 +50,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Octane mode](#octane) | Control, application | Extra Compose file and profile |
 
 ::: warning What was run
-Run on test containers as written: the runtime store, host network mode, HTTP/3 (UDP 443 listens, no HTTP/3 request was sent), connection pooling, your own management certificate on the control host, and Octane mode. Every other feature on this page was checked against the Compose files and the code and was not run. Try it on a test host first.
+Run on test containers as written: the runtime store, host network mode, HTTP/3 (UDP 443 listens, no HTTP/3 request was sent), connection pooling, the packet filter, the shared cache of a PoP, your own management certificate on the control host, and Octane mode. Every other feature on this page was checked against the Compose files and the code and was not run. Try it on a test host first.
 :::
 
 ## Runtime store {#runtime-store}
@@ -231,6 +232,55 @@ Edges in the same place ask each other before they ask your origin. Read [shared
 
 **Check:** request one object from `sin-1`, then from `sin-2`. The second answer says `HIT` and your origin saw one request. **Off:** remove the override entries and the files, and recreate. Remake the authority when a host leaves the PoP.
 
+## Regional cache tier {#cache-tier}
+
+A few edges fetch from your origins for all PoPs of their region. Read [regional cache tier](../../operations/cache-tier.md) first. No private network is needed.
+
+In this example `fra-1` (`203.0.113.11`, region `eu`) is the tier host, and `par-1` (`203.0.113.21`, region `eu`) asks it.
+
+1. Make one authority for the tier and one certificate for **every** edge, with the commands of step 1 of the [shared cache](#peer-cache). Use a new authority, not the one of a PoP. The name in the certificate is the same, `peer.cdnfoundry.internal`.
+
+2. On every edge, write the files of each cell. Change `self`, `region`, and the certificate names per host; `regions` is the same everywhere. On `par-1`:
+
+   ```bash
+   cd /opt/cdnfoundry
+   for n in 1 2 3 4 5 6 7 8; do
+     dir=secrets/cache-tier/cell-0$n
+     list=generated/cache-tier/cell-0$n
+     install -d -m 0750 "$dir"
+     install -d -m 0755 "$list"
+     install -m 0644 tier-ca.crt "$dir/ca.crt"
+     install -m 0644 par-1.crt "$dir/node.crt"
+     install -m 0640 par-1.key "$dir/node.key"
+     printf '{"schema_version":1,"self":"par-1","region":"eu","regions":{"eu":[{"name":"fra-1","addresses":["203.0.113.11"],"port":%s}]}}\n' \
+       $((18610 + n)) > "$list/tier.json"
+   done
+   ```
+
+3. Write the override. The `ports` line and `EDGE_TIER_LISTEN` belong **only** on a tier host. On `fra-1`:
+
+   ```bash
+   {
+     echo 'services:'
+     for n in 1 2 3 4 5 6 7 8; do
+       cat <<CELL
+     cell-0$n:
+       environment: { EDGE_CACHE_TIER: "true", EDGE_TIER_LISTEN: "8446,[::]:8446" }
+       ports: ["203.0.113.11:$((18610 + n)):8446/tcp"]
+       volumes: ["./secrets/cache-tier/cell-0$n:/run/cache-tier:ro", "./generated/cache-tier/cell-0$n:/run/cache-tier-list:ro"]
+   CELL
+     done
+   } > compose.override.yml
+   ```
+
+   In host network mode, do not publish ports. Instead set `EDGE_TIER_LISTEN: "203.0.113.11:1861N"` in each cell's environment.
+
+4. On the tier host, admit TCP `18611` to `18618` from the other edges only. Then run `dc --profile edge up -d --wait` on every edge, the tier host first.
+
+5. On control, add `EDGE_CACHE_TIER_REGIONS=eu` to the environment file and recreate the control services. Domains can then choose the region.
+
+**Check:** request one new object from two PoPs of the region. Your origin saw one request. **Off:** remove the override entries, the files, and the variable, and recreate. Remake the authority when an edge leaves the fleet.
+
 ## Packet filter {#packet-filter}
 
 A small XDP program that drops unwanted packets before the kernel works on them. It is off on every host until you turn it on. What it drops and what it cannot do is in [the packet filter](../../operations/fleet-engine.md#packet-filter). It needs Linux 5.9 or later.
@@ -281,10 +331,10 @@ Add a profile on each edge host:
 
 ```bash
 dc --profile edge --profile upload-scanner up -d --wait      # ClamAV; about 3 GB of memory
-dc --profile edge --profile origin-probe up -d --wait        # origin health checks
+dc --profile edge --profile origin-probe up -d --wait        # origin checks and measurements
 ```
 
-The scanner also needs the pool setting **Offer upload scanning** and each domain's mode: see [upload scanning](../../guides/upload-scanning.md). Turn the pool setting on only when every edge of the pool runs the scanner. The origin probe runs only while the platform setting for origin monitoring is on. **Off:** `dc --profile upload-scanner stop upload-scanner`, after the pool stops offering it.
+The scanner also needs the pool setting **Offer upload scanning** and each domain's mode: see [upload scanning](../../guides/upload-scanning.md). Turn the pool setting on only when every edge of the pool runs the scanner. The origin check worker is needed for active origin monitoring, manual origin tests and the measurements of [Internet Intelligence](../../guides/internet-intelligence.md). Without it, the panel says **No edge can measure**. **Off:** `dc --profile upload-scanner stop upload-scanner`, after the pool stops offering it.
 
 ## DNS distribution through an object store {#dns-distribution}
 

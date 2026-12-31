@@ -38,7 +38,7 @@
                 </div>
             @endif
             {{-- One row per measure in four groups, so a reader can tell CDN time, origin time, and delivery time apart. --}}
-            <x-ui.data-table caption="Response time percentiles" auto class="mt-3 [&_.cdn-data-table]:min-w-[34rem]" role="region" tabindex="0" aria-label="Response time percentiles, scrolls sideways on a narrow screen" data-testid="response-time-overall">
+            <x-ui.data-table caption="Response time percentiles" auto class="mt-3" role="region" aria-label="Response time percentiles" data-testid="response-time-overall">
                 <x-slot:header><tr>
                     <th class="text-left">Measure</th>
                     @foreach (['p50' => 'P50 (ms)', 'p95' => 'P95 (ms)', 'p99' => 'P99 (ms)', 'requests' => 'Requests measured'] as $key => $label)
@@ -89,7 +89,7 @@
                 @elseif ($breakdownState === 'no_data')
                     <x-ui.widget-state state="no_data" :description="'No requests measured for ' . strtolower($measures[$shown]) . ' in this breakdown.'" />
                 @else
-                    <x-ui.data-table :caption="$measures[$shown] . ' by ' . strtolower($tabs[$active])" auto class="[&_.cdn-data-table]:min-w-[36rem]" role="region" tabindex="0" :aria-label="$measures[$shown] . ' by ' . strtolower($tabs[$active]) . ', scrolls sideways on a narrow screen'" data-testid="response-time-breakdown">
+                    <x-ui.data-table :caption="$measures[$shown] . ' by ' . strtolower($tabs[$active])" auto role="region" :aria-label="$measures[$shown] . ' by ' . strtolower($tabs[$active]) " data-testid="response-time-breakdown">
                         <x-slot:header><tr>
                             <th class="text-left">{{ str($tabs[$active])->singular() }}</th>
                             @if ($active === 'path')<th class="hidden text-left md:table-cell">Hostname</th>@endif

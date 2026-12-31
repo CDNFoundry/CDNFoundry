@@ -10,9 +10,10 @@ import (
 
 // writePurges applies one update in one write transaction: either every marker and the new position are visible to
 // a cell, or none is.
-func writePurges(directory string, mapBytes uint64, update purgeUpdate, limit int) (purgeState, error) {
+func writePurges(directory string, mapBytes uint64, update purgeUpdate, limit int) (_ purgeState, err error) {
 	storeWrites.Lock()
 	defer storeWrites.Unlock()
+	defer func() { noteStoreWrite(err) }()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	store, err := openRuntimeStore(directory, mapBytes)

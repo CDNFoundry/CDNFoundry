@@ -125,10 +125,10 @@ class Lab:
     def cleanup(self) -> None:
         names = docker("ps", "-aq", "--filter", f"name=^{self.prefix}-").stdout.split()
         if names:
-            docker("rm", "-f", *names, check=False)
+            docker("rm", "-fv", *names, check=False)
         volumes = docker("volume", "ls", "-q", "--filter", f"name=^{self.prefix}-").stdout.split()
         if volumes:
-            docker("volume", "rm", "-f", *volumes, check=False)
+            docker("volume", "rm", "-fv", *volumes, check=False)
         docker("network", "rm", self.network, check=False)
 
     def up(self) -> None:

@@ -20,12 +20,17 @@ from the collector's own settings and never reads them from the event.
 
 ## Edge events
 
+`client_ip` and `request_id` have bloom filter indexes, so a search for one
+address or request ([Investigate](../guides/investigate.md)) does not read every
+stored event. The indexes cover rows written after the migration that adds them.
+
 | Field | Type or bound |
 | --- | --- |
 | `occurred_at` | UTC millisecond timestamp |
 | `event_id` | generated UUID |
 | `domain_id` | unsigned integer |
 | `hostname` | string, 253 characters |
+| `requested_hostname` | string, 253 characters. Set only when a wildcard record answered: `hostname` then holds the wildcard, such as `*.example.com`, so rollups stay bounded, and this holds the name that was asked for. Empty otherwise |
 | `method` | upper-case string, 16 characters |
 | `path` | raw request path as sent (percent-encoded), query removed, 2,048 characters |
 | `query_hash` | first 16 hex characters of the SHA-256 of the raw query, empty when there is none |
@@ -35,10 +40,10 @@ from the collector's own settings and never reads them from the event.
 | `cache_status` | low-cardinality string, 24 characters |
 | `origin_latency_ms` | nullable unsigned integer |
 | `origin_error`, `tls_error` | bounded strings, 256 characters |
-| `origin_role` | `primary` or `backup` (8 characters) |
+| `origin_role` | `primary`, `backup`, or `pool` for an origin of an [origin pool](../guides/proxy-and-origins.md#origin-pools) (8 characters) |
 | `origin_transition` | stable reason, 32 characters; `none` when the request stayed on its origin, and on TLS events. Rows written by older collectors can hold an empty value instead, so the failover views and the `OriginFailover` alert count neither |
 | `security_action` | low-cardinality string, 24 characters |
-| `security_reason` | low-cardinality string, 64 characters |
+| `security_reason` | low-cardinality string, 64 characters; a request let through can name one too, such as `crawler_challenge_skipped`, `crawler_false`, `virtual_patch_log`, or `listed_network_log`. For a virtual patch match, `security_rule` holds the CVE. For a listed network it holds the list, `spamhaus_drop`. For a refusal by the managed WAF (`waf_block`) it holds `waf` |
 | `request_rule` | Up to eight comma-separated `redirect:id`, `rewrite:id`, `header:id`, or `cache:id` entries; at most 256 characters. Empty when no rule acted or the value failed validation |
 | `shadow_rule` | Up to eight comma-separated references (`r3` for a domain rule, `5` for a platform rule) of the shadow rules that matched the request; at most 128 characters. Empty when none matched or the value failed validation. The hourly table `rule_matches_hourly` counts these and the enforced `security_rule` by rule and mode |
 | `challenge_stage` | `page` when the request was answered with the browser check page, `solved` when it was an accepted answer to the check, empty otherwise and on rows written before the column existed. Anything else fails validation and is emptied |
@@ -71,7 +76,7 @@ from the collector's own settings and never reads them from the event.
 | `upload_reason` | a reason code such as `clean`, `malware`, `no_file`, `split_upload`, `archive_limit`, or `scanner_unavailable`; never a file name or content |
 | `upload_engine` | `clamav <version>/<signature database number>`, or empty when the scanner did not answer |
 | `request_time_ms` | unsigned integer, 0 when the timing is missing or over 3,600 seconds |
-| `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt |
+| `upstream_connect_ms`, `upstream_header_ms` | nullable unsigned integers, from the last upstream attempt of the cell's public listener, which connects to the cell's own origin hop |
 | `edge_ttfb_ms` | nullable unsigned integer: milliseconds from the first byte of the request to the cell sending the response headers. Null when the cell did not reach that point, such as a TLS error, and never 0 for a missing sample. A value above `request_time_ms` is capped to it |
 | `server_protocol` | `h2`, `h3`, `http/1.1`, or empty |
 | `ssl_protocol`, `ssl_cipher` | 16 and 64 characters |
@@ -173,20 +178,21 @@ so a container on the same host cannot forge events.
 
 ## Aggregates
 
-ClickHouse materialized views roll raw events into smaller tables as they arrive. Requests of a sampled domain reach the same tables from their counts; their rows add only latency percentiles, each weighed by `sample_weight`, so those percentiles are estimates.
+ClickHouse materialized views roll raw events into smaller tables as they arrive. Requests of a sampled domain reach the same tables from their counts; their rows add only the response time histograms, each weighed by `sample_weight`, so response times and their request counts are estimates.
 
 | Rollup | Groups by | Kept |
 | --- | --- | --- |
-| Raw `edge_events` and `dns_events` | one row per event | 7 days |
+| Raw `edge_events` and `dns_events` | one row per event. `edge_events` also holds two sorted copies of the columns an [Investigate](../guides/investigate.md) search adds up, one by client address (`by_client`) and one by network number (`by_asn`); ClickHouse chooses them by itself, and they are deleted with the events | 7 days |
 | Edge hourly (`edge_hourly`) | domain, hour, hostname, status, cache status, geography, edge | 400 days |
 | Edge daily (`edge_daily`) | the same keys, per day | 3 years |
 | Compression hourly (`edge_compression_hourly`) | domain, hour, encoding, profile, fallback. Counters: requests, compressed bytes and the identity bytes they stand for. The platform compression view reads it. It has no backfill, so history starts at the hour it was created | 400 days |
 | Edge usage hourly (`edge_usage_hourly`) | domain, hour. Counters: allowed requests, `bytes_in`, `bytes_out` (bytes sent) and cache hits, the same definitions as the cell counters. Blocked requests and other events are not counted. `edge_usage_hourly_start` records the first hour it holds in full | 400 days |
 | Traffic 1-minute (`edge_traffic_1m`) | domain, PoP, region, edge, method, protocol, IP version, status, cache status, origin role, WAF action, security class, country. It has no hostname, so it stays small | 48 hours |
 | Traffic hourly and daily (`edge_traffic_hourly`, `edge_traffic_daily`) | the 1-minute keys plus hostname and TLS version and cipher | 400 days, 3 years |
-| Latency hourly and daily (`edge_latency_hourly`, `edge_latency_daily`) | domain, hostname, country, edge, cache status. One P50, P95, and P99 state for each of edge time to first byte, edge processing, content transfer, origin connect (new connections only), and WAF time (microseconds), with the requests counted for each, and the number of origin first byte samples. The total, origin response, and origin first byte states stay in the traffic rollups. It has no backfill, so history starts when it was created | 400 days, 3 years |
+| Latency hourly and daily (`edge_latency_hourly`, `edge_latency_daily`) | domain, hostname, country, edge, cache status. One column, `timings`, holds a histogram of all eight [response times](../guides/analytics.md#response-time): how many requests took how long. See [Response time histograms](#response-time-histograms). It has no backfill: days from before release 2.12.0 are read from the percentile states that the traffic rollups and the older columns of these tables hold | 400 days, 3 years |
 | Volume 1-minute and hourly (`edge_volume_1m`, `edge_volume_hourly`) | domain, PoP, region, edge, cell, country. Counters: requests, `bytes_in` (upload) and `bytes_sent` (download). Nothing per hostname, path, or client | 48 hours, 400 days |
 | DNS hourly (`dns_hourly`) | domain, zone, hour, type, response code, geography, cluster | 400 days |
+| Refused requests (`refused_hourly`) | domain, hour, reason, rule, network number, client address, hostname. Only requests that were blocked or challenged; the hostname is empty for a name no domain serves. The [Investigate summary](../guides/investigate.md#the-summary-before-a-search) reads it. It holds client addresses, so it is kept as long as the raw events. The migration fills it once from the refused requests still stored | 7 days |
 | Rule matches (`rule_matches_hourly`) | requests per rule reference and mode (`enforce` or `shadow`), per domain and hour | 400 days |
 | Challenge hourly (`challenge_hourly`) | domain, hour, challenge stage (`page` or `solved`), and for answers a solve time band (`under 2 s`, `2 to 5 s`, `5 to 15 s`, `15 to 60 s`, `over 60 s`). Counters: requests and the sum of `challenge_solve_ms`. Pages without a matching answer are abandoned checks. Nothing per visitor, client, or path | 400 days |
 | DNS daily (`dns_daily`) | the same keys, per day | 3 years |
@@ -208,6 +214,31 @@ only when the request had no origin attempt or the origin sent its headers.
 Content transfer is `request_time_ms` minus the edge time to first byte. Both are
 computed when the rollup row is written and in the 24-hour path query, never
 stored on the raw event.
+
+### Response time histograms {#response-time-histograms}
+
+A percentile cannot be calculated from other percentiles, so each row must keep enough to work it out again. Since 2.12.0 a
+row counts how many requests fell into each step of time. Four steps double the time, so one step covers for example 91 to
+108 ms, and it reads as its middle, 99 ms. A percentile is therefore at most about 10 % away from the measured time.
+
+`timings` is a map. Its key is the number of the measure times 256 plus the step, and its value is the number of requests:
+
+| Measure | Number | Unit |
+| --- | --- | --- |
+| Total time | 0 | milliseconds |
+| Edge time to first byte | 1 | milliseconds |
+| Edge processing | 2 | milliseconds |
+| WAF | 3 | microseconds |
+| Origin connect, new connections only | 4 | milliseconds |
+| Origin time to first byte | 5 | milliseconds |
+| Origin response | 6 | milliseconds |
+| Content transfer | 7 | milliseconds |
+
+Step 0 is a time of zero. Step `n` covers the times from `2^((n - 1) / 4)` up to `2^(n / 4)`. For example, the key 27 counts
+the requests whose total time was 91 to 108 ms, and the key 283 (1 × 256 + 27) those with that time to the first byte.
+
+Adding up counts is much faster than merging percentile states, so 30 days of 5,000 domains can be read at once. For the
+first 30 days after the upgrade to 2.12.0, a long range still reads the older states for its first days and is slower.
 
 ### Assistant usage
 

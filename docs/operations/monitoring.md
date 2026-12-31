@@ -24,7 +24,7 @@ Use metrics to find and investigate symptoms. PostgreSQL holds the desired state
 | `/up` | framework | Laravel process health route |
 | `/api/health` | public | The process is alive. Nothing more. |
 | `/health` | public | Status page built from the latest scheduled component snapshot |
-| `/api/ready` | public | Database and queue backend (Valkey) both answer. Returns 503 if either fails. |
+| `/api/ready` | public | Database and queue backend (Valkey) both answer. Returns 503 if either fails. It also names the application cache as `checks.cache`; a failed cache does not change the answer, because the control plane keeps working without it. |
 | `/api/admin/system/status` | administrator | Database and queue check, plus depth and age of each queue |
 | `/api/admin/system/health` | administrator | Overall health and components |
 | `/api/admin/system/components` | administrator | Detailed state of every dependency |
@@ -116,6 +116,10 @@ Each store has one job. Review any change that puts data in a different store ag
 | Valkey | Queues, leases, scheduling coordination, bounded transient counters | Anything that must survive a restart as a record |
 | Loki | Operational application and container logs | Traffic logs |
 | Prometheus | Bounded operational metrics and alert evaluation | Per-domain or per-client series |
+
+There are two Valkey services. `redis` holds queues, sessions and locks. `cache` holds only values that can be made again.
+
+For example, the `cache` container stops at night. The panel, the API and the edge agents keep working. Pages can be slower, rate limits are counted in `redis` for that time, and `/health` says that no snapshot is available. When the container is back, everything uses it again and nothing has to be repaired. If `redis` stops, sign-in and background work stop until it is back; sites and DNS keep serving.
 
 ### Platform health and customer health
 

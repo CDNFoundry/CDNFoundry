@@ -86,12 +86,28 @@ func (c *client) syncOriginPolicy() (bool, error) {
 	return true, nil
 }
 
+// applyPoolPolicy sets the policy on every origin of a hostname's pools.
+func applyPoolPolicy(host map[string]any, policy originPolicy) {
+	balancing, _ := host["load_balancing"].(map[string]any)
+	pools, _ := balancing["pools"].([]any)
+	for _, entry := range pools {
+		pool, _ := entry.(map[string]any)
+		origins, _ := pool["origins"].([]any)
+		for _, value := range origins {
+			if origin, ok := value.(map[string]any); ok {
+				setPolicy(origin, policy)
+			}
+		}
+	}
+}
+
 // applyOriginPolicy sets the policy on every compiled origin and its backup. Compiled hosts are
 // shared by the combined runtime, the pool runtimes, and the cell runtimes, so one pass covers all.
 func applyOriginPolicy(runtime map[string]any, policy originPolicy) {
 	hosts, _ := runtime["hosts"].(map[string]any)
 	for _, entry := range hosts {
 		host, _ := entry.(map[string]any)
+		applyPoolPolicy(host, policy)
 		origin, _ := host["origin"].(map[string]any)
 		if origin == nil {
 			continue

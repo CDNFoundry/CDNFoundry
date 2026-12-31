@@ -64,9 +64,9 @@ A platform ruleset is a named set of firewall and rate-limit rules that applies
 to every domain or to chosen domains, and runs before the domains' own rules.
 
 1. Choose **New ruleset**, name it, and pick where it applies.
-2. Pick the **Rollout**: *Shadow* (blocking and challenge rules only record what
-   they would do), *Chosen domains* (they act on the domains you list and record
-   on the rest), or *All*.
+2. Pick the **Rollout**: *Record only on every domain* (blocking and challenge
+   rules only record what they would do), *Act on chosen domains, record on the
+   rest*, or *Act on every domain*.
 3. Save, then add rules on the ruleset's page with **Add rule**. A rule that
    blocks or challenges starts with **Mode** set to **Shadow**, so it only
    records. The form's estimate button counts what it would have matched in the
@@ -76,8 +76,24 @@ to every domain or to chosen domains, and runs before the domains' own rules.
 
 To enforce at once during an attack, set **Mode** to **Enforce** in the form and
 type the ruleset's name in the field under it that asks for it. A ruleset whose
-**Rollout** is *Shadow* records every rule, so a new rule there starts with
+**Rollout** is *Record only* records every rule, so a new rule there starts with
 **Mode** *Enforce* and acts once you change the rollout.
+
+**Mode** and **Rollout** are two switches. **Mode** belongs to one rule.
+**Rollout** belongs to the whole ruleset. A rule blocks or challenges only when
+both allow it, and its **State** in the list shows the result:
+
+| State | What the rule does now |
+| --- | --- |
+| *Enforcing* | It blocks or challenges. "On the chosen domains" under it means it acts there and records on the rest |
+| *Shadow* | Its own **Mode** is **Shadow**: it records and lets the request through, at every rollout |
+| *Record only* | Its **Mode** is **Enforce**, but the ruleset's **Rollout** holds it back |
+| *Enabled* | A log, allow, or skip rule. It never stops a request, so it has no **Mode** |
+| *Ended*, *Disabled* | It does nothing: its end time passed, or the rule or its ruleset is off |
+
+For example, a block rule for `/wp-login.php` with **Mode** *Enforce* in a
+ruleset with **Rollout** *Record only* reads *Record only*. No visitor is
+blocked until you change the rollout.
 
 **Earlier values** at the top of the ruleset's page returns the ruleset and its
 rules to how they were before a change. If that would block requests that are

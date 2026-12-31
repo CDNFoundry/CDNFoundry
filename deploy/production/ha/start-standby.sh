@@ -3,7 +3,7 @@
 # The application services stay stopped until promote.sh.
 . "$(dirname "$0")/common.sh"
 
-dc stop $APPLICATION_SERVICES >/dev/null 2>&1 || true
+stop_application_services
 dc up -d --wait control-db pdns-db redis cache
 for entry in $DATABASES; do
     service="${entry%%:*}"; rest="${entry#*:}"; user="${rest%%:*}"; rest="${rest#*:}"; database="${rest%%:*}"

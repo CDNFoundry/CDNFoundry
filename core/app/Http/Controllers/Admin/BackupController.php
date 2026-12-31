@@ -22,7 +22,7 @@ class BackupController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
-        return JsonResource::collection(Backup::query()->orderBy('id')->cursorPaginate(50));
+        return JsonResource::collection(Backup::query()->orderByDesc('id')->cursorPaginate(50));
     }
 
     public function show(Backup $backup): JsonResource

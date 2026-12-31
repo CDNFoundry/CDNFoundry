@@ -58,6 +58,7 @@ class NotificationChannelPanelTest extends TestCase
 
     public function test_the_domain_panel_page_exists_only_while_the_switch_is_on_and_scopes_to_the_user(): void
     {
+        $this->turnOff('notifications.domain_user_channels');
         Filament::setCurrentPanel(Filament::getPanel('app'));
         $user = User::factory()->create();
         $other = User::factory()->create();

@@ -35,7 +35,7 @@ One row per PoP with its health, heartbeat, applied configuration revision, traf
 
 <Screenshot name="grafana-pop-fleet" alt="The PoP fleet dashboard in Grafana, top of the page, with its filters and time range." caption="The top of PoP fleet: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
-**Alerts that open this dashboard:** `EdgeHeartbeatStale`, `EdgeIdentityCertificateExpiring`, `EdgeMissingControlAddresses`, `EdgeRouteWithdrawn`, `EveryEdgeRouteWithdrawn`, `PoolServingLastPublishedSet`, `PopTrafficDropped`. See the [alert reference](../alerts.md).
+**Alerts that open this dashboard:** `CellStoreRecordsRefused`, `EdgeHeartbeatStale`, `EdgeIdentityCertificateExpiring`, `EdgeMissingControlAddresses`, `EdgeRouteWithdrawn`, `EdgeStoreNearlyFull`, `EdgeStoreWriteFailing`, `EveryEdgeRouteWithdrawn`, `PoolServingLastPublishedSet`, `PopTrafficDropped`. See the [alert reference](../alerts.md).
 
 ## Variables
 

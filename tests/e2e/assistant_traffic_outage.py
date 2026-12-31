@@ -193,7 +193,7 @@ def main():
             assert ch(metrics) == '1\t3\t37888\t2\t1\t1'
             print('assistant_usage_outage_and_recovery=passed')
         finally:
-            run('remove disposable databases', 'docker', 'rm', '-f', postgres, clickhouse, check=False)
+            run('remove disposable databases', 'docker', 'rm', '-fv', postgres, clickhouse, check=False)
 
 
 if __name__ == '__main__':

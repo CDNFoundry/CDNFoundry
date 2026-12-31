@@ -101,10 +101,19 @@ class ClientSecurityTest extends TestCase
         $list = $this->actingAs($user)->getJson("/api/domains/{$domain->id}/security/client-side/scripts?status=new&kind=script")->assertOk();
         $this->assertSame(['https://evil.example'], array_column($list->json('data.data'), 'resource'));
         $id = $list->json('data.data.0.id');
-        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/client-side/scripts/{$id}/approve")->assertOk()->assertJsonPath('data.approved', 1);
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/client-side/scripts/{$id}/acknowledge")->assertOk()->assertJsonPath('data.acknowledged', 1);
+        $revision = $domain->refresh()->revision;
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/client-side/scripts/{$id}/acknowledge")->assertOk()->assertJsonPath('data.acknowledged', 0);
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/client-side/scripts/approve")->assertOk()->assertJsonPath('data.approved', 1);
         $this->assertSame(0, $domain->clientScriptSightings()->whereNull('approved_at')->count());
-        $this->assertDatabaseHas('audit_logs', ['action' => 'security.client_scripts_approved', 'subject_id' => (string) $domain->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'security.client_scripts_acknowledged', 'subject_id' => (string) $domain->id]);
+        // It is a note: no revision, no edge update, and the next report keeps it.
+        $this->assertSame($revision, $domain->refresh()->revision);
+        $this->artisan('cdnf:client-security:sync-scripts')->assertSuccessful();
+        $this->assertSame(0, $domain->clientScriptSightings()->whereNull('approved_at')->count());
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/security/client-side/scripts?status=acknowledged")->assertOk()
+            ->assertJsonCount(3, 'data.data')->assertJsonPath('data.data.0.review', 'acknowledged')->assertJsonPath('data.data.0.status', 'approved');
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/security/client-side")->assertOk()->assertJsonPath('data.unacknowledged', 0);
     }
 
     public function test_each_run_reads_from_two_minutes_before_the_previous_run_and_never_more_than_thirty_minutes(): void
@@ -142,6 +151,6 @@ class ClientSecurityTest extends TestCase
         $this->assertSame(0, $other->clientScriptSightings()->count());
         $this->actingAs(User::factory()->create())->getJson("/api/domains/{$domain->id}/security/client-side/scripts")->assertNotFound();
         $this->actingAs(User::factory()->create())->postJson("/api/domains/{$domain->id}/security/client-side/scripts/approve")->assertNotFound();
-        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/client-side/scripts/999/approve")->assertNotFound();
+        $this->actingAs($user)->postJson("/api/domains/{$domain->id}/security/client-side/scripts/999/acknowledge")->assertNotFound();
     }
 }

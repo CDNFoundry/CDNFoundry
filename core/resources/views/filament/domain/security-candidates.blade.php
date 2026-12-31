@@ -7,25 +7,25 @@
 @elseif ($candidates === [])
     <p data-testid="false-positive-candidates-empty" class="cdn-dl-row" role="status">No data</p>
 @else
-    <div class="overflow-x-auto" role="region" aria-label="Possible false positives" tabindex="0">
-        <table class="w-full text-sm" data-testid="false-positive-candidates">
+    <div class="cdn-table-wrap" role="region" aria-label="Possible false positives">
+        <table class="cdn-data-table" data-testid="false-positive-candidates">
             <thead>
-                <tr class="text-left">
-                    <th scope="col" class="py-2 pe-3 font-medium">Client key</th>
-                    <th scope="col" class="py-2 pe-3 font-medium text-end">Blocked</th>
-                    <th scope="col" class="py-2 pe-3 font-medium text-end">Challenges solved</th>
-                    <th scope="col" class="py-2 pe-3 font-medium">Blocked most by</th>
-                    <th scope="col" class="py-2 font-medium">First block to last solve (UTC)</th>
+                <tr>
+                    <th scope="col">Client key</th>
+                    <th scope="col" class="text-end">Blocked</th>
+                    <th scope="col" class="text-end">Challenges solved</th>
+                    <th scope="col">Blocked most by</th>
+                    <th scope="col">First block to last solve (UTC)</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach ($candidates as $candidate)
-                    <tr class="align-top border-t">
-                        <td class="py-2 pe-3 font-mono text-xs">{{ $candidate['client_key'] }}</td>
-                        <td class="py-2 pe-3 text-end tabular-nums">{{ number_format($candidate['blocked']) }}</td>
-                        <td class="py-2 pe-3 text-end tabular-nums">{{ number_format($candidate['solved']) }}</td>
-                        <td class="py-2 pe-3 break-all">{{ $names[$candidate['top_rule']] ?? $candidate['top_rule'] }}</td>
-                        <td class="py-2">{{ $time($candidate['first_blocked']) }} to {{ $time($candidate['last_solved']) }}</td>
+                    <tr class="align-top">
+                        <td class="font-mono text-xs">{{ $candidate['client_key'] }}</td>
+                        <td class="text-end tabular-nums">{{ number_format($candidate['blocked']) }}</td>
+                        <td class="text-end tabular-nums">{{ number_format($candidate['solved']) }}</td>
+                        <td class="break-all">{{ $names[$candidate['top_rule']] ?? $candidate['top_rule'] }}</td>
+                        <td>{{ $time($candidate['first_blocked']) }} to {{ $time($candidate['last_solved']) }}</td>
                     </tr>
                 @endforeach
             </tbody>

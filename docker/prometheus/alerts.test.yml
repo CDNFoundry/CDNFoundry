@@ -782,3 +782,86 @@ tests:
   - eval_time: 5m
     alertname: AuditChainBroken
     exp_alerts: []
+# Database recovery: each alert fires on its own cause only.
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_database_log_stored_age_seconds
+    values: 0+60x40
+  - series: cdnfoundry_database_copy_age_seconds
+    values: 7200+60x120
+  - series: cdnfoundry_database_trial_restore_success
+    values: 1x10 0x30
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: DatabaseLogStorageStopped
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: DatabaseLogStorageStopped
+    exp_alerts:
+    - exp_labels: { team: platform, severity: critical, dashboard: cdnf-backups }
+      exp_annotations:
+        summary: The control database log is not reaching the backup repository, so recent minutes cannot be restored
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-log-storage
+        dashboard_url: /d/cdnf-backups
+  - eval_time: 60m
+    alertname: DatabaseBackupCopyStale
+    exp_alerts: []
+  - eval_time: 90m
+    alertname: DatabaseBackupCopyStale
+    exp_alerts:
+    - exp_labels: { team: platform, severity: warning, dashboard: cdnf-backups }
+      exp_annotations:
+        summary: The newest backup of the control database in the repository is over three hours old
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-backup-copy
+        dashboard_url: /d/cdnf-backups
+  - eval_time: 8m
+    alertname: DatabaseTrialRestoreFailed
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: DatabaseTrialRestoreFailed
+    exp_alerts:
+    - exp_labels: { team: platform, severity: critical, dashboard: cdnf-backups }
+      exp_annotations:
+        summary: The last trial restore of the control database failed
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-trial-restore
+        dashboard_url: /d/cdnf-backups
+# The runtime store of an edge host: a refused write, a nearly full map and refused records.
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_edge_store_write_failed{edge="a",pop="singapore"}
+    values: 1x20
+  - series: cdnfoundry_edge_store_write_failed{edge="b",pop="frankfurt"}
+    values: 0x20
+  - series: cdnfoundry_edge_store_used_ratio{edge="a",pop="singapore"}
+    values: 0.9x20
+  - series: cdnfoundry_edge_store_used_ratio{edge="b",pop="frankfurt"}
+    values: 0.8x20
+  - series: cdnfoundry_cell_store_errors_total{edge="a",pop="singapore",pool="shared",cell="cell-01"}
+    values: 0+1x20
+  - series: cdnfoundry_cell_store_errors_total{edge="b",pop="frankfurt",pool="shared",cell="cell-01"}
+    values: 3x20
+  alert_rule_test:
+  - eval_time: 17m
+    alertname: EdgeStoreWriteFailing
+    exp_alerts:
+    - exp_labels: {team: noc, severity: warning, dashboard: cdnf-pop-fleet, edge: a, pop: singapore}
+      exp_annotations:
+        summary: The last write to the runtime store of an edge host was refused and none has succeeded for ten minutes, so the host keeps serving what it had
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-writes-failing
+        dashboard_url: /d/cdnf-pop-fleet
+  - eval_time: 17m
+    alertname: EdgeStoreNearlyFull
+    exp_alerts:
+    - exp_labels: {team: noc, severity: warning, dashboard: cdnf-pop-fleet, edge: a, pop: singapore}
+      exp_annotations:
+        summary: The runtime store of an edge host is over 80 percent of its map or volume size; a full store refuses writes
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-nearly-full
+        dashboard_url: /d/cdnf-pop-fleet
+  - eval_time: 17m
+    alertname: CellStoreRecordsRefused
+    exp_alerts:
+    - exp_labels: {team: noc, severity: warning, dashboard: cdnf-pop-fleet, edge: a, pop: singapore, pool: shared, cell: cell-01}
+      exp_annotations:
+        summary: A cell refused records of its runtime store, or could not read it
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-records-refused
+        dashboard_url: /d/cdnf-pop-fleet

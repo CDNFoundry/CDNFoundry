@@ -159,7 +159,7 @@ The node and its peers switch at the same moment. Open connections stay open; pa
 - The tunnel's MTU is the smallest uplink MTU of the node and its peers less 80, between 1280 and 1420. TCP segments of containers are clamped to it.
 - A host without systemd or OpenRC keeps its tunnel only until it reboots, and `network apply` says so.
 - The dedicated monitoring host still needs you to make the control database reachable, as described in [Install a fleet](../deployment/production-fleet.md). The network gives the address to use, but does not publish PostgreSQL.
-- Fleet web shows the link status. To set the network up or change it, use the command line.
+- Fleet web shows the link status on its **Topology** page. Set the network up or change it on its [Network](fleet-web.md#network) page.
 
 ## When a link is down
 

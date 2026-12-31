@@ -37,6 +37,30 @@ groups:
           summary: Every edge host with route health asks to be withdrawn, so anycast may have nowhere to send traffic
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#every-edge-route-withdrawn
           dashboard_url: /d/cdnf-pop-fleet
+      - alert: EdgeStoreWriteFailing
+        expr: cdnfoundry_edge_store_write_failed == 1
+        for: 10m
+        labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: The last write to the runtime store of an edge host was refused and none has succeeded for ten minutes, so the host keeps serving what it had
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-writes-failing
+          dashboard_url: /d/cdnf-pop-fleet
+      - alert: EdgeStoreNearlyFull
+        expr: cdnfoundry_edge_store_used_ratio > 0.8
+        for: 15m
+        labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: The runtime store of an edge host is over 80 percent of its map or volume size; a full store refuses writes
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-nearly-full
+          dashboard_url: /d/cdnf-pop-fleet
+      - alert: CellStoreRecordsRefused
+        expr: increase(cdnfoundry_cell_store_errors_total[15m]) > 0
+        for: 5m
+        labels: { team: noc, severity: warning, dashboard: cdnf-pop-fleet }
+        annotations:
+          summary: A cell refused records of its runtime store, or could not read it
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-records-refused
+          dashboard_url: /d/cdnf-pop-fleet
       - alert: PoolServingLastPublishedSet
         expr: cdnfoundry_pool_dns_fail_static == 1
         for: 5m
@@ -168,6 +192,32 @@ groups:
         annotations:
           summary: No recent verified control backup, or the backup repository failed its integrity check
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#backup-stale
+          dashboard_url: /d/cdnf-backups
+      - alert: DatabaseLogStorageStopped
+        # A log file closes every minute, so the repository confirms a new one at least that often.
+        expr: cdnfoundry_database_log_stored_age_seconds > 900
+        for: 5m
+        labels: { team: platform, severity: critical, dashboard: cdnf-backups }
+        annotations:
+          summary: The control database log is not reaching the backup repository, so recent minutes cannot be restored
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-log-storage
+          dashboard_url: /d/cdnf-backups
+      - alert: DatabaseBackupCopyStale
+        # A backup is due every hour.
+        expr: cdnfoundry_database_copy_age_seconds > 10800
+        for: 15m
+        labels: { team: platform, severity: warning, dashboard: cdnf-backups }
+        annotations:
+          summary: The newest backup of the control database in the repository is over three hours old
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-backup-copy
+          dashboard_url: /d/cdnf-backups
+      - alert: DatabaseTrialRestoreFailed
+        expr: cdnfoundry_database_trial_restore_success == 0
+        for: 5m
+        labels: { team: platform, severity: critical, dashboard: cdnf-backups }
+        annotations:
+          summary: The last trial restore of the control database failed
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#database-trial-restore
           dashboard_url: /d/cdnf-backups
       - alert: CDNFoundryQueueBacklog
         expr: cdnfoundry_queue_depth{queue!="change_log_recompile"} > 1000 or cdnfoundry_queue_oldest_job_age_seconds{queue!="change_log_recompile"} > 900 or cdnfoundry_queue_oldest_job_age_seconds{queue="change_log_recompile"} > 3600
@@ -323,8 +373,9 @@ groups:
           summary: A service emitted more than 20 error logs in five minutes
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#operational-error-logs
           dashboard_url: /d/cdnf-logs-explorer
+      # Only services that write lines all the time. core and dnsdist write a line when something is wrong, so silence is their healthy state.
       - alert: OperationalCriticalServiceSilent
-        expr: sum by (service) (increase(cdnfoundry_operational_log_events{service=~"core|edge-agent|edge-gateway|dnsdist|pdns-auth|loki"}[30m])) == 0 and sum by (service) (increase(cdnfoundry_operational_log_events{service=~"core|edge-agent|edge-gateway|dnsdist|pdns-auth|loki"}[30m] offset 30m)) > 0
+        expr: sum by (service) (increase(cdnfoundry_operational_log_events{service=~"edge-agent|edge-gateway|pdns-auth|loki"}[30m])) == 0 and sum by (service) (increase(cdnfoundry_operational_log_events{service=~"edge-agent|edge-gateway|pdns-auth|loki"}[30m] offset 30m)) > 0
         for: 10m
         labels: { team: platform, severity: warning, dashboard: cdnf-logs-explorer }
         annotations:

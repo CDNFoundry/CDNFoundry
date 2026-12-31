@@ -201,6 +201,26 @@
     paint();
   }
 
+  /* ---- tables: one that does not fit its box wraps its cells, then becomes one card per row; none scrolls sideways ---- */
+  function fitTable(wrap) {
+    var table = one('table', wrap);
+    if (!table || !wrap.clientWidth) { return; }
+    table.classList.remove('is-tight', 'is-stacked');
+    if (table.offsetWidth > wrap.clientWidth) { table.classList.add('is-tight'); }
+    if (table.offsetWidth > wrap.clientWidth) { table.classList.remove('is-tight'); table.classList.add('is-stacked'); }
+    wrap.removeAttribute('tabindex');
+  }
+  function initTables() {
+    var widths = new WeakMap();
+    // A closed section has no width, so its tables are measured when it opens. Stacking changes only the height.
+    var sizes = new ResizeObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (widths.get(entry.target) !== entry.contentRect.width) { widths.set(entry.target, entry.contentRect.width); fitTable(entry.target); }
+      });
+    });
+    all('.tablewrap').forEach(function (wrap) { fitTable(wrap); sizes.observe(wrap); });
+  }
+
   /* ---- field help: Escape hides the open help until the field loses focus or the pointer leaves ---- */
   document.addEventListener('keydown', function (event) {
     var label = event.key === 'Escape' && event.target.closest && event.target.closest('label');
@@ -238,6 +258,18 @@
         apply(next);
       });
     }
+  }
+
+  /* ---- phone menu: the links open from a button, so they do not push every page down ---- */
+  function initMenu() {
+    var button = one('[data-menu-toggle]');
+    if (!button) { return; }
+    button.hidden = false;
+    function open(on) { button.setAttribute('aria-expanded', String(on)); }
+    button.addEventListener('click', function () { open(button.getAttribute('aria-expanded') !== 'true'); });
+    one('.side').addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && button.getAttribute('aria-expanded') === 'true') { open(false); button.focus(); }
+    });
   }
 
   /* ---- fleet map: zoom, pan, full screen, details, and line states from the live poll ---- */
@@ -396,6 +428,8 @@
   if (logs) { initLogs(logs); }
   if (one('[data-live-node]') || one('.fleet-map')) { initLive(); }
   initTheme();
+  initMenu();
+  initTables();
   all('.fleet-map').forEach(initMap);
 
   var job = one('.job[data-job]');

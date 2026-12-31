@@ -1,6 +1,10 @@
 <?php
 
 return [
+    // Virtual patches only log. The accuracy limits for blocking are approved (security acceptance thresholds), but nothing
+    // enforces them per patch and domain yet, so this stays false until something does. Not an environment switch.
+    'virtual_patch_block_available' => false,
+
     // Space- or comma-separated CIDRs allowed to reach the panels, the API, Horizon, and the status page. Empty means no restriction.
     'management_networks' => env('MANAGEMENT_NETWORKS', ''),
     // A file that holds the same list. Fleet writes it and updates it in place, so a change needs no container restart.

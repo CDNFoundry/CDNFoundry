@@ -28,7 +28,7 @@ def run(*args, timeout=180, check=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-image', required=True)
-    parser.add_argument('--go-image', required=True)
+    parser.add_argument('--go-image', required=True, help='the golang Alpine image that edge-agent/Dockerfile builds with')
     args = parser.parse_args()
     if any(not re.fullmatch(r'[^\s]+@sha256:[a-f0-9]{64}', value)
            for value in [args.runtime_image, args.go_image]):
@@ -76,8 +76,9 @@ def main():
                          '-v', str(fixture) + ':/fixture:ro', '-w', '/src',
                          '-e', 'CDNF_TEST_CELL_URL=' + url,
                          '-e', 'CDNF_TEST_CELL_TOKEN_FILE=/fixture/status-token',
-                         args.go_image, 'go', 'test', '-count=1', '-run',
-                         '^TestFullCachePurgeAgainstRunningCell$', '-v', '.', timeout=300)
+                         # The agent links the system LMDB library, as edge-agent/Dockerfile does.
+                         args.go_image, 'sh', '-ec', 'apk add --no-cache build-base lmdb-dev >/dev/null; '
+                         "exec go test -count=1 -run '^TestFullCachePurgeAgainstRunningCell$' -v .", timeout=900)
             print(result.stdout, end='')
             print('full_purge_real_openresty=passed; nil and empty API keys accepted through Go agent')
         except Exception:

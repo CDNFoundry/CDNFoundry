@@ -108,9 +108,24 @@ fi
 # Host network mode (host-network.sh) points this at its rewritten copy.
 config=${EDGE_NGINX_CONFIG:-/usr/local/openresty/nginx/conf/nginx.conf}
 
-# One cache per PoP (docs/operations/peer-cache.md). Off unless asked for; anything wrong with it leaves the cell
-# serving without it.
-rm -f /var/lib/nginx/tmp/peer-http.conf /var/lib/nginx/tmp/peer-hop.conf
+# One cache per PoP (docs/operations/peer-cache.md) and the regional cache tier (docs/operations/cache-tier.md). Off
+# unless asked for; anything wrong with one of them leaves the cell serving without it.
+hop_files=/var/lib/nginx/tmp
+rm -f "$hop_files"/peer-http.conf "$hop_files"/peer-hop.conf "$hop_files"/peer-headers.conf "$hop_files"/tier-http.conf "$hop_files"/tier-hop.conf
+
+# The listen lines of a comma-separated address list.
+listen_lines() {
+    for address in $(printf '%s' "$2" | tr ',' ' '); do
+        case "$address" in
+            *[!0-9a-fA-F:.\[\]]*) echo "$1 contains an invalid address: $address" >&2; exit 1 ;;
+            \[::\]:*) printf '    listen %s ssl reuseport ipv6only=on backlog=4096;\n' "$address" ;;
+            *) printf '    listen %s ssl reuseport backlog=4096;\n' "$address" ;;
+        esac
+    done
+}
+
+hop_material() { [ -r "$1/ca.crt" ] && [ -r "$1/node.crt" ] && [ -r "$1/node.key" ]; }
+
 peer_cache=false
 case "${EDGE_PEER_CACHE:-false}" in
     false) ;;
@@ -119,18 +134,11 @@ case "${EDGE_PEER_CACHE:-false}" in
         if [ -n "${EDGE_NGINX_CONFIG:-}" ] && [ -z "${EDGE_PEER_LISTEN:-}" ]; then
             # On the host network the default port would be shared by every cell, and so by every pool.
             echo 'host network mode needs EDGE_PEER_LISTEN; serving without the peer cache' >&2
-        elif [ "$peer_dir" = /run/peer-cache ] && [ -r "$peer_dir/ca.crt" ] && [ -r "$peer_dir/node.crt" ] && [ -r "$peer_dir/node.key" ]; then
-            listen=
-            for address in $(printf '%s' "${EDGE_PEER_LISTEN:-8445,[::]:8445}" | tr ',' ' '); do
-                case "$address" in
-                    *[!0-9a-fA-F:.\[\]]*) echo "EDGE_PEER_LISTEN contains an invalid address: $address" >&2; exit 1 ;;
-                    \[::\]:*) listen="$listen    listen $address ssl reuseport ipv6only=on backlog=4096;\n" ;;
-                    *) listen="$listen    listen $address ssl reuseport backlog=4096;\n" ;;
-                esac
-            done
-            awk -v listen="$listen" '$0 == "    #LISTEN" { printf "%s", listen; next } { print }' \
-                /etc/nginx/peer/peer-http.conf > /var/lib/nginx/tmp/peer-http.conf
-            cp /etc/nginx/peer/peer-hop.conf /var/lib/nginx/tmp/peer-hop.conf
+        elif [ "$peer_dir" = /run/peer-cache ] && hop_material "$peer_dir"; then
+            listen=$(listen_lines EDGE_PEER_LISTEN "${EDGE_PEER_LISTEN:-8445,[::]:8445}")
+            LISTEN="$listen" awk '$0 == "    #LISTEN" { print ENVIRON["LISTEN"]; next } { print }' \
+                /etc/nginx/peer/peer-http.conf > "$hop_files/peer-http.conf"
+            cp /etc/nginx/peer/peer-hop.conf /etc/nginx/peer/peer-headers.conf "$hop_files/"
             peer_cache=true
         else
             echo 'peer cache files are missing from /run/peer-cache; serving without the peer cache' >&2
@@ -140,12 +148,41 @@ case "${EDGE_PEER_CACHE:-false}" in
 esac
 export EDGE_PEER_CACHE="$peer_cache"
 
-# A certificate or setting nginx refuses turns the peer cache off instead of stopping the cell.
+cache_tier=false
+case "${EDGE_CACHE_TIER:-false}" in
+    false) ;;
+    true)
+        if hop_material /run/cache-tier; then
+            # Only a host of a tier listens for other PoPs; every other host only asks.
+            listen=$(listen_lines EDGE_TIER_LISTEN "${EDGE_TIER_LISTEN:-}")
+            LISTEN="$listen" awk '$0 == "#SERVER" { if (ENVIRON["LISTEN"] == "") exit; next }
+                $0 == "    #LISTEN" { print ENVIRON["LISTEN"]; next } { print }' \
+                /etc/nginx/peer/tier-http.conf > "$hop_files/tier-http.conf"
+            cp /etc/nginx/peer/tier-hop.conf /etc/nginx/peer/peer-headers.conf "$hop_files/"
+            cache_tier=true
+        else
+            echo 'cache tier files are missing from /run/cache-tier; serving without the cache tier' >&2
+        fi
+        ;;
+    *) echo 'EDGE_CACHE_TIER must be true or false' >&2; exit 1 ;;
+esac
+export EDGE_CACHE_TIER="$cache_tier"
+
+# A certificate or setting nginx refuses turns the shared caches off instead of stopping the cell: first the tier, so
+# a fault there leaves the cache of the PoP in use.
 check_peer_cache() {
-    [ "$EDGE_PEER_CACHE" = true ] || return 0
-    if ! "$1" -t -c "$2" >/dev/null 2>&1; then
+    [ "$EDGE_PEER_CACHE" = true ] || [ "$EDGE_CACHE_TIER" = true ] || return 0
+    "$1" -t -c "$2" >/dev/null 2>&1 && return 0
+    if [ "$EDGE_CACHE_TIER" = true ]; then
+        echo 'the cache tier configuration was refused; serving without the cache tier' >&2
+        rm -f "$hop_files/tier-http.conf" "$hop_files/tier-hop.conf"
+        [ "$EDGE_PEER_CACHE" = true ] || rm -f "$hop_files/peer-headers.conf"
+        export EDGE_CACHE_TIER=false
+        "$1" -t -c "$2" >/dev/null 2>&1 && return 0
+    fi
+    if [ "$EDGE_PEER_CACHE" = true ]; then
         echo 'the peer cache configuration was refused; serving without the peer cache' >&2
-        rm -f /var/lib/nginx/tmp/peer-http.conf /var/lib/nginx/tmp/peer-hop.conf
+        rm -f "$hop_files/peer-http.conf" "$hop_files/peer-hop.conf" "$hop_files/peer-headers.conf"
         export EDGE_PEER_CACHE=false
     fi
 }

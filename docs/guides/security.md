@@ -137,28 +137,48 @@ string. A visitor whose country, continent, or ASN is unknown never matches
 
 ### Leaked passwords
 
-A detection never blocks by itself: it sets a field, and a firewall rule decides what
-to do with it. `leaked_password` is set for login requests only.
+**What it is for.** Attackers take passwords that leaked from other sites, and try them on your login page, one account
+after another. When a visitor of yours uses such a password, the attacker gets in with a normal login. This check tells you
+when a login uses one, and can stop it before it reaches your server.
 
-1. Name the login paths of the domain (up to 5 exact paths such as `/api/login`),
-   the body format (form fields or a JSON object), and the field that holds the
-   password. A JSON field may be nested with dots, such as `user.password`. The
-   username field is recorded for reference and is not read.
-   `PUT /api/domains/{domain}/security/credential-check` saves the paths and
-   `DELETE` removes them. Saving is one signed revision and returns `202`.
-2. On a `POST`, `PUT`, or `PATCH` to one of those paths, the cell reads at most the
-   first 8 KiB of the body, hashes the password, and looks the first 8 bytes of the
-   hash up in a leaked-password set held in fixed shared memory. The set is built
-   from a list that ships inside the cell image of the release. It is never
-   downloaded at runtime and is never changed by a domain.
-3. Add a firewall rule on `leaked_password` equals `true` with the action `log`,
-   `challenge`, or `block`.
+**Example.** Somebody sends 5,000 logins to `https://shop.example.com/login` with the password `123456` and a new email address each
+time. Your server only sees 5,000 failed logins. With the check on, each one is recorded under **Security events** as a match of
+your rule. With **Ask the browser to pass a challenge**, a script does not get past the first request.
 
-The password and its hash are never logged, stored, or sent anywhere. A request is
-read only while a rule of the domain or a platform ruleset uses `leaked_password`.
-A request that is not a login request, or whose password could not be read, leaves
-the flag unset, so neither a `true` nor a `false` condition matches it. The set is
-a short list of the most common leaked passwords; it is not a full breach corpus.
+**What it cannot do.** The list holds about 100 of the most used leaked passwords. It finds guessing with common passwords. It
+does not know whether the password of one person leaked. For that, let your own application check new passwords against a full
+breach list. Keep a [rate limit](../reference/security-rules.md) on the login path as well.
+
+**Turn it on.**
+
+1. Find where your login form sends the password. In the page source, `<form action="/login" method="post">` with
+   `<input name="password">` gives the path `/login`, the format **Form fields**, and the password field `password`. An app that
+   sends `{"email": "...", "password": "..."}` to `/api/login` gives `/api/login`, **JSON**, and `password`.
+2. Open the domain's **Overview**. On the **Protection** card, choose **Set up** on the **Credential check** row.
+3. Enter the path, the format, and the password field. You can add up to 5 paths.
+4. Under **When a login uses one**, choose what happens:
+
+   | Choice | Effect |
+   | --- | --- |
+   | Record it, and let the login through | You see how often it happens. Start here |
+   | Ask the browser to pass a challenge | A person passes, most scripts do not |
+   | Block the login | Your real customers with such a password cannot log in either |
+   | Nothing yet | Only saves the paths. You add a firewall rule yourself |
+
+5. Choose **Save**. The choice becomes a rule named **Leaked password** on the **Firewall rules** tab, where you can change it.
+
+**Check that it works.** Log in once with the password `123456`. A match appears under **Security events** within a minute. When
+the **Credential check** row says **no firewall rule of this domain uses it**, the check has no effect: add a rule on
+**Leaked password**.
+
+To turn the check off, delete the rule first, then choose **Edit** and **Turn off**.
+
+**Details.** `PUT /api/domains/{domain}/security/credential-check` saves the paths and returns `202`; `DELETE` removes them. The API
+does not add a rule. A JSON field may be nested with dots, such as `user.password`. The optional `username_field` is kept and not
+read. On a `POST`, `PUT`, or `PATCH` to one of the paths, the cell reads at most the first 8 KiB of the body, hashes the password,
+and looks it up in memory. The list ships inside the release and is never downloaded. The password and its hash are never
+logged, stored, or sent anywhere. A request is read only while a rule uses `leaked_password`. When the password could not be read,
+the field stays unset and no rule on it matches.
 
 ### Sensitive data in responses
 
@@ -250,7 +270,7 @@ Not covered: HS256 and other shared-secret algorithms, JWE, remote key sets, `jk
 `PUT /api/domains/{domain}/security/client-side` turns on script reporting.
 `maximum_reports_per_minute` (10 to 600, default 120) bounds what one cell accepts
 for the domain, and `baseline_minutes` (0 to 1,440, default 60) is the window after
-turning it on in which what browsers report is approved at once.
+turning it on in which what browsers report is acknowledged at once.
 
 The cell adds `Content-Security-Policy-Report-Only: script-src 'none'; connect-src
 'none'; report-uri /.cdnf/csp-report` to HTML responses that carry no report-only
@@ -266,15 +286,20 @@ A scheduled sync (`cdnf:client-security:sync-scripts`, every minute) records eac
 page and origin once with the day it was first seen. The first window is the
 baseline. After it, a new script or connection is marked **New**, listed in the
 domain's **Scripts and connections** tab, and sent as one `client_script.new`
-notification per run (see [notifications](notifications.md)). Approving an entry,
-or all of them, changes only the list: nothing is enforced and no cell is told.
+notification per run (see [notifications](notifications.md)). **Acknowledge**
+records that you reviewed an entry, and **Acknowledge all new** does so for all of
+them. It changes only the list. It does not say that a script is safe, it allows
+and blocks nothing, and no cell is told. For example, after you add a chat widget,
+its address shows up as **New**; you recognize it and acknowledge it, so the next
+unknown address stands out.
 `GET /api/domains/{domain}/security/client-side/scripts` lists them with cursor
-pagination, and `POST .../scripts/approve` or `.../scripts/{id}/approve` approves.
+pagination, and `POST .../scripts/acknowledge` or `.../scripts/{id}/acknowledge` acknowledges. The
+earlier `approve` calls and the `status` value `approved` keep working and mean the same.
 
 Limits: up to 1,000 entries per domain, and anyone can send a report for your domain,
 so a fake entry is possible and a missing one proves nothing. The list shows what
 browsers reported, not every script on a page, and inline scripts appear as `inline`.
-An enforced policy built from the approved list is not offered.
+An enforced policy built from the acknowledged list is not offered.
 
 ### Measured results
 
@@ -540,15 +565,183 @@ time**, and **Challenge solve time** by band. See the [telemetry schema](../refe
 token is refused with a JSON body, `{"error":"challenge_required","message":...}`, so API and mobile clients see the reason instead
 of a page. Under attack mode a domain chooses which path prefixes and methods skip the check.
 
-**Search engines.** The platform does not ship crawler address ranges: a range list needs a maintained source, a freshness rule,
-and a way to withdraw it, and a stale list would turn a real crawler into a blocked one. To let a crawler through, add an
-[IP list](#ip-lists) with the ranges the search engine publishes and an `allow` rule that matches its user agent and that list; an
-`allow` rule also skips the challenge. A user agent that claims to be a crawler from an address outside the list is challenged like
-any other client.
+**Search engines and AI crawlers.** A challenge stops a crawler, because a crawler does not run the check. To let real crawlers
+through, use [Verified crawlers](#verified-crawlers).
 
-**Not provided.** There is no TLS-fingerprint signal, no bot score, and no crawler verification dataset. Each needs a corpus of
-real traffic to show that it does not flag real visitors, and a source that can be revoked, and neither exists here. A fingerprint
-or a solved check is not proof of humanity, and these are not offered until that evidence does.
+**Not provided.** There is no TLS-fingerprint signal and no bot score. Each needs a corpus of real traffic to show that it does not
+flag real visitors, and a source that can be revoked, and neither exists here. A fingerprint or a solved check is not proof of
+humanity, and these are not offered until that evidence does.
+
+### Verified crawlers
+
+**You need:** edit rights on the domain. After an upgrade, an administrator turns it on for the platform first.
+
+A verified crawler is a search engine or AI service that proves it is who it says by its address. You can let it skip the
+challenge, and nothing else.
+
+**Example.** Your shop is under attack and you turn on Under attack mode. Every visitor now gets the check page. A browser in
+Singapore solves it and goes on. A search engine's crawler cannot solve it, so your pages could drop out of the search results.
+With verified crawlers on, a request whose user agent says `bingbot` is checked against the addresses Bing publishes. When the
+address is on the list, the crawler gets the page without the check. When it is not on the list, it gets the check like anyone
+else.
+
+**What happens when it fails.** The platform keeps the last good list when a download fails or a new file looks wrong. A crawler
+whose new address is not on the list yet is challenged like any other visitor. It is never blocked because a list is old.
+
+**Who needs it.** A domain that uses challenge rules or Under attack mode and wants to stay in search results. Leave it off when
+you never challenge anybody: it changes nothing then.
+
+**Turn it on.**
+
+1. After an upgrade, an administrator turns on **Verify crawlers** under **Platform settings → Verified crawlers**. In a new
+   installation it is already on. The platform downloads the
+   lists. The same group shows each list: how many networks it has, when it was read, and why the last try was refused.
+2. On the domain, choose **Set up** on the **Verified crawlers** row of the **Protection** card.
+3. Turn on **Search engines**, **AI crawlers**, or both, and choose **Save**.
+4. It took effect when the row reads your choice and **Latest change** shows *Live*.
+
+The API is `GET`, `PUT`, and `DELETE /api/domains/{domain}/security/crawlers`:
+
+```sh
+curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/security/crawlers" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"search": true, "ai": false}'
+```
+
+**The crawlers.** The two groups are separate, so you can let search engines through and keep AI crawlers on the check.
+
+| Group | Crawlers, by the name in their user agent |
+| --- | --- |
+| Search engines | `bingbot` (Microsoft Bing), `applebot` (Apple), `duckduckbot` (DuckDuckGo) |
+| AI crawlers | `duckassistbot` (DuckDuckGo), `oai-searchbot`, `gptbot`, `chatgpt-user` (OpenAI), `perplexitybot`, `perplexity-user` (Perplexity) |
+
+Google's crawler is not offered. Google refused the download of its list, so the platform does not read it. To let a crawler that
+is not offered through, add an [IP list](#ip-lists) with the ranges its operator publishes and an `allow` rule that matches its user
+agent and that list.
+
+**What a verified crawler still meets.** It skips the challenge of Under attack mode and of an incident. Your firewall rules,
+including your own `challenge` and `block` rules, rate limits, the managed WAF, request limits, and temporary blocks of an address
+all still apply. Turning a group off does not block its crawlers; use a firewall rule to block one.
+
+**False crawlers.** A false crawler uses a crawler's name from an address that is not on its list. The platform names one only when
+the operator says its list is complete. Today that is DuckDuckGo, for `duckduckbot` and `duckassistbot`. A visitor that uses
+another crawler's name from an unknown address is never marked: it is treated like anyone else.
+
+All the lists hold IPv4 networks only. So a crawler that visits over IPv6 is not verified and meets the check, and an IPv6 visitor is
+never marked as a false crawler.
+
+**False crawlers** offers **Log** (the default), **Challenge**, and **Block**. For example, a visitor at `203.0.113.7` calls itself
+`DuckDuckBot`, and that address is not on DuckDuckGo's list. With **Log** the visitor gets the page as before, and Security events
+shows `crawler_false`. Read those events for some days first. Then prefer **Challenge** over **Block**: a person who was marked by
+mistake can still pass a challenge. The action comes after your own rules, so a client that an `allow` rule trusts is not touched. A
+list that could not be read for longer than **List is stale after (days)** stops marking anyone. The days are counted from 00:00 UTC of
+the day it was last read, for the edges and for the status shown to administrators alike: with 7 days, a list read on 1 March at 15:30
+is stale from 8 March 00:00 UTC.
+
+**Privacy and load.** The edge compares the address only when the user agent names one of the crawlers. No request waits for a
+download or a DNS lookup, and no visitor address is sent to any operator.
+
+### Listed networks
+
+Some networks are stolen, or rented to criminals as a whole. Spamhaus publishes them as the DROP list. You can choose what
+happens to visitors from those networks.
+
+**Example.** The network `203.0.113.0/24` is on the list. With **Log**, a visitor at `203.0.113.7` gets the page as before, and
+**Security events** shows *Listed network, logged*. With **Block**, the same visitor gets a `403`.
+
+Set it up:
+
+1. An administrator turns on **Spamhaus DROP** and **Let domains act on listed networks** under **Platform settings → Public
+   threat lists**. The platform then downloads the list and sends its networks to the edges.
+2. On the domain, choose **Set up** on the **Listed networks** row of the **Protection** card.
+3. Leave **A visitor from a listed network** on **Log** and choose **Save**.
+4. After some days, open the sheet again. **Matched in the last 7 days** shows how many requests **Challenge** or **Block** would
+   have caught. Look at some of them in **Security events**, then choose.
+
+**Who is never acted on.** A client that one of your `allow` rules trusts, a [verified crawler](#verified-crawlers) when that is
+on for the domain, an address of the platform itself, and any listed network that contains an address on a crawler list the
+platform holds. Your firewall rules and the managed WAF decide first, so a request they refuse is counted there.
+
+**What it does not do.** The list names whole bad networks, not single attacking computers. Most attacks come from other networks,
+so keep your other protection on. Tor exits and phishing links are never acted on; those lists only label results.
+
+**When the list cannot be read.** The edges keep the last good list. When it is older than **List stale threshold (hours)**,
+counted up to whole days, they stop acting on it. If an administrator turns the setting off, every action stops within a few
+minutes, and your choice is kept.
+
+**Privacy and load.** Each edge compares addresses in its own memory. No visitor address is sent to Spamhaus, and no request waits
+for a lookup. List: The Spamhaus Project, under the [DROP terms](https://www.spamhaus.org/drop/terms/).
+
+**API:** `GET`, `PUT` and `DELETE /api/domains/{domain}/security/listed-networks`, with `action` as `log`, `challenge` or `block`.
+
+### Virtual patches
+
+**You need:** edit rights on the domain. After an upgrade, an administrator turns it on for the platform first.
+
+A virtual patch is one narrow rule that recognizes a request trying one known software vulnerability (a CVE). It buys time
+until you update the software. It does not fix the software.
+
+**Example.** Your shop in Frankfurt runs a GitLab server behind the CDN, and a flaw is published that one crafted request can
+use. You cannot update before the weekend. With virtual patches on, a request that has the shape of that attack is recorded
+under **Security events** with its CVE, so you can see whether anyone is trying it. Other requests are not touched.
+
+**What happens when it fails.** A patch can miss an attack written in another way, so a quiet log does not mean the software
+is safe. If the data set in an edge image cannot be used, that image fails to build. A cell that still cannot load it serves
+your site without patches. It never stops serving because of a patch.
+
+**Who needs it.** A domain that runs software on the [patch list](../reference/virtual-patches.md) and cannot always update
+it at once. Leave it off for a static site or for software that is not on the list: it can protect nothing there.
+
+**In this release a match is only logged.** The request still reaches your origin. **Block** is built but refused with
+`virtual_patch_block_unavailable`. Before a patch may block, all three of these must be true: it stops every one of its
+attack samples, it matches none of the normal samples, and it has logged on your domain for at least 7 days without matching
+a normal request. This release cannot yet check the third rule for each patch and domain, so every patch stays on log.
+
+**Turn it on.**
+
+1. After an upgrade, an administrator turns on **Offer virtual patches** under **Platform settings → Virtual patches**.
+2. On the domain, choose **Set up** on the **Virtual patches** row of the **Protection** card.
+3. Choose **Save**. All patches in the release then run. Under **Turn off patches** you can tick the ones you do not want.
+4. It took effect when the row reads *Logging* and **Latest change** shows *Live*.
+
+To stop, open the sheet and choose **Turn off**. To stop every patch on every domain, an administrator turns off **Offer
+virtual patches**. Edges follow within about a minute.
+
+The API is `GET`, `PUT`, and `DELETE /api/domains/{domain}/security/virtual-patches`:
+
+```sh
+curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/security/virtual-patches" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"action": "log", "off": []}'
+```
+
+**What a patch reads.** A patch looks at the path first. Only when the path has the fixed text of some patch does the edge
+look further, at the query, some headers, or the body, as that patch needs. The body is read only when it is complete, not
+compressed, and within the domain's WAF body limit (at most 1 MiB). It reads form fields, JSON strings and booleans (of numbers
+and empty values only the names), and the fields of a file upload, never the files. A larger or compressed body is not inspected.
+
+**Order.** Patches run after your firewall rules and rate limits. A request that an `allow` rule trusts, or that a
+`skip_managed` rule takes out of managed inspection, is not checked. Patches work with the managed WAF on or off.
+
+**Telemetry.** A match is a security event with the reason `virtual_patch_log` and the CVE as its rule. It never leads to an
+automatic block of an address.
+
+**Where the rules come from.** They are converted from the CrowdSec Hub and ship inside each release. Edges never download
+rules, so a new patch arrives with a new release. A rule that cannot be converted exactly is left out, and so are rules for
+products that are not usually put behind a CDN, and rules that were likely to match normal requests.
+
+**What is not covered.** Three widely known vulnerabilities have no virtual patch:
+
+| Vulnerability | CVE |
+| --- | --- |
+| React2Shell (React Server Components) | CVE-2025-55182 |
+| Next.js middleware bypass | CVE-2025-29927 |
+| Spring4Shell (Spring Framework) | CVE-2022-22965 |
+
+Their rules name no fixed text in the path, so the edge would have to inspect every request of every domain that runs
+patches. Update the software. Nothing on this page protects you from these three.
 
 ### Platform reputation (shadow)
 
@@ -567,25 +760,60 @@ Limits of this stage:
 - Verified crawlers are not excluded yet. This matters only once bands reach cells, which this stage does not do.
 - Counts are per cell; they are added up after the heartbeat, so a band lags an attack by one heartbeat and up to one minute of aggregation.
 
-### Presets: user agents and hotlinks
+### Presets
 
-Two presets write ordinary firewall rules, so they follow the same order, limits,
-and revisions as any rule. In the panel they are under **Presets** on the rules
-tab. In the API they are `PUT` and `DELETE` on
-`/api/domains/{domain}/security/presets/user-agent` and `.../hotlink`, and
-`GET .../security/presets` reads them back.
+A preset asks a few questions and writes ordinary firewall rules for you, so its
+rules follow the same order, limits, and revisions as any rule. Open the domain,
+then **Firewall → Presets**.
 
-- **User agents.** A list of up to 50 words and an action, `block` or `challenge`.
-  Each word becomes one rule that matches when the user agent contains it, without
-  regard to case. Saving again replaces the whole set in one revision.
-- **Hotlink protection.** A list of file extensions and a list of allowed referer
-  hosts. One rule blocks requests for those extensions that carry a Referer from
-  any other host. Your own domain and its `www` form are always allowed, and a
-  request with no Referer is never blocked. Hosts match exactly, so list each one
-  you want, such as `www.partner.example`. The port and any user name in the
-  Referer are ignored.
-- A preset rule that you edit by hand becomes an ordinary rule, and the preset no
-  longer lists it. Deleting a preset removes only its own rules.
+For example, to stop programs that guess passwords, choose **Limit sign-in
+attempts**, keep `/login`, 10 requests per minute and 10 minutes, and save. An
+address that sends the form more often than 10 times in a minute gets a `403`
+for 10 minutes. Opening the page is not counted.
+
+| Preset | What it writes | Starts with |
+| --- | --- | --- |
+| Block probes for secret files | One rule per path (up to 20) for requests whose path contains it | `/.env`, `/.git/`, `/.aws/`, `/.ssh/`, `/.svn/`, `/wp-config.php`, block |
+| Open private pages only to your addresses | One rule per path prefix (up to 20) for every address that is not on your list | `/admin`, `/wp-admin`, the address you use now, block |
+| Allow or block countries | One rule for the listed countries, or for every other country | An empty list, block |
+| Limit sign-in attempts | One rate limit per address on `POST` requests to exact paths (up to 20) | `/login`, `/wp-login.php`, 10 a minute, block for 10 minutes |
+| Limit requests per visitor | One rate limit per address under a path prefix | `/api/`, 300 a minute, log for 5 minutes |
+| Block user agents | One rule per word (up to 50) that the user agent contains, in any case | An empty list |
+| Hotlink protection | One rule for the listed file extensions when the Referer names another host | Common image extensions |
+
+- **Saving again** replaces all rules of that preset in one revision. A rule that
+  you edit by hand becomes an ordinary rule, and the preset no longer lists it.
+  Removing a preset removes only its own rules.
+- **Action.** Block answers `403`, challenge shows the browser check, and log
+  only records. Private pages offer block and log, because a browser check would let
+  strangers in. User agents offer block and challenge, and hotlink protection always
+  blocks. Not sure what a rule would stop? Save it with **Log**, look at the
+  **Security events** tab, and then change the action.
+- **Private pages.** If your own address changes, you lose access to these pages
+  until you change the list. The panel itself is not affected.
+- **Countries** come from the visitor's address, so a VPN can hide them. When only
+  the listed countries are allowed, a visitor whose country is not known is
+  handled too.
+- **Rate limits** count each address in each cell of an edge. An office or a mobile
+  network can share one address, so do not start too low. Both limits count
+  toward the rate-limit rules of the domain.
+- **Hotlink protection.** Your own domain and its `www` form are always allowed,
+  and a request with no Referer is never blocked. Hosts match exactly, so list
+  each one you want, such as `www.partner.example`. The port and any user name in
+  the Referer are ignored.
+
+In the API, `GET /api/domains/{domain}/security/presets` reads all presets, and
+`PUT` and `DELETE` on `.../security/presets/{preset}` save and remove one:
+
+| Preset ID | Values |
+| --- | --- |
+| `probe-paths` | `paths` (list), `action` |
+| `private-paths` | `paths` (list), `addresses` (list of addresses or networks), `action` (`block` or `log`) |
+| `countries` | `mode` (`block` or `allow`), `countries` (two-letter codes), `action` |
+| `sign-in-limit` | `paths` (list), `requests` (per minute), `block_minutes`, `action` |
+| `request-limit` | `path`, `requests` (per minute), `block_minutes`, `action` |
+| `user-agent` | `values` (list), `action` (`block` or `challenge`) |
+| `hotlink` | `extensions` (list), `allowed_hosts` (list) |
 
 ### IP lists
 
@@ -704,7 +932,7 @@ new rule there defaults to `enforce`.
 **Staged rollout.** A ruleset has a `rollout_stage`: `shadow`, `subset` or `all` (the default). In `shadow`, its `block` and
 `challenge` rules only record `platform_rule_would_block` and `platform_rule_would_challenge` on every domain it reaches. In `subset`,
 they act on the domains in `enforced_domain_ids` (each must be a domain the ruleset reaches) and keep recording on the rest. In `all`,
-they act everywhere. `allow`, `skip_managed` and `log` rules act as written at every stage. A rule that is already a shadow rule
+they act everywhere. The panel names the stages *Record only*, *Chosen domains*, and *All domains*. `allow`, `skip_managed` and `log` rules act as written at every stage. A rule that is already a shadow rule
 stays one. A stage change is one saved change and one chunked rollout, so the way back to `shadow` is as quick as the way forward.
 Watch the shadow counts on the ruleset's rules before moving on:
 
@@ -737,6 +965,24 @@ column menu.
   managed firewall it skips the managed rules for that path. It is not offered for a
   platform rule, because platform rules run before the domain's own rules.
 - A platform rule is named by its ruleset only. Its conditions are never shown.
+
+[Verified crawlers](#verified-crawlers) add four reasons to the domain's security events and request logs. None of them counts
+against the visitor. The list above holds blocked requests and rule matches, so of these four it shows the blocked one.
+
+| Reason | Meaning |
+| --- | --- |
+| `crawler_challenge_skipped` | A verified crawler did not get the challenge. The request was allowed |
+| `crawler_false` | A false crawler was recorded and treated like anyone else |
+| `crawler_false_challenge` | A false crawler got the check page |
+| `crawler_false_block` | A false crawler was refused with `403` |
+
+[Listed networks](#listed-networks) add three more. The rule of such an event is the list, `spamhaus_drop`.
+
+| Reason | Meaning |
+| --- | --- |
+| `listed_network_log` | A visitor from a listed network was recorded and served |
+| `listed_network_challenge` | A visitor from a listed network got the check page |
+| `listed_network_block` | A visitor from a listed network was refused with `403` |
 
 **What the list is.** The list is built from stored request events of the last
 24 hours, kept for 7 days. It pages with a cursor over time and event ID, 25 or 50

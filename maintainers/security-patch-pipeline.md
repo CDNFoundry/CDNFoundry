@@ -68,8 +68,11 @@ A day without a qualifying fix changes no branch, tag, or release.
 
 Only a real error: a candidate that breaks the patch content rule, a package manager failure that is neither a silent
 registry nor an impossible version, a branch or tag push that is refused, a missing app token or signing key, a
-publication that cannot be confirmed, or a failed test in the qualification run. A silent source or registry ends the
-daily run green as `not-fully-checked`. A rebuild that does not clear its finding is not tagged and does not fail.
+publication that cannot be confirmed, or a failed test in the qualification run.
+
+A live run that ends `not-fully-checked` or `blocked` is also red, because the latest release was not checked and no
+patch can follow. The status feed is published first. One red day can be a source that was down; the same reason on two
+days needs a maintainer. A dry run stays green. A rebuild that does not clear its finding is not tagged and does not fail.
 Candidates qualify with `CDNF_SECURITY_REPORT_ONLY` set by `ci.yml`, so audits and image scans report there without
 failing. Branches made from releases older than this rule run their own older `ci.yml`.
 
@@ -261,7 +264,7 @@ on their own Fleet machine; see [Fleet web: Security patches](../docs/operations
 
 | Symptom | Cause and action |
 | --- | --- |
-| The daily run reports `not-fully-checked` | A source did not answer. The next run tries again. Nothing was published. |
+| The daily run is red and reports `not-fully-checked` | A source did not answer; the summary names it. The next run tries again, and nothing was published. If the same source is named again, fix the cause. For example, a registry that is missing from `Registry.TOKENS` in `scripts/ci/security_patch_sources.py` is never read. |
 | The daily run reports `blocked` for a series | A newer normal release lacks fixes released from `autopatch/X.Y`. Publish a normal release that carries them; the next run advances the branch. |
 | The prepare job fails and names a rule | The fix needs a change the patch content rule forbids. Ship it in a normal release. |
 | CI fails on `autopatch/X.Y` | Nothing is tagged. Read the failed job. The next daily run prepares the candidate again; a fix that needs code goes into a normal release. |

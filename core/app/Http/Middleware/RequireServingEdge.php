@@ -2,16 +2,21 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Edge;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/** The runtime endpoints belong to PoP agents. A regional hub holds no cells and may only relay the change log. */
+/**
+ * Which kinds of enrolled host may use an endpoint. Without a list the endpoint belongs to PoP agents: a regional hub
+ * only relays the change log, and a DNS node only pulls zones.
+ */
 class RequireServingEdge
 {
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, string ...$kinds): Response
     {
-        abort_if($request->attributes->get('edge')?->isHub() === true, 403, 'A hub cannot use this endpoint.');
+        $edge = $request->attributes->get('edge');
+        abort_unless($edge instanceof Edge && in_array($edge->kind ?? Edge::KIND_POP, $kinds ?: [Edge::KIND_POP], true), 403, 'This host cannot use this endpoint.');
 
         return $next($request);
     }

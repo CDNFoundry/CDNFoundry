@@ -76,6 +76,9 @@ can still add conditions to narrow it, for example to one hostname.
   password, `//host` paths, spaces, and control characters are refused.
 - A rule whose fixed target is the path it matches, for example **Path equals /same** to `/same`.
 - A redirect to the same host that a **Hostname equals** condition matches.
+- A redirect that closes a circle between hostnames. For example, `www.example.com` already goes to `example.com`, and
+  a second rule or preset would send `example.com` back to `www.example.com`: no page would open. Remove or disable the
+  first rule before you add the other one. Only enabled rules whose single condition is the hostname are checked.
 - A prefix redirect whose new prefix starts with the old one (`/old` to `/old-site`): the target would match again.
 - Score and detection fields, and more than five conditions.
 
@@ -195,9 +198,13 @@ of its rules by hand turns that rule into an ordinary rule.
 | Header | Add security headers | One response rule that sets `Strict-Transport-Security` (optional, with a chosen lifetime and subdomains), `X-Content-Type-Options: nosniff`, `X-Frame-Options` (optional), `Referrer-Policy`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()` |
 | Header | Hide origin software headers | One response rule that removes `Server`, `X-Powered-By`, `X-AspNet-Version`, `X-AspNetMvc-Version`, and `X-Generator` |
 | Header | Allow cross-origin use of static files | **File extension is one of** the listed extensions, setting `Access-Control-Allow-Origin` to `*` or one origin |
+| Header | Keep pages out of search engines | **Hostname is one of** the listed names (up to 20), setting `X-Robots-Tag: noindex, nofollow` for a test or staging site. Search engines that respect the header do not list it; it hides nothing from visitors |
 | Cache | Cache static files longer | **File extension is one of** the listed extensions (up to 50), with an edge TTL of 1 to 365 days and a browser TTL of 0 to 365 days |
 | Cache | Bypass the cache for admin and sign-in paths | One bypass rule per path prefix (up to 20); each prefix starts with `/` |
 | Cache | Bypass the cache for signed-in visitors | One bypass rule per cookie name (up to 20): **Cookie is present** |
+
+The two www presets are opposites, so a domain can have only one of them. To switch, remove the first one and then add
+the other.
 
 Redirect presets ask for the status code. Preset rules are placed after rules you number by hand (order 500 and up),
 and a cache bypass preset sits before the static file preset, so a bypass wins.
@@ -285,6 +292,7 @@ The actions of the other types:
 | `security_headers` | `hsts_max_age` (0 to send none), `hsts_subdomains`, `frame_options` (`DENY`, `SAMEORIGIN`, or `none`), `referrer_policy` |
 | `hide_origin_headers` | none |
 | `cors_static` | `extensions` (list), `origin` |
+| `keep_out_of_search` | `hosts` (list) |
 | `cache_static` | `extensions` (list), `edge_ttl_days`, `browser_ttl_days` |
 | `bypass_paths` | `paths` (list) |
 | `bypass_cookies` | `cookies` (list) |

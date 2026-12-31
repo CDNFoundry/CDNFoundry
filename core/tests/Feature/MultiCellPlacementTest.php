@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Actions\PlanDomainEdgeCells;
+use App\Http\Controllers\EdgeAgentController;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcileEdgeDomain;
 use App\Models\Domain;
@@ -13,6 +14,7 @@ use App\Models\EdgeArtifact;
 use App\Models\EdgePool;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -83,6 +85,45 @@ class MultiCellPlacementTest extends TestCase
             'input' => json_encode(['pool_id' => $pool->id, 'reason' => 'pool_policy_changed']),
         ]);
         Queue::assertPushed(ReconcileAllEdgeDomains::class, fn (ReconcileAllEdgeDomains $job): bool => $job->operationId === $response->json('data.operation_id'));
+    }
+
+    public function test_a_restarting_cell_keeps_its_domains_and_a_lost_cell_gives_them_up(): void
+    {
+        [$edge, $pool] = $this->poolWithCells('shared', 2);
+        $edge->update(['enabled' => true, 'registered_at' => now(), 'active_sequence' => 0]);
+        [$first, $second] = $edge->cells()->whereNotNull('edge_pool_id')->orderBy('id')->get()->all();
+        $domain = Domain::query()->create(['name' => 'steady.example', 'display_name' => 'Steady', 'revision' => 1]);
+        $placement = DomainEdgePlacement::query()->create(['domain_id' => $domain->id, 'active_pool_id' => $pool->id, 'target_pool_id' => $pool->id, 'desired_revision' => 2, 'state' => 'deploying']);
+        $row = DomainEdgeCell::query()->create(['domain_id' => $domain->id, 'edge_id' => $edge->id, 'replica' => 1, 'active_cell_id' => $first->id, 'desired_revision' => 1, 'state' => 'active']);
+
+        // Right after a restart of the host only some cells answer.
+        $this->heartbeatOf($edge, 'cell-02');
+        $this->assertSame('degraded', $first->refresh()->status);
+        PlanDomainEdgeCells::execute($domain, $placement, $pool);
+        $this->assertSame($first->id, $row->refresh()->target_cell_id, 'a cell that only restarts keeps its domains');
+
+        $other = Domain::query()->create(['name' => 'fresh.example', 'display_name' => 'Fresh', 'revision' => 1]);
+        $otherPlacement = DomainEdgePlacement::query()->create(['domain_id' => $other->id, 'target_pool_id' => $pool->id, 'desired_revision' => 1, 'state' => 'deploying']);
+        $this->assertSame($second->id, PlanDomainEdgeCells::execute($other, $otherPlacement, $pool)->sole()->target_cell_id, 'a new domain never goes to a missing cell');
+
+        // Still missing later: the time it was missed first counts, not the last heartbeat.
+        $this->travel(2)->minutes();
+        $this->heartbeatOf($edge, 'cell-02');
+        $this->travel(2)->minutes();
+        $this->heartbeatOf($edge, 'cell-02');
+        PlanDomainEdgeCells::execute($domain, $placement, $pool);
+        $this->assertSame($second->id, $row->refresh()->target_cell_id);
+        $this->assertSame($first->id, $row->active_cell_id);
+    }
+
+    private function heartbeatOf(Edge $edge, string $cell): void
+    {
+        $request = Request::create('/edge/v1/heartbeat', 'POST', [
+            'agent_version' => '2.12.0', 'listener_ready' => true, 'active_sequence' => 0, 'gateway' => ['ready' => true, 'active_revision' => 0],
+            'cells' => [['name' => $cell, 'status' => 'ready', 'capacity' => ['active_connections' => 0]]],
+        ]);
+        $request->attributes->set('edge', $edge->refresh());
+        $this->assertSame(200, app(EdgeAgentController::class)->heartbeat($request)->getStatusCode());
     }
 
     public function test_capacity_failure_preserves_existing_active_cell(): void

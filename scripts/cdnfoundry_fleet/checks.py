@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from . import clickhouse_cluster, host_network, monitoring_cluster, octane
+from . import clickhouse_cluster, ha, host_network, monitoring_cluster, octane
 from .common import FleetError
 from .ssh import SshError, Target
 
@@ -288,7 +288,8 @@ def run_checks(transport: Any, targets: dict[str, Target], release: str, roles: 
             if state and clickhouse_cluster.enabled(state):
                 out += clickhouse_checks(transport, target, state)
             node = (state or {}).get("nodes", {}).get(target.name)
-            if node and octane.enabled(node):
+            # A standby runs no web server until it is promoted.
+            if node and octane.enabled(node) and ha.role_of(state, node["name"]) != "standby":
                 out.append(octane_check(transport, target))
             stage = host_network.stage_of(state, {**node, "name": target.name}) if node else None
             if stage:

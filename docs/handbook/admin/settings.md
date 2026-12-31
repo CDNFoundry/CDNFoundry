@@ -21,9 +21,9 @@ For example, you want alerts in your own chat service: you add a notification ch
 
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
-Domain monitoring, DNS lifecycle, Configuration history, Notifications, Request
-logs, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
-Active origin monitoring, Public response headers, and Proxy defaults. **Search
+Domain monitoring, DNS lifecycle, Configuration history, Notifications, DNS
+records, Request logs, Investigate, Internet Intelligence, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
+Active origin monitoring, Verified crawlers, Virtual patches, Origin pools (LB), Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
 1. Change the fields you need. A value outside its limits is refused, with the
@@ -31,11 +31,16 @@ settings** finds a field by name.
 2. Choose **Save changes** at the bottom. It stays disabled until you change
    something, and it saves every group you changed at once.
 3. Check that it took effect:
-   - **Edge runtime**, **Origin destination safety**, **Proxy defaults**, and
-     **Public response headers** start one platform-wide edge reconcile. Follow it under **Operations**; it is done
+   - **Edge runtime**, **Origin destination safety**, **Origin pools (LB)**,
+     **Proxy defaults**, and **Public response headers** start one platform-wide edge reconcile. Follow it under **Operations**; it is done
      when it succeeds and the domains' **Latest change** cards are *Live*.
    - Every other group applies to the next request or the next scheduled run.
      Nothing is rewritten.
+
+**Origin pools (LB)** lets domains spread a hostname over several origins, as a load balancer does. See
+[origin pools](../../guides/proxy-and-origins.md#origin-pools).
+It starts on in a new installation. After an upgrade, turn on **Offer origin pools (LB)** and choose **Save changes**. It took effect when the reconcile
+under **Operations** succeeds and domains show an **Origin pools (LB)** tab.
 
 **Earlier values** at the top of the page lists what each group held before a
 change, shows what returning would change, and returns to it. See
@@ -44,7 +49,7 @@ change, shows what returning would change, and returns to it. See
 **Account protection** decides what a stolen password, session, or token can do:
 required two-factor sign-in, confirming again before dangerous actions, whether
 tokens may run them, how long backups are protected, and whether audit entries
-are copied to the logs. All of it is off at first. You cannot require two-factor
+are copied to the logs. In a new installation only that copy is on. You cannot require two-factor
 sign-in while you have none: the field says so and nothing is saved. See
 [Account protection](../../guides/account-protection.md).
 
@@ -56,14 +61,49 @@ platform serves while you examine an incident.
 3. When you are done, choose **Lift freeze**. It asks you to confirm it is you.
    A freeze set on the control host is lifted there.
 
+**Verified crawlers** lets domains admit real search and AI crawlers past the challenge. It starts on in a new installation. After an upgrade:
+
+1. Turn on **Verify crawlers** and choose **Save changes**.
+2. It took effect when **Address lists** in the same group shows a network count and a read time for each crawler. This takes up
+   to a few minutes; reload the page.
+3. A line that ends in **Last try refused** names why, and the earlier list is kept.
+
+<Screenshot name="admin-settings-crawlers" alt="The Verified crawlers settings group with the Verify crawlers switch on and the address lists below it, in the seeded test stack." caption="Verified crawlers. The address lists show only while the feature is on." />
+
+See [Verified crawlers](../../guides/security.md#verified-crawlers) and the
+[settings reference](../../reference/platform-settings.md#verified-crawlers).
+
+**Virtual patches** lets domains run narrow rules against known vulnerabilities. It starts on in a new installation. After an upgrade:
+
+1. Turn on **Offer virtual patches** and choose **Save changes**.
+2. It took effect when a domain's **Protection** card offers **Set up** on the **Virtual patches** row.
+3. Turning it off stops every patch once the edges have the new configuration, within about a minute.
+
+See [Virtual patches](../../guides/security.md#virtual-patches).
+
+**Public threat lists** labels [Investigate](../../guides/investigate.md#public-threat-lists) results, and can let domains act on
+visitors from known bad networks. In a new installation only the Tor list is on.
+
+1. Turn on **Spamhaus DROP** and **Let domains act on listed networks**, and choose **Save changes**.
+2. It took effect when a domain's **Protection** card offers **Set up** on the **Listed networks** row.
+3. Turning **Let domains act on listed networks** off stops every such action within a few minutes. Domains keep their choice.
+
+See [Listed networks](../../guides/security.md#listed-networks).
+
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per
 domain, and API writes to one domain each minute. A lowered cap keeps what a
 domain already has and refuses only new items.
 
-**Change log** holds one field, **Recompile chunk (domains)**: how many domains one job writes to the
+**Change log** holds **Recompile chunk (domains)**: how many domains one job writes to the
 [change log](../../architecture/change-log.md) at a time when the record format changes. It is 1,000 by default and
 accepts 500 to 2,000. Saving it changes no runtime state, and a recompile that is already running keeps its plan.
+
+It also holds two switches, both off by default. **Write full snapshots** writes a signed
+[full snapshot](../../architecture/change-log.md#full-snapshots) every 6 hours and after many changes, which new and
+far-behind hosts start from. **Remove old change log entries** keeps the last 3 revisions of each object and
+[removes older history](../../architecture/change-log.md#retention) that no host needs; it needs snapshots. Turn it on
+only after every edge agent and hub runs a release that loads snapshots.
 
 **Purge log** holds **Deliver purges on the log**, off by default, and **Purges per response**, 1,000 by default
 and accepting 100 to 5,000. With the switch on, edges that have purge markers turned on read purges from the
@@ -80,10 +120,43 @@ are kept. The GeoIP database stale threshold is under **Telemetry retention and
 privacy**.
 
 Some settings switch whole screens on or off for domain users: **Request logs**
-shows the **Request logs** page, **Log push** shows the **Log push** tab, and
+shows the **Request logs** page, **Log push** shows the **Log push** tab, its
+OpenTelemetry switch adds that destination type there, and
 domain-user channels under **Notifications** show the **Notifications** page.
+**Investigate** shows the **Investigate** page in both panels, and **Public
+threat lists** labels its results. See [Investigate](../../guides/investigate.md).
+**Internet Intelligence** adds the **Internet** group to the admin menu. See
+[Internet screens](internet.md).
 Every field, its default, its limits, and its effect:
 [Platform settings reference](../../reference/platform-settings.md).
+
+**DNS records** holds **Wildcard records**, on in a new installation and off after an upgrade. While it is on, users can
+add names such as `*.example.com`, which answer every name below that point that
+has no record of its own. A proxied wildcard also needs every enabled edge to run a
+release that serves it. Turning it off refuses new and changed wildcard records.
+The existing ones keep serving. See
+[Wildcard records](../../reference/dns-records.md#wildcard-records).
+
+## Optional features
+
+**Where:** **Settings → Optional features**, at `/admin/optional-features`.
+**Who:** administrators.
+
+<Screenshot name="admin-optional-features" alt="The Optional features page with one line for each feature: its name, what it can do, and whether it is on, and one feature opened to show its facts." caption="Optional features. Choose a line to see what the feature needs and why it starts on or off." />
+
+The page lists every optional feature in two parts: **For the whole platform**,
+with *On* or *Off* as it is now, and **For each domain**, with the default of a
+new domain. The words beside the name say what a feature can do: *Passive*,
+*Changes requests*, *Contacts outside*, or *Changes operations*.
+
+1. Choose a feature to open **What it does**, **Needs**, **Cost**, and
+   **Default**, with the reason for the default.
+2. Choose the link under **Where** to go to the setting. The page itself changes
+   nothing.
+
+For example, before you turn on **Verify crawlers** you read here that the control
+node needs outbound HTTPS. The same list, to read without the panel:
+[Optional features](../../reference/optional-features.md).
 
 ## Assistant settings
 

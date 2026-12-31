@@ -7,6 +7,230 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-31
+
+### Added
+
+- **A page of all optional features.** **Settings → Optional features** in the admin panel lists every feature that can be turned on or
+  off, whether it is on, its default, why, and where to change it. See [Optional features](docs/reference/optional-features.md).
+- **Unicast or anycast for every nameserver address.** The choice is made for IPv4 and IPv6 separately and replaces **Shared address**;
+  an address that was shared shows as Anycast. It changes nothing in DNS. See
+  [Infrastructure](docs/handbook/admin/infrastructure.md).
+- **A bell notice opens its domain.** A notice about a domain has an **Open domain** link while you may open that domain.
+- **Finalized usage says what differs.** An hour whose cell counters and analytics disagree shows both values, the difference and
+  the likely cause. See [Analytics](docs/guides/analytics.md).
+- **Application nodes and Octane mode with a two-node control plane.** Both were refused. Application nodes now work with
+  whichever control node is active: `control promote` and `switchover` move them, and the gateway uses a node only after it
+  was deployed against the new active one. `control follow` moves a node a promotion could not reach. See
+  [Application nodes beside the pair](docs/operations/control-plane-high-availability.md#application-nodes-beside-the-pair).
+- **See when an edge's runtime store is unwell.** Where an edge uses the on-disk runtime store, it now reports the store's size and
+  refused writes, and three alerts warn when writes fail, the store is nearly full or a cell refuses records. See
+  [Watch it](docs/architecture/runtime-store.md#watch-it).
+- **Wildcard DNS records.** An administrator can allow records such as `*.example.com`, which answer every name below that
+  point that has no record of its own: `anna.example.com` answers, while `www.example.com` keeps its own record. DNS only,
+  Geo-DNS, and proxied records. A proxied wildcard serves one label (`anna.example.com`, not `a.anna.example.com`), needs
+  every enabled edge to run this release, and request log rows gain `requested_hostname`. A new installation starts with it on; an upgrade leaves it off. See
+  [Wildcard records](docs/reference/dns-records.md#wildcard-records).
+- **Move the monitoring host with a plan and a rollback.** `cdnfoundry-fleet monitoring move` starts and checks the new host,
+  waits until the Grafana and telemetry names point at it, and only then stops the old one. History is not copied; it stays
+  on the old host. Also on the Clusters page of Fleet web. See
+  [Move the monitoring host](docs/operations/node-changes.md#move-the-monitoring-host).
+- **Fleet proposes a topology.** Answer what you want to run and Fleet compares up to three designs, keeps the one you choose as a
+  list of places, and says which free place a new server fits best and why. It never installs, moves or removes a node by itself.
+  Numbers that are estimates are marked as such. In the CLI as `topology suggest`, `choose`, `status`,
+  `propose`, `assign` and `skip`, and on the Design page of Fleet web. See
+  [Choose and build a topology](docs/operations/choose-and-build-a-topology.md).
+- **Configuration changes in waves.** `apply-config` can roll a changed configuration out in the same waves as a release,
+  with the same halt, resume and rollback. It follows the rollout mode, so one host at a time stays the default. See
+  [Deploy a configuration change in waves](docs/operations/fleet-waves.md#deploy-a-configuration-change-in-waves).
+- **Verified crawlers.** A domain can let real search engine and AI crawlers skip the challenge. A crawler is recognized by its
+  address on its operator's published list, not by its name: Bing, Apple, DuckDuckGo, OpenAI and Perplexity. Firewall rules, the
+  WAF and rate limits still apply. A visitor that only claims to be DuckDuckGo's crawler is logged, or challenged or blocked if
+  you choose so. A new installation starts with it on; an upgrade leaves it off. See [Verified crawlers](docs/guides/security.md#verified-crawlers).
+- **Listed networks.** A domain can log, challenge or block visitors from networks on the Spamhaus DROP list, which names networks
+  that are hijacked or leased to criminals. It starts with log, and the sheet shows how many requests it matched before you choose
+  more. Off by default. See [Listed networks](docs/guides/security.md#listed-networks).
+- **Virtual patches.** 54 narrow rules recognize requests that try a known vulnerability (CVE) in common software, such as
+  WordPress plugins, Grafana, GitLab and Confluence. A match is recorded with its CVE and the request is still served; blocking is
+  not offered yet. A domain can turn single patches off. A new installation starts with it on; an upgrade leaves it off. See
+  [Virtual patches](docs/guides/security.md#virtual-patches).
+- **Regional cache tier (origin shield).** A few edge hosts that you choose fetch from the origin for all PoPs of their region, so a
+  new file is fetched once per region instead of once per PoP. A domain can choose one region near its origin, and is then
+  fetched once in all. If a tier host does not answer, the PoP asks the origin itself. Set up with `cdnfoundry-fleet cache-tier`.
+  Off by default. See [Regional cache tier](docs/operations/cache-tier.md).
+- **Investigate page.** It opens with the last 24 hours: how much was blocked and challenged against the day before, and by which
+  clients, hostnames, networks and rules. One search for an address, network, AS number, domain, URL or request ID shows its traffic, security
+  decisions, rules, IP lists and matches in public threat lists, and offers block, challenge and add to a list. An outside lookup
+  (DNS, registration, certificates) runs only when you ask for it. An administrator can search all
+  domains for a network or an AS number over 7 days. For that, new request events are also stored in two sorted copies, which
+  makes them about two thirds larger on disk, also while the page is off. In both panels. On in a new installation; an upgrade leaves it off.
+  See [Investigate](docs/guides/investigate.md).
+- **Internet Intelligence.** Administrators can watch host names, addresses, networks and AS numbers. The edges measure them with ping,
+  TCP, path, path MTU, DNS, HTTP and TLS over IPv4 and IPv6, and two public collections (RIPE RIS and RouteViews) show how they are
+  routed, with the RPKI state. An incident keeps what was measured apart from the likely cause. Registry entries are looked up
+  on request. It needs the origin check worker on an edge, which Fleet now also keeps for this. A new installation starts with it on; an upgrade leaves it off.
+  See [Internet Intelligence](docs/guides/internet-intelligence.md).
+- **Error pages in the visitor's language.** The pages the edge writes itself, and the browser check, can use the language of the
+  visitor's country. Every country has one, among 59 languages, also from right to left. An administrator sets the default for the
+  platform, English at first, and each domain can choose for itself. See
+  [Show the pages in the language of a country](docs/guides/proxy-and-origins.md#show-the-pages-in-the-language-of-a-country).
+- **More presets for firewall and request rules.** Five new firewall presets block probes for secret files such as `/.env`, open private
+  pages only to your addresses, allow or block countries, limit sign-in attempts, and limit requests per visitor. A new header preset keeps
+  a staging hostname out of search engines. Each writes ordinary rules that you can change. See [Presets](docs/guides/security.md#presets).
+- **Origin pools (load balancing).** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
+  leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
+  pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
+  of pools. A new installation starts with it on; an upgrade leaves it off. See [Proxy and origins](docs/guides/proxy-and-origins.md).
+- **Return the control database to any minute.** Fleet can keep hourly backups and a continuous log of the control database, and
+  restore a chosen minute into a new database. It shows what you would lose and asks before it switches, keeps the replaced
+  database, and can finish or undo a switch that was cut off. A single deleted domain can be put back alone. Access that was
+  removed since the chosen minute does not come back. Off by default. See
+  [Database recovery](docs/operations/database-recovery.md).
+- **Everything Fleet can do, in Fleet web.** Every command and option of the command line now has a form in Fleet web: database
+  failover, the private network, host network mode, the packet filter, the clusters, upgrades and more. The few options that
+  cannot have a form, such as a path on your computer, are left out with a written reason. A form that changes something asks you to type a word first.
+  After you add the nodes for a feature, the Overview offers the next step. The forms of the Databases and Network
+  pages stand under headings. See [Fleet web](docs/operations/fleet-web.md).
+
+- **Logs to OpenTelemetry tools.** Log push can send a domain's logs in the OpenTelemetry format (OTLP over HTTPS) to a Collector
+  or another tool that reads it, with up to ten headers for its API key. On in a new installation; an upgrade leaves it off. See
+  [OpenTelemetry logs](docs/guides/log-push.md#opentelemetry-logs).
+- **A bell in the domain panel.** Domain users now see notices about their own domains: the nameservers were verified or changed,
+  or the registration ends soon. These notices were written before, but only administrators had a bell. See
+  [The bell](docs/handbook/domain-user/account.md#the-bell).
+
+### Changed
+
+- **More features are ready in a new installation.** Features that wait for somebody to use them, or have no real drawback, now start on: wildcard
+  records, origin pools, verified crawlers, virtual patches, Internet Intelligence, outside lookups, the Tor list, notification
+  channels and log push of domain users, scheduled and manual origin checks, the HTTPS redirect, the PoP country header, ACME renewal information and the log copy of audit entries. An upgrade changes
+  none of your settings. See [Optional features](docs/reference/optional-features.md).
+- **The HTTPS redirect waits for a certificate.** A hostname without a valid certificate now keeps answering over HTTP. Before, the
+  redirect sent visitors to an HTTPS address that could not answer yet.
+- **A new fleet allows the origin check worker.** It starts by itself when a platform setting needs it. A deploy no longer stops when
+  the control plane cannot say whether it is needed: the workers stay as they are.
+- **A measurement that cannot start says why** and names the commands that fix it, instead of "No edge can measure this address now".
+- **The leaked password check explains itself.** The sheet says what it is for and asks what should happen when a login uses a leaked password.
+  A check that no firewall rule uses now says so on the domain page. See
+  [Leaked passwords](docs/guides/security.md#leaked-passwords).
+- **Each nameserver of a customer pair has a line of its own** on **System DNS identity**.
+- **No list scrolls sideways.** A table that is wider than its screen wraps its text, and then shows one card per row, in both panels
+  and in Fleet web. Fleet web has a menu button on a phone.
+- **ClickHouse needs far less CPU at low traffic.** Vector now stores events every 10 seconds instead of every 1 or 2, so analytics and
+  logs show a request about 10 seconds after it was served. At 3.4 events a second, inserts took 5.5 instead of 25.9 CPU seconds a
+  minute in our test. See [How fresh the numbers are](docs/guides/analytics.md#how-fresh-the-numbers-are).
+- **Response times of long ranges and many domains.** They are kept as counts of requests per time step instead of percentile states,
+  so a range of 30 days over 5,000 domains answers where it timed out before. A percentile is now up to about 10 % off. Days from
+  before the upgrade keep their old form. See [Response time](docs/guides/analytics.md#response-time).
+- **The Topology page opens faster with many PoPs.** With 200 PoPs its own part of the work took 65 instead of 160 ms in our test.
+- **A firewall rule shows what it does now**: **Enforcing**, **Shadow**, **Record only**, **Enabled**, **Ended** or **Disabled**, and the
+  rollout of a platform rule says on which domains it acts. See [Security and access](docs/handbook/admin/security-and-access.md).
+- **A reported script is acknowledged, not approved.** The review never allowed or blocked anything, and the new word says so. The
+  `approve` API calls keep working. See [Security](docs/guides/security.md).
+- **The Protection card leaves out a feature that the administrator has not turned on.** A domain keeps its choice.
+- **A public webhook or S3 address must use HTTPS.** Plain HTTP works only for a private address that the administrator allowed.
+- **A proxy in front of the control plane must send `X-Forwarded-For`** when management networks are set. An administrator request with
+  another forwarding header but no valid client address is refused. See [Hardening](docs/security/hardening.md).
+- **Clearer pages for visitors.** The pages the edge writes itself, such as `403` and `503`, and the browser check have a new look in
+  light and dark. They show the site's name, the visitor's own IP address, the time and the reference. The browser check now says **Please be patient**.
+  See [Pages the edge writes itself](docs/guides/proxy-and-origins.md#pages-the-edge-writes-itself).
+- **A cached request costs an edge less CPU.** More of the request path now runs as compiled code, because a few inline callbacks
+  were moved out of it and each worker raises the limits of the Lua compiler. Behaviour, headers and logs are unchanged. In a
+  local comparison on a shared host a cached 10 KB request used about 15 % less cell CPU. One worker's compiled code stays within
+  8 MiB.
+
+### Fixed
+
+- **An edge takes new configuration while a domain changes its cell.** When a cell was missing for a moment, for example while the
+  containers of an edge restarted, a domain changed in that moment got another cell. The edge then refused every new configuration.
+  It now sends the domain to one cell until the move is done, and a cell that is missing for less than three minutes keeps its domains.
+- **Down times of an origin line up.** Every duration in **Origin health** has the same form and stays on one line, such as `26 min 42 s`.
+  The list says that only the last 10 are kept.
+- **The reference on a `503` of a busy origin is the right one.** It named the cell's internal request, so a search in the logs found nothing.
+- **Origin checks work on an edge installed without Fleet.** The edge agent looked for the check worker only when `EDGE_PROBE_SOCKET`
+  was set, which the manual guide did not say. The path is now the default.
+- **The Paths tab of Response time says why it has no data** when the time range or the number of domains does not allow it, instead of
+  "No requests measured".
+- **Copy buttons for a new token and a signing secret** copied nothing. They now copy the value and say so, or say that the copy failed.
+- **API sign-in accepts a two-factor recovery code**, and each sign-in code only once.
+- **A passed restore check is a finished operation.** It was later listed as failed. It now ends as `succeeded` and is valid for 3 days. See
+  [Restore](docs/operations/backup-and-recovery.md).
+- **The operations report says when a source did not answer**, instead of an empty section that reads like a quiet week, and lists all
+  incidents in one time order. See [Read the operations report](docs/operations/reports.md#read-the-operations-report).
+- **A threat list that the disk could not store completely is refused** and the last good list stays in use.
+- **Verified crawlers: the administrator's status and the edges agree** on the moment a list becomes stale.
+- **The daily security patch run reads images from quay.io** and ends red when it could not check the latest release.
+- **Horizon was killed at every stop.** It got the image's stop signal, `SIGQUIT`, which it ignores, so each deployment or
+  switchover waited two minutes and then killed the running jobs. It now gets `SIGTERM` and finishes them first.
+- **Horizon had less memory than its workers use.** The default limit of the Horizon container was 1.5 GiB while its idle
+  workers use about 1.9 GiB, so part of them went to swap and a host without swap lost workers. The default is now 3 GiB
+  (`HORIZON_MEMORY`).
+- A demoted or standby control node now also stops the `notifier` and `log-pusher` workers, which kept taking jobs from
+  its queues.
+- **Rollout limits through the API.** `maximum_error_percent` and `minimum_ready_percent` of an edge rollout were accepted but had no
+  effect: any failed edge paused it. Failures up to the limit now let it go on, a failed canary always pauses it, and it waits or
+  pauses while too few edges are ready. See [Bounded fleet rollouts](docs/operations/fleet-rollouts.md).
+- **Old history is deleted as fast as it grows.** The daily cleanup of audit events, operations, security events and delivery
+  history deleted one batch a day, for example 1,000 audit events, so the tables of a busy platform kept growing. It now repeats
+  until nothing expired is left.
+- **A full restore works when the backup was taken while the platform was frozen.** The step that publishes the restored state
+  was refused by the freeze, so the restore stopped there.
+- **Fleet web shows an action as finished only when it is saved.** Before, the next action could be refused for a moment, because
+  the one that looked finished still held its lock.
+- **A malformed checksum from an edge agent no longer causes a server error.** The control plane sends the document instead.
+- **An API token stays limited after its last domain is deleted.** A token limited to certain domains could reach all other
+  domains of its owner once every domain it was limited to had been deleted. If you use such tokens, review them after the
+  upgrade.
+- **A DNS-only node gets its zones with the default zone transfers.** Nothing set up the transfers on such a node, so it
+  received no new zones, and 2.11.0 refused to add one. Fleet now installs a small zone agent on it, on a new installation and
+  on an upgrade. See [Node changes](docs/operations/node-changes.md).
+- **Stopped background work shows on the health page.** A stopped scheduler, usage builds that stopped, and a backup that
+  is too old now show as degraded. Before, these three checks stayed healthy whatever the age was.
+- **Notices reach the bell of the admin panel.** Notices about certificates that failed or expire soon waited on a queue that
+  nothing read, so they were never shown, and after months they could fill the queue store. They are now written at once. The
+  upgrade removes the old ones.
+- **A site behind another proxy or CDN no longer has all its visitors limited as one.** The request and connection limits of
+  the edge now count the visitor that a domain's trusted proxy forwards. Set the trusted proxy networks of the domain. See
+  [Traffic limits](docs/reference/limits.md#what-a-client-sees-at-a-limit).
+- **The panel, the API and the edges keep working when the cache service is down.** Every API call answered 500 before.
+  `/api/ready` now also names the cache.
+- **Security events are counted correctly after an edge cell restarts** or stops reporting for a while. New events could be
+  missed, and old ones counted twice. Upgrade the control plane and the edge nodes.
+- **A refusal by the managed WAF always names the WAF as its rule.** When the part of a cell that scores requests did not answer, a
+  request that the WAF then refused was recorded without a rule.
+- **DMARC and DKIM records can be added.** Every name with an underscore was refused, except for SRV records, so a domain could
+  not publish `_dmarc` or `selector._domainkey`. TXT, CNAME and NS records now accept them. See
+  [DNS records](docs/reference/dns-records.md#zone-wide-validation).
+- **One TXT value can no longer stop the DNS changes of a domain.** A line break, a tab or an accented letter was accepted, and
+  then the DNS servers refused the whole zone. Such a value is now refused when you save it.
+- **A zone import keeps your records as they are.** A name outside the domain was added below it, parentheses in a TXT value
+  disappeared, a host named `mx`, `ns` or `txt` was refused, and a domain user could not import a file with the NS records of
+  the old provider. An export now also splits long TXT values. See [Import](docs/guides/dns.md#import).
+- An NS record for the domain itself is refused. It would have joined the nameservers that the platform publishes.
+- **An uploaded certificate that is not PEM text gets a clear message.** The API answered 500. The certificate and key fields also
+  accepted a `file://` path to a file on the control server; now only the pasted text is read.
+- **Two redirects that send visitors in a circle are refused.** The presets "www to the apex domain" and "the apex domain to
+  www" could both be on, and then no page of the site opened. See
+  [What a redirect refuses](docs/reference/request-rules.md#what-a-redirect-refuses).
+- **The alert for a silent service no longer fires for a healthy `core` or `dnsdist`.** They write a line only when something is
+  wrong, so a quiet half hour after a few warnings looked like a stopped service.
+- The API lists the newest backup first. A restore preflight ends when you delete its backup; before, it stayed running.
+- **The API reference shows the fields of every request.** About 70 operations had an empty request body, among them security
+  rules, request rules, cache settings and DNS clusters. An operation that reads nothing now has no body, and the analytics
+  and log operations list `from` and `to`. Geo-DNS shows its answers by country and continent as an object.
+- The links on a GitHub release page work. They pointed to files next to the notes, which that page does not have.
+- The text of the **Heartbeat freshness** setting said that a silent edge leaves DNS. It does not. The documentation now
+  also says that a fleet of two PoPs needs you to drain a dead PoP. See [Health probes](docs/operations/health-probes.md).
+- With the store filled from the change log (`EDGE_STORE_FROM_CHANGE_LOG=true`, off by default), an edge agent compiles and encodes only the domains that changed, and a cell keeps the decoded records that did not change. On a test host with 10,000 domains, one changed domain went from about 7 s to about 1 s, for about 250 MiB more agent memory.
+- **An edge's page shows the change log it serves**: the served sequence and how many published entries follow it, also
+  in `GET /admin/edges/{edge}` as `change_log_position`. See
+  [Infrastructure](docs/handbook/admin/infrastructure.md#an-edges-page).
+- **Full snapshots of the change log.** Optional, off by default. A new or far-behind host and an empty hub start from a
+  signed snapshot and read only what followed. A bad snapshot changes nothing. See
+  [Full snapshots](docs/architecture/change-log.md#full-snapshots).
+- **Change log retention.** Optional, off by default. Keeps the last 3 revisions of each object and removes older history
+  in bounded runs, never anything a connected host has not read. See [Retention](docs/architecture/change-log.md#retention).
+
 ## [2.11.0] - 2026-12-24
 
 ### Added

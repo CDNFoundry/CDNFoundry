@@ -546,7 +546,7 @@ abstract class RequestLogsPage extends Page
     private function detail(array $row, array $names): array
     {
         $groups = [
-            'Request' => ['occurred_at' => 'Time', 'request_id' => 'Request ID', 'hostname' => 'Hostname', 'method' => 'Method', 'path' => 'Path', 'query_hash' => 'Query hash', 'scheme' => 'Scheme', 'server_protocol' => 'Protocol', 'ssl_protocol' => 'TLS version', 'ssl_cipher' => 'TLS cipher', 'referrer' => 'Referrer', 'bytes_in' => 'Bytes received', 'request_rule' => 'Request rules', 'event_type' => 'Event type', 'event_id' => 'Event ID', 'domain_id' => 'Domain ID'],
+            'Request' => ['occurred_at' => 'Time', 'request_id' => 'Request ID', 'hostname' => 'Hostname', 'requested_hostname' => 'Requested hostname', 'method' => 'Method', 'path' => 'Path', 'query_hash' => 'Query hash', 'scheme' => 'Scheme', 'server_protocol' => 'Protocol', 'ssl_protocol' => 'TLS version', 'ssl_cipher' => 'TLS cipher', 'referrer' => 'Referrer', 'bytes_in' => 'Bytes received', 'request_rule' => 'Request rules', 'event_type' => 'Event type', 'event_id' => 'Event ID', 'domain_id' => 'Domain ID'],
             'Client' => ['client_ip' => 'Client network', 'ip_version' => 'IP version', 'country' => 'Country', 'continent' => 'Continent', 'asn' => 'ASN', 'user_agent' => 'User agent', 'client_key' => 'Client key', 'client_report' => 'Browser report'],
             'Response' => ['status' => 'Status', 'bytes_out' => 'Body bytes', 'bytes_sent' => 'Bytes sent', 'request_time_ms' => 'Total time (ms)', 'compression_encoding' => 'Compression', 'compression_ratio' => 'Compression ratio', 'compression_profile' => 'Compression profile', 'compression_fallback' => 'Compression fallback'],
             'Cache' => ['cache_status' => 'Cache status'],

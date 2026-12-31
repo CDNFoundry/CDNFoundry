@@ -22,6 +22,18 @@ final class GeoIpClassifier
         ];
     }
 
+    /** The autonomous system number the packaged database gives an address, or null when it does not know it. */
+    public function asn(string $ip): ?int
+    {
+        $database = (string) config('services.geoip.asn_database', '/mmdb/GeoLite2-ASN.mmdb');
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false || ! is_file($database) || ! is_readable($database)) {
+            return null;
+        }
+        $output = shell_exec('mmdblookup --file '.escapeshellarg($database).' --ip '.escapeshellarg($ip).' autonomous_system_number 2>/dev/null');
+
+        return is_string($output) && preg_match('/(\d+) <uint/', $output, $matches) === 1 ? (int) $matches[1] : null;
+    }
+
     private function lookup(string $database, string $ip, array $path): ?string
     {
         $command = 'mmdblookup --file '.escapeshellarg($database).' --ip '.escapeshellarg($ip).' '.implode(' ', array_map('escapeshellarg', $path)).' 2>/dev/null';

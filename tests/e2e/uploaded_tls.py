@@ -43,7 +43,7 @@ def main() -> None:
     core = args.core_image or 'cdnfoundry/core:uploaded-tls-qualification'
     edge = args.edge_image or 'cdnfoundry/edge-runtime:uploaded-tls-qualification'
     if args.core_image is None:
-        run('docker', 'build', '--target', 'production', '-t', core, 'core')
+        run('docker', 'build', '--target', 'production', '--build-context', 'assistant-docs=docs', '-t', core, 'core')
     if args.edge_image is None:
         run('docker', 'build', '-f', 'docker/openresty/Dockerfile', '-t', edge, '.')
     core, edge = (run('docker', 'image', 'inspect', ref, '--format', '{{.Id}}').stdout.strip()

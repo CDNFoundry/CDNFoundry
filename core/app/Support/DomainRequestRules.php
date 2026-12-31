@@ -26,6 +26,7 @@ final class DomainRequestRules
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             AccountLimits::assertRequestRules($locked, $data['type'], 1);
             self::refuseDuplicate($locked, $data);
+            self::refuseHostLoop($locked, [$data], isset($data['action']['url']) ? 'action.url' : 'action.host');
             $rule = $locked->requestRules()->create($data);
             self::changed($locked, $actor, 'request_rule.created', $rule, $ipAddress);
 
@@ -33,6 +34,7 @@ final class DomainRequestRules
         });
     }
 
+    #[RequestFields(['type' => [RequestRuleData::TYPES, 'description:Ignored: the type of a rule cannot change.']])]
     public static function update(Domain $domain, RequestRule $rule, array $input, ?User $actor, ?string $ipAddress): Operation
     {
         $data = RequestRuleData::validate([...$input, 'type' => $rule->type]);
@@ -40,6 +42,7 @@ final class DomainRequestRules
         return DB::transaction(function () use ($data, $domain, $rule, $actor, $ipAddress): Operation {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             self::refuseDuplicate($locked, $data, $rule);
+            self::refuseHostLoop($locked, [$data], isset($data['action']['url']) ? 'action.url' : 'action.host', $rule);
             // A preset rule edited by hand is an ordinary rule from then on, so the preset never describes a rule it did not write.
             $rule->update([...$data, 'preset' => null]);
             self::changed($locked, $actor, 'request_rule.updated', $rule, $ipAddress);
@@ -97,6 +100,7 @@ final class DomainRequestRules
         return DB::transaction(function () use ($domain, $preset, $rules, $actor, $ipAddress): Operation {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             $locked->requestRules()->where('preset', $preset)->delete();
+            self::refuseHostLoop($locked, $rules ?? [], 'status_code');
             $now = now();
             $rows = [];
             foreach ($rules ?? [] as $rule) {
@@ -125,6 +129,56 @@ final class DomainRequestRules
     {
         $locked->update(['revision' => $locked->revision + 1]);
         AuditLog::record($actor, $action, $subject, [...$extra, 'domain_id' => $locked->id, 'revision' => $locked->revision], $ipAddress);
+    }
+
+    /**
+     * Refuses rules that send a hostname to one that the domain's other rules send back, such as www to the apex and the
+     * apex to www: no page of the site would open. Only rules that match whole hostnames are followed.
+     */
+    private static function refuseHostLoop(Domain $domain, array $rules, string $field, ?RequestRule $except = null): void
+    {
+        $added = self::hostRedirects($rules);
+        if ($added === []) {
+            return;
+        }
+        $next = $added + self::hostRedirects($domain->requestRules()->where('type', 'redirect')->where('enabled', true)
+            ->when($except, fn ($query) => $query->whereKeyNot($except->id))->orderBy('priority')->orderBy('id')->get()->all());
+        foreach (array_keys($added) as $start) {
+            $seen = [];
+            for ($host = $next[$start]; isset($next[$host]) && ! isset($seen[$host]); $host = $next[$host]) {
+                if ($host === $start) {
+                    break;
+                }
+                $seen[$host] = true;
+            }
+            if ($host === $start) {
+                throw ValidationException::withMessages([$field => "This would redirect $start in an endless loop: another rule redirects {$next[$start]} back to it. Remove or disable that rule first."]);
+            }
+        }
+    }
+
+    /**
+     * Where each hostname goes, from the enabled redirects whose only condition is the hostname. The first rule wins, as at the edge.
+     *
+     * @param  array<RequestRule|array>  $rules
+     * @return array<string, string>
+     */
+    private static function hostRedirects(array $rules): array
+    {
+        $next = [];
+        foreach ($rules as $rule) {
+            $condition = $rule['conditions'][0] ?? null;
+            if ($rule['type'] !== 'redirect' || ! ($rule['enabled'] ?? true) || count($rule['conditions']) !== 1
+                || $condition['field'] !== 'hostname' || ! in_array($condition['operator'], ['equals', 'in_list'], true)) {
+                continue;
+            }
+            $target = $rule['action']['host'] ?? parse_url((string) ($rule['action']['url'] ?? ''), PHP_URL_HOST);
+            foreach (is_string($target) ? (array) $condition['value'] : [] as $host) {
+                $next[strtolower($host)] ??= strtolower($target);
+            }
+        }
+
+        return $next;
     }
 
     private static function refuseDuplicate(Domain $domain, array $data, ?RequestRule $except = null): void

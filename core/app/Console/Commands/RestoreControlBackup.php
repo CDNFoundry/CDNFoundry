@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Jobs\BuildUsageRollups;
+use App\Jobs\PreflightBackupRestore;
 use App\Jobs\ReconcileAllDnsZones;
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcileAllPurges;
@@ -38,9 +39,11 @@ class RestoreControlBackup extends Command
 
             return self::FAILURE;
         }
-        $operation = Operation::query()->whereKey($this->argument('operation'))->where('type', 'backup.restore')->where('status', 'running')->first();
-        if ($operation === null || ($operation->result['preflight'] ?? null) !== 'passed') {
-            $this->error('A successful restore preflight operation is required.');
+        $operation = Operation::query()->whereKey($this->argument('operation'))->where('type', 'backup.restore')->whereIn('status', ['succeeded', 'running'])->first();
+        // A preflight from before the upgrade is still `running` and has no finish time.
+        $checkedAt = $operation->finished_at ?? $operation?->started_at;
+        if ($operation === null || ($operation->result['preflight'] ?? null) !== 'passed' || $checkedAt === null || $checkedAt->lt(now()->subDays(PreflightBackupRestore::VALID_DAYS))) {
+            $this->error('A restore preflight operation that passed in the last '.PreflightBackupRestore::VALID_DAYS.' days is required.');
 
             return self::FAILURE;
         }

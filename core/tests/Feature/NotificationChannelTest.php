@@ -87,8 +87,18 @@ class NotificationChannelTest extends TestCase
         $this->postJson('/api/admin/notification-channels', ['type' => 'webhook', 'name' => 'x', 'webhook_url' => 'http://127.0.0.1/hook'])->assertUnprocessable();
     }
 
+    public function test_a_public_webhook_must_use_https(): void
+    {
+        $this->actingAs($this->admin());
+
+        $this->postJson('/api/admin/notification-channels', ['type' => 'webhook', 'name' => 'plain', 'webhook_url' => 'http://93.184.216.34/hook'])
+            ->assertUnprocessable()->assertJsonValidationErrors('webhook_url');
+        $this->postJson('/api/admin/notification-channels', ['type' => 'webhook', 'name' => 'tls', 'webhook_url' => 'https://93.184.216.34/hook'])->assertCreated();
+    }
+
     public function test_domain_users_cannot_add_channels_until_the_administrator_switch_is_on_and_never_a_webhook(): void
     {
+        $this->turnOff('notifications.domain_user_channels');
         $user = User::factory()->create();
         $payload = [...self::TELEGRAM, 'events' => ['certificate.failed']];
         $this->actingAs($user)->postJson('/api/notification-channels', $payload)->assertForbidden();

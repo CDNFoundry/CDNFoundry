@@ -89,7 +89,7 @@ def main() -> None:
                               'fresh_apply': 'passed', 'rerun_is_noop': 'passed', 'new_migration_applied_once': 'passed',
                               'edited_migration_refused': 'passed'}))
         finally:
-            run('docker', 'rm', '-f', name, check=False)
+            run('docker', 'rm', '-fv', name, check=False)
             run('docker', 'network', 'rm', name, check=False)
 
 

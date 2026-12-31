@@ -12,6 +12,7 @@ use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\EdgeRevision;
 use App\Models\Operation;
+use App\Support\DnsRecordData;
 use App\Support\OriginData;
 use App\Support\OriginHealth;
 use App\Support\ProxyRevisionRollback;
@@ -19,6 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class ProxyController extends Controller
 {
@@ -36,13 +38,15 @@ class ProxyController extends Controller
             'enabled' => ['required', 'boolean'], 'redirect_https' => ['required', 'boolean'],
             'http_versions' => ['required', 'array', 'min:1', 'max:2'], 'http_versions.*' => ['in:1.1,2'],
             'retry_count' => ['required', 'integer', 'between:0,2'], 'maintenance' => ['nullable', 'array'], 'diagnostics' => ['sometimes', 'in:inherit,enabled,disabled'],
+            'page_language' => ['sometimes', 'in:inherit,english,country'],
             'maintenance.status' => ['required_with:maintenance', 'integer', 'in:503'],
             'maintenance.body' => ['required_with:maintenance', 'string', 'max:4096'],
         ]);
         DB::transaction(function () use ($domain, $data, $request): void {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
-            // A request that does not mention the diagnostic choice keeps the one the domain already has.
+            // A request that does not mention the diagnostic choice or the language of the error pages keeps what the domain already has.
             $data['diagnostics'] ??= $locked->proxy_settings['diagnostics'] ?? 'inherit';
+            $data['page_language'] ??= $locked->proxy_settings['page_language'] ?? 'inherit';
             $locked->update(['proxy_settings' => $data, 'revision' => $locked->revision + 1]);
             AuditLog::record($request->user(), 'proxy.defaults_updated', $locked, ['revision' => $locked->revision], $request->ip());
         });
@@ -64,7 +68,11 @@ class ProxyController extends Controller
         $this->record($domain, $record);
         Gate::authorize('update', $domain);
         abort_unless($record->mode === 'proxied', 409, 'The DNS record is not proxied.');
-        $origin = OriginData::validate($request->all(), $record->origin);
+        $wildcard = DnsRecordData::isWildcard($record->name);
+        if ($wildcard && ($refusal = DnsRecordData::wildcardRefusal($record->type, $record->mode)) !== null) {
+            throw ValidationException::withMessages(['name' => $refusal]);
+        }
+        $origin = OriginData::validate($request->all(), $record->origin, $wildcard ? $record->name : null);
         OriginData::resolveAndValidate($origin['host']);
         if (is_array($origin['backup'] ?? null)) {
             OriginData::resolveAndValidate($origin['backup']['host']);

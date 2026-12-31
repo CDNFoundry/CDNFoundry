@@ -5,6 +5,10 @@ namespace App\Providers\Filament;
 use App\Filament\Admin\Pages\AdminDashboard;
 use App\Filament\Admin\Pages\AssistantSettings;
 use App\Filament\Admin\Pages\FirstRunSetup;
+use App\Filament\Admin\Pages\InternetDiagnostics;
+use App\Filament\Admin\Pages\InternetOverview;
+use App\Filament\Admin\Pages\Investigate;
+use App\Filament\Admin\Pages\OptionalFeatures;
 use App\Filament\Admin\Pages\PlatformSettings;
 use App\Filament\Admin\Pages\RequestLogs;
 use App\Filament\Admin\Pages\SystemDnsIdentity;
@@ -14,6 +18,10 @@ use App\Filament\Admin\Resources\AuditLogs\AuditLogResource;
 use App\Filament\Admin\Resources\DnsClusters\DnsClusterResource;
 use App\Filament\Admin\Resources\EdgePools\EdgePoolResource;
 use App\Filament\Admin\Resources\Edges\EdgeResource;
+use App\Filament\Admin\Resources\NetworkEvents\NetworkEventResource;
+use App\Filament\Admin\Resources\NetworkIncidents\NetworkIncidentResource;
+use App\Filament\Admin\Resources\NetworkMeasurements\NetworkMeasurementResource;
+use App\Filament\Admin\Resources\NetworkTargets\NetworkTargetResource;
 use App\Filament\Admin\Resources\Operations\OperationResource;
 use App\Filament\Admin\Resources\PlatformRulesets\PlatformRulesetResource;
 use App\Filament\Admin\Resources\UpdateRequests\UpdateRequestResource;
@@ -28,7 +36,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
 
 /**
- * The administrator sidebar: the four screens used every day sit at the top level, everything else is behind four
+ * The administrator sidebar: the four screens used every day sit at the top level, everything else is behind
  * collapsible groups. The group holding the open page expands by itself. Grouped items carry no icon because Filament
  * allows an icon on the group or on its items, not both.
  */
@@ -40,11 +48,17 @@ final class AdminNavigation
             ...self::items([AdminDashboard::class, DomainResource::class, OperationResource::class, Assistant::class], keepIcons: true),
         ]);
 
+        $internet = self::items([
+            InternetOverview::class, InternetDiagnostics::class, NetworkTargetResource::class, NetworkIncidentResource::class, NetworkMeasurementResource::class, NetworkEventResource::class,
+        ]);
+
         return $builder->groups([
             self::group('Monitoring', 'phosphor-pulse', [
-                ...self::items([Telemetry::class, RequestLogs::class]),
+                ...self::items([Investigate::class, Telemetry::class, RequestLogs::class]),
                 self::liveOperationalLogs(),
             ]),
+            // Shown only while Internet Intelligence is on.
+            ...($internet === [] ? [] : [self::group('Internet', 'phosphor-planet', $internet)]),
             self::group('Infrastructure', 'phosphor-squares-four', self::items([
                 Topology::class, EdgeResource::class, EdgePoolResource::class, DnsClusterResource::class, SystemDnsIdentity::class,
             ])),
@@ -52,7 +66,7 @@ final class AdminNavigation
                 UserResource::class, PlatformRulesetResource::class, UpdateRequestResource::class, ApiTokens::class, AuditLogResource::class,
             ])),
             self::group('Settings', 'phosphor-sliders-horizontal', self::items([
-                PlatformSettings::class, AssistantSettings::class, NotificationChannels::class, FirstRunSetup::class,
+                PlatformSettings::class, OptionalFeatures::class, AssistantSettings::class, NotificationChannels::class, FirstRunSetup::class,
             ])),
         ]);
     }

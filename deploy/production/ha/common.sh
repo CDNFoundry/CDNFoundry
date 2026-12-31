@@ -14,6 +14,17 @@ DATABASES="control-db:cdnf:cdnf:${HA_CONTROL_DB_PORT} pdns-db:pdns:pdns:${HA_PDN
 
 # The application services that must not run on a standby, a demoted node, or a replaced node.
 APPLICATION_SERVICES="caddy web edge-control horizon scheduler core pdns-primary"
+# Services only some bundles have. `application-listeners` gives application nodes their path to the databases and Valkey:
+# stopping it cuts them off from a node that must no longer be written to.
+OPTIONAL_SERVICES="application-listeners octane notifier log-pusher"
+
+# One at a time: Compose refuses the whole command when one name is not in this bundle.
+stop_application_services() {
+    dc stop $APPLICATION_SERVICES >/dev/null 2>&1 || true
+    for service in $OPTIONAL_SERVICES; do
+        dc stop "$service" >/dev/null 2>&1 || true
+    done
+}
 
 log() { printf '%s\n' "ha: $*" >&2; }
 

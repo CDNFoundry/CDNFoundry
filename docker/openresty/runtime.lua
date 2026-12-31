@@ -103,6 +103,8 @@ function M.present(value)
     if value == nil or value == cjson.null then return nil end
     return value
 end
+M.LOAD_BALANCING = require "load_balancing"
+M.ORIGIN_HEALTH = require "origin_health"
 local telemetry_proof
 local state = { hosts = {}, certificates = {}, sequence = 0, generation_id = "bootstrap" }
 local path = os.getenv("EDGE_RUNTIME_FILE") or "/var/lib/cdnfoundry/runtime/active.json"
@@ -111,6 +113,52 @@ local restart_generation = 0
 local parsed_certificates = require("tls_cache").new(8 * 1024 * 1024)
 local cache_control_directives
 local geoip = require "geoip"
+-- The configuration that serves a requested name, and the name it is served under: the exact hostname first, then the
+-- wildcard that covers its first label. Everything counted or remembered per hostname uses the served name, so a client
+-- that invents names under a wildcard adds no state of its own. Only rules, the cache key and the origin see the
+-- requested name. A `*` from a client names nothing. A name that has records of its own, or is the apex of a subdomain
+-- added as its own domain, is never answered by the wildcard.
+M.EXCLUDED = setmetatable({}, {__mode = "k"})
+function M.lookup(name)
+    if not name or name == "" or name:find("*", 1, true) then return nil, name end
+    -- Several phases of one request ask for the same invented name; the last wildcard answer is kept until the state changes.
+    local last = M.LAST_WILDCARD
+    if last and last.state == state and last.name == name then return last.config, last.served end
+    local config = state.hosts[name]
+    if config then return config, name end
+    local label, rest = name:match("^([a-z0-9_-]+)(%..+)$")
+    if not label or #label > 63 or #name > 253 then return nil, name end
+    local wildcard = "*" .. rest
+    config = state.hosts[wildcard]
+    if not config then return nil, name end
+    local excluded = config.wildcard_excluded
+    if excluded then
+        -- A domain can have thousands of names of its own, so the list is turned into a set once per loaded record.
+        local set = M.EXCLUDED[config]
+        if not set then
+            set = {}
+            for _, taken in ipairs(excluded) do set[taken] = true end
+            M.EXCLUDED[config] = set
+        end
+        if set[name] then return nil, name end
+    end
+    M.LAST_WILDCARD = {state = state, name = name, config = config, served = wildcard}
+    return config, wildcard
+end
+
+-- The hostname of the access log and of the per-hostname connection limit: the wildcard for a name it answers.
+function M.served_name()
+    local _, served = M.lookup(M.request_host())
+    if served and served:sub(1, 2) == "*." then return served end
+    return ngx.var.host or ""
+end
+
+-- A wildcard origin whose Host header or SNI is the wildcard itself takes the hostname the visitor asked for.
+function M.origin_name(value, served, host)
+    if value == served and served:sub(1, 2) == "*." then return host end
+    return value
+end
+
 -- The hostnames a cell serves, counted once per loaded state: the divisor of every per-domain budget.
 local counted_hosts = setmetatable({}, {__mode = "k"})
 
@@ -147,7 +195,7 @@ end
 -- earlier phase than access(), so the access log of a request they refuse still names its domain. A host this cell does not serve is 0.
 function M.early_domain_id()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     -- A domain that keeps only some raw rows: its requests are counted here, and this request is drawn into the sample or not.
     -- The log map still writes the row of an error or a security event, whatever was drawn.
     local percent = config and type(config.raw_log) == "table" and tonumber(config.raw_log.sample_percent)
@@ -163,7 +211,7 @@ end
 -- the telemetry exactly as before.
 function M.early_telemetry_proof()
     local host = M.request_host()
-    if not state.hosts[host] then return "" end
+    if not M.lookup(host) then return "" end
     return telemetry_proof_value()
 end
 
@@ -171,7 +219,7 @@ end
 -- setting is on. Snapshots that predate the setting keep showing them.
 local function diagnostic_headers_enabled()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     -- A host that is not served has no domain to opt in, so it never shows a diagnostic header.
     if not config then return false end
     local settings = config.settings
@@ -237,6 +285,9 @@ local ESCALATION_EXEMPT = {
     schema_wrong_method = true, schema_missing_parameter = true, schema_invalid_parameter = true,
     schema_body_too_large = true, schema_invalid_body = true, schema_unknown_field = true, jwt_invalid = true,
     upload_detected = true, upload_unsupported = true, upload_scan_unavailable = true,
+    crawler_challenge_skipped = true, crawler_false = true, crawler_false_challenge = true, crawler_false_block = true,
+    virtual_patch_log = true, virtual_patch_block = true,
+    listed_network_log = true, listed_network_challenge = true, listed_network_block = true,
 }
 
 -- One client that causes this many escalating events in a minute is blocked on this cell for CLIENT_BAN_SECONDS, whatever the
@@ -374,6 +425,9 @@ local function record_security_event(reason)
         -- an event, and which reasons it has counted. A domain keeps a bounded list, so it can never crowd out another.
         events:set("act:" .. domain, ngx.time(), 3600)
         if count == 1 then
+            -- When this count began. A cell that restarts counts from one again, and only this tells the agent, because the new
+            -- count may already have passed the old one.
+            events:set("since:" .. domain .. ":" .. reason, ngx.now(), 3600)
             local reasons = events:get("drs:" .. domain) or ""
             if not (("," .. reasons .. ","):find("," .. reason .. ",", 1, true)) and #reasons < 1500 then
                 events:set("drs:" .. domain, reasons == "" and reason or (reasons .. "," .. reason), 7200)
@@ -384,26 +438,89 @@ local function record_security_event(reason)
 end
 
 -- The answer for a response the edge itself refuses or cannot complete: one small neutral page for a browser, a short JSON body for any
--- other client, no body for HEAD, never cached. It names no product, project, vendor or runtime and carries no version, address,
--- rule or topology. The reference is the request identifier, the same value the visitor receives in the public header.
-M.EDGE_PAGES = {
-    [400] = {"Bad request", "The request could not be understood."}, [403] = {"Access denied", "This request was not allowed."},
-    [404] = {"Not found", "There is nothing at this address."}, [405] = {"Method not allowed", "This address does not accept that request method."},
-    [408] = {"Request timeout", "The request took too long to arrive. Try again."}, [413] = {"Request too large", "The request is larger than this site accepts."},
-    [414] = {"Address too long", "The address in the request is too long."}, [421] = {"Unknown site", "This address is not served here."},
-    [429] = {"Too many requests", "Too many requests were sent. Wait a moment and try again."}, [431] = {"Request headers too large", "The request headers are larger than this site accepts."},
-    [500] = {"Something went wrong", "The request could not be completed. Try again shortly."}, [502] = {"Site unavailable", "The site could not be reached. Try again shortly."},
-    [503] = {"Temporarily unavailable", "This site cannot answer right now. Try again shortly."}, [504] = {"Site did not answer", "The site took too long to answer. Try again shortly."},
-}
+-- other client, no body for HEAD, never cached. It names no product, project, vendor or runtime and carries no version, edge or origin
+-- address, rule or topology. The reference is the request identifier, the same value the visitor receives in the public header.
+-- The words are in edge_pages.lua.
+M.EDGE_PAGES = require "edge_pages"
+
+-- The one look of every page the edge writes: the site's name, one large line, a short explanation, and a strip with what the visitor
+-- can send to the site owner. The colors keep at least 4.5:1 in both schemes.
+M.PAGE_STYLE = table.concat({
+    ':root{color-scheme:light dark;--bg:#fff;--ink:#14213a;--muted:#55607a;--line:#dbe1ec;--tint:#f3f6fb;--accent:#1a4fb4;--hover:#153f90;--on:#fff}',
+    '@media (prefers-color-scheme:dark){:root{--bg:#10141c;--ink:#e9edf5;--muted:#a3adc2;--line:#2b3445;--tint:#19202c;--accent:#8fb3ff;--hover:#b0c9ff;--on:#10141c}}',
+    '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;grid-template-rows:1fr auto;background:var(--bg);color:var(--ink);font:1.0625rem/1.55 system-ui,"Segoe UI",sans-serif}',
+    'main{width:100%;max-width:64rem;padding:12vh 8vw 3rem}p{margin:0;max-width:38rem;overflow-wrap:anywhere}.site{margin-bottom:1rem;color:var(--muted);font-size:1rem;font-weight:600}',
+    '.code{color:var(--accent);font-size:clamp(2.5rem,8vw,4.75rem);font-weight:700;line-height:1;letter-spacing:-.03em}h1{margin:.75rem 0 .5rem;font-size:2rem;line-height:1.2;letter-spacing:-.01em}',
+    '.hint{margin-top:.5rem;color:var(--muted);font-size:1rem}footer{padding:1.15rem 8vw;border-top:1px solid var(--line);background:var(--tint)}',
+    'dl{display:flex;flex-wrap:wrap;gap:.9rem 2.5rem;margin:0;font-size:.875rem}dt{color:var(--muted)}dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}',
+    '@media (max-width:36rem){main{padding:3.5rem 1.25rem 2rem}footer{padding:1.15rem 1.25rem}h1{font-size:1.6rem}dl{flex-direction:column}}',
+    -- Joined scripts break apart with letter spacing.
+    '[dir=rtl] h1{letter-spacing:0}',
+})
+
+-- The loopback server behind the cache. Only the cell itself can connect to it, so the headers the cell sends along are its own.
+function M.on_origin_hop() return ngx.var.server_port == "9081" end
+
+-- The visitor's own address, as the rules and the logs see it. A refusal can come before the request phase resolved it, so it is
+-- resolved here then. On the hop to the origin the connection is the cell's own, and the address is the one the cell sent along.
+function M.visitor_address()
+    local address
+    if M.on_origin_hop() then address = ngx.var.http_x_cdn_client_address or "-" else address = ngx.var.cdn_client_ip end
+    if not address or address == "" then
+        address = ngx.var.remote_addr or ""
+        local resolved, config = pcall(M.served_config)
+        if resolved and config and type(config.security) == "table" then
+            local found, client = pcall(M.client_address, config.security)
+            if found then address = client end
+        end
+    end
+    -- Only the characters of an address ever reach the page.
+    return #address <= 45 and address:find("^[%x%.:]+$") and address or nil
+end
+
+-- English, or the language of the visitor's country when the domain or its platform default asks for it.
+function M.page_language()
+    local resolved, config = pcall(M.served_config)
+    local settings = resolved and config and config.settings
+    if type(settings) ~= "table" or settings.localized_pages ~= true then return "en" end
+    local address = M.visitor_address()
+    local located, country = pcall(geoip.geography, address or "")
+    return M.EDGE_PAGES.language(located and country or nil, ngx.var.http_accept_language)
+end
+
+-- A whole page. The name in the request is the visitor's own input, so it is shown only when it has the characters of a hostname.
+function M.page(options)
+    local site = ngx.var.cdn_original_host
+    if not site or site == "" then site = M.request_host() end
+    local address = M.visitor_address()
+    local nonce, language, text = tostring(options.nonce), options.language, M.EDGE_PAGES.texts(options.language)
+    ngx.header["Content-Language"] = language
+    return table.concat({
+        '<!doctype html><html lang="', language, '" dir="', M.EDGE_PAGES.direction(language), '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<title>', options.title, '</title><meta name="robots" content="noindex"><style nonce="', nonce, '">', M.PAGE_STYLE, options.style or '', '</style></head><body><main>',
+        #site <= 253 and site:find("^[%w%.%-_]+$") and ('<p class="site">' .. site .. '</p>') or '',
+        options.main, '</main><footer><dl>',
+        address and ('<div><dt>' .. text.address .. '</dt><dd><bdi class="ip" dir="ltr">' .. address .. '</bdi></dd></div>') or '',
+        '<div><dt>', text.time, '</dt><dd><bdi class="time" dir="ltr">', os.date("!%Y-%m-%d %H:%M:%S UTC", ngx.time()), '</bdi></dd></div>',
+        options.reference and ('<div><dt>' .. text.reference .. '</dt><dd><bdi class="ref" dir="ltr">' .. tostring(options.reference) .. '</bdi></dd></div>') or '',
+        '</dl></footer>', options.script or '', '</body></html>',
+    })
+end
 
 function M.error_response(status, retry_after)
-    local entry = M.EDGE_PAGES[status] or {"Request not completed", "The request could not be completed."}
+    local accept = ngx.var.http_accept or ""
+    local html = accept:find("text/html", 1, true) ~= nil
+    -- A program reads the English message; only the page a person sees is translated.
+    local language = html and ngx.req.get_method() ~= "HEAD" and M.page_language() or "en"
+    local text = M.EDGE_PAGES.texts(language)
+    local entry = text[status] or text.other
+    -- The hop to the origin has an identifier of its own; the visitor's reference is the one the cell sent along.
     local reference = ngx.var.request_id
+    local outer = M.on_origin_hop() and ngx.var.http_x_cdn_request_id
+    if outer and #outer <= 64 and outer:find("^%w+$") then reference = outer end
     ngx.status = status
     ngx.header["Cache-Control"] = "no-store"
     if retry_after then ngx.header["Retry-After"] = tostring(math.max(1, math.ceil(retry_after))) end
-    local accept = ngx.var.http_accept or ""
-    local html = accept:find("text/html", 1, true) ~= nil
     if html then
         ngx.header["Content-Type"] = "text/html; charset=utf-8"
         ngx.header["Content-Security-Policy"] = "default-src 'none'; style-src 'nonce-" .. tostring(reference) .. "'"
@@ -412,16 +529,10 @@ function M.error_response(status, retry_after)
     end
     if ngx.req.get_method() ~= "HEAD" then
         if html then
-            ngx.print(table.concat({
-                '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-                '<title>', entry[1], '</title><meta name="robots" content="noindex">',
-                '<style nonce="', tostring(reference), '">body{margin:0;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;background:#fff;color:#1a1a1a}',
-                'main{max-width:30rem;padding:1.5rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}.ref{color:#595959;font-size:.875rem}',
-                '@media (prefers-color-scheme:dark){body{background:#141414;color:#ececec}.ref{color:#a8a8a8}}</style></head><body><main>',
-                '<h1>', entry[1], '</h1><p>', entry[2], '</p>',
-                reference and ('<p class="ref">Reference: ' .. tostring(reference) .. '</p>') or '',
-                '</main></body></html>',
-            }))
+            local hint = status == 403 and text.mistake or status >= 500 and text.repeated or nil
+            ngx.print(M.page({language = language, title = entry[1], nonce = reference, reference = reference, main = table.concat({
+                '<p class="code">', tostring(status), '</p><h1>', entry[1], '</h1><p>', entry[2], '</p>', hint and ('<p class="hint">' .. hint .. '</p>') or '',
+            })}))
         else
             ngx.print(cjson.encode({error = "request_not_completed", status = status, message = entry[2], reference = reference}))
         end
@@ -687,48 +798,46 @@ end
 -- takes too long, and offers Try again from the keyboard. It returns only by reloading the page that was asked for, and it stops
 -- instead of looping when the browser did not keep the token cookie of a check it just passed.
 local function challenge_page(seed, nonce, bits)
-    return table.concat({
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-        '<title>Checking your browser</title><meta name="robots" content="noindex">',
-        '<style nonce="', nonce, '">body{margin:0;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;background:#fff;color:#1a1a1a}',
-        'main{max-width:30rem;width:100%;box-sizing:border-box;padding:1.5rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}',
-        'progress{display:block;width:100%;height:.5rem;margin:1rem 0;accent-color:#1a56db}',
-        'button{font:inherit;padding:.5rem 1rem;margin-top:.5rem;border:1px solid #1a56db;border-radius:.375rem;background:#1a56db;color:#fff;cursor:pointer}',
-        'button:hover{background:#1e429f;border-color:#1e429f}button:active{transform:translateY(1px)}button:focus-visible{outline:3px solid #1a56db;outline-offset:2px}[hidden]{display:none!important}',
+    local language = M.page_language()
+    local text, words = M.EDGE_PAGES.texts(language), {}
+    for _, name in ipairs({"wait", "checking", "confirming", "done", "failed", "refused", "unreachable", "slow", "not_kept", "cookies"}) do words[name] = text[name] end
+    return M.page({language = language, title = text.check, nonce = nonce, reference = ngx.var.request_id, style = table.concat({
+        'h1{margin-top:0;font-size:clamp(2.2rem,6vw,3.6rem)}progress{display:block;width:100%;max-width:38rem;height:.75rem;margin-top:1.5rem;accent-color:var(--accent)}',
+        'button{font:inherit;padding:.6rem 1.25rem;margin-top:1.25rem;border:1px solid var(--accent);border-radius:.375rem;background:var(--accent);color:var(--on);cursor:pointer}',
+        'button:hover{background:var(--hover);border-color:var(--hover)}button:active{transform:translateY(1px)}button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}',
         '@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}',
-        '@media (prefers-color-scheme:dark){body{background:#141414;color:#ececec}progress{accent-color:#7aa2f7}',
-        'button{background:#7aa2f7;border-color:#7aa2f7;color:#141414}button:hover{background:#a4c1fa;border-color:#a4c1fa}button:focus-visible{outline-color:#7aa2f7}}</style></head><body><main>',
-        '<h1>Checking your browser</h1>',
+    }), main = table.concat({
+        -- The script replaces the heading at once; it stays only where no script runs.
+        '<h1 id="title">', text.script, '</h1>',
         '<p id="status" role="status" aria-live="polite"></p>',
-        '<progress id="progress" max="100" value="0" aria-label="Progress of the check" hidden></progress>',
-        '<p id="problem" role="alert" hidden></p><button id="retry" type="button" hidden>Try again</button>',
-        '<noscript><p>This site is handling a flood of requests and needs JavaScript to confirm that a person is visiting. ',
-        'Turn JavaScript on and reload, or contact the site owner.</p></noscript>',
+        '<progress id="progress" max="100" value="0" aria-label="', text.progress, '" hidden></progress>',
+        '<p id="problem" role="alert" hidden></p><button id="retry" type="button" hidden>', text.retry, '</button>',
+        '<noscript><p>', text.script_text, '</p></noscript>',
+    }), script = table.concat({
         '<script id="solver" nonce="', nonce, '">', CHAL.solver_source(), '</script>',
-        '<script nonce="', nonce, '">(function(){var seed="', seed, '",bits=', tostring(bits), ',started=Date.now(),',
+        '<script nonce="', nonce, '">(function(){var seed="', seed, '",bits=', tostring(bits), ',text=', cjson.encode(words), ',started=Date.now(),',
         'status=document.getElementById("status"),bar=document.getElementById("progress"),problem=document.getElementById("problem"),',
-        'retry=document.getElementById("retry"),done=false,workers=[],tried=0,expected=Math.pow(2,bits),timer=0,KEY="chk-passed";',
+        'retry=document.getElementById("retry"),title=document.getElementById("title"),done=false,workers=[],tried=0,expected=Math.pow(2,bits),timer=0,KEY="chk-passed";',
         'function stop(){workers.forEach(function(w){w.terminate()});workers=[]}',
         'function again(){try{sessionStorage.removeItem(KEY)}catch(e){}location.reload()}',
-        'function show(text,action){stop();done=true;clearTimeout(timer);bar.hidden=true;status.textContent="";problem.textContent=text;',
+        'function show(message,action){stop();done=true;title.textContent=text.failed;clearTimeout(timer);bar.hidden=true;status.textContent="";problem.textContent=message;',
         'problem.hidden=false;retry.hidden=false;retry.onclick=action;retry.focus()}',
         'function progress(n){tried+=n;var p=Math.min(95,Math.round(100*(1-Math.exp(-tried/expected))));if(p>bar.value)bar.value=p}',
-        'function send(counter){problem.hidden=true;retry.hidden=true;bar.hidden=false;status.textContent="Confirming with the site.";',
+        'function send(counter){title.textContent=text.wait;problem.hidden=true;retry.hidden=true;bar.hidden=false;status.textContent=text.confirming;',
         'var abort=window.AbortController?new AbortController():null,wait=setTimeout(function(){if(abort)abort.abort()},10000);',
         'fetch("', CHALLENGE_PATH, '",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},credentials:"same-origin",',
         'body:"seed="+encodeURIComponent(seed)+"&counter="+counter,signal:abort?abort.signal:undefined})',
-        '.then(function(r){clearTimeout(wait);if(r.ok){bar.value=100;status.textContent="Done. Opening the site.";',
+        '.then(function(r){clearTimeout(wait);if(r.ok){bar.value=100;status.textContent=text.done;',
         'try{sessionStorage.setItem(KEY,String(Date.now()))}catch(e){}location.reload()}',
-        'else{show("The site did not accept the check. Choose Try again to start a new one.",again)}},',
-        'function(){clearTimeout(wait);show("The check could not reach the site. Check your connection, then choose Try again.",',
+        'else{show(text.refused,again)}},',
+        'function(){clearTimeout(wait);show(text.unreachable,',
         'function(){if(Date.now()-started<', tostring((CHALLENGE_SEED_SECONDS - 30) * 1000), '){send(counter)}else{again()}})})}',
         'function finish(counter){if(done)return;done=true;clearTimeout(timer);stop();send(counter)}',
         'var passed=0;try{passed=+sessionStorage.getItem(KEY)||0}catch(e){}',
-        'if(!navigator.cookieEnabled){show("This check needs cookies. Allow cookies for this site, then choose Try again.",again);return}',
-        'if(passed&&Date.now()-passed<60000){show("Your browser did not keep the result of the check, so the site asked again. ',
-        'Allow cookies for this site, then choose Try again.",again);return}',
-        'status.textContent="This takes a few seconds. The page continues on its own.";bar.hidden=false;',
-        'timer=setTimeout(function(){show("This is taking longer than it should. Choose Try again to start a new check.",again)},30000);',
+        'if(!navigator.cookieEnabled){show(text.cookies,again);return}',
+        'if(passed&&Date.now()-passed<60000){show(text.not_kept,again);return}',
+        'title.textContent=text.wait;status.textContent=text.checking;bar.hidden=false;',
+        'timer=setTimeout(function(){show(text.slow,again)},30000);',
         -- The work is split over a few workers so the page stays responsive and a phone with several cores uses them; if a worker cannot
         -- start, the page's own thread does the same search in short slices.
         'function inline(){var next=0,slice=function(){if(done)return;var c=window.chkSolver.search(seed,bits,next,1,5000);next+=5000;',
@@ -738,8 +847,8 @@ local function challenge_page(seed, nonce, bits)
         'for(var i=0;i<count;i++){var worker=new Worker(url);worker.onmessage=function(e){if(e.data&&e.data.tried){progress(e.data.tried)}else if(e.data){finish(e.data.found)}};',
         'worker.onerror=function(){if(!done&&workers.length){stop();inline()}};',
         'workers.push(worker);worker.postMessage({seed:seed,bits:bits,start:i,step:count})}}',
-        'catch(e){workers=[];inline()}})();</script></main></body></html>',
-    })
+        'catch(e){workers=[];inline()}})();</script>',
+    })})
 end
 
 -- The solver the challenge page runs, read once from the image. A cell without the file cannot serve a challenge page, so the failure
@@ -813,6 +922,16 @@ local function enforce_challenge(config, incident, client, trusted)
     for _, allowed_method in ipairs(incident.challenge_bypass_methods or {}) do
         if allowed_method == method then return nil end
     end
+    -- Named here because a refusal ends the request: nothing after this function runs for a challenged visitor.
+    if ngx.ctx.false_crawler then record_security_event("crawler_false_challenge") end
+    if ngx.ctx.listed_network then
+        ngx.var.cdn_security_rule = ngx.ctx.listed_network
+        record_security_event("listed_network_challenge")
+    end
+    if ngx.ctx.challenge_rule then
+        ngx.var.cdn_security_rule = ngx.ctx.challenge_rule
+        record_security_event(ngx.ctx.challenge_rule_reason)
+    end
     -- Only a person's page load gets the challenge; every other request without a token is refused, so a script never reaches the origin.
     local accepts_html = (method == "GET" or method == "HEAD") and (ngx.var.http_accept or ""):find("text/html", 1, true)
     if not accepts_html then
@@ -857,25 +976,27 @@ end
 -- are read once per worker; a value that is refused is logged and the default applies.
 local limit_key_function
 
-client_limit_key = function(address)
-    if not limit_key_function then
-        local prefix, refused_prefix = client_keys.prefix(os.getenv("EDGE_IPV6_RATE_PREFIX"))
-        if refused_prefix then ngx.log(ngx.ERR, "EDGE_IPV6_RATE_PREFIX must be a whole number from 32 to 128; using ", client_keys.DEFAULT_PREFIX) end
-        local exceptions, refused = client_keys.exceptions(os.getenv("EDGE_IPV6_EXACT_CIDRS"), packed_address)
-        if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
-        local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
-        -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
-        local memo = require("resty.lrucache").new(4096)
-        limit_key_function = function(value)
-            if value == nil then return compute(value) end
-            local key = memo:get(value)
-            if key == nil then
-                key = compute(value)
-                memo:set(value, key)
-            end
-            return key
+local function build_limit_key_function()
+    local prefix, refused_prefix = client_keys.prefix(os.getenv("EDGE_IPV6_RATE_PREFIX"))
+    if refused_prefix then ngx.log(ngx.ERR, "EDGE_IPV6_RATE_PREFIX must be a whole number from 32 to 128; using ", client_keys.DEFAULT_PREFIX) end
+    local exceptions, refused = client_keys.exceptions(os.getenv("EDGE_IPV6_EXACT_CIDRS"), packed_address)
+    if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
+    local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
+    -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
+    local memo = require("resty.lrucache").new(4096)
+    return function(value)
+        if value == nil then return compute(value) end
+        local key = memo:get(value)
+        if key == nil then
+            key = compute(value)
+            memo:set(value, key)
         end
+        return key
     end
+end
+
+client_limit_key = function(address)
+    if not limit_key_function then limit_key_function = build_limit_key_function() end
     return limit_key_function(address)
 end
 
@@ -952,7 +1073,8 @@ end
 -- The runtime store (docker/openresty/runtime_store.lua). When the cell file points at it, state.hosts,
 -- state.certificates and state.ip_lists are lookups into the store, so every place that reads
 -- state.hosts[name] works unchanged. Each worker keeps decoded records in bounded least-recently-used caches
--- and drops them when the cell file names new content. A record that cannot be read or does not verify is never
+-- and drops them when the cell file names new content; when the file says keep_unchanged, a decoded record whose
+-- digest is still the one in the store is kept instead of read again. A record that cannot be read or does not verify is never
 -- served in place of another: the worker keeps the last record it verified for that name, or serves none.
 M.STORE = {
     root = os.getenv("EDGE_STORE_ROOT") or "/var/lib/cdnfoundry/store",
@@ -1038,13 +1160,18 @@ function M.store_attach(decoded)
     end
     S.active, S.cell = true, info.cell
     S.epoch = S.epoch + 1
+    local keep_unchanged = info.keep_unchanged == true
     local function lookup(kind, reader)
         return function(_, key)
             if not S.active or type(key) ~= "string" or #key > 253 then return nil end
             local cache = S[kind]
             local entry = cache:get(key)
             if entry and entry.epoch == S.epoch then return entry.value end
-            local value, read_error = reader(key)
+            local value, read_error, digest, unchanged = reader(key, keep_unchanged and entry and entry.digest or nil)
+            if unchanged then
+                entry.epoch = S.epoch
+                return entry.value
+            end
             if read_error then
                 M.store_error(read_error)
                 return entry and entry.value or nil
@@ -1053,13 +1180,13 @@ function M.store_attach(decoded)
                 if entry then cache:delete(key) end
                 return nil
             end
-            cache:set(key, {epoch = S.epoch, value = value})
+            cache:set(key, {epoch = S.epoch, value = value, digest = digest})
             return value
         end
     end
-    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key) return S.handle:host(S.cell, key) end)})
-    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key) return S.handle:certificate(key) end)})
-    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key) return S.handle:ip_list(key) end)})
+    decoded.hosts = setmetatable({}, {__index = lookup("hosts", function(key, known) return S.handle:host(S.cell, key, known) end)})
+    decoded.certificates = setmetatable({}, {__index = lookup("certificates", function(key, known) return S.handle:certificate(key, known) end)})
+    decoded.ip_lists = setmetatable({}, {__index = lookup("lists", function(key, known) return S.handle:ip_list(key, known) end)})
     return true
 end
 
@@ -1378,9 +1505,16 @@ do
     end
 end
 
+-- LuaJIT's default limits are too small for the request path: traces through the access and log phases ended as "too long"
+-- or ran out of constants and machine code, so much of a cached request ran in the interpreter. The machine code of one worker
+-- stays at 8 MiB at most.
+M.JIT_LIMITS = {"maxrecord=16000", "maxirconst=2000", "loopunroll=60", "maxmcode=8192", "sizemcode=64"}
+
 function M.start()
+    require("jit.opt").start(unpack(M.JIT_LIMITS))
     refresh(false)
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
+    if os.getenv("EDGE_CACHE_TIER") == "true" then require("cache_tier").start(M) end
     M.usage_start()
     request_counts.start()
     load_leaked_passwords()
@@ -1455,7 +1589,7 @@ function M.select_certificate()
     local ssl = require "ngx.ssl"
     local name = ssl.server_name()
     name = name and name:lower():gsub("%.$", "") or ""
-    local config = state.hosts[name]
+    local config, served = M.lookup(name)
     if not config then
         ngx.shared.runtime_limits:incr("security:reason:unknown_sni", 1, 0)
         report_tls_failure("unknown_sni", name)
@@ -1472,7 +1606,7 @@ function M.select_certificate()
         local peer, kind = ssl.raw_client_addr()
         if peer and kind ~= "unix" and not (kind == "inet" and peer:byte(1) == 127) then
             -- An IPv6 client is counted by its /64.
-            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. name .. ":" .. second, 1, 0, 2)
+            local seen = clients:incr((kind == "inet6" and peer:sub(1, 8) or peer) .. served .. ":" .. second, 1, 0, 2)
             if seen and seen > budget then
                 report_tls_failure("handshake_rate_exceeded", name)
                 error("tls_handshake_rate_exceeded")
@@ -1536,6 +1670,8 @@ local function client_address(security)
     end
     return entries[1] or remote
 end
+
+M.client_address = client_address
 
 local function geography(ip)
     return geoip.geography(ip)
@@ -1894,7 +2030,7 @@ function M.inspect_response()
     -- An internal redirect clears the request table, so the domain comes from the variables the access phase set.
     if not context.security_domain then
         context.security_domain = tonumber(ngx.var.cdn_domain_id)
-        context.security_hostname = ngx.var.cdn_original_host
+        context.security_hostname = select(2, M.lookup(ngx.var.cdn_original_host))
     end
     local text = context.sensitive_buffer
     context.sensitive_buffer = nil
@@ -2716,7 +2852,7 @@ function RATE.count_outcomes()
     if not pending or pending == "" then return end
     local dictionary = ngx.shared.rate_rules
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     if not dictionary or not config or not config.security then return end
     local status = tonumber(ngx.status) or 0
     local rules = rules_for(config.security)
@@ -2989,6 +3125,13 @@ local function apply_header_changes(changes, apply, budget)
     return budget
 end
 
+-- A function that creates a closure cannot be compiled by LuaJIT, so the two appliers exist once.
+function M.set_request_header(name, value)
+    if value then ngx.req.set_header(name, value) else ngx.req.clear_header(name) end
+end
+
+function M.set_response_header(name, value) ngx.header[name] = value end
+
 local function request_header_rules(rules, request)
     local list = type(rules) == "table" and rules.headers
     if type(list) ~= "table" then return end
@@ -2998,9 +3141,7 @@ local function request_header_rules(rules, request)
         if index > REQUEST_RULES_PER_TYPE or budget <= 0 then break end
         local action = type(rule) == "table" and rule.action
         if type(action) == "table" and request_rule_matches(rule, request, true) then
-            budget = apply_header_changes(action.request, function(name, value)
-                if value then ngx.req.set_header(name, value) else ngx.req.clear_header(name) end
-            end, budget)
+            budget = apply_header_changes(action.request, M.set_request_header, budget)
             if type(action.response) == "table" and #action.response > 0 then responding[#responding + 1] = tostring(rule.id) end
             note_request_rule("header", rule.id)
         end
@@ -3017,7 +3158,7 @@ function M.response_header_rules()
     ids = selected
     if ids == "" then return end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local list = config and type(config.rules) == "table" and config.rules.headers
     if type(list) ~= "table" then return end
     local wanted = {}
@@ -3026,7 +3167,7 @@ function M.response_header_rules()
     for index, rule in ipairs(list) do
         if index > REQUEST_RULES_PER_TYPE or budget <= 0 then break end
         if type(rule) == "table" and wanted[tostring(rule.id)] and type(rule.action) == "table" then
-            budget = apply_header_changes(rule.action.response, function(name, value) ngx.header[name] = value end, budget)
+            budget = apply_header_changes(rule.action.response, M.set_response_header, budget)
         end
     end
 end
@@ -3250,7 +3391,7 @@ end
 
 function M.prepare_waf()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local waf = config and config.waf or {}
     local profile = waf.name or "off"
     local mode = profile == "monitor" and "monitor"
@@ -3325,7 +3466,7 @@ local function tls_host_matches_sni(host)
     local sni = (ngx.var.ssl_server_name or ""):lower():gsub("%.$", "")
     if sni == "" then return false end
     if sni == host then return true end
-    local sni_config = state.hosts[sni]
+    local sni_config = M.lookup(sni)
     local certificate_id = sni_config and sni_config.tls and sni_config.tls.certificate_id
     local certificate = certificate_id and state.certificates[certificate_id]
     return certificate ~= nil and certificate_covers(host, certificate.names)
@@ -3344,6 +3485,10 @@ function M.receive_body_within_limit(limits)
     if length and length > (tonumber(limits.maximum_request_body_size) or 8388608) then return true end
     local remaining = duration - (ngx.now() - ngx.req.start_time())
     if remaining <= 0 then return false end
+    return M.read_body_within(remaining)
+end
+
+function M.read_body_within(remaining)
     local reader = ngx.thread.spawn(function() ngx.req.read_body(); return true end)
     -- A request whose body has already arrived, or that has none, needs no timer.
     if coroutine.status(reader) == "zombie" then return ngx.thread.wait(reader) end
@@ -3538,6 +3683,72 @@ function M.admission(cache, limits, cache_key, cache_resource)
     return allowed, per_second < math.huge and per_second or 50
 end
 
+-- Virtual patches for known vulnerabilities: one set from the image, checked at build time, chosen per domain.
+M.VIRTUAL_PATCHES = require "virtual_patches"
+M.patch_set = M.VIRTUAL_PATCHES.load("/etc/cdnfoundry/virtual-patches.json")
+
+-- Returns the refusal when the domain blocks a matching request, otherwise nil. Works with or without the managed WAF.
+function M.virtual_patch(config, security)
+    local chosen = security.virtual_patches
+    if type(chosen) ~= "table" or not M.patch_set then return nil end
+    return M.apply_virtual_patches(config, chosen)
+end
+
+function M.apply_virtual_patches(config, chosen)
+    local off = {}
+    for _, id in ipairs(chosen.off or {}) do off[tostring(id)] = true end
+    local headers
+    local id = M.VIRTUAL_PATCHES.match(M.patch_set, {
+        method = ngx.req.get_method(), uri = ngx.var.request_uri or "/", query = ngx.var.args,
+        content_type = ngx.var.http_content_type,
+        headers = function() headers = headers or ngx.req.get_headers(200); return headers end,
+        -- Read only when a patch needs it, within the limit the managed WAF keeps. A larger or encoded body is not inspected.
+        read_body = function()
+            local outcome, body = waf_body.get(waf_body_limit(config.waf or {}))
+            if outcome == "complete" then return body end
+        end,
+    }, off)
+    if not id then return nil end
+    ngx.var.cdn_security_rule = id
+    if chosen.action == "block" then return security_reject(403, "virtual_patch_block") end
+    ngx.var.cdn_security_reason = "virtual_patch_log"
+    record_security_event("virtual_patch_log")
+end
+
+-- What a domain that chose verified crawlers does about this request: nil when it did not choose, when the platform delivers
+-- no data set, or when the user agent names no crawler. Only the challenge is skipped for a verified one.
+M.CRAWLER = require "crawler"
+
+function M.crawler_claim(security, client)
+    if type(security.crawlers) ~= "table" or not state.ip_lists then return nil end
+    return M.CRAWLER.judge(state.ip_lists.crawlers, ngx.var.http_user_agent, packed_address(client) or nil, ngx.time())
+end
+
+-- Whether a data set the domain chose can ask a visitor for the challenge, so its answer has to be accepted.
+function M.data_set_challenges(security)
+    return (type(security.crawlers) == "table" and security.crawlers.false_action == "challenge")
+        or (type(security.listed_networks) == "table" and security.listed_networks.action == "challenge")
+end
+
+-- The public list that holds the visitor's network, for a domain that chose to act on it. A list stops matching when it expires.
+M.LISTED_NETWORKS = require "listed_networks"
+
+function M.listed_network(security, client)
+    if type(security.listed_networks) ~= "table" or not state.ip_lists then return nil end
+    return M.LISTED_NETWORKS.find(state.ip_lists.listed_networks, packed_address(client) or nil, ngx.time())
+end
+
+-- A skipped challenge or a logged visitor changes nothing about the answer, so it names the reason without changing the action.
+function M.note_allowed(reason)
+    ngx.var.cdn_security_reason = reason
+    record_security_event(reason)
+end
+
+-- One field of the internal cache-rule header: a whole number of seconds within a year, or empty.
+function M.seconds_field(value)
+    return tonumber(value) and tostring(math.max(0, math.min(31536000, math.floor(tonumber(value))))) or ""
+end
+
 function M.access()
     ngx.req.clear_header("X-CDN-Client-Address")
     ngx.req.clear_header("X-CDN-Cache-Bypass")
@@ -3547,14 +3758,14 @@ function M.access()
     M.count_cell("capacity:requests:" .. ngx.time(), 4)
     if M.CONTROL.drained then return security_reject(503, "edge_emergency_mode") end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     if not config then return security_reject(421, "unknown_host") end
     if not tls_host_matches_sni(host) then return security_reject(421, "sni_host_mismatch") end
     ngx.var.cdn_original_host = host
     ngx.var.cdn_domain_id = tostring(config.domain_id or 0)
     ngx.var.cdn_edge_id = M.ENV.cell_name
     ngx.ctx.security_domain = config.domain_id or config.domain
-    ngx.ctx.security_hostname = host
+    ngx.ctx.security_hostname = served
     if config.settings and config.settings.enabled == false then return reject(503) end
     local security = config.security or {}
     local limits = effective_limits(config, security)
@@ -3588,7 +3799,7 @@ function M.access()
     -- Method allowlists protect origin traffic. The internal proof endpoint needs POST even on a GET-only site;
     -- it still passes body limits, client containment, firewall rules and proof validation, and never reaches the origin.
     local challenge_submission = method == "POST" and ((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
-        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)))
+        and ((incident and incident.challenge == true) or security_has_challenge_rule(rules_for(security)) or M.data_set_challenges(security))
     if incident and not challenge_submission then
         local incident_allows = false
         for _, allowed_method in ipairs(incident.methods or {}) do
@@ -3746,18 +3957,56 @@ function M.access()
             return security_reject(403, "waf_block")
         end
     end
-    if rule_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH) and security_has_challenge_rule(rules)) then
-        -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
-        local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
-        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
-        if challenged then
-            if rule_challenge then ngx.var.cdn_security_rule = rule_ref(rule_challenge); record_security_event(rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge") end
-            return challenged
+    -- A client the domain's rules allow, or a request they take out of managed inspection, is not patched either.
+    if not trusted and not skip_managed then
+        local patched = M.virtual_patch(config, security)
+        if patched then return patched end
+    end
+    -- A false crawler is acted on only after the domain's own rules had their say: a client they allow is not touched.
+    local crawler = M.crawler_claim(security, client)
+    local crawler_challenge = false
+    if crawler and crawler.verdict == "false" and not trusted then
+        if security.crawlers.false_action == "block" then return security_reject(403, "crawler_false_block") end
+        if security.crawlers.false_action == "challenge" then
+            crawler_challenge = true
+            ngx.ctx.false_crawler = true
+        else
+            M.note_allowed("crawler_false")
         end
     end
-    if incident and incident.challenge == true then
-        local challenged = enforce_challenge(config, incident, client, trusted)
+    local listed_challenge = false
+    local listed = not trusted and not (crawler and crawler.verdict == "verified") and M.listed_network(security, client)
+    if listed then
+        local action = security.listed_networks.action
+        if action == "challenge" then
+            listed_challenge = true
+            ngx.ctx.listed_network = listed
+        else
+            ngx.var.cdn_security_rule = listed
+            if action == "block" then return security_reject(403, "listed_network_block") end
+            M.note_allowed("listed_network_log")
+        end
+    end
+    if rule_challenge or crawler_challenge or listed_challenge or (((ngx.var.uri or "/") == CHALLENGE_PATH or (ngx.var.uri or "/") == M.LEGACY_PATH)
+        and (security_has_challenge_rule(rules) or M.data_set_challenges(security))) then
+        -- A matching challenge rule asks for the same proof of work as the incident profile, valid for a short while.
+        local rule_incident = {expires_at = ngx.time() + CHALLENGE_TOKEN_SECONDS, challenge_bypass_prefixes = {}}
+        -- Named for enforce_challenge: a refusal ends the request there, so nothing after the call runs for a challenged visitor.
+        if rule_challenge then
+            ngx.ctx.challenge_rule = rule_ref(rule_challenge)
+            ngx.ctx.challenge_rule_reason = rule_challenge.platform and "platform_rule_challenge" or "custom_rule_challenge"
+        end
+        local challenged = enforce_challenge(config, rule_challenge and rule_incident or (incident or rule_incident), client, trusted)
         if challenged then return challenged end
+        ngx.ctx.challenge_rule = nil
+    end
+    if incident and incident.challenge == true then
+        if crawler and crawler.verdict == "verified" and security.crawlers[crawler.group] == true then
+            if not trusted then M.note_allowed("crawler_challenge_skipped") end
+        else
+            local challenged = enforce_challenge(config, incident, client, trusted)
+            if challenged then return challenged end
+        end
     end
     local second = ngx.time()
     local client_key = "security:req:client:" .. tostring(config.domain) .. ":" .. client_hash .. ":" .. second
@@ -3809,7 +4058,7 @@ function M.access()
     -- the active-request counters reliably.
     ngx.var.cdn_security_client_connection_key = client_connections and client_connection_key or ""
     ngx.var.cdn_security_domain_connection_key = domain_connection_key
-    if config.settings and config.settings.redirect_https == true and ngx.var.scheme == "http" then
+    if config.settings and config.settings.redirect_https == true and ngx.var.scheme == "http" and M.https_ready(config) then
         return ngx.redirect("https://" .. host .. ngx.var.request_uri, 308)
     end
     if config.settings and type(config.settings.http_versions) == "table" then
@@ -3858,6 +4107,7 @@ function M.access()
         admission_allowed, per_second = M.admission(cache, limits, cache_key, cache_resource)
         ngx.var.cdn_cache_admission_limit = tostring(per_second)
         if M.PEER then M.PEER.prepare(cache, cache_key, cache_resource) end
+        if M.TIER and ngx.var.cdn_peer_key == "" then M.TIER.prepare(host, cache, cache_key, cache_resource) end
     end
     if #cache_key > (tonumber(limits.maximum_cache_key_length) or 4096) then ngx.var.cdn_security_reason = "cache_abuse_detected" end
     ngx.var.cdn_cache_key = cache_key
@@ -3874,7 +4124,7 @@ function M.access()
     if type(cache_override.respect_origin) == "boolean" then respect_origin = cache_override.respect_origin end
     ngx.var.cdn_cache_respect_origin = respect_origin and "1" or "0"
     if cache_rule and cache_rule.action.mode == "override" then
-        local function part(value) return tonumber(value) and tostring(math.max(0, math.min(31536000, math.floor(tonumber(value))))) or "" end
+        local part = M.seconds_field
         local respect = type(cache_override.respect_origin) == "boolean" and (cache_override.respect_origin and "1" or "0") or ""
         ngx.req.set_header("X-CDN-Cache-Rule", part(cache_override.edge_ttl_seconds) .. "|" .. part(cache_override.browser_ttl_seconds) .. "|" .. respect)
     end
@@ -3895,7 +4145,7 @@ end
 
 M.effective_limits = effective_limits
 
-function M.host_config(host) return state.hosts[host] end
+function M.host_config(host) return (M.lookup(host)) end
 
 -- Whether this cell may answer for its peers: a runtime is loaded and the cell is not drained.
 function M.ready()
@@ -3905,13 +4155,13 @@ end
 function M.origin_access()
     local dictionary = ngx.shared.runtime_limits
     local host = (ngx.var.cdn_original_host ~= "" and ngx.var.cdn_original_host or ngx.var.host or ""):lower():gsub("%.$", "")
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     if not config then return security_reject(421, "unknown_host") end
     ngx.req.clear_header("X-CDNF-Internal-WAF-Mode")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Threshold")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Paranoia")
     ngx.ctx.security_domain = config.domain_id or config.domain
-    ngx.ctx.security_hostname = host
+    ngx.ctx.security_hostname = served
     local security = config.security or {}
     local limits = effective_limits(config, security)
     local emergency = emergency_actions(dictionary)
@@ -3921,16 +4171,28 @@ function M.origin_access()
     end
     -- With one cache per PoP, a miss of a key another host owns goes to that host; the checks below then run there.
     if M.PEER and M.PEER.forward() then return ngx.exec("@peer_hop") end
+    -- With a regional tier, a miss of the PoP goes there before the origin.
+    if M.TIER and M.TIER.forward(host, config) then return ngx.exec("@tier_hop") end
+    if M.PEER or M.TIER then require("peer_cache").clear_internal_headers() end
     local primary = config.origin
     local failover = M.present(primary.backup) and M.present(primary.failover) or nil
-    local state_key = "origin:failover:" .. host
+    local state_key = "origin:failover:" .. served
     local active_role = failover and (dictionary:get(state_key .. ":active") or "primary") or "primary"
     local now = ngx.now()
     local failback_at = tonumber(dictionary:get(state_key .. ":failback_at")) or 0
     local role = active_role
     if failover and active_role == "backup" and now >= failback_at then role = "primary" end
     local origin = role == "backup" and primary.backup or primary
-    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or "none"
+    -- A hostname with origin pools is served by them instead of its own origin and backup.
+    local pooled, pool_reference, pool_transition = M.LOAD_BALANCING.choose(config, (tonumber(ngx.var.request_id:sub(1, 8), 16) or 0) / 4294967296,
+        function() return geography(ngx.var.http_x_cdn_client_address or "") end, ngx.shared.origin_health,
+        function() return client_limit_key(ngx.var.http_x_cdn_client_address or "") end)
+    if pooled then
+        origin, role, failover = pooled, "pool", nil
+        M.ORIGIN_HEALTH.watch(config, served, ngx.shared.origin_health, {blocked = blocked, ports = allowed_origin_ports})
+    end
+    ngx.var.cdn_pool_origin = pool_reference or ""
+    local transition = failover and (dictionary:get(state_key .. ":reason") or "none") or pool_transition or "none"
     if not failover then
         local circuit_key = "security:origin:open:" .. tostring(config.domain)
         local open_until = tonumber(dictionary:get(circuit_key)) or 0
@@ -3947,7 +4209,7 @@ function M.origin_access()
     -- replace ngx.ctx. Rejected requests must never synthesize a reservation.
     ngx.var.cdn_origin_connection_key = origin_key
     ngx.ctx.origin_domain = tostring(config.domain)
-    ngx.ctx.origin_hostname = host
+    ngx.ctx.origin_hostname = served
     ngx.ctx.origin_role = role
     -- Named error locations retain variables after ngx.ctx is replaced.
     ngx.var.cdn_origin_role = role
@@ -3974,8 +4236,8 @@ function M.origin_access()
     ngx.var.origin_scheme = origin.scheme
     ngx.var.origin_address = address
     ngx.var.origin_port = tostring(origin.port)
-    ngx.var.origin_host_header = origin.host_header
-    ngx.var.origin_sni = origin.sni or origin.host_header
+    ngx.var.origin_host_header = M.origin_name(origin.host_header, served, host)
+    ngx.var.origin_sni = M.origin_name(origin.sni or origin.host_header, served, host)
     ngx.var.origin_connection = ""
     ngx.var.origin_upgrade = ""
     local websocket_upgrade = false
@@ -4002,7 +4264,7 @@ end
 
 function M.prepare_cache_response()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     if not config then return end
     local cache = config.cache or {}
     local status = tonumber(ngx.status) or 0
@@ -4064,7 +4326,7 @@ function M.prepare_cache_response()
     headers["Cache-Control"] = "public, s-maxage=" .. edge_ttl .. ", max-age=" .. browser
         .. (stale > 0 and ", stale-if-error=" .. stale or "") .. (swr > 0 and ", stale-while-revalidate=" .. swr or "")
     headers["X-Accel-Expires"] = tostring(edge_ttl)
-    if M.PEER then
+    if M.PEER or M.TIER then
         headers["X-CDNF-Stored-At"] = tostring(ngx.time())
         headers["X-CDNF-Edge-TTL"] = tostring(edge_ttl)
     end
@@ -4085,6 +4347,15 @@ function M.cache_outcome()
     local outcome = ngx.var.cdn_cache_outcome
     if outcome ~= nil then return outcome ~= "" and outcome or nil end
     return ngx.var.upstream_cache_status
+end
+
+-- Whether a visitor of this hostname can finish a TLS handshake here, so sending them to HTTPS is safe.
+function M.https_ready(config)
+    local id = config.tls and config.tls.mode ~= "disabled" and config.tls.certificate_id
+    local certificate = id and state.certificates[id]
+    if not certificate then return false end
+    local expires = tonumber(certificate.expires_at)
+    return not expires or expires > ngx.time()
 end
 
 -- HTTP/3 follows HTTP/2: a domain that allows HTTP/2 allows it, and one limited to HTTP/1.1 refuses both.
@@ -4114,7 +4385,7 @@ function M.public_headers()
     -- time the current iteration took; that is accepted to keep the cost near zero.
     ngx.var.cdn_edge_ttfb_ms = math.floor((ngx.now() - ngx.req.start_time()) * 1000)
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     M.alternative_service(config)
     local public = config and config.settings and config.settings.public_headers
     if type(public) ~= "table" then return end
@@ -4148,7 +4419,7 @@ function M.admit_cache_store()
     if ngx.var.cdn_cache_no_store ~= "0" or ngx.var.upstream_cache_status ~= "MISS" then return end
     if ngx.var.upstream_http_x_cdnf_no_store == "1" or ngx.var.upstream_http_set_cookie
         or (tonumber(ngx.var.upstream_http_x_accel_expires) or 0) <= 0 then return end
-    local config = state.hosts[M.request_host()]
+    local config = M.lookup(M.request_host())
     if not config then return end
     local used = ngx.shared.runtime_limits:incr("security:cache:" .. tostring(config.domain) .. ":" .. ngx.time(), 1, 0, 2)
     if used and used > (tonumber(ngx.var.cdn_cache_admission_limit) or 50) then ngx.var.cdn_cache_no_store = "1" end
@@ -4178,7 +4449,7 @@ end
 
 function M.compression_response()
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local policy = config and config.compression or {}
     local length = tonumber(ngx.header["Content-Length"])
     local maximum = math.max(0, math.min(10485760, tonumber(policy.maximum_bytes) or 0))
@@ -4202,9 +4473,11 @@ function M.balance()
     -- The peer is numeric, so a rebinding DNS answer cannot change the TCP
     -- destination after this check. Recheck on every retry as well.
     local hostname = (ngx.var.cdn_original_host ~= "" and ngx.var.cdn_original_host or ngx.var.host or ""):lower():gsub("%.$", "")
-    local config = state.hosts[hostname]
+    local config = M.lookup(hostname)
     local origin = config and config.origin
     if origin and ngx.var.cdn_origin_role == "backup" then origin = origin.backup end
+    -- A runtime update can remove a pool between the two phases; the hostname's own origin then supplies the same platform policy.
+    if ngx.var.cdn_origin_role == "pool" then origin = M.LOAD_BALANCING.origin(config, ngx.var.cdn_pool_origin) or origin end
     local peer = (ngx.var.origin_address or ""):gsub("^%[", ""):gsub("%]$", "")
     if not origin or not allowed_origin_ports[tonumber(ngx.var.origin_port)]
         or blocked(peer, origin.private_allowlist, origin.blocked_networks, origin.blocked_addresses) then
@@ -4245,17 +4518,22 @@ function M.record_passive_failure()
         return
     end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     if not config then
         -- A runtime update can remove this hostname while its origin request
         -- is in flight. The acquired reservation still belongs to the request.
         M.origin_done()
         return
     end
+    -- The control plane records a passive failure against the record's own origin, which a pool request never used.
+    if ngx.var.cdn_origin_role == "pool" then
+        M.origin_done()
+        return
+    end
     local dictionary = ngx.shared.runtime_limits
-    dictionary:incr("passive:" .. host, 1, 0)
-    dictionary:set("passive-status:" .. host, status or 0)
-    dictionary:set("passive-time:" .. host, ngx.time())
+    dictionary:incr("passive:" .. served, 1, 0)
+    dictionary:set("passive-status:" .. served, status or 0)
+    dictionary:set("passive-time:" .. served, ngx.time())
     M.origin_done()
 end
 
@@ -4271,24 +4549,37 @@ local function record_waf_outcome()
     local denied = tonumber(ngx.status) == 403
         and (ngx.var.upstream_status or "") == ""
         and (ngx.var.upstream_cache_status or "") == ""
-        and (ngx.var.cdn_security_reason or "") == ""
+        -- These reasons only note a request that goes on, so a 403 after them is still the WAF's.
+        and ({[""] = true, crawler_false = true, crawler_challenge_skipped = true, virtual_patch_log = true, listed_network_log = true})[ngx.var.cdn_security_reason or ""]
     if not denied then
         ngx.var.cdn_waf_action = "pass"
         return
     end
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config = M.lookup(host)
     local waf = config and config.waf or {}
     ngx.var.cdn_waf_action = "block"
     ngx.var.cdn_waf_rule_id = "949110"
     ngx.var.cdn_waf_score = tostring(math.max(1, math.min(100, tonumber(waf.inbound_threshold) or 5)))
     ngx.var.cdn_security_action = "block"
     ngx.var.cdn_security_reason = "waf_block"
+    -- A patch or a list that only logged the request left its own name here; the refusal is the WAF's, as when the score decides.
+    ngx.var.cdn_security_rule = "waf"
 end
 
 -- The key Nginx's own per-client request and connection limits count under; it runs in the rewrite phase, before those limits.
 -- A failure falls back to the address itself, so a key problem can only weaken the grouping, never stop a request.
+-- Nginx evaluates this before any request phase of the runtime. Behind a domain's own trusted proxies the client is the address those
+-- proxies forward, so their visitors are not counted as one client; for every other connection it is the connection address.
+function M.served_config() return (M.lookup(M.request_host())) end
+
 function M.client_limit_key(address)
+    local resolved, config = pcall(M.served_config)
+    local security = resolved and config and config.security
+    if type(security) == "table" then
+        local found, client = pcall(client_address, security)
+        if found and client ~= "" then address = client end
+    end
     local ok, key = pcall(client_limit_key, address)
     if ok and key then return key end
     return address
@@ -4327,17 +4618,22 @@ function M.origin_done()
     ngx.var.cdn_origin_connection_key = ""
     local dictionary = ngx.shared.runtime_limits
     local host = M.request_host()
-    local config = state.hosts[host]
+    local config, served = M.lookup(host)
     local role = (ngx.var.cdn_origin_role ~= "" and ngx.var.cdn_origin_role) or ngx.ctx.origin_role or "primary"
     local domain = config and tostring(config.domain) or ngx.ctx.origin_domain
     ngx.shared.domain_limits:incr(connection_key, -1, 0)
     dictionary:incr("capacity:origin_connections", -1, 0)
     if not domain then return end
     local status = tonumber((ngx.var.upstream_status or ""):match("(%d+)%s*$")) or tonumber(ngx.status) or 0
+    -- A pool's origin is left out after failures to reach it; an error the application itself returns is not one.
+    if role == "pool" then
+        M.LOAD_BALANCING.outcome(config, ngx.var.cdn_pool_origin, ngx.ctx.origin_failed == true or status == 0 or (status >= 502 and status <= 504), ngx.shared.origin_health)
+        return
+    end
     local failed = ngx.ctx.origin_failed == true or status >= 500 or status == 0
     local failover = (config and config.origin and M.present(config.origin.backup) and M.present(config.origin.failover)) or M.present(ngx.ctx.origin_failover)
     if failover and host ~= "" then
-        local prefix = "origin:failover:" .. host
+        local prefix = "origin:failover:" .. served
         local failures_key = prefix .. ":" .. role .. ":failures"
         local recovery_key = prefix .. ":primary:recoveries"
         local ttl = math.max(10, math.min(86400, tonumber(failover.failback_delay_seconds) or 60) * 2)
@@ -4478,6 +4774,7 @@ local function security_report()
                     domain_id = tonumber(queue.domain), hostname = events:get("host:" .. queue.domain),
                     reason_code = row.reason, count = row.count,
                     occurred_at = events:get("time:" .. queue.domain .. ":" .. row.reason) or now,
+                    counted_since = events:get("since:" .. queue.domain .. ":" .. row.reason),
                     -- How many distinct clients caused escalating events of this domain in the last five minutes (at most the cap).
                     clients = queue.clients,
                 }
@@ -4667,6 +4964,8 @@ function M.passive_failures()
                 temporary_storage_usage = cjson.null,
                 telemetry_buffer_usage = cjson.null,
                 rejected_requests = ngx.shared.runtime_limits:get("capacity:rejected_requests") or 0,
+                -- Records of the runtime store this cell refused since it started; absent when the cell reads no store.
+                store_errors = state.store and (ngx.shared.runtime_limits:get("capacity:store_errors") or 0) or nil,
                 last_restart_at = ngx.shared.runtime_limits:get("control:last_restart_at"),
             },
         },

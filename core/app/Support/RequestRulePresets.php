@@ -39,6 +39,8 @@ final class RequestRulePresets
 
     public const BYPASS_COOKIES = 'bypass_cookies';
 
+    public const KEEP_OUT_OF_SEARCH = 'keep_out_of_search';
+
     public const PRESETS = [
         self::HTTP_TO_HTTPS => ['type' => 'redirect', 'label' => 'Redirect HTTP to HTTPS', 'remove' => 'Remove the HTTPS redirect'],
         self::WWW_TO_APEX => ['type' => 'redirect', 'label' => 'Redirect www to the apex domain', 'remove' => 'Remove the www redirect'],
@@ -50,6 +52,7 @@ final class RequestRulePresets
         self::SECURITY_HEADERS => ['type' => 'header', 'label' => 'Add security headers', 'remove' => 'Remove the security headers'],
         self::HIDE_ORIGIN_HEADERS => ['type' => 'header', 'label' => 'Hide origin software headers', 'remove' => 'Show origin software headers'],
         self::CORS_STATIC => ['type' => 'header', 'label' => 'Allow cross-origin use of static files', 'remove' => 'Remove the cross-origin header'],
+        self::KEEP_OUT_OF_SEARCH => ['type' => 'header', 'label' => 'Keep pages out of search engines', 'remove' => 'Let search engines list the pages again'],
         self::CACHE_STATIC => ['type' => 'cache', 'label' => 'Cache static files longer', 'remove' => 'Remove the static file rule'],
         self::BYPASS_PATHS => ['type' => 'cache', 'label' => 'Bypass the cache for admin and sign-in paths', 'remove' => 'Remove the path bypass'],
         self::BYPASS_COOKIES => ['type' => 'cache', 'label' => 'Bypass the cache for signed-in visitors', 'remove' => 'Remove the cookie bypass'],
@@ -75,6 +78,25 @@ final class RequestRulePresets
     }
 
     /** @return list<array> the validated rules the preset writes for these values */
+    #[RequestFields([
+        'status_code' => ['integer', [301, 302, 307, 308], 'description:Required for http_to_https, www_to_apex, apex_to_www, merge_hosts and move_paths.'],
+        'hosts' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for merge_hosts, the hostnames to redirect, and for keep_out_of_search, the hostnames to keep out.'],
+        'target' => ['string', 'max:253', 'description:Required for merge_hosts: the hostname they redirect to.'],
+        'moves' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for move_paths.'],
+        'prefix' => ['string', 'max:'.RequestRuleData::MAXIMUM_PREFIX_BYTES, 'description:Required for strip_prefix and add_prefix, such as /api.'],
+        'hsts_max_age' => ['integer', 'between:0,63072000', 'description:Required for security_headers.'],
+        'hsts_subdomains' => ['boolean', 'description:Required for security_headers.'],
+        'frame_options' => [self::FRAME_OPTIONS, 'description:Required for security_headers.'],
+        'referrer_policy' => [self::REFERRER_POLICIES, 'description:Required for security_headers.'],
+        'origin' => ['string', 'max:253', 'description:Required for cors_static: * or an address such as https://app.example.com.'],
+        'extensions' => ['list', 'min:1', 'max:50', 'description:Required for cors_static and cache_static.'],
+        'edge_ttl_days' => ['integer', 'between:1,365', 'description:Required for cache_static.'],
+        'browser_ttl_days' => ['integer', 'between:0,365', 'description:Required for cache_static.'],
+        'paths' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for bypass_paths.'],
+        'paths.*' => ['string', 'max:128'],
+        'cookies' => ['list', 'min:1', 'max:'.self::MAXIMUM_ITEMS, 'description:Required for bypass_cookies.'],
+        'cookies.*' => ['string', 'max:128'],
+    ])]
     public static function rules(Domain $domain, string $preset, array $input): array
     {
         $apex = strtolower($domain->name);
@@ -92,6 +114,7 @@ final class RequestRulePresets
             self::HIDE_ORIGIN_HEADERS => [self::header('Hide origin software headers', [], ['request' => [],
                 'response' => array_map(fn (string $name): array => ['op' => 'remove', 'name' => $name], self::ORIGIN_SOFTWARE_HEADERS)])],
             self::CORS_STATIC => [self::corsStatic($input)],
+            self::KEEP_OUT_OF_SEARCH => [self::keepOutOfSearch($input)],
             self::CACHE_STATIC => [self::cacheStatic($input)],
             self::BYPASS_PATHS => self::bypass($input, 'paths', fn (string $path): array => ['field' => 'path', 'operator' => 'starts_with', 'value' => $path], 'Bypass the cache under '),
             self::BYPASS_COOKIES => self::bypass($input, 'cookies', fn (string $cookie): array => ['field' => 'cookie_present', 'operator' => 'equals', 'name' => $cookie, 'value' => true], 'Bypass the cache with cookie '),
@@ -110,6 +133,7 @@ final class RequestRulePresets
             self::STRIP_PREFIX, self::ADD_PREFIX => ['prefix' => null],
             self::SECURITY_HEADERS => ['hsts_max_age' => 31536000, 'hsts_subdomains' => false, 'frame_options' => 'SAMEORIGIN', 'referrer_policy' => 'strict-origin-when-cross-origin'],
             self::CORS_STATIC => ['extensions' => ['woff', 'woff2', 'ttf', 'css', 'js'], 'origin' => '*'],
+            self::KEEP_OUT_OF_SEARCH => ['hosts' => ['staging.'.strtolower($domain->name)]],
             self::CACHE_STATIC => ['extensions' => self::STATIC_EXTENSIONS, 'edge_ttl_days' => 30, 'browser_ttl_days' => 7],
             self::BYPASS_PATHS => ['paths' => ['/admin', '/login', '/wp-admin']],
             self::BYPASS_COOKIES => ['cookies' => ['session']],
@@ -126,6 +150,7 @@ final class RequestRulePresets
             self::ADD_PREFIX => ['prefix' => rtrim($first->action['to_prefix'], '/')],
             self::SECURITY_HEADERS => self::currentSecurityHeaders($first->action['response'], $defaults),
             self::CORS_STATIC => ['extensions' => $first->conditions[0]['value'], 'origin' => $first->action['response'][0]['value']],
+            self::KEEP_OUT_OF_SEARCH => ['hosts' => $first->conditions[0]['value']],
             self::CACHE_STATIC => ['extensions' => $first->conditions[0]['value'], 'edge_ttl_days' => intdiv($first->action['edge_ttl_seconds'] ?? 0, 86400), 'browser_ttl_days' => intdiv($first->action['browser_ttl_seconds'] ?? 0, 86400)],
             self::BYPASS_PATHS => ['paths' => $rules->map(fn ($rule): string => $rule->conditions[0]['value'])->all()],
             self::BYPASS_COOKIES => ['cookies' => $rules->map(fn ($rule): string => $rule->conditions[0]['name'])->all()],
@@ -260,6 +285,16 @@ final class RequestRulePresets
 
         return self::rethrow('extensions', fn () => self::header('Allow cross-origin use of static files', [['field' => 'file_extension', 'operator' => 'in_list', 'value' => $extensions]],
             ['request' => [], 'response' => [['op' => 'set', 'name' => 'access-control-allow-origin', 'value' => $origin]]], 10));
+    }
+
+    /** X-Robots-Tag on every response of the hostnames, which also covers images and documents that a page cannot mark. */
+    private static function keepOutOfSearch(array $input): array
+    {
+        $data = Validator::make($input, ['hosts' => ['required', 'array', 'min:1', 'max:'.self::MAXIMUM_ITEMS], 'hosts.*' => ['required', 'string', 'max:253']])->validate();
+        $hosts = array_values(array_unique(array_map(fn (string $host): string => strtolower(trim($host)), $data['hosts'])));
+
+        return self::rethrow('hosts', fn () => self::header('Keep pages out of search engines', [['field' => 'hostname', 'operator' => 'in_list', 'value' => $hosts]],
+            ['request' => [], 'response' => [['op' => 'set', 'name' => 'x-robots-tag', 'value' => 'noindex, nofollow']]], 20));
     }
 
     private static function cacheStatic(array $input): array

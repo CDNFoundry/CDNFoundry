@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import application, clickhouse_cluster, database_cluster, dns_distribution, hub_telemetry, monitoring_cluster, object_store
+from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, object_store
 from .management import nameserver_holders, shared_addresses, shared_addresses_of
 from .object_store import LifecyclePlan, PlanStep
 
@@ -18,18 +18,10 @@ DNS_ROLES = frozenset({"dns", "dns-edge"})
 # A role change keeps the host's other services and data. Any other change of role is a new host: remove one, add the other.
 ROLE_CHANGES = {("edge", "dns-edge"), ("dns-edge", "edge"), ("dns", "dns-edge"), ("dns-edge", "dns")}
 MINIMUM_DNS_NODES = 2
-# A shared address stays safe to serve when one node fails only if two others still announce it.
+# An anycast address stays safe to serve when one node fails only if two others still announce it.
 MINIMUM_SHARED_SERVERS = 2
 # Parent zones commonly hand out nameserver glue with a two-day TTL: a resolver may keep asking the old address that long.
 GLUE_HOLD_SECONDS = 172_800
-
-
-def dns_only_refusal(state: dict[str, Any], name: str) -> str | None:
-    """With zone transfers the edge agent gives a DNS node its transfer key and its zones, and a `dns` host runs no agent."""
-    if dns_distribution.lightning_enabled(state):
-        return None
-    return (f"{name} would get no new zones as a dns node: with zone transfers the edge agent on the host sets them up, and the dns role runs no edge agent. "
-            "Use the role dns-edge, or the Lightning Stream DNS distribution")
 
 
 def _refuse(plan: LifecyclePlan, reason: str) -> LifecyclePlan:
@@ -69,8 +61,8 @@ def _dns_removal_refusal(state: dict[str, Any], name: str, now: dt.datetime | No
     for address, nodes in shared_addresses(state).items():
         others = [n for n in nodes if n != name and n in remaining]
         if name in nodes and len(others) < MINIMUM_SHARED_SERVERS:
-            return (f"{name} is one of {len(nodes)} DNS nodes that serve the shared address {address}. Removing its DNS leaves "
-                    f"{len(others)}, and a shared address needs at least {MINIMUM_SHARED_SERVERS} others. Add a DNS node that serves it and run "
+            return (f"{name} is one of {len(nodes)} DNS nodes that serve the anycast address {address}. Removing its DNS leaves "
+                    f"{len(others)}, and an anycast address needs at least {MINIMUM_SHARED_SERVERS} others. Add a DNS node that serves it and run "
                     f"`node nameservers --address {address} --nodes ...` to record it, or take {address} out of the System DNS identity and run `node nameservers --address {address} --forget`")
     left = glue_wait_left(state, name, now)
     if left:
@@ -142,8 +134,6 @@ def plan_add(state: dict[str, Any], name: str, *, installed: set[str] | frozense
         steps += [PlanStep("release its endpoint", "the gateway binds the addresses and acknowledges them, then DNS publishes the PoP"),
                   PlanStep("wait until DNS publishes it and the platform zone is on the DNS primary")]
     elif role == "dns":
-        if (reason := dns_only_refusal(state, name)):
-            return _refuse(plan, reason)
         steps += [PlanStep(f"wait until {name} answers the platform zone with the same serial as a serving DNS node"),
                   PlanStep("leave ns1 and ns2 where they are", "the new node answers only the resolvers your routing or a nameserver change sends to it")]
     elif role == "hub":
@@ -197,7 +187,7 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
         return _refuse(plan, "A control node leaves through the `control` commands: `control switchover` first when it is active, then `control remove-standby`")
     for feature in ("monitoring", "logs"):
         if state["features"][feature].get("host") == name:
-            return _refuse(plan, f"{name} is the {feature} host. Move {feature} to another node first (configure-{feature})")
+            return _refuse(plan, f"{name} is the {feature} host. Move it to another node first: `monitoring move --member <node>`")
     if role == "usage":
         return _refuse(plan, f"{name} holds the usage database. Move usage to another database first (configure-database usage); Fleet does not move its data")
     if role == database_cluster.ROLE and database_cluster.active(state):
@@ -230,7 +220,7 @@ def plan_remove(state: dict[str, Any], name: str, *, journal: dict[str, Any] | N
             return _refuse(plan, reason)
         steps.append(PlanStep(f"check with the control plane that no platform nameserver or customer nameserver pair points at {name}", "withdraw it from any anycast route you run first"))
         for address in shared_addresses_of(state, name):
-            steps.append(PlanStep(f"check that at least {MINIMUM_SHARED_SERVERS} other DNS nodes still serve the shared address {address}", "Fleet does not withdraw the route; stop announcing it from this node yourself"))
+            steps.append(PlanStep(f"check that at least {MINIMUM_SHARED_SERVERS} other DNS nodes still serve the anycast address {address}", "Fleet does not withdraw the route; stop announcing it from this node yourself"))
     if role == "hub":
         steps += [PlanStep(f"stop listing {name} on the edges", "apply-config; each edge moves to its other hub or to the control region"),
                   PlanStep("wait one heartbeat interval so every edge has its new hub list")]
@@ -254,8 +244,6 @@ def plan_role(state: dict[str, Any], name: str, role: str, *, journal: dict[str,
         return _refuse(plan, f"{name} already has the role {role}")
     if (current, role) not in ROLE_CHANGES:
         return _refuse(plan, f"{current} to {role} is not a role change Fleet makes in place: remove {name} and add a new node with the role {role}")
-    if role == "dns" and (reason := dns_only_refusal(state, name)):
-        return _refuse(plan, reason)
     steps: list[PlanStep] = []
     if current in EDGE_ROLES:
         if not _enabled(state, EDGE_ROLES, without=name):

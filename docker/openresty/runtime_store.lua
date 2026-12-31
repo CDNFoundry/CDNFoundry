@@ -148,40 +148,47 @@ function Store:cell_meta(cell)
     return meta
 end
 
+-- Every record read returns the value, an error, the record's digest and whether it is still the known one. A caller
+-- that kept the value of a record passes its digest: when the store still holds the same, nothing is read or decoded.
+
 -- The host record of one cell. nil without an error means the cell does not serve the name; an error means a
 -- record exists but cannot be trusted, and the caller keeps what it has.
-function Store:host(cell, hostname)
+function Store:host(cell, hostname, known)
     local txn, err = begin(self)
     if not txn then return nil, err end
     local expected, index_err = read(self, txn, "index:" .. cell, hostname)
+    local unchanged = expected ~= nil and expected == known
     local record, record_err
-    if expected then record, record_err = read(self, txn, "hosts", hostname) end
+    if expected and not unchanged then record, record_err = read(self, txn, "hosts", hostname) end
     finish(txn)
     if index_err or record_err then return nil, index_err or record_err end
     if not expected then return nil end
+    if unchanged then return nil, nil, expected, true end
     if not record then return nil, "host " .. hostname .. ": index names a record that is missing" end
     if record:sub(1, DIGEST_BYTES) ~= expected then return nil, "host " .. hostname .. ": record differs from the cell index" end
-    return decoded_record("hosts", hostname, record)
+    local value, decode_err = decoded_record("hosts", hostname, record)
+    return value, decode_err, expected
 end
 
-function Store:certificate(id)
+local function shared_record(self, name, id, known)
     local txn, err = begin(self)
     if not txn then return nil, err end
-    local record, read_err = read(self, txn, "certs", id)
+    local record, read_err = read(self, txn, name, id)
     finish(txn)
     if read_err then return nil, read_err end
     if not record then return nil end
-    return decoded_record("certs", id, record)
+    local digest = record:sub(1, DIGEST_BYTES)
+    if digest == known then return nil, nil, digest, true end
+    local value, decode_err = decoded_record(name, id, record)
+    return value, decode_err, digest
 end
 
-function Store:ip_list(id)
-    local txn, err = begin(self)
-    if not txn then return nil, err end
-    local record, read_err = read(self, txn, "lists", id)
-    finish(txn)
-    if read_err then return nil, read_err end
-    if not record then return nil end
-    return decoded_record("lists", id, record)
+function Store:certificate(id, known)
+    return shared_record(self, "certs", id, known)
+end
+
+function Store:ip_list(id, known)
+    return shared_record(self, "lists", id, known)
 end
 
 -- Big-endian unsigned integer of 8 bytes. Purge sequences and cache epochs stay far below 2^53.

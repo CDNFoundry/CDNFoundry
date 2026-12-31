@@ -56,7 +56,7 @@ def http(edge: str, method: str = "GET", path: str = "/", source: str = CLIENT, 
 
 def seed_of(edge: str, source: str = CLIENT) -> tuple[str, int]:
     status, headers, page = http(edge, source=source)
-    assert status == 403 and "Checking your browser" in page, f"{edge} did not challenge {source}: {status} {page[:160]}"
+    assert status == 403 and "Please be patient" in page, f"{edge} did not challenge {source}: {status} {page[:160]}"
     return re.search(r'var seed="([^"]+)"', page).group(1), int(re.search(r",bits=(\d+),", page).group(1))
 
 
@@ -111,13 +111,13 @@ def main() -> None:
         issued_a = solved_token("edge-a")
         assert http("edge-b")[0] == 403, "edge B stopped challenging without a token"
         status, _, page = http("edge-b", cookie=issued_a)
-        assert status != 403 and "Checking your browser" not in page, f"edge B refused a token that edge A issued: {status}"
+        assert status != 403 and "Please be patient" not in page, f"edge B refused a token that edge A issued: {status}"
         results["a_to_b"] = status
 
         # 2. And the other way: solved on edge B, accepted on edge A.
         issued_b = solved_token("edge-b")
         status, _, page = http("edge-a", cookie=issued_b)
-        assert status != 403 and "Checking your browser" not in page, f"edge A refused a token that edge B issued: {status}"
+        assert status != 403 and "Please be patient" not in page, f"edge A refused a token that edge B issued: {status}"
         results["b_to_a"] = status
 
         # 3. Each token carries the key that signed it, and both edges signed with the same one.

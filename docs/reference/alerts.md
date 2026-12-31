@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 106 alerts.
+There are 112 alerts.
 
 ## Team: noc
 
@@ -42,6 +42,7 @@ There are 106 alerts.
 | `UploadScannerUnavailable` | critical | 5m | An edge that offers upload scanning has no working scanner, so protected uploads are refused | [Runbook](../operations/runbooks.md#upload-scanner-unavailable) | Security overview |
 | `AcmeIssuanceFailing` | warning | 15m | Managed certificate orders are failing as often as they succeed | [Runbook](../operations/runbooks.md#acme-failure) | TLS posture |
 | `CellRulesetDiffers` | warning | 2m | A cell runs a WAF engine or rule set that differs from the pinned version, or does not report it | [Runbook](../operations/runbooks.md#cell-ruleset-differs) | Config & purge propagation |
+| `CellStoreRecordsRefused` | warning | 5m | A cell refused records of its runtime store, or could not read it | [Runbook](../operations/runbooks.md#runtime-store-records-refused) | PoP fleet |
 | `DNSLightningStreamLag` | warning | 3m | A DNS node is more than a minute behind the newest zone snapshot of the DNS primary | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `DnsSerialPropagationSlow` | warning | 2m | A DNS deployment has waited over five minutes to reach its desired serial | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `EdgeCacheHitCollapse` | warning | 15m | The cache hit ratio fell below half of its value at the same time yesterday | [Runbook](../operations/runbooks.md#cache-hit-collapse) | Cache |
@@ -53,6 +54,8 @@ There are 106 alerts.
 | `EdgeOriginFailureRatioHigh` | warning | 5m | More than 10 percent of requests that reached an origin failed there | [Runbook](../operations/runbooks.md#origin-failure) | Origin health |
 | `EdgePop5xxRatioHigh` | warning | 5m | More than 10 percent of one PoP's responses are 5xx | [Runbook](../operations/runbooks.md#edge-5xx-ratio-high) | PoP detail |
 | `EdgeRouteWithdrawn` | warning | 5m | An edge host has asked its route speaker to withdraw the site for over five minutes | [Runbook](../operations/runbooks.md#edge-route-withdrawn) | PoP fleet |
+| `EdgeStoreNearlyFull` | warning | 15m | The runtime store of an edge host is over 80 percent of its map or volume size; a full store refuses writes | [Runbook](../operations/runbooks.md#runtime-store-nearly-full) | PoP fleet |
+| `EdgeStoreWriteFailing` | warning | 10m | The last write to the runtime store of an edge host was refused and none has succeeded for ten minutes, so the host keeps serving what it had | [Runbook](../operations/runbooks.md#runtime-store-writes-failing) | PoP fleet |
 | `PacketFilterNotAttached` | warning | 10m | A host that should run the packet filter has none attached, or its loader stopped reporting | [Runbook](../operations/runbooks.md#packet-filter-not-attached) | Hosts and containers |
 | `SLOBurnDnsAnswerSlow` | warning | 15m | DNS answer success is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#dns-answer-burn) | SLOs |
 | `SLOBurnEdge5xxSlow` | warning | 15m | Edge 5xx ratio is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-5xx-burn) | SLOs |
@@ -71,6 +74,8 @@ There are 106 alerts.
 | `ControlPlaneMetricsUnavailable` | critical | 2m | CDNFoundry operational metrics are unavailable | [Runbook](../operations/runbooks.md#control-plane-metrics-unavailable) | Control plane |
 | `ControlSecretFingerprintMismatch` | critical | 5m | The control nodes do not hold the same shared secrets | [Runbook](../operations/runbooks.md#control-node-lost) | Control plane |
 | `ControlStandbyNotStreaming` | critical | 5m | The standby control node is not streaming PostgreSQL from the active node | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
+| `DatabaseLogStorageStopped` | critical | 5m | The control database log is not reaching the backup repository, so recent minutes cannot be restored | [Runbook](../operations/runbooks.md#database-log-storage) | Backups and recovery |
+| `DatabaseTrialRestoreFailed` | critical | 5m | The last trial restore of the control database failed | [Runbook](../operations/runbooks.md#database-trial-restore) | Backups and recovery |
 | `EdgeIdentityCertificateExpiring` | critical | 10m | An edge identity certificate expires within 30 days and has not been renewed | [Runbook](../operations/runbooks.md#edge-identity-certificate-expiring) | PoP fleet |
 | `HostClockDrift` | critical | 2m | A CDNFoundry host clock offset exceeds five seconds | [Runbook](../operations/runbooks.md#host-clock) | Hosts and containers |
 | `HostClockUnsynchronized` | critical | 2m | A CDNFoundry host clock is not synchronized | [Runbook](../operations/runbooks.md#host-clock) | Hosts and containers |
@@ -90,6 +95,7 @@ There are 106 alerts.
 | `ControlPlaneMetricsSnapshotStale` | warning | 5m | The control-plane health gauges have not been refreshed for over five minutes, so alerts built on them may be reading old values | [Runbook](../operations/runbooks.md#metrics-snapshot-stale) | Control plane |
 | `ControlReplicationLagHigh` | warning | 2m | Control database replication lag exceeds ten seconds | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
 | `ControlValkeyReplicationBroken` | warning | 5m | The Valkey replica is not linked to the active node | [Runbook](../operations/runbooks.md#control-node-lost) | Data stores |
+| `DatabaseBackupCopyStale` | warning | 15m | The newest backup of the control database in the repository is over three hours old | [Runbook](../operations/runbooks.md#database-backup-copy) | Backups and recovery |
 | `EdgeGatewayCandidateRejected` | warning | 1m | An edge gateway rejected a routing-map candidate and retained its last valid map | [Runbook](../operations/runbooks.md#gateway-candidate-rejected) | PoP detail |
 | `EdgeMissingControlAddresses` | warning | 15m | At least one PoP has not reported the current control address list | [Runbook](../operations/runbooks.md#control-node-lost) | PoP fleet |
 | `FleetRolloutPaused` | warning | 1m | A fleet rollout paused on a safety threshold | [Runbook](../operations/runbooks.md#paused-fleet-rollout) | Fleet and rollouts |

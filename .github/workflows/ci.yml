@@ -292,6 +292,8 @@ jobs:
         run: python3 tests/e2e/request_rules.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Qualify the shared cache of a PoP with three real edge hosts
         run: CDNF_PEER_RUNTIME_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci python3 tests/e2e/peer_cache.py
+      - name: Qualify the regional cache tier with 150 simulated PoPs
+        run: CDNF_TIER_RUNTIME_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci python3 tests/e2e/cache_tier.py
       - name: Qualify edge serving without Vector DNS
         run: python3 tests/e2e/edge_telemetry_startup.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Qualify one request count across raw rows, rollups, analytics, export, Log Push and Grafana
@@ -328,6 +330,8 @@ jobs:
         run: python3 tests/e2e/caddy_ingress.py
       - name: Qualify uploaded certificate chains with real TLS clients
         run: python3 tests/e2e/uploaded_tls.py --core-image cdnfoundry/core:ci --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
+      - name: Qualify OTLP export against a real OpenTelemetry Collector
+        run: python3 tests/e2e/otlp_export.py --core-image cdnfoundry/core:ci
       - name: Smoke-test the read-only core image
         shell: bash
         run: |
@@ -356,7 +360,7 @@ jobs:
   backend-e2e:
     name: Backend and runtime E2E
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare disposable runner space for source image builds
@@ -889,9 +893,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          notes="docs/operations/releases/${TAG}.md"
-          test -f "${notes}" || { echo "Missing ${notes}; every release tag needs its release notes." >&2; exit 1; }
-          awk '/^---$/ { count++; next } count >= 2' "${notes}" > release-notes.md
+          python3 scripts/ci/release_notes.py "${TAG}" > release-notes.md
           if gh release view "${TAG}" > /dev/null 2>&1; then
             echo "Release ${TAG} already exists."
             exit 0

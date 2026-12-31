@@ -144,6 +144,7 @@ const handbook = [
       { text: 'Overview, operations, assistant', link: '/handbook/admin/overview-and-operations' },
       { text: 'Domains', link: '/handbook/admin/domains' },
       { text: 'Monitoring', link: '/handbook/admin/monitoring' },
+      { text: 'Internet', link: '/handbook/admin/internet' },
       { text: 'Infrastructure', link: '/handbook/admin/infrastructure' },
       { text: 'Security and access', link: '/handbook/admin/security-and-access' },
       { text: 'Settings', link: '/handbook/admin/settings' }
@@ -186,8 +187,11 @@ const guides = [
       { text: 'Upload scanning', link: '/guides/upload-scanning' },
       { text: 'Analytics and usage', link: '/guides/analytics' },
       { text: 'Request logs', link: '/guides/logs' },
+      { text: 'Investigate', link: '/guides/investigate' },
+      { text: 'Internet Intelligence', link: '/guides/internet-intelligence' },
       { text: 'Notifications', link: '/guides/notifications' },
       { text: 'Log push', link: '/guides/log-push' },
+      { text: 'Connect OpenTelemetry tools', link: '/guides/opentelemetry' },
       { text: 'Assistant', link: '/guides/assistant' }
     ]
   }
@@ -225,6 +229,7 @@ const operate = [
       { text: 'Operations index', link: '/operations/' },
       { text: 'Production best practices', link: '/operations/production-best-practices' },
       { text: 'Backup and recovery', link: '/operations/backup-and-recovery' },
+      { text: 'Return the database to any minute', link: '/operations/database-recovery' },
       { text: 'Control-plane high availability', link: '/operations/control-plane-high-availability' },
       { text: 'Set up HA step by step', link: '/operations/set-up-control-plane-ha' },
       { text: 'How nodes connect', link: '/operations/node-connections' },
@@ -233,6 +238,7 @@ const operate = [
       { text: 'Database failover and pooling', link: '/operations/database-failover' },
       { text: 'Scaling', link: '/operations/scaling' },
       { text: 'One cache per PoP', link: '/operations/peer-cache' },
+      { text: 'Regional cache tier', link: '/operations/cache-tier' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
       { text: 'Protection from mistakes', link: '/operations/safeguards' },
@@ -265,6 +271,7 @@ const operate = [
       { text: 'The object store', link: '/operations/object-store' },
       { text: 'Run a regional hub', link: '/operations/regional-hubs' },
       { text: 'Add, remove, or re-role a node', link: '/operations/node-changes' },
+      { text: 'Choose and build a topology', link: '/operations/choose-and-build-a-topology' },
       { text: 'Review your topology', link: '/operations/review-your-topology' },
       { text: 'Software supply chain', link: '/operations/software-supply-chain' },
       { text: 'Production qualification', link: '/operations/production-qualification' },
@@ -301,6 +308,7 @@ const reference = [
       { text: 'Reference index', link: '/reference/' },
       { text: 'Configuration', link: '/reference/configuration' },
       { text: 'Platform settings', link: '/reference/platform-settings' },
+      { text: 'Optional features', link: '/reference/optional-features' },
       { text: 'Services and ports', link: '/reference/services-and-ports' },
       { text: 'DNS records', link: '/reference/dns-records' },
       { text: 'Firewall rules', link: '/reference/security-rules' },
@@ -313,6 +321,7 @@ const reference = [
       { text: 'Telemetry schema', link: '/reference/telemetry-schema' },
       { text: 'Grafana dashboards', link: '/reference/grafana-dashboards' },
       { text: 'Alerts', link: '/reference/alerts' },
+      { text: 'Virtual patch list', link: '/reference/virtual-patches' },
       { text: 'Glossary', link: '/reference/glossary' }
     ]
   },

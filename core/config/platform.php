@@ -62,7 +62,7 @@ return [
                 'tls_expiry_alert_days' => ['type' => 'integer', 'label' => 'Expiry warning (days)', 'default' => 14, 'description' => 'Active certificates that expire inside this window raise the expiring-certificates warning and alert.', 'rules' => ['required', 'integer', 'between:1,60']],
                 'acme_authorities' => ['type' => 'choice_list', 'label' => 'Certificate authorities', 'default' => ['primary'], 'description' => 'Authorities that may issue managed certificates, tried in the order primary, ZeroSSL, Google Trust Services. When one fails or its order budget is spent, the next one issues. ZeroSSL and Google Trust Services need an external account binding in the control plane environment; one without it is skipped.', 'rules' => ['required', 'array', 'min:1', 'max:3'], 'options' => ['primary' => 'Primary (the configured ACME directory, Let\'s Encrypt by default)', 'zerossl' => 'ZeroSSL', 'google' => 'Google Trust Services']],
                 'acme_accounts_per_authority' => ['type' => 'integer', 'label' => 'Accounts per authority', 'default' => 1, 'description' => 'Each authority counts orders per account, so more accounts raise the hourly total. Domains are spread over the accounts by a stable hash.', 'rules' => ['required', 'integer', 'between:1,10']],
-                'acme_ari_enabled' => ['type' => 'boolean', 'label' => 'Use ACME renewal information', 'default' => false, 'description' => 'Ask the authority when to renew each certificate (RFC 9773) and renew inside the window it suggests. An authority that offers none uses the renewal window below.', 'rules' => ['required', 'boolean']],
+                'acme_ari_enabled' => ['type' => 'boolean', 'label' => 'Use ACME renewal information', 'default' => true, 'description' => 'Ask the authority when to renew each certificate (RFC 9773) and renew inside the window it suggests. An authority that offers none uses the renewal window below.', 'rules' => ['required', 'boolean']],
                 'acme_renewal_window_days' => ['type' => 'integer', 'label' => 'Renewal spread window (days)', 'default' => 0, 'description' => 'Renewals start when a certificate is the renew-before number of days from expiry and are spread over this many days after that. The spread is capped so no certificate waits closer than 7 days to expiry. 0 renews every certificate as soon as it enters the renew-before window.', 'rules' => ['required', 'integer', 'between:0,23']],
                 'tls_shared_key_sealing' => ['type' => 'boolean', 'label' => 'Seal certificate keys once per certificate', 'default' => false, 'description' => 'Seal each private key once to a rotated key that every enrolled host can open, instead of once per host. Hosts that predate the feature keep receiving per-host envelopes. Revoking or removing a host rotates the key.', 'rules' => ['required', 'boolean']],
                 'tls_key_epoch_rotation_days' => ['type' => 'integer', 'label' => 'Shared key rotation (days)', 'default' => 30, 'description' => 'How often the shared sealing key is replaced while sealing is on. Certificates move to the new key the next time a host fetches them.', 'rules' => ['required', 'integer', 'between:1,365']],
@@ -153,7 +153,7 @@ return [
             'label' => 'Notifications',
             'description' => 'Delivery limits for Telegram, Discord, Slack, and webhook notifications sent by the notifier. Administrator channels always work; this group governs domain-user channels and bounds.',
             'fields' => [
-                'domain_user_channels' => ['type' => 'boolean', 'label' => 'Domain users can add notification channels', 'default' => false, 'description' => 'When on, a domain user adds Telegram, Discord, or Slack channels and receives events for assigned domains only. When off, existing user channels stop sending and are kept.', 'rules' => ['required', 'boolean']],
+                'domain_user_channels' => ['type' => 'boolean', 'label' => 'Domain users can add notification channels', 'default' => true, 'description' => 'When on, a domain user adds Telegram, Discord, or Slack channels and receives events for assigned domains only. When off, existing user channels stop sending and are kept.', 'rules' => ['required', 'boolean']],
                 'max_channels_per_user' => ['type' => 'integer', 'label' => 'Channels per user', 'default' => 5, 'description' => 'Maximum notification channels one domain user may keep.', 'rules' => ['required', 'integer', 'between:1,20']],
                 'max_platform_channels' => ['type' => 'integer', 'label' => 'Platform channels', 'default' => 20, 'description' => 'Maximum administrator channels for the whole platform.', 'rules' => ['required', 'integer', 'between:1,100']],
                 'channel_messages_per_minute' => ['type' => 'integer', 'label' => 'Messages per channel per minute', 'default' => 6, 'description' => 'Further events inside the minute are merged into one digest message sent when the minute ends.', 'rules' => ['required', 'integer', 'between:1,60']],
@@ -174,11 +174,46 @@ return [
                 'enabled' => ['type' => 'boolean', 'label' => 'Request logs are available', 'default' => true, 'description' => 'When off, the Request logs page is hidden in both panels, the request log API and exports answer 403, and exports that are waiting fail. Stored events, log push and the other logs are not affected.', 'rules' => ['required', 'boolean']],
             ],
         ],
+        'investigate' => [
+            'label' => 'Investigate',
+            'description' => 'One search for an address, network, AS number, domain, URL or request ID. It reads stored data and changes no traffic.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Investigate is available', 'default' => true, 'description' => 'When off, the Investigate page is hidden in both panels and its API answers 403.', 'rules' => ['required', 'boolean']],
+                'searches_per_minute' => ['type' => 'integer', 'label' => 'Searches per user per minute', 'default' => 20, 'description' => 'Each search reads several parts of the stored events. A search over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,120']],
+                'outside_lookups' => ['type' => 'boolean', 'label' => 'Outside domain lookups', 'default' => true, 'description' => 'When on, a user can ask for the registration, DNS and certificate details of a domain. The domain name is sent to DNS, to the registry of its ending and to crt.sh.', 'rules' => ['required', 'boolean']],
+                'lookups_per_minute' => ['type' => 'integer', 'label' => 'Outside lookups per user per minute', 'default' => 5, 'description' => 'The platform as a whole runs at most 30 a minute, to stay polite to the outside services.', 'rules' => ['required', 'integer', 'between:1,30']],
+            ],
+        ],
+        'internet' => [
+            'label' => 'Internet Intelligence',
+            'description' => 'Measures watched addresses from the edges, and shows how the Internet routes them and who holds them. It changes no traffic.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Internet Intelligence is available', 'default' => true, 'description' => 'When on, edges with an origin check worker measure the addresses an administrator watches or asks about. When off, its pages are hidden, its API answers 403 and nothing is measured. Stored results are kept until their age limit.', 'rules' => ['required', 'boolean']],
+                'public_sources' => ['type' => 'boolean', 'label' => 'Read public routing and registry data', 'default' => true, 'description' => 'When on, the watched or searched address, network, AS number or domain is sent to RIPEstat, RouteViews, IANA and the registry that holds it. No key or account is used.', 'rules' => ['required', 'boolean']],
+                'probes_per_target' => ['type' => 'integer', 'label' => 'Edges per target', 'default' => 3, 'description' => 'How many edges measure one target, chosen from different places. The same edges are kept, so results stay comparable. One edge alone can never confirm where a problem is.', 'rules' => ['required', 'integer', 'between:1,6']],
+                'requests_per_minute' => ['type' => 'integer', 'label' => 'Lookups and measurements per administrator per minute', 'default' => 10, 'description' => 'A request over the limit answers 429.', 'rules' => ['required', 'integer', 'between:1,60']],
+                'public_questions_per_day' => ['type' => 'integer', 'label' => 'Questions to public sources per day', 'default' => 500, 'description' => 'The whole platform together. Routing is read at most hourly, and less often when many targets share this number.', 'rules' => ['required', 'integer', 'between:50,1000']],
+                'confirm_rounds' => ['type' => 'integer', 'label' => 'Rounds before an incident opens', 'default' => 2, 'description' => 'An edge must see the same problem this many times in a row. One observation never opens an incident.', 'rules' => ['required', 'integer', 'between:2,10']],
+                'retention_days' => ['type' => 'integer', 'label' => 'History kept (days)', 'default' => 30, 'description' => 'Measurements, routing changes and recovered incidents older than this are deleted once a day.', 'rules' => ['required', 'integer', 'between:1,90']],
+            ],
+        ],
+        'threat_lists' => [
+            'label' => 'Public threat lists',
+            'description' => 'Lists downloaded to this platform and compared locally, so no searched value or visitor address is sent to a list provider. They label results. A visitor is acted on only when actions are on here and a domain chose one.',
+            'fields' => [
+                'tor_exits' => ['type' => 'boolean', 'label' => 'Tor exit relays (Tor Project, CC0)', 'default' => true, 'description' => 'Downloaded from onionoo.torproject.org every 6 hours.', 'rules' => ['required', 'boolean']],
+                'spamhaus_drop' => ['type' => 'boolean', 'label' => 'Spamhaus DROP (hijacked and criminal networks)', 'default' => false, 'description' => 'Downloaded from spamhaus.org once a day, under the DROP terms, with credit to The Spamhaus Project.', 'rules' => ['required', 'boolean']],
+                'phishing_database' => ['type' => 'boolean', 'label' => 'Phishing.Database (phishing domains and links, MIT)', 'default' => false, 'description' => 'Downloaded from phish.co.za once a day, about 15 MB and 450,000 entries kept in the control database.', 'rules' => ['required', 'boolean']],
+                'edge_actions' => ['type' => 'boolean', 'label' => 'Let domains act on listed networks', 'default' => false, 'description' => 'Sends the Spamhaus DROP networks to the edges, so each domain can choose to log, challenge or block visitors from them. When off, every such action stops within a few minutes.', 'rules' => ['required', 'boolean']],
+                'stale_after_hours' => ['type' => 'integer', 'label' => 'List stale threshold (hours)', 'default' => 72, 'description' => 'A list whose last successful download is older than this is marked as old. It still labels results, and the edges stop acting on it, counted in whole days.', 'rules' => ['required', 'integer', 'between:12,720']],
+            ],
+        ],
         'log_push' => [
             'label' => 'Log push',
             'description' => 'Lets domain users send the logs of their own domains to an endpoint they control. Central platform logs are not affected.',
             'fields' => [
-                'domain_user_log_push' => ['type' => 'boolean', 'label' => 'Domain users can push logs to their own endpoint', 'default' => false, 'description' => 'When off, every push stops within a minute and the destinations are kept.', 'rules' => ['required', 'boolean']],
+                'domain_user_log_push' => ['type' => 'boolean', 'label' => 'Domain users can push logs to their own endpoint', 'default' => true, 'description' => 'When off, every push stops within a minute and the destinations are kept.', 'rules' => ['required', 'boolean']],
+                'otlp_export' => ['type' => 'boolean', 'label' => 'Domain users can add OpenTelemetry destinations', 'default' => true, 'description' => 'Allows OTLP over HTTPS as a destination type. Domain users also need the switch above. When off, OTLP destinations are kept and stop within a minute.', 'rules' => ['required', 'boolean']],
                 'max_destinations_per_domain' => ['type' => 'integer', 'label' => 'Destinations per domain', 'default' => 2, 'description' => 'Maximum log push destinations one domain may have.', 'rules' => ['required', 'integer', 'between:1,5']],
                 'max_destinations' => ['type' => 'integer', 'label' => 'Destinations on the platform', 'default' => 2000, 'description' => 'Maximum log push destinations across all domains. It bounds the worker time spent each minute.', 'rules' => ['required', 'integer', 'between:1,20000']],
                 'batch_rows' => ['type' => 'integer', 'label' => 'Rows per batch', 'default' => 5000, 'description' => 'Maximum rows in one delivery. A batch is compressed before it is sent.', 'rules' => ['required', 'integer', 'between:100,50000']],
@@ -186,6 +221,13 @@ return [
                 'ingest_margin_seconds' => ['type' => 'integer', 'label' => 'Ingest margin', 'default' => 30, 'description' => 'Seconds each run leaves for rows still on their way into ClickHouse. A larger margin delays delivery by as much.', 'rules' => ['required', 'integer', 'between:5,600']],
                 'late_lookback_minutes' => ['type' => 'integer', 'label' => 'Late row lookback', 'default' => 15, 'description' => 'How far behind a destination\'s position a row that reached ClickHouse late is still sent. Later rows are counted as missed on the destination.', 'rules' => ['required', 'integer', 'between:1,1440']],
                 'failure_notify_after' => ['type' => 'integer', 'label' => 'Notify after failures', 'default' => 5, 'description' => 'A destination that fails this many deliveries in a row sends one "log push failing" notification.', 'rules' => ['required', 'integer', 'between:1,100']],
+            ],
+        ],
+        'dns_records' => [
+            'label' => 'DNS records',
+            'description' => 'Which names a DNS record may have.',
+            'fields' => [
+                'wildcard_records' => ['type' => 'boolean', 'label' => 'Wildcard records', 'default' => true, 'description' => 'Allows names that start with *, such as *.example.com, which answer every name below that point that has no record of its own. A proxied wildcard serves one label only. Turning it off refuses new and changed wildcard records. Existing ones keep serving and can be deleted.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'account_limits' => [
@@ -210,7 +252,7 @@ return [
                 'confirmation_minutes' => ['type' => 'integer', 'label' => 'A confirmation lasts (minutes)', 'default' => 10, 'description' => 'How long after entering the password or code a dangerous action runs without asking again.', 'rules' => ['required', 'integer', 'between:1,60']],
                 'tokens_run_dangerous_actions' => ['type' => 'boolean', 'label' => 'API tokens may run dangerous actions', 'default' => true, 'description' => 'When off, no API token can run a dangerous action; an administrator does it in the panel.', 'rules' => ['required', 'boolean']],
                 'backup_protection_days' => ['type' => 'integer', 'label' => 'Backup protection (days)', 'default' => 0, 'description' => 'A backup younger than this cannot be deleted from the panel or the API, and pruning keeps it. 0 protects nothing.', 'rules' => ['required', 'integer', 'between:0,3650']],
-                'export_audit_entries' => ['type' => 'boolean', 'label' => 'Copy audit entries to the operational logs', 'default' => false, 'description' => 'Writes each audit entry, with its chain position and hash and without addresses or details, to the application log, so that the log path keeps a copy outside the control database.', 'rules' => ['required', 'boolean']],
+                'export_audit_entries' => ['type' => 'boolean', 'label' => 'Copy audit entries to the operational logs', 'default' => true, 'description' => 'Writes each audit entry, with its chain position and hash and without addresses or details, to the application log, so that the log path keeps a copy outside the control database.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'rate_limits' => [
@@ -230,7 +272,7 @@ return [
             'label' => 'Edge runtime',
             'description' => 'Bounds controlling edge health, placement transitions, and generated artifacts.',
             'fields' => [
-                'heartbeat_fresh_seconds' => ['type' => 'integer', 'label' => 'Heartbeat freshness (seconds)', 'default' => 45, 'description' => 'An edge is routable only while its most recent authenticated heartbeat is within this window.', 'rules' => ['required', 'integer', 'between:10,300']],
+                'heartbeat_fresh_seconds' => ['type' => 'integer', 'label' => 'Heartbeat freshness (seconds)', 'default' => 45, 'description' => 'An edge whose last heartbeat is older than this is shown as stale and gets no new origin tests or nameserver checks. Silence alone never takes it out of DNS.', 'rules' => ['required', 'integer', 'between:10,300']],
                 'placement_drain_seconds' => ['type' => 'integer', 'label' => 'Placement drain time (seconds)', 'default' => 300, 'description' => 'Minimum overlap after a target placement is active before the previous placement may drain.', 'rules' => ['required', 'integer', 'between:30,86400']],
                 'promotion_quorum_percent' => ['type' => 'integer', 'label' => 'Promotion quorum (percent)', 'default' => 100, 'description' => 'Share of healthy participating PoPs that must acknowledge a placement before it is promoted. At least one always must.', 'rules' => ['required', 'integer', 'between:1,100']],
                 'promotion_grace_seconds' => ['type' => 'integer', 'label' => 'Promotion grace (seconds)', 'default' => 120, 'description' => 'After this long in deploying, a PoP that has not acknowledged is lagging: it stops counting toward the quorum and catches up on its own.', 'rules' => ['required', 'integer', 'between:30,3600']],
@@ -243,9 +285,11 @@ return [
         ],
         'change_log' => [
             'label' => 'Change log',
-            'description' => 'How the platform writes every domain to the change log again when the record format changes.',
+            'description' => 'Full snapshots, retention, and how the platform writes every domain to the change log again when the record format changes.',
             'fields' => [
                 'recompile_chunk_domains' => ['type' => 'integer', 'label' => 'Recompile chunk (domains)', 'default' => 1000, 'description' => 'Domains one job compiles and writes to the change log in one batch when the record format changes. A larger chunk finishes sooner and holds the log writer longer; a smaller one spreads the work over more workers.', 'rules' => ['required', 'integer', 'between:500,2000']],
+                'snapshots_enabled' => ['type' => 'boolean', 'label' => 'Write full snapshots', 'default' => false, 'description' => 'Every 6 hours, and after many changes, write a signed list of every object of the change log at one sequence. A new or far-behind host loads it and then reads only what changed after it. Off by default.', 'rules' => ['required', 'boolean']],
+                'retention_enabled' => ['type' => 'boolean', 'label' => 'Remove old change log entries', 'default' => false, 'description' => 'Keep the last 3 revisions of each object and remove older entries that no reader needs: nothing newer than the older of the two kept snapshots or than the position of a connected host. Needs full snapshots. Turn it on only after every edge agent and hub runs a release that loads snapshots. Off by default.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'purge_log' => [
@@ -267,15 +311,37 @@ return [
         ],
         'origin_monitoring' => [
             'label' => 'Active origin monitoring',
-            'description' => 'Scheduled health checks of proxied origins from a few representative edges. A check never replaces the passive failure detection and failover that traffic already drives. It is off for new installations.',
+            'description' => 'Scheduled health checks of proxied origins from a few representative edges. A check never replaces the passive failure detection and failover that traffic already drives. An origin is checked only when its record asks for it.',
             'fields' => [
-                'enabled' => ['type' => 'boolean', 'label' => 'Monitor origins actively', 'default' => false, 'description' => 'When off, no check is scheduled, queued checks are cancelled, no probe leaves an edge, and each origin shows Health check disabled. It overrides every domain and origin setting. Passive detection and failover are not affected.', 'rules' => ['required', 'boolean']],
+                'enabled' => ['type' => 'boolean', 'label' => 'Monitor origins actively', 'default' => true, 'description' => 'When off, no check is scheduled, queued checks are cancelled, no probe leaves an edge, and each origin shows Health check disabled. It overrides every domain and origin setting. Passive detection and failover are not affected.', 'rules' => ['required', 'boolean']],
                 'minimum_interval_seconds' => ['type' => 'integer', 'label' => 'Shortest check interval', 'default' => 60, 'description' => 'The shortest time between two scheduled checks of one origin. An origin that asks for less is checked at this interval. Nothing below 30 seconds is accepted.', 'rules' => ['required', 'integer', 'between:30,3600']],
                 'max_representatives' => ['type' => 'integer', 'label' => 'Representative edges per origin', 'default' => 3, 'description' => 'How many edges, each from a different probe group, check one origin. More edges do not mean more checks per edge: the number never grows with the fleet.', 'rules' => ['required', 'integer', 'between:1,5']],
-                'manual_tests_when_off' => ['type' => 'boolean', 'label' => 'Allow manual tests while monitoring is off', 'default' => false, 'description' => 'When off, a manual origin test is refused while active monitoring is off. A manual test is one probe from one edge, at most one per origin every 30 seconds.', 'rules' => ['required', 'boolean']],
+                'manual_tests_when_off' => ['type' => 'boolean', 'label' => 'Allow manual tests while monitoring is off', 'default' => true, 'description' => 'When off, a manual origin test is refused while active monitoring is off. A manual test is one probe from one edge, at most one per origin every 30 seconds.', 'rules' => ['required', 'boolean']],
                 'domain_probes_per_minute' => ['type' => 'integer', 'label' => 'Probes per domain per minute', 'default' => 300, 'description' => 'The most probes the origins of one domain may start in a minute. A check over the limit is skipped and tried again on the next run.', 'rules' => ['required', 'integer', 'between:1,10000']],
                 'account_probes_per_minute' => ['type' => 'integer', 'label' => 'Probes per account per minute', 'default' => 300, 'description' => 'The most probes the origins of all the domains of one account may start in a minute. Creating more domains adds no capacity. A check over the limit is skipped and tried again on the next run.', 'rules' => ['required', 'integer', 'between:1,100000']],
                 'worker_slot_seconds_per_minute' => ['type' => 'integer', 'label' => 'Worker budget per minute (slot-seconds)', 'default' => 240, 'description' => 'How much probe time one edge worker may be given in a minute. A probe is charged its measured time; a failing one is charged the full 5 second timeout, so 240 allows 48 dead origins a minute. A worker over its budget is skipped and another worker in the same group is chosen.', 'rules' => ['required', 'integer', 'between:10,3600']],
+            ],
+        ],
+        'crawlers' => [
+            'label' => 'Verified crawlers',
+            'description' => 'Recognizes real search and AI crawlers by their address. The platform downloads the address lists the operators publish and sends them to the edges. It is off for new installations, and each domain then chooses for itself.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Verify crawlers', 'default' => true, 'description' => 'When off, no list is downloaded, edges receive an empty data set, and every domain behaves as if it had not chosen anything.', 'rules' => ['required', 'boolean']],
+                'stale_after_days' => ['type' => 'integer', 'label' => 'List is stale after (days)', 'default' => 7, 'description' => 'A list that could not be read for this long no longer marks a visitor as a false crawler. It still recognizes real crawlers, and it never blocks anyone by being old.', 'rules' => ['required', 'integer', 'between:1,30']],
+            ],
+        ],
+        'virtual_patches' => [
+            'label' => 'Virtual patches',
+            'description' => 'Narrow rules that stop requests exploiting one known vulnerability (CVE) before the application is updated. The rules ship with each release. It is off for new installations, and each domain then chooses for itself.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Offer virtual patches', 'default' => true, 'description' => 'When off, no patch runs on any domain, whatever the domain chose. Turning it off stops every patch once the edges receive the new configuration.', 'rules' => ['required', 'boolean']],
+            ],
+        ],
+        'load_balancing' => [
+            'label' => 'Origin pools (LB)',
+            'description' => 'Lets a proxied hostname spread requests over pools of origins. Turning it off makes every hostname use its own origin again and keeps the pools.',
+            'fields' => [
+                'enabled' => ['type' => 'boolean', 'label' => 'Offer origin pools (LB)', 'default' => true, 'description' => 'Lets a domain spread the requests of one hostname over several origins, as a load balancer does. When off, no pool can be created or assigned, and edges receive no pools.', 'rules' => ['required', 'boolean']],
             ],
         ],
         'public_headers' => [
@@ -289,7 +355,7 @@ return [
                 ],
                 'prefix' => ['type' => 'text', 'label' => 'Header prefix', 'default' => 'cdnf-', 'placeholder' => 'edge-', 'description' => 'Lowercase words joined by hyphens, ending in a hyphen. With edge- the headers are edge-ray, edge-cache-status, edge-pop and edge-mitigated. A change reaches every cell without a restart.', 'rules' => ['required', 'string', PublicHeaderPrefix::class]],
                 'show_pop_location' => [
-                    'type' => 'boolean', 'label' => 'Show serving PoP location', 'default' => false,
+                    'type' => 'boolean', 'label' => 'Show serving PoP location', 'default' => true,
                     'description' => 'Send the serving PoP country code. Private host, cell and pool names stay hidden.',
                     'rules' => ['required', 'boolean'],
                 ],
@@ -300,9 +366,10 @@ return [
             'description' => 'Defaults copied into the runtime snapshot when a domain has not supplied an explicit proxy value.',
             'fields' => [
                 'enabled' => ['type' => 'boolean', 'label' => 'Proxy enabled by default', 'default' => true, 'description' => 'Enable edge proxy serving by default for active domains with proxied hostnames.', 'rules' => ['required', 'boolean']],
-                'redirect_https' => ['type' => 'boolean', 'label' => 'Redirect HTTP to HTTPS', 'default' => false, 'description' => 'Redirect plain HTTP requests to HTTPS by default after a valid certificate is available.', 'rules' => ['required', 'boolean']],
+                'redirect_https' => ['type' => 'boolean', 'label' => 'Redirect HTTP to HTTPS', 'default' => true, 'description' => 'Redirect plain HTTP requests to HTTPS by default. A hostname without a valid certificate keeps answering over HTTP.', 'rules' => ['required', 'boolean']],
                 'http_versions' => ['type' => 'choice_list', 'label' => 'Default HTTP versions', 'default' => ['1.1', '2'], 'description' => 'HTTP protocol versions advertised and accepted by the edge runtime for domains without an override.', 'rules' => ['required', 'array', 'min:1', 'max:2'], 'options' => ['1.1' => 'HTTP/1.1', '2' => 'HTTP/2']],
                 'diagnostic_response_headers' => ['type' => 'boolean', 'label' => 'Diagnostic response headers by default', 'default' => false, 'description' => 'The default for domains whose own diagnostic setting is Inherit. When on, those domains send the diag-origin-status header under the public prefix. A domain can choose on or off for itself, and the public response header master switch overrides everything. The origin role, transitions, errors and rule details are never sent in a header. The edge access log and telemetry are unaffected.', 'rules' => ['required', 'boolean']],
+                'localized_error_pages' => ['type' => 'boolean', 'label' => "Error pages in the visitor's language by default", 'default' => false, 'description' => 'The default for domains whose own choice is Inherit. When on, the pages the edge writes itself (such as 403 and 503) and the browser check use the language of the country the visitor comes from. When off, they are in English. A domain can choose for itself.', 'rules' => ['required', 'boolean']],
                 'retry_count' => ['type' => 'integer', 'label' => 'Default origin retry count', 'default' => 0, 'description' => 'Retries for a failed idempotent origin connection; bounded to avoid retry amplification.', 'rules' => ['required', 'integer', 'between:0,2']],
             ],
         ],

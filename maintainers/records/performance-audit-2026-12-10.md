@@ -5,7 +5,7 @@ description: Measured cost of the edge cell, runtime state, edge agent, gateway,
 
 # Performance audit, 2026-12-10
 
-This page records the measurements behind the [performance and scalability programme](../roadmap.md#performance-and-scalability-programme):
+This page records the measurements behind the [performance and scalability programme](completed-items-2-12.md#performance-and-scalability-programme):
 what one edge cell, the runtime state, the edge agent, the gateway, ClickHouse and the control plane cost today, and
 how that cost grows with domain count. It changes no behaviour. The proposed changes, targets and sizing are on the
 roadmap. Sizing for the current release is in [Hardware requirements](../../docs/operations/hardware-requirements.md).

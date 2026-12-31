@@ -76,7 +76,7 @@ If you announce the PoP's addresses with [Simple Anycast](simple-anycast.md), wi
 
 </div>
 
-A host with DNS only, the `dns` role, needs the [Lightning Stream distribution](dns-nodes.md#distribute-zones-with-lightning-stream). With the default zone transfers, the edge agent on the host sets up its zones, and a `dns` host runs no edge agent. Fleet refuses to add such a node or to change a node to that role.
+A host with DNS only uses the `dns` role: add it with `add-node --role dns`, then run `node add --node dns-3`. It needs no country. With the default zone transfers, Fleet also enrolls the host's DNS agent on the control node and starts it, and the host then shows under **Infrastructure → Edges** with the kind *DNS node*. See [DNS nodes](dns-nodes.md#add-a-node).
 
 A new DNS node does not take over `ns1` or `ns2`. Fleet keeps both names on the nodes that hold them. To move a name to the new node, see [Move ns1 or ns2](#move-ns1-or-ns2).
 
@@ -88,21 +88,21 @@ A new DNS node does not take over `ns1` or `ns2`. Fleet keeps both names on the 
 ./scripts/cdnfoundry-fleet node remove --node dns-3
 ```
 
-Fleet keeps at least two DNS nodes. It refuses to remove a node that answers for `ns1` or `ns2`, and a node that held one of those names during the last 48 hours, because resolvers can still hold its glue address. Before it stops anything, Fleet also asks the control plane for the addresses of every platform nameserver and every customer nameserver pair under System DNS identity, and refuses while one of them is the node's address. It refuses too when the control plane does not answer. The same checks apply when a role change drops DNS from a node. A node behind a [shared address](#shared-nameserver-addresses) may leave while two others still serve it. Withdraw any anycast route to the node first.
+Fleet keeps at least two DNS nodes. It refuses to remove a node that answers for `ns1` or `ns2`, and a node that held one of those names during the last 48 hours, because resolvers can still hold its glue address. Before it stops anything, Fleet also asks the control plane for the addresses of every platform nameserver and every customer nameserver pair under System DNS identity, and refuses while one of them is the node's address. It refuses too when the control plane does not answer. The same checks apply when a role change drops DNS from a node. A node behind a [anycast address](#shared-nameserver-addresses) may leave while two others still serve it. Withdraw any anycast route to the node first.
 
-## Shared nameserver addresses
+## Anycast nameserver addresses {#shared-nameserver-addresses}
 
-A nameserver address that several DNS nodes announce, for example by anycast that you route, belongs to no single node. Mark it **Shared address** in the System DNS identity (see [System DNS identity](../handbook/admin/infrastructure.md#system-dns-identity)), then tell Fleet which DNS nodes serve it:
+A nameserver address that several DNS nodes announce, for example by anycast that you route, belongs to no single node. Set its routing to **Anycast** in the System DNS identity (see [System DNS identity](../handbook/admin/infrastructure.md#system-dns-identity)), then tell Fleet which DNS nodes serve it:
 
 ```sh
 ./scripts/cdnfoundry-fleet node nameservers --address 198.51.100.53 --nodes dns-3,dns-4,dns-5
 ```
 
-Fleet asks the control plane first and refuses an address that is not marked shared. It also refuses a node that is not an enabled DNS node, and fewer than two nodes. Running the command again with another list replaces the record. `node status --node dns-4` and the node page in Fleet web list the shared addresses the node serves.
+Fleet asks the control plane first and refuses an address that is not marked Anycast. It also refuses a node that is not an enabled DNS node, and fewer than two nodes. Running the command again with another list replaces the record. `node status --node dns-4` and the node page in Fleet web list the anycast addresses the node serves.
 
-A node may leave while at least two other enabled nodes still serve each shared address it is part of. `node remove`, and a role change that drops DNS, refuse when fewer would remain, and the message names the address. Fleet also refuses when the control plane marks an address shared, the address is the node's own, and you have not recorded the nodes that serve it. An address that is not shared behaves as before: any node whose own address a nameserver or pair uses stays.
+A node may leave while at least two other enabled nodes still serve each anycast address it is part of. `node remove`, and a role change that drops DNS, refuse when fewer would remain, and the message names the address. Fleet also refuses when the control plane marks an address Anycast, the address is the node's own, and you have not recorded the nodes that serve it. A Unicast address behaves differently: any node whose own address a nameserver or pair uses stays.
 
-Fleet records what you tell it. It does not announce or withdraw a route and does not check who announces the address. Stop announcing the address from the node before you remove it. When you no longer use a shared address, take it out of the System DNS identity, then run:
+Fleet records what you tell it. It does not announce or withdraw a route and does not check who announces the address. Stop announcing the address from the node before you remove it. When you no longer use an anycast address, take it out of the System DNS identity, then run:
 
 ```sh
 ./scripts/cdnfoundry-fleet node nameservers --address 198.51.100.53 --forget
@@ -204,7 +204,54 @@ Fleet changes these roles in place:
 ./scripts/cdnfoundry-fleet node change-role --node edge-tokyo --role dns-edge
 ```
 
+A change between `dns` and `dns-edge` enrolls the host again. Its agent replaces the stored identity once the control plane confirms that the old one is retired; you do not remove any volume.
+
 Only the services of that node change. Any other role change is a remove and an add: add the new node first, then remove the old one.
+
+## Move the monitoring host
+
+The monitoring host runs Prometheus, Alertmanager, Grafana, ClickHouse, and Loki. It has its own command, because its
+services hold history. For example, you move monitoring off the control node to a new host, `monitoring-1`:
+
+```sh
+./scripts/cdnfoundry-fleet add-node --node monitoring-1 --role monitoring --region eu --location fra --public-ipv4 203.0.113.40
+./scripts/cdnfoundry-fleet node-ssh --node monitoring-1 --host 203.0.113.40
+./scripts/cdnfoundry-fleet monitoring plan --change move --member monitoring-1
+./scripts/cdnfoundry-fleet monitoring move --member monitoring-1
+```
+
+A dedicated monitoring host also needs a PostgreSQL that it can reach, see [Set up a dedicated monitoring host](../deployment/production-fleet.md#set-up-a-dedicated-monitoring-host). The plan refuses the move, and says why, while that is missing.
+
+`--member` names a `monitoring` node, or the control node to share its host again. The command does this:
+
+1. It installs the stack on the new host, or starts it there. The old host keeps serving.
+2. It checks that Prometheus, Alertmanager, Grafana, Loki, and ClickHouse answer on the new host.
+3. It waits for you. Point `grafana.<operator domain>` and `telemetry.<operator domain>` at the new host in DNS. Then run the same command again. Fleet checks both names in the public resolver and that the new host serves a certificate for `telemetry`. With names that are not public, add `--dns-ready`.
+4. It applies the configuration to the other hosts, so collectors, firewall rules, and scrape targets use the new host.
+5. It checks the new host again, then removes the monitoring containers from the old host.
+
+While it waits, do not run other monitoring changes. They are refused until the move is finished or rolled back.
+
+**History is not copied.** These stay in the named volumes on the old host, and Fleet does not delete them:
+
+| Stays on the old host | What you see on the new host |
+| --- | --- |
+| Prometheus metrics and Alertmanager silences | Graphs and alerts that compare with earlier days start again |
+| Grafana's own database: users you added, and dashboards made in Grafana | The provisioned dashboards and the administrator account |
+| Loki logs | Only new log lines |
+| ClickHouse request, security, and DNS events and their rollups | Traffic analytics in the panels start empty |
+
+Usage totals, domains, and settings are in PostgreSQL and are not affected. With a [ClickHouse cluster](clickhouse-cluster.md), the events are on the cluster servers and stay readable. A monitoring host that is itself a cluster server is refused: take it out first with `clickhouse replace`. Copies of Loki and Grafana on [observability nodes](monitoring-cluster.md) keep what they have.
+
+Events that arrive during the switch wait in the collectors' disk buffers, within their limits.
+
+**Check the result:** `monitoring status` names the new host, and Grafana answers on its name. Then retire the old host with `node remove`, or `remove-node`. Delete its volumes only when you no longer need the history.
+
+**Go back:** before the move has finished, run `monitoring rollback`. It starts the old host again, applies the earlier inventory, and then stops the new host's services. After a finished move, move back with `monitoring move --member OLD`: the old host's volumes are used again. In both cases, point the two DNS names back.
+
+A step that fails rolls back by itself, and the command says so. If it was interrupted, run the same command again. It continues where it stopped.
+
+**A dead monitoring host:** add `--failed`. Fleet disables the node and does not contact it. There is then nothing to roll back to, so if a step fails, fix the cause and run the command again. A dead control node is handled by [control plane high availability](set-up-control-plane-ha.md).
 
 ## Undo an unfinished change
 
@@ -224,6 +271,6 @@ The message names the reason. See [Fleet refuses a node change](../troubleshooti
 
 - A DNS node counts as ready when its platform zone SOA serial matches a serving DNS node. Fleet does not compare every zone.
 - Fleet does not withdraw anycast routes. Withdraw them before a remove.
-- ClickHouse and logs are not separate Fleet roles. They move with `configure-monitoring` and `configure-logs`.
+- ClickHouse and Loki on the monitoring host are not separate Fleet roles. They move with [`monitoring move`](#move-the-monitoring-host).
 - An application node cannot be added while a control standby exists.
 - A node that holds the usage database, or the monitoring or logs host, cannot be removed until that work moves to another node.

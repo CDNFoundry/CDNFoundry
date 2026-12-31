@@ -50,6 +50,9 @@ type changeLogFollower struct {
 	// head is the newest sequence a source named, and contactAt when it last answered; route health reads both.
 	head      uint64
 	contactAt time.Time
+	// A snapshot that was missing or refused is not asked for again before this.
+	snapshotRetryAt  time.Time
+	snapshotFailures int
 }
 
 // A store filled from the log applies each verified segment before the position moves, so the position is the
@@ -197,6 +200,10 @@ func (c *client) followChangeLog(now time.Time) {
 // segment that fails verification fails the source: it must not be trusted for later segments either.
 func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 	f := &c.changeLog
+	// A reader that holds nothing starts from the newest snapshot, when the platform writes one.
+	if f.position.Sequence == 0 {
+		c.trySnapshot(source, timeout)
+	}
 	ctx, cancel := c.requestContext(timeout)
 	response, err := source.get(ctx, formatListPath(f.position.Sequence, 0), maxListBytes)
 	cancel()
@@ -221,9 +228,17 @@ func (c *client) followFrom(source relaySource, timeout time.Duration) error {
 	if list.Head != nil {
 		f.head = list.Head.LastSequence
 		c.noteLogHead(list.Head.LastSequence)
+		// Far behind: the next pass reads what follows the snapshot.
+		if list.Head.LastSequence > f.position.Sequence+snapshotBehind && c.trySnapshot(source, timeout) {
+			return nil
+		}
 	}
 	for _, descriptor := range list.Data {
 		if err := checkChain(f.position, descriptor); err != nil {
+			// The segments between were removed by retention: a snapshot stands for them.
+			if c.trySnapshot(source, timeout) {
+				return nil
+			}
 			return c.refuse(source, descriptor.First, err)
 		}
 		ctx, cancel := c.requestContext(timeout * 2)

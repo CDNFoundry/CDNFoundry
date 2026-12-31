@@ -18,6 +18,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -97,6 +98,8 @@ class AppServiceProvider extends ServiceProvider
         // A switched-off flag is not a failure: it shows a grey dash, never a red cross.
         IconColumn::configureUsing(fn (IconColumn $column) => $column->falseIcon('phosphor-minus')->falseColor('gray'));
         TextColumn::configureUsing(fn (TextColumn $column) => $column->placeholder('—'));
+        // No list scrolls sideways: on a phone each row becomes a block with its labels, on a wider screen the cells wrap.
+        Table::configureUsing(fn (Table $table) => $table->stackedOnMobile());
         // List fields say how to add a value instead of Filament's "New tag".
         TagsInput::configureUsing(fn (TagsInput $input) => $input->placeholder('Type a value and press Enter'));
         ProtectionNotices::register();

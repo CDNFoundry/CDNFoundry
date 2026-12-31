@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Any
 
 from .common import RenderError, ValidationError
-from .ha import enabled as ha_enabled
 
 FIELD = "application_server"
 FPM = "fpm"
@@ -34,8 +33,6 @@ def validate(state: dict[str, Any]) -> None:
             raise ValidationError(f"{name}: the application server is fpm or octane, not {mode!r}")
         if mode == OCTANE and node.get("role") not in ROLES:
             raise ValidationError(f"{name}: only a control or application node can run Octane")
-        if mode == OCTANE and ha_enabled(state):
-            raise ValidationError(f"{name}: Octane does not work with a two-node control plane yet. Set it to fpm with update-node --application-server fpm")
 
 
 def apply_compose(node: dict[str, Any], services: dict[str, Any]) -> None:

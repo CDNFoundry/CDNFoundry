@@ -46,6 +46,12 @@ def compose_image(service: str) -> str:
     return re.search(r"image: (\S+@sha256:[0-9a-f]{64})", block).group(1)
 
 
+def horizon_memory() -> str:
+    """Horizon gets the limit of compose.prod.yml: all its queue workers share it."""
+    text = (ROOT / "compose.prod.yml").read_text(encoding="utf-8")
+    return re.search(r"mem_limit: \$\{HORIZON_MEMORY:-(\d+m)\}", text).group(1)
+
+
 def docker(*args: str, check: bool = True, stdin: str | None = None, timeout: int = 300) -> str:
     done = subprocess.run(["docker", *args], capture_output=True, text=True, input=stdin, timeout=timeout, check=False)
     if check and done.returncode != 0:
@@ -103,11 +109,11 @@ APP_KEY = "base64:" + base64.b64encode(secrets.token_bytes(32)).decode()
 DB_PASSWORD, REDIS_PASSWORD = secrets.token_hex(16), secrets.token_hex(16)
 
 
-def core_run(env: Path, container: str, *, networks: list[str], hosts: list[str], command: list[str]) -> None:
+def core_run(env: Path, container: str, *, networks: list[str], hosts: list[str], command: list[str], memory: str = "1g") -> None:
     """A core-image container with the production hardening: read-only root, its own storage."""
     args = ["run", "-d", "--name", name(container), "--network", RUN, "--env-file", str(env), "--read-only", "--cap-drop", "ALL",
             "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--cap-add", "SETGID", "--cap-add", "SETUID",
-            "--memory", "1g", "--tmpfs", "/tmp", "--tmpfs", "/app/bootstrap/cache:rw,mode=1777", "-v", f"{name(container)}:/app/storage"]
+            "--memory", memory, "--tmpfs", "/tmp", "--tmpfs", "/app/bootstrap/cache:rw,mode=1777", "-v", f"{name(container)}:/app/storage"]
     for host in hosts:
         args += ["--add-host", host]
     docker(*args, CORE, *command)
@@ -122,7 +128,7 @@ def start_node(work: Path, key: str, hosts: list[str]) -> None:
     core_run(env, f"{key}-core", networks=[f"{name(key + '-fpm')}:core-fpm"], hosts=hosts, command=["php-fpm", "-F"])
     docker("run", "-d", "--name", name(f"{key}-web"), "--network", RUN, "-p", "127.0.0.1::8080", "--memory", "256m", WEB)
     docker("network", "connect", name(f"{key}-fpm"), name(f"{key}-web"))
-    core_run(env, f"{key}-horizon", networks=[], hosts=hosts, command=["sh", "-c", "php artisan cdnf:control:guard && exec php artisan horizon"])
+    core_run(env, f"{key}-horizon", networks=[], hosts=hosts, command=["sh", "-c", "php artisan cdnf:control:guard && exec php artisan horizon"], memory=horizon_memory())
     core_run(env, f"{key}-scheduler", networks=[], hosts=hosts, command=["sh", "-c", "php artisan cdnf:control:guard && exec php artisan schedule:work"])
     if key == "control":
         docker("network", "connect", "--alias", "web", name("gateway-net"), name("control-web"))
@@ -244,7 +250,7 @@ def main() -> None:
 
         # The listeners Fleet renders, in the image Fleet runs them in.
         config = work / "listeners.conf"
-        config.write_text(application.listeners_config(["control-db", "redis", "cache"]), encoding="utf-8")
+        config.write_text(application.listeners_config({}, ["control-db", "redis", "cache"]), encoding="utf-8")
         config.chmod(0o644)
         docker("run", "-d", "--name", name("listeners"), "--network", RUN, "--memory", "128m", "--read-only", "--tmpfs", "/var/cache/nginx",
                "--tmpfs", "/var/run", "--tmpfs", "/var/log/nginx", "-v", f"{config}:/etc/nginx/application-listeners.conf:ro",
@@ -258,7 +264,7 @@ def main() -> None:
         allow = work / "allowlists"
         allow.mkdir()
         allow.chmod(0o755)
-        state = {"features": {}, "nodes": {"app-1": {"name": "app-1", "role": "application", "enabled": True, "draining": False, "private_address": address("app-web")}}}
+        state = {"features": {}, "nodes": {"control-1": {"name": "control-1", "role": "control", "enabled": True}, "app-1": {"name": "app-1", "role": "application", "enabled": True, "draining": False, "private_address": address("app-web")}}}
         (allow / "application-upstreams.caddy").write_text(application.upstreams_config(state), encoding="utf-8")
         for file in ("management-networks", "log-sources", "clickhouse-sources", "telemetry-log-sources"):
             (allow / f"{file}.caddy").write_text("remote_ip 0.0.0.0/0 ::/0\n", encoding="utf-8")
@@ -314,6 +320,19 @@ def main() -> None:
         failed = [(round(at - killed, 2), path, detail) for at, path, detail in load.failures]
         results["node_kill"] = {"requests": load.total, "failed": len(failed), "failures": failed[:10], "slowest_seconds": round(load.slowest, 1)}
         wait("the lease with the control node", lambda: leader() == NODES["control"], 150)
+        state = docker("inspect", "--format", "{{.State.Running}} {{.State.OOMKilled}}", name("control-horizon"))
+        assert state == "true false", f"Horizon on the control node: running, out of memory = {state}"
+        peak = docker("exec", name("control-horizon"), "cat", "/sys/fs/cgroup/memory.peak")
+        results["control_horizon_peak_memory_mib"] = round(int(peak) / 1048576)
+        results["control_horizon_memory_limit"] = horizon_memory()
+        # The peak counts reclaimable file cache too. A worker the kernel killed is restarted by Horizon, so count the kills.
+        cgroup = dict(line.split() for line in docker("exec", name("control-horizon"), "cat", "/sys/fs/cgroup/memory.stat", "/sys/fs/cgroup/memory.events").splitlines())
+        results["control_horizon_anonymous_memory_mib"] = round(int(cgroup["anon"]) / 1048576)
+        results["control_horizon_out_of_memory_kills"] = int(cgroup["oom_kill"])
+        results["control_horizon_file_cache_mib"] = round(int(cgroup["file"]) / 1048576)
+        results["control_horizon_times_at_limit"] = int(cgroup["max"])
+        results["control_horizon_php_processes"] = int(docker("exec", name("control-horizon"), "sh", "-c", "grep -l '^php' /proc/[0-9]*/comm | wc -l"))
+        assert cgroup["oom_kill"] == "0", "the kernel killed a Horizon worker for memory"
         assert healthy("control-horizon", "php", "artisan", "cdnf:horizon:check")
         assert not healthy("app-horizon", "true")
 

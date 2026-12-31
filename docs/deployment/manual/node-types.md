@@ -35,8 +35,8 @@ dc() { docker compose --env-file .env.prod -f compose.prod.yml -f compose.overri
 
 A migration never runs by itself. `migrate`, `pdns-migrate`, and `clickhouse-migrate` are one-off services in the `tools` profile.
 
-::: warning Checked against the files, not run
-The commands, overrides, and configuration files on this page were checked against the Compose files and the code. They were not run as written, except where [the small installation](small-installation.md) runs the same commands. Try each one on a test host first.
+::: warning What was run
+Run on test containers: control, DNS and edge through [the small installation](small-installation.md), a standby with a switch in both directions, database failover, the usage database, and the object store on one host and spread over several. The other node types were checked against the Compose files and the code and were not run. Try each one on a test host first.
 :::
 
 ## Control {#control}
@@ -78,13 +78,36 @@ It is the only layout that uses scripts from the repository, in `deploy/producti
 | --- | --- |
 | `ha/` | The scripts of `deploy/production/ha/` (mode `0700`) |
 | `ha/ha.env` | `HA_NODE` (this node's name), `HA_ROLE` (`active` or `standby`), `HA_SELF_ADDRESS`, `HA_PEER_ADDRESS` (private addresses), `HA_CONTROL_DB_PORT=5432`, `HA_PDNS_DB_PORT=5433` |
-| `ha/pg_hba.conf` | Local and Docker network access, and `host replication replicator <peer>/32 scram-sha-256` |
+| `ha/pg_hba.conf` | Access for the host's own containers, and replication from the other control host only (below) |
 | `ha/replication.pgpass` | `<peer>:5432:*:replicator:<password>` and the same line for port `5433`; owner `70:70`, mode `0600` |
-| `secrets/replication-password`, `secrets/valkey-cache.conf` | The replication password; the cache's `requirepass` line |
+| `secrets/replication-password`, `secrets/valkey-cache.conf` | The replication password; the cache's `requirepass` line. Both mode `0640`, the second with group `1000` |
 | `secrets/valkey.conf` | On both: `requirepass` and `masterauth`. On the standby also `replicaof <active private address> 6379` |
 | `compose.override.yml` | Publishes the replication listeners and mounts the files (below) |
 
-The scripts run `docker compose --env-file .env.prod` without `-f`, so give them the file names they expect: link `compose.yml` to `compose.prod.yml`. Compose then also reads `compose.override.yml`. On `control-1`, with its private address `10.213.0.1`:
+`control-2` uses the same secrets as `control-1`: copy `/etc/cdnfoundry` and `.env.prod`. The scripts run `docker compose --env-file .env.prod` without `-f` and look for `pki/` and `secrets/` beside it, so give them the names they expect. Compose then also reads `compose.override.yml`. On both hosts:
+
+```bash
+cd /opt/cdnfoundry
+ln -s compose.prod.yml compose.yml
+ln -s /etc/cdnfoundry/pki pki
+ln -s /etc/cdnfoundry/secrets secrets
+install -d -m 0700 ha
+install -m 0700 deploy/production/ha/*.sh ha/
+```
+
+`ha/pg_hba.conf` on `control-1`, whose peer has the private address `10.213.0.2`:
+
+```text
+local all all trust
+host all all 127.0.0.1/32 trust
+local replication all trust
+host all all 172.16.0.0/12 scram-sha-256
+host all all 192.168.0.0/16 scram-sha-256
+host replication replicator 10.213.0.2/32 scram-sha-256
+host postgres replicator 10.213.0.2/32 scram-sha-256
+```
+
+The last line lets a former active node catch up without a full copy. `compose.override.yml` on `control-1`, with its private address `10.213.0.1`:
 
 ```yaml
 services:
@@ -325,7 +348,7 @@ Turn failover on in this order, after a [backup](maintain.md#back-up). Stop `con
 4. Control node: `dc stop control-db` with the file not yet changed, then `dc --profile database-member up -d --no-deps database-member`. Add the override, then `dc --profile control up -d --no-deps --wait control-db`. Writes stop for this restart. The data stays in the `control-db` volume.
 5. Standby: `dc --profile database-member up -d --no-deps database-member`. It copies the database by itself.
 
-**Check:** `dc --profile database-member exec database-member patronictl -c /etc/patroni.yml list` shows one `Leader` and one `Sync Standby` in state `streaming`. A planned switch is `patronictl ... switchover`. Turning failover off by hand means stopping the router and members on every host, removing the override, and starting `control-db` again on the control node's volume; follow the steps Fleet's `database disable` describes in [database failover](../../operations/database-failover.md#change-the-cluster) with a current backup.
+**Check:** `dc --profile database-member exec database-member /opt/patroni/bin/patronictl -c /etc/patroni.yml list` shows one `Leader` and one `Sync Standby` in state `streaming`. A planned switch is `/opt/patroni/bin/patronictl ... switchover`. Turning failover off by hand means stopping the router and members on every host, removing the override, and starting `control-db` again on the control node's volume; follow the steps Fleet's `database disable` describes in [database failover](../../operations/database-failover.md#change-the-cluster) with a current backup.
 
 ## DNS {#dns}
 
@@ -343,6 +366,15 @@ dc --profile dns --profile edge pull
 dc --profile dns --profile edge up -d --wait --wait-timeout 600
 dig +short @192.0.2.20 example.net SOA
 ```
+
+A host that serves DNS only runs the `dns` and `dns-agent` profiles instead. Enroll it on a control node with `cdnf:edges:enroll NAME --dns`, which needs no country or address, and put the printed values in `EDGE_ID` and `EDGE_BOOTSTRAP_TOKEN` of its `.env.prod`:
+
+```bash
+dc exec -T core php artisan cdnf:edges:enroll dns-fra-1 --dns    # control node
+dc --profile dns --profile dns-agent up -d --wait --wait-timeout 600   # DNS host
+```
+
+Its **DNS node report** under **Infrastructure → Edges** then shows the zones converging.
 
 **Check:** the `dig` answers, and the DNS field of the edge's heartbeat says it is converged (**Infrastructure → Edges**). PowerDNS keeps its zones in a local SQLite store that the primary can rebuild, so there is no database to migrate or back up. [DNS nodes](../../operations/dns-nodes.md) explains transfers and failures.
 
@@ -421,7 +453,7 @@ Then, on each edge of the region, set `EDGE_HUBS=<hub edge id>=https://192.0.2.4
 
 ## Object store {#object-store}
 
-An S3 store for the change log and, optionally, DNS snapshots. It is optional: without it the control plane serves the log from PostgreSQL. Read [object store](../../operations/object-store.md) for the choices. In all cases set on the control node `OBJECT_STORE_ENABLED=true`, `OBJECT_STORE_ENDPOINT`, `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY`, `OBJECT_STORE_BUCKET` (`cdnfoundry-change-log`), then run `dc exec core php artisan cdnf:change-log:republish` once.
+An S3 store for the change log and, optionally, DNS snapshots. It is optional: without it the control plane serves the log from PostgreSQL. Read [object store](../../operations/object-store.md) for the choices. In all cases set on the control node `OBJECT_STORE_ENABLED=true`, `OBJECT_STORE_ENDPOINT`, `OBJECT_STORE_ACCESS_KEY`, `OBJECT_STORE_SECRET_KEY`, `OBJECT_STORE_BUCKET` (`cdnfoundry-change-log`). Start the store first (below), then follow [the last two commands](#object-store-finish).
 
 **External service:** set the endpoint (`https://...`), bucket, region and keys. Run no store container.
 
@@ -474,6 +506,17 @@ dc --profile object-store-balancer up -d --wait      # each control node
 ```
 
 **Check:** `dc --profile object-store-node exec object-store-node wget -qO- http://127.0.0.1:9333/cluster/status` on a master lists a leader. Adding, removing, and replacing members changes replication; do it with the commands in [object store](../../operations/object-store.md), or repeat their steps with `weed shell`.
+
+### In every case, last {#object-store-finish}
+
+On a control node, recreate the control services so they read the `OBJECT_STORE_*` values, and write the existing log to the store once:
+
+```bash
+dc --profile control up -d --wait --wait-timeout 300
+dc --profile control exec -T core php artisan cdnf:change-log:republish
+```
+
+A new installation has an empty log, so the command reports 0 segments and the store gets its first files with the first change.
 
 ## Usage database {#usage-database}
 

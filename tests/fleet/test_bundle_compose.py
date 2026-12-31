@@ -105,7 +105,8 @@ def test_the_origin_probe_worker_runs_only_on_edge_hosts_and_only_while_the_feat
             assert list(worker["networks"]) == ["egress"], "the worker joins the egress network alone"
             assert "ports" not in worker
             assert "grep -Fxq origin-probe" in start and "up -d --no-deps --wait --wait-timeout 60 origin-probe" in start
-            assert "EDGE_PROBE_SOCKET=/run/probe/probe.sock" in (out / name / ".env.prod").read_text()
+            # The agent looks for the worker at the path the worker listens on; without one it offers no checks.
+            assert services(name)["edge-agent"]["environment"]["EDGE_PROBE_SOCKET"] == "${EDGE_PROBE_SOCKET:-%s}" % worker["environment"]["EDGE_PROBE_SOCKET"]
             done = subprocess.run(["docker", "compose", "--env-file", ".env.prod", "--profile", "origin-probe", "--profile", "edge", "config", "--quiet"], cwd=out / name,
                                   capture_output=True, text=True, check=False)
             assert done.returncode == 0, f"{name}: {done.stderr.strip()[-400:]}"
@@ -179,7 +180,7 @@ def test_fleet_reads_probe_policy_from_the_installed_primary(tmp_path: Path, mon
     assert len(calls) == 1
     assert calls[0][0] == "primary SSH target"
     assert calls[0][2] == 20
-    assert "OriginMonitoring::manualAllowed()" in calls[0][1]
+    assert "$policy::workerNeeded() : $policy::manualAllowed()" in calls[0][1]
     assert "-e HOME=/tmp" in calls[0][1]
 
     answer.stdout = "disabled\n"
@@ -187,17 +188,24 @@ def test_fleet_reads_probe_policy_from_the_installed_primary(tmp_path: Path, mon
     assert len(calls) == 2
 
     # A control node whose core container is mid-restart (its own image pull and migration, not just a brief blip)
-    # answers badly for a while; this waits as long as node_gate already waits for a node to come back before
-    # giving up, so a real upgrade's own restart window never blocks an unrelated edge-only apply.
+    # answers badly for a while. A deploy then keeps the workers as they are, so it can repair that control node; only
+    # the command that exists to apply the policy refuses.
     answer.ok = False
+    assert not engine._origin_probe_allowed(state)
+    assert len(calls) == 8
+    path = engine._profile_file("edge")
+    path.parent.mkdir(parents=True)
+    path.write_text('{"services":{"edge-agent":"x","origin-probe":"y"}}')
+    assert engine._origin_probe_allowed(state)
+    assert len(calls) == 14
     with pytest.raises(ValidationError, match="could not read origin probe policy"):
-        engine._origin_probe_allowed(state)
-    assert len(calls) == 20  # gate_with_retry's default 18 attempts
+        engine._origin_probe_allowed(state, required=True)
+    assert len(calls) == 32
 
     answer.ok = True
     state["features"]["origin_probe"]["mode"] = "disabled"
     assert not engine._origin_probe_allowed(state)
-    assert len(calls) == 20  # the feature check short-circuits before it ever reaches the control node
+    assert len(calls) == 32  # the feature check short-circuits before it ever reaches the control node
 
 
 def test_probe_policy_reconciliation_uses_only_the_installed_worker_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -206,7 +214,7 @@ def test_probe_policy_reconciliation_uses_only_the_installed_worker_plan(tmp_pat
     state = {"nodes": nodes, "global": {"release": "v2.0.0"}}
     monkeypatch.setattr(engine, "state", lambda: state)
     monkeypatch.setattr(engine, "installed", lambda: {"pop"})
-    monkeypatch.setattr(engine, "_origin_probe_allowed", lambda _: True)
+    monkeypatch.setattr(engine, "_origin_probe_allowed", lambda _, required: True)
     manifest = {"release": "v2.0.0"}
     monkeypatch.setattr(engine, "release_manifest", lambda: manifest)
     path = engine._profile_file("pop")

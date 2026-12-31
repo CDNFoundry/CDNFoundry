@@ -8,6 +8,7 @@ use App\Models\Operation;
 use App\Support\AnalyticsStore;
 use App\Support\LogFilters;
 use App\Support\PlatformSettings;
+use App\Support\RequestFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -48,6 +49,12 @@ class LogExportController extends Controller
     }
 
     /** @param  list<int>|null  $domainIds */
+    #[RequestFields([
+        'filters' => ['list', 'max:'.LogFilters::MAX_FILTERS, 'description:All of them must match. The fields depend on the account type.'],
+        'filters.*.field' => ['required', 'string'],
+        'filters.*.operator' => ['required', LogFilters::OPERATORS],
+        'filters.*.value' => ['required', 'string', 'max:'.LogFilters::MAX_VALUE],
+    ])]
     private function accept(Request $request, AnalyticsStore $store, ?array $domainIds, ?int $singleDomainId, bool $internal): JsonResponse
     {
         $format = $request->validate(['format' => ['sometimes', 'in:'.implode(',', array_keys(ExportRequestLogs::FORMATS))]])['format'] ?? 'csv';

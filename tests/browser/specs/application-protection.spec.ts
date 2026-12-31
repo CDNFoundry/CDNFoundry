@@ -55,18 +55,18 @@ test('the scripts tab lists what browsers reported, marks the new ones, and appr
     const rows = page.locator('table tbody tr');
     await expect(rows).toHaveCount(5);
     await expect(page.getByText('xn--bcher-kva.example')).toBeVisible();
-    await expect(rows.filter({ hasText: 'Approved' }).first()).toBeVisible();
+    await expect(rows.filter({ hasText: 'Acknowledged' }).first()).toBeVisible();
     // Long addresses are cut and never widen the table.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await expectAccessible(page);
-    // Approving changes the shared test data, so the approval flow runs once, in the first project.
+    // Acknowledging changes the shared test data, so that flow runs once, in the first project.
     if (testInfo.project.name !== 'light-desktop') return;
     await expect(rows.filter({ hasText: 'New' })).toHaveCount(4);
-    await rows.filter({ hasText: 'inline' }).getByTestId('client-script-approve').click();
+    await rows.filter({ hasText: 'inline' }).getByTestId('client-script-acknowledge').click();
     await expect(rows.filter({ hasText: 'New' })).toHaveCount(3);
-    await page.getByTestId('client-script-approve-all').click();
+    await page.getByTestId('client-script-acknowledge-all').click();
     await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByText('All new scripts approved')).toBeVisible();
+    await expect(page.getByText('All new scripts acknowledged')).toBeVisible();
     await expect(rows.filter({ hasText: 'New' })).toHaveCount(0);
 });
 

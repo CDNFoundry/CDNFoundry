@@ -259,6 +259,11 @@ always carries an empty list. The domain page shows the **WAF exclusions** tab
 only while such exclusions exist. To handle a false positive, choose **Observe** for
 the domain, or ask an administrator to adjust the platform ruleset.
 
+## Virtual patches
+
+[Virtual patches](security.md#virtual-patches) are separate, narrow rules for single vulnerabilities. They have their own switch and
+work with the managed WAF on or off.
+
 ## Telemetry
 
 The Nginx request event records the selected level, the transaction outcome, the

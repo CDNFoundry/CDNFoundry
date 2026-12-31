@@ -129,6 +129,11 @@ the apex and wildcard; deep hostnames that a wildcard cannot cover use a
 supplemental order. A valid existing certificate is reused where it covers the
 required names.
 
+A proxied [wildcard record](../reference/dns-records.md#proxied-wildcards) is
+covered by the usual wildcard name. A deeper one, such as `*.shop.example.com`,
+is added to the supplemental order by its own name. A certificate covers one
+label, so no certificate is issued for `a.b.example.com` under `*.example.com`.
+
 Managed planning reads the current domain under its database lock. Reusing a
 certificate cannot overwrite a newer custom-certificate selection, and
 activation advances from the latest desired revision. Certificate activation,

@@ -6,6 +6,7 @@ use App\Enums\AssistantTopic;
 
 use App\Enums\UserType;
 use App\Models\AuditLog;
+use App\Models\ChangeLogEntry;
 use App\Models\ChangeLogSegment;
 use App\Models\AssistantConversation;
 use App\Models\AssistantSetting;
@@ -37,6 +38,7 @@ use App\Support\OriginHealth;
 use App\Support\RequestRuleData;
 use App\Support\RequestRulePresets;
 use App\Support\SecurityRuleData;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -72,6 +74,19 @@ foreach ($names as $name) {
     DB::table('domains')->where('id', $domains[$name]->id)->update(['nameservers_verified_at' => now()]);
 }
 Domain::createPendingFor($admin, 'private-browser.example', '127.0.0.1');
+// Notices under the bell of the domain panel: one read, two unread, one of them with a very long name.
+foreach ([
+    [9, 'Nameservers verified', 'shop.example uses its assigned nameservers and is active.', 'success', true, null],
+    [5, 'Domain registration expires soon', 'The registration of api.example expires in 14 days. Renew it at your registrar.', 'warning', false, null],
+    [2, 'Nameservers changed', "{$names[3]} no longer uses your assigned nameservers, so it is unverified. Set them again at your registrar and it verifies on its own.", 'warning', false, $names[3]],
+] as [$hoursAgo, $title, $body, $status, $read, $about]) {
+    // shop.example and api.example do not exist here, so their notices stay without a link.
+    $user->showNotice(Notification::make()->title($title)->body($body)->status($status), $about === null ? null : Domain::query()->where('name', $about)->sole());
+    // A few minutes past the hour, so "2 hours ago" stays the same during a run.
+    $user->notifications()->where('data->title', $title)->update([
+        'created_at' => now()->subHours($hoursAgo)->subMinutes(5), 'read_at' => $read ? now() : null,
+    ]);
+}
 
 if (config('assistant.panel_conversations')) {
     $received = now('UTC')->startOfDay();
@@ -149,6 +164,12 @@ Edge::withHubs()->create([
 ]);
 $edges[0][0]->update(['change_log_source' => $singaporeHub->id, 'change_log_source_reported_at' => now()->addYear(), 'change_log_verified_sequence' => 120]);
 $edges[1][0]->update(['change_log_source' => 'control', 'change_log_source_reported_at' => now()->addYear(), 'change_log_verified_sequence' => 120]);
+// The first PoP serves two entries behind the published log, the second is level with it.
+foreach ([118, 119, 120] as $sequence) {
+    ChangeLogEntry::query()->insert(['sequence' => $sequence, 'kind' => 'domain', 'key' => "seed-{$sequence}.test", 'digest' => null, 'previous_digest' => null, 'tombstone' => true, 'created_at' => now()->subDays(2)]);
+}
+$edges[0][0]->update(['change_log_served_sequence' => 118]);
+$edges[1][0]->update(['change_log_served_sequence' => 120]);
 
 // Both German edges stay stale throughout long capture runs, keeping the inventory header stable.
 // Other PoPs still reach the fourth edge; the third remains unreachable.
@@ -200,6 +221,7 @@ $showcase->dnsRecords()->whereIn('name', ['@', 'www'])->whereIn('type', ['A', 'A
 
 $monitoring = SystemSetting::query()->findOrFail('origin_monitoring');
 $monitoring->update(['values' => [...$monitoring->values, 'enabled' => true]]);
+// The optional features keep the state of a new installation. A spec that changes a switch puts it back.
 app()->forgetInstance(\App\Support\PlatformSettings::class);
 $healthDomain = $domains['tenant-30.example.net'];
 $healthOrigin = ['host' => '8.8.8.8', 'port' => 443, 'scheme' => 'https', 'host_header' => 'origin.example', 'sni' => 'origin.example', 'verify_tls' => true,
@@ -385,7 +407,9 @@ foreach ([
 ] as [$name, $action, $priority, $conditions, $rate]) {
     $provider->rules()->create(['name' => $name, 'action' => $action, 'priority' => $priority, 'conditions' => $conditions, 'rate_limit' => $rate, 'fingerprint' => SecurityRuleData::fingerprint($conditions, $action, $rate)]);
 }
-PlatformRuleset::query()->create(['name' => 'Staged scanner list', 'description' => 'Records first, then enforces on one site', 'enabled' => true, 'applies_to_all' => false, 'rollout_stage' => 'shadow', 'created_by' => $admin->id]);
+$staged = PlatformRuleset::query()->create(['name' => 'Staged scanner list', 'description' => 'Records first, then enforces on one site', 'enabled' => true, 'applies_to_all' => false, 'rollout_stage' => 'shadow', 'created_by' => $admin->id]);
+$conditions = [['field' => 'path', 'operator' => 'starts_with', 'value' => '/phpmyadmin']];
+$staged->rules()->create(['name' => 'Block database admin probes', 'action' => 'block', 'priority' => 10, 'conditions' => $conditions, 'fingerprint' => SecurityRuleData::fingerprint($conditions, 'block', null)]);
 PlatformRuleset::query()->create(['name' => 'Disabled test ruleset', 'enabled' => false, 'applies_to_all' => true, 'created_by' => $admin->id]);
 
 // Log push: the switch is on, and the first assigned domain has a healthy destination and a failing one with a long error.
@@ -444,7 +468,8 @@ foreach ([
         'domain_id' => $navigationReview->id, 'interval_start' => $usageStart, 'interval_end' => $usageStart->copy()->addHour(), 'granularity' => 'hour',
         'requests' => $usageRequests, 'bytes_in' => $usageRequests * 900, 'bytes_out' => $usageRequests * 52000, 'cache_hits' => intdiv($usageRequests * 3, 4),
         'status' => $usageStatus, 'source_finalized_at' => $usageStart->copy()->addHour(), 'domain_name' => $navigationReview->name,
-        'counter_state' => $counterState, 'reconciliation' => $reconciliationState === null ? null : ['state' => $reconciliationState],
+        'counter_state' => $counterState, 'reconciliation' => $reconciliationState === null ? null : ['state' => $reconciliationState, ...$reconciliationState !== 'disagreed' ? [] : ['differences' => [
+            'requests' => ['analytics' => 987, 'counted' => 1040, 'ratio' => 0.051], 'bytes_out' => ['analytics' => 51324000, 'counted' => 54080000, 'ratio' => 0.051]]]],
     ]);
 }
 // The topology map reads service health and Prometheus, which this stack does not have. A fixed answer keeps its telemetry row stable.

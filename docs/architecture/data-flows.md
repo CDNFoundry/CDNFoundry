@@ -289,6 +289,13 @@ Active origin monitoring is optional. A domain's origin is checked by a few repr
 
 The agent pauses probes when a cell reaches 80 percent of its CPU quota or connection limit, so checks never take serving headroom.
 
+## Network measurements
+
+[Internet Intelligence](../guides/internet-intelligence.md) is optional. The scheduler takes the due targets every minute, a queue worker
+resolves and checks their addresses, and up to six edges get one signed task each. The `origin-probe` worker measures one address at a
+time and the answer comes back as a receipt. Separate queue jobs read RIPEstat and RouteViews over HTTPS. Results are stored in PostgreSQL,
+and fixed rules turn them into incidents. No edge reads any of it while it serves.
+
 ## Alerts and notifications
 
 1. Prometheus evaluates the alert rules and sends firing and resolved alerts to Alertmanager.

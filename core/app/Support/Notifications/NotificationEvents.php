@@ -5,7 +5,7 @@ namespace App\Support\Notifications;
 /** The notification events a channel can subscribe to. Domain events carry a domain; platform events never reach domain users. */
 final class NotificationEvents
 {
-    public const PLATFORM = ['alert.firing' => 'Platform alert'];
+    public const PLATFORM = ['alert.firing' => 'Platform alert', 'network.incident' => 'Internet incident'];
 
     public const DOMAIN = [
         'certificate.issued' => 'Certificate issued',

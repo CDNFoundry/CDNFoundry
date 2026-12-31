@@ -19,8 +19,8 @@ installed version at the bottom.
 
 | You want | Contract |
 | --- | --- |
-| The latest release | [OpenAPI 3.1 for v2.11.0](https://raw.githubusercontent.com/CDNFoundry/CDNFoundry/v2.11.0/docs/public/openapi.json) |
-| An older release | The same address with your tag in place of `v2.11.0` |
+| The latest release | [OpenAPI 3.1 for v2.12.0](https://raw.githubusercontent.com/CDNFoundry/CDNFoundry/v2.12.0/docs/public/openapi.json) |
+| An older release | The same address with your tag in place of `v2.12.0` |
 | Unreleased work | [The `dev` branch contract](https://raw.githubusercontent.com/CDNFoundry/CDNFoundry/dev/docs/public/openapi.json), which can differ from any release |
 
 The control API is rooted at `/api`. The admin and domain panels use the same
@@ -35,10 +35,12 @@ fields, open the [API reference](explorer.md). It renders the contract these pag
 built with, in the documentation site itself, and sends no requests.
 
 The generated contract reads request fields and query parameters from each
-operation's validation rules and response fields from its API resource. A field
-computed at run time is not listed, and nested settings objects accept more keys
-than the contract names. Use the feature guides for typed payload examples and
-validation limits. For redirects, rewrites, headers, cache rules, ordering, and
+operation's checks and response fields from its API resource. An operation shown
+without a request body reads nothing from it: for example,
+`POST /domains/{domain}/deploy` needs only the domain in its address. When the
+fields depend on another choice, such as the type of a request rule or the name of
+a preset, each field says when it is needed. A limit that an administrator can
+change is not in the contract. Use the feature guides for payload examples. For redirects, rewrites, headers, cache rules, ordering, and
 presets, start with [Request rules](../../guides/request-rules.md) and its
 [API shapes](../request-rules.md#api).
 

@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Exceptions\AnalyticsUnavailableException;
 use App\Models\Domain;
+use App\Support\Investigate\Subject;
 use Carbon\CarbonImmutable;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Exception\ResponseTimeoutException;
@@ -92,6 +93,10 @@ final class AnalyticsStore
         return $store;
     }
 
+    #[RequestFields([
+        'from' => ['date', 'description:Start of the time range. The default is one day before the end, and one hour for raw logs.'],
+        'to' => ['date', 'description:End of the time range. The default is now. A range is at most 90 days, and 24 hours for raw logs.'],
+    ])]
     public function range(Request $request, bool $raw = false): array
     {
         try {
@@ -333,16 +338,18 @@ final class AnalyticsStore
             return array_map(fn (array $row): array => [...$row, 'share' => round(100 * $row['requests'] / $total, 1)], $rows);
         };
 
+        $breakdowns = $view === 'traffic' ? $this->trafficBreakdowns($scope, $status, $this->parameters($range, $domain)) : [];
+
         return match ($view) {
             'traffic' => [
                 ['key' => 'hostnames', 'title' => 'Busiest hostnames', 'description' => "Requests and egress by hostname over {$window}.", 'columns' => ['hostname' => 'Hostname', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
-                    'rows' => $aggregate('hostname, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'hostname', 'sum(requests) DESC', "hostname != '' AND {$status}")],
+                    'rows' => $breakdowns['hostnames']],
                 ['key' => 'status_codes', 'title' => 'Status codes', 'description' => "Responses by HTTP status over {$window}.", 'columns' => ['status' => 'Status', 'requests' => 'Requests'],
-                    'rows' => $aggregate('status, sum(requests) AS requests', 'status', 'sum(requests) DESC', $status)],
+                    'rows' => $breakdowns['status_codes']],
                 ['key' => 'countries', 'title' => 'Countries', 'description' => "Where requests came from over {$window}.", 'columns' => ['country' => 'Country', 'continent' => 'Continent', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
-                    'rows' => $aggregate('country, continent, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'country, continent', 'sum(requests) DESC', $status)],
+                    'rows' => $breakdowns['countries']],
                 ['key' => 'edges', 'title' => 'Edges', 'description' => "Requests served by each edge over {$window}.", 'columns' => ['edge_id' => 'Edge', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
-                    'rows' => $aggregate('edge_id, sum(requests) AS requests, sum(bytes_out) AS bytes_out', 'edge_id', 'sum(requests) DESC', $status)],
+                    'rows' => $breakdowns['edges']],
                 ['key' => 'paths', 'title' => 'Most requested paths', 'description' => "Paths by request count in {$rawWindow}.", 'columns' => ['hostname' => 'Hostname', 'path' => 'Path', 'requests' => 'Requests', 'bytes_out' => 'Egress bytes'],
                     'rows' => $raw('hostname, path, '.RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::sum($weighted, 'bytes_out').' AS bytes_out', 'hostname, path', 'requests DESC', "event_type = 'request' AND {$status}")],
             ],
@@ -378,6 +385,35 @@ final class AnalyticsStore
         };
     }
 
+    /**
+     * The four rollup tables of the traffic drill-down from one read of the hours: one grouping set per table, the busiest 15 of
+     * each. Four separate queries read the same rows four times.
+     *
+     * @return array{hostnames: list<array<string, mixed>>, status_codes: list<array<string, mixed>>, countries: list<array<string, mixed>>, edges: list<array<string, mixed>>}
+     */
+    private function trafficBreakdowns(string $scope, string $status, array $parameters): array
+    {
+        $columns = [
+            'hostnames' => ['hostname', 'requests', 'bytes_out'], 'status_codes' => ['status', 'requests'],
+            'countries' => ['country', 'continent', 'requests', 'bytes_out'], 'edges' => ['edge_id', 'requests', 'bytes_out'],
+        ];
+        // grouping() is 0 for a column of the row's own set. A request without a hostname is left out of the hostname table only.
+        $rows = $this->query("SELECT multiIf(grouping(hostname) = 0, 'hostnames', grouping(status) = 0, 'status_codes', grouping(country) = 0, 'countries', 'edges') AS breakdown,
+                hostname, status, country, continent, edge_id, sum(requests) AS requests, sum(bytes_out) AS bytes_out
+            FROM cdnf.edge_hourly WHERE {$scope} AND ({$status}) AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64}
+            GROUP BY GROUPING SETS ((hostname), (status), (country, continent), (edge_id))
+            HAVING grouping(hostname) = 1 OR hostname != ''
+            ORDER BY breakdown, sum(requests) DESC LIMIT 15 BY breakdown", $parameters);
+        $tables = array_fill_keys(array_keys($columns), []);
+        foreach ($rows as $row) {
+            if (isset($tables[$row['breakdown'] ?? ''])) {
+                $tables[$row['breakdown']][] = array_replace(array_fill_keys($columns[$row['breakdown']], null), array_intersect_key($row, array_flip($columns[$row['breakdown']])));
+            }
+        }
+
+        return $tables;
+    }
+
     /** Breakdowns of response time and the event columns each one groups by. */
     public const RESPONSE_TIME_DIMENSIONS = ['hostname' => ['hostname'], 'path' => ['hostname', 'path'], 'country' => ['country'], 'edge' => ['edge_id']];
 
@@ -389,22 +425,29 @@ final class AnalyticsStore
 
     /**
      * Every response time measure: the label a reader sees, the unit the stored state counts, and where the state lives.
-     * `total`, `origin`, and `origin_ttfb` keep their states in the traffic rollups; the others are in the latency rollup pair.
-     * `raw` is the sample condition and the value on a raw event. The rollup views of the latency pair repeat these
-     * expressions in SQL, so a change here belongs in docker/clickhouse/migrations/2026_12_21_edge_latency_breakdown.sql too.
+     * `raw` is the sample condition and the value on a raw event, and `slot` the number of the measure in the histograms of the
+     * latency rollup pair. The rollup views repeat both in SQL, so a change here belongs in a new migration of the views in
+     * docker/clickhouse/migrations/2026_12_31_response_time_histograms.sql too.
      */
     public const RESPONSE_TIME_MEASURES = [
-        'total' => ['label' => 'Total time', 'raw' => ["server_protocol != ''", 'request_time_ms']],
-        'ttfb' => ['label' => 'TTFB', 'raw' => ['edge_ttfb_ms IS NOT NULL', 'ifNull(edge_ttfb_ms, 0)']],
-        'processing' => ['label' => 'Edge processing', 'raw' => ['edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)', 'toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0))']],
-        'waf' => ['label' => 'WAF', 'raw' => ['waf_processing_us > 0', 'waf_processing_us'], 'microseconds' => true],
-        'connect' => ['label' => 'Origin connect', 'raw' => ['ifNull(upstream_connect_ms, 0) > 0', 'ifNull(upstream_connect_ms, 0)']],
-        'origin_ttfb' => ['label' => 'Origin TTFB', 'raw' => ['upstream_header_ms IS NOT NULL', 'ifNull(upstream_header_ms, 0)']],
-        'origin' => ['label' => 'Origin response', 'raw' => ['origin_latency_ms IS NOT NULL', 'ifNull(origin_latency_ms, 0)']],
-        'transfer' => ['label' => 'Content transfer', 'raw' => ['edge_ttfb_ms IS NOT NULL', 'toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0))']],
+        'total' => ['label' => 'Total time', 'slot' => 0, 'raw' => ["server_protocol != ''", 'request_time_ms']],
+        'ttfb' => ['label' => 'TTFB', 'slot' => 1, 'raw' => ['edge_ttfb_ms IS NOT NULL', 'ifNull(edge_ttfb_ms, 0)']],
+        'processing' => ['label' => 'Edge processing', 'slot' => 2, 'raw' => ['edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)', 'toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0))']],
+        'waf' => ['label' => 'WAF', 'slot' => 3, 'raw' => ['waf_processing_us > 0', 'waf_processing_us'], 'microseconds' => true],
+        'connect' => ['label' => 'Origin connect', 'slot' => 4, 'raw' => ['ifNull(upstream_connect_ms, 0) > 0', 'ifNull(upstream_connect_ms, 0)']],
+        'origin_ttfb' => ['label' => 'Origin TTFB', 'slot' => 5, 'raw' => ['upstream_header_ms IS NOT NULL', 'ifNull(upstream_header_ms, 0)']],
+        'origin' => ['label' => 'Origin response', 'slot' => 6, 'raw' => ['origin_latency_ms IS NOT NULL', 'ifNull(origin_latency_ms, 0)']],
+        'transfer' => ['label' => 'Content transfer', 'slot' => 7, 'raw' => ['edge_ttfb_ms IS NOT NULL', 'toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0))']],
     ];
 
-    /** The columns of the latency rollup pair behind each measure it holds: its sample count and its percentile state. */
+    /**
+     * The quantiles that stand for a percentile state in a histogram, and the share of the requests each one stands for, in
+     * half percents. They are close together around the median and above the 90th percentile, which the card shows.
+     */
+    private const STATE_POINTS = ['0.05' => 20, '0.15' => 20, '0.25' => 20, '0.35' => 20, '0.42' => 8, '0.46' => 8, '0.5' => 8, '0.54' => 8, '0.58' => 8, '0.65' => 20, '0.75' => 20, '0.85' => 20,
+        '0.9125' => 5, '0.9375' => 5, '0.955' => 2, '0.965' => 2, '0.975' => 2, '0.9825' => 1, '0.9875' => 1, '0.9925' => 1, '0.9975' => 1];
+
+    /** The columns of the latency rollup pair that held each measure before the histograms: its sample count and its percentile state. */
     private const LATENCY_PAIR_COLUMNS = [
         'ttfb' => ['ttfb_samples', 'edge_ttfb_q'], 'processing' => ['processing_samples', 'edge_processing_q'],
         'transfer' => ['transfer_samples', 'content_transfer_q'], 'connect' => ['connect_samples', 'origin_connect_q'],
@@ -415,7 +458,7 @@ final class AnalyticsStore
      * P50, P95, and P99 of response time measures with the requests each was measured on. Without a breakdown the answer is
      * one row for the whole scope with every measure. With one, each group carries total time, origin response time, and the
      * measure that ranks the groups. Paths are read from raw events, so that range is at most 24 hours; everything else
-     * comes from the rollup percentile states.
+     * comes from the rollup histograms.
      *
      * The path breakdown measures only the busiest paths, picked as amongBusiest() describes.
      *
@@ -431,6 +474,28 @@ final class AnalyticsStore
      */
     public function responseTimes(Domain|array|null $domain, array $range, ?string $by = null, string $order = 'total', ?string $edgeId = null, ?string $cache = null): array
     {
+        return $this->readResponseTimes($domain, $range, $by, $order, $edgeId, $cache, false);
+    }
+
+    /**
+     * The overall figures and one breakdown. One query reads both from the histograms, because reading them is most of the work.
+     * Percentile states cost a merge for each measure and row, so a range that still has them is read with two queries.
+     *
+     * @return array{overall: array<string, mixed>|null, rows: list<array<string, mixed>>}
+     */
+    public function responseTimesWithBreakdown(Domain|array|null $domain, array $range, string $by, string $order = 'total', ?string $edgeId = null, ?string $cache = null): array
+    {
+        if ($by === 'path' || $this->hasResponseTimeStates($range)) {
+            return ['overall' => $this->responseTimes($domain, $range, null, 'total', $edgeId, $cache)[0] ?? null, 'rows' => $this->responseTimes($domain, $range, $by, $order, $edgeId, $cache)];
+        }
+        $rows = $this->readResponseTimes($domain, $range, $by, $order, $edgeId, $cache, true);
+
+        return ['overall' => isset($rows[0]) ? array_diff_key($rows[0], array_flip(self::RESPONSE_TIME_DIMENSIONS[$by])) : null, 'rows' => array_slice($rows, 1)];
+    }
+
+    /** With $overall, the first row is every request together and each row has every measure. */
+    private function readResponseTimes(Domain|array|null $domain, array $range, ?string $by, string $order, ?string $edgeId, ?string $cache, bool $overall): array
+    {
         $keys = $by === null ? [] : (self::RESPONSE_TIME_DIMENSIONS[$by] ?? throw ValidationException::withMessages(['by' => 'The response time breakdown is invalid.']));
         if (! array_key_exists($order, self::RESPONSE_TIME_MEASURES)) {
             throw ValidationException::withMessages(['order' => 'The response time measure is invalid.']);
@@ -438,9 +503,9 @@ final class AnalyticsStore
         if ($cache !== null && ! in_array($cache, self::RESPONSE_TIME_CACHE_RESULTS, true)) {
             throw ValidationException::withMessages(['cache' => 'The cache result is invalid.']);
         }
-        $measures = $by === null ? array_keys(self::RESPONSE_TIME_MEASURES) : array_values(array_unique(['total', 'origin', $order]));
+        $measures = $by === null || $overall ? array_keys(self::RESPONSE_TIME_MEASURES) : array_values(array_unique(['total', 'origin', $order]));
         $scope = $this->edgeScope($domain);
-        $parameters = $this->parameters($range, $domain);
+        $parameters = $this->edgeParameters($range, $domain);
         // Only the breakdown by path reads request rows.
         $weighted = in_array('path', $keys, true) && self::singleDomain($domain) !== null && RawRequestRows::anyPartial($domain);
         if ($edgeId !== null) {
@@ -471,19 +536,23 @@ final class AnalyticsStore
                 : 'topKIf('.self::RESPONSE_TIME_ROWS.", 10)((hostname, path), {$sample})"]);
             $settings = $this->twoReads();
         } else {
-            foreach ($measures as $measure) {
-                $select[] = match (true) {
-                    $measure === 'total' => "sumIf(requests, protocol != '') AS total_requests, quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '') AS total_quantiles",
-                    $measure === 'origin' => "sum(origin_latency_samples) AS origin_requests, quantilesTDigestMerge{$levels}(origin_latency_q) AS origin_quantiles",
-                    $measure === 'origin_ttfb' => "sum(origin_ttfb_samples) AS origin_ttfb_requests, quantilesTDigestMerge{$levels}(origin_ttfb_q) AS origin_ttfb_quantiles",
-                    default => "sum({$measure}_samples) AS {$measure}_requests, quantilesTDigestMerge{$levels}({$measure}_q) AS {$measure}_quantiles",
-                };
-            }
-            [$source, $days] = $this->responseTimeRollup($scope, $range, $keys, $measures);
+            [$source, $days] = $this->responseTimeSlots($scope, $range, $keys, $measures);
             $parameters = [...$parameters, ...$days];
+            // A row holds up to a few hundred counts, so ClickHouse must not wait for 163,840 rows before it uses a second thread.
+            $settings = ['merge_tree_min_rows_for_concurrent_read' => 8192, 'merge_tree_min_bytes_for_concurrent_read' => 1_048_576];
+            foreach ($measures as $measure) {
+                $slot = self::RESPONSE_TIME_MEASURES[$measure]['slot'];
+                // The middle of a step stands for its times, so a percentile is at most 10 percent off; a time of zero has a step of its own.
+                $select[] = 'toUInt64(round(sumIf(weight, measure = '.$slot.') / '.array_sum(self::STATE_POINTS).")) AS {$measure}_requests, "
+                    ."arrayMap(step -> if(step < 1, step * exp2(0.125), exp2((step - 0.5) / 4)), quantilesExactWeightedIf{$levels}(step, weight, measure = {$slot})) AS {$measure}_quantiles";
+            }
         }
         $columns = implode(', ', $keys);
-        $grouping = $by === null ? '' : " GROUP BY {$columns} HAVING {$order}_requests > 0 ORDER BY {$order}_requests DESC, {$columns} LIMIT ".self::RESPONSE_TIME_ROWS;
+        $grouping = match (true) {
+            $by === null => '',
+            $overall => " GROUP BY GROUPING SETS (({$columns}), ()) HAVING {$order}_requests > 0 OR grouping({$keys[0]}) = 1 ORDER BY grouping({$keys[0]}) DESC, {$order}_requests DESC, {$columns} LIMIT ".(self::RESPONSE_TIME_ROWS + 1),
+            default => " GROUP BY {$columns} HAVING {$order}_requests > 0 ORDER BY {$order}_requests DESC, {$columns} LIMIT ".self::RESPONSE_TIME_ROWS,
+        };
         $rows = $this->query('SELECT '.($by === null ? '' : "{$columns}, ").implode(', ', $select)." FROM {$source}{$grouping}", $parameters, $settings);
 
         return array_map(function (array $row) use ($keys, $measures): array {
@@ -503,16 +572,94 @@ final class AnalyticsStore
     }
 
     /**
-     * The hourly rollups hold the whole range. Past two days the whole UTC days in the middle come from the daily rollups,
-     * which have the same states and up to 24 times fewer rows, so both ends keep the hourly boundaries. The traffic rollup
-     * and the latency pair are read only for the measures that need them. A measure whose state is in the traffic rollup but
-     * whose sample count is in the pair (origin first byte) reads both and merges them by the breakdown keys.
+     * Requests by measure and histogram step for a breakdown, as rows of (keys, measure, step, weight). The weight is a request count
+     * times the parts of STATE_POINTS.
+     *
+     * Adding up the histograms of the latency rollup pair answers a month of thousands of domains; merging as many percentile
+     * states does not. Days up to the migration that added the histograms have only states, whose quantiles are read as
+     * points instead. That part reads nothing once the range starts after the migration.
      *
      * @param  list<string>  $keys
      * @param  list<string>  $measures
      * @return array{0: string, 1: array<string, string>}
      */
-    private function responseTimeRollup(string $scope, array $range, array $keys, array $measures): array
+    private function responseTimeSlots(string $scope, array $range, array $keys, array $measures): array
+    {
+        $points = array_sum(self::STATE_POINTS);
+        $names = $keys === [] ? '' : implode(', ', $keys).', ';
+        $slotsOf = fn (array $of): string => implode(', ', array_map(fn (string $measure): int => self::RESPONSE_TIME_MEASURES[$measure]['slot'], $of));
+        $days = [];
+        $counted = function (string $scope, array $measures) use ($names, $points, $slotsOf, $range, &$days, $keys): string {
+            [$pair, $days] = $this->hourlyAndDaily('edge_latency', "{$names}timings", $scope, $range);
+            // Added up first and split into measures and steps after that: splitting every stored row by a hostname as well is four times slower.
+            $slots = $keys === []
+                ? "SELECT slot, sum(requests) AS requests FROM ({$pair}) ARRAY JOIN mapKeys(timings) AS slot, mapValues(timings) AS requests GROUP BY slot"
+                : "SELECT {$names}slot, requests FROM (SELECT {$names}sumMap(timings) AS timings FROM ({$pair}) GROUP BY ".implode(', ', $keys).') ARRAY JOIN mapKeys(timings) AS slot, mapValues(timings) AS requests';
+
+            // The measure decides the weight instead of filtering, because ClickHouse would check a filter for every entry before adding up.
+            return "SELECT {$names}intDiv(slot, 256) AS measure, slot % 256 AS step, if(measure IN ({$slotsOf($measures)}), requests * {$points}, 0) AS weight FROM ({$slots})";
+        };
+        $since = $this->histogramsSince();
+        if ($since === null || ! $this->hasResponseTimeStates($range)) {
+            $parts = [$counted($scope, $measures)];
+        } else {
+            $boundary = "toDateTime('".$since->format('Y-m-d H:i:s')."', 'UTC')";
+            $parts = [$counted("{$scope} AND interval_start >= {$boundary}", $measures)];
+            // The day of the migration has both: the pair holds each request once, but the traffic rollups hold every state of that day.
+            $inPair = array_values(array_diff($measures, ['total', 'origin_ttfb', 'origin']));
+            if ($inPair !== []) {
+                $parts[] = $counted("{$scope} AND interval_start < {$boundary}", $inPair);
+            }
+            $levels = '('.implode(', ', array_keys(self::STATE_POINTS)).')';
+            $states = [];
+            foreach ($measures as $measure) {
+                [$samples, $quantiles] = match ($measure) {
+                    'total' => ["sumIf(requests, protocol != '')", "quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '')"],
+                    default => ["sum({$measure}_samples)", "quantilesTDigestMerge{$levels}({$measure}_q)"],
+                };
+                $states[] = '('.self::RESPONSE_TIME_MEASURES[$measure]['slot'].", {$samples}, arrayMap(value -> toFloat64(value), {$quantiles}))";
+            }
+            $rollup = $this->responseTimeRollup("{$scope} AND interval_start < {$boundary}", $range, $keys, $measures);
+            $parts[] = "SELECT {$names}state.1 AS measure, if(point.1 < 1, 0, 1 + floor(4 * log2(point.1))) AS step, state.2 * point.2 AS weight FROM "
+                .'(SELECT '.$names.'['.implode(', ', $states)."] AS states FROM {$rollup}".($keys === [] ? '' : ' GROUP BY '.implode(', ', $keys)).') '
+                .'ARRAY JOIN states AS state ARRAY JOIN arrayZip(state.3, ['.implode(', ', self::STATE_POINTS).']) AS point WHERE state.2 > 0';
+        }
+
+        return ["(SELECT {$names}toUInt16(measure) AS measure, toUInt16(step) AS step, toUInt64(sum(weight)) AS weight FROM (".implode(' UNION ALL ', $parts).") GROUP BY {$names}measure, step)", $days];
+    }
+
+    private function hasResponseTimeStates(array $range): bool
+    {
+        $since = $this->histogramsSince();
+
+        return $since !== null && $range['from'] < $since;
+    }
+
+    /**
+     * The first full day with histograms, or null for a database that never had percentile states. The date never changes once the
+     * migration has run, so it is asked for at most once an hour.
+     */
+    private function histogramsSince(): ?CarbonImmutable
+    {
+        $applied = Cache::get('analytics:histograms-applied');
+        if (! is_string($applied)) {
+            $applied = (string) ($this->query("SELECT toString(toTimeZone(max(applied_at), 'UTC')) AS applied FROM cdnf.schema_migrations "
+                ."WHERE name = '2026_12_31_response_time_histograms.sql' HAVING count() > 0", [])[0]['applied'] ?? '');
+            Cache::put('analytics:histograms-applied', $applied, $applied === '' ? 60 : 3600);
+        }
+
+        return $applied === '' ? null : CarbonImmutable::parse($applied, 'UTC')->startOfDay()->addDay();
+    }
+
+    /**
+     * The percentile states the rollups kept before the histograms. The traffic rollup and the latency pair are read only for the
+     * measures that need them. A measure whose state is in the traffic rollup but whose sample count is in the pair (origin
+     * first byte) reads both and merges them by the breakdown keys.
+     *
+     * @param  list<string>  $keys
+     * @param  list<string>  $measures
+     */
+    private function responseTimeRollup(string $scope, array $range, array $keys, array $measures): string
     {
         // Each column is [name, expression in the traffic rollup, expression in the latency pair]; null means that table has none,
         // so its reads supply an empty value and both reads of a union have the same columns in the same order.
@@ -521,35 +668,41 @@ final class AnalyticsStore
         foreach ($measures as $measure) {
             array_push($columns, ...match ($measure) {
                 'total' => [['protocol', 'protocol', null, "''"], ['requests', 'requests', null, '0'], ['edge_latency_q', 'edge_latency_q', null, $empty]],
-                'origin' => [['origin_latency_samples', 'origin_latency_samples', null, '0'], ['origin_latency_q', 'origin_latency_q', null, $empty]],
+                'origin' => [['origin_samples', 'origin_latency_samples', null, '0'], ['origin_q', 'origin_latency_q', null, $empty]],
                 'origin_ttfb' => [['origin_ttfb_q', 'ttfb_q', null, $empty], ['origin_ttfb_samples', null, 'origin_ttfb_samples', '0']],
                 default => [["{$measure}_samples", null, self::LATENCY_PAIR_COLUMNS[$measure][0], '0'], ["{$measure}_q", null, self::LATENCY_PAIR_COLUMNS[$measure][1], $empty]],
             });
         }
         $list = fn (int $table): string => implode(', ', [...$keys, ...array_map(fn (array $column): string => ($column[$table] ?? $column[3]).' AS '.$column[0], $columns)]);
-        $tables = [];
+        $parts = [];
         if (array_intersect($measures, ['total', 'origin', 'origin_ttfb']) !== []) {
-            $tables['edge_traffic'] = $list(1);
+            $parts[] = $this->hourlyAndDaily('edge_traffic', $list(1), $scope, $range)[0];
         }
         if (array_diff($measures, ['total', 'origin']) !== []) {
-            $tables['edge_latency'] = $list(2);
+            $parts[] = $this->hourlyAndDaily('edge_latency', $list(2), $scope, $range)[0];
         }
+
+        return '('.implode(' UNION ALL ', $parts).')';
+    }
+
+    /**
+     * A read of an hourly rollup and its daily one. The hourly rollup holds the whole range. Past two days the whole UTC days in
+     * the middle come from the daily rollup, which has up to 24 times fewer rows, so both ends keep the hourly boundaries.
+     *
+     * @return array{0: string, 1: array<string, string>}
+     */
+    private function hourlyAndDaily(string $table, string $select, string $scope, array $range): array
+    {
         $within = 'interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64}';
-        $days = 'interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}';
-        $short = $range['from']->diffInSeconds($range['to']) <= 2 * 86400;
-        $parts = [];
-        foreach ($tables as $table => $select) {
-            $parts[] = $short
-                ? "SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within}"
-                : "SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within} AND NOT ({$days}) UNION ALL SELECT {$select} FROM cdnf.{$table}_daily WHERE {$scope} AND {$days}";
+        if ($range['from']->diffInSeconds($range['to']) <= 2 * 86400) {
+            return ["SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within}", []];
         }
+        $days = 'interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}';
         $from = $range['from']->utc();
         $firstDay = $from->equalTo($from->startOfDay()) ? $from : $from->startOfDay()->addDay();
 
-        return [
-            count($parts) === 1 ? "({$parts[0]})" : '('.implode(' UNION ALL ', $parts).')',
-            $short ? [] : ['first_day' => $firstDay->format('Y-m-d H:i:s'), 'last_day' => $range['to']->utc()->startOfDay()->format('Y-m-d H:i:s')],
-        ];
+        return ["SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within} AND NOT ({$days}) UNION ALL SELECT {$select} FROM cdnf.{$table}_daily WHERE {$scope} AND {$days}",
+            ['first_day' => $firstDay->format('Y-m-d H:i:s'), 'last_day' => $range['to']->utc()->startOfDay()->format('Y-m-d H:i:s')]];
     }
 
     public function topUrls(Domain|array $domain, array $range): array
@@ -679,6 +832,239 @@ final class AnalyticsStore
         $last = end($rows);
 
         return ['items' => $rows, 'next_cursor' => $hasMore && is_array($last) ? $this->encodeCursor($last) : null];
+    }
+
+    /** Stored request events one investigation lists, and values in each of its breakdowns. */
+    public const SUBJECT_EVENTS = 50;
+
+    private const SUBJECT_TOP = 10;
+
+    /** Columns an investigation breaks its requests down by. */
+    public const SUBJECT_BREAKDOWNS = ['domain_id', 'country', 'asn', 'path', 'client_ip'];
+
+    /** Addresses read before they are masked and added together. */
+    private const SUBJECT_ADDRESSES = 200;
+
+    /** A grouping of more distinct addresses and paths than this memory holds spills to disk instead of failing. */
+    private const SUBJECT_SPILL_BYTES = 67_108_864;
+
+    /**
+     * Totals of the requests one investigated subject made or received in one bounded window of stored events, and the most
+     * frequent values of the asked columns, from one read of those events. The domains are the viewer's scope: null for the
+     * whole platform, an empty list for none. Client addresses are masked before they are returned, and addresses of one
+     * masked network are added together.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @param  list<value-of<self::SUBJECT_BREAKDOWNS>>  $columns
+     * @return array{totals: array{requests: int, blocked: int, errors: int, bytes_sent: int, addresses: int, first_seen: ?string, last_seen: ?string}, breakdowns: array<string, list<array{value: string, requests: int, blocked: int}>>}
+     */
+    public function subjectTraffic(Domain|array|null $domain, array $range, Subject $subject, array $columns): array
+    {
+        abort_unless(array_diff($columns, self::SUBJECT_BREAKDOWNS) === [], 422);
+        [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
+        // One grouping without a column is the totals; a value that belongs to a grouping has its column as the kind.
+        $sets = implode(', ', ['()', ...array_map(fn (string $column): string => "({$column})", $columns)]);
+        $pick = fn (callable $value): string => $columns === [] ? "''" : 'multiIf('.implode(', ', array_map(fn (string $column): string => "grouping({$column}) = 1, ".$value($column), $columns)).", '')";
+        $rows = $this->query('SELECT '.$pick(fn (string $column): string => "'{$column}'").' AS kind, '.$pick(fn (string $column): string => "toString({$column})").' AS value, '
+            .RawRequestRows::count($weighted).' AS requests, '.RawRequestRows::count($weighted, "security_action = 'block'").' AS blocked, '.RawRequestRows::count($weighted, 'status >= 500').' AS errors, '
+            .RawRequestRows::sum($weighted, 'bytes_sent').' AS sent_bytes, uniq(client_ip) AS addresses, toString(min(occurred_at)) AS first_seen, toString(max(occurred_at)) AS last_seen '
+            ."FROM {$source} GROUP BY GROUPING SETS ({$sets}) ORDER BY requests DESC, value LIMIT {limit:UInt16} BY kind",
+            [...$parameters, 'limit' => self::SUBJECT_ADDRESSES], ['max_bytes_before_external_group_by' => self::SUBJECT_SPILL_BYTES, 'max_bytes_before_external_sort' => self::SUBJECT_SPILL_BYTES,
+                'force_grouping_standard_compatibility' => 0]);
+
+        $totals = ['requests' => 0, 'blocked' => 0, 'errors' => 0, 'bytes_sent' => 0, 'addresses' => 0, 'first_seen' => null, 'last_seen' => null];
+        $breakdowns = array_fill_keys($columns, []);
+        foreach ($rows as $row) {
+            if ((int) $row['requests'] === 0) {
+                continue;
+            }
+            if ($row['kind'] === '') {
+                $totals = ['requests' => (int) $row['requests'], 'blocked' => (int) $row['blocked'], 'errors' => (int) $row['errors'], 'bytes_sent' => (int) $row['sent_bytes'],
+                    'addresses' => (int) $row['addresses'], 'first_seen' => (string) $row['first_seen'], 'last_seen' => (string) $row['last_seen']];
+
+                continue;
+            }
+            $value = $row['kind'] === 'client_ip' ? $this->maskAddress((string) $row['value']) : (string) $row['value'];
+            $breakdowns[$row['kind']][$value] ??= ['value' => $value, 'requests' => 0, 'blocked' => 0];
+            $breakdowns[$row['kind']][$value]['requests'] += (int) $row['requests'];
+            $breakdowns[$row['kind']][$value]['blocked'] += (int) $row['blocked'];
+        }
+
+        return ['totals' => $totals, 'breakdowns' => array_map(function (array $values): array {
+            usort($values, fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
+
+            return array_slice($values, 0, self::SUBJECT_TOP);
+        }, $breakdowns)];
+    }
+
+    /**
+     * What the edge did to a subject's requests where a rule or a protection spoke: blocks, challenges, logged and shadow matches.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return list<array{action: string, reason: string, rule: string, domain_id: int, requests: int}>
+     */
+    public function subjectDecisions(Domain|array|null $domain, array $range, Subject $subject): array
+    {
+        [$source, $parameters, $weighted] = $this->subjectSource($domain, $range, $subject);
+        $rows = $this->query('SELECT security_action, security_reason, security_rule, shadow_rule, domain_id, '.RawRequestRows::count($weighted).' AS requests '
+            ."FROM {$source} AND (security_action = 'block' OR security_rule != '' OR shadow_rule != '') "
+            .'GROUP BY security_action, security_reason, security_rule, shadow_rule, domain_id ORDER BY requests DESC, security_reason, domain_id LIMIT {limit:UInt16}', [...$parameters, 'limit' => 25]);
+
+        return array_map(fn (array $row): array => ['action' => (string) $row['security_action'], 'reason' => (string) $row['security_reason'],
+            'rule' => (string) ($row['security_rule'] !== '' ? $row['security_rule'] : $row['shadow_rule']), 'domain_id' => (int) $row['domain_id'], 'requests' => (int) $row['requests']], $rows);
+    }
+
+    /**
+     * The newest stored requests of a subject, client addresses masked.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return list<array<string, mixed>>
+     */
+    public function subjectRequests(Domain|array|null $domain, array $range, Subject $subject): array
+    {
+        [$source, $parameters] = $this->subjectSource($domain, $range, $subject);
+        if ($domain === null && in_array($subject->type, ['network', 'asn'], true)) {
+            // The sorted copies of the events hold no request ID, so the newest rows are found there and then read by the table's key.
+            $newest = "(domain_id, occurred_at) GLOBAL IN (SELECT domain_id, occurred_at FROM {$source} ORDER BY occurred_at DESC LIMIT {limit:UInt16} WITH TIES)";
+            $source = str_replace('cdnf.edge_events WHERE', "cdnf.edge_events PREWHERE {$newest} WHERE", $source);
+        }
+        $rows = $this->query('SELECT occurred_at, request_id, domain_id, hostname, method, path, status, security_action, security_reason, security_rule, client_ip, country, asn '
+            ."FROM {$source} ORDER BY occurred_at DESC, event_id DESC LIMIT {limit:UInt16}", [...$parameters, 'limit' => self::SUBJECT_EVENTS]);
+
+        return array_map(function (array $row): array {
+            $row['client_ip'] = $this->maskAddress((string) $row['client_ip']);
+            $row['status'] = (int) $row['status'];
+            $row['domain_id'] = (int) $row['domain_id'];
+            $row['asn'] = (int) $row['asn'];
+
+            return $row;
+        }, $rows);
+    }
+
+    /**
+     * How many DNS queries an address or network sent to the platform's nameservers, for the viewer's zones.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     */
+    public function subjectDnsQueries(Domain|array|null $domain, array $range, Subject $subject): int
+    {
+        [$match, $matched] = $this->subjectMatch($subject);
+        $row = $this->query("SELECT count() AS queries FROM cdnf.dns_events WHERE {$this->dnsScopeFor($domain, 'occurred_at', false)} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND {$match}",
+            [...$this->parameters($range, $domain), ...$matched])[0] ?? [];
+
+        return (int) ($row['queries'] ?? 0);
+    }
+
+    /** @return array{0: string, 1: array<string, mixed>, 2: bool} the FROM and WHERE of a subject's requests, its parameters, and whether rows are sampled */
+    private function subjectSource(Domain|array|null $domain, array $range, Subject $subject): array
+    {
+        [$match, $matched] = $this->subjectMatch($subject);
+        $scope = $this->edgeScope($domain);
+        if ($subject->type === 'domain') {
+            $matched['subject_zone'] = (string) self::singleDomain($domain)?->name;
+        }
+
+        return ["cdnf.edge_events WHERE {$scope} AND occurred_at >= {from:DateTime64} AND occurred_at < {to:DateTime64} AND event_type = 'request' AND {$match}",
+            [...$this->parameters($range, $domain), ...$matched], RawRequestRows::anyPartial($domain)];
+    }
+
+    /** @return array{0: string, 1: array<string, string|int>} the condition that makes a stored event part of the subject */
+    private function subjectMatch(Subject $subject): array
+    {
+        if ($subject->type === 'address') {
+            // Equality keeps the address index usable; a network is compared as numbers.
+            return ['client_ip = {subject_address:String}', ['subject_address' => $subject->value]];
+        }
+        if ($subject->type === 'network') {
+            [$first, $last] = $subject->bounds();
+            // The stored events have a copy sorted by this expression, in which an IPv4 address is an IPv4-mapped IPv6 one.
+            $mapped = $subject->family() === 4 ? '::ffff:' : '';
+            $family = $subject->family() === 4 ? "position(client_ip, ':') = 0" : "position(client_ip, ':') > 0";
+
+            return ["({$family} AND toIPv6OrDefault(client_ip) BETWEEN toIPv6({subject_first:String}) AND toIPv6({subject_last:String}))",
+                ['subject_first' => $mapped.$first, 'subject_last' => $mapped.$last]];
+        }
+
+        return match ($subject->type) {
+            'asn' => ['asn = {subject_asn:UInt32}', ['subject_asn' => (int) $subject->asn]],
+            'request' => ['request_id = {subject_request:String}', ['subject_request' => $subject->value]],
+            'url' => ['hostname = {subject_host:String} AND path = {subject_path:String}', ['subject_host' => (string) $subject->host, 'subject_path' => (string) $subject->path]],
+            // The caller scopes to the domain; a name below it narrows to that hostname.
+            default => ['({subject_host:String} = {subject_zone:String} OR hostname = {subject_host:String})', ['subject_host' => (string) $subject->host, 'subject_zone' => '']],
+        };
+    }
+
+    /** Values in each table of the Investigate summary. */
+    public const REFUSED_TOP = 5;
+
+    /** What a visitor who was asked for a browser check is recorded with. The edge stores it as a block; the visitor was challenged. */
+    private const CHALLENGED = "('challenge_required', 'challenge_invalid', 'challenge_token_limited')";
+
+    /** Reasons that end a request because of the rule named in security_rule. With any other reason, that rule only logged it. */
+    private const RULE_REASONS = "('custom_rule_block', 'custom_rule_rate_limited', 'platform_rule_block', 'platform_rule_rate_limited', 'virtual_patch_block', 'listed_network_block', 'waf_block', 'challenge_required', 'challenge_invalid', 'challenge_token_limited')";
+
+    /** The rows one summary query may read: the most the telemetry profile allows. The time limit is the bound that matters. */
+    private const REFUSED_MAX_ROWS = 50_000_000;
+
+    /**
+     * Requests, blocked and challenged of the last 24 hours, and of the same clock hours a day earlier. Requests let through and
+     * refused requests each have a small rollup, so neither the security rollup nor stored events are read. The running hour is
+     * compared with the same share of that hour yesterday, so a quiet minute after the hour is not a drop.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return array{requests: array{now: int, before: int}, blocked: array{now: int, before: int}, challenged: array{now: int, before: int}}
+     */
+    public function refusalTotals(Domain|array|null $domain, CarbonImmutable $to): array
+    {
+        $range = self::coveringHours($to->subDay(), $to);
+        $share = $to->utc()->startOfHour()->diffInSeconds($to->utc()) / 3600;
+        $hours = "{$this->edgeScope($domain)} AND interval_start >= {day_before:DateTime64} AND interval_start < {to:DateTime64}";
+        $rows = $this->query('SELECT outcome, sumIf(requests, interval_start >= {from:DateTime64}) AS shown, sumIf(requests, interval_start < {from:DateTime64}) AS earlier, sumIf(requests, interval_start = {from:DateTime64}) AS partial '
+            ."FROM (SELECT 'passed' AS outcome, interval_start, requests FROM cdnf.edge_usage_hourly WHERE {$hours} "
+            .'UNION ALL SELECT if(reason IN '.self::CHALLENGED.", 'challenged', 'blocked') AS outcome, interval_start, requests FROM cdnf.refused_hourly WHERE {$hours}) GROUP BY outcome",
+            [...$this->parameters($range, $domain), 'day_before' => $range['from']->subDay()->format('Y-m-d H:i:s.u')], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]);
+        $totals = array_fill_keys(['requests', 'blocked', 'challenged'], ['now' => 0, 'before' => 0]);
+        foreach ($rows as $row) {
+            foreach (['requests', (string) $row['outcome']] as $name) {
+                if (isset($totals[$name])) {
+                    $totals[$name]['now'] += (int) $row['shown'];
+                    $totals[$name]['before'] += (int) $row['earlier'] + (int) round((int) $row['partial'] * $share);
+                }
+            }
+        }
+
+        return $totals;
+    }
+
+    /**
+     * The client networks, hostnames, AS numbers and rules with the most blocked or challenged requests of the last 24 hours,
+     * from one read of the rollup of refused requests. Client addresses are masked in the query, so the addresses of one
+     * network count as one value.
+     *
+     * A rule is its reference (see rule_ref), 'rate_limit' or 'challenge' where no rule asked for it, else the edge's reason.
+     *
+     * @param  Domain|array<int, Domain>|null  $domain
+     * @return array{network: list<array{value: string, blocked: int, challenged: int, domain_id: int}>, hostname: list<array{value: string, blocked: int, challenged: int, domain_id: int}>, asn: list<array{value: string, blocked: int, challenged: int, domain_id: int}>, rule: list<array{value: string, blocked: int, challenged: int, domain_id: int}>}
+     */
+    public function refusedRequests(Domain|array|null $domain, CarbonImmutable $to): array
+    {
+        $network = "multiIf(isIPv4String(client_ip), toString(tupleElement(IPv4CIDRToRange(toIPv4OrDefault(client_ip), {bits4:UInt8}), 1)), isIPv6String(client_ip), toString(tupleElement(IPv6CIDRToRange(toIPv6OrDefault(client_ip), {bits6:UInt8}), 1)), '')";
+        $ruleName = "multiIf(rule != '' AND reason IN ".self::RULE_REASONS.", toString(rule), reason IN ('client_rate_exceeded', 'domain_rate_exceeded', 'client_temporarily_blocked'), 'rate_limit', is_challenge, 'challenge', toString(reason))";
+        $settings = app(PlatformSettings::class);
+        $rows = $this->query('SELECT tupleElement(entry, 1) AS kind, tupleElement(entry, 2) AS value, sumIf(requests, NOT is_challenge) AS blocked, sumIf(requests, is_challenge) AS challenged, any(domain_id) AS owner '
+            .'FROM (SELECT domain_id, requests, reason IN '.self::CHALLENGED." AS is_challenge, arrayJoin([('network', {$network}), ('hostname', hostname), ('asn', if(asn = 0, '', toString(asn))), ('rule', {$ruleName})]) AS entry FROM cdnf.refused_hourly "
+            ."WHERE {$this->edgeScope($domain)} AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64}) "
+            ."WHERE value != '' GROUP BY kind, value ORDER BY blocked + challenged DESC, value LIMIT {limit:UInt8} BY kind",
+            [...$this->parameters(self::coveringHours($to->subDay(), $to), $domain), 'bits4' => $settings->integer('telemetry', 'ipv4_mask_bits'), 'bits6' => $settings->integer('telemetry', 'ipv6_mask_bits'), 'limit' => self::REFUSED_TOP], ['max_rows_to_read' => self::REFUSED_MAX_ROWS]);
+        $top = fn (string $kind): array => $this->refusedRows(array_values(array_filter($rows, fn (array $row): bool => $row['kind'] === $kind)));
+
+        return ['network' => array_map(fn (array $row): array => [...$row, 'value' => $this->maskAddress($row['value'])], $top('network')), 'hostname' => $top('hostname'), 'asn' => $top('asn'), 'rule' => $top('rule')];
+    }
+
+    /** @return list<array{value: string, blocked: int, challenged: int, domain_id: int}> */
+    private function refusedRows(array $rows): array
+    {
+        return array_map(fn (array $row): array => ['value' => (string) $row['value'], 'blocked' => (int) $row['blocked'], 'challenged' => (int) $row['challenged'], 'domain_id' => (int) ($row['owner'] ?? 0)], $rows);
     }
 
     /** Most episodes one answer lists, and the most minutes one window can hold (24 hours). */
@@ -1196,6 +1582,20 @@ final class AnalyticsStore
         return [...$dns, ...$this->baseParameters($range, $domain)];
     }
 
+    /** Edge rows need no ownership dates. Reading the date of 5,000 domains takes a quarter of a second, so it is left out here. */
+    private function edgeParameters(array $range, Domain|array|null $domain): array
+    {
+        $set = is_array($domain) ? $this->domainSet($domain) : [];
+
+        return [...$this->baseParameters($range, is_array($domain) ? null : $domain), ...($set === [] ? [] : ['domain_ids' => $this->idList($set)])];
+    }
+
+    /** @param list<Domain> $domains */
+    private function idList(array $domains): string
+    {
+        return '['.implode(',', array_map(fn (Domain $domain): int => (int) $domain->getKey(), $domains)).']';
+    }
+
     /** @param list<Domain> $domains */
     private function setParameters(array $range, array $domains): array
     {
@@ -1203,7 +1603,7 @@ final class AnalyticsStore
         if ($domains === []) {
             return $parameters;
         }
-        $parameters['domain_ids'] = '['.implode(',', array_map(fn (Domain $domain): int => (int) $domain->getKey(), $domains)).']';
+        $parameters['domain_ids'] = $this->idList($domains);
         // Unix seconds (domain rows are stored to the second). ClickHouse refuses one URL parameter of about 100 KB; at
         // MAX_SCOPE_DOMAINS each list stays near half of that.
         $parameters['owned_since_list'] = '['.implode(',', array_map(fn (Domain $domain): int => ($domain->created_at ?? now())->getTimestamp(), $domains)).']';

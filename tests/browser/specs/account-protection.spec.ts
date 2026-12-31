@@ -25,6 +25,8 @@ test('requiring two-factor sign-in without having it is refused beside the field
 });
 
 test('the freeze shows a banner, refuses a change and is lifted again', async ({ page }) => {
+    // Lifting the freeze must never run out of time: every later test on this stack would be refused.
+    test.slow();
     await openAdmin(page, '/admin/platform-settings');
     await page.getByRole('button', { name: 'Freeze changes' }).click();
     const sheet = page.locator('.fi-modal-window:visible');
@@ -83,6 +85,14 @@ test('a token limited to networks shows them and a bad network is refused', asyn
     await page.getByTestId('token-networks').fill('192.0.2.0/24 2001:db8::/32');
     await page.getByTestId('token-create-button').click();
     await expect(page.getByText('192.0.2.0/24, 2001:db8::/32')).toBeVisible();
+    const token = page.getByTestId('token-secret-value');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByTestId('token-secret-copy').click();
+    await expect(page.getByTestId('token-secret').getByRole('status')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe((await token.textContent())?.trim());
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); });
+    await page.getByTestId('token-secret-copy').click();
+    await expect(page.getByTestId('token-secret').getByRole('status')).toContainText('Not copied');
     // The message stays while the pointer is on it. Otherwise it can fade out during the check, and half-faded text has too little contrast.
     await page.locator('.fi-no-notification', { hasText: 'Token created' }).hover();
     await expectNoSidewaysScroll(page);

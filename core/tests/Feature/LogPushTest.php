@@ -47,6 +47,7 @@ class LogPushTest extends TestCase
 
     public function test_adding_a_destination_needs_the_switch_and_never_returns_credentials(): void
     {
+        $this->turnOff('log_push.domain_user_log_push');
         [$user, $domain] = $this->owner();
         $this->actingAs($user)->postJson("/api/domains/{$domain->id}/log-push", self::HTTPS)->assertForbidden();
 
@@ -67,6 +68,8 @@ class LogPushTest extends TestCase
         $this->setting(['domain_user_log_push' => true]);
         [$user, $domain] = $this->owner();
         $this->actingAs($user);
+        $this->postJson("/api/domains/{$domain->id}/log-push", ['kind' => 's3', 'name' => 'plain', 'datasets' => ['dns_queries'], 'endpoint' => 'http://93.184.216.34',
+            'bucket' => 'logs', 'region' => 'eu-west-1', 'access_key' => 'AKIAEXAMPLE1', 'secret_key' => 'secret-secret'])->assertUnprocessable()->assertJsonValidationErrors('endpoint');
         foreach (['https://127.0.0.1/x', 'https://10.1.2.3/x', 'https://169.254.169.254/x', 'https://[::1]/x', 'http://93.184.216.34/x'] as $url) {
             $this->postJson("/api/domains/{$domain->id}/log-push", [...self::HTTPS, 'url' => $url])->assertUnprocessable()->assertJsonValidationErrors('url');
         }
@@ -95,6 +98,7 @@ class LogPushTest extends TestCase
 
     public function test_the_dispatcher_queues_only_active_due_destinations_while_the_switch_is_on(): void
     {
+        $this->turnOff('log_push.domain_user_log_push');
         Queue::fake();
         [, $domain] = $this->owner();
         $make = function (string $name, array $attributes = []) use ($domain): LogPushDestination {
@@ -293,6 +297,7 @@ class LogPushTest extends TestCase
 
     public function test_the_switch_off_stops_a_queued_push_and_keeps_the_destination(): void
     {
+        $this->turnOff('log_push.domain_user_log_push');
         Http::fake();
         [, $domain] = $this->owner();
         $destination = $this->destination($domain);

@@ -6,6 +6,7 @@ use App\Enums\UserType;
 use App\Models\Edge;
 use App\Models\User;
 use App\Support\PlatformSettings;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\RateLimiter;
 use PragmaRX\Google2FA\Google2FA;
@@ -78,14 +79,21 @@ class AccountHardeningTest extends TestCase
         $secret = $google->generateSecretKey();
         $admin = User::factory()->create(['type' => UserType::Admin, 'password' => 'CorrectHorseBattery9', 'email' => 'root@example.com']);
         $admin->saveAppAuthenticationSecret($secret);
-        $admin->saveAppAuthenticationRecoveryCodes(['RECOVER-ONE']);
+        // Enrolled the way the panel does it, which stores hashes.
+        AppAuthentication::make()->recoverable()->saveRecoveryCodes($admin, ['RECOVER-ONE', 'RECOVER-TWO']);
         $credentials = ['email' => 'root@example.com', 'password' => 'CorrectHorseBattery9'];
 
         $this->postJson('/api/auth/login', $credentials)->assertUnauthorized()->assertJsonPath('code', 'otp_required');
         $this->postJson('/api/auth/login', $credentials + ['otp' => '000000'])->assertUnprocessable();
-        $this->postJson('/api/auth/login', $credentials + ['otp' => $google->getCurrentOtp($secret)])->assertOk();
+        $code = $google->getCurrentOtp($secret);
+        $this->postJson('/api/auth/login', $credentials + ['otp' => $code])->assertOk();
+        $this->postJson('/api/auth/login', $credentials + ['otp' => $code])->assertUnprocessable();
+        // A copy of the user read before the code was used, as a concurrent request would hold it.
+        $stale = User::query()->findOrFail($admin->id);
         $this->postJson('/api/auth/login', $credentials + ['otp' => 'RECOVER-ONE'])->assertOk();
+        $this->assertFalse($stale->passesTwoStepChallenge('RECOVER-ONE'));
         $this->postJson('/api/auth/login', $credentials + ['otp' => 'RECOVER-ONE'])->assertUnprocessable();
+        $this->postJson('/api/auth/login', $credentials + ['otp' => 'RECOVER-TWO'])->assertOk();
         $this->assertNotSame($secret, $admin->refresh()->getRawOriginal('app_authentication_secret'));
     }
 

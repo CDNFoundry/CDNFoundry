@@ -53,7 +53,7 @@ def compose(bundle: Path, *arguments: str, capture: bool = False) -> subprocess.
 
 def build_images(release: str) -> None:
     core = f"ghcr.io/cdnfoundry/cdnfoundry-core:{release}"
-    run("docker", "build", "--target", "production", "-t", core, "core", cwd=ROOT)
+    run("docker", "build", "--target", "production", "--build-context", "assistant-docs=docs", "-t", core, "core", cwd=ROOT)
     run("docker", "build", "--build-arg", f"CORE_IMAGE={core}", "--target", "web", "-t",
         f"ghcr.io/cdnfoundry/cdnfoundry-web:{release}", "-f", "docker/nginx/Dockerfile.production", ".", cwd=ROOT)
     run("docker", "build", "--build-arg", f"CORE_IMAGE={core}", "--target", "edge-control", "-t",

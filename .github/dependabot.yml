@@ -22,6 +22,8 @@ updates:
       - /docker/openresty
       - /docker/nginx
       - /docker/mmdb-updater
+      - /docker/lightning-stream
+      - /docker/control-db
       - /docker/grafana
       - /docker/loki
     target-branch: dev
@@ -43,6 +45,15 @@ updates:
     directories:
       - /edge-agent
       - /edge-gateway
+      - /docker/mmdb-updater/compiler
+    target-branch: dev
+    patterns: ['*']
+    multi-ecosystem-group: weekly-dependencies
+  # Python packages. Every file is checked by its hash, and an update writes the new version and its new hashes together.
+  - package-ecosystem: pip
+    directories:
+      - /docker/control-db
+      - /tests/fleet
     target-branch: dev
     patterns: ['*']
     multi-ecosystem-group: weekly-dependencies

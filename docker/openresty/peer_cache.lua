@@ -19,6 +19,9 @@ local REVALIDATED_COPY_SECONDS = 10
 local MAXIMUM_LIST_BYTES = 16384
 local LAST_VALID = "/var/cache/nginx/peers.valid.json"
 
+-- X-CDNF-Peer-Request of a request that came from a host of this PoP, and from another PoP (cache_tier.lua).
+M.FROM_PEER, M.FROM_POP = "1", "2"
+
 local runtime, list, loaded_raw, certificate, private_key, probing
 
 local function directory() return os.getenv("EDGE_PEER_DIR") or "/run/peer-cache" end
@@ -118,8 +121,11 @@ local function probe(premature)
     probing = false
 end
 
+-- The listener of the regional tier answers with serve() and health() too, with or without a cache shared in the PoP.
+function M.attach(loaded_runtime) runtime = loaded_runtime end
+
 function M.start(loaded_runtime)
-    runtime = loaded_runtime
+    M.attach(loaded_runtime)
     if not certificate or not private_key then
         ngx.log(ngx.ERR, "peer cache: certificate or key unreadable; every miss goes to the origin")
         return
@@ -137,7 +143,7 @@ end
 local SETTINGS = setmetatable({}, {__mode = "k"})
 
 -- What two hosts must hold alike before one may answer for the other: the domain's cache settings.
-local function settings_digest(cache)
+function M.settings_digest(cache)
     local digest = SETTINGS[cache]
     if not digest then
         local query_policy = cache.query_policy or (cache.include_query_string == false and "ignore_all" or "include_all")
@@ -154,10 +160,10 @@ function M.prepare(cache, cache_key, resource)
     local hot, name = ngx.shared.peer_hot, ngx.md5_bin(resource)
     if hot:incr(name, 1, 0, HOT_WINDOW_SECONDS) then hot:expire(name, HOT_WINDOW_SECONDS) end
     ngx.var.cdn_peer_key = cache_key
-    ngx.var.cdn_peer_settings = settings_digest(cache)
+    ngx.var.cdn_peer_settings = M.settings_digest(cache)
 end
 
-local function resource_of(key)
+function M.resource_of(key)
     return key:match("^(.*)|e%d+|g%d+|p%x+$")
 end
 
@@ -165,12 +171,9 @@ end
 -- sets that mark, and only the public listener names a key.
 function M.forward()
     local key = ngx.var.http_x_cdnf_peer_key
-    local resource = key and not ngx.var.http_x_cdnf_peer_request and resource_of(key)
+    local resource = key and not ngx.var.http_x_cdnf_peer_request and M.resource_of(key)
     local name = resource and owner_of(resource)
-    if not name then
-        M.clear_internal_headers()
-        return false
-    end
+    if not name then return false end
     ngx.var.cdn_peer_name = name
     return true
 end
@@ -200,11 +203,15 @@ end
 -- The owner's answer, before the receiving cell's cache reads it: keep a copy only when the object is requested
 -- repeatedly here, and never for longer than the owner will.
 function M.response()
-    local headers = ngx.header
     local key = ngx.var.http_x_cdnf_peer_key
-    local resource = key and resource_of(key)
+    local resource = key and M.resource_of(key)
     local count = resource and ngx.shared.peer_hot:get(ngx.md5_bin(resource)) or 0
-    local keep = count >= hot_requests()
+    M.keep_copy(count >= hot_requests())
+end
+
+-- Whether the cache reading another host's answer may store it, and for how long.
+function M.keep_copy(keep)
+    local headers = ngx.header
     local status = ngx.var.upstream_http_x_cdnf_peer_cache
     local stored, ttl = tonumber(ngx.var.upstream_http_x_cdnf_stored_at), tonumber(ngx.var.upstream_http_x_cdnf_edge_ttl)
     if keep and stored and ttl and status ~= "STALE" and status ~= "UPDATING" then
@@ -234,7 +241,8 @@ function M.health()
     ngx.say("ok")
 end
 
--- The owner: a request from a host of this PoP, already authenticated by its certificate. Security decisions,
+-- The owner: a request from a host of this PoP, or from another PoP when this host is in a regional tier, already
+-- authenticated by its certificate. Security decisions,
 -- limits, usage and telemetry were made where the visitor arrived; this only looks up, fetches and caches. Anything
 -- it cannot answer exactly as asked closes the connection, so the asking host goes to the origin itself.
 function M.serve()
@@ -246,7 +254,7 @@ function M.serve()
     local host = runtime.request_host()
     local config = runtime.host_config(host)
     local cache = config and config.cache
-    if not cache or cache.enabled ~= true or ngx.var.http_x_cdnf_peer_settings ~= settings_digest(cache) then return ngx.exit(444) end
+    if not cache or cache.enabled ~= true or ngx.var.http_x_cdnf_peer_settings ~= M.settings_digest(cache) then return ngx.exit(444) end
     local resource, epoch, generation, policy = key:match("^(.*)|e(%d+)|g(%d+)|p(%x+)$")
     local prefix = tostring(ngx.var.http_x_cdn_original_scheme) .. "|" .. host .. "|"
     if not resource or resource:sub(1, #prefix) ~= prefix then return ngx.exit(444) end
@@ -254,12 +262,15 @@ function M.serve()
     -- the object from before it, and a host that has not yet is not given an older one than this host would serve.
     local own_epoch, own_generation = runtime.purge_position(config.domain, resource, cache)
     if not own_epoch then return ngx.exit(444) end
+    local mark = ngx.var.cdn_peer_hop
     local asked = resource .. "|e" .. math.max(tonumber(epoch), own_epoch) .. "|g" .. math.max(tonumber(generation), own_generation) .. "|p" .. policy
     local profile = cache.profile_name
     if profile ~= "small" and profile ~= "large" and profile ~= "streaming" then profile = "standard" end
     local limits = runtime.effective_limits(config, config.security or {})
     ngx.var.cdn_cache_zone = "cache_" .. profile
     ngx.var.cdn_cache_key = asked
+    -- A miss of the PoP's owner may still go to the regional tier; a miss of the tier goes to the origin.
+    if mark == M.FROM_PEER and runtime.TIER then runtime.TIER.prepare(host, cache, asked, resource) end
     local admitted, per_second = runtime.admission(cache, limits, asked, resource)
     ngx.var.cdn_cache_no_store = admitted and "0" or "1"
     ngx.var.cdn_cache_admission_limit = tostring(per_second)

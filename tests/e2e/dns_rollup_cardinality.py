@@ -93,7 +93,7 @@ def main() -> int:
         print(f"dns_rollup_cardinality: PASS ({3 * FLOOD + 1010} events became {rows} rollup rows)")
         return 0
     finally:
-        run("docker", "rm", "-f", NAME, check=False)
+        run("docker", "rm", "-fv", NAME, check=False)
 
 
 if __name__ == "__main__":

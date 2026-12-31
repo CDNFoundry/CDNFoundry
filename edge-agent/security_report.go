@@ -1,6 +1,9 @@
 package main
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
 // maximumSecurityEntries bounds the security events one heartbeat carries. A domain with thousands of events takes one slot
 // per round, exactly like a domain with one, so a noisy domain cannot keep a quiet one out of the report.
@@ -12,6 +15,94 @@ const maximumMergedSecurityEntries = 2000
 type securityKey struct {
 	domain int64
 	reason string
+}
+
+// securityTotalLifetime is how long a total outlives its last report. A cell keeps a count for at most an hour, so a count that
+// returns after this is a new one.
+const securityTotalLifetime = 2 * time.Hour
+
+// cellCount is what one cell last reported for a domain and reason, and when that count began on the cell.
+type cellCount struct {
+	count, since float64
+}
+
+// securityTotal is the agent's running total for a domain and reason over every cell of the host. It only grows, so the control
+// plane can take the difference between two reports. started identifies the total: a new agent, or a total that was forgotten,
+// starts a new one. inherited is the part that was already on the cells when the total began, which the control plane may have
+// been told about before.
+type securityTotal struct {
+	count, inherited float64
+	started, seen    time.Time
+	cells            map[string]cellCount
+}
+
+var processStarted = time.Now()
+
+// countingStarted is when this agent began to count, in seconds. What a cell counted before that belongs to the previous agent.
+func (c *client) countingStarted() float64 {
+	started := processStarted
+	if !c.securityStarted.IsZero() {
+		started = c.securityStarted
+	}
+	return float64(started.UnixMilli()) / 1000
+}
+
+// countSecurityEvents adds what one cell counted since its last report. A cell's count starts again when the cell restarts, and
+// after an hour; the time the count began shows it even when the new count has already passed the old one. A cell that sends no
+// such time is compared by its count alone.
+func (c *client) countSecurityEvents(cell string, events []map[string]any, now time.Time) {
+	if c.securityTotals == nil {
+		c.securityTotals = map[securityKey]*securityTotal{}
+	}
+	for key, total := range c.securityTotals {
+		if now.Sub(total.seen) > securityTotalLifetime {
+			delete(c.securityTotals, key)
+			delete(c.reportedSecurity, key)
+		}
+	}
+	for _, event := range events {
+		reason, _ := event["reason_code"].(string)
+		key := securityKey{int64(number(event["domain_id"])), reason}
+		if reason == "" || key.domain == 0 {
+			continue
+		}
+		current := cellCount{number(event["count"]), number(event["counted_since"])}
+		total, exists := c.securityTotals[key]
+		if !exists {
+			if len(c.securityTotals) >= 4*maximumMergedSecurityEntries {
+				continue
+			}
+			total = &securityTotal{started: now, cells: map[string]cellCount{}}
+			c.securityTotals[key] = total
+		}
+		previous, known := total.cells[cell]
+		switch {
+		case known && previous.since == current.since && current.count >= previous.count:
+			total.count += current.count - previous.count
+		case !known && current.since < c.countingStarted():
+			total.count += current.count
+			total.inherited += current.count
+		default:
+			total.count += current.count
+		}
+		total.cells[cell] = current
+		total.seen = now
+	}
+}
+
+// totalSecurityEvents replaces the summed counts of the merged entries with the agent's running totals. An entry without a total,
+// which happens only past the bound on totals, keeps its own sum.
+func (c *client) totalSecurityEvents(merged []map[string]any) []map[string]any {
+	for _, event := range merged {
+		delete(event, "counted_since")
+		reason, _ := event["reason_code"].(string)
+		if total, exists := c.securityTotals[securityKey{int64(number(event["domain_id"])), reason}]; exists {
+			event["count"] = total.count
+			event["counted_since"] = total.started.UnixMilli()
+			event["inherited"] = total.inherited
+		}
+	}
+	return merged
 }
 
 func number(value any) float64 {

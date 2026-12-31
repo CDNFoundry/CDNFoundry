@@ -115,6 +115,24 @@ final class AppendChangeLogEntries
         return $result;
     }
 
+    /**
+     * Runs a callback while no entry can be appended, so that removing an unused object cannot cross an append that
+     * starts using it again.
+     *
+     * @template T
+     *
+     * @param  \Closure(): T  $callback
+     * @return T
+     */
+    public static function withoutWriters(\Closure $callback): mixed
+    {
+        return DB::transaction(function () use ($callback): mixed {
+            self::lock();
+
+            return $callback();
+        });
+    }
+
     private static function lock(): void
     {
         if (DB::getDriverName() === 'pgsql') {
@@ -250,6 +268,15 @@ final class AppendChangeLogEntries
         }
         if ($entries === []) {
             return 0;
+        }
+        if (! $storeBodies) {
+            // Stored before the lock was taken, so retention may have removed one that nothing used yet.
+            foreach (array_chunk(array_keys($bodies), self::ROWS_PER_STATEMENT) as $chunk) {
+                foreach (ChangeLogObject::query()->whereIn('digest', $chunk)->pluck('digest') as $stored) {
+                    unset($bodies[$stored]);
+                }
+            }
+            $storeBodies = $bodies !== [];
         }
         if ($storeBodies) {
             foreach (array_chunk(array_values($bodies), self::ROWS_PER_STATEMENT) as $chunk) {

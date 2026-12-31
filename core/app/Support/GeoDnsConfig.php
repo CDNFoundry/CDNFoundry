@@ -24,6 +24,10 @@ final class GeoDnsConfig
     }
 
     /** @return array{default:list<string>,countries:array<string,list<string>>,continents:array<string,list<string>>} */
+    #[RequestFields([
+        'countries' => ['sometimes', 'map', 'max:'.self::MAX_COUNTRIES, 'description:Answers by country: an ISO 3166-1 alpha-2 code such as DE, and its list of targets.'],
+        'continents' => ['sometimes', 'map', 'max:'.self::MAX_CONTINENTS, 'description:Answers by continent: a code such as EU, and its list of targets.'],
+    ])]
     public static function validate(array $input, string $type, string $zone): array
     {
         if (! in_array($type, self::SUPPORTED_TYPES, true)) {

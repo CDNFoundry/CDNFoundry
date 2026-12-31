@@ -40,7 +40,7 @@ With a sample, a row is kept for:
 
 So every blocked request can still be found. The request log, log push, exports
 and the lists by path or user agent hold only the kept rows. The **Outcomes**
-chart, path and user agent counts, timings by path and request rule previews
+chart, path and user agent counts, response times and their request counts, and request rule previews
 weigh each sampled row by the requests it stands for, so they are estimates and
 the screens say so. A chosen row says how many requests it stands for, and the
 API and exports carry it as `sample_weight`. API answers that cover sampled rows

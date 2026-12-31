@@ -10,6 +10,7 @@ use App\Filament\Domain\Resources\Domains\RelationManagers\DnsRecordsRelationMan
 use App\Filament\Domain\Resources\Domains\RelationManagers\HistoryRelationManager;
 use App\Filament\Domain\Resources\Domains\RelationManagers\IpListsRelationManager;
 use App\Filament\Domain\Resources\Domains\RelationManagers\LogPushRelationManager;
+use App\Filament\Domain\Resources\Domains\RelationManagers\OriginPoolsRelationManager;
 use App\Filament\Domain\Resources\Domains\RelationManagers\RequestRulesRelationManager;
 use App\Filament\Domain\Resources\Domains\RelationManagers\SecurityEventsRelationManager;
 use App\Filament\Domain\Resources\Domains\RelationManagers\SecurityRulesRelationManager;
@@ -111,6 +112,7 @@ class DomainResource extends Resource
     {
         return [
             'dns' => DnsRecordsRelationManager::class,
+            'origin-pools' => OriginPoolsRelationManager::class,
             // The tab counts the firewall rules, its main content, like the other tabs count theirs.
             'firewall' => RelationGroup::make('Firewall', [
                 SecurityRulesRelationManager::class,

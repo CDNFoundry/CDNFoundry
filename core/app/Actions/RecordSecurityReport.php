@@ -12,14 +12,14 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Records one noisy-domain report from an edge and, when the recent rate of escalating events crosses a threshold, moves
- * the domain to a stricter automatic state. The cell reports a cumulative counter, so the rate comes from the increase
+ * the domain to a stricter automatic state. The edge reports a cumulative counter, so the rate comes from the increase
  * since the previous report of the same edge and reason, kept in per-minute slots for a bounded window.
  */
 class RecordSecurityReport
 {
     private const SLOT_RETENTION_MINUTES = 15;
 
-    /** @param array{domain_id: int, hostname?: ?string, reason_code: string, count: int, occurred_at: int, clients?: int} $event */
+    /** @param array{domain_id: int, hostname?: ?string, reason_code: string, count: int, occurred_at: int, clients?: int, counted_since?: int, inherited?: int} $event */
     public static function execute(Edge $edge, array $event): void
     {
         DB::transaction(function () use ($edge, $event): void {
@@ -32,8 +32,8 @@ class RecordSecurityReport
             }
             $occurredAt = CarbonImmutable::createFromTimestamp($event['occurred_at']);
             $scope = ['domain_id' => $domain->id, 'edge_id' => $edge->id, 'reason_code' => $event['reason_code']];
-            $reportedBefore = (int) (SecurityEvent::query()->where($scope)->latest('id')->first()?->details['reported'] ?? 0);
-            $increase = $event['count'] >= $reportedBefore ? $event['count'] - $reportedBefore : $event['count'];
+            $before = SecurityEvent::query()->where($scope)->latest('id')->first()->details ?? [];
+            $increase = self::increase($event, (int) ($before['reported'] ?? 0), $before['counted_since'] ?? null);
 
             // One row per domain, edge, reason, and hour: later reports raise the row, never add one.
             $stored = SecurityEvent::query()->firstOrNew([...$scope, 'bucket_at' => $occurredAt->startOfHour()]);
@@ -48,7 +48,7 @@ class RecordSecurityReport
                 'hostname' => $event['hostname'] ?? $stored->hostname, 'state' => $domain->effectiveSecurityState(),
                 // `clients` is how many distinct clients the cell saw cause escalating events of the domain recently. A cell that
                 // does not report it gives no distributed evidence, and the domain is never escalated on its events alone.
-                'details' => ['count' => max((int) ($stored->details['count'] ?? 0), $event['count']), 'reported' => $event['count'], 'minutes' => $slots,
+                'details' => ['count' => (int) ($stored->details['count'] ?? 0) + $increase, 'reported' => $event['count'], 'counted_since' => $event['counted_since'] ?? null, 'minutes' => $slots,
                     'clients' => (int) ($event['clients'] ?? 0), 'clients_at' => now()->timestamp],
                 'occurred_at' => $stored->occurred_at === null ? $occurredAt : $occurredAt->max($stored->occurred_at),
             ])->save();
@@ -57,6 +57,25 @@ class RecordSecurityReport
                 self::escalateOnRate($domain);
             }
         });
+    }
+
+    /**
+     * What is new in a report. A count that began at another moment than the last one is a new count, even when it has already
+     * passed the old one; only the part the cells held before it began can have been reported earlier. An agent that does not
+     * say when its count began is compared by the count alone.
+     *
+     * @param  array{count: int, counted_since?: int, inherited?: int}  $event
+     */
+    private static function increase(array $event, int $reportedBefore, ?int $countedSinceBefore): int
+    {
+        $since = $event['counted_since'] ?? null;
+        if ($since !== null && $since !== $countedSinceBefore) {
+            $inherited = min($event['count'], (int) ($event['inherited'] ?? 0));
+
+            return $event['count'] - $inherited + ($inherited >= $reportedBefore ? $inherited - $reportedBefore : 0);
+        }
+
+        return $event['count'] >= $reportedBefore ? $event['count'] - $reportedBefore : $event['count'];
     }
 
     /** Events of escalating reasons across every edge in the rate window. */

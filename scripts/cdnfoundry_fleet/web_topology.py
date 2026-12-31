@@ -81,7 +81,7 @@ def links_section(links: dict[str, dict[str, Any]], wanted: list[str], status: d
 
 def addresses_table(addresses: list[dict[str, Any]], table: Any) -> str:
     rows = [[esc(a["address"]), node_links(a["nodes"]), esc(", ".join(a["locations"]) or "-"), esc(len(a["nodes"]))] for a in addresses]
-    return table(["Shared address", "Served by", "Locations", "Nodes"], rows, numeric={3}, label="Shared nameserver addresses")
+    return table(["Anycast address", "Served by", "Locations", "Nodes"], rows, numeric={3}, label="Anycast nameserver addresses")
 
 
 def install_table(paths: list[dict[str, Any]], table: Any) -> str:

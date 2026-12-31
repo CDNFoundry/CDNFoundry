@@ -9,3 +9,12 @@ keyUsage = critical,digitalSignature
 extendedKeyUsage = critical,clientAuth
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid, issuer
+
+# A DNS-only node: the same client identity, marked so that a regional hub can refuse it the change and purge logs.
+[ edge_identity_dns ]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,clientAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid, issuer
+subjectAltName = URI:urn:cdnfoundry:dns-node

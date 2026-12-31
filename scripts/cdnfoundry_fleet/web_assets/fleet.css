@@ -52,7 +52,19 @@ tbody tr:hover td { background: var(--canvas); }
 th, td { text-align: left; padding: 0.5rem 0.75rem; border-top: 1px solid var(--hairline); max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 thead th { border-top: 0; background: var(--canvas); color: var(--subtle); font-weight: 500; font-size: 0.8125rem; }
 td.num, th.num { text-align: right; }
+/* No list scrolls sideways: fleet.js lets the cells of a table that does not fit wrap (is-tight), then lays it out as one card per
+   row (is-stacked). The box scrolls only where scripts are off. */
 .tablewrap { overflow-x: auto; }
+.is-tight :is(th, td) { white-space: normal; overflow-wrap: break-word; }
+.is-tight .state { white-space: nowrap; }
+.is-stacked, .is-stacked > tbody { display: block; }
+.is-stacked > thead { display: none; }
+.is-stacked > tbody > tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.5rem 1rem; padding: 0.75rem; border-top: 1px solid var(--hairline); }
+.is-stacked > tbody > tr:first-child { border-top: 0; }
+.is-stacked > tbody > tr > td { display: block; min-width: 0; max-width: none; padding: 0; border: 0; overflow: visible; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.is-stacked > tbody > tr > td:first-child { grid-column: 1 / -1; }
+.is-stacked > tbody > tr > td:empty { display: none; }
+.is-stacked td[data-label]::before { content: attr(data-label); display: block; color: var(--subtle); font-size: 0.8125rem; }
 .state { display: inline-flex; align-items: center; gap: 0.4rem; }
 .state::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--subtle); }
 .state.ok { color: var(--success); } .state.ok::before { background: var(--success-dot); }
@@ -82,20 +94,19 @@ label > .tip:hover > span, label:focus-within > .tip > span { opacity: 1; pointe
 label[data-tip-closed] > .tip > span { opacity: 0; pointer-events: none; }
 input, select, textarea { min-width: 0; max-width: 100%; font: inherit; min-height: 2.75rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--base); color: var(--text); }
 .hint { color: var(--subtle); font-size: 0.85rem; }
-.topology { background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.5rem; overflow-x: auto; }
-.topology text { fill: var(--text); font: 12px var(--font); }
-.topology .box { fill: var(--base); stroke: var(--line); }
-.topology line { stroke: var(--line); }
 .flash { padding: 0.5rem 1rem; border-radius: var(--radius-sm); background: var(--tint); box-shadow: 0 0 0 1px var(--line); margin: 0 0 1rem; }
 pre.log { background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; overflow-x: auto; font-size: 0.85rem; }
+.side .menu-button { display: none; }
 @media (max-width: 760px) {
+  /* The menu is closed until its button opens it. Without scripts there is no button and the links stay in view. */
+  .side .menu-button:not([hidden]) { display: inline-flex; align-items: center; margin-left: auto; padding-block: 0; }
+  .side:has(.menu-button[aria-expanded=false]:not([hidden])) nav { display: none; }
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .side { position: static; max-height: none; overflow: visible; padding: 0 0.5rem; border-bottom: 1px solid var(--hairline); }
   .side .brand { height: 3rem; margin: 0 -0.5rem; border-bottom: 0; }
-  .side nav { display: flex; gap: 0.25rem; overflow-x: auto; padding-bottom: 0.5rem; }
-  .nav-group { display: flex; margin: 0; gap: 0.125rem; }
-  .nav-label { display: none; }
-  .side nav a { white-space: nowrap; }
+  .side nav { padding: 0.75rem 0; }
+  .side nav .nav-group { grid-template-columns: 1fr 1fr; }
+  .nav-label { grid-column: 1 / -1; }
   main { margin: 0; border-radius: 0; box-shadow: none; padding: 1rem; }
   .btn, button { white-space: normal; max-width: 100%; padding-block: 0.5rem; }
 }
@@ -110,6 +121,7 @@ ol.roadmap { list-style: none; padding: 0; margin: 0; display: grid; border-radi
 ol.roadmap li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; padding: 0.625rem 1rem; border-top: 1px solid var(--hairline); }
 ol.roadmap li:first-child { border-top: 0; }
 h3 { margin: 1.25rem 0 0.5rem; }
+h3.command-group { font-size: 0.875rem; font-weight: 600; color: var(--strong); }
 code { overflow-wrap: anywhere; }
 /* Inline code keeps to the line height of its text, so a change in the monospace font metrics never moves the lines around it. */
 :not(pre) > code { line-height: 1; }
@@ -191,7 +203,6 @@ ul.findings li { display: grid; gap: 0.375rem; padding: 0.75rem 1rem; background
 ul.findings .rule { color: var(--subtle); font-size: 0.8125rem; }
 ul.findings pre.log { margin: 0; }
 .tablewrap.roomy td { white-space: normal; max-width: 26rem; overflow-wrap: break-word; }
-.tablewrap.roomy table { min-width: 44rem; }
 
 /* Theme toggle and the sidebar foot. */
 .theme-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2.75rem; min-height: 2.75rem; margin-right: -0.5rem; padding: 0; color: var(--subtle); background: transparent; border-color: transparent; box-shadow: none; }
@@ -290,3 +301,22 @@ ol.phases li[data-state=now]::before { background: var(--brand); box-shadow: non
 .page-head > .cdn-season-banner .cdn-season-scene { width: 13rem; max-width: none; }
 .cdn-season-toggle { min-width: 2.75rem; padding: 0; margin-left: 0.5rem; box-shadow: none; }
 @media (max-width: 760px) { .page-head > .cdn-season-banner { display: none; } .cdn-season-toggle { margin-left: auto; } }
+
+/* The Design page: compared designs side by side, and the places of the chosen one by location. */
+.designs, .place-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 0.75rem; align-items: start; }
+.design { min-width: 0; padding: 1rem; background: var(--base); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line); }
+.design h3 { margin-top: 0; }
+.design h4 { margin: 0.75rem 0 0.25rem; }
+.design ul { margin: 0; padding-left: 1.1rem; }
+.design ul.plain { list-style: none; padding: 0; }
+.design form.stack { margin: 0.75rem 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+.design .tablewrap th { white-space: normal; }
+.design details.help { margin: 0.5rem 0 0; }
+.place-map section { min-width: 0; }
+.place-map h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; text-transform: none; }
+ul.places { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.place { display: grid; gap: 0.25rem; justify-items: start; min-width: 0; padding: 0.625rem 0.75rem; background: var(--base); border: 1px solid var(--line); border-radius: var(--radius); }
+.place[data-state=free], .place[data-state=skipped] { background: var(--canvas); border-style: dashed; }
+.place span { min-width: 0; overflow-wrap: anywhere; }
+.place pre.log { margin: 0; width: 100%; }
+.place form.inline button { min-height: 2.75rem; }

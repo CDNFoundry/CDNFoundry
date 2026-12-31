@@ -120,6 +120,50 @@ test('the user agent preset dialog has an example and a tooltip, and the hotlink
     await expect(page.getByRole('menuitem', { name: 'Remove user agent rules' })).toHaveCount(0);
 });
 
+test('each common preset explains itself, starts with working values, and fits the screen', async ({ page }) => {
+    await openRules(page);
+    for (const [name, text, value] of [
+        ['Block probes for secret files', 'Scanners look for files such as /.env', '/.git/'],
+        ['Open private pages only to your addresses', 'Only the addresses you list can open these pages', '/wp-admin'],
+        ['Allow or block countries', 'so a VPN can hide it', null],
+        ['Limit sign-in attempts', 'Only sent forms (POST) are counted', '/wp-login.php'],
+        ['Limit requests per visitor', 'One visitor cannot send more than this', null],
+    ] as const) {
+        await page.getByRole('button', { name: 'Presets', exact: true }).click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+        const dialog = page.locator('.fi-modal-window:visible');
+        await expect(dialog.getByRole('heading', { name })).toBeVisible();
+        await expect(dialog).toContainText(text);
+        if (value !== null) await expect(dialog.getByText(value, { exact: true })).toBeVisible();
+        await expect(dialog.getByRole('combobox', { name: /^Action/ })).toBeVisible();
+        expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        await expectAccessible(page);
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(dialog).toHaveCount(0);
+    }
+});
+
+test('a saved preset lists its rule, opens on its values, and can be removed', async ({ page }) => {
+    await openRules(page);
+    const rows = page.locator('table').first().locator('tbody tr');
+    await page.getByRole('button', { name: 'Presets', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Limit sign-in attempts', exact: true }).click();
+    let dialog = page.locator('.fi-modal-window:visible');
+    await dialog.getByRole('spinbutton', { name: /^Requests per minute/ }).fill('7');
+    await dialog.getByRole('button', { name: 'Save rules' }).click();
+    await expect(rows.filter({ hasText: 'Limit sign-in attempts' })).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Presets', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Limit sign-in attempts', exact: true }).click();
+    dialog = page.locator('.fi-modal-window:visible');
+    await expect(dialog.getByRole('spinbutton', { name: /^Requests per minute/ })).toHaveValue('7');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Presets', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Remove the sign-in limit', exact: true }).click();
+    await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Confirm' }).click();
+    await expect(rows.filter({ hasText: 'Limit sign-in attempts' })).toHaveCount(0);
+});
+
 test('a field whose detection is not set up is listed but cannot be picked', async ({ page }) => {
     await openRules(page);
     await page.getByRole('button', { name: 'Add rule' }).click();
@@ -143,7 +187,7 @@ test('a shadow rule shows its badge and end, and the list counts what each rule 
     const rows = page.locator('table tbody tr');
     const shadow = rows.filter({ hasText: 'Watch for scripted sign-ups' });
     await expect(shadow.getByText('Shadow', { exact: true })).toBeVisible();
-    await expect(shadow).toContainText('Ends 2 days from now');
+    await expect(shadow).toContainText('Records only. Ends 2 days from now');
     await expect(shadow).toContainText('37 would act');
     await expect(rows.first()).toContainText('1,284 acted');
     await expect(rows.nth(1)).toContainText('0');
@@ -156,7 +200,9 @@ test('the sheet offers shadow mode for block and challenge only, an end time, an
     await page.getByRole('button', { name: 'Add rule' }).click();
     const sheet = page.locator('.fi-modal-window:visible');
     await expect(sheet.getByRole('combobox', { name: /^Mode/ })).toHaveCount(0);
+    await expect(sheet.getByTestId('rule-no-mode')).toContainText('Block and Challenge can start in Shadow mode');
     await sheet.getByRole('combobox', { name: /^Action/ }).selectOption('allow');
+    await expect(sheet.getByTestId('rule-no-mode')).toContainText('No Shadow mode');
     await settle(page);
     await expect(sheet.getByRole('combobox', { name: /^Mode/ })).toHaveCount(0);
     await sheet.getByRole('combobox', { name: /^Action/ }).selectOption('block');

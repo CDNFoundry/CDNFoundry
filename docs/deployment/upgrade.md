@@ -116,6 +116,70 @@ of finished steps.
 This is the behavior from 2.4.1. The details are in
 [parallel preparation](../operations/fleet-engine.md#parallel-preparation).
 
+## Airgap upgrade {#airgap-upgrade}
+
+Use this when a host cannot download an image, because it has no route to the registry or the registry refuses it. You
+download the image on another machine, and Fleet copies it to the hosts as a file.
+
+For example, `control-1` gets `403 Forbidden` from `quay.io`, and the upgrade stops at `control-1:prepull`. No host has
+changed, so the sites keep working. You save that one image on your laptop and run the upgrade again with the file.
+
+You do not need this when every host can pull its images.
+
+**You need:**
+
+- The Fleet CLI. Fleet web cannot take an image file.
+- A Fleet machine with internet access. Fleet still verifies the release online.
+- Docker's containerd image store on the hosts and on the machine that saves the image. It keeps the digest that Fleet
+  checks. `docker info` lists `io.containerd.snapshotter.v1` under the storage driver when it is in use.
+
+**1. Save the image.** The error names it, as `could not pull REPOSITORY@sha256:DIGEST`. On a machine that can reach the
+registry and has the same CPU type as your hosts, run:
+
+```sh
+docker pull REPOSITORY@sha256:DIGEST
+docker tag REPOSITORY@sha256:DIGEST REPOSITORY:offline
+docker save -o image.tar REPOSITORY:offline
+```
+
+Keep `REPOSITORY` exactly as the error shows it, for example `quay.io/coreos/etcd`.
+
+On a machine with another CPU type, such as a Mac with an Apple chip and `amd64` hosts, replace the first command with
+these two. The file then holds both types, and each host uses its own:
+
+```sh
+docker pull --platform linux/arm64 REPOSITORY@sha256:DIGEST
+docker pull --platform linux/amd64 REPOSITORY@sha256:DIGEST
+```
+
+Do not add `--platform` to `docker save`. The file then loses the digest that Fleet checks.
+
+**Expected result:** `image.tar` exists. Copy it to the Fleet machine if you saved it somewhere else.
+
+**2. Run the upgrade with the file,** from the checkout on the target release:
+
+```sh
+./scripts/cdnfoundry-fleet upgrade --image-archive image.tar
+```
+
+Repeat `--image-archive` for each file when hosts lack several images.
+
+**Expected result:** the log shows `loaded image.tar` for each host that changes. Fleet still tries the registry, then
+accepts the loaded image because its digest matches. The upgrade continues in the [normal order](#order).
+
+**If it does not work:**
+
+- **It stops at another image.** Save that image too, and pass both files.
+- **It stops at the same image.** The digest was lost, or the repository name differs. Check the image store and the
+  name, then save the file again.
+- **You loaded the image on the host yourself.** That is not enough. Fleet runs `docker pull`, which asks the registry
+  even when the image is present, and accepts the local copy only with `--image-archive`.
+- **You use a registry mirror.** Docker's `registry-mirrors` setting covers Docker Hub only, not `quay.io` or `ghcr.io`.
+- **`No module named 'cryptography'`.** Run Fleet with its own Python. See
+  [A Fleet command says No module named](../troubleshooting/by-symptom.md#fleet-no-module).
+
+To update one component this way, see [Hosts without registry access](../operations/security-updates.md#offline).
+
 ## Upgrade notes for integrations {#integrations}
 
 Check these if scripts or receivers outside CDNFoundry read its output and you
@@ -142,6 +206,76 @@ are coming from a release older than 2.3.0.
 - **Fleet:** upgrade the Fleet checkout first. It restarts or reloads services whose mounted files changed, including
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
+
+## From 2.11.0 to 2.12.0 {#from-2-11-0}
+
+- **DNS-only hosts:** a host with the `dns` role now runs a small agent that sets up its transfer key and zones. The
+  upgrade enrolls each `dns` host and starts the agent, so zones added while it had none arrive then. Compare its answer
+  for a new domain with another DNS node after the upgrade. See [DNS nodes](../operations/dns-nodes.md#add-a-node).
+- **Fleet:** check out `v2.12.0` in the Fleet checkout first, then upgrade as usual.
+- **Database:** the migrations add columns, tables and settings, and remove notices that no worker delivered.
+- **ClickHouse:** the migrations add search indexes, sorted copies for searches, an hourly table of refused requests and one
+  column. The reader account gets access to the new table.
+- **ClickHouse disk space:** stored request events grow over the seven days after the upgrade, because each new one is also kept
+  in two sorted copies that [Investigate](../guides/investigate.md) searches. In a test with 10 million requests they took 69 %
+  more space. The copies are made also while Investigate is off. Check the free space on the ClickHouse host first: when less
+  than 15 % is free, the oldest telemetry is dropped. See
+  [Telemetry disk budget](../operations/runbooks.md#telemetry-disk-budget).
+- **Response times:** days from before the upgrade keep their old form and stay slower to read. A long range over thousands of
+  domains gets its full speed once the whole range is newer than the upgrade, for example 30 days later for a 30-day range.
+- **Control and edges together:** security event counts after a cell restart, and limits behind trusted proxies, need both
+  the control plane and the edge nodes on 2.12.0. A proxied wildcard record waits until every enabled edge can serve it.
+- **API tokens limited to domains:** review them. In 2.11.0 such a token could reach the other domains of its owner after
+  every domain it was limited to had been deleted.
+- **DNS records:** an NS record for the domain itself, a TXT value with a line break, and two redirects that send visitors in
+  a circle are now refused when you save them.
+- **Webhooks and S3 log push:** a public address must use HTTPS. Change a public destination that still starts with `http://`
+  before the upgrade; its deliveries fail afterwards. A private address needs an entry in the origin safety allow-list.
+- **Your own proxy in front of the panel:** when you use management networks, it must send `X-Forwarded-For`. A request with
+  another forwarding header but no valid client address is refused. See [Hardening](../security/hardening.md).
+- **Measurements and manual origin tests:** both need the origin health-check worker, and an upgrade does not start it. When you turn
+  on Internet Intelligence, active origin monitoring or manual tests, run `cdnfoundry-fleet configure-origin-probe --mode enabled`
+  and then `cdnfoundry-fleet reconcile-origin-probe`. Without Fleet, start the `origin-probe` profile, see
+  [Manual Compose](manual/optional-features.md#scanner-and-probe). Without the worker the panel says **No edge can measure** and names these commands.
+- **New capabilities:** nothing optional is on after the upgrade, Investigate included. **Settings → Optional features** lists
+  each one and where to turn it on.
+- **Horizon memory:** the default limit of the Horizon container is now 3 GiB (`HORIZON_MEMORY`). Its idle workers use
+  about 2 GiB, so under the old limit of 1.5 GiB part of them went to swap, and a host without swap lost workers. Remove a
+  lower `HORIZON_MEMORY` you set yourself.
+
+### Which feature works during the upgrade {#compatibility-2-12-0}
+
+During an upgrade the control plane is new while some edges are still old. For example, you give a record an origin pool, but one
+edge still runs 2.11.0. That edge goes on using the record's own origin, and starts to use the pool once it is upgraded. You do not
+save anything again.
+
+The first column names the switch in **Platform settings**. Every switch that is new in 2.12.0 is off after the upgrade.
+
+| Feature | After the upgrade | An edge that still runs 2.11.0 | What to do |
+| --- | --- | --- | --- |
+| Investigate, outside domain lookups | New, off | Not involved | Turn it on when the control host and ClickHouse are upgraded |
+| Tor exit relays, Spamhaus DROP, Phishing.Database | New, off | Not involved, the lists are labels in the panel | Turn it on at any time |
+| Let domains act on listed networks | New, off | Does not act on the lists | Upgrade the edges first |
+| Domain users can add OpenTelemetry destinations | New, off | Not involved | Turn it on when the log pusher is upgraded |
+| Internet Intelligence, public routing data | New, off | Is not asked to measure | Upgrade the edges and start the origin check worker |
+| Verified crawlers | New, off | Still challenges the crawler | Upgrade the edges first |
+| Virtual patches | New, off | Records nothing | Upgrade the edges first |
+| Origin pools (LB) | New, off | Uses the record's own origin | Upgrade the edges before you depend on a pool |
+| Wildcard records | New, off | A proxied one is refused with the reason while such an edge is enabled | Upgrade every edge, then add it |
+| Error pages in the visitor's language | New, off | Shows its page in English | Upgrade the edges first |
+| Full snapshots and removal of old change log entries | New, off | Not involved until you turn them on | Turn them on after every edge is upgraded |
+| Redirect HTTP to HTTPS | As you set it | Redirects also a hostname that has no certificate yet | Turn it on after every edge is upgraded |
+| Every other switch | As you set it | Works as before | Nothing |
+
+::: danger Before you roll an edge back to 2.11.0
+Delete each proxied record whose name starts with `*`, or change it to DNS only, and wait until the edges have the change. The
+gateway of 2.11.0 does not start while the edge holds such a record, and then the edge serves no domain at all.
+:::
+
+After a roll back the domains go on working on the upgraded database. A record with a pool uses its own origin again.
+
+This was run on test containers with traffic: 2.11.0 installed, the control host upgraded, the features turned on with the old edge,
+then the edge upgraded, then everything rolled back. A large fleet that runs both releases for days was not tested.
 
 ## From 2.10.0 to 2.11.0 {#from-2-10-0}
 

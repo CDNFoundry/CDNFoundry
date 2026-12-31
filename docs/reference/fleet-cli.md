@@ -78,6 +78,8 @@ Deploy re-rendered configs to the nodes whose bundle changed.
 | Option | Meaning |
 | --- | --- |
 | `--plan-only` | Show the plan and change nothing |
+| `--waves` | Deploy in waves with the bounds and limits of `configure-rollout`, and halt on a failure or a limit. Default: the rollout mode |
+| `--no-waves` | Deploy one host at a time even when the rollout mode is waves |
 
 ## backup-list
 
@@ -101,6 +103,12 @@ Install prerequisites on a node, deploy its bundle, and start it.
 | `--plan-only` | Show the plan and change nothing |
 | `--country` `COUNTRY` | ISO country code of a PoP (Geo-DNS placement) |
 | `--continent` `CONTINENT` | continent code of a PoP (Geo-DNS placement) |
+
+## cache-tier
+
+The regional cache tier (origin shield), off by default: make an edge host part of the tier of its region (`add`), take it out (`remove`), or show the tier of each region (`status`). `apply-config` deploys the change.
+
+No options beyond the shared ones.
 
 ## clear-edge-bootstrap-token
 
@@ -295,6 +303,16 @@ Stop the application services on the active node and make its databases read-onl
 | `--deploy-dir` `DEPLOY_DIR` | No description. |
 | `--ssh-command` `SSH_COMMAND` | command used to reach a node; replaceable for tests |
 
+### control follow
+
+Point every application node at the active node and admit it to the gateway.
+
+| Option | Meaning |
+| --- | --- |
+| `--ssh-user` `SSH_USER` | No description. |
+| `--deploy-dir` `DEPLOY_DIR` | No description. |
+| `--ssh-command` `SSH_COMMAND` | command used to reach a node; replaceable for tests |
+
 ### control promote
 
 Promote the standby after the active node is lost or demoted.
@@ -370,6 +388,32 @@ Automatic database failover and connection pooling: show the cluster (`status`),
 | `--with-node` `WITH_NODE` | replace: the node that takes its place, added with add-node --disabled |
 | `--change` `CHANGE` | plan: which change to show (one of `enable`, `disable`, `switchover`, `add-replica`, `remove-replica`, `replace`) |
 | `--mode` `MODE` | pooler: turn connection pooling in transaction mode on or off (one of `enabled`, `disabled`) |
+
+## database-recovery
+
+Return the control database to any minute, off by default: show it (`status`), turn it on or off (`configure`, `disable`), take a backup or a restore point now (`backup`, `restore-point`), try a restore (`trial`), restore into a new database and switch to it (`restore`, `prepare`, `switch`, `publish`, `remove`), end a switch that was cut off (`finish`, `undo`), or put one domain back (`domain`).
+
+| Option | Meaning |
+| --- | --- |
+| `--s3-endpoint` `S3_ENDPOINT` | configure: S3 endpoint host, with an optional port |
+| `--s3-bucket` `S3_BUCKET` | configure: S3 bucket |
+| `--s3-region` `S3_REGION` | configure: S3 region (default us-east-1) |
+| `--s3-uri-style` `S3_URI_STYLE` | configure: how the bucket is addressed (default host) (one of `host`, `path`) |
+| `--repository-directory` `REPOSITORY_DIRECTORY` | configure: a directory on the database host instead of S3; it is lost with that host |
+| `--repository-path` `REPOSITORY_PATH` | configure: path inside the S3 bucket (default /control) |
+| `--keep-days` `KEEP_DAYS` | configure: how long backups and log are kept (default 14) |
+| `--full-days` `FULL_DAYS` | configure: days between full backups (default 7) |
+| `--queue-max-mib` `QUEUE_MAX_MIB` | configure: most log that waits while the repository does not answer (default 4096) |
+| `--bandwidth-mib` `BANDWIDTH_MIB` | configure: MiB a second for backups and restores, 0 for no limit (default 0) |
+| `--trial-hours` `TRIAL_HOURS` | configure: hours between trial restores (default 24) |
+| `--type` `BACKUP_TYPE` | backup: full or only what changed (default: what is due) (one of `full`, `incr`) |
+| `--name` `NAME` | restore-point: its name |
+| `--time` `AT` | restore, prepare and domain: the moment, with a zone, such as 2026-12-24T14:04:00Z |
+| `--point` `POINT` | restore, prepare and domain: a restore point instead of a time |
+| `--database` `DATABASE` | switch, remove and domain: a database that restore, prepare or status named |
+| `--domain` `DOMAIN` | domain: the domain to put back |
+| `--without-live` | switch: the live database is damaged; take no numbers or records from it |
+| `--plan-only` | configure and domain: show what would happen and change nothing |
 
 ## deploy
 
@@ -455,13 +499,15 @@ Certificates for the control, grafana, and telemetry names.
 
 ## monitoring
 
-Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`).
+Optional monitoring members: a Prometheus pair per region, a second central Prometheus, an Alertmanager cluster, and copies of Loki and Grafana. Show them (`status`), show a change first (`plan`), add, remove or replace a member (`add`, `remove`, `replace`), turn a service back to one instance (`disable`), move the monitoring host and the central logs on it to another node (`move`), size them (`configure`), or restore the inventory from before an unfinished change (`rollback`).
 
 | Option | Meaning |
 | --- | --- |
-| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`, `disable`) |
+| `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `replace`, `disable`, `move`) |
 | `--service` `SERVICE` | prometheus is a region's pair; central is the second central Prometheus; alertmanager, loki and grafana are extra members beside the monitoring host (one of `alertmanager`, `central`, `grafana`, `loki`, `prometheus`) |
-| `--member` `MEMBER` | the node to add, remove or replace |
+| `--member` `MEMBER` | the node to add, remove or replace; move: the monitoring or control node that takes the monitoring stack |
+| `--failed` | move: the old monitoring host is dead, so it is disabled and not contacted |
+| `--dns-ready` | move: you have pointed the grafana and telemetry names at the new host, so do not check them in public DNS |
 | `--with-node` `WITH_NODE` | replace: the node that takes its place; it must be installed |
 | `--region` `REGION` | prometheus: the region of the pair (default the node's region) |
 | `--retention-days` `RETENTION_DAYS` | configure: days of detail a regional Prometheus keeps (default 15) |
@@ -497,7 +543,7 @@ The private network between nodes: show the path of every pair (`plan`), accept 
 
 ## node
 
-Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and shared addresses (`nameservers`).
+Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and anycast addresses (`nameservers`).
 
 | Option | Meaning |
 | --- | --- |
@@ -509,7 +555,7 @@ Add, remove or re-role a node without interrupting traffic: show the plan (`plan
 | `--drain-seconds` `DRAIN_SECONDS` | remove, change-role: wait at least this long after DNS stops publishing a PoP before it stops (default: the TTL of the routing records) |
 | `--ns1` `NS1` | nameservers: the DNS node that answers for ns1 |
 | `--ns2` `NS2` | nameservers: the DNS node that answers for ns2 |
-| `--address` `ADDRESS` | nameservers: a shared nameserver address (marked shared in the System DNS identity); pair it with --nodes or --forget |
+| `--address` `ADDRESS` | nameservers: a nameserver address whose routing is Anycast in the System DNS identity; pair it with --nodes or --forget |
 | `--nodes` `NODES` | nameservers --address: the DNS nodes that announce the address, comma separated, at least two (for example dns-1,dns-2,dns-3) |
 | `--forget` | nameservers --address: drop Fleet's record of the address after it is out of the System DNS identity |
 
@@ -721,12 +767,36 @@ Test that Fleet can log in to hosts over SSH (the same test as Fleet web).
 
 ## topology
 
-Review the design of the fleet against the documented placement rules (`review`); it changes nothing. Exit code 0 when every rule passes, 7 when any rule finds something.
+Review the fleet against the documented placement rules (`review`), compare and choose a design (`suggest`, `choose`), and fill its places (`status`, `propose`, `assign`, `skip`). Nothing is installed or removed. `review` exits 0 when every rule passes, 7 when any rule finds something.
 
 | Option | Meaning |
 | --- | --- |
 | `--json` | Print the result as JSON |
-| `--offline` | Do not read the control plane; skip the rules that need its nameserver addresses |
+| `--offline` | review: do not read the control plane; skip the rules that need its nameserver addresses |
+| `--design` `DESIGN` | suggest, choose: the design to compare first or to choose (default: small) (one of `test`, `small`, `regional-ha`, `multi-region`, `many-domains`, `anycast`, `dns-only`, `expand`) |
+| `--regions` `REGIONS` | suggest, choose: regions and cities, for example eu:frankfurt,amsterdam;asia:singapore |
+| `--survive` `SURVIVE` | suggest, choose: the failure the platform must survive (default: location) (one of `host`, `location`, `provider`) |
+| `--domains` `DOMAINS` | suggest, choose: expected number of domains (default: 100) |
+| `--peak-rps` `PEAK_RPS` | suggest, choose: peak requests per second (default: 500) |
+| `--waf-share` `WAF_SHARE` | suggest, choose: share of requests with the WAF on, 0 to 1 (default: 0.5) |
+| `--dns-qps` `DNS_QPS` | suggest, choose: peak DNS queries per second (default: 1000) |
+| `--servers-total` `SERVERS_TOTAL` | suggest, choose: servers you will have at most; with fewer than the design needs, some share a host (default: no limit) |
+| `--add-hosts` `ADD_HOSTS` | suggest, choose: with --design expand, edge hosts to add |
+| `--remove` | choose: forget the design and its free places; installed nodes are not touched |
+| `--place` `PLACE` | assign, skip: the place, as `topology status` names it |
+| `--undo` | skip: take a skipped place back |
+| `--node` `NODE` | propose, assign: the node name (a name not in the plan adds it) |
+| `--address` `ADDRESS` | propose: the address of a server that is not in the plan, to read its hardware over SSH |
+| `--public-ipv4` `PUBLIC_IPV4` | assign: the public IPv4 address of a new server |
+| `--public-ipv6` `PUBLIC_IPV6` | assign: the public IPv6 address of a new server |
+| `--region` `REGION` | propose, assign: the region of the server |
+| `--location` `LOCATION` | propose, assign: the city or site of the server |
+| `--provider` `PROVIDER` | propose, assign: who owns the server or its network |
+| `--private-address` `PRIVATE_ADDRESS` | assign: the private address of an application, database, or ClickHouse server |
+| `--cores` `CORES` | propose, assign: CPU cores, when Fleet cannot read them |
+| `--memory-gb` `MEMORY_GB` | propose, assign: memory in GB, when Fleet cannot read it |
+| `--ssh-user` `SSH_USER` | propose, assign: SSH user (assign saves the login and pins the host key when given) |
+| `--ssh-port` `SSH_PORT` | propose, assign: SSH port (default 22) |
 
 ## trust-release-key
 

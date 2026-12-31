@@ -19,6 +19,9 @@ type fakeSource struct {
 	list     []segmentRange
 	segments map[uint64][]byte
 	calls    atomic.Int64
+	// snapshot and objects stand for the full snapshot route and the objects it names.
+	snapshot []byte
+	objects  map[string][]byte
 }
 
 func (s *fakeSource) name() string { return s.label }
@@ -27,6 +30,19 @@ func (s *fakeSource) get(_ context.Context, path string, _ int64) (relayResponse
 	s.calls.Add(1)
 	if s.down.Load() {
 		return relayResponse{}, errors.New("connection refused")
+	}
+	if path == snapshotPath {
+		if s.snapshot == nil {
+			return relayResponse{}, &httpStatusError{Status: "404", Code: 404}
+		}
+		return relayResponse{Status: 200, Body: s.snapshot}, nil
+	}
+	if digest, found := strings.CutPrefix(path, "/edge/v1/change-log/objects/"); found {
+		body, ok := s.objects[digest]
+		if !ok {
+			return relayResponse{}, &httpStatusError{Status: "404", Code: 404}
+		}
+		return relayResponse{Status: 200, Body: body}, nil
 	}
 	if strings.HasPrefix(path, "/edge/v1/change-log/segments/") {
 		first, _ := strconv.ParseUint(strings.TrimPrefix(path, "/edge/v1/change-log/segments/"), 10, 64)

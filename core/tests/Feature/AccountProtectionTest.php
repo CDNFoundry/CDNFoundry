@@ -14,6 +14,7 @@ use App\Support\PlatformSettings;
 use App\Support\ResticBackupRepository;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Symfony\Component\Process\Process;
@@ -77,7 +78,7 @@ class AccountProtectionTest extends TestCase
 
     public function test_a_two_factor_code_and_a_recovery_code_confirm_and_attempts_are_bounded(): void
     {
-        $this->withSecondFactor($this->admin)->saveAppAuthenticationRecoveryCodes(['recovery-one']);
+        $this->withSecondFactor($this->admin)->saveAppAuthenticationRecoveryCodes([Hash::make('recovery-one')]);
         $token = $this->token($this->admin->refresh());
 
         $this->as($token)->postJson('/api/me/confirm', ['secret' => $this->code($this->admin)])->assertOk();

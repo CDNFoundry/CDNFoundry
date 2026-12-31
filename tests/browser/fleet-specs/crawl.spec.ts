@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
  * Behavior does not depend on theme or width, so only the light desktop project runs it.
  */
 
-const pages = ['/', '/nodes', '/inventory', '/topology', '/security', '/upgrade', '/rollout', '/config', '/rollback', '/backups', '/ha', '/secrets', '/history', '/nodes/pop-singapore-a'];
+const pages = ['/', '/nodes', '/inventory', '/topology', '/security', '/upgrade', '/rollout', '/config', '/rollback', '/backups', '/ha', '/secrets', '/history', '/nodes/pop-singapore-a', '/network', '/databases', '/clusters'];
 
 const OBVIOUS_LABELS = new Set([
     'name', 'host', 'address', 'ssh user', 'ssh port', 'region', 'public ipv4', 'country code', 'continent code', 'role', 'node', 'secret',

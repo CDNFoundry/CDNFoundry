@@ -30,7 +30,8 @@ class BackupApiTest extends TestCase
         $response = $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())->postJson('/api/admin/backups')->assertAccepted();
         Queue::assertPushed(CreateControlBackup::class, fn ($job) => $job->backupId === $response->json('data.backup_id'));
         $this->assertDatabaseHas('audit_logs', ['action' => 'backup.create_requested']);
-        $this->actingAs($admin)->getJson('/api/admin/backups')->assertOk()->assertJsonPath('data.0.status', 'pending');
+        Backup::query()->forceCreate(['id' => '01900000-0000-7000-8000-000000000000', 'status' => 'failed']);
+        $this->actingAs($admin)->getJson('/api/admin/backups')->assertOk()->assertJsonPath('data.0.status', 'pending')->assertJsonPath('data.1.status', 'failed');
     }
 
     public function test_restore_requires_exact_confirmation_reauthentication_and_preflight(): void
@@ -55,6 +56,23 @@ class BackupApiTest extends TestCase
         $response = $this->actingAs($admin)->withHeader('Idempotency-Key', (string) Str::uuid())->deleteJson("/api/admin/backups/{$backup->id}")->assertAccepted();
         Queue::assertPushed(DeleteControlBackup::class, fn ($job) => $job->operationId === $response->json('data.operation_id'));
         $this->assertSame('deleting', $backup->refresh()->status);
+    }
+
+    public function test_deleting_a_backup_ends_the_preflights_that_wait_for_it(): void
+    {
+        $backup = Backup::query()->create(['status' => 'deleting', 'snapshot_id' => str_repeat('a', 64)]);
+        $passed = ['status' => 'succeeded', 'type' => 'backup.restore', 'result' => ['preflight' => 'passed']];
+        $waiting = Operation::query()->create($passed + ['input' => ['backup_id' => $backup->id]]);
+        $other = Operation::query()->create($passed + ['input' => ['backup_id' => (string) Str::uuid()]]);
+        $delete = Operation::query()->create(['type' => 'backup.delete', 'status' => 'pending', 'input' => ['backup_id' => $backup->id]]);
+        $repository = $this->mock(ResticBackupRepository::class, fn (MockInterface $mock) => $mock->shouldReceive('forget')->once());
+
+        (new DeleteControlBackup($backup->id, $delete->id))->handle($repository);
+
+        $this->assertSame(['cancelled', 'backup_deleted'], [$waiting->refresh()->status, $waiting->result['preflight']]);
+        $this->assertNotNull($waiting->finished_at);
+        $this->assertSame(['succeeded', 'passed'], [$other->refresh()->status, $other->result['preflight']]);
+        $this->assertSame('succeeded', $delete->refresh()->status);
     }
 
     public function test_backup_job_records_verified_snapshot_and_operation_receipt(): void
@@ -129,7 +147,7 @@ class BackupApiTest extends TestCase
         }
     }
 
-    public function test_restore_preflight_remains_running_until_maintenance_executor_finishes(): void
+    public function test_a_passed_restore_preflight_succeeds_and_is_never_closed_as_stale(): void
     {
         $snapshot = str_repeat('e', 64);
         $backup = Backup::query()->create(['status' => 'succeeded', 'snapshot_id' => $snapshot, 'verified_at' => now()]);
@@ -142,9 +160,20 @@ class BackupApiTest extends TestCase
         (new PreflightBackupRestore($backup->id, $operation->id))->handle($repository);
 
         $operation->refresh();
-        $this->assertSame('running', $operation->status);
+        $this->assertSame('succeeded', $operation->status);
         $this->assertSame('passed', $operation->result['preflight']);
         $this->assertSame('present', $operation->result['usage_rollups']);
-        $this->assertNull($operation->finished_at);
+        $this->assertNotNull($operation->finished_at);
+
+        $this->travel(PreflightBackupRestore::VALID_DAYS + 1)->days();
+        $this->artisan('cdnf:operations:prune')->assertSuccessful();
+        $this->assertSame(['succeeded', null], [$operation->refresh()->status, $operation->error]);
+        putenv('BACKUP_RESTORE_ALLOWED=true');
+        try {
+            $this->artisan('cdnf:backups:restore', ['operation' => $operation->id])
+                ->expectsOutput('A restore preflight operation that passed in the last 3 days is required.')->assertFailed();
+        } finally {
+            putenv('BACKUP_RESTORE_ALLOWED');
+        }
     }
 }

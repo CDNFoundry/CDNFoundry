@@ -234,7 +234,13 @@ class PKI:
         Each PoP has its own authority, so a host of another PoP is refused. It is replaced when a host leaves the PoP,
         so a certificate that host still holds is refused once the others are redeployed.
         """
-        root = self.root / "peer" / re.sub(r"[^A-Za-z0-9_.-]", "_", pop)
+        return self._hop_certificate(self.root / "peer" / re.sub(r"[^A-Za-z0-9_.-]", "_", pop), name, members)
+
+    def ensure_tier_certificate(self, name: str, members: list[str]) -> tuple[Path, Path, Path]:
+        """The one authority of the regional cache tier and an edge host's certificate from it, replaced when a host is removed from the fleet."""
+        return self._hop_certificate(self.root / "cache-tier", name, members)
+
+    def _hop_certificate(self, root: Path, name: str, members: list[str]) -> tuple[Path, Path, Path]:
         ca, ca_key, record = root / "ca.crt", root / "ca.key", root / "members.json"
         certificate, key = root / f"{name}.crt", root / f"{name}.key"
         if self.dry_run:

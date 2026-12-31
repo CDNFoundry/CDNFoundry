@@ -194,7 +194,7 @@ def main() -> None:
                 'clickhouse_outage_and_buffer_recovery': 'passed', 'seven_day_ttl': 'passed'}))
         finally:
             for container in (collector, database):
-                run('docker', 'rm', '-f', container, check=False)
+                run('docker', 'rm', '-fv', container, check=False)
             run('docker', 'network', 'rm', name, check=False)
 
 

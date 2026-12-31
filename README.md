@@ -8,65 +8,97 @@
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24%2B-00add8.svg)](edge-agent/go.mod)
 [![Documentation website](https://img.shields.io/badge/docs-VitePress-1c9a7d.svg)](https://cdnfoundry.github.io/CDNFoundry/)
 
-CDNFoundry is an open-source, self-hosted CDN, authoritative DNS, and WAF platform.
-Run it on your own servers to deliver content closer to your visitors. Authoritative DNS, HTTPS delivery, certificates, cache, and logs stay on
-infrastructure you control. The optional panel assistant uses an endpoint you configure. It is for ISPs, hosting providers, enterprises, and
-anyone who must keep traffic and data on their own network.
+**Your own CDN, DNS, and web firewall, on your own servers.**
 
-| Website | Documentation | Releases | Images |
-| --- | --- | --- | --- |
-| [cdnfoundry.github.io](https://cdnfoundry.github.io/) | [Read the docs](https://cdnfoundry.github.io/CDNFoundry/) | [Release notes](https://github.com/CDNFoundry/CDNFoundry/releases) | `ghcr.io/cdnfoundry/cdnfoundry-*` |
+CDNFoundry is an open-source platform that delivers websites from servers you control, close to your visitors. It brings the DNS,
+the certificates, the cache, the firewall, the panels, and the tool that installs it all. Traffic, logs, and keys stay with you.
+It is for ISPs, hosting providers, enterprises, and anyone who must keep data on their own network.
+
+[**Website**](https://cdnfoundry.github.io/) · [**Documentation**](https://cdnfoundry.github.io/CDNFoundry/) · [**Try it on one machine**](docs/getting-started/try-locally.md) · [**Releases**](https://github.com/CDNFoundry/CDNFoundry/releases) · [**Paid support**](mailto:cdnfoundry@gmail.com)
+
+![An open domain in the domain panel with its status, DNS, delivery, protection, TLS and cache cards, using seeded test data.](docs/public/screenshots/light/app-domain-overview.png#gh-light-mode-only)![An open domain in the domain panel with its status, DNS, delivery, protection, TLS and cache cards, using seeded test data.](docs/public/screenshots/dark/app-domain-overview.png#gh-dark-mode-only)
 
 ## What you get
 
-| Tool | What it is for |
+| Tool | Who uses it | What it is for |
+| --- | --- | --- |
+| **Domain panel** | Your customers | Run a domain: DNS, origins, HTTPS, cache, security, traffic |
+| **Admin panel** | You | Run the platform: locations, pools, users, limits, settings, audit |
+| **API** | Both | Automate either panel with tokens that keep the same permissions |
+| **Assistant** | Both | Ask about the documentation, platform health, or your own domains |
+| **Fleet** | Your operators | Install, upgrade, back up, and restore hosts, in a local web page or a command line |
+| **Grafana** | Your teams | Dashboards and alerts for operations, security, support, and business |
+
+Features marked *optional* wait until you or a domain turn them on. [Optional features](docs/reference/optional-features.md)
+lists every default and the reason for it.
+
+### Deliver
+
+| Feature | What it does |
 | --- | --- |
-| **Admin panel** | Run the platform: pools, PoPs, DNS, users, settings, account limits, and removal of retired edges, with operations and audit records that open in a readable details sheet |
-| **Domain panel** | Customers manage their domains: DNS, origins, TLS, cache, security, analytics |
-| **Assistant** | Ask about documentation, platform health, or assigned domains, including their traffic, settings, and certificates; it answers in English, keeps a session context, and keeps a history of past questions |
-| **API** | Automate domain and platform operations with policy-scoped tokens, described by an OpenAPI 3.1 contract and a browsable API reference |
-| **Fleet CLI and Fleet web** | Install, upgrade, back up, and roll back hosts over SSH, from the command line or a local web page, one host at a time or in health-gated waves |
-| **Grafana** | Dashboards in role-based folders for operations, security, support, and business, with alerts and runbooks |
-| **DNS and edge runtime** | DNSdist and PowerDNS for DNS, and bounded OpenResty cells for HTTP and HTTPS, with cache, purge, WAF, and compression |
+| [DNS](docs/guides/dns.md) | Hosts the zone, with import, export, wildcard records, and [answers by country](docs/guides/geo-dns.md) |
+| [HTTPS](docs/guides/tls.md) | Issues and renews certificates by itself, or serves the one you upload |
+| [Cache](docs/guides/cache.md) | Keeps files close to visitors, purges one URL or everything, and compresses with gzip and Brotli |
+| [Origin pools](docs/guides/proxy-and-origins.md) (*optional*) | Balances load over several origins by weight or country, with health checks |
+| [Request rules](docs/guides/request-rules.md) | Redirects, URL rewrites, header changes, and cache rules, with ready presets |
+| [Error pages](docs/guides/proxy-and-origins.md#pages-the-edge-writes-itself) | Clear pages with the visitor's address and a reference, in English or the language of the visitor's country |
 
-## Delivery features
+### Protect
 
-- **DNS:** authoritative records, imports and exports, and Geo-DNS answers.
-- **HTTPS:** managed ACME DNS-01 and uploaded certificates, renewal, and edge distribution.
-- **Cache:** domain policies, development mode, URL and full purges, gzip and Brotli.
-- **Request rules:** redirects, URL rewrites, request and response header changes, and cache overrides with presets.
-- **Security:** typed firewall rules, managed ModSecurity/OWASP CRS WAF, connection limits, and incident controls. Rate limits count in sliding windows by address, cookie, query value, ASN, country, or a two-part key, can count only failed responses, and can be shared across the cells that serve a domain. Browser challenges use keys issued by the control plane, so a token solved on one cell is accepted on every cell that serves the domain; keys rotate and can be revoked. Difficulty adapts to the client's recent behavior within a cap, and under attack mode lets each domain choose the paths and methods that skip the challenge. Challenge verification works on GET-only domains.
-- **Upload scanning (optional, off by default):** a ClamAV scanner on each edge host checks files sent to the paths a domain names, in Observe or Block mode, before they reach the origin. Each body is limited to 8 MiB.
-- **Security updates:** an administrator asks for a newer managed WAF or scanner in the panel; an operator deploys it with Fleet, one canary host first if wanted. The panel never deploys.
-- **Automatic security patches:** every day the latest release is checked for fixed advisories in its dependencies and images. A fix becomes a signed patch release built and verified by CI, and Fleet checks the signer, the CI signature, and that only dependencies changed before it installs it, by hand or in a maintenance window you choose.
-- **Geolocation:** signed IPFire country and ASN data refreshed daily, with custom MMDB sources supported.
-- **Visibility:** domain analytics with response time percentiles (P50, P95, P99), a previous-period comparison, click-to-filter, and a cache and origin diagnosis. A Request logs page searches individual requests with typed filters and exports them as CSV or NDJSON in a background job; an administrator can turn it off, or keep only a share of a busy domain's rows while totals stay exact. Origin health shows how long an origin has been down. Alerts fire on jumps in server errors and response time. Redacted logs, revision acknowledgements, and operation status complete the picture.
-- **Safeguards:** a change that would leave domains with nothing serving them is refused until you type the name of what you change. New platform rules record first and block in a second step, and settings, pools, the DNS identity, and platform rulesets can return to earlier values.
-- **Account protection (optional, off by default):** required two-factor sign-in for administrators, a new confirmation before dangerous actions, API tokens limited to networks, a protected period for backups, and a freeze that stops every change while traffic, DNS, and certificate renewal continue. Audit entries are always chained, so a changed or removed one is found.
-- **Account limits:** caps on domains per user, DNS records, proxied records, and rules per domain, and on API writes to one domain each minute, set in Platform settings.
-- **Data placement:** usage history and the control database can each run in the fleet or on a PostgreSQL server you operate. Optional automatic failover keeps the control database running when its host is lost.
-- **Building blocks for large fleets (optional, off by default):** a signed change log relayed by regional hubs, a memory-mapped runtime store on edge hosts, a distributed SeaweedFS object store or an external S3 service, Lightning Stream DNS distribution with an optional DNSdist packet cache, several certificate authorities with renewal spread, and Fleet rollouts in waves with automatic halt and rollback.
-- **More hosts and regions (optional, off by default):** private links between nodes with a WireGuard tunnel where there is no private path, application nodes for the panels and workers, one shared cache for the edge hosts of a PoP, monitoring that still alerts while the control region is down, a health signal for your own anycast routing, and a ClickHouse cluster fed through regional hubs.
-- **Faster edges and panels (optional, off by default):** a host network mode that serves without the gateway relay, HTTP/3 in that mode, a packet filter that drops malformed packets and limits connection floods, and an Octane mode for the panels and API.
-- **Bounded storage:** telemetry expires by retention, and when the ClickHouse disk runs low the oldest telemetry is dropped first, so telemetry gives up space before other data does.
+| Feature | What it does |
+| --- | --- |
+| [Firewall rules](docs/guides/security.md) | Allow, block, or challenge by address, country, network, path, and more, with ready presets |
+| [Managed WAF](docs/guides/managed-waf.md) | Checks requests with ModSecurity and the OWASP Core Rule Set |
+| [Rate limits and browser checks](docs/guides/security.md) | Slows floods, and tells browsers from simple bots; **under attack** mode checks everyone |
+| [Bots, listed networks, known vulnerabilities](docs/guides/security.md) (*optional*) | Lets real search crawlers in, acts on hijacked networks, and spots requests for known holes |
+| [Upload scanning](docs/guides/upload-scanning.md) (*optional*) | Checks uploaded files for malware before they reach your origin |
+| [Account protection](docs/guides/account-protection.md) (*optional*) | Two-factor sign-in, a fresh confirmation for dangerous actions, and a freeze that stops every change |
 
-Application controls have resource limits. Protect the uplink through your
-network provider when an attack exceeds its capacity. See the
-[security guide](https://cdnfoundry.github.io/CDNFoundry/guides/security) and what the
-[security features do not cover](docs/operations/security-limitations.md).
+### See what happens
+
+| Feature | What it does |
+| --- | --- |
+| [Analytics](docs/guides/analytics.md) | Traffic, errors, cache, and response times, compared with the period before |
+| [Request logs](docs/guides/logs.md) | Finds one request among millions, and exports to CSV or NDJSON |
+| [Investigate](docs/guides/investigate.md) | One search shows what an address, network, or URL did, and offers to block it |
+| [Internet Intelligence](docs/guides/internet-intelligence.md) | Tells whether the server or the network on the way is the problem |
+| [Origin health](docs/guides/proxy-and-origins.md) | Shows which origin is down, and for how long |
+| [Notifications](docs/guides/notifications.md) and [log push](docs/guides/log-push.md) | Alerts you, and sends logs to your own systems, also as OpenTelemetry |
+
+### Operate safely
+
+| Feature | What it does |
+| --- | --- |
+| [Safe changes](docs/concepts/revisions-and-operations.md) | Every change is checked first; a bad one never replaces the working one, and you can roll back |
+| [Safeguards](docs/operations/safeguards.md) | Refuses a change that would leave a domain without a server, until you confirm it by name |
+| [Security patches](docs/operations/security-patches.md) | Builds signed patch releases when a dependency gets a fix; you choose when to install |
+| [Backup and recovery](docs/operations/backup-and-recovery.md) | Backs up the platform; *optional*: [return to a chosen minute](docs/operations/database-recovery.md) |
+| [Users and limits](docs/guides/users-and-access.md) | Each user sees only their domains, within the limits you set, and every action is in the audit log |
+
+### Grow
+
+Start with three servers. Add these when you need them; all are *optional*.
+
+| Need | What to add |
+| --- | --- |
+| More traffic in one place | [A shared cache for the servers of a location](docs/operations/peer-cache.md), or [a faster network mode with HTTP/3](docs/operations/edge-host-network.md) |
+| Less load on origins | [A regional cache tier](docs/operations/cache-tier.md) that fetches a file once per region |
+| Survive a lost control server | [Database failover](docs/operations/database-failover.md) and [more panel servers](docs/operations/application-nodes.md) |
+| Many regions | [Regional hubs](docs/operations/regional-hubs.md), [private links between servers](docs/operations/node-connections.md), and [upgrades in waves](docs/operations/fleet-waves.md) |
+| Long log history | [A ClickHouse cluster](docs/operations/clickhouse-cluster.md) and [an object store](docs/operations/object-store.md) |
+
+Limits protect each server, but an attack larger than your uplink needs help from your network provider. See
+[what the security features do not cover](docs/operations/security-limitations.md).
 
 ## See the product
 
-Open a domain to review its DNS, origin, TLS, cache, and security settings.
+| Traffic of a domain | Firewall rules |
+| --- | --- |
+| ![The analytics page of a domain, with seeded test data.](docs/public/screenshots/light/app-analytics.png#gh-light-mode-only)![The analytics page of a domain, with seeded test data.](docs/public/screenshots/dark/app-analytics.png#gh-dark-mode-only) | ![The firewall rules of a domain, with seeded test data.](docs/public/screenshots/light/app-firewall-rules.png#gh-light-mode-only)![The firewall rules of a domain, with seeded test data.](docs/public/screenshots/dark/app-firewall-rules.png#gh-dark-mode-only) |
+| **Who was blocked, and why** | **Dashboards in Grafana** |
+| ![The Investigate page of the admin panel, with seeded test data.](docs/public/screenshots/light/admin-investigate-summary.png#gh-light-mode-only)![The Investigate page of the admin panel, with seeded test data.](docs/public/screenshots/dark/admin-investigate-summary.png#gh-dark-mode-only) | ![The global traffic dashboard in Grafana, with seeded test data.](docs/public/screenshots/light/grafana-global-traffic.png#gh-light-mode-only)![The global traffic dashboard in Grafana, with seeded test data.](docs/public/screenshots/dark/grafana-global-traffic.png#gh-dark-mode-only) |
 
-![An open domain with its status and configuration sections in the domain panel, using seeded test data.](docs/public/screenshots/light/app-domain-overview.png#gh-light-mode-only)
-![An open domain with its status and configuration sections in the domain panel, using seeded test data.](docs/public/screenshots/dark/app-domain-overview.png#gh-dark-mode-only)
-
-The [Domain User handbook](https://cdnfoundry.github.io/CDNFoundry/handbook/domain-user/)
-and the [Admin handbook](https://cdnfoundry.github.io/CDNFoundry/handbook/admin/) walk
-through every screen, and [Using Grafana](https://cdnfoundry.github.io/CDNFoundry/handbook/grafana)
-leads into a page for each dashboard. The documentation site shows real captures
-in light and dark themes with generated test data.
+The [Domain User handbook](docs/handbook/domain-user/index.md) and the [Admin handbook](docs/handbook/admin/index.md) show every screen.
 
 ## How it works
 
@@ -85,15 +117,10 @@ flowchart LR
     DNSdist -.-> Vector
 ```
 
-A CDN caches content at points of presence (PoPs) while your origin hosts the
-application. The control plane stores desired state and publishes validated
-revisions asynchronously. It writes zones to one hidden PowerDNS primary beside
-it on the control host, never to a DNS node; each node runs a secondary that
-pulls the raised serial itself over a TSIG-signed transfer, and DNSdist answers
-the public query in front of it. DNS and HTTP traffic use local runtime state and
-keep serving through a control-plane outage. An invalid replacement keeps the last
-valid configuration active. Fleet maintains infrastructure; domains and traffic
-policy stay in the panels and API.
+1. **You change something** in a panel or the API. The control plane checks it and stores it.
+2. **Workers send it out.** Each server checks the change again and keeps the last good configuration if something is wrong.
+3. **Visitors never wait for the control plane.** DNS and web traffic are answered by your own locations (PoPs), also while the control
+   plane is down.
 
 Read [the four flows](https://cdnfoundry.github.io/CDNFoundry/concepts/the-four-flows)
 for the DNS, HTTP, configuration, and telemetry paths.
@@ -112,15 +139,6 @@ for the DNS, HTTP, configuration, and telemetry paths.
 Apache Traffic Control, the best-known open source CDN control plane, was discontinued in 2025. CDNFoundry gives you the
 control and the privacy, and you supply the servers. Read the
 [full comparison](https://cdnfoundry.github.io/CDNFoundry/concepts/compared-with-other-cdns), including when another option fits better, and its sources.
-
-## Start here
-
-| I want to | Start here |
-| --- | --- |
-| **Try it locally** on one machine | [Try CDNFoundry locally](https://cdnfoundry.github.io/CDNFoundry/getting-started/try-locally) |
-| **Deploy to production** | [Choose an installation method](https://cdnfoundry.github.io/CDNFoundry/deployment/), then [verify and hand over](https://cdnfoundry.github.io/CDNFoundry/deployment/verify-and-handoff) |
-| **Manage my domain** | [Domains](https://cdnfoundry.github.io/CDNFoundry/guides/domains) |
-| **Troubleshoot an incident** | [Troubleshooting](https://cdnfoundry.github.io/CDNFoundry/troubleshooting/) |
 
 ## Pick your setup
 
@@ -161,15 +179,14 @@ page asks you to choose the vault passphrase, enter your domains, release, and h
 lets you review the plan and deploy a signed release with digest-pinned images from `ghcr.io/cdnfoundry`. On later runs it asks for the passphrase to unlock. Use `--port 9000` to pick another port. Fleet web listens on your own machine only; to
 use it on a remote workstation, open an SSH tunnel.
 
-Its **Security** page installs a verified security patch of the running release, now or every day in a
+Its **Design** page compares up to three topologies for what you want to run, keeps the one you choose, and says which place a
+new server fits best. Its **Security** page installs a verified security patch of the running release, now or every day in a
 maintenance window you set. Automatic installs are off until you turn them on. Its **Rollout** page chooses
 between serial upgrades and health-gated waves. A field with help shows a question mark beside its label; hover it or
 focus the field to read the help.
 
-Fleet restores edge runtime keys into memory before Docker starts after a host reboot. To install boot
-recovery on an existing fleet and start stopped containers from its current release, update this checkout
-and run `python3 scripts/cdnfoundry-fleet recover` with your existing vault. See
-[Fleet recovery](docs/operations/fleet-engine.md#recover-after-a-host-reboot) for requirements and checks.
+After a host reboot, Fleet restores the edge keys before Docker starts. An older fleet gets this with one command:
+see [Recover after a host reboot](docs/operations/fleet-engine.md#recover-after-a-host-reboot).
 
 Run the script from the repository root, or by its full path. Do not run files inside
 `scripts/cdnfoundry_fleet/` directly: they are a Python package, not scripts.
@@ -181,22 +198,17 @@ you copy and start yourself, use the [production quick start](https://cdnfoundry
 
 ## Read the docs
 
-The [documentation](https://cdnfoundry.github.io/CDNFoundry/) is organized by what you want to do.
-
-- **New here?** [What is in CDNFoundry](https://cdnfoundry.github.io/CDNFoundry/getting-started/whats-in-the-box) and [Your path through the docs](https://cdnfoundry.github.io/CDNFoundry/getting-started/journeys).
-- **Installing?** [Production guide](https://cdnfoundry.github.io/CDNFoundry/deployment/production-guide).
-- **Using a domain?** [Domain User handbook](https://cdnfoundry.github.io/CDNFoundry/handbook/domain-user/).
-- **Configuring the Assistant?** [Assistant guide](https://cdnfoundry.github.io/CDNFoundry/guides/assistant).
-- **Running the platform?** [Admin handbook](https://cdnfoundry.github.io/CDNFoundry/handbook/admin/), [Fleet web guide](https://cdnfoundry.github.io/CDNFoundry/operations/fleet-web).
-- **Reading Grafana?** [Using Grafana](https://cdnfoundry.github.io/CDNFoundry/handbook/grafana), the [dashboards reference](https://cdnfoundry.github.io/CDNFoundry/reference/grafana-dashboards), and [Grafana by team](https://cdnfoundry.github.io/CDNFoundry/operations/grafana-by-team).
-- **Running several hosts or regions?** [How nodes connect](docs/operations/node-connections.md), [Database failover](docs/operations/database-failover.md), and [Scaling](https://cdnfoundry.github.io/CDNFoundry/operations/scaling).
-- **Preventing accidents?** [Safeguards](docs/operations/safeguards.md) and [Account protection](docs/guides/account-protection.md).
-- **Something broke?** [Troubleshoot by symptom](https://cdnfoundry.github.io/CDNFoundry/troubleshooting/by-symptom) and the [alert reference](https://cdnfoundry.github.io/CDNFoundry/reference/alerts).
-
-- **Investigating traffic?** [Analytics](https://cdnfoundry.github.io/CDNFoundry/guides/analytics) and [Request logs](https://cdnfoundry.github.io/CDNFoundry/guides/logs).
-- **Scanning uploads or updating security components?** [Upload scanning](https://cdnfoundry.github.io/CDNFoundry/guides/upload-scanning), [Security updates](https://cdnfoundry.github.io/CDNFoundry/operations/security-updates), and [Automated security patches](https://cdnfoundry.github.io/CDNFoundry/operations/security-patches).
-- **Changing request behavior?** [Request rules](docs/guides/request-rules.md): redirects, rewrites, headers, and cache rules.
-- **Automating or developing?** [API reference](https://cdnfoundry.github.io/CDNFoundry/reference/api/explorer), [API conventions](https://cdnfoundry.github.io/CDNFoundry/reference/api/), [developer setup](https://cdnfoundry.github.io/CDNFoundry/development/), and [testing](https://cdnfoundry.github.io/CDNFoundry/development/testing).
+| You are | Start with | Then |
+| --- | --- | --- |
+| New here | [What is in CDNFoundry](https://cdnfoundry.github.io/CDNFoundry/getting-started/whats-in-the-box) | [Your path through the docs](https://cdnfoundry.github.io/CDNFoundry/getting-started/journeys) |
+| Installing | [Production guide](https://cdnfoundry.github.io/CDNFoundry/deployment/production-guide) | [Verify and hand over](https://cdnfoundry.github.io/CDNFoundry/deployment/verify-and-handoff) |
+| Planning servers | [Choose and build a topology](docs/operations/choose-and-build-a-topology.md) | [Scaling](https://cdnfoundry.github.io/CDNFoundry/operations/scaling) |
+| Managing a domain | [Domain User handbook](https://cdnfoundry.github.io/CDNFoundry/handbook/domain-user/) | [Domains](https://cdnfoundry.github.io/CDNFoundry/guides/domains) |
+| Running the platform | [Admin handbook](https://cdnfoundry.github.io/CDNFoundry/handbook/admin/) | [Fleet web guide](https://cdnfoundry.github.io/CDNFoundry/operations/fleet-web) |
+| Reading dashboards | [Using Grafana](https://cdnfoundry.github.io/CDNFoundry/handbook/grafana) | [Alert reference](https://cdnfoundry.github.io/CDNFoundry/reference/alerts) |
+| Fixing a problem | [Troubleshoot by symptom](https://cdnfoundry.github.io/CDNFoundry/troubleshooting/by-symptom) | [Runbooks](https://cdnfoundry.github.io/CDNFoundry/operations/runbooks) |
+| Automating | [API reference](https://cdnfoundry.github.io/CDNFoundry/reference/api/explorer) | [API conventions](https://cdnfoundry.github.io/CDNFoundry/reference/api/) |
+| Developing | [Developer setup](https://cdnfoundry.github.io/CDNFoundry/development/) | [Testing](https://cdnfoundry.github.io/CDNFoundry/development/testing) |
 
 Version-specific compatibility belongs in the
 [upgrade guide](https://cdnfoundry.github.io/CDNFoundry/deployment/upgrade) and

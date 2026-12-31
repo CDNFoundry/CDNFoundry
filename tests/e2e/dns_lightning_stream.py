@@ -188,7 +188,7 @@ def check_dnsdist(env: lab.Lab, node: str, zone: str) -> dict:
         out[f"cache_{cache}_hits_of_50"] = hits
         if cache == 0:
             assert hits == 0, "the packet cache is off by default and must not answer"
-            lab.docker("rm", "-f", name)
+            lab.docker("rm", "-fv", name)
             continue
         assert hits >= 45, f"the packet cache answered only {hits} of 50 repeated queries"
         # A cached answer expires within the ceiling: the next change shows within maxTTL after the nodes have it.
@@ -220,7 +220,7 @@ def check_dnsdist(env: lab.Lab, node: str, zone: str) -> dict:
         assert first and second and first != second, f"two client networks shared one cached answer: {first} {second}"
         assert first == again, "two clients of one network got different answers"
         out["client_networks_kept_apart"] = [first, second]
-        lab.docker("rm", "-f", name)
+        lab.docker("rm", "-fv", name)
     return out
 
 

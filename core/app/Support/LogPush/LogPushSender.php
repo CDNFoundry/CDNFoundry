@@ -5,16 +5,24 @@ namespace App\Support\LogPush;
 use App\Models\Domain;
 use App\Models\LogPushDestination;
 use App\Support\Notifications\OutboundDestination;
+use GuzzleHttp\Psr7\FnStream;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
- * Delivers one plain NDJSON batch. Every connection resolves the destination again, refuses an unsafe address, and connects only to
+ * Delivers one plain batch: NDJSON to HTTPS and S3, OTLP JSON to an OpenTelemetry receiver. Every connection resolves the destination again, refuses an unsafe address, and connects only to
  * the address that passed, so a changed DNS answer cannot redirect a push to an internal service.
  */
 final class LogPushSender
 {
+    /** The status codes the OTLP specification allows a client to retry. */
+    private const RETRYABLE = [408, 429, 502, 503, 504];
+
+    private const ANSWER_BYTES = 65536;
+
     /** @return int bytes sent */
     public function send(LogPushDestination $destination, string $dataset, string $body, string $firstEventId): int
     {
@@ -23,6 +31,62 @@ final class LogPushSender
         return $destination->kind === 's3'
             ? $this->s3($secrets, $destination, $dataset, $body, $firstEventId)
             : $this->https($secrets, $dataset, $body);
+    }
+
+    /**
+     * One OTLP/HTTP export request. A 200 answer may still reject a part of the records (partial success), which is not retried.
+     *
+     * @return array{bytes: int, rejected: int, message: ?string}
+     *
+     * @throws OtlpFailure
+     */
+    public function otlp(LogPushDestination $destination, string $body): array
+    {
+        $secrets = $destination->secrets();
+        $target = OutboundDestination::webhookTarget($secrets['url']);
+        if (! str_starts_with(strtolower($secrets['url']), 'https://')) {
+            throw new RuntimeException('The destination must use https://.');
+        }
+        $headers = $secrets['headers'] ?? [];
+        $answer = Utils::streamFor('');
+        // The answer is the receiver's own data, so only its first part is kept.
+        $bounded = FnStream::decorate($answer, ['write' => function (string $data) use ($answer): int {
+            if ($answer->getSize() < self::ANSWER_BYTES) {
+                $answer->write(substr($data, 0, self::ANSWER_BYTES - $answer->getSize()));
+            }
+
+            return strlen($data);
+        }]);
+        $response = $this->pinned($this->client()->withOptions(['sink' => $bounded])->withBody($body, 'application/json')->withHeaders($headers), $target)->post($target['url']);
+        $json = json_decode(substr($response->body(), 0, self::ANSWER_BYTES), true, 16);
+        $json = is_array($json) ? $json : [];
+        if ($response->status() !== 200 && $response->status() !== 204) {
+            throw $this->refusal($response, self::redact((string) ($json['message'] ?? ''), $headers));
+        }
+        $partial = is_array($json['partialSuccess'] ?? null) ? $json['partialSuccess'] : [];
+        $rejected = max(0, (int) ($partial['rejectedLogRecords'] ?? 0));
+
+        return ['bytes' => strlen($body), 'rejected' => $rejected, 'message' => $rejected > 0 ? self::redact((string) ($partial['errorMessage'] ?? ''), $headers) : null];
+    }
+
+    private function refusal(Response $response, string $message): OtlpFailure
+    {
+        $status = $response->status();
+        $text = 'The receiver answered HTTP '.$status.($message === '' ? '.' : ': '.$message);
+        // Only an error answer may drop rows. A redirect or an unexpected 2xx keeps them until the address is right.
+        $retryable = $status < 400 || in_array($status, self::RETRYABLE, true);
+        $header = trim($response->header('Retry-After'));
+        $after = ctype_digit($header) ? (int) $header : (($date = strtotime($header)) === false ? null : max(0, $date - time()));
+
+        return new OtlpFailure($text, $retryable, $retryable ? $after : null);
+    }
+
+    /** A receiver can echo what it was sent; a header value never reaches the stored error. @param array<string, string> $headers */
+    private static function redact(string $message, array $headers): string
+    {
+        $message = str_replace(array_values($headers), '***', mb_scrub($message));
+
+        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message)), 0, 200);
     }
 
     /** @param array<string, string> $secrets */

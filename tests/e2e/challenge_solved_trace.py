@@ -26,7 +26,7 @@ CELL, ORIGIN = "cdnf-e2e-challenge-solved", "cdnf-e2e-challenge-solved-origin"
 def page_of(ip: str) -> str:
     """The challenge page a new visitor gets: it must carry no product name, and must post to the neutral path."""
     status, _, page = request(ip, "198.51.100.12")
-    assert status == 403 and "Checking your browser" in page and "/.chk/verify" in page, (status, page[:200])
+    assert status == 403 and "Please be patient" in page and "/.chk/verify" in page, (status, page[:200])
     assert not re.search(r"cdnf|cdnfoundry|foundry", page, re.IGNORECASE), "the challenge page names the product"
     return ""
 
@@ -51,7 +51,7 @@ def main() -> None:
         for item in (temporary / "tls.key", temporary / "tls.crt"):
             item.chmod(0o644)
         main_conf = run("docker", "run", "--rm", "--entrypoint", "cat", IMAGE, "/usr/local/openresty/nginx/conf/nginx.conf").stdout
-        logged = main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json;", "access_log /dev/stdout edge_json;")
+        logged = main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json if=$cdn_log_weight;", "access_log /dev/stdout edge_json;")
         assert logged != main_conf
         (temporary / "nginx.conf").write_text(logged)
         (temporary / "nginx.conf").chmod(0o644)

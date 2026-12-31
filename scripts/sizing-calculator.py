@@ -37,7 +37,8 @@ CELL_KB_PER_DOMAIN_PER_WORKER = 35
 CELL_WORKERS = 2
 EDGE_BASE_GB = 3.0
 # Telemetry: compressed ClickHouse bytes per request event, and the average load as a share of the peak.
-TELEMETRY_BYTES_PER_EVENT = 49
+# 49 measured on staging, plus 69 % for the sorted copies of 2.12.0 (test with 10 million requests).
+TELEMETRY_BYTES_PER_EVENT = 83
 AVERAGE_TO_PEAK = 0.3
 
 

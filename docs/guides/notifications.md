@@ -22,6 +22,9 @@ they want to be told about their own domains.
 **You need:** an administrator account to add platform channels, or a domain-user
 account while an administrator has turned domain-user channels on.
 
+This page is about messages outside the panel. The bell inside the domain panel needs no setup:
+see [The bell](../handbook/domain-user/account.md#the-bell).
+
 ## Who receives what
 
 | Channel owner | Receives |
@@ -41,7 +44,7 @@ alerts such as a stale edge heartbeat never reach a domain user.
 | Certificate expiring | A certificate is inside the expiry alert window |
 | Domain verified | The nameservers were verified and the domain became active |
 | DNS deployment failed | A zone reconciliation used its whole retry budget |
-| Incident profile started or ended | A domain's [incident profile](incident-response.md#under-attack-mode-on-a-domain) turned on or off |
+| Incident profile started, Incident profile ended | A domain's [incident profile](incident-response.md#under-attack-mode-on-a-domain) turned on or off |
 | Security state changed | The automatic security state of a domain changed |
 | Origin errors above threshold | Origin errors reached the platform threshold over five minutes |
 | Server errors jumped | The share of 5xx responses over five minutes reached the threshold and at least doubled against the hour before. One notification, and none again while it lasts |
@@ -50,6 +53,7 @@ alerts such as a stale edge heartbeat never reach a domain user.
 | Log push failing | A [log push](log-push.md) destination failed several deliveries in a row |
 | New script or connection seen on a page | [Client-side security](security.md#client-side-security) saw a script or connection after its baseline window |
 | Platform alert (administrators only) | Alertmanager sent an alert |
+| Internet incident (administrators only) | [Internet Intelligence](internet-intelligence.md#incidents) opened an incident for a watched target, or it recovered |
 
 ## Add a channel as an administrator
 
@@ -69,7 +73,7 @@ The same actions are in the API under `/api/admin/notification-channels`.
 ## Add a channel as a domain user
 
 An administrator turns this on in **Settings → Platform settings**, group **Notifications** ("Domain users can
-add notification channels"). It is off by default. When it is on, **Account → Notifications**
+add notification channels"). It starts on in a new installation. When it is on, **Account → Notifications**
 appears in your menu. Pick at least one event. When the switch is turned off, your channels
 stop sending within one minute and are kept.
 
@@ -84,8 +88,11 @@ The same actions are in the API under `/api/notification-channels`.
   the last error. Fix the destination, then choose **Resume**.
 - **Addresses.** Discord and Slack addresses must use HTTPS on the provider's own host. A
   webhook goes through the same destination checks as an origin: no loopback, private,
-  link-local, metadata, or platform address. The address is resolved again and pinned when
-  the notifier connects.
+  link-local, metadata, or platform address. A public webhook address must use HTTPS.
+  Plain HTTP works only for a private address in the origin safety allow-list. The address
+  is checked again and pinned when the notifier connects.
+- **What the signature does.** The HMAC signature shows that a message came from this
+  platform. It does not hide the content; HTTPS does that.
 - **Nothing on the request path.** Delivery runs on its own `notifications` queue lane, so a
   slow or failing provider never delays another lane, and no alert is stored: only channel
   settings are saved.

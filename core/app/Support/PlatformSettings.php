@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Jobs\ReconcileAllEdgeDomains;
 use App\Jobs\ReconcilePlatformDnsIdentity;
+use App\Jobs\RefreshCrawlerRanges;
 use App\Models\AuditLog;
 use App\Models\Operation;
 use App\Models\SystemSetting;
@@ -18,6 +19,14 @@ use RuntimeException;
 
 final class PlatformSettings
 {
+    /** Switches that start on in a new installation. An upgrade adds them turned off, so they stay off until their migration has run. */
+    public const ON_IN_A_NEW_INSTALLATION = [
+        'certificates.acme_ari_enabled', 'crawlers.enabled', 'dns_records.wildcard_records', 'internet.enabled', 'internet.public_sources',
+        'investigate.enabled', 'investigate.outside_lookups', 'load_balancing.enabled', 'log_push.domain_user_log_push', 'log_push.otlp_export',
+        'notifications.domain_user_channels', 'origin_monitoring.enabled', 'origin_monitoring.manual_tests_when_off', 'protection.export_audit_entries',
+        'proxy_defaults.redirect_https', 'public_headers.show_pop_location', 'threat_lists.tor_exits', 'virtual_patches.enabled',
+    ];
+
     /** @var array<string, SystemSetting|null> */
     private array $loaded = [];
 
@@ -97,17 +106,18 @@ final class PlatformSettings
 
     /**
      * A setting that an older schema may not hold yet. While the additive migration is pending, it answers the default
-     * from the definition, so a rolling upgrade never fails on a missing row.
+     * from the definition, so a rolling upgrade never fails on a missing row. A switch an upgrade adds turned off answers false.
      */
     public function valueOrDefault(string $group, string $key): mixed
     {
         $field = $this->definition($group)['fields'][$key] ?? throw new RuntimeException("Platform setting '{$group}.{$key}' is not defined.");
+        $missing = in_array("{$group}.{$key}", self::ON_IN_A_NEW_INSTALLATION, true) ? false : $field['default'];
         if (! isset($this->loaded[$group]) && SystemSetting::query()->find($group) === null) {
-            return $field['default'];
+            return $missing;
         }
         $values = $this->values($group);
 
-        return array_key_exists($key, $values) ? $values[$key] : $field['default'];
+        return array_key_exists($key, $values) ? $values[$key] : $missing;
     }
 
     public function integer(string $group, string $key): int
@@ -206,7 +216,7 @@ final class PlatformSettings
     public function update(string $group, array $input, ?User $actor = null, ?string $ipAddress = null): array
     {
         $this->definition($group);
-        $runtimeGroups = ['edge_runtime', 'origin_safety', 'proxy_defaults', 'public_headers'];
+        $runtimeGroups = ['edge_runtime', 'load_balancing', 'origin_safety', 'proxy_defaults', 'public_headers', 'virtual_patches'];
         $result = DB::transaction(function () use ($group, $input, $actor, $ipAddress, $runtimeGroups): array {
             $setting = SystemSetting::query()->lockForUpdate()->find($group)
                 ?? throw new RuntimeException("Platform setting group '{$group}' is missing. Run the database migrations.");
@@ -234,6 +244,10 @@ final class PlatformSettings
         $this->loaded[$group] = $result['setting'];
         if ($result['operation'] !== null) {
             self::dispatchOperation($result['operation']);
+        }
+        if ($group === 'crawlers' && $result['setting']->wasChanged('values') && $result['setting']->getAttribute('values')['enabled'] === true) {
+            // The lists are wanted now, not at the next hourly run.
+            RefreshCrawlerRanges::dispatch()->afterCommit();
         }
 
         return $result;

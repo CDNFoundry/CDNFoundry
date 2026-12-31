@@ -4,7 +4,7 @@
 # waits for exactly those positions, so no committed write is lost.
 . "$(dirname "$0")/common.sh"
 
-dc stop $APPLICATION_SERVICES >/dev/null 2>&1 || true
+stop_application_services
 positions=""
 for entry in $DATABASES; do
     service="${entry%%:*}"; rest="${entry#*:}"; user="${rest%%:*}"; rest="${rest#*:}"; database="${rest%%:*}"

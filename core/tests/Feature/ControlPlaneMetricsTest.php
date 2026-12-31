@@ -199,8 +199,9 @@ class ControlPlaneMetricsTest extends TestCase
 
     public function test_origin_monitoring_and_usage_coverage_are_reported_with_fixed_labels_and_no_invented_zero(): void
     {
+        $this->turnOff('origin_monitoring.enabled');
         $body = $this->scrape();
-        $this->assertStringContainsString("cdnfoundry_origin_monitoring_enabled 0\n", $body, 'a new installation has monitoring off');
+        $this->assertStringContainsString("cdnfoundry_origin_monitoring_enabled 0\n", $body, 'an administrator turned monitoring off');
         $this->assertStringContainsString("cdnfoundry_origin_probe_oldest_pending_seconds 0\n", $body);
         $this->assertStringContainsString("cdnfoundry_usage_incomplete_hours 0\n", $body);
         $this->assertStringContainsString("cdnfoundry_usage_counter_open_gaps 0\n", $body);

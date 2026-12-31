@@ -24,7 +24,7 @@ The route, its actor (domain user, admin, or edge), its input bounds, and whethe
 4. Validate typed and bounded input. Return errors with stable codes from `docs/reference/api/errors.md`.
 5. Lists use `cursorPaginate`. External or long work returns `202` with an `operation_id`.
 6. **Always return an API resource with an explicit field list.** Never serialize a raw model or paginator: a raw model exposes every new column automatically, and an old revisions endpoint leaked decrypted TLS keys that way.
-7. Regenerate OpenAPI: `php artisan cdnf:api:openapi` and check with `make openapi-check`.
+7. Regenerate OpenAPI: `php artisan cdnf:api:openapi` and check with `make openapi-check`. The generator follows the request through helpers to literal validation rules. Where code checks input by hand, name the fields with the `RequestFields` attribute (`core/app/Support/RequestFields.php`) on that method; a body without fields fails `OpenApiContractTest`.
 
 ## Validation commands
 - Backend: `make dev-test`, or one class with `docker compose -f compose.dev.yml -f compose.test.yml run --rm --no-deps core php artisan test --compact --filter <Class>` (the test override forces in-memory SQLite; never run tests against PostgreSQL).

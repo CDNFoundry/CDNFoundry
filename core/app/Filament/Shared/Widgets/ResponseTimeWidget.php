@@ -139,8 +139,13 @@ abstract class ResponseTimeWidget extends Widget
         }
         $data['filtered'] = $scope['filtered'];
         $store = app(AnalyticsStore::class)->withinWidgetBudget();
+        $rows = null;
         try {
-            $overall = $store->responseTimes($scope['domain'], $scope['range'], edgeId: $scope['edge'], cache: $cache)[0] ?? null;
+            if ($tab === 'path') {
+                $overall = $store->responseTimes($scope['domain'], $scope['range'], edgeId: $scope['edge'], cache: $cache)[0] ?? null;
+            } else {
+                ['overall' => $overall, 'rows' => $rows] = $store->responseTimesWithBreakdown($scope['domain'], $scope['range'], $tab, $measure, $scope['edge'], $cache);
+            }
         } catch (Throwable) {
             return [...$data, 'state' => 'unavailable'];
         }
@@ -154,23 +159,23 @@ abstract class ResponseTimeWidget extends Widget
         $data['split'] = $this->split($overall);
 
         if ($tab === 'path' && AnalyticsStore::singleDomain($scope['domain']) === null) {
-            return [...$data, 'note' => 'Paths are read for one domain at a time. Select one domain to see them.'];
+            return [...$data, 'breakdownState' => 'not_offered', 'note' => 'Paths are read for one domain at a time. Select one domain to see them.'];
         }
         $range = $tab === 'path' ? $scope['raw'] : $scope['range'];
         if ($tab === 'path') {
             $data['note'] = $range === null
-                ? 'Request details are kept for 7 days, so this range has no paths.'
+                ? 'Request details are kept for 7 days, so this range has no paths. Select a range that ends within the last 7 days.'
                 : 'Paths cover the last '.max(1, (int) ceil($range['from']->diffInHours($range['to']))).' hours of the range.';
         }
-        // Percentiles of a sampled domain come from its stored rows; its request and origin totals stay exact.
+        // The histograms of a sampled domain are built from its stored rows. Its exact totals are in the summary and the traffic charts.
         if (RawRequestRows::anyPartial($scope['domain'])) {
             $data['note'] = trim($data['note'].' '.RawRequestRows::ESTIMATE_TIMES);
         }
         if ($range === null) {
-            return $data;
+            return [...$data, 'breakdownState' => 'not_offered'];
         }
         try {
-            $rows = $store->responseTimes($scope['domain'], $range, $tab, $measure, $scope['edge'], $cache);
+            $rows ??= $store->responseTimes($scope['domain'], $range, $tab, $measure, $scope['edge'], $cache);
         } catch (Throwable) {
             return [...$data, 'breakdownState' => 'unavailable'];
         }

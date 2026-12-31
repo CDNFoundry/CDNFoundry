@@ -78,6 +78,22 @@ class AutomaticSecurityStateTest extends TestCase
         $this->assertSame('normal', $domain->refresh()->automatic_security_state);
     }
 
+    public function test_events_after_a_restart_are_counted_when_the_new_count_reaches_the_old_one(): void
+    {
+        Queue::fake();
+        [$edge, $domain] = $this->servedDomain('automatic');
+        $report = fn (int $count, int $since, int $inherited = 0) => RecordSecurityReport::execute($edge, ['domain_id' => $domain->id, 'reason_code' => 'client_rate_exceeded',
+            'count' => $count, 'occurred_at' => now()->timestamp, 'counted_since' => $since, 'inherited' => $inherited]);
+        $report(2, 1000);
+        $report(2, 1000);
+        $this->assertSame(2, RecordSecurityReport::recentRate($domain), 'the same count is not counted twice');
+        $report(2, 2000);
+        $this->assertSame(4, RecordSecurityReport::recentRate($domain), 'a count that began again is new, although it equals the old one');
+        $report(5, 3000, 4);
+        $this->assertSame(7, RecordSecurityReport::recentRate($domain), 'of the 4 the cells already held, 2 were reported before');
+        $this->assertSame(7, $domain->securityEvents()->sole()->details['count']);
+    }
+
     public function test_quiet_domains_step_back_with_hysteresis_and_without_revisions(): void
     {
         Queue::fake();

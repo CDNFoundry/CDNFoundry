@@ -11,7 +11,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
-from . import application, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, network, peer_cache
+from . import application, cache_tier, clickhouse_cluster, database_cluster, hub_telemetry, monitoring_cluster, network, peer_cache
 from .dns_distribution import lightning_enabled
 from .host_network import serves_http3, stage_of
 from .object_store import NODE_PORTS
@@ -50,13 +50,17 @@ def fleet_addresses(state: dict[str, Any]) -> tuple[list[str], list[str]]:
     return sorted(v4, key=ipaddress.ip_address), sorted(v6, key=ipaddress.ip_address)
 
 
-def _restricted_rules(rules: list[tuple[int, str] | tuple[int, str, str]]) -> str:
-    """Published ports admitted for named sources only, not for the whole fleet: the listeners between application and control nodes."""
+def _first_port(port: int | str) -> int:
+    return int(str(port).split(":")[0])
+
+
+def _restricted_rules(rules: list[tuple[int | str, str] | tuple[int | str, str, str]]) -> str:
+    """Published ports admitted for named sources only, not for the whole fleet: the listeners between application and control nodes. A port may be a range, `18611:18618`."""
     if not rules:
         return ""
-    by_family: dict[int, dict[tuple[int, str], list[str]]] = {4: {}, 6: {}}
+    by_family: dict[int, dict[tuple[int | str, str], list[str]]] = {4: {}, 6: {}}
     triples = [(rule[0], rule[1], rule[2] if len(rule) > 2 else "tcp") for rule in rules]
-    keys = sorted({(port, protocol) for port, _, protocol in triples})
+    keys = sorted({(port, protocol) for port, _, protocol in triples}, key=lambda key: (_first_port(key[0]), key[1]))
     for port, source, protocol in triples:
         sources = by_family[ipaddress.ip_address(source).version].setdefault((port, protocol), [])
         if source not in sources:
@@ -89,14 +93,14 @@ def _admitted_rules(rules: list[tuple[int, str, str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _restricted_input_rules(rules: list[tuple[int, str]]) -> str:
+def _restricted_input_rules(rules: list[tuple[int | str, str]]) -> str:
     """The same admission for a listener a host network container binds itself, so it is judged on the input path."""
     if not rules:
         return ""
     lines = ["    # Listeners on the host admitted for named hosts only."]
     for version, command in ((4, "iptables"), (6, "ip6tables")):
         lines.append(f'    if [ "$ipt" = "{command}" ]; then')
-        for port in sorted({port for port, _ in rules}):
+        for port in sorted({port for port, _ in rules}, key=_first_port):
             for _, source in (r for r in rules if r[0] == port and ipaddress.ip_address(r[1]).version == version):
                 lines.append(f'        "$ipt" -w -A "$input" -p tcp --dport "{port}" -s "{source}" -j RETURN')
             lines.append(f'        "$ipt" -w -A "$input" -p tcp --dport "{port}" -j DROP')
@@ -131,7 +135,8 @@ def render_firewall_script(state: dict[str, Any], node: dict[str, Any]) -> str:
     # The gateway limits connections per source address. A host whose cells listen on the host network needs the same
     # limit from the kernel; loopback and container traffic left this chain before it.
     # A shared cache publishes its listeners through Docker, or binds them on the host in host network mode.
-    peer_rules = peer_cache.firewall_rules(state, node)
+    # So does a host of the regional cache tier.
+    peer_rules: list[tuple[int | str, str]] = [*peer_cache.firewall_rules(state, node), *cache_tier.firewall_rules(state, node)]
     on_host = bool(stage_of(state, node))
     peer_published = [] if on_host else peer_rules
     peer_host = _restricted_input_rules(peer_rules) if on_host else ""

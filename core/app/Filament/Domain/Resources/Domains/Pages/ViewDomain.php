@@ -16,15 +16,18 @@ use App\Http\Controllers\AiProtectionController;
 use App\Http\Controllers\ApiSchemaController;
 use App\Http\Controllers\ClientReputationSharingController;
 use App\Http\Controllers\ClientSecurityController;
+use App\Http\Controllers\CrawlerSettingsController;
 use App\Http\Controllers\CredentialCheckController;
 use App\Http\Controllers\DetectionSettingsController;
 use App\Http\Controllers\DnsDeploymentController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\JwtValidationController;
+use App\Http\Controllers\ListedNetworkSettingsController;
 use App\Http\Controllers\RawRequestRowsController;
 use App\Http\Controllers\SafeUploadController;
 use App\Http\Controllers\SecurityAlertController;
 use App\Http\Controllers\SensitiveDataController;
+use App\Http\Controllers\VirtualPatchSettingsController;
 use App\Http\Controllers\WafController;
 use App\Jobs\EnsureManagedCertificates;
 use App\Jobs\ImportDnsZone;
@@ -43,9 +46,11 @@ use App\Support\ApiSchemaData;
 use App\Support\BindZone;
 use App\Support\CacheDecisionExplanation;
 use App\Support\CachePolicy;
+use App\Support\Crawlers\CrawlerRanges;
 use App\Support\CredentialCheckData;
 use App\Support\DnsZoneImporter;
 use App\Support\DomainNameserverVerification;
+use App\Support\DomainSecurityRules;
 use App\Support\FilamentHelp;
 use App\Support\IncidentProfile;
 use App\Support\JwtValidationData;
@@ -56,8 +61,11 @@ use App\Support\RawRequestRows;
 use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
+use App\Support\SecurityRuleData;
 use App\Support\SensitiveDataCheckData;
+use App\Support\ThreatLists\ListedNetworks;
 use App\Support\UploadedCertificate;
+use App\Support\VirtualPatches;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\CheckboxList;
@@ -71,6 +79,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Section;
@@ -369,6 +378,10 @@ class ViewDomain extends ViewRecord
                         Select::make('mode')->label(FilamentHelp::label('Mode', 'Normal fetches from the origin on a miss. Cache only and stale only never reach the origin.'))->options(['normal' => 'Normal', 'cache_only' => 'Cache only', 'stale_only' => 'Stale only'])->placeholder('Normal')->required(),
                         TextInput::make('maximum_variants_per_resource')->label(FilamentHelp::label('Maximum variants/resource/minute', 'Caps how many different versions of one URL are stored per minute.'))->numeric()->minValue(1)->maxValue(128)->placeholder('32')->required(),
                     ]),
+                    Section::make('Origin shield')->visible(fn (): bool => $this->shieldRegions() !== [])->schema([
+                        Select::make('origin_shield')->label(FilamentHelp::label('Fetch from the origin through', 'Choose the region nearest to your origin to have one place fetch each file for all locations.'))
+                            ->options(fn (): array => array_combine($this->shieldRegions(), $this->shieldRegions()))->placeholder('Automatic: the region of each location'),
+                    ]),
                 ])->fillForm(fn (): array => CachePolicy::normalize($this->record->cache_settings))
                 ->action(function (array $data): void {
                     $settings = [
@@ -381,7 +394,10 @@ class ViewDomain extends ViewRecord
                         'stale_if_error_seconds' => (int) $data['stale_if_error_seconds'],
                         'stale_while_revalidate_seconds' => (int) $data['stale_while_revalidate_seconds'],
                         'mode' => $data['mode'], 'maximum_variants_per_resource' => (int) $data['maximum_variants_per_resource'],
+                        // The field is hidden without a tier; the stored choice is then kept.
+                        'origin_shield' => array_key_exists('origin_shield', $data) ? ($data['origin_shield'] ?: null) : CachePolicy::normalize($this->domain()->cache_settings)['origin_shield'],
                     ];
+                    CachePolicy::assertShield($settings['origin_shield'], CachePolicy::normalize($this->domain()->cache_settings)['origin_shield']);
                     DB::transaction(function () use ($settings): void {
                         $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
                         $domain->update(['cache_settings' => $settings, 'revision' => $domain->revision + 1]);
@@ -464,17 +480,21 @@ class ViewDomain extends ViewRecord
                 ->modalSubmitAction(false)->modalCancelActionLabel('Close')->extraAttributes(['data-testid' => 'cache-explanation-action']),
             Action::make('proxyDefaults')->label('Proxy defaults')->icon('phosphor-sliders-horizontal')->schema([
                 Toggle::make('enabled')->label(FilamentHelp::label('Proxy enabled', 'Off makes the edge answer 503 for every proxied hostname of this domain. DNS-only records are not affected.'))->default(true)->required(),
-                Toggle::make('redirect_https')->label(FilamentHelp::label('Redirect HTTP to HTTPS', 'Plain HTTP requests get a 301 to the same address over HTTPS.'))->default(false)->required(),
+                Toggle::make('redirect_https')->label(FilamentHelp::label('Redirect HTTP to HTTPS', 'Plain HTTP requests get a 308 to the same address over HTTPS, once the domain has a valid certificate.'))->default(false)->required(),
                 Select::make('http_versions')->label(FilamentHelp::label('Allowed HTTP versions', 'Versions visitors may use to reach the edge. Keep both unless an old client needs only one.'))->multiple()->options(['1.1' => 'HTTP/1.1', '2' => 'HTTP/2'])->required()->maxItems(2)->placeholder('Choose versions'),
                 TextInput::make('retry_count')->label(FilamentHelp::label('Origin retry count', 'How many times a failed request to the origin is tried again. Only safe methods are retried.'))->numeric()->default(0)->minValue(0)->maxValue(2)->required()->placeholder('0'),
                 Select::make('diagnostics')->label(FilamentHelp::label('Diagnostic headers', 'Send the origin HTTP status in diag-origin-status. Inherit follows the platform default. The public-header master switch overrides this choice.'))
                     ->options(['inherit' => 'Inherit the platform default', 'enabled' => 'On', 'disabled' => 'Off'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
+                Select::make('page_language')->label(FilamentHelp::label('Language of error pages', 'For the pages the edge writes itself, such as 403 and 503, and for the browser check. The country comes from the visitor\'s address. Inherit follows the platform default.'))
+                    ->options(['inherit' => 'Inherit the platform default', 'english' => 'English', 'country' => 'Language of the visitor\'s country'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
             ])->fillForm(function (): array {
-                return [...(is_array($this->record->proxy_settings) ? $this->record->proxy_settings : ReconcileEdgeDomain::defaults()), 'diagnostics' => $this->record->proxy_settings['diagnostics'] ?? 'inherit'];
+                return [...(is_array($this->record->proxy_settings) ? $this->record->proxy_settings : ReconcileEdgeDomain::defaults()), 'diagnostics' => $this->record->proxy_settings['diagnostics'] ?? 'inherit',
+                    'page_language' => $this->record->proxy_settings['page_language'] ?? 'inherit'];
             })->action(function (array $data): void {
                 $settings = [
                     'enabled' => (bool) $data['enabled'], 'redirect_https' => (bool) $data['redirect_https'],
                     'http_versions' => array_values($data['http_versions']), 'retry_count' => (int) $data['retry_count'], 'diagnostics' => $data['diagnostics'],
+                    'page_language' => $data['page_language'],
                     'maintenance' => $this->record->proxy_settings['maintenance'] ?? null,
                 ];
                 DB::transaction(function () use ($settings): void {
@@ -646,22 +666,34 @@ class ViewDomain extends ViewRecord
                 }),
             Action::make('credentialCheck')->label('Credential check')->icon('phosphor-key')->extraAttributes(['data-testid' => 'credential-check-action'])
                 ->modalHeading('Check logins against leaked passwords')
-                ->modalDescription('Name the login paths and where the password is sent. Rules can then act on Leaked password. The password is checked on the cell and is never stored or logged.')
+                ->modalDescription('Attackers try well-known passwords, such as 123456, on many accounts until one opens. Name your login addresses, and the edge compares each password sent there with about 100 of the most used leaked ones. The password is never stored or logged.')
                 ->extraModalFooterActions(fn (): array => $this->turnOffAction('credential_check', CredentialCheckController::class, 'Credential check turned off', 'Turn off'))
                 ->schema([
-                    Repeater::make('login_paths')->label(FilamentHelp::label('Login paths', 'Each path that receives a username and password, how the body is sent, and the names of its fields. Up to '.CredentialCheckData::MAXIMUM_LOGIN_PATHS.'.'))->minItems(1)->maxItems(CredentialCheckData::MAXIMUM_LOGIN_PATHS)->addActionLabel('Add login path')->table([
-                        TableColumn::make('Path'), TableColumn::make('Format'), TableColumn::make('Password field'), TableColumn::make('Username field'),
-                    ])->schema([
-                        TextInput::make('path')->label('Path')->required()->maxLength(200)->placeholder('/api/login')->extraInputAttributes(['data-testid' => 'credential-path']),
-                        Select::make('format')->label('Format')->options(['form' => 'Form fields', 'json' => 'JSON'])->default('json')->required()->extraInputAttributes(['aria-label' => 'Body format']),
-                        TextInput::make('password_field')->label('Password field')->required()->maxLength(64)->placeholder('password'),
-                        TextInput::make('username_field')->label('Username field')->maxLength(64)->placeholder('email'),
-                    ])->default([['format' => 'json']]),
-                ])->fillForm(fn (): array => $this->record->credential_check ?? ['login_paths' => [['path' => '', 'format' => 'json', 'password_field' => '', 'username_field' => '']]])
+                    Repeater::make('login_paths')->label(FilamentHelp::label('Login paths', 'The address your login form sends to, not the page that shows the form. Up to '.CredentialCheckData::MAXIMUM_LOGIN_PATHS.'.'))->minItems(1)->maxItems(CredentialCheckData::MAXIMUM_LOGIN_PATHS)->addActionLabel('Add login path')
+                        ->helperText('For example, a form with action="/login" and an input named "password" has the path /login, the format Form fields and the password field password.')->table([
+                            TableColumn::make('Path'), TableColumn::make('Format'), TableColumn::make('Password field'),
+                        ])->schema([
+                            TextInput::make('path')->label('Path')->required()->maxLength(200)->placeholder('/api/login')->extraInputAttributes(['data-testid' => 'credential-path']),
+                            Select::make('format')->label('Format')->options(['form' => 'Form fields', 'json' => 'JSON'])->default('form')->required()->extraInputAttributes(['aria-label' => 'Body format']),
+                            TextInput::make('password_field')->label('Password field')->required()->maxLength(64)->placeholder('password'),
+                        ])->default([['format' => 'form']]),
+                    Select::make('reaction')->label('When a login uses one')->options([
+                        'log' => 'Record it, and let the login through', 'challenge' => 'Ask the browser to pass a challenge', 'block' => 'Block the login', 'none' => 'Nothing yet',
+                    ])->default('log')->required()->selectablePlaceholder(false)
+                        ->helperText('This adds a firewall rule that you can change later. Start by recording: a real customer can have such a password too.')
+                        ->visible(fn (): bool => SecurityRuleData::rulesUsing($this->domain(), 'credential_check') === 0)
+                        ->extraInputAttributes(['data-testid' => 'credential-reaction']),
+                ])->fillForm(fn (): array => [...($this->record->credential_check ?? ['login_paths' => [['path' => '', 'format' => 'form', 'password_field' => '']]]), 'reaction' => 'log'])
                 ->action(function (array $data): void {
-                    app(CredentialCheckController::class)->update(request()->merge($data), $this->record);
+                    $reaction = $data['reaction'] ?? 'none';
+                    app(CredentialCheckController::class)->update(request()->merge(Arr::only($data, ['login_paths'])), $this->record);
                     $this->record->refresh();
-                    Notification::make()->success()->title('Credential check saved')->body('Add a rule on Leaked password to log, challenge, or block those logins.')->send();
+                    if ($reaction !== 'none') {
+                        DomainSecurityRules::create($this->domain(), ['name' => 'Leaked password', 'action' => $reaction, 'priority' => (int) ($this->domain()->securityRules()->max('priority') ?? 90) + 10, 'enabled' => true,
+                            'conditions' => [['field' => 'leaked_password', 'operator' => 'equals', 'value' => true]]], auth()->user(), request()->ip());
+                        $this->record->refresh();
+                    }
+                    Notification::make()->success()->title('Credential check saved')->body($reaction === 'none' ? 'Nothing happens until a firewall rule uses Leaked password.' : 'Matches appear in Security events. The rule is on the Firewall rules tab.')->send();
                 }),
             Action::make('sensitiveDataCheck')->label('Sensitive data check')->icon('phosphor-eye-slash')->extraAttributes(['data-testid' => 'sensitive-data-action'])
                 ->modalHeading('Watch responses for sensitive data')
@@ -690,6 +722,87 @@ class ViewDomain extends ViewRecord
                     app(AiProtectionController::class)->update(request()->merge($data), $this->record);
                     $this->record->refresh();
                     Notification::make()->success()->title('AI protection saved')->body('Add a rule on Prompt injection score or Personal data in prompt to log or block.')->send();
+                }),
+            Action::make('crawlers')->label('Verified crawlers')->icon('phosphor-robot')->extraAttributes(['data-testid' => 'crawlers-action'])
+                ->visible(fn (): bool => app(CrawlerRanges::class)->enabled() || $this->domain()->crawlers !== null)
+                ->modalHeading('Let verified crawlers skip the challenge')
+                ->modalDescription(fn (): string => (app(CrawlerRanges::class)->enabled() ? '' : 'The administrator has turned verified crawlers off, so this choice has no effect now. ')
+                    .'A crawler is verified by its address, not by its name. It skips the challenge only: firewall rules, the WAF, rate limits and your block rules still apply.')
+                ->extraModalFooterActions(fn (): array => $this->turnOffAction('crawlers', CrawlerSettingsController::class, 'Verified crawlers turned off', 'Turn off'))
+                ->schema([
+                    Toggle::make('search')->label(FilamentHelp::label('Search engines', self::crawlerNames('search'))),
+                    Toggle::make('ai')->label(FilamentHelp::label('AI crawlers', self::crawlerNames('ai'))),
+                    Select::make('false_action')->label(FilamentHelp::label('False crawlers', 'A visitor that uses the name of a crawler from an address its operator does not list. Only crawlers with a complete list count, today those of DuckDuckGo over IPv4. Start with Log and read Security events before you choose Challenge or Block.'))
+                        ->options(['log' => 'Log', 'challenge' => 'Challenge', 'block' => 'Block'])->required()->selectablePlaceholder(false)
+                        ->visible(fn (): bool => CrawlerRanges::falseCrawlerAvailable()),
+                ])->fillForm(fn (): array => $this->record->crawlers ?? ['search' => true, 'ai' => false, 'false_action' => 'log'])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(CrawlerSettingsController::class)->update(request()->merge($data), $this->domain());
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn (array $messages, string $field): array => ["mountedActions.0.data.$field" => $messages])->all());
+                    } catch (HttpException $exception) {
+                        Notification::make()->danger()->title('Nothing was changed')->body($exception->getMessage())->persistent()->send();
+                        $action->halt();
+                    }
+                    $this->record->refresh();
+                    Notification::make()->success()->title('Verified crawlers saved')->body('The edges apply the choice within a few minutes.')->send();
+                }),
+            Action::make('listedNetworks')->label('Listed networks')->icon('phosphor-list-magnifying-glass')->extraAttributes(['data-testid' => 'listed-networks-action'])
+                ->visible(fn (): bool => ListedNetworks::enabled() || $this->domain()->listed_networks !== null)
+                ->modalHeading('Act on visitors from listed networks')
+                ->modalDescription(fn (): string => (ListedNetworks::enabled() ? '' : 'The administrator has turned these actions off, so this choice has no effect now. ')
+                    .'Spamhaus DROP lists networks that are hijacked or leased to criminal operations. A visitor your rules allow and a verified crawler are never acted on.')
+                ->extraModalFooterActions(fn (): array => $this->turnOffAction('listed_networks', ListedNetworkSettingsController::class, 'Listed networks turned off', 'Turn off'))
+                ->schema([
+                    TextEntry::make('recent')->label('Matched in the last '.ListedNetworks::PREVIEW_DAYS.' days')
+                        ->visible(fn (): bool => $this->domain()->listed_networks !== null)
+                        ->state(function (): string {
+                            $matches = ListedNetworks::recentMatches($this->domain());
+
+                            return $matches === null ? 'Not available now' : number_format($matches).' '.str('request')->plural($matches);
+                        })->extraEntryWrapperAttributes(['data-testid' => 'listed-networks-recent']),
+                    Select::make('action')->label('A visitor from a listed network')->required()->selectablePlaceholder(false)
+                        ->options(['log' => 'Log', 'challenge' => 'Challenge', 'block' => 'Block'])
+                        ->helperText(fn (): ?string => $this->domain()->listed_networks === null ? 'Start with Log. This sheet then shows how many requests Challenge or Block would affect.' : null),
+                ])->fillForm(fn (): array => $this->record->listed_networks ?? ['action' => 'log'])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(ListedNetworkSettingsController::class)->update(request()->merge($data), $this->domain());
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn (array $messages, string $field): array => ["mountedActions.0.data.$field" => $messages])->all());
+                    } catch (HttpException $exception) {
+                        Notification::make()->danger()->title('Nothing was changed')->body($exception->getMessage())->persistent()->send();
+                        $action->halt();
+                    }
+                    $this->record->refresh();
+                    Notification::make()->success()->title('Listed networks saved')->body('The edges apply the choice within a few minutes.')->send();
+                }),
+            Action::make('virtualPatches')->label('Virtual patches')->icon('phosphor-bandaids')->extraAttributes(['data-testid' => 'virtual-patches-action'])
+                ->visible(fn (): bool => VirtualPatches::enabled() || $this->domain()->virtual_patches !== null)
+                ->modalHeading('Watch for requests that exploit known vulnerabilities')
+                ->modalDescription(fn (): string => (VirtualPatches::enabled() ? '' : 'The administrator has turned virtual patches off, so this choice has no effect now. ')
+                    .(VirtualPatches::blockAllowed() ? 'A virtual patch matches the requests that exploit one known vulnerability. ' : 'A match is recorded in security events and the request continues. Blocking is not offered yet. ')
+                    .'Allow rules and rules that skip managed protection also skip the patches. A patch does not replace updating your application.')
+                ->extraModalFooterActions(fn (): array => $this->turnOffAction('virtual_patches', VirtualPatchSettingsController::class, 'Virtual patches turned off', 'Turn off'))
+                ->schema([
+                    Select::make('action')->label(FilamentHelp::label('A match', 'What happens to a request that a patch matches. Log records it in security events and lets it continue. Block, when it is offered, refuses it.'))->required()->selectablePlaceholder(false)
+                        ->options(fn (): array => VirtualPatches::blockAllowed() ? ['log' => 'Log', 'block' => 'Block'] : ['log' => 'Log']),
+                    CheckboxList::make('off')->label(FilamentHelp::label('Turn off patches', 'A checked patch does not run for this domain. Use it when a patch matches a normal request of your application.'))
+                        ->searchable()->columns(1)->options(fn (): array => array_map(
+                            fn (array $patch): string => $patch['id'].', '.$patch['product'].($patch['exploited_since'] === null ? '' : ' (exploited in the wild)'), VirtualPatches::catalog())),
+                ])->fillForm(fn (): array => $this->record->virtual_patches ?? ['action' => 'log', 'off' => []])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(VirtualPatchSettingsController::class)->update(request()->merge($data), $this->domain());
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn (array $messages, string $field): array => ["mountedActions.0.data.$field" => $messages])->all());
+                    } catch (HttpException $exception) {
+                        Notification::make()->danger()->title('Nothing was changed')->body($exception->getMessage())->persistent()->send();
+                        $action->halt();
+                    }
+                    $this->record->refresh();
+                    Notification::make()->success()->title('Virtual patches saved')->body('The edges apply the choice within a few minutes.')->send();
                 }),
             Action::make('apiSchema')->label('API schema')->icon('phosphor-brackets-curly')->extraAttributes(['data-testid' => 'api-schema-action'])
                 ->modalHeading('Check requests against an OpenAPI schema')
@@ -949,7 +1062,7 @@ class ViewDomain extends ViewRecord
                     }
                 }),
             Action::make('importZone')->icon('phosphor-upload-simple')->label('Import zone')->schema([
-                Textarea::make('zone')->label(FilamentHelp::label('Zone file', 'A BIND zone file. SOA and NS records are managed by the platform and skipped.'))->required()->maxLength(BindZone::MAX_BYTES)->rows(12)->placeholder('www 300 IN A 192.0.2.10'),
+                Textarea::make('zone')->label(FilamentHelp::label('Zone file', 'A BIND zone file. The SOA record and the NS records of the domain itself are managed by the platform and skipped.'))->required()->maxLength(BindZone::MAX_BYTES)->rows(12)->placeholder('www 300 IN A 192.0.2.10'),
                 Toggle::make('replace_existing')->label(FilamentHelp::label('Replace existing records', 'Off adds the imported records to the current ones. On removes every current record first.'))->default(false),
             ])->action(function (array $data): void {
                 if (strlen($data['zone']) > 65536 || substr_count($data['zone'], "\n") + 1 > 100) {
@@ -977,13 +1090,13 @@ class ViewDomain extends ViewRecord
             }),
         ];
         // Long forms open as a right-side sheet; a form of one or two fields opens as a small centered dialog.
-        $sheets = ['explainCache', 'importZone', 'proxyDefaults', 'cacheSettings', 'uploadCertificate', 'securitySettings', 'wafProfile', 'safeUpload', 'credentialCheck', 'sensitiveDataCheck', 'aiProtection', 'apiSchema', 'jwtValidation', 'clientSecurity'];
-        $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'startIncident', 'startMaintenance', 'rollbackProxy'];
+        $sheets = ['explainCache', 'importZone', 'proxyDefaults', 'cacheSettings', 'uploadCertificate', 'securitySettings', 'wafProfile', 'safeUpload', 'credentialCheck', 'sensitiveDataCheck', 'aiProtection', 'apiSchema', 'jwtValidation', 'clientSecurity', 'virtualPatches'];
+        $dialogs = ['rawRequestRows', 'moveEdgePool', 'developmentMode', 'purgeCache', 'tlsMode', 'securityAlert', 'reputationSharing', 'crawlers', 'listedNetworks', 'startIncident', 'startMaintenance', 'rollbackProxy'];
 
         // Every form names what its button does; a generic "Submit" never shows.
         $submit = ['importZone' => 'Import', 'uploadCertificate' => 'Upload', 'tlsMode' => 'Save', 'developmentMode' => 'Turn on', 'startMaintenance' => 'Start maintenance',
             'moveEdgePool' => 'Move', 'rollbackProxy' => 'Roll back', 'proxyDefaults' => 'Save', 'cacheSettings' => 'Save', 'securitySettings' => 'Save', 'wafProfile' => 'Save', 'safeUpload' => 'Save',
-            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'rawRequestRows' => 'Save'];
+            'securityAlert' => 'Save', 'credentialCheck' => 'Save', 'sensitiveDataCheck' => 'Save', 'aiProtection' => 'Save', 'apiSchema' => 'Save', 'jwtValidation' => 'Save', 'clientSecurity' => 'Save', 'reputationSharing' => 'Save', 'crawlers' => 'Save', 'virtualPatches' => 'Save', 'listedNetworks' => 'Save', 'rawRequestRows' => 'Save'];
 
         // Before the nameservers are verified only the delegation, the DNS records, and the domain itself can be changed.
         $beforeVerification = ['verifyNameservers', 'forceVerifyNameservers', 'importZone', 'exportZone', 'activate', 'disable', 'deleteDomain'];
@@ -1031,6 +1144,11 @@ class ViewDomain extends ViewRecord
     public function canShowDomainAction(string $name): bool
     {
         return $this->getAction($name, isMounting: false)?->isVisible() === true;
+    }
+
+    private static function crawlerNames(string $group): string
+    {
+        return collect(config('crawlers.crawlers'))->where('group', $group)->pluck('label')->implode(', ').'.';
     }
 
     /**
@@ -1085,6 +1203,12 @@ class ViewDomain extends ViewRecord
         $operation = Operation::coalesceDomain('edge.domain_reconcile', $this->record->id, auth()->id());
         ReconcileEdgeDomain::dispatch($this->record->id)->afterCommit();
         Notification::make()->warning()->title('Security state queued')->body("{$state} is deploying as operation {$operation->id}; placement changes activate the target before draining the source.")->send();
+    }
+
+    /** @return list<string> The regions with a cache tier, and the one this domain already uses. */
+    private function shieldRegions(): array
+    {
+        return array_values(array_unique(array_filter([...CachePolicy::shieldRegions(), CachePolicy::normalize($this->domain()->cache_settings)['origin_shield']])));
     }
 
     private function changeMaintenance(?string $body): void

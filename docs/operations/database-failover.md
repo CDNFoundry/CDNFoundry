@@ -190,9 +190,12 @@ Each port is bound to the node's private address only.
 - etcd has no password or TLS. The private network and the firewall protect it.
 - The standby and the router are fixed: a replica is not a failover target.
 - Failover across two real sites, and the time it takes there, is not measured.
-- Fleet web adds database nodes. It does not show or change the cluster: use the command line.
+- Fleet web adds database nodes and shows and changes the cluster on its [Databases](fleet-web.md#databases) page.
 
 ## Related pages
+
+- [Return the database to any minute](./database-recovery.md): failover keeps the database running; this returns it to
+  a moment before a mistake. With both on, the primary stores the log and takes the backups.
 
 - [Application nodes](application-nodes.md)
 - [Two-node control plane](control-plane-high-availability.md)

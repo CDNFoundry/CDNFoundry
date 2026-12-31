@@ -164,6 +164,23 @@ final class SecurityRuleData
      * Validates one rule and returns it in the stored shape: a name, normalized conditions, an action, a priority, the
      * enabled flag, and the fingerprint that keeps one domain from holding the same rule twice.
      */
+    #[RequestFields([
+        'conditions.*.field' => ['required', self::FIELDS],
+        'conditions.*.operator' => ['required', self::OPERATORS, 'description:Which operators a field accepts depends on the field.'],
+        'conditions.*.name' => ['string', 'max:64', 'description:The header or cookie name, for the fields that need one.'],
+        'conditions.*.value' => ['required', 'description:One value, or a list of values with in_list and not_in_list.'],
+        'rate_limit.key' => ['required', self::RATE_KEYS],
+        'rate_limit.key_name' => ['nullable', 'string', 'description:The header, cookie or query argument to count by, for a key that needs a name.'],
+        'rate_limit.second_key' => ['nullable', self::RATE_SECOND_KEYS],
+        'rate_limit.second_name' => ['nullable', 'string'],
+        'rate_limit.window' => ['nullable', self::RATE_WINDOWS],
+        'rate_limit.scope' => ['nullable', self::RATE_SCOPES],
+        'rate_limit.count_statuses' => ['nullable', 'list', 'max:10'],
+        'rate_limit.count_statuses.*' => ['integer', 'between:100,599'],
+        'rate_limit.threshold' => ['required', 'integer', 'between:1,100000'],
+        'rate_limit.period_seconds' => ['required', 'integer', self::RATE_PERIODS],
+        'rate_limit.duration_seconds' => ['required', 'integer', 'between:10,86400'],
+    ])]
     public static function validate(array $input): array
     {
         $rateLimited = ($input['rate_limit'] ?? null) !== null;
@@ -320,13 +337,20 @@ final class SecurityRuleData
         IpListData::assertListsExist($domain, $conditions, $path);
     }
 
+    /** How many firewall rules of the domain act on a detection. Without one, the detection has no effect. */
+    public static function rulesUsing(Domain $domain, string $column): int
+    {
+        $fields = array_keys(array_filter(self::FIELD_REQUIREMENTS, fn (string $needs): bool => $needs === $column));
+
+        return $domain->securityRules()->pluck('conditions')
+            ->filter(fn (mixed $conditions): bool => collect(is_string($conditions) ? json_decode($conditions, true) : $conditions)
+                ->contains(fn (mixed $condition): bool => is_array($condition) && in_array($condition['field'] ?? null, $fields, true)))->count();
+    }
+
     /** Refuses removing a detection while rules of the domain still use one of its fields. */
     public static function assertDetectionUnused(Domain $domain, string $column): void
     {
-        $fields = array_keys(array_filter(self::FIELD_REQUIREMENTS, fn (string $needs): bool => $needs === $column));
-        $count = $domain->securityRules()->pluck('conditions')
-            ->filter(fn (mixed $conditions): bool => collect(is_string($conditions) ? json_decode($conditions, true) : $conditions)
-                ->contains(fn (mixed $condition): bool => is_array($condition) && in_array($condition['field'] ?? null, $fields, true)))->count();
+        $count = self::rulesUsing($domain, $column);
         abort_if($count > 0, 409, self::REQUIREMENT_LABELS[$column]." is used by $count firewall ".str('rule')->plural($count).'. Delete or change '.($count === 1 ? 'it' : 'them').' first.');
     }
 

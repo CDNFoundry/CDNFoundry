@@ -187,7 +187,7 @@ Leave out `--bind-ipv6` if the node has no IPv6 address.
 
 ## Removing a node
 
-`remove-node` takes the host out of the plan only. It does not stop containers, delete data, or change the host. Fleet then stops managing it, and the next `render` leaves it out of every allowlist and monitoring target. To retire a host, remove it from the plan, then stop its services and delete `/opt/cdnfoundry` and its Docker volumes yourself. For a standby control node, use `control remove-standby`, which also removes it from the edges' address list. To retire a monitoring host, first switch monitoring back with `configure-monitoring --mode colocated` (or `disabled`), then remove the node.
+`remove-node` takes the host out of the plan only. It does not stop containers, delete data, or change the host. Fleet then stops managing it, and the next `render` leaves it out of every allowlist and monitoring target. To retire a host, remove it from the plan, then stop its services and delete `/opt/cdnfoundry` and its Docker volumes yourself. For a standby control node, use `control remove-standby`, which also removes it from the edges' address list. To retire a monitoring host, first [move monitoring](node-changes.md#move-the-monitoring-host) to another host, then remove the node.
 
 ## Adding a standby control node
 
@@ -266,7 +266,8 @@ confirmation and then applies the plan. Nodes whose images and configs do not ch
 
 </div>
 
-`cdnfoundry-fleet apply-config` does the same for a changed configuration at the same release.
+`cdnfoundry-fleet apply-config` does the same for a changed configuration at the same release, and can
+[run it in waves](fleet-waves.md#deploy-a-configuration-change-in-waves).
 `cdnfoundry-fleet rollback [--node N]` returns nodes to the previous bundle. Without `--node` it rolls back the
 whole fleet. A rollback restarts the previous bundle and then runs the same health gate on it; a node that restarts but
 fails the gate is reported as failed, not rolled back. A rollback never reverses a database migration. If a release holds an irreversible migration, you
@@ -394,12 +395,22 @@ The filter also goes away whenever its loader stops, for any reason: the kernel 
 
 ## Origin probe policy reconciliation
 
-`cdnfoundry-fleet reconcile-origin-probe` reads the active control plane's
-origin monitoring policy and compares it with each installed edge's recorded
-worker profile. Fleet starts the optional worker and waits for its health
-check when the platform and Fleet settings both enable it. It stops the
-running worker when either setting disables it. Repeating the command after
+`cdnfoundry-fleet reconcile-origin-probe` asks the active control plane whether
+the edges need the origin check worker, and compares the answer with each
+installed edge's recorded worker profile. The control plane needs it while
+scheduled origin monitoring, manual origin tests or
+[Internet Intelligence](../guides/internet-intelligence.md) is on. Fleet starts
+the worker and waits for its health check when it is needed and the Fleet
+setting allows it. It stops the running worker when it is not needed or Fleet
+does not allow it. Repeating the command after
 the recorded profile matches has no host side effects.
+
+A new fleet allows the worker from the start. A fleet made before 2.12.0 keeps its stored setting, off unless you
+changed it; allow it with `configure-origin-probe --mode enabled`.
+
+Every deploy asks the same question. When the control plane does not answer for a minute, the deploy goes on and
+leaves the workers as they are, so you can always repair a broken control node. `reconcile-origin-probe` refuses
+instead.
 
 Schedule the command on the Fleet operator host, for example once a minute with
 a systemd timer. Use the existing Fleet user's vault, pinned SSH access and a

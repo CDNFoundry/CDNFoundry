@@ -37,36 +37,42 @@ class AdvanceFleetRollout implements ShouldQueue
                 return;
             }
             $failed = $rows->where('status', 'failed');
-            if ($failed->isNotEmpty()) {
-                $rollout->update(['status' => 'paused', 'pause_reason' => 'edge_upgrade_failed']);
-                AuditLog::record(null, 'fleet_rollout.paused', $rollout, ['reason' => 'edge_upgrade_failed', 'failed_edges' => $failed->count()]);
+            if ($failed->isNotEmpty() && ! $rollout->toleratesFailures($rows)) {
+                $this->pause($rollout, 'edge_upgrade_failed', ['failed_edges' => $failed->count()]);
 
                 return;
             }
-            if ($rows->isNotEmpty() && $rows->every(fn (FleetRolloutEdge $row): bool => $row->status === 'succeeded')) {
+            if ($rows->isNotEmpty() && $rows->every(fn (FleetRolloutEdge $row): bool => in_array($row->status, ['succeeded', 'failed'], true))) {
                 $rolledBack = $rollout->status === 'rolling_back';
                 $rollout->update(['status' => $rolledBack ? 'rolled_back' : 'succeeded', 'finished_at' => now(), 'pause_reason' => null]);
-                AuditLog::record(null, $rolledBack ? 'fleet_rollout.rolled_back' : 'fleet_rollout.succeeded', $rollout);
+                AuditLog::record(null, $rolledBack ? 'fleet_rollout.rolled_back' : 'fleet_rollout.succeeded', $rollout, $failed->isEmpty() ? [] : ['failed_edges' => $failed->count()]);
 
                 return;
             }
             $wave = (int) $rows->whereIn('status', ['pending', 'dispatched'])->min('wave');
-            if ($wave > 0 && $rows->where('wave', '<', $wave)->contains(fn (FleetRolloutEdge $row): bool => $row->status !== 'succeeded')) {
+            if ($wave > 0 && $rows->where('wave', '<', $wave)->contains(fn (FleetRolloutEdge $row): bool => ! in_array($row->status, ['succeeded', 'failed'], true))) {
                 return;
             }
             $active = $rows->where('status', 'dispatched')->count();
             $available = max(0, $rollout->maximum_parallel - $active);
-            $rows->where('wave', $wave)->where('status', 'pending')->take($available)->each(function (FleetRolloutEdge $row) use ($rollout): void {
-                $edge = $row->edge;
-                $fresh = $edge->last_heartbeat_at?->gte(now()->subSeconds(30))
-                    && ($edge->capacity['listener_ready'] ?? false)
-                    && ! $edge->drained;
-                if (! $fresh) {
-                    $rollout->update(['status' => 'paused', 'pause_reason' => 'edge_not_ready']);
-                    AuditLog::record(null, 'fleet_rollout.paused', $rollout, ['reason' => 'edge_not_ready', 'edge_id' => $edge->id]);
+            $next = $rows->where('wave', $wave)->where('status', 'pending')->take($available);
+            $unready = $next->first(fn (FleetRolloutEdge $row): bool => ! $this->ready($row));
+            if ($unready !== null) {
+                $this->pause($rollout, 'edge_not_ready', ['edge_id' => $unready->edge_id]);
 
-                    return;
+                return;
+            }
+            $readyPercent = 100 * $rows->filter(fn (FleetRolloutEdge $row): bool => $this->ready($row))->count() / max(1, $rows->count());
+            if ($next->isNotEmpty() && $readyPercent < $rollout->minimum_ready_percent) {
+                // An edge that is being upgraded may restart: wait for its report before the fleet counts as unready.
+                if ($active === 0) {
+                    $this->pause($rollout, 'too_few_ready_edges', ['ready_percent' => (int) floor($readyPercent)]);
                 }
+
+                return;
+            }
+            $next->each(function (FleetRolloutEdge $row) use ($rollout): void {
+                $edge = $row->edge;
                 $task = EdgeTask::query()->create([
                     'edge_id' => $edge->id, 'type' => 'runtime_upgrade', 'status' => 'pending',
                     'payload' => ['rollout_id' => $rollout->id, 'rollout_edge_id' => $row->id, 'versions' => $row->desired_versions],
@@ -81,5 +87,21 @@ class AdvanceFleetRollout implements ShouldQueue
                 $rollout->update(['current_wave' => $wave]);
             }
         });
+    }
+
+    private function ready(FleetRolloutEdge $row): bool
+    {
+        $edge = $row->edge;
+
+        return $edge->last_heartbeat_at?->gte(now()->subSeconds(30))
+            && ($edge->capacity['listener_ready'] ?? false)
+            && ! $edge->drained;
+    }
+
+    /** @param  array<string, mixed>  $details */
+    private function pause(FleetRollout $rollout, string $reason, array $details): void
+    {
+        $rollout->update(['status' => 'paused', 'pause_reason' => $reason]);
+        AuditLog::record(null, 'fleet_rollout.paused', $rollout, ['reason' => $reason, ...$details]);
     }
 }

@@ -22,7 +22,7 @@ trait QueriesLogs
     /** Every stored request field a domain user may see, in the order of the detail view. */
     private const LOG_COLUMNS = [
         'occurred_at', 'event_id', 'event_type', 'domain_id',
-        'request_id', 'hostname', 'method', 'path', 'query_hash', 'scheme', 'server_protocol', 'ssl_protocol', 'ssl_cipher', 'referrer', 'bytes_in', 'request_rule',
+        'request_id', 'hostname', 'requested_hostname', 'method', 'path', 'query_hash', 'scheme', 'server_protocol', 'ssl_protocol', 'ssl_cipher', 'referrer', 'bytes_in', 'request_rule',
         'client_ip', 'ip_version', 'country', 'continent', 'asn', 'user_agent', 'client_key', 'client_report',
         'status', 'bytes_out', 'bytes_sent', 'request_time_ms', 'compression_encoding', 'compression_ratio', 'compression_profile', 'compression_fallback',
         'cache_status',

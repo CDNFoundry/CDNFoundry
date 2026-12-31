@@ -217,6 +217,16 @@ final class OriginHealth
         return CarbonInterval::seconds($seconds)->cascade()->forHumans(['parts' => 2]);
     }
 
+    /** The same length for a table column: always two units, such as "26 min 42 s", so that the rows line up. */
+    public static function shortDuration(int $seconds): string
+    {
+        return match (true) {
+            $seconds < 3600 => intdiv($seconds, 60).' min '.($seconds % 60).' s',
+            $seconds < 86400 => intdiv($seconds, 3600).' h '.intdiv($seconds % 3600, 60).' min',
+            default => intdiv($seconds, 86400).' d '.intdiv($seconds % 86400, 3600).' h',
+        };
+    }
+
     /** @return array<string, mixed> */
     private static function summarizeRole(DnsRecord $record, string $role, array $origin, CarbonInterface $now): array
     {

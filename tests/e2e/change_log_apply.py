@@ -19,7 +19,9 @@ generated keys. The checks:
 7. with placement published, the host computes the cells the control plane planned; a changed domain and a new domain
    whose artifacts were deleted are served from the log alone and deployed by the sequence the host serves;
 8. entries that fail validation keep their previous records, are reported, and do not stop the log;
-9. the applied sequence reaches the control plane.
+9. with full snapshots and retention on, a hub and a host with empty stores start from the snapshot, because the
+   first segments were removed, and serve every domain;
+10. the applied sequence reaches the control plane.
 
 Needs the control image (CDNF_CORE_IMAGE) with its vendor volume (CDNF_CORE_VENDOR_VOLUME), the pinned images of
 compose.prod.yml, and the agent and cell images built from this checkout (CDNF_AGENT_IMAGE, CDNF_RUNTIME_IMAGE).
@@ -33,6 +35,7 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -484,11 +487,13 @@ def main() -> None:
                 time.sleep(2)
                 sh("docker", "start", agent)
                 wait(lambda: serve(hosts["rules"], "/tampered")["status"] == 403, "the honest segment to be applied from the control region", 120)
+                # The artifacts can deliver the rule before the agent reads the log, so the refusal is waited for by itself.
+                wait(lambda: "change_log_segment_refused" in logs(agent), "the altered segment to be refused", 60)
+                wait(lambda: applied() == head(), "the applied sequence to reach the head", 60)
                 log = logs(agent)
                 refusals = [line for line in log.splitlines() if "change_log_segment_refused" in line]
                 assert refusals, "no refusal logged: " + "\n".join(line[:300] for line in log.splitlines() if "change_log" in line)[-2500:]
                 assert "change_log_segment_applied" in log, log[-1500:]
-                wait(lambda: applied() == head(), "the applied sequence to reach the head", 60)
             finally:
                 stop.set()
                 watcher.join()
@@ -539,12 +544,43 @@ def main() -> None:
             wait(lambda: serve(hosts["plain"], "/after")["status"] == 403, "a good entry to follow the rejected ones", 90)
             print(f"8. two invalid entries were rejected and reported; the log went on: {report['rejection'][:100]}")
 
-            # 9. What the control plane knows, and the measured cost.
+            # 9. Full snapshots and retention: a hub and a host whose stores are empty start from the snapshot, because the
+            # first segments are gone, and serve every domain without reading them.
+            core("/work/settings.php", "change_log", json.dumps({"snapshots_enabled": True, "retention_enabled": True}))
+            wait(lambda: applied() == head(), "the host to apply the head before the first snapshot")
+            core("/app/artisan", "cdnf:change-log:snapshot", "--force")
+            floor = int(scalar("SELECT min(sequence) FROM change_log_snapshots WHERE published_at IS NOT NULL"))
+            create([{"name": "v6.e2e.test", "block": ["/after-first"]}])
+            wait(lambda: applied() == head() and int(scalar(f"SELECT coalesce(change_log_verified_sequence, 0) FROM edges WHERE id = '{hub_id}'")) == head(), "the host and the hub to read the change")
+            core("/app/artisan", "cdnf:change-log:snapshot", "--force")
+            assert scalar("SELECT count(*) FROM change_log_snapshots WHERE published_at IS NOT NULL") == "2"
+            core("/app/artisan", "cdnf:change-log:prune")
+            first_segment = int(scalar("SELECT min(first_sequence) FROM change_log_segments"))
+            assert first_segment > floor > 1, (first_segment, floor)
+            create([{"name": "rules.e2e.test", "block": ["/after-prune"]}])
+            sh("docker", "stop", agent, hub)
+            shutil.rmtree(work / "hub-cache" / "cache", ignore_errors=True)
+            for stale in (work / "hub-cache" / "hub-index.json", work / "state" / "change-log-position.json"):
+                stale.unlink(missing_ok=True)
+            shutil.rmtree(work / "state" / "change-log-state")
+            started = time.time()
+            sh("docker", "start", hub)
+            wait(lambda: "hub_snapshot_base" in logs(hub), "the empty hub to start from the snapshot", 90)
+            sh("docker", "start", agent)
+            wait(lambda: "change_log_snapshot_loaded" in logs(agent) and applied() == head(), "the empty store to be filled from the snapshot", 120)
+            wait(lambda: serve(hosts["rules"], "/after-prune")["status"] == 403, "the change after the snapshot to be served", 90)
+            for address in ("127.0.0.1", "::1"):
+                assert serve(hosts["v6"], "/after-first", address)["status"] == 403
+                assert serve(hosts["plain"], "/", address)["status"] == 200
+                assert serve("www.logonly.e2e.test", "/", address)["status"] == 200
+            print(f"9. retention removed the segments before {first_segment}; an empty hub and host started from the snapshot and caught up {time.time() - started:.1f} s after the hub started")
+
+            # 10. What the control plane knows, and the measured cost.
             wait(lambda: applied() == head(), "the final applied sequence")
             assert int(agent_row("change_log_applied_sequence")) == head()
             times = [int(value) for value in re.findall(r'"apply_milliseconds":(\d+)', logs(agent))]
             memory = sh("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", agent).stdout.strip()
-            print(f"9. applied sequence {head()} reported; {len(times)} segments applied, apply time per segment max {max(times)} ms; agent memory {memory}")
+            print(f"10. applied sequence {head()} reported; {len(times)} segments applied, apply time per segment max {max(times)} ms; agent memory {memory}")
             print("e2e change log apply passed")
         except BaseException:
             try:

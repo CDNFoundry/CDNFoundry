@@ -30,8 +30,10 @@ in here is refused; domain users work at `/app`.
 
 The menu keeps the four everyday screens at the top. The other screens are in
 four groups that start collapsed; the group of the page you are on opens by
-itself. Press `Ctrl+K` (`Cmd+K` on a Mac) on any page to search for a domain,
-user, edge, or page.
+itself. A fifth group, **Internet**, appears when
+[Internet Intelligence](internet.md) is on. Press `Ctrl+K` (`Cmd+K` on a Mac) on any page to search for a domain,
+user, edge, or page. The bell at the top right shows certificates that could not
+be issued or expire soon.
 
 <Screenshot name="admin-menu" alt="The admin menu with all four groups expanded: Monitoring, Infrastructure, Security and access, and Settings, with every entry." caption="Every entry of the admin menu, with the groups opened." :width="260" :height="836" />
 
@@ -41,9 +43,16 @@ user, edge, or page.
 | **Domains** | Top | Always | Manage every domain, its owners, and admin-only actions | [Domains](domains.md) |
 | **Operations** | Top | Always | Follow, retry, and acknowledge background work | [Overview, operations, and assistant](overview-and-operations.md#operations) |
 | **Assistant** | Top | When the assistant is on for administrators | Ask about the platform and its domains | [Overview, operations, and assistant](overview-and-operations.md#assistant) |
+| **Investigate** | Monitoring | When Investigate is on | One report about an address, network, domain, URL or request | [Monitoring](monitoring.md#investigate) |
 | **Traffic analytics** | Monitoring | Always | Platform-wide traffic, usage, and rebuilds | [Monitoring](monitoring.md#traffic-analytics) |
 | **Request logs** | Monitoring | When request logs are on | Search requests across every domain | [Monitoring](monitoring.md#request-logs) |
 | **Live operational logs** | Monitoring | When a Grafana Explore address is configured | Open service logs in Grafana, in a new tab | [Monitoring](monitoring.md#live-operational-logs) |
+| **Internet overview** | Internet | When Internet Intelligence is on | How the watched targets are reached and routed now | [Internet](internet.md#internet-overview) |
+| **Look up and measure** | Internet | When Internet Intelligence is on | Measure or look up one address once | [Internet](internet.md#look-up-and-measure) |
+| **Watched targets** | Internet | When Internet Intelligence is on | Choose what to watch, and see one target in detail | [Internet](internet.md#watched-targets) |
+| **Network incidents** | Internet | When Internet Intelligence is on | What was measured and the likely cause | [Internet](internet.md#network-incidents) |
+| **Measurements** | Internet | When Internet Intelligence is on | Every result of every edge | [Internet](internet.md#measurements) |
+| **Routing changes** | Internet | When Internet Intelligence is on | What changed in the public routing | [Internet](internet.md#routing-changes) |
 | **Edges** | Infrastructure | Always | Edge status, cells, versions, drain, and enable | [Infrastructure](infrastructure.md#edges) |
 | **Service pools** | Infrastructure | Always | Pools of cells that serve domains, their routing and profiles | [Infrastructure](infrastructure.md#service-pools) |
 | **DNS primary** | Infrastructure | Always | The hidden PowerDNS primary and its health | [Infrastructure](infrastructure.md#dns-primary) |
@@ -54,6 +63,7 @@ user, edge, or page.
 | **API tokens** | Security and access | Always | Your own tokens, including admin abilities | [Security and access](security-and-access.md#api-tokens) |
 | **Audit logs** | Security and access | Always | Who changed what, and when | [Security and access](security-and-access.md#audit-logs) |
 | **Platform settings** | Settings | Always | Every platform-wide setting | [Settings](settings.md#platform-settings) |
+| **Optional features** | Settings | Always | What each feature does, needs, and costs, and why it starts on or off | [Settings](settings.md#optional-features) |
 | **Assistant settings** | Settings | Always | Connect and enable the assistant | [Settings](settings.md#assistant-settings) |
 | **Notifications** | Settings | Always | Platform channels for alerts and every domain event | [Settings](settings.md#notifications) |
 | **First-run setup** | Settings | Only on a fresh install, until finished or skipped | Walk through the first settings | [Settings](settings.md#first-run-setup) |

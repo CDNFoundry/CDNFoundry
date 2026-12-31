@@ -22,8 +22,10 @@ use App\Support\FilamentHelp;
 use App\Support\GeoDnsConfig;
 use App\Support\GeoIpClassifier;
 use App\Support\GeoVocabulary;
+use App\Support\LoadBalancing;
 use App\Support\OriginHealth;
 use App\Support\OriginMonitoring;
+use App\Support\OriginPoolData;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -50,6 +52,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class DnsRecordsRelationManager extends RelationManager
 {
@@ -209,7 +212,9 @@ class DnsRecordsRelationManager extends RelationManager
                         }),
                     TextInput::make('origin.port')->label(FilamentHelp::label('Origin port', 'Managed by the scheme: HTTP uses 80 and HTTPS uses 443. Advanced custom ports remain available through the API.'))->numeric()->default(443)->disabled()->dehydrated()
                         ->required(fn ($get): bool => $get('mode') === 'proxied')->visible(fn ($get): bool => $get('mode') === 'proxied'),
-                    TextInput::make('origin.host_header')->label('Host header')->placeholder('www.example.com')->helperText('The site name the origin expects. Usually the record name.')->required(fn ($get): bool => $get('mode') === 'proxied')->visible(fn ($get): bool => $get('mode') === 'proxied'),
+                    TextInput::make('origin.host_header')->label('Host header')->placeholder('www.example.com')->helperText(fn (Get $get): string => $this->isWildcardOwner((string) $get('name'))
+                        ? $this->ownerHostname((string) $get('name')).' sends the name the visitor asked for.'
+                        : 'The site name the origin expects. Usually the record name.')->required(fn ($get): bool => $get('mode') === 'proxied')->visible(fn ($get): bool => $get('mode') === 'proxied'),
                     TextInput::make('origin.sni')->label('TLS server name (SNI)')->placeholder('www.example.com')->required(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https' && (bool) $get('origin.verify_tls'))
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https'),
                 ]),
@@ -332,6 +337,14 @@ class DnsRecordsRelationManager extends RelationManager
                     $operation = $record->requestOriginTest(auth()->user(), 'backup');
                     Notification::make()->info()->title('Backup origin test queued')->body("Operation {$operation->id} will run on qualified edges.")->send();
                 }),
+            Action::make('loadBalancing')->label('Load balancing')->icon('phosphor-arrows-split')
+                ->visible(fn (DnsRecord $record): bool => $record->mode === 'proxied' && ($record->load_balancing !== null
+                    || (LoadBalancing::enabled() && $this->domain()->originPools()->exists())))
+                ->slideOver()->modalHeading(fn (DnsRecord $record): string => 'Load balancing for '.$this->relativeName($record->name))
+                ->modalDescription('A pool spreads the requests of this record over several origins. With a default pool the record is served by its pools instead of its own origin. Leave the default pool empty to return to the record\'s origin.')
+                ->modalSubmitActionLabel('Save')->fillForm(fn (DnsRecord $record): array => $this->loadBalancingForm($record))
+                ->schema(fn (): array => $this->loadBalancingSchema())
+                ->action(fn (DnsRecord $record, array $data) => $this->saveLoadBalancing($record, $data)),
             Action::make('previewGeo')->icon('phosphor-eye')->label('Preview')->visible(fn (DnsRecord $record): bool => $record->mode === 'geo_dns')
                 ->slideOver()->modalHeading('Geo-DNS preview')->modalSubmitActionLabel('Preview route')
                 ->schema([TextInput::make('ip')->label('IP address')->ip()->required()])
@@ -374,6 +387,14 @@ class DnsRecordsRelationManager extends RelationManager
         ])->defaultSort('id');
     }
 
+    private function domain(): Domain
+    {
+        $domain = $this->getOwnerRecord();
+        assert($domain instanceof Domain);
+
+        return $domain;
+    }
+
     /** Shows a record name relative to its zone: the apex is "@", and "www.example.com" in example.com is "www". */
     private function relativeName(string $name): string
     {
@@ -384,6 +405,68 @@ class DnsRecordsRelationManager extends RelationManager
             str_ends_with($name, '.'.$zone) => substr($name, 0, -strlen('.'.$zone)),
             default => $name,
         };
+    }
+
+    /** @return array<int, mixed> */
+    private function loadBalancingSchema(): array
+    {
+        $pools = $this->domain()->originPools()->orderBy('name')->pluck('name', 'id')->all();
+
+        return [
+            Select::make('default_pool')->label('Default pool')->options($pools)->placeholder('None: use the record\'s origin')->live(),
+            Select::make('fallback_pools')->label(FilamentHelp::label('Fallback pools', 'Used in the order chosen when the pool before them cannot serve.'))
+                ->multiple()->options($pools)->maxItems(OriginPoolData::MAX_POOLS_PER_RECORD - 1)->visible(fn (Get $get): bool => filled($get('default_pool'))),
+            Toggle::make('affinity')->label(FilamentHelp::label('Keep a visitor on one origin', 'The visitor address picks the origin, so no cookie is set. It holds while that origin is healthy. A pool that steers by latency ignores it.'))
+                ->visible(fn (Get $get): bool => filled($get('default_pool'))),
+            $this->poolOverrides('countries', 'Country pools', 'Country', GeoVocabulary::countryOptions(), GeoDnsConfig::MAX_COUNTRIES, 'Add country', $pools),
+            $this->poolOverrides('continents', 'Continent pools', 'Continent', GeoVocabulary::continentOptions(), GeoDnsConfig::MAX_CONTINENTS, 'Add continent', $pools),
+        ];
+    }
+
+    private function poolOverrides(string $name, string $label, string $column, array $codes, int $maximum, string $add, array $pools): Repeater
+    {
+        return Repeater::make($name)->label(FilamentHelp::label($label, 'Visitors from here use this pool first. A country wins over its continent; everyone else uses the default pool. The pool must be the default or a fallback pool.'))
+            ->maxItems($maximum)->defaultItems(0)->visible(fn (Get $get): bool => filled($get('default_pool')))->schema([
+                Select::make('code')->label($column)->options($codes)->searchable()->required()->extraInputAttributes(['aria-label' => $column]),
+                Select::make('pool')->label('Pool')->options($pools)->required()->extraInputAttributes(['aria-label' => 'Pool']),
+            ])->table([TableColumn::make($column), TableColumn::make('Pool')])->compact()->addActionLabel($add);
+    }
+
+    /** @return array<string, mixed> */
+    private function loadBalancingForm(DnsRecord $record): array
+    {
+        $pools = $record->load_balancing['pools'] ?? [];
+
+        $rows = fn (string $field): array => collect($record->load_balancing[$field] ?? [])->map(fn (int $pool, string $code): array => compact('code', 'pool'))->values()->all();
+
+        return ['default_pool' => $pools[0] ?? null, 'fallback_pools' => array_slice($pools, 1), 'affinity' => (bool) ($record->load_balancing['affinity'] ?? false), 'countries' => $rows('countries'), 'continents' => $rows('continents')];
+    }
+
+    private function saveLoadBalancing(DnsRecord $record, array $data): void
+    {
+        $default = (int) ($data['default_pool'] ?? 0);
+        $input = $default === 0 ? null : ['pools' => array_values(array_unique([$default, ...array_map(intval(...), $data['fallback_pools'] ?? [])]))];
+        if ($input !== null) {
+            $input['affinity'] = (bool) ($data['affinity'] ?? false);
+        }
+        foreach ($input === null ? [] : ['countries', 'continents'] as $field) {
+            $rows = collect($data[$field] ?? []);
+            if ($rows->pluck('code')->duplicates()->isNotEmpty()) {
+                Notification::make()->danger()->title('Load balancing was not saved')->body('A country or continent is listed twice.')->send();
+
+                return;
+            }
+            $input[$field] = $rows->mapWithKeys(fn (array $row): array => [$row['code'] => (int) $row['pool']])->all();
+        }
+        try {
+            $operation = LoadBalancing::assign($this->domain(), $record, $input, auth()->user(), request()->ip());
+        } catch (HttpException|ValidationException $exception) {
+            Notification::make()->danger()->title('Load balancing was not saved')->body($exception->getMessage())->send();
+
+            return;
+        }
+        Notification::make()->success()->title($input === null ? 'The record uses its own origin' : 'Load balancing saved')
+            ->body($operation === null ? 'Nothing changed.' : 'An edge update is queued.')->send();
     }
 
     private function originTestingUnavailableReason(): ?string
@@ -504,8 +587,24 @@ class DnsRecordsRelationManager extends RelationManager
         }
     }
 
+    private function isWildcardOwner(string $name): bool
+    {
+        return DnsRecordData::isWildcard($this->ownerHostname($name));
+    }
+
     private function recordNameHelp(Get $get): ?string
     {
+        if (str_contains((string) $get('name'), '*')) {
+            if (! DnsRecordData::wildcardsEnabled()) {
+                return 'Wildcard records are turned off. An administrator can turn them on in Platform settings.';
+            }
+            if ($get('mode') !== 'proxied') {
+                return 'A wildcard answers every name below this point that has no record of its own.';
+            }
+            $below = substr($this->ownerHostname((string) $get('name')), 1);
+
+            return "Proxied: serves one label, such as name{$below}, not a.name{$below}. It must be the only record at this name.";
+        }
         if ($get('mode') === 'proxied') {
             return $this->ownerHostname((string) $get('name')) === $this->getOwnerRecord()->name
                 ? 'Apex proxy: edit or remove any existing apex A, AAAA, or CNAME first. MX, TXT, CAA, and other non-routing apex records may remain.'

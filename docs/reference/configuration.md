@@ -218,7 +218,7 @@ that the variable is ignored. See [Platform settings](platform-settings.md#certi
 | `EDGE_GATEWAY_IDLE_TIMEOUT_SECONDS` | edge gateway | A relayed connection direction with no byte for this long is closed, `5`–`3600` (default `120`) |
 | `EDGE_GATEWAY_HALF_CLOSE_TIMEOUT_SECONDS` | edge gateway | After one side half-closes, the other direction is closed when it is idle this long, `1`–`600` (default `30`) |
 | `EDGE_DNS_API_URL` | edge agent | Local PowerDNS API of a DNS node on this host, such as `http://pdns-auth:8081`; empty on a PoP with no DNS node |
-| `EDGE_PROBE_SOCKET` | edge agent | Unix socket of the origin health-check worker, `/run/probe/probe.sock`. An empty value makes the worker unavailable. Fleet sets it when worker deployment is enabled and platform policy allows scheduled or manual checks |
+| `EDGE_PROBE_SOCKET` | edge agent | Unix socket of the origin health-check worker. Default, also when empty: `/run/probe/probe.sock`. The agent offers checks and measurements only while a worker answers there, so you change it only for a custom volume |
 | `EDGE_SCANNER_SOCKET` | cells | Unix socket of the upload scanner. Default `/run/clamav/clamd.sock` |
 | `EDGE_DNS_API_KEY` | edge agent | The local node's `PDNS_API_KEY`; empty with no DNS node |
 
@@ -234,6 +234,7 @@ that the variable is ignored. See [Platform settings](platform-settings.md#certi
 | `CLICKHOUSE_URL` | telemetry/control query | Local `http://clickhouse:8123` or verified external endpoint |
 | `CLICKHOUSE_DATABASE` | internal/default | Database queried by Laravel; Compose fixes `cdnf` |
 | `GEOIP_DATABASE` | edge runtime | MMDB file path; Compose fixes `/mmdb/GeoLite2-City.mmdb` |
+| `GEOIP_ASN_DATABASE` | edge runtime, control query | MMDB file with network numbers; default `/mmdb/GeoLite2-ASN.mmdb`. The Investigate page reads it for the AS number of an address |
 | `PROMETHEUS_URL` | optional control | Default `http://prometheus:9090` |
 | `LOKI_URL` | optional control | Default `http://loki:3100`. The health page checks Loki readiness here. |
 | `ALERTMANAGER_URL` | optional control | Default `http://alertmanager:9093`. The health page reads the running configuration from it to report whether alerts have a receiver |
@@ -345,7 +346,7 @@ the supported host collector.
 | `EDGE_CONTROL_URL` | edge agent | Public mutual-TLS control URL |
 | `EDGE_CONTROL_ADDRESSES` | edge agent | Optional comma-separated seed of at most two control IP addresses, dialed in order under the `EDGE_CONTROL_URL` hostname. Control's signed address list replaces it. Empty uses the hostname's DNS answer |
 | `CONTROL_NODE_NAME` | control, two-node only | This node's name as recorded in `control_plane_state.active_node`; empty on a single node |
-| `CONTROL_PEER_ADDRESSES` | control, two-node only | The other control node's public addresses, asked for `/control-state` under the control hostname before this node starts; empty on a single node |
+| `CONTROL_PEER_ADDRESSES` | control, two-node only | The other control node's public addresses, asked for `/control-state` under the control hostname before this node starts; empty on a single node. Fleet also sets it on [application nodes](../operations/application-nodes.md) of a two-node control plane, with both control nodes |
 | `APPLICATION_NODE_NAME` | control, application | This node's name in the scheduler election. Empty, the default, means a single node: no election, and minute commands run in the scheduler. Fleet sets it when [application nodes](../operations/application-nodes.md) exist |
 | `CDNF_APPLICATION_SERVER` | control, application | `fpm` (default) or `octane`. Only the `octane` service sets `octane`; do not set it in `.env.prod`. See [Octane mode](../operations/octane.md) |
 | `OCTANE_LISTEN_ALIAS` | `octane` service | The private network name the server listens on. The Compose release sets it |
@@ -516,7 +517,7 @@ The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-passwo
 | `ALERT_RECEIVER_URL` | host running Alertmanager | Optional. Where Alertmanager posts alerts; default `http://web:8080/internal/alertmanager` on the control network. Set it only for a dedicated monitoring host. Fleet renders it for [monitoring members](../operations/monitoring-cluster.md) |
 | `NOTIFIER_TEST_PROVIDER_URL` | development only | Replaces the Telegram, Discord, and Slack hosts with a fake receiver. It is ignored in production |
 | `LOG_PUSH_TEST_CA_FILE` | development only | A CA file that lets the log pusher trust a fake receiver's private certificate in qualification. It is ignored in production |
-| `HORIZON_MEMORY` | control | Memory limit of the Horizon container in production Compose. Default `1536m`. Every lane's workers, their supervisors, and the restic runs of backup maintenance share it |
+| `HORIZON_MEMORY` | control | Memory limit of the Horizon container in production Compose. Default `3072m`; idle workers already hold about 2 GiB. Every lane's workers, their supervisors, and the restic runs of backup maintenance share it |
 | `EDGE_NETWORK_SUBNET` | edge | Subnet of the private edge network. Compose requires it |
 | `EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS` | cells | Networks whose PROXY protocol headers a cell honors. Production Compose sets it from `EDGE_NETWORK_SUBNET` |
 | `EDGE_USAGE_COUNTERS_DISABLED` | cells | `true` stops a cell counting usage. The cell keeps serving and reports no generation. Production Compose passes it to every cell and defaults it to `false` |
@@ -526,6 +527,10 @@ The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-passwo
 | `EDGE_PEER_CACHE` | cells | `true` shares one cache among the edge hosts of a PoP. Default off. Fleet sets it for the PoPs named with `peer-cache enable`. See [One cache per PoP](../operations/peer-cache.md) |
 | `EDGE_PEER_HOT_REQUESTS` | cells | Requests, at most a second apart, after which an object another host owns is also stored on this host. Default `5`, from `1` to `10000`. Applies only with `EDGE_PEER_CACHE` |
 | `EDGE_PEER_LISTEN` | cells | Addresses and ports of the peer listener inside the cell, comma separated. Default `8445,[::]:8445`. Required in host network mode, where each cell needs its own port on a private address |
+| `EDGE_CACHE_TIER` | cells | `true` lets a miss ask the [regional cache tier](../operations/cache-tier.md) before the origin. Default off. Fleet sets it on every edge host while the tier has a host |
+| `EDGE_TIER_LISTEN` | cells | Addresses and ports of the tier listener inside the cell, comma separated. Set only on a tier host; without it a cell only asks. Fleet sets `8446,[::]:8446`, or the host's own addresses in host network mode |
+| `EDGE_TIER_LIST_DIR` | cells | Directory of `tier.json`, the list of tier hosts. Default `/run/cache-tier-list`. Read again every five seconds |
+| `EDGE_CACHE_TIER_REGIONS` | control | Regions with a cache tier, comma separated. A domain can choose one of them as its origin shield. Default empty, which hides the choice. Fleet sets it |
 | `EDGE_AGENT_CPUS` | edge agent | CPU limit of the edge agent in production Compose. Default `1` |
 | `EDGE_AGENT_MEMORY` | edge agent | Memory limit of the edge agent in production Compose. Default `1g` |
 | `EDGE_GATEWAY_CPUS` | edge gateway | CPU limit of the edge gateway in production Compose. Default `2` |

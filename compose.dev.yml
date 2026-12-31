@@ -218,6 +218,8 @@ services:
     logging: *bounded-logging
     <<: *core
     command: [php, artisan, horizon]
+    # The image stops with SIGQUIT, which Horizon ignores.
+    stop_signal: SIGTERM
     networks: [control, dns, telemetry]
     healthcheck:
       test: [CMD-SHELL, "php artisan horizon:status | grep -q running"]
@@ -1015,6 +1017,7 @@ services:
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
       EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-a:9105/metrics
+      EDGE_PROBE_SOCKET: /run/probe/probe.sock
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.10.10","fd00:cd0f:10::10"]'
       EDGE_CELL_TARGETS: '{"cell-01":{"http":"edge-a:8081","https":"edge-a:8444"},"cell-02":{"http":"edge-a-quarantine:8081","https":"edge-a-quarantine:8444"},"cell-03":{"http":"edge-a-cell-03:8081","https":"edge-a-cell-03:8444"},"cell-04":{"http":"edge-a-cell-04:8081","https":"edge-a-cell-04:8444"},"cell-05":{"http":"edge-a-cell-05:8081","https":"edge-a-cell-05:8444"},"cell-06":{"http":"edge-a-cell-06:8081","https":"edge-a-cell-06:8444"},"cell-07":{"http":"edge-a-cell-07:8081","https":"edge-a-cell-07:8444"},"cell-08":{"http":"edge-a-cell-08:8081","https":"edge-a-cell-08:8444"}}'
@@ -1024,6 +1027,7 @@ services:
       EDGE_DNS_API_URL: http://pdns-auth:8081
       EDGE_DNS_API_KEY: pdns-dev-api-key
     volumes:
+      - edge-a-probe-socket:/run/probe
       - edge-a-agent-state:/var/lib/cdnfoundry/agent
       - edge-a-state:/var/lib/cdnfoundry/runtime
       - edge-a-store:/var/lib/cdnfoundry/store
@@ -1051,6 +1055,30 @@ services:
     mem_limit: 128m
     cpus: 0.25
     pids_limit: 64
+
+  # Origin checks and the measurements of Internet Intelligence, on a network of its own as in production.
+  edge-probe-a:
+    logging: *bounded-logging
+    build: ./edge-agent
+    command: ["--origin-probe-worker"]
+    environment:
+      EDGE_PROBE_SOCKET: /run/probe/probe.sock
+    volumes: ["edge-a-probe-socket:/run/probe"]
+    networks: [probe-egress]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/edge-agent, --origin-probe-worker-healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 128
 
   edge-gateway-a:
     logging: *bounded-logging
@@ -1220,6 +1248,7 @@ services:
       EDGE_RUNTIME_STORE: ${EDGE_RUNTIME_STORE:-false}
       EDGE_PURGE_MARKERS: ${EDGE_PURGE_MARKERS:-false}
       EDGE_GATEWAY_STATUS_URL: http://edge-gateway-b:9105/metrics
+      EDGE_PROBE_SOCKET: /run/probe/probe.sock
       EDGE_TELEMETRY_URL: http://vector:8686
       EDGE_GATEWAY_ADDRESSES: '["172.28.20.10"]'
       EDGE_CELL_TARGETS: '{"cell-01":{"http":"edge-b:8081","https":"edge-b:8444"},"cell-02":{"http":"edge-b-quarantine:8081","https":"edge-b-quarantine:8444"},"cell-03":{"http":"edge-b-cell-03:8081","https":"edge-b-cell-03:8444"},"cell-04":{"http":"edge-b-cell-04:8081","https":"edge-b-cell-04:8444"},"cell-05":{"http":"edge-b-cell-05:8081","https":"edge-b-cell-05:8444"},"cell-06":{"http":"edge-b-cell-06:8081","https":"edge-b-cell-06:8444"},"cell-07":{"http":"edge-b-cell-07:8081","https":"edge-b-cell-07:8444"},"cell-08":{"http":"edge-b-cell-08:8081","https":"edge-b-cell-08:8444"}}'
@@ -1227,6 +1256,7 @@ services:
       EDGE_CELL_STATUS_URLS: http://edge-b:9080/passive-failures,http://edge-b-quarantine:9080/passive-failures,http://edge-b-cell-03:9080/passive-failures,http://edge-b-cell-04:9080/passive-failures,http://edge-b-cell-05:9080/passive-failures,http://edge-b-cell-06:9080/passive-failures,http://edge-b-cell-07:9080/passive-failures,http://edge-b-cell-08:9080/passive-failures
       EDGE_STATUS_TOKEN: ${CDNF_DEV_EDGE_STATUS_TOKEN:-cdnf-dev-edge-status-only}
     volumes:
+      - edge-b-probe-socket:/run/probe
       - edge-b-agent-state:/var/lib/cdnfoundry/agent
       - edge-b-state:/var/lib/cdnfoundry/runtime
       - edge-b-store:/var/lib/cdnfoundry/store
@@ -1254,6 +1284,30 @@ services:
     mem_limit: 128m
     cpus: 0.25
     pids_limit: 64
+
+  # Origin checks and the measurements of Internet Intelligence, on a network of its own as in production.
+  edge-probe-b:
+    logging: *bounded-logging
+    build: ./edge-agent
+    command: ["--origin-probe-worker"]
+    environment:
+      EDGE_PROBE_SOCKET: /run/probe/probe.sock
+    volumes: ["edge-b-probe-socket:/run/probe"]
+    networks: [probe-egress]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/edge-agent, --origin-probe-worker-healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 128
 
   edge-gateway-b:
     logging: *bounded-logging
@@ -1397,6 +1451,7 @@ networks:
   dns:
     ipam: { config: [{ subnet: 172.28.30.0/24 }] }
   edge: {}
+  probe-egress: {}
   gateway-shared-a:
     internal: true
     enable_ipv6: true
@@ -1440,10 +1495,12 @@ volumes:
   edge-a-state: {}
   edge-a-store: {}
   edge-a-agent-state: {}
+  edge-a-probe-socket: {}
   edge-a-gateway-state: {}
   edge-b-state: {}
   edge-b-store: {}
   edge-b-agent-state: {}
+  edge-b-probe-socket: {}
   edge-b-gateway-state: {}
   edge-a-cell-01-cache: {}
   edge-a-cell-02-cache: {}

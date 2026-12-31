@@ -75,6 +75,7 @@ Because each segment names the one before it, a reader can prove that it holds a
 | Path | Content |
 | --- | --- |
 | `objects/<first two hex>/<digest>` | One object body, named by its digest |
+| `snapshot.json` | The newest [full snapshot](#full-snapshots): `{"digest", "signature", "document"}`. Its parts are under `objects/` |
 | `segments/<first sequence>-<last sequence>.json` | `{"digest", "signature", "document"}`, the sequence numbers padded to 16 digits |
 | `head.json` | `{"last_sequence", "digest", "segment"}`, the last published segment |
 
@@ -110,7 +111,48 @@ A run writes at most 20 segments and then queues itself again if more are pendin
 
 A failed write changes nothing that was published. The head still names the last published segment, the pending segment keeps the digest it was cut with, and the next run writes that same segment before it cuts another. The job is retried with a short backoff, and the segment row records the attempt count and the last error.
 
-If the store was lost or replaced, run `php artisan cdnf:change-log:republish` on the control node. It marks every segment unpublished and queues the publisher, which writes every segment and object again in order. PostgreSQL holds all of them, so the store is rebuilt, not restored. See [the object store](../operations/object-store.md).
+If the store was lost or replaced, run `php artisan cdnf:change-log:republish` on the control node. It marks every segment and snapshot unpublished and queues the publisher, which writes every segment and object again in order, and the snapshot job, which writes each kept snapshot with every object it lists. PostgreSQL holds all of them, so the store is rebuilt, not restored. See [the object store](../operations/object-store.md).
+
+## Full snapshots
+
+This is optional and off by default. Turn on **Write full snapshots** in [Platform settings](../reference/platform-settings.md#change-log).
+
+**The problem it solves:** a new host reads the log from its first segment. After
+a year that is many changes to domains that have long changed again. A snapshot
+says what the log amounts to now. For example, a new host in Singapore loads
+the snapshot written at 06:00 and then reads only what changed since 06:00.
+
+**When it fails:** a snapshot that cannot be written, verified, or loaded changes
+nothing. The reader keeps what it has and reads the segments as before.
+
+**Who needs it:** fleets that add hosts often, have hosts that are away for long,
+or want [retention](#retention). Small fleets can leave it off.
+
+A snapshot lists every live object as it was at the last sequence of a published segment: its kind, key, digest, and the sequence of its entry. Removed objects are not listed. The list is cut into parts of at most 5,000 objects. Each part is an ordinary object named by its digest, so hubs and the object store hold it like any other. The platform signs the list of parts once, with the artifact signing key:
+
+```text
+change-log-snapshot|<digest>|<sequence>|<digest of the segment that ends there>
+```
+
+The scheduler runs `cdnf:change-log:snapshot` every five minutes. A snapshot is due when none exists, when the log moved and 6 hours passed, or after 10,000 entries. One unique job writes it, on the `change_log_recompile` queue. The newest 2 are kept. After a signing key rotation the newest one is signed again.
+
+A reader takes the snapshot when it holds nothing yet, when it is more than 100,000 sequence numbers behind, or when the segments it needs were removed. It never takes one that is not ahead of it. An agent that applies the log builds the snapshot in a second store beside the one it uses, and swaps it in only when every part was checked and applied. A restart during that swap keeps the previous store. A record that fails validation is refused and reported, as in a segment. A hub that finds the segments before its position removed starts from the snapshot's position, and relays the signed list to its readers.
+
+A reader of an earlier release does not ask for snapshots and reads the segments.
+
+## Retention
+
+This is optional and off by default. Turn on **Remove old change log entries** as well as full snapshots, after every edge agent and hub runs a release that loads snapshots. A host of an earlier release that meets removed segments stops following the log and serves from its per-host files.
+
+The scheduler runs `cdnf:change-log:prune` every hour. It removes nothing until 2 snapshots are published. It never removes anything newer than the older of them, or newer than the position of a host heard from in the last 7 days. Below that line it removes:
+
+- segments, except the newest one;
+- entries that have at least 3 newer revisions of the same object, so the last 3 revisions of each object stay;
+- object bodies that no entry and no latest entry names, once they are an hour old.
+
+For example, `www.example.com` changed eight times. After a run, its 3 newest revisions remain. Each statement removes at most 1,000 rows and one job runs at most 200 of them, then queues itself again. A run that stops part way is finished by the next.
+
+A host that was away for more than 7 days loads a snapshot when it returns.
 
 ## How an agent applies the log
 
@@ -172,6 +214,8 @@ With placement published, the revision decides which source serves a domain:
 
 The heartbeat reports `change_log_served_sequence`: the last sequence the agent had applied when it built the runtime that its cells serve. It is 0 while the log does not hold the host's location. The heartbeat also lists what the host withheld up to that sequence, at most 20 objects: entries it refused, and domains it still serves from an older artifact because the log record is missing or invalid. `refused_more` says that there are others. The agent keeps its refusals with the applied position, so a restart does not forget them.
 
+An edge's page in the admin panel shows the served sequence and how many published entries follow it. See [the page of one edge](../handbook/admin/infrastructure.md#the-page-of-one-edge).
+
 With **Acknowledge by change log sequence** also on, a host has a domain revision when its served sequence is at or past the `placement` entry of that revision, and nothing it withheld could affect the domain. Another domain's withheld record does not matter. A refused shared object does, and so does `refused_more`. In every other case, the host is judged by its artifact as before. The [promotion quorum](../guides/edges.md#promotion-by-quorum) is unchanged.
 
 Code path: `ComputedPlacement`, `AppendEdgeLocationEntries`, and `PromoteReadyEdgePlacements` in the control plane; `change_log_placement.go` and `change_log_shadow.go` in the agent.
@@ -191,10 +235,9 @@ The control plane keeps log rows as long as **Finished cache purge retention (da
 ## What is not done yet
 
 - **The artifacts still run beside the log.** Delivery, and by default acknowledgement and cell placement, use the per-edge artifacts. The log is applied and compared, and used where only it carries a change.
-- **Each activation still compiles the whole runtime.** The agent applies a segment in one transaction, but the store the cells read is rebuilt from the whole domain set at the next activation, so the work per change is not yet proportional to the entries.
+- **An activation still walks every domain.** The agent [compiles and encodes only what changed](runtime-store.md#only-what-changed-with-the-change-log), but it composes the cells from all domains and compares them with the store, so that part still grows with the number of domains.
 - **Placement still has database rows.** The control plane plans a row for each domain on each host and derives the overrides from it. Those rows and the per-edge artifacts are retired together.
-- **No full snapshots.** A snapshot every 6 hours for new or recovering hosts is not written. A new host reads the whole log from the first segment.
-- **No retention.** Objects and segments are kept. Keeping 3 revisions and the 50 GB bound are part of the scale acceptance below.
+- **Size is not bounded.** Retention keeps 3 revisions of each object. The 50 GB bound is part of the scale acceptance below.
 - **Certificates are not sealed.** The log carries public certificate material only.
 - **The scale acceptance is open.** The test with 1,000,000 generated domains and 330 simulated hosts needs hardware this repository does not have. Local qualification shows a segment published and verified within one second of the commit on one stack.
 

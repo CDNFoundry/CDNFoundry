@@ -51,6 +51,38 @@ ZONE;
         $this->assertDatabaseCount('dns_records', 8);
     }
 
+    public function test_an_import_keeps_every_value_and_never_moves_a_name_into_the_zone(): void
+    {
+        [$user, $domain] = $this->ownedDomain();
+        $url = "/api/domains/{$domain->id}/dns";
+        $key = 'v=DKIM1; k=rsa; p='.str_repeat('A1b2', 120);
+        $zone = implode("\n", [
+            '$ORIGIN Example.com.', '@ 300 IN NS ns1.old-provider.test.', 'example.com. 300 IN NS ns2.old-provider.test.',
+            'mx 300 IN A 192.0.2.1', 'ns IN 300 A 192.0.2.2', 'txt 300 IN TXT "hello (big) world :)" ; a comment',
+            '_dmarc 300 IN TXT "v=DMARC1\\; p=none"', 's1._domainkey 300 IN TXT ( "'.substr($key, 0, 200).'"', '  "'.substr($key, 200).'" )',
+            's2._domainkey 300 IN CNAME s2._domainkey.mail.test.', 'esc 300 IN TXT "a\\"b\\\\c\\065"', 'full.example.com. 300 IN A 192.0.2.3',
+        ]);
+
+        // The nameserver lines of the old provider are skipped, so a domain user can import the file.
+        $this->actingAs($user)->postJson("$url/import", ['zone' => $zone, 'replace_existing' => true])->assertOk()->assertJsonPath('data.imported', 8);
+        $expected = [
+            '_dmarc.example.com' => 'v=DMARC1; p=none', 'esc.example.com' => 'a"b\\cA', 'full.example.com' => '192.0.2.3', 'mx.example.com' => '192.0.2.1',
+            'ns.example.com' => '192.0.2.2', 's1._domainkey.example.com' => $key, 's2._domainkey.example.com' => 's2._domainkey.mail.test.', 'txt.example.com' => 'hello (big) world :)',
+        ];
+        $this->assertEquals($expected, $domain->dnsRecords()->pluck('content', 'name')->all());
+
+        $export = $this->actingAs($user)->get("$url/export")->assertOk()->getContent();
+        preg_match_all('/"((?:\\\\.|[^"\\\\])*)"/', $export, $strings);
+        $this->assertLessThanOrEqual(255, max(array_map('strlen', $strings[1])));
+        $this->actingAs($user)->postJson("$url/import", ['zone' => $export, 'replace_existing' => true])->assertOk();
+        $this->assertEquals($expected, $domain->dnsRecords()->pluck('content', 'name')->all());
+
+        foreach (['www.other.test. 300 IN A 192.0.2.9', 'www 300 IN TXT "open', 'www 300 IN A 192.0.2.9 )', "www 300 IN TXT \"caf\u{e9}\""] as $refused) {
+            $this->actingAs($user)->postJson("$url/import", ['zone' => $refused])->assertUnprocessable();
+        }
+        $this->assertSame(8, $domain->dnsRecords()->count());
+    }
+
     public function test_domain_users_cannot_import_delegated_ns_records(): void
     {
         [$user, $domain] = $this->ownedDomain();

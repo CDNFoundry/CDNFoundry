@@ -8,9 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import network
+from . import ha, network
 from .common import ValidationError
-from .ha import enabled as ha_enabled, validate_replication_address
 
 ROLE = "application"
 WEB_PORT = 8080
@@ -33,6 +32,8 @@ LISTENERS: dict[str, tuple[int, int]] = {
 APPLICATION_SERVICES = ("core", "web", "horizon", "scheduler", "octane")
 REMOTE_DEPENDENCIES = ("control-db", "redis", "cache")
 TRUSTED_PROXIES = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+# A two-node control plane publishes its replicas on the database and Valkey ports, so the listeners take other ones there.
+HA_LISTENER_PORTS = {"control-db": 15432, "redis": 16379}
 
 
 def section(state: dict[str, Any]) -> dict[str, Any]:
@@ -45,9 +46,23 @@ def nodes(state: dict[str, Any]) -> list[dict[str, Any]]:
     return [node for _, node in sorted(state["nodes"].items()) if node["role"] == ROLE and node.get("enabled", True)]
 
 
+def pending(state: dict[str, Any]) -> list[str]:
+    """Application nodes not yet moved to the active control node after a promotion."""
+    if not ha.enabled(state):
+        return []
+    waiting = set(ha.section(state).get("application_pending") or [])
+    return [node["name"] for node in nodes(state) if node["name"] in waiting]
+
+
 def serving(state: dict[str, Any]) -> list[dict[str, Any]]:
-    """The application nodes the gateway sends requests to."""
-    return [node for node in nodes(state) if not node.get("draining")]
+    """The application nodes the gateway sends requests to. A node that may still use a former active control node gets none."""
+    waiting = set(pending(state))
+    return [node for node in nodes(state) if not node.get("draining") and node["name"] not in waiting]
+
+
+def published_port(state: dict[str, Any], name: str) -> int:
+    """The port a listener is published on, on the control node's private address."""
+    return HA_LISTENER_PORTS.get(name, LISTENERS[name][0]) if ha.enabled(state) else LISTENERS[name][0]
 
 
 def enabled(state: dict[str, Any]) -> bool:
@@ -59,10 +74,17 @@ def clustered(state: dict[str, Any]) -> bool:
     return enabled(state) and bool(section(state).get("cluster"))
 
 
+def control_nodes(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The enabled control nodes, the active one of a two-node control plane first."""
+    if ha.enabled(state):
+        return ha.control_nodes(state)
+    return [node for _, node in sorted(state["nodes"].items()) if node["role"] == "control" and node.get("enabled", True)]
+
+
 def control_node(state: dict[str, Any]) -> dict[str, Any]:
-    for _, node in sorted(state["nodes"].items()):
-        if node["role"] == "control" and node.get("enabled", True):
-            return node
+    """The control node an application node works with: the only one, or the active one."""
+    for node in control_nodes(state):
+        return node
     raise ValidationError("An application node needs an enabled control node")
 
 
@@ -70,9 +92,14 @@ def address(node: dict[str, Any]) -> str:
     return str(node.get("private_address") or "")
 
 
+def entered_address(state: dict[str, Any], node: dict[str, Any]) -> str:
+    """The private address an operator entered for this node. A control node of a pair also has its replication address."""
+    return address(node) or (ha.replication_address(state, node["name"]) if ha.enabled(state) and node["role"] == "control" else "")
+
+
 def peer_address(state: dict[str, Any], source: dict[str, Any], target: dict[str, Any]) -> str:
     """The address `source` uses to reach `target`: the one the private network chose, else the entered private address."""
-    return network.reach(state, source["name"], target["name"]) or address(target)
+    return network.reach(state, source["name"], target["name"]) or entered_address(state, target)
 
 
 def bracketed(value: str) -> str:
@@ -81,7 +108,7 @@ def bracketed(value: str) -> str:
 
 def validate_private_address(value: str) -> str:
     try:
-        return validate_replication_address(value)
+        return ha.validate_replication_address(value)
     except ValidationError as exc:
         raise ValidationError(f"Private address {value!r} is not a private address. Application traffic to the databases and between the gateway "
                               "and the node is not encrypted, so it must stay on a private network or VPN.") from exc
@@ -89,20 +116,19 @@ def validate_private_address(value: str) -> str:
 
 def refusal(state: dict[str, Any], node: dict[str, Any]) -> str | None:
     """Why this application node cannot be part of the fleet, or None."""
-    if ha_enabled(state):
-        return ("Application nodes and a two-node control plane do not work together yet: a promoted standby would have to move every "
-                "application node. Remove one of them first")
-    controls = [n for n in state["nodes"].values() if n["role"] == "control" and n.get("enabled", True)]
+    controls = control_nodes(state)
     if not controls:
         return "An application node needs an enabled control node"
     if network.enabled(state):
         return None  # the private network gives every pair its address
-    if not address(controls[0]):
-        return f"The control node {controls[0]['name']} has no private address. Set it with update-node --private-address"
+    for control in controls:
+        if not entered_address(state, control):
+            return f"The control node {control['name']} has no private address. Set it with update-node --private-address"
     if not address(node):
         return f"{node['name']} has no private address. Set it with --private-address"
-    if address(node) == address(controls[0]):
-        return f"{node['name']} and the control node have the same private address"
+    for control in controls:
+        if address(node) == entered_address(state, control):
+            return f"{node['name']} and the control node have the same private address"
     return None
 
 
@@ -128,10 +154,10 @@ def listened(services: dict[str, Any]) -> list[str]:
     return [name for name in LISTENERS if name in present]
 
 
-def listeners_config(names: list[str]) -> str:
+def listeners_config(state: dict[str, Any], names: list[str]) -> str:
     servers = "".join(
-        f"  server {{ listen {published}; set $target {name}; proxy_pass $target:{port}; proxy_connect_timeout 3s; proxy_timeout 1h; }}\n"
-        for name, (published, port) in LISTENERS.items() if name in names)
+        f"  server {{ listen {published_port(state, name)}; set $target {name}; proxy_pass $target:{port}; proxy_connect_timeout 3s; proxy_timeout 1h; }}\n"
+        for name, (_, port) in LISTENERS.items() if name in names)
     return ("# Rendered by cdnfoundry-fleet. Do not edit.\n"
             "pid /var/run/listeners.pid;\nworker_processes 1;\nerror_log stderr warn;\n"
             "worker_rlimit_nofile 16384;\nevents { worker_connections 4096; }\n"
@@ -167,13 +193,15 @@ def apply_control(state: dict[str, Any], node: dict[str, Any], services: dict[st
         return
     # One binding per address an application node uses: a private path and a tunnel can be in use side by side.
     binds = sorted({bracketed(peer_address(state, member, node)) for member in nodes(state)})
-    relay["ports"] = [f"{bind}:{LISTENERS[name][0]}:{LISTENERS[name][0]}/tcp" for bind in binds for name in listened(services)]
+    relay["ports"] = [f"{bind}:{published_port(state, name)}:{published_port(state, name)}/tcp" for bind in binds for name in listened(services)]
 
 
 def apply_node(state: dict[str, Any], node: dict[str, Any], services: dict[str, Any]) -> None:
     """Point an application node's services at the control node."""
     control = control_node(state)
     hosts = [f"{name}={peer_address(state, node, control)}" for name in LISTENERS]
+    # Every control node is trusted, so a promotion changes nothing here.
+    gateways = ",".join(dict.fromkeys(peer_address(state, node, other) for other in control_nodes(state)))
     for name in APPLICATION_SERVICES:
         service = services.get(name)
         if service is None:
@@ -185,12 +213,18 @@ def apply_node(state: dict[str, Any], node: dict[str, Any], services: dict[str, 
         if name != "web":
             service["extra_hosts"] = list(hosts)
             # The gateway reaches this node from the control node's private address, so its forwarded headers are trusted.
-            service["environment"] = {**service.get("environment", {}), "TRUSTED_PROXIES": f"{TRUSTED_PROXIES},{peer_address(state, node, control)}"}
+            service["environment"] = {**service.get("environment", {}), "TRUSTED_PROXIES": f"{TRUSTED_PROXIES},{gateways}"}
+
+
+def bundled_database(state: dict[str, Any]) -> bool:
+    """Whether the application reaches the control database through the listeners, and not at an address of its own."""
+    external = control_node(state).get("extra_env") or {}
+    return not external.get("DB_URL") and external.get("DB_HOST", "control-db") == "control-db"
 
 
 def environment(state: dict[str, Any], node: dict[str, Any]) -> dict[str, str]:
     """What differs on an application node from the control node's application settings."""
-    return {
+    values = {
         "APPLICATION_NODE_NAME": node["name"],
         "APPLICATION_NODE_KIND": ROLE,
         "CONTROL_BIND": f"{bracketed(peer_address(state, control_node(state), node))}:{WEB_PORT}",
@@ -199,6 +233,16 @@ def environment(state: dict[str, Any], node: dict[str, Any]) -> dict[str, str]:
         "REDIS_CACHE_PORT": str(LISTENERS["cache"][0]),
         "VECTOR_METRICS_URL": f"http://vector:{LISTENERS['vector'][0]}/metrics",
     }
+    if not ha.enabled(state):
+        return values
+    # An application node asks both control nodes for the control epoch, so its workers and scheduler stop when the node it
+    # still uses was replaced.
+    peers = [value for control in control_nodes(state) for value in (control.get("public_ipv4"), control.get("public_ipv6")) if value]
+    values["CONTROL_PEER_ADDRESSES"] = ",".join(peers)
+    values["REDIS_PORT"] = str(published_port(state, "redis"))
+    if bundled_database(state):
+        values["DB_PORT"] = str(published_port(state, "control-db"))
+    return values
 
 
 def firewall_rules(state: dict[str, Any], node: dict[str, Any]) -> list[tuple[int, str]]:
@@ -206,7 +250,8 @@ def firewall_rules(state: dict[str, Any], node: dict[str, Any]) -> list[tuple[in
     if not enabled(state):
         return []
     if node["role"] == ROLE:
-        return [(WEB_PORT, peer_address(state, node, control_node(state)))]
+        # Both nodes of a pair are admitted, so a promotion needs no firewall change.
+        return [(WEB_PORT, peer_address(state, node, control)) for control in control_nodes(state)]
     if node["role"] == "control":
-        return [(published, peer_address(state, node, member)) for published, _ in LISTENERS.values() for member in nodes(state)]
+        return [(published_port(state, name), peer_address(state, node, member)) for name in LISTENERS for member in nodes(state)]
     return []

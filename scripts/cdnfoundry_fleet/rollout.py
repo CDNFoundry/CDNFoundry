@@ -177,6 +177,16 @@ def plan_waves(nodes: dict[str, dict[str, Any]], names: list[str], settings: dic
     return waves
 
 
+def remaining_waves(record: dict[str, Any] | None, names: list[str]) -> list[Wave] | None:
+    """The waves of a held rollout when every host still to change sits in one that has not passed; None means plan them again."""
+    if not record:
+        return None
+    open_hosts = {h for w in record["waves"] if w["state"] != "passed" for h in w["hosts"]}
+    if not set(names) <= open_hosts:
+        return None
+    return [Wave(w["name"], list(w["hosts"]), w["parallel"]) for w in record["waves"]]
+
+
 def describe_waves(waves: list[Wave], nodes: dict[str, dict[str, Any]], settings: dict[str, Any]) -> list[str]:
     out = [f"  rollout in {len(waves)} waves; up to {settings['parallel_total']} hosts at a time and {settings['pop_share_percent']} percent of a pool; "
            f"{settings['soak_seconds']}s soak after each wave"]
@@ -244,14 +254,16 @@ class Record:
     def load(self) -> dict[str, Any] | None:
         return load_json(self.path) if self.path.exists() else None
 
-    def start(self, manifest_digest: str, waves: list[Wave]) -> dict[str, Any]:
+    def start(self, manifest_digest: str, waves: list[Wave], *, kind: str = "release") -> dict[str, Any]:
         data = self.load()
-        if data and data["manifest"] == manifest_digest and [w["hosts"] for w in data["waves"]] == [w.hosts for w in waves]:
+        same = bool(data) and data["manifest"] == manifest_digest
+        if same and [w["hosts"] for w in data["waves"]] == [w.hosts for w in waves]:
             data["halted"] = None
             self._save(data)
             return data
-        data = {"manifest": manifest_digest, "started_at": utc_now(), "halted": None,
-                "waves": [{**w.as_dict(), "state": "pending", "detail": ""} for w in waves], "changed": []}
+        # New waves for the same target keep the list of hosts already changed, so a rollback still returns them.
+        data = {"kind": kind, "manifest": manifest_digest, "started_at": utc_now(), "halted": None,
+                "waves": [{**w.as_dict(), "state": "pending", "detail": ""} for w in waves], "changed": data["changed"] if same else []}
         self._save(data)
         return data
 

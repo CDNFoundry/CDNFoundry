@@ -24,6 +24,7 @@
                         <td class="hidden px-3 py-2 text-right tabular-nums md:table-cell">{{ $row['dns'] }}</td>
                         <td class="cdn-col-state hidden px-3 py-2 md:table-cell"><x-ui.status-pill :tone="$row['state']['tone']" appearance="dot" :title="$row['state']['title']" data-testid="analytics-usage-state">{{ $row['state']['label'] }}</x-ui.status-pill></td>
                     </tr>
+                    @include('filament.shared.usage-state-reason', ['reason' => $row['reason'], 'columns' => $multiple ? 6 : 5])
                 @endforeach
             </x-ui.data-table>
             @include('filament.domain.widgets.analytics.more', ['hasMore' => $hasMore, 'expanded' => $this->limit > 10, 'more' => 'showMore', 'fewer' => 'showFewer', 'testid' => 'analytics-usage-more'])

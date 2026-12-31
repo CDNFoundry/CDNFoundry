@@ -174,14 +174,24 @@ first, at most 100. Paths are not in the rollups, so that breakdown reads the
 request events of at most the last 24 hours of the range, which are kept for
 7 days. It first picks the busiest paths with a bounded estimate, then measures
 those exactly, so paths with very few requests can differ between two readings.
-The other numbers come from the traffic rollups over the whole range.
-Percentiles are estimates, and rollup numbers start at a whole hour. The path
+The other numbers come from the latency rollups over the whole range.
+Percentiles from the rollups are estimates, at most 10 % away from the measured
+time: a request of 100 ms can read as 99 ms, and one of 150 ms as 140 ms. The path
+breakdown measures more closely. Rollup numbers start at a whole hour. The path
 breakdown needs one domain. With more than one domain selected, and on the
 administrator card without a domain, the card says **Paths are read for one
-domain at a time. Select one domain to see them.**
+domain at a time. Select one domain to see them.** For a range older than
+7 days it says **Request details are kept for 7 days, so this range has no
+paths.** Neither case means that no request was measured.
 
 Administrators have the same card on **Traffic analytics**, with a breakdown
 by edge and the page's domain and edge filters.
+
+The card has four seconds for its figures and each query has three. A view of
+thousands of domains, or of the whole platform, over several weeks can need
+more. The card then says the data is unavailable, and the API answers `503`
+with `analytics_unavailable`. Choose a shorter range or fewer domains; one
+domain answers over 30 days.
 
 **What these times do not include:**
 
@@ -199,6 +209,9 @@ by edge and the page's domain and edge filters.
 - **Edge processing** is not measured for a request that reached the origin but
   got no response headers, because the wait cannot be separated from the cell's own
   time.
+- For a [sampled domain](logs.md#which-requests-are-kept), the timings and the
+  request counts of this card come from the kept rows and are estimates. The card
+  says so. Requests in the summary, the traffic charts and usage stay exact.
 - **WAF** has no sample for requests the WAF did not inspect.
 - History from before the cell reported the TTFB has no TTFB, edge processing, or
   content transfer. Those read **No requests measured** for older ranges, and
@@ -348,6 +361,9 @@ It also limits the length of paths, user agents, referrers, errors, names, and a
 Raw events keep the full client address and user agent for seven days.
 Views and exports mask client addresses with the platform IPv4 and IPv6 prefix
 settings. Long-lived rollups hold neither field.
+[Investigate](investigate.md) reads the same events: a domain user's search for
+one address is widened to the masked network, and an administrator's is written
+to the audit log.
 
 ### DNS log ownership
 
@@ -434,8 +450,15 @@ intervals agree with, differ from, or were counted instead of the analytics valu
 Each interval in the table carries one state word: Finalized, Reconciled (the counters
 cover the hour and agree), Differs (they disagree; the analytics values are kept),
 Counted (the analytics path had nothing and the counters supplied the values) or
-Corrected (a late report changed it). Without counters the strip is absent and the
-state is Finalized.
+Corrected (a late report changed it) or Not compared (the counters miss part of the
+hour, so no comparison was made). Without counters the strip is absent and the state
+is Finalized.
+
+A state that needs a reason has a line under its row, such as **What differs**. Open
+it to read each measure with both values, the difference, the likely cause, and
+whether each measurement had complete data. For example, *Requests: Analytics 900,
+cell counters 1,000, -100 (10%)* means 100 requests never reached ClickHouse. The
+stored values are never changed to hide a difference.
 
 Usage is an operational measure built from telemetry that is delivered at least
 once and can be lost when a buffer is full. It is not an invoice-grade record.
@@ -559,9 +582,18 @@ the gateway (`gateway_invalid_hello`, `gateway_unknown_route`,
 `gateway_handshake_budget`) is reported by the edge agent, which reads the
 gateway's counters about every heartbeat and sends up to 50 events per reason
 per report. Both feed `tls_failures_hourly`, so a refusal shows in the rollup
-within one heartbeat interval plus the two-second Vector batch. Under a flood
+within one heartbeat interval plus the ten-second Vector batch. Under a flood
 the rollup is a bounded sample; the exact count is the Prometheus series
 `cdnfoundry_gateway_tls_handshakes_rejected_by_reason_total` on the gateway.
+
+## How fresh the numbers are
+
+A request shows in analytics and logs about 10 seconds after it was served. Vector collects events for up to 10 seconds, or until
+1,000 are waiting, and then stores them in one insert. Every insert also updates all the summary tables, so few larger inserts cost
+far less than many small ones. For example, a quiet platform with 3 requests a second stores one batch of about 35 rows every
+10 seconds. A busy one fills the 1,000 rows sooner, so its numbers are fresher.
+
+Alerts and live Prometheus figures do not wait for this: Vector counts those events as they arrive.
 
 ## Telemetry loss
 

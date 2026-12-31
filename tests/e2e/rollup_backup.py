@@ -71,7 +71,7 @@ def main() -> int:
     arguments = parser.parse_args()
     CORE = arguments.core_image
     if arguments.build_image:
-        docker('build', '--target', 'production', '-t', CORE, str(ROOT / 'core'))
+        docker('build', '--target', 'production', '--build-context', f"assistant-docs={ROOT / 'docs'}", '-t', CORE, str(ROOT / 'core'))
     CORE = docker('image', 'inspect', '--format', '{{.Id}}', CORE).stdout.strip()
     directory = pathlib.Path(tempfile.mkdtemp(prefix="cdnf-rollup-"))
     directory.chmod(0o755)
@@ -137,7 +137,7 @@ def main() -> int:
         print("   the rollups were restored into empty tables with identical totals; a second restore was refused")
     finally:
         for name in ("clickhouse", "postgres"):
-            docker("rm", "-f", f"cdnf-rollup-{name}", check=False)
+            docker("rm", "-fv", f"cdnf-rollup-{name}", check=False)
         docker("network", "rm", NETWORK, check=False)
     print("rollup_backup=passed")
     return 0

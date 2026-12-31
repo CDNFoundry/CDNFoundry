@@ -22,7 +22,7 @@ Environment:
   NODE_LIFECYCLE_EDGE, NODE_LIFECYCLE_DNS_NODE, NODE_LIFECYCLE_HUB, NODE_LIFECYCLE_OBJECT_STORE   the nodes to change
   NODE_LIFECYCLE_COUNTRY, NODE_LIFECYCLE_CONTINENT   Geo-DNS codes for the new PoP and hub (default SG, AS)
   NODE_LIFECYCLE_LAST_POP, NODE_LIFECYCLE_NS1     optional: a sole-PoP fleet's PoP and the ns1 holder, for step 5
-  NODE_LIFECYCLE_SHARED_ADDRESS, NODE_LIFECYCLE_SHARED_NODES   optional, step 6: an address marked Shared address in the System DNS identity,
+  NODE_LIFECYCLE_SHARED_ADDRESS, NODE_LIFECYCLE_SHARED_NODES   optional, step 6: an address whose routing is Anycast in the System DNS identity,
                                                   and three installed DNS nodes that serve it (neither holds ns1 or ns2), comma separated
   NODE_LIFECYCLE_CA                               optional CA bundle for HTTPS; without it HTTPS checks only the handshake
 """

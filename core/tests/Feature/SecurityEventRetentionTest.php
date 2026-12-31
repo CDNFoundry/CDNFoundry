@@ -8,6 +8,7 @@ use App\Models\DomainEdgeCell;
 use App\Models\Edge;
 use App\Models\Operation;
 use App\Models\SecurityEvent;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,23 @@ class SecurityEventRetentionTest extends TestCase
 
         $this->assertLessThanOrEqual(30 * 24 * 2 + 2, SecurityEvent::query()->count());
         $this->assertGreaterThan(30 * 24 * 2 - 4, SecurityEvent::query()->count(), 'rows inside the window are kept');
+    }
+
+    public function test_a_scheduled_cleanup_deletes_every_expired_row_and_not_only_one_batch(): void
+    {
+        $rows = array_map(fn (int $n): array => ['id' => (string) Str::uuid(), 'type' => 'test.run', 'status' => 'succeeded', 'finished_at' => now()->subDays($n < 7 ? 200 : 1), 'created_at' => now()->subDays(200), 'updated_at' => now()], range(0, 8));
+        DB::table('operations')->insert($rows);
+
+        $this->artisan('cdnf:operations:prune', ['--batch' => 2])->assertSuccessful();
+        $this->assertSame(7, Operation::query()->count(), 'by hand one batch runs');
+        $this->artisan('cdnf:operations:prune', ['--batch' => 2, '--batches' => 2])->assertSuccessful();
+        $this->assertSame(3, Operation::query()->count(), 'the number of batches is a bound');
+        $this->artisan('cdnf:operations:prune', ['--batch' => 2, '--batches' => 1000])->assertSuccessful();
+        $this->assertSame(2, Operation::query()->count(), 'rows inside the window are kept');
+
+        $daily = collect(app(Schedule::class)->events())->filter(fn ($event): bool => preg_match('/cdnf:(audit|security-events|operations|history):prune/', (string) $event->command) === 1);
+        $this->assertCount(4, $daily);
+        $daily->each(fn ($event) => $this->assertStringContainsString('--batches', (string) $event->command));
     }
 
     public function test_finished_operations_expire_and_failures_are_pruned_after_fourteen_days(): void

@@ -125,6 +125,8 @@ def select_services(
     application_listeners: bool = False,
     octane: bool = False,
     database_profiles: set[str] | None = None,
+    dns_agent: bool = False,
+    retired_monitoring: bool = False,
 ) -> dict[str, Any]:
     if role not in ROLE_PROFILES:
         raise ValidationError(f"Unsupported role: {role}")
@@ -133,6 +135,8 @@ def select_services(
         raise RenderError("Compose file has no services mapping")
 
     active_profiles = set(ROLE_PROFILES[role])
+    if retired_monitoring:
+        active_profiles.discard("telemetry")
     if monitoring_host:
         active_profiles.add("telemetry")
     if logs_enabled:
@@ -149,6 +153,8 @@ def select_services(
         active_profiles.add("dns-lightning-primary")
     if dns_lightning and "dns" in active_profiles:
         active_profiles.add("dns-lightning-node")
+    if dns_agent and "dns" in active_profiles:
+        active_profiles.add("dns-agent")
 
     if application_listeners and role == "control":
         active_profiles.add("application-listeners")

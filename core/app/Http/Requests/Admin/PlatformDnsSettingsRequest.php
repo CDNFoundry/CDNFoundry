@@ -21,12 +21,16 @@ class PlatformDnsSettingsRequest extends FormRequest
             'nameservers.*.ipv4' => ['required', 'ipv4'],
             'nameservers.*.ipv6' => ['nullable', 'ipv6'],
             'nameservers.*.shared' => ['boolean'],
+            'nameservers.*.ipv4_routing' => ['in:unicast,anycast'],
+            'nameservers.*.ipv6_routing' => ['nullable', 'in:unicast,anycast'],
             'customer_nameserver_pairs' => ['required', 'array', 'min:1', 'max:8'],
             'customer_nameserver_pairs.*' => ['required', 'array', 'size:2'],
             'customer_nameserver_pairs.*.*.hostname' => ['required', 'string', 'max:253', self::HOSTNAME],
             'customer_nameserver_pairs.*.*.ipv4' => ['required', 'ipv4'],
             'customer_nameserver_pairs.*.*.ipv6' => ['nullable', 'ipv6'],
             'customer_nameserver_pairs.*.*.shared' => ['boolean'],
+            'customer_nameserver_pairs.*.*.ipv4_routing' => ['in:unicast,anycast'],
+            'customer_nameserver_pairs.*.*.ipv6_routing' => ['nullable', 'in:unicast,anycast'],
             'soa_primary' => ['required', 'string', 'max:253', self::HOSTNAME],
             'soa_mailbox' => ['required', 'string', 'max:253', self::HOSTNAME],
             'soa_refresh' => ['required', 'integer', 'between:300,86400'],
@@ -122,10 +126,25 @@ class PlatformDnsSettingsRequest extends FormRequest
         });
     }
 
-    /** An omitted flag means the address belongs to one DNS node; anything that is not a boolean stays as sent so validation can refuse it. */
-    private static function sharedFlag(mixed $value): mixed
+    /**
+     * How each address reaches the DNS nodes: `unicast` (one node) or `anycast` (the same address is announced from several places
+     * by routing the operator runs). `shared` is the older flag for both addresses of a nameserver: it still sets them when no
+     * routing is sent, and it is true when either is anycast. A value that is neither stays as sent, so validation refuses it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function withRouting(array $nameserver): array
     {
-        return $value === null || $value === '' ? false : $value;
+        $shared = $nameserver['shared'] ?? false;
+        $shared = $shared === '' ? false : $shared;
+        if (! isset($nameserver['ipv4_routing']) && ! isset($nameserver['ipv6_routing']) && ! in_array($shared, [true, false, 1, 0, '1', '0'], true)) {
+            return [...$nameserver, 'shared' => $shared, 'ipv4_routing' => 'unicast', 'ipv6_routing' => null];
+        }
+        $default = ! isset($nameserver['ipv4_routing']) && ! isset($nameserver['ipv6_routing']) && (bool) $shared ? 'anycast' : 'unicast';
+        $ipv4 = $nameserver['ipv4_routing'] ?? $default;
+        $ipv6 = filled($nameserver['ipv6'] ?? null) ? ($nameserver['ipv6_routing'] ?? $default) : null;
+
+        return [...$nameserver, 'ipv4_routing' => $ipv4, 'ipv6_routing' => $ipv6, 'shared' => $ipv4 === 'anycast' || $ipv6 === 'anycast'];
     }
 
     private static function normalize(array $input): array
@@ -147,7 +166,7 @@ class PlatformDnsSettingsRequest extends FormRequest
                 $input['nameservers'][$index]['hostname'] = mb_strtolower(rtrim(trim($nameserver['hostname']), '.'));
             }
             $input['nameservers'][$index]['ipv6'] = filled($nameserver['ipv6'] ?? null) ? $nameserver['ipv6'] : null;
-            $input['nameservers'][$index]['shared'] = self::sharedFlag($nameserver['shared'] ?? false);
+            $input['nameservers'][$index] = self::withRouting($input['nameservers'][$index]);
         }
         if (! isset($input['customer_nameserver_pairs']) && is_array($input['nameservers'] ?? null)) {
             // Omitted: offer the platform nameservers two at a time, as the stored default.
@@ -159,7 +178,7 @@ class PlatformDnsSettingsRequest extends FormRequest
                     $input['customer_nameserver_pairs'][$pairIndex][$index]['hostname'] = mb_strtolower(rtrim(trim($nameserver['hostname']), '.'));
                 }
                 $input['customer_nameserver_pairs'][$pairIndex][$index]['ipv6'] = filled($nameserver['ipv6'] ?? null) ? $nameserver['ipv6'] : null;
-                $input['customer_nameserver_pairs'][$pairIndex][$index]['shared'] = self::sharedFlag($nameserver['shared'] ?? false);
+                $input['customer_nameserver_pairs'][$pairIndex][$index] = self::withRouting($input['customer_nameserver_pairs'][$pairIndex][$index]);
             }
             $input['customer_nameserver_pairs'][$pairIndex] = array_values((array) $input['customer_nameserver_pairs'][$pairIndex]);
         }

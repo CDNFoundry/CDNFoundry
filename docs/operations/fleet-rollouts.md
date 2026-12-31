@@ -44,23 +44,30 @@ Rollouts have no panel screen. Use the API. Both calls need administrator access
 
 Canary edges always form wave 1. Later edges follow in deterministic waves.
 
+The two percentages are limits for the whole rollout:
+
+- **`maximum_error_percent`** is how many of the rollout's edges may fail before it pauses. With 40 edges and a limit of 5, two failed edges are allowed and the third one pauses the rollout. A failed canary, or a failed edge during a rollback, always pauses it. With fewer than 20 edges, a limit of 5 means that the first failure pauses.
+- **`minimum_ready_percent`** is how many of the rollout's edges must be ready before the next edge is upgraded. An edge is ready when it reported in the last 30 seconds, its listener is ready, and it is not drained. While an upgrade is running, the rollout waits. If nothing is running and too few edges are ready, it pauses.
+
 ## Waves and gates
 
 ```mermaid
 flowchart TD
     accTitle: Fleet rollout waves
-    accDescr: A rollout dispatches one wave at a time, at most the parallel limit at once. An edge must have a recent heartbeat, a ready listener, and not be drained, or the rollout pauses. A failed edge or an exceeded mixed-version window also pauses it. The next wave starts only when every earlier edge has succeeded, and the rollout succeeds when every edge has.
+    accDescr: A rollout dispatches one wave at a time, at most the parallel limit at once. An edge must have a recent heartbeat, a ready listener, and not be drained, or the rollout pauses. Too few ready edges, more failed edges than the limit, a failed canary, or an exceeded mixed-version window also pause it. The next wave starts only when every earlier edge has finished, and the rollout succeeds when every edge has.
     Start["Rollout created: pending"] --> Wave["Take the lowest wave with pending edges"]
-    Wave --> Earlier{"Every earlier wave succeeded?"}:::decision
+    Wave --> Earlier{"Every earlier wave finished?"}:::decision
     Earlier -- No --> Wait["Wait for the running edges"]
     Earlier -- Yes --> Ready{"Edge heartbeat under 30 s, listener ready, not drained?"}:::decision
     Ready -- No --> Pause1["Paused: edge_not_ready"]:::fault
-    Ready -- Yes --> Dispatch["Dispatch one runtime_upgrade task, up to maximum_parallel"]
-    Dispatch --> Report["Edge reports its digests: succeeded"]
-    Report --> Done{"Every edge succeeded?"}:::decision
+    Ready -- Yes --> Enough{"Enough ready edges in the rollout?"}:::decision
+    Enough -- No --> Pause4["Wait for a running upgrade, or paused: too_few_ready_edges"]:::fault
+    Enough -- Yes --> Dispatch["Dispatch one runtime_upgrade task, up to maximum_parallel"]
+    Dispatch --> Report["Edge reports its digests: succeeded or failed"]
+    Report --> Done{"Every edge finished?"}:::decision
     Done -- Yes --> Success["Rollout succeeded"]:::healthy
     Done -- No --> Wave
-    Dispatch -. "an edge fails" .-> Pause2["Paused: edge_upgrade_failed"]:::fault
+    Dispatch -. "a canary fails, or failures pass the limit" .-> Pause2["Paused: edge_upgrade_failed"]:::fault
     Dispatch -. "window exceeded" .-> Pause3["Paused: mixed_version_window_exceeded"]:::fault
 ```
 
@@ -75,15 +82,15 @@ Code path: `core/app/Jobs/AdvanceFleetRollout.php` (wave order, the readiness ch
 
 ## Check progress
 
-Call `GET /api/admin/fleet/rollouts/{id}`. It returns the rollout with its release and per-edge state. In the admin panel, open an edge in **Edges** and compare **Current runtime versions** with **Desired runtime versions**. The edge list shows a **Version drift** column.
+Call `GET /api/admin/fleet/rollouts/{id}`. It returns the rollout with its release and per-edge state. A rollout that ends as `succeeded` can still hold failed edges within the limit: look for `failed` in the edge list and fix those edges. In the admin panel, open an edge in **Edges** and compare **Current runtime versions** with **Desired runtime versions**. The edge list shows a **Version drift** column.
 
 ## If a rollout pauses
 
-A stale or unready edge pauses the rollout. So does every failed task. Other edges keep serving during the mixed-version window.
+A stale or unready edge pauses the rollout. So do too few ready edges, a failed canary, and more failed edges than `maximum_error_percent` allows. Other edges keep serving during the mixed-version window.
 
 1. Read the rollout and note the pause reason and the failed edge.
 2. Fix the cause on that edge, such as readiness or connectivity.
-3. Resume with `POST /api/admin/fleet/rollouts/{id}/resume`. Do not resume while an edge is still failed.
+3. Resume with `POST /api/admin/fleet/rollouts/{id}/resume`. The call is refused while more edges are failed than the limit allows.
 4. To go back, call `POST /api/admin/fleet/rollouts/{id}/rollback`. It needs a recorded previous release and uses the same wave gates.
 
 Prometheus exposes version drift, edge, cell, and endpoint state, revision mismatch, bounded cell-capacity ratios, and paused-rollout counts. See the [incident runbook](runbooks.md#paused-fleet-rollout).

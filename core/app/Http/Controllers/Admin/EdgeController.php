@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ReconcilePlatformDnsIdentity;
 use App\Models\AuditLog;
 use App\Models\Edge;
+use App\Support\EdgeLogPosition;
 use App\Support\GeoVocabulary;
 use App\Support\ServingGuard;
 use Illuminate\Http\JsonResponse;
@@ -24,7 +25,7 @@ class EdgeController extends Controller
 
     public function show(Edge $edge): JsonResponse
     {
-        return response()->json(['data' => $edge->load('cells')]);
+        return response()->json(['data' => [...$edge->load('cells')->toArray(), 'change_log_position' => EdgeLogPosition::of($edge)]]);
     }
 
     public function store(Request $request): JsonResponse

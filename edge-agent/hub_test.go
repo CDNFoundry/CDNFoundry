@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -260,5 +261,41 @@ func TestQueryBoundedNeverExceedsItsLimit(t *testing.T) {
 		if got := queryBounded(request, "limit", 7, 50); got != want {
 			t.Fatalf("limit=%q gave %d, want %d", raw, got, want)
 		}
+	}
+}
+
+func TestHubStartsFromASnapshotWhenTheLogBeforeItIsGoneAndServesIt(t *testing.T) {
+	log := newTestLog(t)
+	upstream := &objectSource{fakeSource: newFake("control"), objects: map[string][]byte{}}
+	publish(t, log, []*fakeSource{upstream.fakeSource}, 2)
+	at := chainPosition{Sequence: log.last, Digest: log.digest}
+	publish(t, log, []*fakeSource{upstream.fakeSource}, 1)
+	upstream.list = upstream.list[1:]
+	document := fmt.Sprintf(`{"version":1,"sequence":%d,"segment_digest":%q,"entries":0,"parts":[]}`, at.Sequence, at.Digest)
+	sum := sha256.Sum256([]byte(document))
+	digest := hex.EncodeToString(sum[:])
+	signature := hex.EncodeToString(ed25519.Sign(log.private, []byte(fmt.Sprintf("change-log-snapshot|%s|%d|%s", digest, at.Sequence, at.Digest))))
+	upstream.snapshot = []byte(fmt.Sprintf(`{"digest":%q,"signature":%q,"document":%s}`, digest, signature, document))
+	h := testHub(t, log, upstream, 1<<20)
+
+	for range 2 {
+		if _, err := h.pollOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.position().Sequence != log.last {
+		t.Fatalf("the hub must follow from the snapshot: %+v", h.position())
+	}
+	response := httptest.NewRecorder()
+	h.handler().ServeHTTP(response, httptest.NewRequest("GET", snapshotPath, nil))
+	if response.Code != 200 || response.Body.String() != string(upstream.snapshot) {
+		t.Fatalf("the hub serves the signed list unchanged: %d %s", response.Code, response.Body.String())
+	}
+	upstream.down.Store(true)
+	h.snapshotAt = time.Time{}
+	response = httptest.NewRecorder()
+	h.handler().ServeHTTP(response, httptest.NewRequest("GET", snapshotPath, nil))
+	if response.Code != 200 {
+		t.Fatalf("the last verified list is served while the control region is down: %d", response.Code)
 	}
 }

@@ -61,6 +61,10 @@ test('a webhook shows its signing secret once', async ({ page }) => {
     const secret = page.getByTestId('notification-secret-value');
     await expect(secret).toBeVisible();
     expect((await secret.textContent())?.length).toBe(48);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByTestId('notification-secret-copy').click();
+    await expect(page.getByTestId('notification-secret').getByRole('status')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe((await secret.textContent())?.trim());
     await page.reload();
     await settle(page);
     await expect(page.getByTestId('notification-secret')).toHaveCount(0);
@@ -110,3 +114,48 @@ for (const [panel, path, email, password] of [
         await expect(page).toHaveScreenshot(`notifications-${panel}.png`, { fullPage: true });
     });
 }
+
+test('the bell of the domain panel shows the notices of the user', async ({ page }) => {
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/domains');
+    await settle(page);
+    const bell = page.locator('.fi-topbar-database-notifications-btn');
+    await expect(bell).toHaveAccessibleName(/2/);
+    // Opened and closed with the keyboard alone.
+    await bell.focus();
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('dialog', { name: /Notifications/ });
+    await expect(sheet.getByRole('listitem')).toHaveCount(3);
+    await expect(sheet.getByRole('listitem').first()).toContainText('Nameservers changed');
+    await expect(sheet).toContainText('a-remarkably-long-customer-domain-name');
+    const overflow = await sheet.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow, 'a long domain name wraps inside the sheet').toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+    // The dialog itself is only the frame of the backdrop and has no size of its own.
+    await expect(sheet.locator('.fi-modal-window')).toHaveScreenshot('panel-notices-app.png');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+
+    await bell.click();
+    await sheet.getByRole('button', { name: 'Mark all as read' }).click();
+    await expect(bell).not.toHaveAccessibleName(/2/);
+    await expect(sheet.getByRole('listitem')).toHaveCount(3);
+});
+
+test('a notice about a domain the user can open leads to it and is then read, and other notices are not links', async ({ page }) => {
+    await signIn(page, 'app', 'user@browser.test', userPassword);
+    await page.goto('/app/domains');
+    await settle(page);
+    await page.locator('.fi-topbar-database-notifications-btn').click();
+    const sheet = page.getByRole('dialog', { name: /Notifications/ });
+    const changed = sheet.getByRole('listitem').filter({ hasText: 'Nameservers changed' });
+    await expect(sheet.getByRole('link')).toHaveCount(1);
+    const open = changed.getByRole('link', { name: 'Open domain' });
+    await open.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/app\/domains\/\d+/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('a-remarkably-long-customer-domain-name');
+    await expect(sheet.locator('.fi-modal-window'), 'the sheet does not cover the page it led to').toBeHidden();
+    await page.locator('.fi-topbar-database-notifications-btn').click();
+    await expect(sheet.locator('.fi-no-notification-read-ctn').filter({ hasText: 'Nameservers changed' })).toHaveCount(1);
+});

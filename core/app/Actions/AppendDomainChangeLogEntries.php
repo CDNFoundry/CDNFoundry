@@ -124,7 +124,7 @@ final class AppendDomainChangeLogEntries
     }
 
     /**
-     * The domain's own settings. What follows the platform (public headers, inherited diagnostics) is the
+     * The domain's own settings. What follows the platform (public headers, inherited diagnostics and page language) is the
      * shared platform_defaults object, so changing a platform default never rewrites a domain record.
      *
      * @param  array<string, mixed>  $compiled
@@ -132,7 +132,7 @@ final class AppendDomainChangeLogEntries
      */
     private static function domainSettings(Domain $domain, array $compiled): array
     {
-        unset($compiled['public_headers'], $compiled['diagnostic_headers']);
+        unset($compiled['public_headers'], $compiled['diagnostic_headers'], $compiled['localized_pages']);
         if (! is_array($domain->proxy_settings)) {
             return ['enabled' => $compiled['enabled'], 'diagnostics' => $compiled['diagnostics'], 'inherits_defaults' => true];
         }

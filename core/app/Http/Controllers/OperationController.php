@@ -22,6 +22,7 @@ use App\Jobs\VerifyDomainNameservers;
 use App\Models\AuditLog;
 use App\Models\Domain;
 use App\Models\Operation;
+use App\Support\Investigate\OutsideLookup;
 use App\Support\PlatformSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,8 +34,8 @@ class OperationController extends Controller
 {
     public function show(Request $request, Operation $operation): JsonResource
     {
-        // The account that asked for a channel test or a log export may read its result.
-        if (in_array($operation->type, ['notification.test', 'logs.export'], true) && ($operation->input['user_id'] ?? null) === $request->user()->getKey()) {
+        // The account that asked for a channel test, a log export or an outside lookup may read its result.
+        if (in_array($operation->type, ['notification.test', 'logs.export', OutsideLookup::TYPE], true) && ($operation->input['user_id'] ?? null) === $request->user()->getKey()) {
             return OperationResource::make($operation);
         }
         if (! $request->user()->isAdmin() || $request->user()->tokenDomainIds() !== null) {

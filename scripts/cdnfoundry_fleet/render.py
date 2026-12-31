@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import databases, ha, host_network, management as mg, packet_filter, peer_cache
+from . import cache_tier, databases, ha, host_network, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -26,7 +26,7 @@ from .compose import (
 )
 from . import dns_distribution as dns_module
 from . import object_store as store_module
-from . import application, clickhouse_cluster, clickhouse_render, database_cluster, hub_telemetry, monitoring_cluster, monitoring_render, network, octane
+from . import application, clickhouse_cluster, clickhouse_render, database_cluster, database_recovery, hub_telemetry, monitoring_cluster, monitoring_render, network, octane
 from .state import FleetState, object_store_enabled
 
 HEALTH_WAIT_PY = '''import json, subprocess, sys, time
@@ -145,7 +145,8 @@ class Renderer:
         base = load_yaml(self.repo_root / "compose.prod.yml")
         monitoring_enabled = state["features"]["monitoring"]["mode"] != "disabled"
         monitoring_host = self._is_monitoring_host(state, node)
-        if node["role"] == "monitoring" and state["features"]["monitoring"]["mode"] == "colocated":
+        retired = node["name"] in state["features"]["monitoring"].get("retired", [])
+        if node["role"] == "monitoring" and state["features"]["monitoring"]["mode"] == "colocated" and not retired:
             raise RenderError(
                 f"{node['name']} has the monitoring role, but monitoring is colocated on the control node. "
                 f"Run configure-monitoring --mode dedicated --host {node['name']}, or remove the node"
@@ -167,13 +168,20 @@ class Renderer:
             dns_lightning=dns_module.lightning_enabled(state),
             application_listeners=application.enabled(state),
             octane=octane.enabled(node),
-            database_profiles=database_cluster.profiles(state, node),
+            database_profiles=database_cluster.profiles(state, node) | database_recovery.profiles(state, node),
+            dns_agent=dns_module.agent_runs(state, node),
+            retired_monitoring=retired,
         )
         if database_cluster.active(state) and node["role"] == "control":
             filtered["services"].pop("control-db", None)
         database_cluster.apply_compose(state, node, filtered["services"])
+        database_recovery.apply_compose(state, node, filtered)
         if node["role"] == application.ROLE and "db-pooler" in filtered["services"]:
-            filtered["services"]["db-pooler"]["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
+            pooler = filtered["services"]["db-pooler"]
+            pooler["extra_hosts"] = [f"control-db={application.peer_address(state, node, application.control_node(state))}"]
+            # The node's application uses one port for the pooler and for its direct connection.
+            port = str(application.published_port(state, "control-db"))
+            pooler["healthcheck"] = {**pooler["healthcheck"], "test": [port if item == "5432" else item for item in pooler["healthcheck"]["test"]]}
         if node["role"] == "control":
             application.apply_control(state, node, filtered["services"])
         octane.apply_compose(node, filtered["services"])
@@ -186,6 +194,7 @@ class Renderer:
         telemetry_host = monitoring_cluster.monitoring_host(state)
         clickhouse_render.apply_compose(state, node, base, filtered, monitoring_host=telemetry_host)
         peer_cells = peer_cache.apply_compose(state, node, filtered)
+        tier_cells = cache_tier.apply_compose(state, node, filtered)
         prune_top_level(filtered)
         member = bool(monitoring_cluster.duties(state, node["name"]))
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
@@ -214,6 +223,7 @@ class Renderer:
             clickhouse_render.write_files(self, state, node, filtered["services"], tmp, monitoring_host=telemetry_host)
             clickhouse_render.prometheus_config(state, tmp, telemetry_host, node["name"])
             peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
+            cache_tier.write_files(state, node, tmp, tier_cells, self.pki)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
@@ -374,6 +384,14 @@ class Renderer:
         """Empty unless the control database runs as a cluster."""
         return self._secret(name) if database_cluster.active(state) else ""
 
+    def _recovery_secret(self, state: dict[str, Any], name: str) -> str:
+        """Empty unless the control database can be returned to any minute; the S3 keys are empty for a directory repository."""
+        if not database_recovery.enabled(state):
+            return ""
+        if name != database_recovery.CIPHER_SECRET and database_recovery.section(state)["repository"]["type"] != "s3":
+            return ""
+        return self._secret(name)
+
     def _write_database_cluster(self, state: dict[str, Any], node: dict[str, Any], services: dict[str, Any], destination: Path) -> None:
         generated = destination / "generated" / "database"
         if "database-member" in services:
@@ -381,7 +399,8 @@ class Renderer:
         if database_cluster.active(state) and node["role"] == "control":
             atomic_write(generated / "haproxy.cfg", database_cluster.haproxy_config(state, node), 0o644)
         if "db-pooler" in services:
-            atomic_write(generated / "pgbouncer.ini", database_cluster.pgbouncer_config(), 0o644)
+            port = application.published_port(state, "control-db") if node["role"] == application.ROLE else 5432
+            atomic_write(generated / "pgbouncer.ini", database_cluster.pgbouncer_config(port), 0o644)
             # start.sh gives the file to the container's user.
             atomic_write(destination / "secrets" / "pgbouncer-users.txt",
                          database_cluster.users_file("cdnf", self._secret("control-db-password")), 0o600)
@@ -538,8 +557,6 @@ class Renderer:
             "EDGE_STATE_ENCRYPTION_KEY_FILE": "/dev/shm/cdnfoundry/edge-state-encryption.key",
             # A PoP that also runs a DNS node lets its agent drive the node's local PowerDNS API.
             "EDGE_DNS_API_URL": "http://pdns-auth:8081" if node["role"] == "dns-edge" and not dns_module.lightning_enabled(state) else "",
-            # Without the worker socket the agent reports worker_unavailable; it never probes on the serving agent.
-            "EDGE_PROBE_SOCKET": "/run/probe/probe.sock" if node["role"] in {"edge", "dns-edge"} else "",
             "EDGE_DNS_API_KEY": self._optional_node_secret("pdns-api-key", node) if node["role"] == "dns-edge" else "",
             "LOG_ROLE": node["role"],
             "LOG_HOST": node["name"],
@@ -567,6 +584,9 @@ class Renderer:
             "DB_URL": "",
             "CONTROL_REPLICATION_PASSWORD": self._cluster_secret(state, "control-replication-password"),
             "PATRONI_RESTAPI_PASSWORD": self._cluster_secret(state, "database-restapi-password"),
+            "DATABASE_RECOVERY_CIPHER_PASS": self._recovery_secret(state, database_recovery.CIPHER_SECRET),
+            "DATABASE_RECOVERY_S3_KEY": self._recovery_secret(state, database_recovery.ACCESS_SECRET),
+            "DATABASE_RECOVERY_S3_SECRET": self._recovery_secret(state, database_recovery.KEY_SECRET),
             "DB_HOST": "control-db",
             "DB_PORT": "5432",
             "DB_SSLMODE": "prefer",
@@ -694,6 +714,10 @@ class Renderer:
                 if key not in explicit_env:
                     values[key] = value
                     derived_env.add(key)
+        if node["role"] == "control" and cache_tier.regions(state) and "EDGE_CACHE_TIER_REGIONS" not in explicit_env:
+            # The panel offers these regions to a domain that pins the tier near its origin.
+            values["EDGE_CACHE_TIER_REGIONS"] = cache_tier.environment(state)
+            derived_env.add("EDGE_CACHE_TIER_REGIONS")
         if clickhouse_cluster.enabled(state):
             values["CLICKHOUSE_CLUSTER_SECRET"] = self._secret("clickhouse-cluster-secret")
             values["CLICKHOUSE_INTERSERVER_PASSWORD"] = self._secret("clickhouse-interserver-password")
@@ -701,7 +725,7 @@ class Renderer:
                 values["CLICKHOUSE_COLD_ACCESS_KEY"] = self._secret("clickhouse-cold-access-key")
                 values["CLICKHOUSE_COLD_SECRET_KEY"] = self._secret("clickhouse-cold-secret-key")
         values.update(explicit_env)
-        if node["role"] in {"edge", "dns-edge", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
+        if node["role"] in {"edge", "dns-edge", "dns", "hub"} and values.get("EDGE_BOOTSTRAP_TOKEN") and not values.get("EDGE_ID"):
             raise RenderError(
                 f"Node {node['name']} has an edge bootstrap token but no EDGE_ID; configure both credentials together"
             )
@@ -1106,7 +1130,7 @@ class Renderer:
             atomic_write(destination / "generated" / "allowlists" / "application-upstreams.caddy", application.upstreams_config(state), 0o644)
             if application.enabled(state):
                 atomic_write(destination / "generated" / "application" / "listeners.conf",
-                             application.listeners_config(application.listened(load_yaml(destination / "compose.yml")["services"])), 0o644)
+                             application.listeners_config(state, application.listened(load_yaml(destination / "compose.yml")["services"])), 0o644)
         if state["features"]["backups"]["mode"] != "disabled":
             atomic_write(secrets_dir / "restic-password", self.store.read_secret("backup-password") + "\n", 0o600)
         if node["role"] in {"control", "dns", "dns-edge"}:
@@ -1499,6 +1523,8 @@ After successful validation and the retention period, securely remove obsolete t
             rows.append("| UDP/TCP 53 | Public authoritative DNS through DNSdist |")
         if role in {"edge", "dns-edge"}:
             rows.append("| TCP 80/443 | Public customer traffic on configured service addresses |")
+        if node["name"] in {n["name"] for n in cache_tier.hosts(state)}:
+            rows.append(f"| TCP {cache_tier.port(1)} to {cache_tier.port(8)} | Other edge hosts only: the regional cache tier, mutual TLS; the firewall admits edge addresses |")
         if role == "control":
             rows.append("| TCP 80/443 | Public operator UI/API |")
             rows.append("| TCP 8443 | Edge nodes only |")
@@ -1660,7 +1686,7 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("application")
         if octane.enabled(node):
             profiles.append(octane.PROFILE)
-        profiles += sorted(database_cluster.profiles(state, node))
+        profiles += sorted(database_cluster.profiles(state, node) | database_recovery.profiles(state, node))
         if node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns")
         if node["role"] == "usage":
@@ -1678,6 +1704,8 @@ openssl verify -CAfile pki/edge-server-ca.crt pki/node.crt
             profiles.append("dns-lightning-primary")
         if dns_module.lightning_enabled(state) and node["role"] in {"dns", "dns-edge"}:
             profiles.append("dns-lightning-node")
+        if dns_module.agent_runs(state, node):
+            profiles.append("dns-agent")
         if node["role"] == "control" and object_store_enabled(state):
             profiles.append("object-store")
         if node["role"] == "control" and store_module.kind(state) == "distributed":

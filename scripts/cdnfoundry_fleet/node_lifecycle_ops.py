@@ -110,12 +110,12 @@ class NodeLifecycleOps:
             if not entry.get("shared"):
                 used.add(f"{entry['hostname']} ({entry['use']})")
                 continue
-            # plan_remove already counted the other nodes Fleet records for a shared address. An address marked shared that
+            # plan_remove already counted the other nodes Fleet records for an anycast address. An address marked Anycast that
             # Fleet has no record of this node serving is refused: Fleet cannot tell who else answers it.
             unrecorded |= {address for address in overlap if name not in recorded.get(address, [])}
         if unrecorded and not used:
             first = sorted(unrecorded)[0]
-            raise ValidationError(f"{', '.join(sorted(unrecorded))} is marked shared in the System DNS identity, but Fleet has no record that {name} is one of the DNS nodes "
+            raise ValidationError(f"{', '.join(sorted(unrecorded))} is marked Anycast in the System DNS identity, but Fleet has no record that {name} is one of the DNS nodes "
                                   f"that serve it. Record them with `node nameservers --address {first} --nodes ...`, then remove {name}")
         used = sorted(used)
         if used:
@@ -198,7 +198,8 @@ class NodeLifecycleOps:
 
     def _activate(self, label: str) -> None:
         self.say(f"  activating: {label}")
-        outcome = self.e.apply_config(log=self.say)
+        # A node change enrolls a zone agent itself, when the name is free in the control plane (and only then).
+        outcome = self.e.apply_config(log=self.say, dns_agents=False)
         if outcome is not None and not getattr(outcome, "ok", True):
             raise FleetError(f"Activation failed at {getattr(outcome, 'failed', None)}: {getattr(outcome, 'detail', '')}")
 
@@ -247,6 +248,9 @@ class NodeLifecycleOps:
         self.say(f"rolling back {record['action']} {name}")
         undo = list(record.get("undo", []))
         if record.get("snapshot"):
+            if "agent" in undo:
+                # The DNS node's row is already gone, so its identity is not restored: it is enrolled again below.
+                record["snapshot"]["nodes"][name].get("extra_env", {}).pop("EDGE_ID", None)
             self.store.restore(record["snapshot"])
             self._activate("the inventory from before the change")
         if "stop" in undo:
@@ -258,6 +262,10 @@ class NodeLifecycleOps:
             self.control("undrain", name)
         if "drain" in undo:
             self.control("drain", name)
+        if "agent" in undo:
+            self.control("retire", name)  # the drained PoP row, if the change got as far as enrolling it
+            if self.e.enroll_dns_nodes(self.say):
+                self._activate(f"the zone agent on {name}")
         self._finish("rolled-back")
         return {"rolled_back": record["action"], "node": name}
 
@@ -346,6 +354,10 @@ class NodeLifecycleOps:
             if not getattr(outcome, "ok", True):
                 raise FleetError(f"Installing {name} stopped at {outcome.failed}: {outcome.detail}")
             self._wait(f"{name} to answer its health check", READY_SECONDS, lambda: self._web_answers(control["name"], url))
+            with self.store.transaction() as candidate:
+                # A node of the same name may have been left behind by a promotion; this one was just installed.
+                if candidate.get("ha", {}).get("application_pending"):
+                    candidate["ha"]["application_pending"] = [n for n in candidate["ha"]["application_pending"] if n != name]
             self.store.update_node(self.store.load(), name, {"draining": False})
             self._activate(f"{name} behind the gateway")
             if not application.clustered(self.store.load()):
@@ -400,7 +412,8 @@ class NodeLifecycleOps:
             return self._remove_application(name, drain_seconds)
         if role in plans.DNS_ROLES:
             self._require_no_delegation(name)
-        enrolled = role in plans.EDGE_ROLES or role == "hub"
+        # A DNS node that runs the zone agent has a row of its own in the control plane, like a hub.
+        enrolled = role in plans.EDGE_ROLES or role == "hub" or (role == "dns" and bool(self.store.load()["nodes"][name].get("extra_env", {}).get("EDGE_ID")))
 
         def body() -> dict[str, Any]:
             self._keep_inventory()
@@ -447,7 +460,12 @@ class NodeLifecycleOps:
                 self._undo("undrain")
                 self._drain(name, drain_seconds)
             changes: dict[str, Any] = {"role": role}
-            if current in plans.EDGE_ROLES and role not in plans.EDGE_ROLES:
+            # A dns host that becomes a PoP gives up its DNS node row first: one name holds one identity.
+            agent_row = current == "dns" and bool(self.store.load()["nodes"][name].get("extra_env", {}).get("EDGE_ID"))
+            if agent_row:
+                self._undo("agent")
+                self.control("retire", name)
+            if agent_row or current in plans.EDGE_ROLES and role not in plans.EDGE_ROLES:
                 extra = dict(self.store.load()["nodes"][name].get("extra_env", {}))
                 extra.pop("EDGE_ID", None)
                 changes["extra_env"] = extra
@@ -468,6 +486,8 @@ class NodeLifecycleOps:
                 self._wait(f"DNS to publish {name}", PUBLISH_SECONDS, lambda: self._published(name))
             else:
                 self.control("retire", name)
+                if self.e.enroll_dns_nodes(self.say):
+                    self._activate(f"the zone agent on {name}")
                 self._wait(f"{name} to hold the platform zone", DNS_SECONDS, lambda: self._dns_converged(name))
             return {"changed": name, "from": current, "to": role}
 
@@ -506,9 +526,9 @@ class NodeLifecycleOps:
         return {"nameservers": wanted, "released": sorted(set(before.values()) - set(wanted.values()))}
 
     def set_shared_address(self, address: str, nodes: list[str] | None, *, forget: bool = False) -> dict[str, Any]:
-        """Record which DNS nodes announce a shared nameserver address, or forget the address.
+        """Record which DNS nodes announce an anycast nameserver address, or forget the address.
 
-        The address must be marked shared in the System DNS identity, so the control plane and Fleet agree. Fleet records
+        The address must be marked Anycast in the System DNS identity, so the control plane and Fleet agree. Fleet records
         what the operator says; it does not announce or withdraw any route.
         """
         try:
@@ -525,18 +545,18 @@ class NodeLifecycleOps:
                    if canonical in {str(ipaddress.ip_address(a)) for a in entry.get("addresses", [])}]
         if forget:
             if any(entry.get("shared") for entry in entries):
-                raise ValidationError(f"{canonical} is still marked shared in the System DNS identity. Take it out of the identity first")
+                raise ValidationError(f"{canonical} is still marked Anycast in the System DNS identity. Take it out of the identity first")
             with self.store.transaction() as candidate:
                 recorded = dict(candidate["global"].get("shared_addresses") or {})
                 if recorded.pop(canonical, None) is None:
-                    raise ValidationError(f"Fleet has no record for the shared address {canonical}")
+                    raise ValidationError(f"Fleet has no record for the anycast address {canonical}")
                 candidate["global"]["shared_addresses"] = recorded
             return {"forgot": canonical}
         if not any(entry.get("shared") for entry in entries):
-            raise ValidationError(f"{canonical} is not marked shared in the System DNS identity. Turn on Shared address for it in the admin panel first")
+            raise ValidationError(f"{canonical} is not marked Anycast in the System DNS identity. Set its routing to Anycast in the admin panel first")
         chosen = sorted(set(nodes or []))
         if len(chosen) < 2:
-            raise ValidationError("A shared address is served by at least two DNS nodes: pass them as --nodes a,b")
+            raise ValidationError("An anycast address is served by at least two DNS nodes: pass them as --nodes a,b")
         state = self.store.load()
         for name in chosen:
             spec = state["nodes"].get(name)

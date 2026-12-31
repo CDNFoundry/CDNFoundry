@@ -46,7 +46,7 @@ def test_two_dns_nodes_are_needed() -> None:
     state = fleet(node("control-1", "control"), node("dns-1", "dns", ip="192.0.2.11"), node("edge-1", "edge", "as", "sin"), node("edge-2", "edge", "us", "iad"))
     found = [f for f in topology.review(state)["findings"] if f["rule"] == "dns-node-count"]
     assert len(found) == 1 and found[0]["severity"] == "error" and found[0]["nodes"] == ["dns-1"]
-    assert found[0]["suggest"]["role"] == "dns-edge" and found[0]["suggest"]["location"] != "fra" and "add-node --node dns-edge-" in found[0]["command"]
+    assert found[0]["suggest"]["role"] == "dns" and found[0]["suggest"]["location"] != "fra" and "add-node --node dns-" in found[0]["command"]
     assert not [f for f in topology.review(good())["findings"] if f["rule"] == "dns-node-count"]
 
 
@@ -67,7 +67,7 @@ def test_ns1_and_ns2_in_one_location_ask_for_a_new_node_when_there_is_none_elsew
     state["nodes"]["dns-2"]["location"] = "fra"
     state["nodes"]["edge-1"] = node("edge-1", "edge", "as", "sin")
     found = next(f for f in topology.review(state)["findings"] if f["rule"] == "nameservers-locations")
-    assert found["suggest"]["role"] == "dns-edge" and found["suggest"]["location"] == "sin" and "--role dns-edge --region as --location sin" in found["command"]
+    assert found["suggest"]["role"] == "dns" and found["suggest"]["location"] == "sin" and "--role dns --region as --location sin" in found["command"]
 
 
 def test_ns1_and_ns2_with_one_labelled_provider_are_a_warning_and_an_unlabelled_one_is_not_compared() -> None:
@@ -262,10 +262,10 @@ def test_the_next_node_is_the_one_that_closes_the_most_gaps_and_errors_come_firs
     result = topology.review(state)
     assert result["findings"][0]["severity"] == "error"
     suggestion = result["next_node"]
-    assert suggestion["role"] in {"dns-edge", "edge"} and suggestion["gap"] >= 1 and suggestion["closes"]
+    assert suggestion["role"] in {"dns", "edge"} and suggestion["gap"] >= 1 and suggestion["closes"]
     assert suggestion["command"].startswith("scripts/cdnfoundry-fleet add-node --node ") and suggestion["then"].startswith("scripts/cdnfoundry-fleet node add --node ")
     # One DNS node closes two gaps (a second node, and ns1 and ns2 apart); two missing PoPs tie it, and the error wins the tie.
-    assert (suggestion["role"], suggestion["gap"], suggestion["closes"]) == ("dns-edge", 2, ["dns-node-count", "nameservers-locations"])
+    assert (suggestion["role"], suggestion["gap"], suggestion["closes"]) == ("dns", 2, ["dns-node-count", "nameservers-locations"])
     state["nodes"]["dns-2"] = node("dns-2", "dns", "as", "sin", ip="192.0.2.12")
     only_edges = topology.review(state)
     assert only_edges["next_node"]["role"] == "edge" and only_edges["next_node"]["gap"] == 2
@@ -283,7 +283,7 @@ def test_every_role_has_an_install_path_and_the_table_matches_the_node_lifecycle
     assert {p["role"] for p in topology.INSTALL_PATHS} == ROLES
     for path in topology.INSTALL_PATHS:
         # An application node needs the private network it shares with the control node.
-        state = fleet(node("control-1", "control", private_address="10.20.0.1"), node("target-1", path["role"], draining=True, private_address="10.20.0.2"), features={"object_store": {"mode": "distributed", "masters": []}, "dns_distribution": {"mode": "lightning_stream"}})
+        state = fleet(node("control-1", "control", private_address="10.20.0.1"), node("target-1", path["role"], draining=True, private_address="10.20.0.2"), features={"object_store": {"mode": "distributed", "masters": []}})
         plan = plans.plan_add(state, "target-1")
         assert (plan.refusal is None) == path["via_node_add"], (path["role"], plan.refusal)
     assert [p["role"] for p in topology.INSTALL_PATHS if not p["via_node_add"]] == ["control", "database", "usage"]

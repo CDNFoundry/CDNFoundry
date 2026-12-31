@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import clickhouse_cluster, database_cluster, dns_distribution, ha, host_network, monitoring_cluster, octane, packet_filter, peer_cache
+from . import clickhouse_cluster, database_cluster, ha, host_network, monitoring_cluster, octane, packet_filter, peer_cache
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -54,7 +54,7 @@ RULE_TITLES = {
     "dns-node-count": "Too few DNS nodes",
     "nameservers-locations": "ns1 and ns2 share a location",
     "customer-pair-locations": "A customer pair shares a location",
-    "shared-address-locations": "A shared address is announced from one location",
+    "shared-address-locations": "An anycast address is announced from one location",
     "edge-pops": "Too few PoP locations",
     "hub-per-region": "Too few hubs in a region",
     "hub-not-on-pop": "A hub sits on a PoP host",
@@ -84,15 +84,15 @@ INSTALL_PATHS: tuple[dict[str, Any], ...] = (
     {"role": "dns-edge", "via_node_add": True, "steps": ["add-node", "node add --country CC --continent XX"], "then": "",
      "why": "DNS and edge on one host; the PoP needs its country and continent codes."},
     {"role": "dns", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
-     "why": "Only with the Lightning Stream DNS distribution; otherwise use dns-edge, whose edge agent sets up the zones."},
+     "why": "Fleet waits until the node answers the platform zone and leaves ns1 and ns2 where they are."},
     {"role": "hub", "via_node_add": True, "steps": ["add-node --draining", "node add"], "then": "",
      "why": "Draining keeps the hub out of the edges' lists until it holds the change log."},
     {"role": "object-store", "via_node_add": True, "steps": ["add-node", "node add"], "then": "",
      "why": "`node add` hands an object-store node to `object-store add`, which keeps the cluster's copies and masters."},
     {"role": "application", "via_node_add": True, "steps": ["update-node --node <control> --private-address <address>", "add-node --private-address <address>", "node add"], "then": "",
      "why": "A new application node is held out of the gateway until it answers its health check. The control node's private address is set once. With the private network on, no private address is entered."},
-    {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "configure-monitoring --mode dedicated --host <node>",
-     "why": "`node add` installs the host and applies the configuration to the others. `configure-monitoring` points the stack at it."},
+    {"role": "monitoring", "via_node_add": True, "steps": ["add-node", "node add"], "then": "monitoring move --member <node>",
+     "why": "`monitoring move` points the stack at the host. While monitoring runs on the control node, skip `node add`: save the login with `node-ssh`, and `monitoring move` installs the host."},
     {"role": "observability", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "monitoring add --service prometheus|alertmanager|loki|grafana|central --member <node>",
      "why": "The host runs nothing until `monitoring add` gives it a member of the monitoring cluster."},
     {"role": "clickhouse", "via_node_add": True, "steps": ["add-node --private-address <address>", "node add"], "then": "clickhouse add --member <node>",
@@ -139,11 +139,6 @@ def _free_name(state: dict[str, Any], role: str, location: str | None) -> str:
     return f"{base}-{number}"
 
 
-def _dns_role(state: dict[str, Any]) -> str:
-    """The role of a DNS node to add. A `dns` host gets its zones only with Lightning Stream (see `dns_only_refusal`)."""
-    return "dns" if dns_distribution.lightning_enabled(state) else "dns-edge"
-
-
 def _suggestion(state: dict[str, Any], role: str, region: str, location: str | None, reason: str) -> dict[str, Any]:
     """A node to add: its role, region, location, and the two commands that install it."""
     name = _free_name(state, role, location)
@@ -168,7 +163,7 @@ def _join(names: list[str]) -> str:
 
 # -- address to node ---------------------------------------------------------------------------------------
 def _nodes_by_address(state: dict[str, Any]) -> dict[str, list[str]]:
-    """The enabled DNS nodes behind each address: its own node, or the nodes Fleet records for a shared address."""
+    """The enabled DNS nodes behind each address: its own node, or the nodes Fleet records for an anycast address."""
     out: dict[str, list[str]] = {}
     for node in _enabled(state, DNS_ROLES):
         for address in _addresses(node):
@@ -213,7 +208,7 @@ def _dns_node_count(state: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     region, location = _place(state, {n["location"] for n in dns})
     missing = MINIMUM_DNS_NODES - len(dns)
-    suggestion = _suggestion(state, _dns_role(state), region, location, f"The fleet has {len(dns)} DNS node(s); ns1 and ns2 need {MINIMUM_DNS_NODES} to answer from different hosts.")
+    suggestion = _suggestion(state, "dns", region, location, f"The fleet has {len(dns)} DNS node(s); ns1 and ns2 need {MINIMUM_DNS_NODES} to answer from different hosts.")
     return [_finding("dns-node-count", ERROR, [n["name"] for n in dns],
                      f"The fleet has {len(dns)} enabled DNS node(s) (dns or dns-edge). ns1 and ns2 need {MINIMUM_DNS_NODES}, so that one host can fail.",
                      f"Add {missing} DNS node(s), then record where ns1 and ns2 are.", command=suggestion["command"], gap=missing, suggest=suggestion)]
@@ -247,7 +242,7 @@ def _nameserver_locations(state: dict[str, Any]) -> list[dict[str, Any]]:
                "wait for the glue TTL, then record it with the command.")
         return [_finding("nameservers-locations", severity, held, f"{what}. One failure there takes both names, so every domain stops resolving.", fix, command=command)]
     region, place = _place(state, avoid_locations or {state["nodes"][holders["ns2"]]["location"]})
-    suggestion = _suggestion(state, _dns_role(state), region, place, "ns1 and ns2 need two different locations (and providers when labelled).")
+    suggestion = _suggestion(state, "dns", region, place, "ns1 and ns2 need two different locations (and providers when labelled).")
     return [_finding("nameservers-locations", severity, held, f"{what}. One failure there takes both names, so every domain stops resolving.",
                      f"Add a DNS node in another location{' and provider' if provider else ''}, then point ns2 at it under System DNS identity and at your registrar and record it with `node nameservers`.",
                      command=suggestion["command"], suggest=suggestion)]
@@ -280,7 +275,7 @@ def _customer_pairs(state: dict[str, Any], nameservers: dict[str, Any]) -> list[
                                 f"Point {entries[1]['hostname']} at {other['name']} ({other['public_ipv4']}), which is in {other['location']}: change the pair under System DNS identity in the Admin panel and the glue at your registrar. Fleet does not edit the pair."))
             continue
         region, place = _place(state, avoid_locations or {state["nodes"][sets[1][0]]["location"]})
-        suggestion = _suggestion(state, _dns_role(state), region, place, f"The two names of customer {use} need different locations.")
+        suggestion = _suggestion(state, "dns", region, place, f"The two names of customer {use} need different locations.")
         out.append(_finding("customer-pair-locations", ERROR if location else WARNING, sorted(set(sets[0]) | set(sets[1])),
                             f"{what[0].upper()}{what[1:]}. One failure there stops every domain delegated to this pair.",
                             f"Add a DNS node in another location, then point {entries[1]['hostname']} at it under System DNS identity in the Admin panel and at your registrar.",
@@ -295,9 +290,9 @@ def _shared_address_locations(state: dict[str, Any]) -> list[dict[str, Any]]:
         if len(locations) >= MINIMUM_SHARED_LOCATIONS:
             continue
         region, place = _place(state, locations)
-        suggestion = _suggestion(state, _dns_role(state), region, place, f"The shared address {address} is announced from {len(locations)} location(s).")
+        suggestion = _suggestion(state, "dns", region, place, f"The anycast address {address} is announced from {len(locations)} location(s).")
         out.append(_finding("shared-address-locations", WARNING, list(names),
-                            f"The shared address {address} is announced from {len(locations)} location (the nodes {_join(names)}). One location lost withdraws the whole address.",
+                            f"The anycast address {address} is announced from {len(locations)} location (the nodes {_join(names)}). One location lost withdraws the whole address.",
                             f"Announce {address} from a DNS node in another location, then record the nodes with `node nameservers --address {address} --nodes ...`.",
                             command=suggestion["command"], suggest=suggestion))
     return out
@@ -547,11 +542,12 @@ def _peer_cache(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None, nameservers: dict[str, Any] | None = None, *, nameservers_error: str = "",
-           links: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The findings, the skipped rules, the next node, and the shared addresses of a design.
+           links: dict[str, Any] | None = None, not_wanted: dict[str, str] | None = None) -> dict[str, Any]:
+    """The findings, the skipped rules, the next node, and the anycast addresses of a design.
 
     `nameservers` is the answer of the control plane (`cdnf:dns:nameserver-addresses`), or None when it could not be read.
-    Without it the customer pair rule is skipped and the rest of the review runs.
+    Without it the customer pair rule is skipped and the rest of the review runs. `not_wanted` names rules the chosen design does
+    not apply to (a DNS-only design has no PoPs), with the reason shown in their place.
     """
     hardware = hardware or {}
     findings: list[dict[str, Any]] = []
@@ -582,6 +578,9 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:
         skipped.append({"rule": "hardware-minimum", "topic": RULE_TOPICS["hardware-minimum"], "reason": f"Fleet has not read the hardware of {_join(unread[:6])}{' and more' if len(unread) > 6 else ''}. Run `inventory --refresh`."})
+    for rule, reason in (not_wanted or {}).items():
+        findings = [f for f in findings if f["rule"] != rule]
+        skipped.append({"rule": rule, "topic": RULE_TITLES[rule], "reason": reason})
     findings.sort(key=lambda f: (f["severity"] != ERROR, RULES.index(f["rule"])))
     return {"ok": not findings, "findings": findings, "skipped": skipped, "next_node": _next_node(findings), "addresses": _address_report(state), "install_paths": list(INSTALL_PATHS)}
 
@@ -625,7 +624,7 @@ def render_text(result: dict[str, Any]) -> list[str]:
         if nxt["then"]:
             lines.append(f"  Then: {nxt['then']}")
     if result["addresses"]:
-        lines += ["", "Shared nameserver addresses:"] + [f"  {a['address']}: {_join(a['nodes'])} in {_join(a['locations']) or 'no location'}" for a in result["addresses"]]
+        lines += ["", "Anycast nameserver addresses:"] + [f"  {a['address']}: {_join(a['nodes'])} in {_join(a['locations']) or 'no location'}" for a in result["addresses"]]
     lines += ["", "How each role is installed:"]
     for path in result["install_paths"]:
         lines.append(f"  {path['role']:<13} {'node add' if path['via_node_add'] else 'not node add'}: {', '.join(path['steps'])}" + (f"; then {path['then']}" if path["then"] else ""))

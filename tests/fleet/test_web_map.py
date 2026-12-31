@@ -132,3 +132,9 @@ def test_the_poll_carries_only_state_by_name() -> None:
     state = fleet({"control-1": node("control"), "edge-1": node("edge")})
     view = wm.live_view(model(state, {"control-1": probe(), "edge-1": probe()}))
     assert set(view["nodes"]) == {"control-1", "edge-1"} and set(view["links"].values()) == {"live"}
+
+
+def test_every_role_has_a_column_on_the_map():
+    from cdnfoundry_fleet.state import ROLES
+
+    assert ROLES <= {role for _title, roles in wm.TIERS for role in roles}

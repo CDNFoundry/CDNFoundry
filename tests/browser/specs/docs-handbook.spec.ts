@@ -1,8 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
 import { documentationCaptureDirectory as output } from './documentation-artifacts';
+import { internetAnswer, internetDocumentationAddress, internetOn, internetReset, originDocumentationAddresses } from './internet-fixture';
 
 // Captures the screenshots of the Admin and Domain User handbooks from the disposable seeded browser stack, in both
 // themes, at one desktop size. Every capture is of a real screen after a real action in that stack; nothing is drawn.
@@ -20,6 +21,12 @@ type Scene = {
     act?: (page: Page) => Promise<void>;
     // Capture only this element, instead of the window.
     clip?: (page: Page) => ReturnType<Page['locator']>;
+    // A platform setting that is off in a new installation and that the screen needs. It is turned off again after the capture.
+    needs?: { fields: RegExp[] };
+    // The screen needs Internet Intelligence with its own data, which is removed again after the capture.
+    internet?: boolean;
+    // Removes what the scene created.
+    undo?: (page: Page) => Promise<void>;
 };
 
 const inventoryDirectory = join(output.replace(/docs\/public\/screenshots$/, 'tests/browser/review/documentation'), 'inventory');
@@ -39,10 +46,83 @@ async function firstLink(page: Page, list: string, pattern: RegExp): Promise<str
 async function hubPage(page: Page): Promise<string> {
     await page.goto('/admin/edges');
     await settle(page);
-    const href = await page.getByRole('row').filter({ hasText: /^\s*hub-singapore-a\b/ }).getByRole('link').first().getAttribute('href');
+    const href = await page.getByRole('row').filter({ hasText: /^[A-Za-z\s]*hub-singapore-a\b/ }).getByRole('link').first().getAttribute('href');
     expect(href, 'the seeded hub on /admin/edges').not.toBeNull();
     return new URL(href!, page.url()).pathname;
 }
+
+async function setPlatform(browser: Browser, { fields }: NonNullable<Scene['needs']>, on: boolean): Promise<void> {
+    const page = await browser.newPage();
+    await signIn(page, 'admin', 'admin@browser.test', adminPassword);
+    // A click before the switch is ready can be lost, so the stored value is read back and set again if it differs.
+    await expect(async () => {
+        await page.goto('/admin/platform-settings');
+        await settle(page);
+        let changed = false;
+        for (const field of fields) {
+            const permission = page.getByRole('switch', { name: field });
+            if (await permission.getAttribute('aria-checked') !== String(on)) {
+                await permission.click();
+                await expect(permission).toHaveAttribute('aria-checked', String(on), { timeout: 3000 });
+                changed = true;
+            }
+        }
+        if (changed) {
+            await page.getByTestId('settings-save-button').click();
+            await expect(page.getByText('Platform settings saved', { exact: true })).toBeVisible({ timeout: 10000 });
+        }
+        expect(changed, 'the stored settings are the wanted ones').toBe(false);
+    }).toPass({ timeout: 60000 });
+    await page.close();
+}
+
+/** The seeded domain with proxied records, which can use origin pools. */
+async function proxiedDomainPage(page: Page): Promise<string> {
+    await page.goto('/app/domains');
+    await settle(page);
+    await page.getByPlaceholder('Search domains', { exact: true }).fill('tenant-30.example.net');
+    await settle(page);
+    const href = await page.getByRole('link', { name: 'tenant-30.example.net', exact: true }).getAttribute('href');
+    return new URL(href!, page.url()).pathname;
+}
+
+/** Adds one pool with two weighted origins through the form, as a user does. */
+async function addPool(page: Page): Promise<void> {
+    await openTab(page, 'Origin pools \\(LB\\)');
+    await openAction(page, 'Add pool');
+    const sheet = page.locator('.fi-modal-window:visible');
+    await sheet.getByRole('textbox', { name: /^Name/ }).fill('singapore');
+    await sheet.getByRole('button', { name: 'Add origin' }).click();
+    await settle(page);
+    for (const [index, address] of ['8.8.8.8', '8.8.4.4'].entries()) {
+        await sheet.getByRole('textbox', { name: /^Address or hostname/ }).nth(index).fill(address);
+        await sheet.getByRole('textbox', { name: /^Host header/ }).nth(index).fill('www.example.com');
+    }
+    await sheet.getByRole('spinbutton', { name: /^Weight/ }).first().fill('3');
+    await sheet.getByRole('button', { name: 'Add pool' }).click();
+    await expect(sheet).toBeHidden();
+    await settle(page);
+    // The form refuses documentation addresses, and a picture shows no real one.
+    originDocumentationAddresses();
+    await page.reload();
+    await settle(page);
+    await openTab(page, 'Origin pools \\(LB\\)');
+    const row = page.locator('table tbody tr').filter({ hasText: 'singapore' });
+    await expect(row).toContainText('203.0.113.10');
+    await row.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+}
+
+async function showSettings(page: Page, group: string): Promise<void> {
+    await page.locator(`[data-settings-section='settings-${group}']`).evaluate((element) => element.scrollIntoView({ block: 'start' }));
+}
+
+async function deletePool(page: Page): Promise<void> {
+    await page.locator('table tbody tr').filter({ hasText: 'singapore' }).getByRole('button', { name: 'Delete' }).click();
+    await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.locator('table tbody tr').filter({ hasText: 'singapore' })).toHaveCount(0);
+}
+
+const listedNetworks = { fields: [/Spamhaus DROP/, /Let domains act on listed networks/] };
 
 const domainPage = (page: Page) => firstLink(page, '/app/domains', /\/app\/domains\/\d+$/);
 const adminDomainPage = (page: Page) => firstLink(page, '/admin/domains', /\/admin\/domains\/\d+$/);
@@ -149,10 +229,26 @@ const scenes: Scene[] = [
         clip: (page) => page.getByTestId('response-time'),
     },
     { name: 'app-request-logs', panel: 'app', path: '/app/logs' },
+    {
+        name: 'app-investigate-summary', panel: 'app', path: '/app/investigate',
+        act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
+    },
+    { name: 'app-investigate', panel: 'app', path: '/app/investigate?q=198.51.100.7' },
+    { name: 'app-origin-pools', panel: 'app', path: proxiedDomainPage, act: addPool, undo: deletePool },
+    { name: 'app-verified-crawlers', panel: 'app', path: domainPage, act: (page) => openOverviewAction(page, 'crawlers') },
+    { name: 'app-listed-networks', panel: 'app', path: domainPage, needs: listedNetworks, act: (page) => openOverviewAction(page, 'listed-networks') },
+    { name: 'app-virtual-patches', panel: 'app', path: domainPage, act: (page) => openOverviewAction(page, 'virtual-patches') },
     { name: 'app-api-tokens', panel: 'app', path: '/app/tokens' },
     { name: 'app-notifications', panel: 'app', path: '/app/notifications' },
     { name: 'app-assistant', panel: 'app', path: '/app/assistant' },
     { name: 'app-profile', panel: 'app', path: '/app/profile' },
+    {
+        name: 'app-notices', panel: 'app', path: '/app/domains',
+        act: async (page) => {
+            await page.locator('.fi-topbar-database-notifications-btn').click();
+            await expect(page.getByRole('dialog', { name: /Notifications/ }).getByRole('listitem')).toHaveCount(3);
+        },
+    },
     {
         name: 'app-user-menu', panel: 'app', path: '/app/domains',
         act: async (page) => {
@@ -190,6 +286,41 @@ const scenes: Scene[] = [
     { name: 'admin-assistant', panel: 'admin', path: '/admin/assistant' },
     { name: 'admin-telemetry', panel: 'admin', path: '/admin/telemetry' },
     { name: 'admin-request-logs', panel: 'admin', path: '/admin/logs' },
+    {
+        name: 'admin-investigate-summary', panel: 'admin', path: '/admin/investigate',
+        act: async (page) => expect(page.getByTestId('investigate-top-rules')).toBeVisible(),
+    },
+    { name: 'admin-investigate', panel: 'admin', path: '/admin/investigate?q=198.51.100.7' },
+    { name: 'admin-internet-overview', panel: 'admin', path: '/admin/internet', internet: true },
+    {
+        name: 'admin-internet-target', panel: 'admin', internet: true, path: async (page) => {
+            await page.goto('/admin/internet');
+            await settle(page);
+            return new URL((await page.getByTestId('internet-open-incidents').getByRole('link').first().getAttribute('href'))!, page.url()).pathname;
+        },
+    },
+    {
+        name: 'admin-internet-incident', panel: 'admin', path: '/admin/internet-incidents', internet: true,
+        act: async (page) => {
+            await page.getByRole('row').filter({ hasText: 'does not answer from some edges' }).getByTestId('internet-incident-details').click();
+            await expect(page.getByTestId('internet-incident-detail')).toContainText('Likely cause');
+        },
+    },
+    {
+        name: 'admin-internet-lookup', panel: 'admin', path: '/admin/internet-lookup', internet: true,
+        act: async (page) => {
+            await page.getByTestId('internet-query').fill('8.8.8.8');
+            await page.getByTestId('internet-measure').click();
+            await expect(page.getByTestId('internet-results')).toBeVisible();
+            await page.getByTestId('internet-lookup').click();
+            await expect(page.getByTestId('internet-lookup-running')).toBeVisible();
+            internetDocumentationAddress('198.51.100.7');
+            internetAnswer();
+            await page.getByTestId('internet-query').fill('198.51.100.7');
+            await expect(page.getByTestId('internet-results')).toContainText('198.51.100.7, measured');
+            await expect(page.getByTestId('internet-lookup-result')).toBeVisible({ timeout: 20000 });
+        },
+    },
     { name: 'admin-topology', panel: 'admin', path: '/admin/topology' },
     { name: 'admin-edges', panel: 'admin', path: '/admin/edges' },
     { name: 'admin-edge-view', panel: 'admin', path: (page) => firstLink(page, '/admin/edges', /\/admin\/edges\/[0-9a-f]{8}-[0-9a-f-]+$/) },
@@ -206,6 +337,8 @@ const scenes: Scene[] = [
     { name: 'admin-api-tokens', panel: 'admin', path: '/admin/tokens' },
     { name: 'admin-audit-logs', panel: 'admin', path: '/admin/audit-logs' },
     { name: 'admin-platform-settings', panel: 'admin', path: '/admin/platform-settings' },
+    { name: 'admin-optional-features', panel: 'admin', path: '/admin/optional-features', act: async (page) => { await page.getByText('Verify crawlers', { exact: true }).click(); } },
+    { name: 'admin-settings-crawlers', panel: 'admin', path: '/admin/platform-settings#settings-crawlers', act: (page) => showSettings(page, 'crawlers') },
     { name: 'admin-assistant-settings', panel: 'admin', path: '/admin/assistant-settings' },
     { name: 'admin-notifications', panel: 'admin', path: '/admin/notifications' },
 ];
@@ -229,13 +362,32 @@ async function inventory(page: Page): Promise<Record<string, unknown>> {
     });
 }
 
+// Runs after a failed scene too, so a setting never stays on for the next one.
+test.afterEach(async ({ browser }, info) => {
+    const scene = scenes.find(({ name }) => info.title.endsWith(` ${name}`));
+    if (scene?.needs && info.status !== 'skipped') {
+        await setPlatform(browser, scene.needs, false);
+    }
+    if (scene?.internet && info.status !== 'skipped') {
+        internetReset();
+    }
+});
+
 for (const scene of scenes) {
-    test(`handbook screenshot ${scene.name}`, async ({ page }, info) => {
+    test(`handbook screenshot ${scene.name}`, async ({ browser, page }, info) => {
         test.skip(!info.project.name.endsWith('-desktop'), 'handbook screenshots use the desktop width');
-        test.setTimeout(120_000);
+        test.setTimeout(180_000);
         // The assistant screens exist only with the assistant fixture: run the captures with CDNF_BROWSER_ASSISTANT=true.
         test.skip(['app-assistant', 'admin-assistant'].includes(scene.name) && process.env.CDNF_BROWSER_ASSISTANT !== 'true', 'needs CDNF_BROWSER_ASSISTANT=true');
+        // A domain user's summary is a quiet day without the analytics fixture, and the handbook shows a busy one.
+        test.skip(scene.name === 'app-investigate-summary' && process.env.CDNF_BROWSER_ANALYTICS_DATA !== 'true', 'needs CDNF_BROWSER_ANALYTICS_DATA=true');
         const scheme = info.project.name.startsWith('dark') ? 'dark' : 'light';
+        if (scene.needs) {
+            await setPlatform(browser, scene.needs, true);
+        }
+        if (scene.internet) {
+            internetOn();
+        }
         if (scene.panel === 'admin') {
             await signIn(page, 'admin', 'admin@browser.test', adminPassword);
         } else {
@@ -263,5 +415,6 @@ for (const scene of scenes) {
         } else {
             await page.screenshot({ path: file });
         }
+        await scene.undo?.(page);
     });
 }

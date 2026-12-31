@@ -51,6 +51,15 @@ class EdgeAgentHostileInputTest extends TestCase
         $this->assertSame([], array_slice($failures, 0, 15));
     }
 
+    public function test_a_list_in_place_of_the_known_checksum_is_read_as_none(): void
+    {
+        self::$edge = Edge::query()->create(['name' => 'hostile-agent', 'country_code' => 'SG', 'continent_code' => 'AS', 'enabled' => true, 'registered_at' => now()]);
+        app('router')->aliasMiddleware('edge.auth', HostileInputEdgeAuth::class);
+        foreach (['origin-policy', 'control-addresses'] as $document) {
+            $this->getJson("/edge/v1/{$document}?checksum[]=x")->assertOk()->assertJsonMissingPath('unchanged');
+        }
+    }
+
     public function test_a_valid_heartbeat_with_one_broken_field_is_refused_or_accepted_but_never_fails(): void
     {
         Queue::fake();

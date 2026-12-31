@@ -15,8 +15,8 @@ For example, your company already runs a PostgreSQL service with its own backups
 
 **Who needs it:** teams that want to run PostgreSQL themselves. Everyone else keeps the default, `embedded`, and configures nothing.
 
-`configure-database` and `move-control-database` are Fleet CLI commands. Fleet web has no form for them; it can only add a
-`usage`-role node.
+`configure-database` and `move-control-database` are Fleet CLI commands. In [Fleet web](fleet-web.md#databases) they are the
+forms **Use a database server you run** and **Move the control database to your server** on the **Databases** page.
 
 | Target | Modes | Meaning |
 | --- | --- | --- |
@@ -111,6 +111,12 @@ that is already remote is not moved again: take a backup and use `restore` again
   not pass through it. A remote usage database follows the [usage outage behaviour](usage-database.md#when-the-usage-database-is-down).
 - Grafana's control-database datasource and its provisioning step use the same CA file and database name, on the control node and on a
   dedicated monitoring host.
+
+## Return to a chosen minute
+
+Fleet does not store the log of a remote control database, and moving to one turns
+[Return the database to any minute](./database-recovery.md#an-external-database) off. That page says what to ask the
+provider for.
 
 ## Qualification
 

@@ -30,6 +30,7 @@ enabled edge.
 | `GET` | `/control-addresses?checksum=` | Fetch the signed list of control-plane addresses. Returns only `unchanged` while the checksum matches |
 | `GET` | `/change-log/segments?after=&wait=` | Fetch up to 50 signed segments after the sequence `after`, oldest first. With `wait` (seconds, at most 20) and nothing new, the request waits, then answers `304` with the head digest as `ETag`. A pop and a hub may call it |
 | `GET` | `/change-log/segments/{first}` | Fetch one signed segment (`digest`, `signature`, `document`). Immutable: `ETag` and `If-None-Match` answer `304` |
+| `GET` | `/change-log/snapshot` | Fetch the newest signed [full snapshot](../../architecture/change-log.md#full-snapshots) (`digest`, `signature`, `document`). `404` while the platform has published none. A pop and a hub may call it |
 | `GET` | `/change-log/objects/{digest}` | Fetch one object body by digest. Immutable, same caching |
 | `POST` | `/hub/heartbeat` | A [hub](../../architecture/regional-hubs.md) reports its version and the last change log sequence it verified |
 | `GET` | `/purge-log?after=&wait=&limit=` | Fetch one signed batch of purges after the sequence `after` (`entries_json`, `after`, `first`, `last`, `count`, `floor`, `digest`, `signature`, `head`, and `key_rotation`). With `wait` (seconds, at most 20) and nothing new, the request waits, then answers `304`. It also answers while the setting is off. A pop and a hub may call it |
@@ -152,6 +153,10 @@ worker observation. The schema expansion starts existing edges with no worker
 evidence. These observations do not themselves change the domain's origin,
 serving placement, passive health, or failover state.
 
+The heartbeat's `capacity.network_measurements` is true while the worker can take
+the `network_measurement` tasks of [Internet Intelligence](../../guides/internet-intelligence.md).
+The control plane sends those tasks only to such edges.
+
 Each newly dispatched origin-test task carries `address_family` (`4` or `6`)
 inside its signed lease. The complete approved DNS answer set remains in
 `addresses`: the worker revalidates every fresh answer, including the other
@@ -228,7 +233,7 @@ count toward a state change.
 
 ## Task contract
 
-Current tasks cover origin tests, DNS probes, cache purge, cell
+Current tasks cover origin tests, network measurements, DNS probes, cache purge, cell
 drain, undrain and restart, emergency controls, and runtime upgrades. The agent checks target ownership, sends token-protected
 internal control requests, persists drain/emergency state, and reports stable
 failure reasons such as `cell_not_found`, `control_request_failed`,

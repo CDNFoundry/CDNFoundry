@@ -33,6 +33,10 @@ By default they do not share: each host keeps its own copy. With
 keeps each file and the others ask it over a private path. With three
 hosts, your origin is asked for `photo.jpg` once instead of three times.
 
+Hosts in different locations can share fetches too: with a
+[regional cache tier](../operations/cache-tier.md), a few chosen hosts fetch for
+all locations of their region.
+
 No object store is used for this. The optional
 [object store](../operations/object-store.md) keeps the platform's own list of
 changes (and, if you choose it, copies of DNS zones), never your visitors' files.
@@ -40,11 +44,13 @@ changes (and, if you choose it, copies of DNS zones), never your visitors' files
 ### Do all edge hosts connect to each other? By tunnel or public address, and on which port?
 
 No. There is no network that joins all of them. Only the hosts of one location
-that share a cache connect to each other for files.
+that share a cache connect to each other for files, and, if you turn it on, every
+edge host connects to the hosts of the regional cache tier.
 
 | Connection | Address and port |
 | --- | --- |
 | Shared cache, only between hosts of one location that has it on | A private address or the tunnel, never the public address: TCP `18601` to `18608`, encrypted with a certificate on both sides |
+| [Regional cache tier](../operations/cache-tier.md), only when it is on | The public address of a tier host: TCP `18611` to `18618`, encrypted with a certificate on both sides |
 | Health checks: each edge host tests the others | The others' public service addresses, TCP `80` and `443` |
 | Configuration | Each host connects out to control, TCP `8443`. With a hub, to the hub on TCP `8443` |
 
@@ -53,7 +59,7 @@ With the [private network](../operations/node-connections.md) on, you enter no
 address: Fleet uses a private network that both hosts prove, and otherwise a
 WireGuard tunnel over their public addresses (UDP `51830` or the next free port).
 Without it, you record each host's private address yourself. A host in another
-location is never connected this way. If the path stops working, each host
+location is never asked for the shared cache of a PoP. If the path stops working, each host
 fetches from your origin itself. See
 [One cache per PoP](../operations/peer-cache.md) and
 [Services and ports](../reference/services-and-ports.md).
@@ -165,7 +171,9 @@ domain that is DNS-only gets no certificate.
 
 ### Can one hostname have two origins?
 
-No. One proxied hostname has one origin. See [Proxy and origins](../guides/proxy-and-origins.md).
+Yes. It can have a backup origin, or, where the administrator offers them, origin
+pools that share requests by weight and location. See
+[Origin pools](../guides/proxy-and-origins.md#origin-pools).
 
 ### Can I point an origin at a private address?
 

@@ -275,6 +275,12 @@ class SecurityClassContractTest(unittest.TestCase):
             "incident_method", "incident_body_size", "challenge_required", "challenge_invalid", "challenge_token_limited",
             # A domain's own custom rule blocking a request is a plain block.
             "custom_rule_block", "custom_rule_rate_limited", "platform_rule_block",
+            # A false crawler refused by the domain's own choice is a plain block.
+            "crawler_false_block",
+            # A virtual patch that blocks is a plain block. One that only logs marks an allowed request, which has no class.
+            "virtual_patch_block", "virtual_patch_log",
+            # The same holds for a visitor from a network on a public list.
+            "listed_network_block",
             # A client the cell is temporarily containing is a plain block.
             "client_temporarily_blocked",
             # A request body that is not complete within the maximum request duration is a plain block.

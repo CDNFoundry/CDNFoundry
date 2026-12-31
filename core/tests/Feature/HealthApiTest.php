@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Backup;
 use App\Models\Edge;
+use App\Models\UsageCoverage;
 use App\Support\SystemHealth;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -42,6 +44,50 @@ class HealthApiTest extends TestCase
         $components = app(SystemHealth::class)->components();
         $this->assertSame('healthy', $components['prometheus']['status']);
         $this->assertSame('unavailable', $components['loki']['status']);
+    }
+
+    public function test_a_scheduler_that_stopped_beating_is_degraded(): void
+    {
+        Http::fake(['*' => Http::response('Ok.', 200)]);
+        Cache::put('operations:scheduler_heartbeat', now()->subSeconds(10)->toIso8601String());
+        $this->assertSame('healthy', app(SystemHealth::class)->components()['scheduler']['status']);
+
+        Cache::put('operations:scheduler_heartbeat', now()->subDay()->toIso8601String());
+        $this->assertSame('degraded', app(SystemHealth::class)->components()['scheduler']['status']);
+    }
+
+    public function test_usage_is_degraded_when_no_hour_was_built_for_more_than_three_hours(): void
+    {
+        Http::fake(['*' => Http::response('Ok.', 200)]);
+        $this->travelTo('2026-12-24 14:13:00');
+        $this->coverage('2026-12-20 16:00:00', 'finalized');
+        $usage = app(SystemHealth::class)->components()['usage'];
+        $this->assertSame('degraded', $usage['status']);
+
+        // A quiet hour is built too: it says there was no traffic, not that usage processing stopped.
+        $this->coverage('2026-12-24 11:00:00', 'incomplete');
+        $usage = app(SystemHealth::class)->components()['usage'];
+        $this->assertSame('healthy', $usage['status']);
+        $this->assertStringStartsWith('2026-12-24 12:00:00', $usage['details']['last_built_interval']);
+        $this->assertStringStartsWith('2026-12-20 17:00:00', $usage['details']['last_finalized_interval']);
+    }
+
+    public function test_a_verified_backup_older_than_the_limit_is_degraded(): void
+    {
+        Http::fake(['*' => Http::response('Ok.', 200)]);
+        $backup = Backup::query()->create(['status' => 'succeeded', 'verified_at' => now()->subHours(2)]);
+        $this->assertSame('healthy', app(SystemHealth::class)->components()['backups']['status']);
+
+        $backup->update(['verified_at' => now()->subDays(3)]);
+        $this->assertSame('degraded', app(SystemHealth::class)->components()['backups']['status']);
+    }
+
+    private function coverage(string $hour, string $status): void
+    {
+        UsageCoverage::query()->create([
+            'interval_start' => $hour, 'interval_end' => date('Y-m-d H:i:s', strtotime($hour.' UTC') + 3600), 'status' => $status,
+            'domains_with_traffic' => 0, 'built_at' => now(),
+        ]);
     }
 
     public function test_liveness_does_not_require_authentication(): void

@@ -51,6 +51,27 @@ Supported types, modes, field bounds, and CNAME rules are in
 
 Bulk input has item and payload limits, and the API rejects input over them. The platform normalizes every record before it checks duplicates and zone-wide rules. One valid bulk request makes one new revision.
 
+### Wildcard records
+
+Use a wildcard when your application creates hostnames on its own, for example one
+for each customer. An administrator turns **Wildcard records** on in **Settings →
+Platform settings**. Then add a record with the name `*`, or `*.shop` for the names
+below `shop`. A wildcard can also answer by location (Geo-DNS), or be proxied
+through the edges.
+
+For example, in `example.com` add an `A` record named `*` with `192.0.2.10`.
+`anna.example.com` now answers `192.0.2.10`. A record for `www` still wins for
+`www.example.com`.
+
+To serve customer sites through the CDN, add `*` as a proxied record with your
+origin. Keep **Host header** as `*.example.com`, so the origin learns which name the
+visitor asked for. A proxied wildcard serves `anna.example.com`, not
+`a.anna.example.com`: see [Proxied wildcards](../reference/dns-records.md#proxied-wildcards).
+
+If the setting is off, the record is refused and nothing changes. You do not need a
+wildcard when you know your hostnames: add them as records. The exact rules are in
+the [DNS record reference](../reference/dns-records.md#wildcard-records).
+
 ## Import
 
 `POST /api/domains/{domain}/dns/import` accepts:
@@ -68,15 +89,33 @@ record types. Input is limited to 1 MiB and 5,000 records.
 
 Imports over 64 KiB or 100 lines create a `dns.zone_import` operation on the `bulk_maintenance` queue and return `202`. Smaller imports apply in the request, in one transaction. A failed import leaves the previous zone and revision unchanged.
 
-The import ignores SOA records, because CDNFoundry generates the SOA serial. The platform
-zone's serial rises by exactly one when the zone content changes. It does not change when the content stays the same, so the
-every-minute render does not move it.
+You can import the file that your old DNS provider exports. For example, this file adds three records:
+
+```text
+$ORIGIN example.com.
+@            3600 IN SOA ns1.old-provider.example. admin.example.com. 1 7200 3600 1209600 3600
+@            3600 IN NS  ns1.old-provider.example.
+www           300 IN A   192.0.2.10
+_dmarc        300 IN TXT "v=DMARC1; p=none"
+s1._domainkey 300 IN TXT ( "v=DKIM1; k=rsa; p=MIIB"
+                           "IjANBg" )
+```
+
+- The SOA record and the NS records of the domain itself are skipped, because CDNFoundry publishes them. The NS records of
+  a subdomain are imported, and only an administrator can import those.
+- The quoted parts of one TXT record become one value. Parentheses and semicolons inside quotes belong to the value.
+- A name outside the domain, such as `www.other.net.`, stops the import, and the error names the line.
+- Proxied and Geo-DNS settings are not part of a zone file. An imported record is DNS only.
+
+The serial of the platform zone rises by exactly one when the zone content changes. It does not change when the content
+stays the same, so the every-minute render does not move it.
 
 ## Export
 
 `GET /api/domains/{domain}/dns/export` returns deterministic BIND text with
 `$ORIGIN`, `$TTL`, and stable owner/type ordering. Platform-managed SOA is not
-exported. Re-importing with replacement recreates the desired customer records.
+exported. Re-importing with replacement recreates the desired customer records as DNS-only records. A TXT value longer than
+255 characters is written as several quoted strings, as other DNS software expects.
 
 ## Reconciliation
 

@@ -151,7 +151,8 @@ An administrator can enrol an authenticator app under **Profile** (the user menu
 (scan the QR code, confirm a code, and save the recovery codes, which are shown
 once). Once enrolled, the panel asks for a code after the password, and
 `POST /api/auth/login` answers `401 otp_required` until the request carries
-`otp` (a current code or one unused recovery code). A recovery code works once.
+`otp` (a current code or one unused recovery code). Each code works once, in the
+panel and in the API: after a code is accepted, wait for the next one.
 Enrolling or removing the app revokes the account's API tokens. Domain users
 sign in with a password only.
 

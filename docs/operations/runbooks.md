@@ -49,8 +49,9 @@ run `control demote` on it, or confirm that it is powered off.
 
 1. Fetch the rollout and record its wave, pause reason, failed edge, desired and
    current immutable digests, readiness, revision, and capacity.
-2. Do not resume while an edge is failed. Correct readiness or start rollback
-   to the recorded compatible release.
+2. `edge_upgrade_failed` cannot be resumed while the failures are over the limit:
+   start rollback to the recorded compatible release. For `edge_not_ready` and
+   `too_few_ready_edges`, correct readiness, then resume.
 3. Confirm the canary or rollback wave is healthy before later waves proceed.
 4. Verify unrelated edges continue serving during the mixed-version window.
 
@@ -247,6 +248,30 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Check whether your routers still announce the prefixes. If hosts still serve and only the check is wrong, hold the announcements on the router or stop the route speaker's use of the check. For `store_stale` during a bulk change, raise `EDGE_ANYCAST_STORE_LAG_SECONDS` or set it to `0`.
 
+## Runtime store writes failing {#runtime-store-writes-failing}
+
+**Open:** PoP fleet, then the agent log of the host.
+
+**Likely causes:** The [runtime store](../architecture/runtime-store.md) volume is full or damaged, its map size is reached, or an older copy of the store was restored.
+
+**First action:** Read the refusal in the agent log. The cells keep serving the last records that were written. If the store is too large, raise `EDGE_STORE_SIZE` (the volume) or `EDGE_STORE_MAP_BYTES`. The store is derived data, so a damaged one can be removed with the agent stopped; the agent builds it again.
+
+## Runtime store nearly full {#runtime-store-nearly-full}
+
+**Open:** PoP fleet. The ratio is on the `cdnfoundry_edge_store_used_ratio` metric.
+
+**Likely causes:** The host carries more domains and certificates than the store volume or the map was sized for.
+
+**First action:** Raise `EDGE_STORE_SIZE`, the size of the store volume (default `2g`), or `EDGE_STORE_MAP_BYTES` when that is the smaller of the two. The volume takes its new size only when it is created again, so drain the edge, stop the agent and the cells of the host, remove the `edge-store-memory` volume and deploy; the agent builds the store again. A full store refuses writes and the cells keep what they have.
+
+## Runtime store records refused {#runtime-store-records-refused}
+
+**Open:** PoP fleet, then the log of the named cell (`runtime store:`).
+
+**Likely causes:** A damaged page or record, a store replaced under a running cell, or a store the cell cannot open.
+
+**First action:** The cell serves the last record it verified, or none for that hostname, and never another name's record. Drain the cell if requests fail. Remove the store with the agent stopped so that it is built again, and check the disk and memory of the host.
+
 ## WAF scoring failing {#waf-scoring-failing}
 
 **Open:** Fleet → Edges → the edge → Cells, then the cell's container log.
@@ -365,6 +390,32 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **First action:** Run the backup by hand and read the error. Do not delete the repository. See [Backup and recovery](./backup-and-recovery.md).
 
+## Database log not stored {#database-log-storage}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** The backup repository does not answer, its keys were changed, or the `database-backup` service is stopped.
+
+**First action:** Run `cdnfoundry-fleet database-recovery status` and read `error`. The database keeps serving. Repair the
+repository; a new backup is taken by itself and closes the gap. See [Return the database to any minute](./database-recovery.md#when-the-repository-does-not-answer).
+
+## Database backup copy too old {#database-backup-copy}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** A backup fails, or one runs for longer than an hour.
+
+**First action:** Run `cdnfoundry-fleet database-recovery backup` and read the error. Do not delete the repository.
+
+## Database trial restore failed {#database-trial-restore}
+
+**Open:** Backups and recovery.
+
+**Likely causes:** A damaged or missing file in the repository, or too little free disk on the database host.
+
+**First action:** Run `cdnfoundry-fleet database-recovery trial` and read `trial_error`. If a file is damaged, take a full
+backup with `database-recovery backup --type full`, then try again. The daily encrypted dump is a separate second copy.
+
 ## Failed operations {#failed-operations}
 
 **Open:** Control plane.
@@ -404,6 +455,8 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 **Likely causes:** A service logs errors faster than usual, or a service that normally logs went silent.
 
 **First action:** Open Logs explorer for that service and read the first error. A silent service is down or cannot ship logs.
+
+The silence alert watches `edge-agent`, `edge-gateway`, `pdns-auth`, and `loki`, because they write lines all the time. It does not watch `core` and `dnsdist`: a healthy one can write nothing for hours, and other alerts tell you when they stop.
 
 The Logs explorer also holds one saved template for each class of event (errors, control plane, jobs, edge agent, gateway and cells, origin and TLS, DNS, certificates, WAF, challenge, rate limits and reputation, deployment and revision mismatch, telemetry delivery, database and queue, backup and recovery, and one for a request, operation or task identifier). Narrow a template with the filters at the top: environment, host, domain, edge, cell, request ID, operation ID, task ID, revision, event type and free text. The identifiers are read from the structured line, not from labels, so a filter that matches nothing shows an empty panel, and a stopped Loki shows the data source as unavailable instead.
 
@@ -692,9 +745,9 @@ If the control host itself may be taken, this is not enough: rebuild it from a b
 
 **Open:** Origin health.
 
-**Likely causes:** The primary origin failed and traffic moved to the backup.
+**Likely causes:** The primary origin failed and traffic moved to the backup. With [origin pools](../guides/proxy-and-origins.md#origin-pools), every origin of the visitor's pool is failing: the event reads `pool_fallback` when another pool served, and `pool_down` when no pool could.
 
-**First action:** Repair the primary origin. Traffic returns when it is healthy.
+**First action:** Repair the failing origin or pool. Traffic returns when it is healthy.
 
 ## Monitoring member down {#monitoring-member-down}
 

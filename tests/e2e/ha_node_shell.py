@@ -24,6 +24,9 @@ def main() -> int:
     directory = f"{lab}/{node}/cdnfoundry"
     os.makedirs(os.path.dirname(directory), exist_ok=True)
     environment = {**os.environ, "COMPOSE_PROJECT_NAME": f"{os.environ['HA_LAB_PROJECT']}-{node}"}
+    firewall = Path(directory) / "firewall.sh"
+    if "./start.sh" in command and os.environ.get("HA_LAB_SKIP_FIREWALL") and firewall.exists():
+        firewall.write_text("#!/bin/sh\nexit 0\n")  # the lab shares its host; its firewall stays as it is
     code = subprocess.run(["sh", "-c", command.replace(DEPLOY, directory)], env=environment, check=False).returncode
     if code and './start.sh' in command:
         diagnostic = Path(lab) / f'{node}-start-failure'

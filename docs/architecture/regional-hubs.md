@@ -55,6 +55,8 @@ The agent records the last sequence it verified and reports it in its heartbeat.
 
 A hub also relays the [purge log](change-log.md#the-purge-log). It keeps the newest 64 MiB of batches in memory only, so a restarted hub starts at the end of the log, and a host that is behind reads the older part from its next source.
 
+A hub also relays the signed [full snapshot](change-log.md#full-snapshots) when the platform writes one, and checks its signature first. It asks the control plane for it at most every 30 seconds and serves the last one it verified while the control region cannot be reached. When retention has removed the segments after a hub's position, the hub starts again from the snapshot's position.
+
 ## Why a hub reads through the control plane
 
 A hub does not read the object store. It uses the same authorized edge endpoints as an agent, with its own edge identity. That keeps the object store private to the control region, keeps one place where access is decided, and lets the log be served from PostgreSQL when the store is off. The control plane serves about as many hub connections as there are hubs, not one per host.
@@ -64,10 +66,10 @@ A hub does not read the object store. It uses the same authorized edge endpoints
 | Link | Protection |
 | --- | --- |
 | Hub to control plane | The hub's edge identity certificate, over the edge-control listener |
-| Agent to hub | Mutual TLS. The hub accepts only certificates the edge identity authority signed. The agent accepts only the certificate of the hub it was configured with: it must come from the same authority and carry the hub's edge ID as its common name |
+| Agent to hub | Mutual TLS. The hub accepts only certificates the edge identity authority signed, and refuses the certificate of a [DNS node](../operations/dns-nodes.md). The agent accepts only the certificate of the hub it was configured with: it must come from the same authority and carry the hub's edge ID as its common name |
 | Content | A signature by the platform key over each segment, and a digest for each object. A hub or a network path cannot change either without being refused |
 
-A hub certificate is an ordinary edge identity certificate, so a hub renews it the same way an agent does. The authority issues client-authentication certificates only, so agents check the hub's certificate for that usage and for the hub's edge ID, not as a general web server certificate. A hub does not look up revocation: it admits any unexpired certificate from the authority, and revoking an edge takes effect at the control plane. The content a hub serves is signed, so this admits no forged data.
+A hub certificate is an ordinary edge identity certificate, so a hub renews it the same way an agent does. The authority issues client-authentication certificates only, so agents check the hub's certificate for that usage and for the hub's edge ID, not as a general web server certificate. A hub does not look up revocation: it admits any unexpired certificate from the authority, and revoking an edge takes effect at the control plane. The content a hub serves is signed, so this admits no forged data. A DNS node only pulls zones: the control plane marks its certificate, and a hub answers it `403`. Upgrade hubs with the control plane so that they know the mark.
 
 ## The hub list
 
@@ -91,7 +93,6 @@ See [Limits](../reference/limits.md#regional-hubs) for the cache size, the index
 ## Not done yet
 
 - **Agents apply the log only when a node opts in.** By default they verify and record it, and serving follows the per-edge artifacts. See [the change log](change-log.md#how-an-agent-applies-the-log).
-- **No full snapshots.** A new hub reads the log from the first segment. The snapshot for new hosts is later work.
 - **The scale acceptance is open.** The test with 330 simulated hosts, the commit-to-applied latency, and the control-region egress need hardware this repository does not have. Local qualification shows delivery through a hub, fallback, and refusal of a tampered segment.
 
 ## Related pages

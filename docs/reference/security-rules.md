@@ -537,7 +537,7 @@ Each recipe is a complete rule. Paste the JSON into the API, or build the same c
  "conditions": [{"field": "schema_violation", "operator": "in_list", "value": ["unknown_path", "wrong_method"]}]}
 ```
 
-**Block hotlinked images.** The hotlink preset writes a rule like this one for you.
+**Block hotlinked images.** The hotlink [preset](../guides/security.md#presets) writes a rule like this one for you.
 
 ```json
 {"name": "Hotlinks", "action": "block", "priority": 70,

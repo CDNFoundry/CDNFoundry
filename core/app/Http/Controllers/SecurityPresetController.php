@@ -19,6 +19,7 @@ class SecurityPresetController extends Controller
         return response()->json(['data' => [
             'user_agent' => SecurityPresets::current($domain, SecurityPresets::USER_AGENT),
             'hotlink' => SecurityPresets::current($domain, SecurityPresets::HOTLINK),
+            ...collect(SecurityPresets::COMMON)->map(fn (array $definition, string $preset): ?array => SecurityPresets::current($domain, $preset))->all(),
         ]]);
     }
 
@@ -52,6 +53,31 @@ class SecurityPresetController extends Controller
         SecurityPresets::replace($domain, SecurityPresets::HOTLINK, null, $request->user(), $request->ip());
 
         return $this->queue($request, $domain);
+    }
+
+    public function savePreset(Request $request, Domain $domain, string $preset): JsonResponse
+    {
+        Gate::authorize('update', $domain);
+        $name = $this->common($preset);
+        SecurityPresets::replace($domain, $name, SecurityPresets::commonRules($name, $request->all()), $request->user(), $request->ip());
+
+        return $this->queue($request, $domain);
+    }
+
+    public function destroyPreset(Request $request, Domain $domain, string $preset): JsonResponse
+    {
+        Gate::authorize('update', $domain);
+        SecurityPresets::replace($domain, $this->common($preset), null, $request->user(), $request->ip());
+
+        return $this->queue($request, $domain);
+    }
+
+    private function common(string $slug): string
+    {
+        $name = collect(SecurityPresets::COMMON)->search(fn (array $definition): bool => $definition['slug'] === $slug);
+        abort_unless(is_string($name), 404);
+
+        return $name;
     }
 
     private function queue(Request $request, Domain $domain): JsonResponse

@@ -12,13 +12,15 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Restores only customer-owned fields from a retained revision. Platform policy
  * that the compiler injects into snapshots (origin safety lists, effective
  * limits, pool profiles) is never copied back, and every restored value is
  * validated again against current rules. A revision that no longer passes is
- * refused as a whole.
+ * refused as a whole. A record's choice of origin pools is restored; what the
+ * pools hold is not.
  */
 final class ProxyRevisionRollback
 {
@@ -35,13 +37,25 @@ final class ProxyRevisionRollback
                 // MX, TXT and other types may share the name; only a DNS-only address or alias record collides.
                 abort_if($locked->dnsRecords()->where('name', $name)->where('mode', '!=', 'proxied')->whereIn('type', ['A', 'AAAA', 'CNAME'])->exists(), 409, "A DNS-only address or alias record now uses {$name}; remove it before rolling back.");
             }
+            foreach ($plan['records'] as $record) {
+                if (! DnsRecordData::isWildcard($record['name'])) {
+                    continue;
+                }
+                // With the switch off a wildcard record may stay as it is or be removed, never appear or change.
+                $current = DnsRecord::query()->where('domain_id', $locked->id)->where('name', $record['name'])->where('mode', 'proxied')->first();
+                $unchanged = $current !== null && $current->type === $record['type'] && (int) $current->ttl === $record['ttl'] && $current->origin == $record['origin'];
+                $refusal = $unchanged ? null : DnsRecordData::wildcardRefusal($record['type'], 'proxied');
+                abort_if($refusal !== null, 409, "The revision would restore {$record['name']}. {$refusal}");
+            }
             $locked->dnsRecords()->where('mode', 'proxied')->whereNotIn('name', $wanted)->delete();
             foreach ($plan['records'] as $record) {
+                $loadBalancing = self::poolChoice($locked, $record['load_balancing']);
                 DnsRecord::query()->updateOrCreate(
                     ['domain_id' => $locked->id, 'name' => $record['name'], 'mode' => 'proxied'],
                     [
                         'type' => $record['type'], 'content' => $record['origin']['host'], 'ttl' => $record['ttl'],
                         'priority' => 0, 'weight' => 0, 'port' => 0, 'origin' => $record['origin'], 'geo_config' => null,
+                        'load_balancing' => $loadBalancing,
                         'content_hash' => hash('sha256', json_encode($record['origin'], JSON_THROW_ON_ERROR)),
                     ],
                 );
@@ -83,7 +97,8 @@ final class ProxyRevisionRollback
         $records = [];
         foreach ($snapshot['hostnames'] ?? [] as $hostname) {
             $origin = self::customerOrigin($hostname['origin'] ?? []);
-            $origin = OriginData::validate($origin);
+            $name = (string) ($hostname['hostname'] ?? '');
+            $origin = OriginData::validate($origin, null, DnsRecordData::isWildcard($name) ? $name : null);
             OriginData::resolveAndValidate($origin['host']);
             if (is_array($origin['backup'])) {
                 OriginData::resolveAndValidate($origin['backup']['host']);
@@ -92,7 +107,8 @@ final class ProxyRevisionRollback
                 'hostname' => ['required', 'string', 'max:253'], 'type' => ['required', 'in:A,AAAA,CNAME'],
                 'ttl' => ['required', 'integer', 'between:30,2147483647'],
             ])->validate();
-            $records[] = ['name' => $fields['hostname'], 'type' => $fields['type'], 'ttl' => (int) $fields['ttl'], 'origin' => $origin];
+            $records[] = ['name' => $fields['hostname'], 'type' => $fields['type'], 'ttl' => (int) $fields['ttl'], 'origin' => $origin,
+                'load_balancing' => is_array($hostname['load_balancing'] ?? null) ? $hostname['load_balancing'] : null];
         }
 
         $settings = $snapshot['settings'] ?? null;
@@ -100,6 +116,7 @@ final class ProxyRevisionRollback
             'enabled' => ['required', 'boolean'], 'redirect_https' => ['required', 'boolean'],
             'http_versions' => ['required', 'array', 'min:1', 'max:2'], 'http_versions.*' => ['in:1.1,2'],
             'retry_count' => ['required', 'integer', 'between:0,2'], 'maintenance' => ['nullable', 'array'], 'diagnostics' => ['sometimes', 'in:inherit,enabled,disabled'],
+            'page_language' => ['sometimes', 'in:inherit,english,country'],
             'maintenance.status' => ['required_with:maintenance', 'integer', 'in:503'],
             'maintenance.body' => ['required_with:maintenance', 'string', 'max:4096'],
         ])->validate() : null;
@@ -126,7 +143,7 @@ final class ProxyRevisionRollback
             $expiresAt = isset($rule['expires_at']) ? CarbonImmutable::createFromTimestampUTC((int) $rule['expires_at']) : null;
             $valid = SecurityRuleData::validate(Arr::except($rule, ['expires_at']));
 
-            return SecurityRuleData::row(['preset' => in_array($rule['preset'] ?? null, [SecurityPresets::USER_AGENT, SecurityPresets::HOTLINK], true) ? $rule['preset'] : null, 'name' => $valid['name'], 'conditions' => $valid['conditions'], 'rate_limit' => $valid['rate_limit'], 'fingerprint' => $valid['fingerprint'], 'action' => $valid['action'], 'priority' => $valid['priority'], 'mode' => $valid['mode'], 'expires_at' => $expiresAt]);
+            return SecurityRuleData::row(['preset' => in_array($rule['preset'] ?? null, SecurityPresets::ALL, true) ? $rule['preset'] : null, 'name' => $valid['name'], 'conditions' => $valid['conditions'], 'rate_limit' => $valid['rate_limit'], 'fingerprint' => $valid['fingerprint'], 'action' => $valid['action'], 'priority' => $valid['priority'], 'mode' => $valid['mode'], 'expires_at' => $expiresAt]);
         }, array_values($liveRules));
 
         $requestRules = [];
@@ -152,6 +169,28 @@ final class ProxyRevisionRollback
             'records' => $records, 'proxy_settings' => $proxy, 'cache_settings' => $cacheSettings, 'security_settings' => $securitySettings,
             'rules' => $rules, 'request_rules' => $requestRules, 'waf_profile' => $waf, 'waf_tuning' => $wafTuning, 'safe_upload' => $safeUpload, 'tls_mode' => $tlsMode, 'development_until' => $developmentUntil,
         ];
+    }
+
+    /**
+     * The record's choice of pools as the revision served it; null for a revision that served the record's own origin. A pool
+     * without an enabled origin was left out of the snapshot's list, so a country or continent may name a pool that is not in it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function poolChoice(Domain $domain, ?array $compiled): ?array
+    {
+        if ($compiled === null) {
+            return null;
+        }
+        abort_unless(LoadBalancing::enabled(), 409, 'The revision used origin pools, and the administrator has turned origin load balancing off.');
+        $pools = array_values(array_unique([
+            ...array_column($compiled['pools'] ?? [], 'id'), ...array_values($compiled['countries'] ?? []), ...array_values($compiled['continents'] ?? []),
+        ]));
+        try {
+            return OriginPoolData::validateAssignment($domain, ['pools' => $pools, ...Arr::only($compiled, ['countries', 'continents', 'affinity'])]);
+        } catch (ValidationException $exception) {
+            abort(409, 'The origin pools of the revision can no longer be restored: '.$exception->getMessage());
+        }
     }
 
     private static function customerOrigin(array $origin): array

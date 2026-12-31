@@ -136,6 +136,39 @@ class RequestRuleApiTest extends TestCase
         $this->assertSame(0, $domain->requestRules()->count());
     }
 
+    public function test_host_redirects_that_send_visitors_back_and_forth_are_refused(): void
+    {
+        Queue::fake();
+        [$user, $domain] = $this->ownedDomain();
+        $url = "/api/domains/{$domain->id}/request-rules";
+        $rule = fn (array $hosts, array $action, bool $enabled = true): array => ['type' => 'redirect', 'priority' => 10, 'enabled' => $enabled,
+            'conditions' => [['field' => 'hostname', 'operator' => 'in_list', 'value' => $hosts]], 'action' => [...$action, 'status_code' => 301, 'preserve_query' => true]];
+
+        $this->actingAs($user)->putJson("$url/presets/www_to_apex", ['status_code' => 301])->assertAccepted();
+        $revision = $domain->refresh()->revision;
+        $this->actingAs($user)->putJson("$url/presets/apex_to_www", ['status_code' => 301])->assertUnprocessable()->assertJsonValidationErrors('status_code');
+        $this->actingAs($user)->postJson($url, $rule(['example.test'], ['target' => 'host', 'host' => 'www.example.test']))->assertUnprocessable()->assertJsonValidationErrors('action.host');
+        $this->actingAs($user)->postJson($url, $rule(['example.test'], ['target' => 'url', 'url' => 'https://www.example.test/']))->assertUnprocessable()->assertJsonValidationErrors('action.url');
+        $this->assertSame($revision, $domain->refresh()->revision);
+        $this->assertSame(1, $domain->requestRules()->count());
+
+        // A disabled rule redirects nobody, but it cannot be enabled while the other rule is there.
+        $body = $rule(['example.test'], ['target' => 'host', 'host' => 'www.example.test'], false);
+        $id = $this->actingAs($user)->postJson($url, $body)->assertAccepted()->json('data.id');
+        $this->actingAs($user)->patchJson("$url/$id", [...$body, 'enabled' => true])->assertUnprocessable()->assertJsonValidationErrors('action.host');
+
+        // A chain that ends is fine, a longer circle is not, and a rule that matches less than a whole hostname is not followed.
+        $this->actingAs($user)->postJson($url, $rule(['example.test'], ['target' => 'host', 'host' => 'shop.example.test']))->assertAccepted();
+        $this->actingAs($user)->postJson($url, $rule(['shop.example.test'], ['target' => 'host', 'host' => 'www.example.test']))->assertUnprocessable();
+        $this->actingAs($user)->postJson($url, [...$rule(['shop.example.test'], ['target' => 'host', 'host' => 'www.example.test']),
+            'conditions' => [['field' => 'hostname', 'operator' => 'equals', 'value' => 'shop.example.test'], ['field' => 'path', 'operator' => 'equals', 'value' => '/old']]])->assertAccepted();
+
+        // The preset can be switched once the opposite one is gone.
+        $domain->requestRules()->where('preset', null)->delete();
+        $this->actingAs($user)->deleteJson("$url/presets/www_to_apex")->assertAccepted();
+        $this->actingAs($user)->putJson("$url/presets/apex_to_www", ['status_code' => 301])->assertAccepted();
+    }
+
     public function test_duplicates_and_the_per_type_limit_are_refused(): void
     {
         Queue::fake();
@@ -370,6 +403,10 @@ class RequestRuleApiTest extends TestCase
         $this->assertSame([['response' => [['op' => 'set', 'name' => 'access-control-allow-origin', 'value' => 'https://app.example.test']], 'request' => []]],
             array_map(fn (array $rule): array => ['response' => $rule[2]['response'], 'request' => $rule[2]['request']], $preset(RequestRulePresets::CORS_STATIC, ['extensions' => ['.WOFF2', 'css'], 'origin' => 'https://app.example.test'])));
 
+        $this->assertSame([['header', [['field' => 'hostname', 'operator' => 'in_list', 'value' => ['staging.example.test']]], ['response' => [['op' => 'set', 'name' => 'x-robots-tag', 'value' => 'noindex, nofollow']], 'request' => []]]],
+            array_map(fn (array $rule): array => [$rule[0], $rule[1], ['response' => $rule[2]['response'], 'request' => $rule[2]['request']]], $preset(RequestRulePresets::KEEP_OUT_OF_SEARCH, ['hosts' => ['Staging.example.test', 'staging.example.test']])));
+        $this->assertSame(['hosts' => ['staging.example.test']], RequestRulePresets::current($domain, RequestRulePresets::KEEP_OUT_OF_SEARCH));
+
         $this->assertSame([['cache', [['field' => 'file_extension', 'operator' => 'in_list', 'value' => ['png', 'svg']]], ['mode' => 'override', 'edge_ttl_seconds' => 2592000, 'browser_ttl_seconds' => 0]]],
             $preset(RequestRulePresets::CACHE_STATIC, ['extensions' => ['png', '.SVG'], 'edge_ttl_days' => 30, 'browser_ttl_days' => 0]));
         $this->assertSame(['extensions' => ['png', 'svg'], 'edge_ttl_days' => 30, 'browser_ttl_days' => 0], RequestRulePresets::current($domain, RequestRulePresets::CACHE_STATIC));
@@ -389,6 +426,7 @@ class RequestRuleApiTest extends TestCase
             [RequestRulePresets::SECURITY_HEADERS, ['hsts_max_age' => 99999999, 'hsts_subdomains' => false, 'frame_options' => 'DENY', 'referrer_policy' => 'no-referrer'], 'hsts_max_age'],
             [RequestRulePresets::SECURITY_HEADERS, ['hsts_max_age' => 0, 'hsts_subdomains' => false, 'frame_options' => 'ALLOW-FROM x', 'referrer_policy' => 'no-referrer'], 'frame_options'],
             [RequestRulePresets::CORS_STATIC, ['extensions' => ['woff2'], 'origin' => 'javascript:alert(1)'], 'origin'],
+            [RequestRulePresets::KEEP_OUT_OF_SEARCH, ['hosts' => []], 'hosts'],
             [RequestRulePresets::CACHE_STATIC, ['extensions' => ['png'], 'edge_ttl_days' => 0, 'browser_ttl_days' => 1], 'edge_ttl_days'],
             [RequestRulePresets::CACHE_STATIC, ['extensions' => [], 'edge_ttl_days' => 1, 'browser_ttl_days' => 1], 'extensions'],
             [RequestRulePresets::BYPASS_PATHS, ['paths' => ['/login', 'admin']], 'paths'],

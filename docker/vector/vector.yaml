@@ -149,6 +149,8 @@ transforms:
       .occurred_at = format_timestamp!(event_time, format: "%Y-%m-%d %H:%M:%S%.3f")
       .domain_id = to_int!(.domain_id)
       .hostname = slice!(replace(to_string(.hostname) ?? "", r'[\x00-\x1f\x7f]', ""), 0, 253)
+      # Set only on a request that a wildcard answered; `hostname` then holds the wildcard.
+      .requested_hostname = slice!(replace(downcase(to_string(.requested_hostname) ?? ""), r'[\x00-\x1f\x7f]', ""), 0, 253)
       .method = slice!(upcase(to_string(.method) ?? "GET"), 0, 16)
       # The path is the raw request path as sent (still percent-encoded). The query is never
       # stored; a bounded hash tells cache variants apart without keeping tokens.
@@ -187,7 +189,7 @@ transforms:
         if !match(.origin_error, r'(^|[, :])5[0-9][0-9]($|[, :])') { .origin_error = "" }
       }
       .origin_role = slice!(to_string(.origin_role) ?? "primary", 0, 8)
-      if .origin_role != "backup" { .origin_role = "primary" }
+      if !includes(["backup", "pool"], .origin_role) { .origin_role = "primary" }
       # to_string(null) is "", not an error, so an absent or empty transition is set to "none" here: alerts count every other value.
       .origin_transition = slice!(to_string(.origin_transition) ?? "", 0, 32)
       if .origin_transition == "" || .origin_transition == "-" { .origin_transition = "none" }
@@ -533,7 +535,7 @@ sinks:
     table: origin_probe_observations
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 500, timeout_secs: 1 }
+    batch: { max_events: 500, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_edge:
@@ -544,7 +546,7 @@ sinks:
     table: edge_events
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 1000, timeout_secs: 2 }
+    batch: { max_events: 1000, timeout_secs: 10 }
     buffer: { type: disk, max_size: 1073741824, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_edge_counts:
@@ -556,7 +558,7 @@ sinks:
     skip_unknown_fields: true
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 1000, timeout_secs: 2 }
+    batch: { max_events: 1000, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_security:
@@ -567,7 +569,7 @@ sinks:
     table: edge_events
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 500, timeout_secs: 1 }
+    batch: { max_events: 500, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   clickhouse_dns:
@@ -578,7 +580,7 @@ sinks:
     table: dns_events
     auth: { strategy: basic, user: "${CLICKHOUSE_USER}", password: "${CLICKHOUSE_PASSWORD}" }
     compression: gzip
-    batch: { max_events: 1000, timeout_secs: 2 }
+    batch: { max_events: 1000, timeout_secs: 10 }
     buffer: { type: disk, max_size: 268435488, when_full: drop_newest }
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   prometheus:

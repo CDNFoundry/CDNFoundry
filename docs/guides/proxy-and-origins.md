@@ -26,9 +26,9 @@ that is not web traffic, such as mail.
 `CNAME` record you want to proxy. Other record types cannot be proxied. A proxied
 record's DNS value is managed by the platform. Do not treat it as the origin.
 
-A hostname has one required primary origin and at most one optional backup. It
-never has a weighted, percentage, geographic, or arbitrary origin pool. All cells
-run the same shared, data-driven OpenResty runtime.
+A hostname has one required primary origin and at most one optional backup. Where
+the administrator offers them, it can use [origin pools](#origin-pools) instead.
+All cells run the same shared, data-driven OpenResty runtime.
 
 A request reaches the origin only after the cell has refused unknown hosts, applied the security policy, and missed the cache. The full order is in [Customer HTTP and HTTPS](../architecture/data-flows.md#customer-http-and-https). This is what the cell does for the origin hop:
 
@@ -111,7 +111,7 @@ destination before it saves, so an unsafe origin is refused at this step.
 | `host` | DNS hostname or IP address, up to 253 characters |
 | `scheme` | `http` or `https` |
 | `port` | One of the [allowed ports](#allowed-origin-ports) |
-| `host_header` | Required. The `Host` value sent to the origin, up to 253 characters |
+| `host_header` | Required. The `Host` value sent to the origin, up to 253 characters. On a [proxied wildcard](../reference/dns-records.md#proxied-wildcards), the record name `*.example.com` sends the name the visitor asked for |
 | `sni` | Required for verified HTTPS, up to 253 characters |
 | `verify_tls` | Verify the origin certificate chain, host name, dates and SNI when the scheme is HTTPS. Omitted on create it is `false`; omitted on update the stored value is kept |
 | `connect_timeout_ms` | 100 to 10,000 ms |
@@ -189,7 +189,9 @@ an origin makes earlier evidence stale at once and queues the next scheduled
 check immediately. Turning scheduled checks off clears the scheduled result and
 leaves passive detection and runtime failover unchanged: health state is
 reporting only and never decides where a request goes. Absent evidence is never
-shown as unhealthy. Passive failures are attributed to the primary origin.
+shown as unhealthy. Passive failures are attributed to the primary origin. A
+hostname served by [origin pools](#origin-pools) sends none, and its **Origin**
+status reports the record's own origin, not the pools.
 
 #### How long an origin has been down
 
@@ -200,8 +202,9 @@ record's row menu shows the length of the current failure and when it started:
 - **Failing for** means only some do, for example one region.
 
 **Recent down times** lists the last 10 finished down times with their start,
-end, and duration. The domain's **Needs attention** box shows the length of the
-current failure too.
+end, and duration, for example `26 min 42 s`. Older ones are dropped when a new
+one ends, so the list stays short however often an origin fails. The domain's
+**Needs attention** box shows the length of the current failure too.
 
 - The times come from the scheduled check, so they are as exact as its interval.
   A failing origin is checked less often, up to five times its interval, so the
@@ -267,6 +270,148 @@ another group's old reading. A missing observation stays unknown, and a measured
 zero latency is displayed as zero. Disabling monitoring hides earlier scheduled
 readings from current evidence. Probe samples do not establish reachability from
 every edge; live traffic may report a different result.
+
+## Origin pools
+
+An origin pool is a load balancer (LB) for your origins: a list of origins that share the work of one hostname. It is optional: nothing
+changes until you create one. After an upgrade, an administrator turns the feature on first.
+
+**The problem it solves, by example:** `www.example.com` has two web servers in
+Singapore and one in Frankfurt. Put the two in a pool `singapore` with weights 3
+and 1, and the third in a pool `frankfurt`. Choose `singapore` as the default pool,
+`frankfurt` as the fallback, and `frankfurt` for the continent Europe. A visitor
+from Japan now reaches Singapore, three times as often the first server. A visitor
+from Germany reaches Frankfurt. When the first Singapore server stops answering its
+health check, the edge stops sending it visitors. When both Singapore servers are
+out, Japanese visitors are served by Frankfurt until one returns.
+
+**When it fails:** if every origin looks unhealthy, the edge does not refuse
+visitors. It tries the pool it would have used, as configured. If health data is
+missing or old, an origin counts as healthy. The edges decide on their own, so all
+of this goes on while the control plane is down.
+
+**Who needs it:** sites with two or more servers that can each answer any request.
+Keep the single origin and backup if you have one server and a spare.
+
+::: warning Every origin of a hostname must serve the same content
+The cache does not record which origin answered. A page fetched from Frankfurt is
+served from cache to a visitor in Singapore.
+:::
+
+### Set up pools
+
+<DocTabs :labels="['Domain panel', 'API']">
+<template #tab-1>
+
+1. Open the domain, then **Origin pools (LB)**, then **Add pool**. Give it a name and
+   add its origins, each with an address, scheme, port, Host header and weight.
+2. Under **Health check**, turn on **Check the origins** and set a path.
+3. On the **DNS records** tab, open the proxied record's menu and choose
+   **Load balancing**. Choose the **Default pool**, the **Fallback pools** in
+   order, and any **Country pools** or **Continent pools**.
+4. Choose **Save**. The change is live when **Latest change** on the domain says so.
+
+</template>
+<template #tab-2>
+
+```sh
+curl -X POST "$CDNF_URL/api/domains/$DOMAIN_ID/origin-pools" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "singapore",
+       "health_check": {"path": "/healthz", "interval_seconds": 30, "failure_threshold": 3,
+                        "recovery_threshold": 2, "hold_down_seconds": 30},
+       "origins": [{"host": "origin1.example.net", "scheme": "https", "port": 443,
+                    "host_header": "www.example.com", "sni": "www.example.com", "verify_tls": true,
+                    "connect_timeout_ms": 1000, "response_timeout_ms": 5000, "retry_count": 1,
+                    "weight": 3}]}'
+
+curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/dns/records/$RECORD_ID/load-balancing" \
+  -H "Authorization: Bearer $CDNF_TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"pools": [1, 2], "countries": {"SG": 1}, "continents": {"EU": 2}, "affinity": false}'
+```
+
+`pools` is the fallback order. Its first entry is the default pool.
+
+</template>
+</DocTabs>
+
+**Undo:** choose **Load balancing** on the record and leave **Default pool** empty, or
+`DELETE` the same address. The record uses its own origin and backup again. They
+were never changed. This works even when the administrator has turned pools off.
+A pool that a record still uses cannot be deleted.
+
+### How an edge chooses
+
+1. The visitor's country picks a pool, else the continent, else the default pool.
+2. Among the healthy origins of that pool, the weights share the requests.
+3. If the pool has no healthy origin, the other pools are tried in the listed order.
+4. If no pool has one, the picked pool is used as configured.
+
+The retries of the chosen origin apply to that origin. A retry does not move to
+another one. The destination rules of [Destination safety](#destination-safety)
+apply to every origin of every pool, before each connection and each health check.
+
+### Health, hold-down, and failed requests
+
+Each edge cell checks the origins it sends visitors to. It asks for the path with
+`GET`, the origin's Host header and TLS settings, and waits at most 3 seconds. A
+2xx or 3xx answer is healthy.
+
+- An origin is left out after `failure_threshold` failed checks in a row.
+- It returns after `recovery_threshold` good checks in a row, and not sooner than
+  `hold_down_seconds` after it was left out.
+- Failed visitor requests also count: the same number of requests in a row that
+  end with no answer, or with 502, 503 or 504, leave the origin out for the
+  hold-down. An error 500 from your application does not count. This works without
+  a health check, with 3 failures and 30 seconds.
+- A check is registered by the first request through the pool and dropped ten
+  minutes after the last one. A quiet hostname therefore has no checks running.
+- Each cell keeps its own result, so cells can differ for a short time. A cell
+  that restarts starts with every origin healthy.
+
+### Seeing what the edges do
+
+The panel does not show the health of pool origins: each edge cell keeps its own
+result. You can see the effect:
+
+- **Request logs**: filter **Origin used** by `pool`.
+- [Origin health in Grafana](../reference/grafana/origin-health.md), for
+  operators: **Failover events** counts `pool_fallback` (the visitor's pool had no
+  usable origin and another pool served) and `pool_down` (no pool had one). The
+  same events raise the [origin failover alert](../operations/runbooks.md#origin-failover).
+- One origin left out inside a pool that can still serve raises no event.
+
+### Fastest origin and keeping a visitor on one origin
+
+A pool can steer by **Fastest healthy origin** (`"steering": "latency"`). It needs a
+health check. The edge sends every request to the origin that answers its check
+soonest. It moves only when another one is at least 20% and 10 ms faster, and not
+before the hold-down, so similar origins do not take turns. Until every origin has
+a measured time, the weights apply.
+
+**Keep a visitor on one origin** (`"affinity": true`) picks the origin from the
+visitor's address, so no cookie is set and the cache is unchanged. The visitor
+moves only if that origin fails. Visitors behind one shared address stay together.
+A pool that steers by latency ignores this setting.
+
+### Pool fields and limits
+
+| Field | Rule |
+| --- | --- |
+| `name` | Lower case letters, digits, hyphens, underscores; up to 40 characters; unique in the domain |
+| `steering` | `weighted` (default) or `latency` |
+| `origins` | 1 to 8. The [origin fields](#origin-fields) without `backup`, `failover` and `health_check`, plus `weight` (1 to 100) and `enabled` |
+| `health_check.path` | Starts with `/`, visible ASCII, up to 1,024 characters |
+| `health_check.interval_seconds` | 10 to 3,600 |
+| `health_check.failure_threshold`, `recovery_threshold` | 1 to 20 |
+| `health_check.hold_down_seconds` | 5 to 3,600 |
+
+A domain holds at most 10 pools and a record uses at most 4. The limits of the
+checks are in [Limits](../reference/limits.md#origin-pools). Rolling back a proxy
+revision restores each record's choice of pools, never what a pool holds: see
+[Deploy and roll back](#deploy-and-roll-back).
 
 ## Destination safety
 
@@ -396,7 +541,8 @@ after one origin failure.
 ## Proxy defaults
 
 Domain proxy settings cover: enablement, HTTPS redirect, HTTP versions (`1.1`,
-`2`), retry count, and an optional maintenance response. Platform `proxy_defaults`
+`2`), retry count, diagnostic headers, the [language of the error pages](#show-the-pages-in-the-language-of-a-country), and an
+optional maintenance response. Platform `proxy_defaults`
 fill any value the domain does not set. In the panel, choose **Proxy defaults** on
 the domain. In the API, use `GET` and `PATCH /api/domains/{domain}/proxy`.
 Settings are revisioned and delivered as signed artifacts.
@@ -418,9 +564,19 @@ does answer on UDP.
 ## Pages the edge writes itself
 
 When the edge refuses a request or cannot complete it, it answers with one small neutral page instead of the web
-server's built-in one. The page has a plain heading, one or two short sentences and a reference. It uses the system
-font, adapts to a light or dark browser setting, and loads nothing from outside. It names no product, project,
-vendor or runtime, and the `Server` header is never sent.
+server's built-in one. For example, a visitor whom a firewall rule blocks sees the hostname, `403`, **Access
+denied**, one or two short sentences, and a strip at the bottom of the page:
+
+| In the strip | Example | Use |
+| --- | --- | --- |
+| Your IP address | `203.0.113.42` | The address your rules and logs see. Behind a [trusted proxy](security.md) it is the address that proxy forwards |
+| Time | `2026-12-31 14:05:22 UTC` | When the edge answered |
+| Reference | 32 letters and digits | Search the request logs for it |
+
+A visitor who writes to you can copy these three values, and you find the request at once. The page uses the system
+font, adapts to a light or dark browser setting and to a phone, and loads nothing from outside. It names no product,
+project, vendor or runtime, and the `Server` header is never sent. The browser check looks the same, with the
+heading **Please be patient** and a progress bar.
 
 | Situation | Status |
 | --- | --- |
@@ -432,9 +588,43 @@ vendor or runtime, and the `Server` header is never sent.
 | The origin did not answer in time | 504 |
 | The origin has no capacity left, or its circuit is open | 503, with `Retry-After` |
 
+### Show the pages in the language of a country
+
+For example, a visitor from Germany reads **Zugriff verweigert** instead of **Access denied**, and a visitor from Saudi Arabia
+reads the page in Arabic, from right to left.
+
+The pages are in English until somebody chooses otherwise:
+
+| Who | Where | Choices |
+| --- | --- | --- |
+| Administrator, for every domain that inherits | **Platform settings → Proxy defaults → Error pages in the visitor's language by default** | Off (English) at first |
+| Anyone who can edit the domain | The domain, **Proxy defaults → Language of error pages** | **Inherit the platform default**, **English**, or **Language of the visitor's country** |
+
+In the API, send `page_language` with `inherit`, `english`, or `country` in `PATCH /api/domains/{domain}/proxy`. The choice
+applies to the browser check too.
+
+- The country comes from the visitor's address, so a VPN can change it, and a traveler reads the language of the country
+  they are in. In a country with several of these languages, such as Switzerland, Canada, or India, the browser's own language decides
+  among them.
+- Every country has a language. Where the country's own language is not in the list, visitors get another language that is
+  widely used there, such as English, French, or Russian. An address without a known country gets English.
+- Languages: Albanian, Amharic, Arabic, Armenian, Azerbaijani, Bengali, Bosnian, Bulgarian, Burmese, Chinese (simplified and
+  traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Filipino, Finnish, French, Georgian, German, Greek, Hebrew,
+  Hindi, Hungarian, Icelandic, Indonesian, Italian, Japanese, Kazakh, Khmer, Korean, Lao, Latvian, Lithuanian, Macedonian,
+  Malay, Mongolian, Nepali, Norwegian, Persian, Polish, Portuguese, Romanian, Russian, Serbian, Sinhala, Slovak, Slovenian,
+  Spanish, Swahili, Swedish, Thai, Turkish, Ukrainian, Urdu, Uzbek, and Vietnamese.
+- A less common status, such as `405` or `413`, shows a general sentence in the visitor's language. The status number
+  stays the same.
+- The JSON answer for programs is always in English. A page your origin writes is never translated.
+- Every edge needs release 2.12.0. An older edge keeps showing its English page.
+
+To check it, open a blocked address from that country and look for the `Content-Language` response header.
+
+### Who gets which answer
+
 A browser (a request whose `Accept` lists `text/html`) gets the page. Any other client gets a short JSON body with
-the same status, a message and the reference. A `HEAD` request gets the status and headers without a body. These
-responses are never cached and never expose an origin address, a version, a rule or the topology. The reference is
+the same status, a message and the reference, without the address. A `HEAD` request gets the status and headers without a body. These
+responses are never cached and never expose an edge or origin address, a version, a rule or the topology. The reference is
 the request identifier: it equals the `ray` public header and the `request_id` in the logs.
 
 A response your origin writes itself, including its own error page, passes through unchanged. A stale cached copy is
@@ -474,15 +664,24 @@ curl -X POST "$CDNF_URL/api/domains/$DOMAIN_ID/rollback" \
 
 Rollback creates a new, higher revision. It restores only customer-owned fields:
 proxied records and origins, proxy defaults, cache, security settings and rules,
-WAF level, and TLS mode. Platform policy is never copied back. Every restored
-value is validated again against current rules.
+WAF level, TLS mode, and each record's choice of origin pools. Platform policy is
+never copied back. Every restored value is validated again against current rules.
+
+A revision that served a record from its own origin clears the record's choice of
+pools. A revision that served it from pools chooses the same pools, countries,
+continents, and visitor affinity again. The pools keep their current origins,
+weights, and health check: rollback never changes a pool. A fallback pool that had
+no enabled origin in that revision, and that no country or continent named, is
+not chosen again.
 
 **If it is refused:** the whole rollback is refused and nothing changes when:
 
 - a restored value no longer passes (for example, an origin address that policy
   now blocks),
 - a DNS-only A, AAAA, or CNAME record now uses a proxied hostname (MX, TXT, and
-  other types may share the name), or
+  other types may share the name),
+- the revision used origin pools, and one of them was deleted or origin load
+  balancing is now off, or
 - a custom certificate is gone.
 
 WAF exclusions are not restored. If a deployment fails, the previous valid edge

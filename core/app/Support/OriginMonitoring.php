@@ -7,6 +7,7 @@ use App\Models\Domain;
 use App\Models\Edge;
 use App\Models\EdgeTask;
 use App\Models\Operation;
+use App\Support\Internet\InternetIntelligence;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -140,6 +141,12 @@ final class OriginMonitoring
     public static function manualAllowed(): bool
     {
         return self::enabled() || (bool) app(PlatformSettings::class)->get('origin_monitoring', 'manual_tests_when_off');
+    }
+
+    /** Whether the edges need the origin check worker. Fleet asks this before it starts or removes the worker of a host. */
+    public static function workerNeeded(): bool
+    {
+        return self::manualAllowed() || InternetIntelligence::enabled();
     }
 
     /**

@@ -935,6 +935,111 @@ body,
     padding-inline: 0.5rem;
 }
 
+/* No list scrolls sideways. A table that does not fit its box first wraps its cells at spaces (cdn-tight), then becomes one card
+   per row (cdn-stacked). resources/js/lists.js measures it and sets the class. */
+.fi-ta-content-ctn,
+.cdn-table-wrap {
+    overflow-x: clip;
+}
+
+.fi-ta-table.cdn-tight .fi-ta-cell :is(.fi-ta-text-item, .fi-ta-text-description),
+.fi-ta-table.cdn-stacked .fi-ta-cell :is(.fi-ta-text-item, .fi-ta-text-description) {
+    white-space: normal;
+}
+
+.fi-ta-table.cdn-stacked,
+.fi-ta-table.cdn-stacked > :is(thead, tbody, tfoot),
+.cdn-data-table.cdn-stacked,
+.cdn-data-table.cdn-stacked > tbody {
+    display: block;
+}
+
+.cdn-data-table.cdn-stacked > thead,
+.fi-ta-table.cdn-stacked > thead > tr:not(.fi-ta-table-stacked-header-row) {
+    display: none;
+}
+
+.fi-ta-table.cdn-stacked > thead > .fi-ta-table-stacked-header-row {
+    display: block;
+}
+
+.fi-ta-table.cdn-stacked > tbody > tr:not(.fi-collapsed, .fi-ta-summary-header-row, .fi-ta-group-header-row),
+.cdn-data-table.cdn-stacked > tbody > tr {
+    position: relative;
+    display: grid;
+    height: auto;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: var(--cdn-space-2) var(--cdn-space-4);
+    border-top: 1px solid var(--cdn-hairline);
+    padding: var(--cdn-space-3) var(--cdn-space-4);
+    white-space: normal;
+}
+
+/* Numbers need less room than the values of a list. */
+.cdn-data-table.cdn-stacked > tbody > tr {
+    grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
+}
+
+.fi-ta-table.cdn-stacked > tbody > tr > .fi-ta-cell:not(.fi-ta-selection-cell),
+.cdn-data-table.cdn-stacked > tbody > tr > td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    overflow: visible;
+    border: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+    text-align: start;
+    white-space: normal;
+}
+
+/* The first value names the row; a sentence, a cell across columns and the row actions take a line of their own. */
+.fi-ta-table.cdn-stacked > tbody > tr > .fi-ta-cell:not(.fi-ta-selection-cell):is(:first-child, .fi-ta-selection-cell + *),
+.fi-ta-table.cdn-stacked > tbody > tr > .fi-ta-cell:has(.fi-ta-actions, .fi-wrapped),
+.cdn-data-table.cdn-stacked > tbody > tr > td:is(:first-child, .cdn-log-request, [colspan]) {
+    grid-column: 1 / -1;
+}
+
+.fi-ta-table.cdn-stacked > tbody > tr > .fi-ta-selection-cell {
+    position: absolute;
+    top: var(--cdn-space-2);
+    inset-inline-end: var(--cdn-space-4);
+    display: block;
+    border: 0;
+    padding: 0;
+}
+
+.fi-ta-table.cdn-stacked .fi-ta-cell > .fi-ta-cell-label,
+.cdn-data-table.cdn-stacked td[data-label]::before {
+    display: block;
+    padding: 0;
+    color: var(--cdn-text-subtle);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1rem;
+}
+
+.cdn-data-table.cdn-stacked td[data-label]::before {
+    content: attr(data-label);
+}
+
+.fi-ta-table.cdn-stacked .fi-ta-cell-content :is(.fi-ta-text, .fi-ta-icon, .fi-ta-col) {
+    justify-content: flex-start;
+    padding: 0;
+    text-align: start;
+}
+
+.fi-ta-table.cdn-stacked :is(ul.fi-ta-text-has-badges, .fi-ta-text-has-badges ul) {
+    flex-wrap: wrap;
+    row-gap: var(--cdn-space-1);
+}
+
+.fi-ta-table.cdn-stacked .fi-ta-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+}
+
 /* A second line under a cell value keeps AA contrast on the hovered row tint. */
 .fi-ta-text-description {
     color: var(--cdn-text-subtle);
@@ -977,21 +1082,22 @@ body,
 
 /* Names in tables: medium weight, truncated, the full name in the tooltip. */
 .cdn-link-cell {
+    min-width: 9rem;
     max-width: 22rem;
 }
 
 .cdn-link-cell .fi-ta-text-item {
-    display: block;
+    display: -webkit-box;
     overflow: hidden;
     color: var(--cdn-text-strong);
     font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    word-break: break-all;
 }
 
 .cdn-table-wrap {
     max-width: 100%;
-    overflow-x: auto;
 }
 
 .cdn-data-table {
@@ -1027,10 +1133,6 @@ body,
 
 /* A fixed table fits its container: the first column takes the slack, number columns keep a set width,
    and a long cell is cut with an ellipsis instead of adding a scrollbar. */
-.cdn-table-wrap--fit {
-    overflow-x: visible;
-}
-
 .cdn-data-table--fixed {
     table-layout: fixed;
 }
@@ -1063,6 +1165,52 @@ body,
 /* A state column holds a dot badge and a word such as "Reconciled", which the set number width would cut. */
 .cdn-data-table--fixed .cdn-col-state {
     width: 8.5rem;
+}
+
+/* Why a usage interval differs, under its row. */
+.cdn-data-table tbody tr.cdn-usage-reason {
+    border-top: 0;
+}
+
+.cdn-data-table--fixed .cdn-usage-reason td {
+    padding-top: 0;
+    white-space: normal;
+}
+
+.cdn-usage-reason summary {
+    width: fit-content;
+    color: var(--cdn-text-subtle);
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.cdn-usage-reason :is(p, dl) {
+    max-width: 44rem;
+    margin-top: var(--cdn-space-2);
+}
+
+.cdn-usage-reason dl > div {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr) auto;
+    column-gap: var(--cdn-space-4);
+    border-top: 1px solid var(--cdn-hairline);
+    padding-block: 0.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cdn-usage-reason dt {
+    font-weight: 500;
+}
+
+@media (max-width: 639px) {
+    .cdn-usage-reason dl > div {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .cdn-usage-reason dl > div > dd:nth-of-type(1) {
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
 }
 
 /* A time column holds "2026-12-03 07:00" and is cut to its year without this; below the medium width the cell prints the short form. */
@@ -1311,7 +1459,8 @@ body,
 /* ---------------------------------------------------------------- tabs: underline in ink, on the page */
 
 .fi-tabs {
-    gap: var(--cdn-space-5);
+    flex-wrap: wrap;
+    gap: 0 var(--cdn-space-5);
     border-bottom: 1px solid var(--cdn-line);
     border-radius: 0;
     background: transparent;
@@ -1325,7 +1474,6 @@ body,
     max-width: none;
     margin-inline: 0;
     justify-content: flex-start;
-    overflow-x: auto;
 }
 
 .fi-tabs-item {
@@ -2556,14 +2704,15 @@ a.cdn-stat-card:hover {
 
 .cdn-settings-nav {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--cdn-space-3);
     min-width: 0;
 }
 
 .cdn-settings-nav ul {
     display: flex;
-    gap: var(--cdn-space-2);
-    overflow-x: auto;
+    flex-wrap: wrap;
+    gap: var(--cdn-space-1) var(--cdn-space-2);
     padding-bottom: var(--cdn-space-1);
 }
 
@@ -2623,7 +2772,7 @@ a.cdn-stat-card:hover {
 
 @media (min-width: 64rem) {
     .cdn-settings {
-        grid-template-columns: 15rem minmax(0, 1fr);
+        grid-template-columns: 17rem minmax(0, 1fr);
     }
 
     .cdn-settings-nav {
@@ -2668,6 +2817,7 @@ a.cdn-stat-card:hover {
 
 .cdn-token-domain-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     max-height: 12rem;
     overflow-y: auto;
 }
@@ -2784,13 +2934,14 @@ a.cdn-stat-card:hover {
     color: var(--cdn-danger-text);
 }
 
-/* Counts (tabs, navigation) and entered values (tag chips) are not statuses: no dot, neutral fill. */
+/* Counts (tabs, navigation, the bell) and entered values (tag chips) are not statuses: no dot, neutral fill. */
 .fi-tabs-item .fi-badge.fi-color,
 .fi-sidebar-item .fi-badge.fi-color {
     background-color: var(--cdn-fill);
     color: var(--cdn-neutral-text);
 }
 
+.fi-icon-btn .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-tabs-item .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-sidebar-item .fi-badge.fi-color:not(:has(.fi-icon))::before,
 .fi-badge.fi-color:has(.fi-badge-delete-btn)::before,
@@ -2988,13 +3139,12 @@ button.cdn-outcome-bar:focus-visible {
     cursor: pointer;
 }
 
-/* The detail of a row stays as wide as the visible table, however many columns scroll sideways. */
+/* The detail of a row is as wide as the table. */
 .cdn-log-table {
     container-type: inline-size;
 }
 
-.cdn-log-table td,
-.cdn-log-table th {
+.cdn-log-table table:not(.cdn-stacked) :is(td, th) {
     white-space: nowrap;
 }
 
@@ -3007,7 +3157,7 @@ button.cdn-outcome-bar:focus-visible {
     border-top: 0;
 }
 
-.cdn-log-table .cdn-log-request {
+.cdn-log-table table:not(.cdn-stacked) .cdn-log-request {
     width: 100%;
     max-width: 0;
     min-width: 12rem;
@@ -3045,7 +3195,7 @@ button.cdn-outcome-bar:focus-visible {
     background: transparent;
 }
 
-.cdn-log-table .cdn-log-detail td {
+.cdn-log-table table .cdn-log-detail td {
     padding: 0;
     white-space: normal;
 }
@@ -3439,3 +3589,216 @@ button.cdn-outcome-bar:focus-visible {
 .cdn-topology-key[data-activity="unknown"] { border-top: 2px dotted var(--cdn-text-subtle); }
 .cdn-topology-kinds { display: flex; flex-wrap: wrap; gap: 0 var(--cdn-space-5); font-size: 0.875rem; }
 .cdn-topology-kinds label { display: inline-flex; align-items: center; gap: var(--cdn-space-2); min-height: 2.75rem; }
+
+/* ---------------------------------------------------------------- investigate: one search line, one report */
+
+.cdn-investigate-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2);
+}
+
+.cdn-investigate-query {
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
+.cdn-investigate-subject {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2);
+}
+
+.cdn-investigate-value {
+    color: var(--cdn-text-strong);
+    font-size: 1rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.cdn-investigate-grid {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: var(--cdn-space-4);
+}
+
+.cdn-investigate-cell {
+    max-width: 20rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cdn-investigate-table th {
+    text-align: start;
+}
+
+.cdn-investigate-table .cdn-widget-link {
+    display: inline;
+    margin-top: 0;
+}
+
+.cdn-investigate-table .cdn-investigate-number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
+.cdn-investigate-summary {
+    display: grid;
+    min-width: 0;
+    gap: var(--cdn-space-4);
+}
+
+.cdn-investigate-summary .cdn-investigate-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* Four tables make two rows of two; three in a row would leave the fourth alone and cut the names. */
+@media (min-width: 64rem) {
+    .cdn-investigate-summary .cdn-investigate-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.cdn-investigate-summary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--cdn-space-3);
+}
+
+.cdn-investigate-owner {
+    margin-inline-start: var(--cdn-space-2);
+}
+
+@media (max-width: 63.99rem) {
+    /* Three totals leave one place empty in two columns, so the first one takes the whole line. */
+    .cdn-investigate-summary .cdn-kpi:first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 639px) {
+    .cdn-investigate-owner {
+        display: none;
+    }
+}
+
+.cdn-investigate-note {
+    padding: var(--cdn-space-2) var(--cdn-space-4);
+}
+
+/* ---------------------------------------------------------------- look up and measure: one question and its options */
+
+.cdn-internet-form {
+    display: grid;
+    gap: var(--cdn-space-3);
+    padding: var(--cdn-space-4);
+}
+
+.cdn-internet-options,
+.cdn-internet-checks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cdn-space-2) var(--cdn-space-5);
+    font-size: 0.875rem;
+}
+
+.cdn-internet-checks label,
+.cdn-internet-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--cdn-space-2);
+    min-height: 2.75rem;
+}
+
+/* An address or a network needs more room than a count, so a card holds two values in a line, not three. */
+.cdn-internet-table .cdn-data-table.cdn-stacked > tbody > tr {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+}
+
+.cdn-internet-port {
+    width: 6rem;
+}
+
+/* ---------------------------------------------------------------- optional features: one line each, the facts under it */
+
+.cdn-features > li + li {
+    border-top: 1px solid var(--cdn-hairline);
+}
+
+.cdn-feature {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 var(--cdn-space-4);
+    min-height: 2.75rem;
+    padding: var(--cdn-space-2);
+    border-radius: var(--cdn-radius-md);
+    cursor: pointer;
+    font-size: 0.875rem;
+    list-style: none;
+}
+
+.cdn-feature::-webkit-details-marker {
+    display: none;
+}
+
+.cdn-feature:hover,
+.cdn-feature:focus-visible,
+details[open] > .cdn-feature {
+    background: var(--cdn-tint);
+}
+
+.cdn-feature-name {
+    color: var(--cdn-text-strong);
+    font-weight: 500;
+}
+
+.cdn-feature-effect,
+.cdn-feature-facts dt {
+    color: var(--cdn-text-subtle);
+}
+
+.cdn-feature-state {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+}
+
+.cdn-feature-facts {
+    display: grid;
+    gap: var(--cdn-space-3) var(--cdn-space-6);
+    padding: var(--cdn-space-3) var(--cdn-space-2) var(--cdn-space-4);
+    font-size: 0.875rem;
+}
+
+.cdn-feature-link {
+    color: var(--cdn-link);
+}
+
+.cdn-feature-link:hover {
+    text-decoration: underline;
+}
+
+@media (min-width: 48rem) {
+    .cdn-feature {
+        grid-template-columns: minmax(0, 1fr) 11rem 11rem;
+    }
+
+    .cdn-feature-state {
+        grid-row: 1;
+        grid-column: 3;
+    }
+
+    .cdn-feature-facts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .cdn-feature-purpose {
+        grid-column: 1 / -1;
+    }
+}

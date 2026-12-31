@@ -6,10 +6,16 @@ import { expectAccessible } from '../specs/helpers';
 const base = 'http://localhost:18090';
 const max = 'http://localhost:18091';
 
-/** The reference differs on every request and its letters have different widths, so a phone width wraps it differently each time.
- * The snapshot shows the same reference every time, after the real one has been checked. */
-async function fixReference(page: Page): Promise<void> {
-    await page.locator('.ref').evaluate((element) => { element.textContent = `Reference: ${'0'.repeat(32)}`; });
+/** Checks what the visitor can send to the site owner, then puts fixed values in its place, because the reference, the time, and the
+ * address of the test network differ on every run. */
+async function checkDetails(page: Page): Promise<void> {
+    await expect(page.locator('.ref')).toHaveText(/^[0-9a-f]{32}$/);
+    await expect(page.locator('.ip')).toHaveText(/^(\d{1,3}\.){3}\d{1,3}$/);
+    await expect(page.locator('.time')).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC$/);
+    await expect(page.locator('footer')).toContainText('Your IP address');
+    await page.evaluate(() => {
+        for (const [name, value] of [['ref', '0'.repeat(32)], ['ip', '203.0.113.42'], ['time', '2026-01-01 12:00:00 UTC']]) document.querySelector(`.${name}`)!.textContent = value;
+    });
 }
 
 /** Holds the answer to the challenge, so the page stays in the state the visitor sees while the work is being done. */
@@ -20,8 +26,9 @@ async function holdAnswer(page: Page): Promise<void> {
 test('the check page says what is happening, shows progress, and fits every width', async ({ page }) => {
     await holdAnswer(page);
     await page.goto(`${base}/`);
-    await expect(page.getByRole('heading', { name: 'Checking your browser' })).toBeVisible();
-    await expect(page.getByRole('status')).toHaveText(/This takes a few seconds. The page continues on its own.|Confirming with the site./);
+    await expect(page.getByRole('heading', { name: 'Please be patient' })).toBeVisible();
+    await expect(page.locator('.site')).toHaveText('localhost');
+    await expect(page.getByRole('status')).toHaveText(/We are checking your browser. This takes a few seconds, and the page continues on its own.|Confirming with the site./);
     const progress = page.getByRole('progressbar', { name: 'Progress of the check' });
     await expect(progress).toBeVisible();
     // The bar never claims the check is complete before the site accepted the answer. How it moves with the work is checked in
@@ -33,6 +40,7 @@ test('the check page says what is happening, shows progress, and fits every widt
     await expectAccessible(page);
     await expect(page.getByRole('status')).toHaveText('Confirming with the site.');
     await progress.evaluate((element) => { (element as HTMLProgressElement).value = 50; });
+    await checkDetails(page);
     await expect(page).toHaveScreenshot('checking.png');
 });
 
@@ -61,6 +69,8 @@ test('a refused answer is said plainly and Try again is ready for the keyboard',
     await expect(retry).toBeFocused();
     await expect(page.getByRole('progressbar')).toBeHidden();
     await expectAccessible(page);
+    await expect(page.getByRole('heading', { name: 'The check did not finish' })).toBeVisible();
+    await checkDetails(page);
     await expect(page).toHaveScreenshot('refused.png');
     // Enter on the focused button starts a new check, which is accepted this time.
     await page.keyboard.press('Enter');
@@ -85,7 +95,7 @@ test('a check that takes too long stops and offers Try again', async ({ page }) 
         Object.defineProperty(window, 'Worker', { value: class { onmessage = null; onerror = null; postMessage() {} terminate() {} } });
     });
     await page.goto(`${base}/`);
-    await expect(page.getByRole('status')).toHaveText('This takes a few seconds. The page continues on its own.');
+    await expect(page.getByRole('status')).toHaveText('We are checking your browser. This takes a few seconds, and the page continues on its own.');
     await page.clock.runFor(31_000);
     await expect(page.getByRole('alert')).toHaveText('This is taking longer than it should. Choose Try again to start a new check.');
     await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
@@ -131,7 +141,7 @@ test('without JavaScript the page says why it needs it and what to do', async ({
     await expect(page.locator('body')).toContainText('Turn JavaScript on and reload, or contact the site owner.', { useInnerText: true });
     await expect(page.locator('body')).not.toContainText('This takes a few seconds', { useInnerText: true });
     // The accessibility scan needs JavaScript, which this page is without; the page is one heading and one paragraph of plain text.
-    await expect(page.getByRole('heading', { name: 'Checking your browser' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'JavaScript is needed' })).toBeVisible();
     await context.close();
 });
 
@@ -202,7 +212,7 @@ test('a refused request gets the neutral page with a reference and no product na
     expect(response?.status()).toBe(403);
     await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
     await expect(page.getByText('This request was not allowed.')).toBeVisible();
-    await expect(page.getByText(/^Reference: [0-9a-f]{32}$/)).toBeVisible();
+    await expect(page.locator('.code')).toHaveText('403');
     const text = await page.content();
     expect(text).not.toMatch(/cdnf|cdnfoundry|openresty|nginx|foundry/i);
     expect(response?.headers()['server']).toBeUndefined();
@@ -210,7 +220,7 @@ test('a refused request gets the neutral page with a reference and no product na
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await expectAccessible(page);
-    await fixReference(page);
+    await checkDetails(page);
     await expect(page).toHaveScreenshot('refused-request.png');
 });
 
@@ -221,6 +231,40 @@ test('a client that does not ask for HTML gets JSON with the same status and ref
     expect(body.status).toBe(403);
     expect(body.reference).toMatch(/^[0-9a-f]{32}$/);
     expect(JSON.stringify(body)).not.toMatch(/cdnf|openresty|nginx/i);
+});
+
+// A domain can show these pages in the language of the visitor's country. The test forwards an address of that country through a trusted proxy.
+for (const [country, address, accept, language, direction, blocked, wait] of [
+    ['Germany', '198.51.100.1', 'en', 'de', 'ltr', 'Zugriff verweigert', 'Bitte haben Sie Geduld'],
+    ['Switzerland with a French browser', '198.51.100.2', 'fr-CH', 'fr', 'ltr', 'Accès refusé', 'Merci de patienter'],
+    ['Saudi Arabia', '198.51.100.3', 'en', 'ar', 'rtl', 'تم رفض الوصول', 'يرجى الانتظار'],
+    ['Iran', '198.51.100.6', 'en', 'fa', 'rtl', 'دسترسی مجاز نیست', 'لطفاً شکیبا باشید'],
+    ['Sweden', '198.51.100.7', 'en', 'sv', 'ltr', 'Åtkomst nekad', 'Ha lite tålamod'],
+    ['the United States', '198.51.100.4', 'de', 'en', 'ltr', 'Access denied', 'Please be patient'],
+] as const) {
+    test.describe(`a visitor from ${country}`, () => {
+        // The browser writes its own Accept-Language header, so the test chooses it by locale.
+        test.use({ locale: accept, extraHTTPHeaders: { 'X-Forwarded-For': address } });
+
+        test('reads the pages in the language of the country', async ({ page }) => {
+            await holdAnswer(page);
+            for (const [path, heading] of [['/blocked', blocked], ['/', wait]]) {
+                const response = await page.goto(`http://country.localhost:18090${path}`);
+                expect(response?.headers()['content-language']).toBe(language);
+                await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+                await expect(page.locator('html')).toHaveAttribute('lang', language);
+                await expect(page.locator('html')).toHaveAttribute('dir', direction);
+                await expect(page.locator('.ip')).toHaveText(address);
+                expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+                await expectAccessible(page);
+            }
+        });
+    });
+}
+
+test('a program gets the English message whatever the country is', async ({ request }) => {
+    const response = await request.get('http://127.0.0.1:18090/blocked', { headers: { Host: 'country.localhost', Accept: 'application/json', 'X-Forwarded-For': '198.51.100.1' } });
+    expect((await response.json()).message).toBe('This request was not allowed.');
 });
 
 // The real cell renders the same neutral template for origin failures and disabled sites.
@@ -234,14 +278,14 @@ for (const [site, status, heading, sentence] of [
         expect(response?.status()).toBe(status);
         await expect(page.getByRole('heading', { name: heading })).toBeVisible();
         await expect(page.getByText(sentence)).toBeVisible();
-        await expect(page.getByText(/^Reference: [0-9a-f]{32}$/)).toBeVisible();
+        await expect(page.locator('.code')).toHaveText(String(status));
         expect(await page.content()).not.toMatch(/cdnf|cdnfoundry|openresty|nginx|foundry/i);
         expect(response?.headers()['server']).toBeUndefined();
         expect(response?.headers()['cache-control']).toContain('no-store');
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(overflow).toBeLessThanOrEqual(0);
         await expectAccessible(page);
-        await fixReference(page);
+        await checkDetails(page);
         await expect(page).toHaveScreenshot(`origin-${status}.png`);
     });
 

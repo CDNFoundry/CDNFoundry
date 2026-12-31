@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
@@ -508,3 +509,42 @@ def test_a_rebuild_is_claimed_only_when_it_is_the_whole_patch(repo, world, tmp_p
     world.advisory("OSV", "npm", "axios", "GHSA-fix", "HIGH", ["1.7.4"])
     document = run_plan(repo, world, tmp_path)
     assert [f["id"] for f in document["fixes"]] == ["GHSA-fix"] and [b["id"] for b in document["blocked"]] == ["CVE-OS"]
+
+
+def test_every_image_the_release_uses_comes_from_a_registry_the_run_can_read() -> None:
+    images = [line.split("image:", 1)[1].strip() for line in (ROOT / sp.COMPOSE).read_text().splitlines() if line.strip().startswith("image:")]
+    images += [found.group("image") for path in sp.DOCKERFILES if (ROOT / path).is_file()
+               for found in map(sp.patch_policy.FROM_LINE.match, (ROOT / path).read_text().splitlines()) if found]
+    pinned = [i for i in images if "@sha256:" in i and "$" not in i]
+    registries = {sp.sources.split_image(i)[0] for i in pinned}
+    assert registries >= {"quay.io"}
+    assert registries - set(sp.sources.Registry.TOKENS) == set()
+
+
+def test_quay_is_read_with_an_anonymous_token(monkeypatch) -> None:
+    calls = []
+
+    def answer(url: str, **options):
+        calls.append((url, options.get("headers", {}).get("Authorization")))
+        return (b'{"token": "anonymous"}', {}) if "/auth?" in url else (b"", {"docker-content-digest": A})
+
+    monkeypatch.setattr(sp.sources, "request", answer)
+    assert sp.sources.Registry().digest(f"quay.io/coreos/etcd:v3.6.11@{B}") == A
+    assert calls == [("https://quay.io/v2/auth?service=quay.io&scope=repository:coreos/etcd:pull", None),
+                     (f"https://quay.io/v2/coreos/etcd/manifests/{B}", "Bearer anonymous")]
+
+
+@pytest.mark.parametrize(("result", "code"), [("not-fully-checked", 1), ("blocked", 1), ("no-fix", 0), ("fix-available", 0), ("blocked-fixes", 0)])
+def test_a_live_run_that_checked_nothing_is_red_after_the_feed_is_published(tmp_path: Path, result: str, code: int) -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/security-patches.yml").read_text())["jobs"]["status"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert names[-2:] == ["Push the status feed without force", "Fail the run when the latest release could not be checked"]
+    (tmp_path / "security-patches").mkdir()
+    (tmp_path / "security-patches/status.json").write_text(json.dumps({"result": result}))
+    assert sp.subprocess.run(["bash", "-c", steps[-1]["run"]], cwd=tmp_path, capture_output=True).returncode == code
+
+
+def test_the_summary_says_why_a_silent_source_holds_every_fix_back(repo, world, tmp_path: Path) -> None:
+    world.data["unreachable"].append("OSV")
+    document = sp.plan(repo.path, world.world(tmp_path), minimum="HIGH", today=TODAY, signers_file=repo.path / "security/allowed_signers", exceptions_text=None)
+    assert "No patch was prepared: a source did not answer" in sp.summary(document)

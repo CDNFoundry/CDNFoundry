@@ -770,6 +770,9 @@ def summary(document: dict[str, Any]) -> str:
     if document.get("candidate"):
         out.append(f"- Candidate: {document['candidate']['tag']} on {document['candidate']['base']}")
     out.append("- Sources: " + (", ".join(f"{k} {v}" for k, v in sorted(document.get("sources", {}).items())) or "none"))
+    if document["result"] == "not-fully-checked":
+        out.append("- No patch was prepared: a source did not answer, so the run cannot say which findings a patch must fix. Fixes from the "
+                   "other sources wait too, because a patch is released as one checked set.")
     for title, key in (("Fixes", "fixes"), ("Blocked", "blocked"), ("Accepted without a fix", "excepted")):
         if document.get(key):
             out += ["", f"### {title}", ""]

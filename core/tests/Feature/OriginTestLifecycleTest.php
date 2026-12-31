@@ -239,6 +239,7 @@ class OriginTestLifecycleTest extends TestCase
 
     public function test_filament_actions_use_the_same_binding_and_active_domain_gate(): void
     {
+        $this->turnOff('origin_monitoring.manual_tests_when_off');
         [$owner, $domain, $record] = $this->fixture();
         $origin = $record->origin;
         $origin['backup'] = $this->origin('1.1.1.1');

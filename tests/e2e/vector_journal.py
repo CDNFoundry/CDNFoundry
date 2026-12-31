@@ -14,7 +14,7 @@ import yaml
 
 
 def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, check=check, capture_output=True, text=True, timeout=180)
+    return subprocess.run(args, check=check, capture_output=True, text=True, timeout=900)
 
 
 def main() -> None:

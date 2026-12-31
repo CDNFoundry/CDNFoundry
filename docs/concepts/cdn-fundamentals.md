@@ -23,6 +23,11 @@ class that spans selected edges a **pool**. PostgreSQL stores what the operator
 asked for. The DNS and edge runtimes serve the result after it is activated.
 :::
 
+**Example.** Your shop runs on one server in Frankfurt, and a visitor in Singapore opens a product photo. Without a CDN,
+every request travels to Frankfurt and back, which costs time on every file. With an edge in Singapore, the first
+visitor there waits for Frankfurt once. The edge keeps the photo, and the next visitor in Singapore gets it from nearby.
+If the server in Frankfurt then stops, that photo still opens, but a page that must be computed for each visitor does not.
+
 ## Why use a CDN?
 
 | Goal | How a CDN helps | Important limit |
@@ -156,7 +161,8 @@ have converged.
 
 Geo-DNS is a separate record feature. It returns DNS values you define by
 country or continent. It is not an HTTP load balancer or a health checker. See
-[Geo-DNS](../guides/geo-dns.md).
+[Geo-DNS](../guides/geo-dns.md). To spread the requests of a proxied hostname over
+several origin servers, use [origin pools](../guides/proxy-and-origins.md#origin-pools).
 
 ## Control plane versus data plane
 

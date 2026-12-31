@@ -76,7 +76,7 @@ def main() -> None:
             item.chmod(0o644)
         # The same nginx configuration as the image's, with the access log going to the container's output instead of Vector.
         main_conf = run("docker", "run", "--rm", "--entrypoint", "cat", IMAGE, "/usr/local/openresty/nginx/conf/nginx.conf").stdout
-        logged = main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json;", "access_log /dev/stdout edge_json;")
+        logged = main_conf.replace("access_log syslog:server=vector:9000,facility=local7,tag=cdnfoundry_edge,nohostname edge_json if=$cdn_log_weight;", "access_log /dev/stdout edge_json;")
         assert logged != main_conf
         (temporary / "nginx.conf").write_text(logged)
         (temporary / "nginx.conf").chmod(0o644)

@@ -146,6 +146,9 @@ Two tests are not in this CI target because they failed on shared runners and we
   seconds. Run it by hand with `python3 tests/e2e/edge_distribution.py` on a running development stack.
 - OpenResty runtime traffic (`openresty_runtime.py`): run it with `make dev-cache-e2e` or `make dev-compression-e2e`.
 
+`otlp_export.py` checks [OpenTelemetry log export](../guides/log-push.md#opentelemetry-logs) against a real OpenTelemetry
+Collector, with its own network and containers.
+
 Expensive jobs run separately:
 
 | Command | Runs |
@@ -204,6 +207,8 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 `python3 tests/e2e/analytics_scale.py` needs the development stack with its generated traffic for about 20,000 domains. It gives one user the 5,000 busiest of them in an in-memory control database, runs every query of the Analytics page for the last 24 hours and 7 days as the read-only ClickHouse account, and fails when the summary differs from the sum of the single-domain totals, or when a query takes 500 ms or more, uses 64 MiB or more, or matches domains by name. It runs in `make dev-analytics-e2e`.
 
 ### Telemetry count parity
+
+`python3 tests/e2e/telemetry_insert_cost.py` measures what storing events costs at low traffic. It runs the shipped Vector batches beside the 1 and 2 second ones they replaced, counts insert flushes and CPU time in ClickHouse, and checks that a ClickHouse restart loses no event.
 
 `python3 tests/e2e/telemetry_count_parity.py` sends a known set of requests through a real cell and the production Vector pipeline into a disposable ClickHouse: cache misses and hits, origin 404 and 502 answers, blocked requests, over IPv4 and IPv6, and failed TLS handshakes. ClickHouse is stopped for the second half of the traffic. The count must then be exactly the client's on every surface: the raw table, `edge_hourly`, `edge_traffic_1m`, `edge_usage_5m`, `edge_volume_1m`, the Grafana ClickHouse account, the analytics API, a request log export and one Log Push run. TLS failures must match in the raw table and the hourly rollup. Log Push sends to an address the HTTP fake answers, so delivery over the network is left to `log_push.py`; DNS counts are left to `telemetry_analytics.py`.
 

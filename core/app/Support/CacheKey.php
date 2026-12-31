@@ -33,6 +33,9 @@ final class CacheKey
         if ($host !== $domainName && ! str_ends_with($host, '.'.$domainName)) {
             throw ValidationException::withMessages(['urls' => 'Every purge URL must use HTTP or HTTPS and belong to the selected domain.']);
         }
+        if (str_contains($host, '*')) {
+            throw ValidationException::withMessages(['urls' => 'A purge URL names the hostname a visitor asks for, not a wildcard.']);
+        }
         $port = isset($hostParts[2]) ? (int) $hostParts[2] : null;
         if ($port !== null && $port !== ($scheme === 'https' ? 443 : 80)) {
             throw ValidationException::withMessages(['urls' => 'Purge URLs may use only the default HTTP or HTTPS port.']);

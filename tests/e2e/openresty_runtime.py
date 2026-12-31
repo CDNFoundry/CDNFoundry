@@ -225,7 +225,7 @@ def qualify_incident_profile() -> None:
 
     # A page load with no token gets the challenge page; anything else with no token is refused outright.
     status, head, body = curl("overlay.example", "/", html)
-    assert status == 403 and "Checking your browser" in body and "noscript" in body and 'role="status"' in body and "Content-Security-Policy" in head and "no-store" in head.lower(), (status, head)
+    assert status == 403 and "Please be patient" in body and "noscript" in body and 'role="status"' in body and "Content-Security-Policy" in head and "no-store" in head.lower(), (status, head)
     seed = re.search(r'var seed="([0-9a-z.]+)"', body).group(1)
     bits = int(re.search(r",bits=(\d+),", body).group(1))
     assert curl("overlay.example", "/", ("Accept: */*",))[0] == 403 and "Checking" not in curl("overlay.example", "/", ("Accept: */*",))[2]

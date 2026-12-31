@@ -227,6 +227,11 @@ def status_revision(container: str) -> int:
     return json.loads(body)["cell"]["capacity"]["active_revision"]
 
 
+def status_capacity(container: str) -> dict:
+    body = run("docker", "exec", container, "wget", "-q", "-O-", f"--header=X-Edge-Status-Token: {TOKEN}", "http://127.0.0.1:9080/passive-failures").stdout
+    return json.loads(body)["cell"]["capacity"]
+
+
 def wait_status(container: str, expected: int, seconds: int = 30) -> None:
     for _ in range(seconds * 2):
         try:
@@ -255,7 +260,7 @@ def flip_byte_of(data_file: pathlib.Path, marker: bytes) -> None:
 
 
 def main() -> None:
-    run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "origin-http")
+    run("docker", "compose", "-f", "compose.dev.yml", "up", "-d", "--no-recreate", "origin-http")
     if not os.environ.get("CDNF_SKIP_IMAGE_BUILD"):
         run("docker", "build", "-t", AGENT_IMAGE, "edge-agent")
         run("docker", "build", "-f", "docker/openresty/Dockerfile", "-t", RUNTIME_IMAGE, ".")
@@ -300,15 +305,30 @@ def main() -> None:
                     assert get(cell, "added.scale.test") == 200 and get(cell, "host-5.scale.test") == 421 and get(cell, "host-6.scale.test") == 200, cell
                 print("change: an added, a removed and an unchanged host are served identically after a new sequence")
 
+                # 2b. A cell file that says keep_unchanged: a worker keeps a record that is still the same and reads one that changed.
+                assert all(get(STORE_CELL, "host-30.scale.test") == 200 and get(STORE_CELL, "host-31.scale.test") == 200 for _ in range(20))
+                changed["hosts"]["host-31.scale.test"] = host_config(131, "cert-a", [block_rule(3, "client_ip", "127.0.0.0/8"), block_rule(4, "client_ip", "::1/128")])
+                changed["sequence"] = 3
+                support.publish_runtime(directory, "store-cell", json.dumps(changed, separators=(",", ":")))
+                pointer = json.loads((directory / "store-cell.json").read_text())
+                pointer["store"]["keep_unchanged"] = True
+                (directory / "store-cell.json").write_text(json.dumps(pointer))
+                (directory / "store-cell.stamp").write_text("e" * 64 + "\n")
+                wait_status(STORE_CELL, 3)
+                assert {get(STORE_CELL, "host-30.scale.test") for _ in range(20)} == {200}
+                assert {get(STORE_CELL, "host-31.scale.test") for _ in range(20)} == {403}
+                assert {get(STORE_CELL, "added.scale.test") for _ in range(12)} == {200}
+                print("keep_unchanged: the changed host has its new rules, the unchanged one is served as before")
+
                 # 3. Failure behaviour of the store cell.
                 store_file = directory / "store" / "store-cell" / "data.mdb"
                 assert get(STORE_CELL, "host-7.scale.test") == 200
                 pointer = json.loads((directory / "store-cell.json").read_text())
-                # (a) A store older than the cell file: the file names sequence 9, the store holds sequence 2. The cell keeps serving.
+                # (a) A store older than the cell file: the file names sequence 9, the store holds sequence 3. The cell keeps serving.
                 older = dict(pointer, sequence=9, generation_id="f" * 64)
                 (directory / "store-cell.json").write_text(json.dumps(older)); (directory / "store-cell.stamp").write_text("f" * 64 + "\n")
                 time.sleep(2.5)
-                assert status_revision(STORE_CELL) == 2 and get(STORE_CELL, "host-7.scale.test") == 200 and get(STORE_CELL, "host-8.scale.test") == 200
+                assert status_revision(STORE_CELL) == 3 and get(STORE_CELL, "host-7.scale.test") == 200 and get(STORE_CELL, "host-8.scale.test") == 200
                 print("older store: a cell file ahead of the store is refused and the cell keeps serving its last valid state")
                 (directory / "store-cell.json").write_text(json.dumps(pointer)); (directory / "store-cell.stamp").write_text(pointer["generation_id"] + "\n")
                 # (b) A corrupt record: refused, never another host's configuration, other hosts unaffected. A host the worker already
@@ -316,10 +336,10 @@ def main() -> None:
                 assert all(get(STORE_CELL, "host-20.scale.test") == 200 for _ in range(40)), "every worker verifies host-20 before the damage"
                 flip_byte_of(store_file, b"domain-120.example")
                 flip_byte_of(store_file, b"domain-121.example")
-                third = json.loads(json.dumps(changed)); third["sequence"] = 3
+                third = json.loads(json.dumps(changed)); third["sequence"] = 4
                 third["hosts"]["added2.scale.test"] = host_config(9002, "cert-a")
                 support.publish_runtime(directory, "store-cell", json.dumps(third, separators=(",", ":")))
-                wait_status(STORE_CELL, 3)
+                wait_status(STORE_CELL, 4)
                 statuses = {name: {get(STORE_CELL, name) for _ in range(12)} for name in ("host-20.scale.test", "host-21.scale.test", "host-22.scale.test", "added2.scale.test")}
                 assert statuses["host-22.scale.test"] == {200} and statuses["added2.scale.test"] == {200}, statuses
                 assert statuses["host-21.scale.test"] == {421}, statuses  # never verified by a worker: refused, not served as another host
@@ -327,6 +347,9 @@ def main() -> None:
                 logs = run("docker", "logs", STORE_CELL, check=False)
                 assert "digest mismatch" in logs.stdout + logs.stderr, "the corrupt record must be reported"
                 print(f"corrupt record: refused with an error log, never served as another host ({statuses})")
+                # What the cell tells the agent for the heartbeat: a count for a cell that reads the store, nothing for one that does not.
+                assert status_capacity(STORE_CELL)["store_errors"] > 0 and "store_errors" not in status_capacity(JSON_CELL)
+                print("cell report: refused records are counted; a cell without the store reports no count")
 
                 # 4. A damaged or missing store: a cell that never had a valid state serves nothing and does not crash.
                 (directory / "store" / "damaged").mkdir(exist_ok=True); os.chmod(directory / "store" / "damaged", 0o777)

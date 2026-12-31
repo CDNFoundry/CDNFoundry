@@ -43,7 +43,14 @@ end
 -- the cell uses, or nil and the reason; a refused list leaves the one in use.
 function M.validate(document)
     if type(document) ~= "table" or document.schema_version ~= 1 then return nil, "unsupported peer list" end
-    local members = document.members
+    local names, by_name = M.members(document.members)
+    if not names then return nil, by_name end
+    if type(document.self) ~= "string" or not by_name[document.self] then return nil, "this host is not in the list" end
+    return {self = document.self, names = names, members = by_name}
+end
+
+-- The sorted names and the hosts by name of a member list, or nil and the reason.
+function M.members(members)
     if type(members) ~= "table" or #members < 1 or #members > M.MAXIMUM_MEMBERS then return nil, "member count out of bounds" end
     local names, by_name = {}, {}
     for _, member in ipairs(members) do
@@ -59,9 +66,8 @@ function M.validate(document)
         names[#names + 1] = member.name
         by_name[member.name] = {port = port, addresses = addresses}
     end
-    if type(document.self) ~= "string" or not by_name[document.self] then return nil, "this host is not in the list" end
     table.sort(names)
-    return {self = document.self, names = names, members = by_name}
+    return names, by_name
 end
 
 return M

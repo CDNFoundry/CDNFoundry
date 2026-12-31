@@ -40,16 +40,18 @@ final class Freeze
         'cdnf:admin:recover', 'cdnf:analytics:publish-zones', 'cdnf:api:openapi', 'cdnf:assistant:publish-usage',
         'cdnf:audit:seal', 'cdnf:audit:verify', 'cdnf:backups:create', 'cdnf:backups:maintain', 'cdnf:backups:restore',
         'cdnf:backups:restore-usage', 'cdnf:challenge-keys:maintain', 'cdnf:change-log:recompile', 'cdnf:change-log:republish',
-        'cdnf:client-reputation:aggregate', 'cdnf:client-security:sync-scripts', 'cdnf:control:enforce', 'cdnf:control:fingerprints',
-        'cdnf:control:guard', 'cdnf:control:manage', 'cdnf:control:observe', 'cdnf:control:status', 'cdnf:dns:nameserver-addresses',
+        'cdnf:change-log:snapshot',
+        'cdnf:client-reputation:aggregate', 'cdnf:client-security:sync-scripts', 'cdnf:control:enforce', 'cdnf:control:fingerprints', 'cdnf:crawlers:refresh',
+        'cdnf:control:guard', 'cdnf:control:manage', 'cdnf:control:observe', 'cdnf:control:republish', 'cdnf:control:status', 'cdnf:dns:nameserver-addresses',
         'cdnf:dns:repair-drift', 'cdnf:domains:dispatch-nameserver-checks', 'cdnf:domains:dispatch-registration-checks',
         'cdnf:edge:complete-placement-drains', 'cdnf:edge:dispatch-origin-checks', 'cdnf:edge:expire-origin-probes',
         'cdnf:edge:promote-placements', 'cdnf:edge:reconcile-stale-placements', 'cdnf:health:publish', 'cdnf:horizon:check',
+        'cdnf:internet:run',
         'cdnf:log-exports:prune', 'cdnf:log-push:dispatch', 'cdnf:metrics:snapshot', 'cdnf:notifications:origin-errors',
         'cdnf:notifications:security-mitigations', 'cdnf:notifications:traffic-jumps', 'cdnf:platform:freeze',
         'cdnf:platform:settings:show', 'cdnf:platform:unfreeze', 'cdnf:rate-limits:aggregate', 'cdnf:reports:build',
         'cdnf:scheduler:check', 'cdnf:security:expire-incidents', 'cdnf:security:reconcile-readiness', 'cdnf:system:components',
-        'cdnf:telemetry:enforce-disk-budget', 'cdnf:tls:dispatch-maintenance', 'cdnf:updates', 'cdnf:usage:compact',
+        'cdnf:telemetry:enforce-disk-budget', 'cdnf:threat-lists:update', 'cdnf:tls:dispatch-maintenance', 'cdnf:updates', 'cdnf:usage:compact',
         'cdnf:usage:copy', 'cdnf:usage:finalize', 'cdnf:usage:migrate', 'cdnf:usage:reconcile', 'cdnf:waf:expire-exclusions',
     ];
 
@@ -58,7 +60,7 @@ final class Freeze
      * and running it by hand is refused. `cdnf:backups:maintain prune` is skipped too; its integrity check still runs.
      */
     public const SCHEDULE_PAUSED = [
-        'cdnf:audit:prune', 'cdnf:backups:maintain prune', 'cdnf:dns:deprovision-due', 'cdnf:domains:expire-claims',
+        'cdnf:audit:prune', 'cdnf:backups:maintain prune', 'cdnf:change-log:prune', 'cdnf:dns:deprovision-due', 'cdnf:domains:expire-claims',
         'cdnf:domains:finalize-deprovisioning', 'cdnf:edge:prune-revisions', 'cdnf:history:prune', 'cdnf:operations:prune',
         'cdnf:security-events:prune',
     ];

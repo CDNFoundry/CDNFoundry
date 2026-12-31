@@ -2,10 +2,13 @@
 
 namespace App\Jobs;
 
+use App\Models\Domain;
 use App\Models\LogPushDestination;
 use App\Support\LogPush\LogDatasets;
 use App\Support\LogPush\LogPushSender;
 use App\Support\LogPush\LogRowReader;
+use App\Support\LogPush\OtlpEncoder;
+use App\Support\LogPush\OtlpFailure;
 use App\Support\Notifications\EventPublisher;
 use App\Support\PlatformSettings;
 use Carbon\CarbonImmutable;
@@ -28,6 +31,9 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
     use Queueable;
 
     private const ZERO_ID = '00000000-0000-0000-0000-000000000000';
+
+    /** The most rows in one OTLP request: a row grows several times in OTLP JSON, and a receiver refuses a request that is too large. */
+    private const OTLP_BATCH_ROWS = 5000;
 
     public int $tries = 1;
 
@@ -55,6 +61,9 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
         $mark = $now->subSeconds($settings->integer('log_push', 'ingest_margin_seconds'));
         $lookback = $settings->integer('log_push', 'late_lookback_minutes');
         $batchRows = $settings->integer('log_push', 'batch_rows');
+        if ($destination->kind === 'otlp') {
+            $batchRows = min($batchRows, self::OTLP_BATCH_ROWS);
+        }
         $batches = $settings->integer('log_push', 'max_batches_per_run');
         $floor = $now->subDays($settings->integer('telemetry', 'raw_retention_days'));
         $cursors = $destination->cursors ?: [];
@@ -68,27 +77,33 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
                     $cursors[$dataset] = $cursor;
                     $destination->forceFill(['cursors' => $cursors, 'last_gap_at' => $now])->save();
                 }
+                $refused = null;
                 if (isset($cursor['mark'])) {
-                    $this->pushLate($destination, $store, $sender, $dataset, $cursor, CarbonImmutable::parse($cursor['mark'], 'UTC'), $mark, $lookback, $batchRows, $batches, $now);
+                    $refused = $this->pushLate($destination, $store, $sender, $dataset, $cursor, CarbonImmutable::parse($cursor['mark'], 'UTC'), $mark, $lookback, $batchRows, $batches, $now);
                 }
                 // The late window up to this mark is done, so the next run starts after it whatever the main pass does.
                 $cursor['mark'] = $mark->format('Y-m-d H:i:s.v');
                 $cursors[$dataset] = $cursor;
                 $destination->forceFill(['cursors' => $cursors])->save();
+                if ($refused !== null) {
+                    throw $refused;
+                }
                 for ($batch = 0; $batch < $batches; $batch++) {
                     $rows = $store->after($dataset, $destination->domain_id, $cursor['at'], $cursor['id'], $mark, $batchRows);
                     if ($rows === []) {
                         break;
                     }
-                    $sent = $this->deliver($destination, $sender, $dataset, $rows);
+                    $result = $this->deliver($destination, $sender, $dataset, $rows);
                     $last = $rows[count($rows) - 1];
                     $cursor = ['at' => $last['occurred_at'], 'id' => $last['event_id'], 'mark' => $cursor['mark']];
                     $cursors[$dataset] = $cursor;
-                    $destination->forceFill([
-                        'cursors' => $cursors, 'last_delivery_at' => $now, 'lag_seconds' => max(0, $now->diffInSeconds(CarbonImmutable::parse($last['occurred_at'], 'UTC'))),
-                        'rows_pushed' => $destination->rows_pushed + count($rows), 'bytes_pushed' => $destination->bytes_pushed + $sent,
-                        'consecutive_failures' => 0, 'last_error' => null, 'next_run_at' => null,
-                    ])->save();
+                    $destination->forceFill(['cursors' => $cursors]);
+                    $this->count($destination, $result, count($rows), $now);
+                    if ($result['refused'] !== null) {
+                        $destination->save();
+                        throw $result['refused'];
+                    }
+                    $destination->forceFill(['lag_seconds' => max(0, $now->diffInSeconds(CarbonImmutable::parse($last['occurred_at'], 'UTC'))), 'next_run_at' => null])->save();
                     if (count($rows) < $batchRows) {
                         break;
                     }
@@ -103,28 +118,32 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
      * Sends the rows that arrived after the cursor had passed them, up to the batch limit, and counts the ones it cannot send.
      *
      * @param  array{at: string, id: string, mark?: string}  $cursor
+     * @return OtlpFailure|null the answer that dropped a batch; the run records it after the late window is closed
      */
-    private function pushLate(LogPushDestination $destination, LogRowReader $store, LogPushSender $sender, string $dataset, array $cursor, CarbonImmutable $previousMark, CarbonImmutable $mark, int $lookback, int $batchRows, int $batches, CarbonImmutable $now): void
+    private function pushLate(LogPushDestination $destination, LogRowReader $store, LogPushSender $sender, string $dataset, array $cursor, CarbonImmutable $previousMark, CarbonImmutable $mark, int $lookback, int $batchRows, int $batches, CarbonImmutable $now): ?OtlpFailure
     {
         if (! $previousMark->lt($mark)) {
-            return;
+            return null;
         }
         $window = ['cursor_at' => $cursor['at'], 'cursor_id' => $cursor['id'], 'from' => CarbonImmutable::parse($cursor['at'], 'UTC')->subMinutes($lookback),
             'previous_mark' => $previousMark, 'mark' => $mark];
         $position = [$window['from']->subMillisecond()->format('Y-m-d H:i:s.v'), self::ZERO_ID];
         $stoppedAt = null;
+        $refused = null;
         for ($batch = 0; $batch < $batches; $batch++) {
             $rows = $store->late($dataset, $destination->domain_id, $window, $position[0], $position[1], $batchRows);
             if ($rows === []) {
                 break;
             }
-            $sent = $this->deliver($destination, $sender, $dataset, $rows);
+            $result = $this->deliver($destination, $sender, $dataset, $rows);
             $last = $rows[count($rows) - 1];
             $position = [$last['occurred_at'], $last['event_id']];
-            $destination->forceFill([
-                'last_delivery_at' => $now, 'rows_pushed' => $destination->rows_pushed + count($rows), 'bytes_pushed' => $destination->bytes_pushed + $sent,
-                'consecutive_failures' => 0, 'last_error' => null,
-            ])->save();
+            $this->count($destination, $result, count($rows), $now);
+            $destination->save();
+            if (($refused = $result['refused']) !== null) {
+                $stoppedAt = $position;
+                break;
+            }
             if (count($rows) < $batchRows) {
                 break;
             }
@@ -134,18 +153,68 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
         if ($missed > 0) {
             $destination->forceFill(['missed_rows' => $destination->missed_rows + $missed, 'last_gap_at' => $now])->save();
         }
+
+        return $refused;
     }
 
-    /** @param list<array<string, mixed>> $rows */
-    private function deliver(LogPushDestination $destination, LogPushSender $sender, string $dataset, array $rows): int
+    /**
+     * Sends one batch. A retryable failure is thrown, so the batch is sent again later. An OTLP answer that forbids a retry is
+     * returned, so the cursor moves past the batch and its rows are counted as rejected.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return array{bytes: int, rejected: int, message: ?string, refused: ?OtlpFailure}
+     */
+    private function deliver(LogPushDestination $destination, LogPushSender $sender, string $dataset, array $rows): array
     {
-        return $sender->send($destination, $dataset, $this->encode($rows, $dataset, $destination->truncate_client_ip), (string) $rows[0]['event_id']);
+        if ($destination->kind !== 'otlp') {
+            $bytes = $sender->send($destination, $dataset, $this->encode($rows, $dataset, $destination->truncate_client_ip), (string) $rows[0]['event_id']);
+
+            return ['bytes' => $bytes, 'rejected' => 0, 'message' => null, 'refused' => null];
+        }
+        try {
+            $body = OtlpEncoder::logs($rows, $dataset, (string) Domain::nameFor($destination->domain_id), $destination->truncate_client_ip);
+
+            return [...$sender->otlp($destination, $body), 'refused' => null];
+        } catch (OtlpFailure $failure) {
+            if ($failure->retryable) {
+                throw $failure;
+            }
+
+            return ['bytes' => 0, 'rejected' => count($rows), 'message' => null, 'refused' => $failure];
+        }
     }
 
-    /** A destination pushes only while the administrator switch is on and it is active. */
+    /**
+     * Adds one batch to the destination's counters. A dropped batch is a gap, and it does not clear the failure count.
+     *
+     * @param  array{bytes: int, rejected: int, message: ?string, refused: ?OtlpFailure}  $result
+     */
+    private function count(LogPushDestination $destination, array $result, int $rows, CarbonImmutable $now): void
+    {
+        $rejected = min($result['rejected'], $rows);
+        if ($rejected > 0) {
+            $destination->forceFill(['rejected_rows' => $destination->rejected_rows + $rejected, 'last_gap_at' => $now]);
+        }
+        if ($result['refused'] !== null) {
+            return;
+        }
+        $destination->forceFill([
+            'last_delivery_at' => $now, 'rows_pushed' => $destination->rows_pushed + $rows - $rejected, 'bytes_pushed' => $destination->bytes_pushed + $result['bytes'],
+            'consecutive_failures' => 0,
+            'last_error' => $rejected > 0 ? mb_substr("The receiver rejected {$rejected} rows".($result['message'] ? ": {$result['message']}" : '.'), 0, 500) : null,
+        ]);
+    }
+
+    /** Whether the administrator switches allow this kind of destination. */
+    public static function allowed(string $kind, PlatformSettings $settings): bool
+    {
+        return $settings->get('log_push', 'domain_user_log_push') === true && ($kind !== 'otlp' || $settings->get('log_push', 'otlp_export') === true);
+    }
+
+    /** A destination pushes only while the administrator switches allow it and it is active. */
     public static function mayPush(LogPushDestination $destination, PlatformSettings $settings): bool
     {
-        return $destination->status === 'active' && $settings->get('log_push', 'domain_user_log_push') === true;
+        return $destination->status === 'active' && self::allowed($destination->kind, $settings);
     }
 
     /** @param list<array<string, mixed>> $rows */
@@ -169,8 +238,9 @@ class PushDomainLogs implements ShouldBeUnique, ShouldQueue
         $failures = $destination->consecutive_failures + 1;
         $destination->forceFill([
             'consecutive_failures' => $failures, 'failures_total' => $destination->failures_total + 1, 'last_error' => mb_substr($exception->getMessage(), 0, 500),
-            // Backoff doubles from one minute up to thirty, and the cursor stays where the last accepted batch left it.
-            'next_run_at' => $now->addSeconds(min(1800, 60 * (2 ** min($failures - 1, 5)))),
+            // Backoff doubles from one minute up to thirty, and the cursor stays where the last accepted batch left it. A receiver
+            // that asks for a longer wait gets it, up to one hour.
+            'next_run_at' => $now->addSeconds(max(min(1800, 60 * (2 ** min($failures - 1, 5))), $exception instanceof OtlpFailure ? min(3600, (int) $exception->retryAfter) : 0)),
         ])->save();
         if ($failures === $settings->integer('log_push', 'failure_notify_after')) {
             EventPublisher::publish('log_push.failing', $destination->domain, "Log push is failing for {$destination->domain->name}", "{$destination->name}: ".mb_substr($exception->getMessage(), 0, 200));

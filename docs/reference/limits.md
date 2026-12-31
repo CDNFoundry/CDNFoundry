@@ -28,12 +28,13 @@ their documented bounds. The per-user and per-domain caps are under
 | Edge manifest | 500 artifacts |
 | Full edge snapshot | 100,000 domain artifacts, 96 MiB response |
 | BIND import | 1 MiB and 5,000 records |
-| DNS records | 10,000 per domain and 1,000 proxied per domain, lower with `dns_records_per_domain` and `proxied_records_per_domain` |
+| DNS records | 10,000 per domain and 1,000 proxied per domain, lower with `dns_records_per_domain` and `proxied_records_per_domain`. A [wildcard record](dns-records.md#wildcard-records) counts as one |
 | Domains | 100 per domain user, 20 of them unverified, set with `domains_per_user` and `pending_domains_per_user` |
 | API writes to one domain | 120 a minute across every user and token, set with `domain_changes_per_minute` |
 | Asynchronous import threshold | over 64 KiB or over 100 physical lines |
 | URL purge | 100 URLs, 2,048 characters each, 128 KiB payload |
 | Cache key | 128 query arguments; none is cached beyond that |
+| [Regional cache tier](../operations/cache-tier.md) | 32 regions, 8 hosts per region |
 | Request rules | 50 per type per domain (lower with `request_rules_per_type`), 5 conditions per rule, 10 header changes per rule, 50 header changes per request; ignored cookie names 32 |
 | Persisted URL purges per PoP (purge tasks) | 50,000 keys, kept one year |
 | URL purge markers per PoP ([purge log](../architecture/change-log.md#the-purge-log)) | 4,000,000, kept 367 days; beyond it the oldest quarter becomes a floor that makes older cached objects misses |
@@ -41,11 +42,18 @@ their documented bounds. The per-user and per-domain caps are under
 | Purge log cache on a hub | 64 MiB in memory |
 | Outstanding purges (pending or running) | 1,000 per domain |
 | Platform rulesets | 10 rulesets, 100 rules per ruleset, 500 listed domains per ruleset |
-| Rule presets | 50 user agents, 50 file extensions, and 48 allowed referer hosts per domain |
+| Firewall presets | 50 user agents, 50 file extensions, 48 allowed referer hosts, and 20 paths in each path preset per domain |
 | Managed WAF adjustments | 100 disabled rules and 100 log-only rules per domain, from the pinned ruleset's catalog |
 | Upload scanning | 10 paths per domain; 50 files and 8 MiB per request; 8 concurrent scans per cell, 4 per domain |
 | Security rules | 1,000 per domain (lower with `security_rules_per_domain`), 500 per import, 5 conditions per rule, 100 values per list condition, 20 rate-limit rules (ceiling 50) |
 | Usage export | 10,000 rows |
+| Investigate | 20 searches per user per minute (setting), ranges up to 7 days, 4 s shared by the stored-event parts of one report, 50 requests in a report, 100,000 IP list entries and 2,000 rules compared |
+| Investigate summary | The last 24 hours, compared with the day before. Five values in each table, 4 s shared by its queries, an answer kept 60 s for each set of domains (15 s when a part is missing). It does not count as a search |
+| Outside domain lookup | 5 per user per minute (setting), 30 for the platform; one at a time on the platform, about 30 s for each, at most 2 minutes of waiting; 10 certificates; a 2 MB certificate answer |
+| Internet Intelligence | 50 watched targets, 1 to 6 edges for each (3), one round every 15 minutes at most; 10 lookups and measurements per administrator per minute (setting) |
+| A measurement | One at a time on each edge with at most 8 waiting up to 30 s, 45 s in all; 10 pings, 5 connections, 30 routers. An answer that is not there after 4 minutes counts as missing |
+| Public routing and registry sources | 500 questions a day for the platform (setting, at most 1,000), at most 5 for one reading of a target, 10 s and 4 MB for each answer. Routing is read hourly, or less often so that watched targets use at most 80 % of the day's questions |
+| Public threat lists | Download: 60 s; 8 MB for Tor and DROP, 32 MB per Phishing.Database file; at most 1,500,000 entries per list |
 | Request log export | 100,000 requests and about 64 MiB per file; one unfinished export per account; 2 GiB for all stored files; files kept 24 hours |
 | TLS upload | 16 KiB leaf, 64 KiB chain, 16 KiB key. Keys: RSA 2048 to 4096 bits, or EC P-256 or P-384 |
 
@@ -66,7 +74,7 @@ their documented bounds. The per-user and per-domain caps are under
 
 Fleet-wide and pool-wide edge reconciliation runs on `bulk_maintenance`; a single domain's change runs on `edge`, and so does the change log publisher. A platform-wide recompile of the change log runs on `change_log_recompile`, which no other work uses. A lane is degraded when it holds more than 1,000 jobs or its oldest waiting job is older than 15 minutes; `change_log_recompile` queues one job per chunk, so it has no depth bound and is degraded only when a chunk has waited more than an hour. `CDNFoundryQueueBacklog` uses the same bounds. Request log exports run one at a time on `log_exports`, so a long export never delays maintenance work. A service pool policy change waits up to 30 minutes for edge acknowledgements.
 
-All lanes run in one Horizon container, limited to 1.5 GiB (`HORIZON_MEMORY`).
+All lanes run in one Horizon container, limited to 3 GiB (`HORIZON_MEMORY`). Its idle workers use about 1.9 GiB on a control node, and about 2.1 GiB with application nodes.
 
 Health marks a queue degraded when its depth is above 1,000 or its oldest job is older than 900 seconds.
 
@@ -83,6 +91,9 @@ Health marks a queue degraded when its depth is above 1,000 or its oldest job is
 | Distributed store size | At least 3 enabled object-store nodes and 2 nodes in the balancer; 3 or 5 Raft masters |
 | Balancer | 256 MiB; a request body up to 32 MiB is buffered so a failed node can be retried; retries for up to 20 s; health check every 3 s with a 2 s timeout |
 | Publisher | One at a time, on the `edge` lane |
+| Full snapshot | At most every 6 hours or after 10,000 entries (`change_log.snapshot`), parts of 5,000 objects, the newest 2 kept. One job, 3 tries, on the `change_log_recompile` lane |
+| Retention | 3 revisions of each object; 1,000 rows a statement and 200 statements a run; nothing a host heard from in the last 7 days has not read (`change_log.retention`) |
+| Snapshot parts a reader accepts | 4,096 |
 | Recompile chunk | 1,000 domains by default, 500 to 2,000 (**Recompile chunk (domains)** in the Change log settings); one job each, 3 tries, on the `change_log_recompile` lane |
 | Rows in one multi-row append statement | 1,000 |
 | Domains appended under one hold of the writer lock by a recompile | 250 |
@@ -104,6 +115,61 @@ These bounds apply when `EDGE_STORE_FROM_CHANGE_LOG` is on.
 | Retry of a segment that does not follow the applied position | After 30 seconds, doubling to 5 minutes |
 | Samples of a difference in the heartbeat | 5, each at most 300 characters; the rejection text at most 500 |
 | A difference counts as one after | 30 seconds, while the log is fully applied |
+
+## Verified crawlers
+
+| Limit | Value |
+| --- | --- |
+| One downloaded address file | 1 MiB, 5,000 networks, 10 seconds, no redirects |
+| Widest network accepted | IPv4 `/12`, IPv6 `/24`; a private or reserved network refuses the whole file |
+| Sudden size change that is refused | Under half or over twice the networks (by more than 10), or under a quarter or over four times the IPv4 addresses |
+| Data set on an edge | One signed document, at most 16 crawlers and 20,000 networks |
+| Download | Every six hours, on the `bulk_maintenance` queue; edges ask for the data set once a minute |
+| User agent read for a crawler name | The first 512 bytes |
+
+See [Verified crawlers](../guides/security.md#verified-crawlers).
+
+## Listed networks
+
+| Limit | Value |
+| --- | --- |
+| Networks of one list on an edge | 10,000; a larger download is refused and the last good list stays |
+| Lists in one data set | 4 |
+| Delivery | One signed document; edges ask for it once a minute |
+| Change of a protected address, such as a new edge | Leaves the list within 5 minutes |
+| A list stops matching | When it is older than the stale threshold, rounded up to whole days, plus the rest of that day |
+
+See [Listed networks](../guides/security.md#listed-networks).
+
+## Virtual patches
+
+| Limit | Value |
+| --- | --- |
+| Data set in an edge image | At most 256 KiB and 500 patches; a patch has at most 8 alternatives of 12 conditions |
+| Values read from one query or body | At most 1,000 |
+| Nesting read in a JSON body | 32 levels |
+| Request headers read | The first 200 |
+| Body inspected | Complete, not compressed, and within the domain's WAF body limit, at most 1 MiB |
+
+See [Virtual patches](../guides/security.md#virtual-patches).
+
+## Origin pools
+
+| Limit | Value |
+| --- | --- |
+| Pools per domain, pools per record, origins per pool | 10, 4, 8 |
+| Health checks per edge cell | 256 distinct checks |
+| Distinct checks of one address and port per cell | 4, however many domains use it |
+| Checks running at once per cell | 8 |
+| One check | 3 seconds for each of connect, send and read |
+| A check stays registered after the last request | 10 minutes |
+| Failed requests that leave an origin out without a health check | 3 in a row, for 30 seconds |
+
+Domains that share an origin and use the same check share one check in a cell. Each
+cell of an edge host checks on its own, so an origin receives at most one check per
+interval from each cell that serves it. An origin past a limit is not checked and
+counts as healthy. Checks run in rounds, so origins that do not answer make a round
+longer and a check can run later than its interval. See [Origin pools](../guides/proxy-and-origins.md#origin-pools).
 
 ## Regional hubs
 
@@ -167,6 +233,8 @@ Measured on a staging fleet from one client address:
 | A request whose body is not complete within the maximum request seconds, for example one sent a byte at a time | `408` with the reason `request_duration_exceeded`. |
 | One header field above 8 KB on HTTP/1.1, or about 16 KB on HTTP/2, or more than about 32 KB of headers in total | HTTP/1.1: `400`. HTTP/2: the connection is closed without a status. A request line above 8 KB answers `414`. |
 | Many concurrent uncached requests to a slow origin | `504` after the origin timeout; the cell stays up and cached objects keep answering. |
+
+**A site behind another proxy.** When a domain has trusted proxy networks and a request comes from one of them, the request and connection limits count the visitor in `X-Forwarded-For`, not the proxy. For example, a second CDN in front of your site sends 500 visitors through one address. Without its networks in the domain's trusted proxies, those visitors share one allowance and get `503`. With them, each visitor has their own. A client outside the trusted networks cannot use the header to get a new allowance. The gateway's limits on TLS connections and handshakes still count the proxy's address, because the gateway does not read HTTP headers.
 
 ## Runtime store
 
@@ -237,11 +305,12 @@ objects until it fits.
 | --- | --- |
 | Aggregate query range | 90 days |
 | Raw query range | 24 hours |
-| Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log reads events across domains |
+| Raw event reads | One domain at a time (paths, user agents, response time by path, event-level diagnosis); only the request log and Investigate read events across domains |
 | Metrics gauge snapshot | Rebuilt every minute; a scrape runs no database query |
 | Domains in one Analytics or log view | 5,000 |
-| Vector batch, request and DNS sinks | 1,000 events or 2 seconds |
-| Vector batch, security sink | 500 events or 1 second |
+| Response time card and API | 3 seconds for each query, 4 seconds for the card; a large view over weeks can exceed it (see [response time](../guides/analytics.md#response-time)) |
+| Vector batch, request and DNS sinks | 1,000 events or 10 seconds, whichever comes first |
+| Vector batch, security sink | 500 events or 10 seconds, whichever comes first |
 | Vector disk buffer, request sink | 1 GiB |
 | Vector disk buffer, security and DNS sinks | 256 MiB each |
 | Vector buffer when full | Drops the newest events; serving never stops |
@@ -254,6 +323,9 @@ objects until it fits.
 | Domains with their own [usage counters](../guides/edges.md#usage-counters) in one cell, until it restarts | 20,000; further domains are counted as unattributed |
 | Usage counter memory of one cell | 24 MiB for counters and 16 MiB for closed buckets, fixed |
 | Usage report request from an edge | At most 24 reports, and about 1 MiB unless one report alone is larger; the control plane accepts 4 MiB |
+| [Log push](../guides/log-push.md) destinations per domain | 2 by default, set by the administrator |
+| Log push batch | 1,000 to 50,000 rows as set; an OTLP request holds at most 5,000 log records |
+| Custom headers of an OTLP destination | 10, each value up to 2,048 printable ASCII characters |
 | Raw event TTL | 7 days |
 | Hourly aggregate TTL | 400 days |
 | Daily aggregate TTL | 3 years |
