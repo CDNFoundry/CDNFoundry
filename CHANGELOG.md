@@ -70,6 +70,13 @@ single source of truth; `make version-check` enforces it.
   routed, with the RPKI state. An incident keeps what was measured apart from the likely cause. Registry entries are looked up
   on request. It needs the origin check worker on an edge, which Fleet now also keeps for this. A new installation starts with it on; an upgrade leaves it off.
   See [Internet Intelligence](docs/guides/internet-intelligence.md).
+- **Error pages in the visitor's language.** The pages the edge writes itself, and the browser check, can use the language of the
+  visitor's country. Every country has one, among 59 languages, also from right to left. An administrator sets the default for the
+  platform, English at first, and each domain can choose for itself. See
+  [Show the pages in the visitor's language](docs/guides/proxy-and-origins.md#show-the-pages-in-the-visitor-s-language).
+- **More presets for firewall and request rules.** Five new firewall presets block probes for secret files such as `/.env`, open private
+  pages only to your addresses, allow or block countries, limit sign-in attempts, and limit requests per visitor. A new header preset keeps
+  a staging hostname out of search engines. Each writes ordinary rules that you can change. See [Presets](docs/guides/security.md#presets).
 - **Origin pools (load balancing).** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
   leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
   pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice
@@ -124,6 +131,9 @@ single source of truth; `make version-check` enforces it.
 - **A public webhook or S3 address must use HTTPS.** Plain HTTP works only for a private address that the administrator allowed.
 - **A proxy in front of the control plane must send `X-Forwarded-For`** when management networks are set. An administrator request with
   another forwarding header but no valid client address is refused. See [Hardening](docs/security/hardening.md).
+- **Clearer pages for visitors.** The pages the edge writes itself, such as `403` and `503`, and the browser check have a new look in
+  light and dark. They show the site's name, the visitor's own IP address, the time and the reference. The browser check now says **Please be patient**.
+  See [Pages the edge writes itself](docs/guides/proxy-and-origins.md#pages-the-edge-writes-itself).
 - **A cached request costs an edge less CPU.** More of the request path now runs as compiled code, because a few inline callbacks
   were moved out of it and each worker raises the limits of the Lua compiler. Behaviour, headers and logs are unchanged. In a
   local comparison on a shared host a cached 10 KB request used about 15 % less cell CPU. One worker's compiled code stays within
@@ -134,6 +144,9 @@ single source of truth; `make version-check` enforces it.
 - **An edge takes new configuration while a domain changes its cell.** When a cell was missing for a moment, for example while the
   containers of an edge restarted, a domain changed in that moment got another cell. The edge then refused every new configuration.
   It now sends the domain to one cell until the move is done, and a cell that is missing for less than three minutes keeps its domains.
+- **Down times of an origin line up.** Every duration in **Origin health** has the same form and stays on one line, such as `26 min 42 s`.
+  The list says that only the last 10 are kept.
+- **The reference on a `503` of a busy origin is the right one.** It named the cell's internal request, so a search in the logs found nothing.
 - **Origin checks work on an edge installed without Fleet.** The edge agent looked for the check worker only when `EDGE_PROBE_SOCKET`
   was set, which the manual guide did not say. The path is now the default.
 - **The Paths tab of Response time says why it has no data** when the time range or the number of domains does not allow it, instead of
