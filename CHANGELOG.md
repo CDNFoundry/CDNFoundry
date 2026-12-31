@@ -97,6 +97,7 @@ single source of truth; `make version-check` enforces it.
 - **Response times of long ranges and many domains.** They are kept as counts of requests per time step instead of percentile states,
   so a range of 30 days over 5,000 domains answers where it timed out before. A percentile is now up to about 10 % off. Days from
   before the upgrade keep their old form. See [Response time](docs/guides/analytics.md#response-time).
+- **The Topology page opens faster with many PoPs.** With 200 PoPs its own part of the work took 65 instead of 160 ms in our test.
 - **A firewall rule shows what it does now**: **Enforcing**, **Shadow**, **Record only**, **Enabled**, **Ended** or **Disabled**, and the
   rollout of a platform rule says on which domains it acts. See [Security and access](docs/handbook/admin/security-and-access.md).
 - **A reported script is acknowledged, not approved.** The review never allowed or blocked anything, and the new word says so. The
