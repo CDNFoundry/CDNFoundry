@@ -61,6 +61,7 @@ Some errors have a more specific code:
 | ---: | --- | --- |
 | 401 | `otp_required` | The account uses two-factor login and the login request had no authenticator code |
 | 403 | `account_disabled` | The account is disabled |
+| 403 | `network_not_allowed` | The request came from outside the [management networks](../../security/hardening.md#management-networks) |
 | 403 | `token_scope_exceeded` | The API token is not allowed to do this |
 | 403 | `confirmation_required` | A [dangerous action](../../guides/account-protection.md#confirm-it-is-you) needs your password or code again; `details.action` names it. Send it to `POST /api/me/confirm`, then repeat the request |
 | 403 | `token_action_closed` | API tokens may not run dangerous actions on this platform; do it in the panel |
@@ -81,6 +82,7 @@ Some errors have a more specific code:
 | 409 | `update_already_open` | The component already has an unfinished update request |
 | 409 | `update_not_cancellable` | Only a waiting or failed update request can be cancelled |
 | 409 | `upload_scan_capability_in_use` | Domains use upload scanning and no other pool can host them; `details.domains` counts them |
+| 409 | `crawlers_unavailable` | The administrator has not turned on [verified crawlers](../../guides/security.md#verified-crawlers) |
 | 409 | `waf_exclusions_unavailable` | Creating a WAF exclusion is not available yet |
 | 422 | `invalid_idempotency_key` | The `Idempotency-Key` is not a UUID |
 | 503 | `analytics_unavailable` | ClickHouse is not reachable for an analytics or log query |

@@ -44,7 +44,7 @@ alerts such as a stale edge heartbeat never reach a domain user.
 | Certificate expiring | A certificate is inside the expiry alert window |
 | Domain verified | The nameservers were verified and the domain became active |
 | DNS deployment failed | A zone reconciliation used its whole retry budget |
-| Incident profile started or ended | A domain's [incident profile](incident-response.md#under-attack-mode-on-a-domain) turned on or off |
+| Incident profile started, Incident profile ended | A domain's [incident profile](incident-response.md#under-attack-mode-on-a-domain) turned on or off |
 | Security state changed | The automatic security state of a domain changed |
 | Origin errors above threshold | Origin errors reached the platform threshold over five minutes |
 | Server errors jumped | The share of 5xx responses over five minutes reached the threshold and at least doubled against the hour before. One notification, and none again while it lasts |
