@@ -7,7 +7,7 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
-## [2.12.0] - 2026-12-26
+## [2.12.0] - 2026-12-31
 
 ### Added
 
