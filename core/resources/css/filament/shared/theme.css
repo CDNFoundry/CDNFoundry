@@ -1030,6 +1030,11 @@ body,
     text-align: start;
 }
 
+.fi-ta-table.cdn-stacked :is(ul.fi-ta-text-has-badges, .fi-ta-text-has-badges ul) {
+    flex-wrap: wrap;
+    row-gap: var(--cdn-space-1);
+}
+
 .fi-ta-table.cdn-stacked .fi-ta-actions {
     flex-wrap: wrap;
     justify-content: flex-start;

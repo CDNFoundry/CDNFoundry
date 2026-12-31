@@ -131,20 +131,13 @@ class RequestRulesRelationManager extends RelationManager
         $noun = RequestRuleData::TYPE_NOUNS[$type];
 
         return $table->columns([
-            TextColumn::make('priority')->label(FilamentHelp::label('Order', self::ORDER_HELP[$type]))->numeric()->sortable()->visibleFrom('md'),
-            TextColumn::make('mobile_rule')->label('Rule')->hiddenFrom('md')->listWithLineBreaks()->limit(24)
-                ->state(fn (RequestRule $record): array => [
-                    $record->name ?? RequestRuleData::describeConditions($record->type, $record->conditions, $record->action),
-                    RequestRuleData::describeAction($record->type, $record->action),
-                ])
-                ->tooltip(fn (TextColumn $column): ?string => collect($column->getState())->contains(fn (string $value): bool => mb_strlen($value) > 24)
-                    ? implode("\n", $column->getState()) : null),
+            TextColumn::make('priority')->label(FilamentHelp::label('Order', self::ORDER_HELP[$type]))->numeric()->sortable(),
             TextColumn::make('name')->label('Rule')
                 ->state(fn (RequestRule $record): string => $record->name ?? RequestRuleData::describeConditions($record->type, $record->conditions, $record->action))
                 ->description(fn (RequestRule $record): ?string => $record->name === null ? null : RequestRuleData::describeConditions($record->type, $record->conditions, $record->action))
-                ->wrap()->visibleFrom('md'),
+                ->wrap(),
             TextColumn::make('action')->label('Action')
-                ->state(fn (RequestRule $record): string => RequestRuleData::describeAction($record->type, $record->action))->wrap()->visibleFrom('md'),
+                ->state(fn (RequestRule $record): string => RequestRuleData::describeAction($record->type, $record->action))->wrap(),
             TextColumn::make('enabled')->label('State')->badge()
                 ->formatStateUsing(fn (bool $state): string => $state ? 'Enabled' : 'Disabled')
                 ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
