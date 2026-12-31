@@ -317,7 +317,9 @@ class FleetEngine:
         target = self.targets(state).get(control)
         if target is None:
             raise ValidationError(f"{control}: store SSH access before checking origin probe policy")
-        expression = 'echo App\\Support\\OriginMonitoring::manualAllowed() ? "allowed\\n" : "disabled\\n";'
+        # A control plane of an earlier release has no workerNeeded(), and is asked in the middle of its own upgrade too.
+        expression = ('$policy = App\\Support\\OriginMonitoring::class; '
+                      'echo (method_exists($policy, "workerNeeded") ? $policy::workerNeeded() : $policy::manualAllowed()) ? "allowed\\n" : "disabled\\n";')
         read_answer = ""
 
         def read() -> tuple[bool, str]:

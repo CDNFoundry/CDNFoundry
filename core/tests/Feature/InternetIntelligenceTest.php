@@ -24,6 +24,7 @@ use App\Support\Internet\PublicSourceException;
 use App\Support\Internet\RouteObserver;
 use App\Support\Internet\RoutingSources;
 use App\Support\OriginData;
+use App\Support\OriginMonitoring;
 use App\Support\PlatformSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -471,6 +472,15 @@ class InternetIntelligenceTest extends TestCase
         $this->assertTrue($edge->refresh()->capacity['network_measurements']);
         $this->withHeaders($this->identity($edge))->postJson('/edge/v1/heartbeat', $heartbeat)->assertSuccessful();
         $this->assertFalse($edge->refresh()->capacity['network_measurements']);
+    }
+
+    public function test_fleet_keeps_the_worker_that_measures_while_origin_monitoring_is_off(): void
+    {
+        $this->assertFalse(OriginMonitoring::manualAllowed());
+        $this->assertTrue(OriginMonitoring::workerNeeded());
+
+        $this->settings(['enabled' => false]);
+        $this->assertFalse(OriginMonitoring::workerNeeded());
     }
 
     private function settings(array $values): void
