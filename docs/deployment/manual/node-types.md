@@ -325,7 +325,7 @@ Turn failover on in this order, after a [backup](maintain.md#back-up). Stop `con
 4. Control node: `dc stop control-db` with the file not yet changed, then `dc --profile database-member up -d --no-deps database-member`. Add the override, then `dc --profile control up -d --no-deps --wait control-db`. Writes stop for this restart. The data stays in the `control-db` volume.
 5. Standby: `dc --profile database-member up -d --no-deps database-member`. It copies the database by itself.
 
-**Check:** `dc --profile database-member exec database-member patronictl -c /etc/patroni.yml list` shows one `Leader` and one `Sync Standby` in state `streaming`. A planned switch is `patronictl ... switchover`. Turning failover off by hand means stopping the router and members on every host, removing the override, and starting `control-db` again on the control node's volume; follow the steps Fleet's `database disable` describes in [database failover](../../operations/database-failover.md#change-the-cluster) with a current backup.
+**Check:** `dc --profile database-member exec database-member /opt/patroni/bin/patronictl -c /etc/patroni.yml list` shows one `Leader` and one `Sync Standby` in state `streaming`. A planned switch is `/opt/patroni/bin/patronictl ... switchover`. Turning failover off by hand means stopping the router and members on every host, removing the override, and starting `control-db` again on the control node's volume; follow the steps Fleet's `database disable` describes in [database failover](../../operations/database-failover.md#change-the-cluster) with a current backup.
 
 ## DNS {#dns}
 
