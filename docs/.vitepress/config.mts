@@ -144,6 +144,7 @@ const handbook = [
       { text: 'Overview, operations, assistant', link: '/handbook/admin/overview-and-operations' },
       { text: 'Domains', link: '/handbook/admin/domains' },
       { text: 'Monitoring', link: '/handbook/admin/monitoring' },
+      { text: 'Internet', link: '/handbook/admin/internet' },
       { text: 'Infrastructure', link: '/handbook/admin/infrastructure' },
       { text: 'Security and access', link: '/handbook/admin/security-and-access' },
       { text: 'Settings', link: '/handbook/admin/settings' }
@@ -187,6 +188,7 @@ const guides = [
       { text: 'Analytics and usage', link: '/guides/analytics' },
       { text: 'Request logs', link: '/guides/logs' },
       { text: 'Investigate', link: '/guides/investigate' },
+      { text: 'Internet Intelligence', link: '/guides/internet-intelligence' },
       { text: 'Notifications', link: '/guides/notifications' },
       { text: 'Log push', link: '/guides/log-push' },
       { text: 'Connect OpenTelemetry tools', link: '/guides/opentelemetry' },

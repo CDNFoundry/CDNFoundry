@@ -432,6 +432,8 @@ different menus. Check the condition before you suspect a fault:
 | **Investigate** in either panel | **Platform settings → Investigate** is on |
 | **Look up** on an Investigate report | Outside domain lookups are on, and the report is about a domain or a URL |
 | **Block**, **Challenge**, or **Add to IP list** on Investigate | The searched value can be used in a rule: an address, network or AS number, or a URL of a domain you manage. **Add to IP list** takes only an address or network |
+| The **Internet** group in the admin menu | **Platform settings → Internet Intelligence** is on |
+| **Look up** on **Look up and measure**, and **Read routing now** on a network or an AS number | **Read public routing and registry data** is on. See [No edge measures](../guides/internet-intelligence.md#no-edge-measures) when **Measure** gives no result |
 | **Public threat lists** on an Investigate report | A list that covers the searched kind of value is on |
 | **Origin pools** tab on a domain | **Platform settings → Origin load balancing** is on, or the domain still has a pool |
 | **Load balancing** on a proxied record | The domain has a pool and pools are offered, or the record still uses pools |

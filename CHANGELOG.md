@@ -65,6 +65,11 @@ single source of truth; `make version-check` enforces it.
   domains for a network or an AS number over 7 days. For that, new request events are also stored in two sorted copies, which
   makes them about two thirds larger on disk, also while the page is off. In both panels. On in a new installation; an upgrade leaves it off.
   See [Investigate](docs/guides/investigate.md).
+- **Internet Intelligence.** Administrators can watch host names, addresses, networks and AS numbers. The edges measure them with ping,
+  TCP, path, path MTU, DNS, HTTP and TLS over IPv4 and IPv6, and two public collections (RIPE RIS and RouteViews) show how they are
+  routed, with the RPKI state. An incident keeps what was measured apart from the likely cause. Registry entries are looked up
+  on request. It needs the origin check worker on an edge, which Fleet now also keeps for this. Off by default.
+  See [Internet Intelligence](docs/guides/internet-intelligence.md).
 - **Origin pools.** A proxied hostname can spread requests over several origins by weight, pick a pool by country or continent,
   leave out failed origins with health checks, prefer the fastest one, and keep a visitor on one origin. Requests that pass a
   pool which cannot serve appear in Origin health and raise the failover alert. A proxy rollback restores each record's choice

@@ -55,7 +55,10 @@ processes. Telemetry leaves your fleet only through a destination you turn on, s
 as a log push destination or the panel assistant's model provider. See
 [What leaves the platform](../guides/assistant.md#data). If you turn on
 outside lookups for [Investigate](../guides/investigate.md#look-up-a-domain-outside-the-platform),
-the domain name a user asks about is sent to DNS, its registry and crt.sh.
+the domain name a user asks about is sent to DNS, its registry and crt.sh. If you turn on
+public sources for [Internet Intelligence](../guides/internet-intelligence.md#what-leaves-the-platform),
+the addresses, networks and names that administrators watch or look up are sent to RIPEstat,
+RouteViews, IANA and the registries. Visitor addresses are not.
 
 - **Minimisation.** Vector removes authorization headers, cookies, and request
   bodies from telemetry. Edge events also lose the query string and the referrer.

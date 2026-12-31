@@ -153,6 +153,10 @@ worker observation. The schema expansion starts existing edges with no worker
 evidence. These observations do not themselves change the domain's origin,
 serving placement, passive health, or failover state.
 
+The heartbeat's `capacity.network_measurements` is true while the worker can take
+the `network_measurement` tasks of [Internet Intelligence](../../guides/internet-intelligence.md).
+The control plane sends those tasks only to such edges.
+
 Each newly dispatched origin-test task carries `address_family` (`4` or `6`)
 inside its signed lease. The complete approved DNS answer set remains in
 `addresses`: the worker revalidates every fresh answer, including the other
@@ -229,7 +233,7 @@ count toward a state change.
 
 ## Task contract
 
-Current tasks cover origin tests, DNS probes, cache purge, cell
+Current tasks cover origin tests, network measurements, DNS probes, cache purge, cell
 drain, undrain and restart, emergency controls, and runtime upgrades. The agent checks target ownership, sends token-protected
 internal control requests, persists drain/emergency state, and reports stable
 failure reasons such as `cell_not_found`, `control_request_failed`,

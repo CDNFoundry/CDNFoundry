@@ -22,7 +22,7 @@ For example, you want alerts in your own chat service: you add a notification ch
 The page lists its groups on the left (**Setting categories**): Display,
 Operations and recovery, Telemetry retention and privacy, Certificates, Observability links,
 Domain monitoring, DNS lifecycle, Configuration history, Notifications, DNS
-records, Request logs, Investigate, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
+records, Request logs, Investigate, Internet Intelligence, Public threat lists, Log push, Account limits, Account protection, API rate limits, Edge runtime, Change log, Purge log, Origin destination safety,
 Active origin monitoring, Verified crawlers, Virtual patches, Origin load balancing, Public response headers, and Proxy defaults. **Search
 settings** finds a field by name.
 
@@ -124,6 +124,8 @@ OpenTelemetry switch adds that destination type there, and
 domain-user channels under **Notifications** show the **Notifications** page.
 **Investigate** shows the **Investigate** page in both panels, and **Public
 threat lists** labels its results. See [Investigate](../../guides/investigate.md).
+**Internet Intelligence** adds the **Internet** group to the admin menu. See
+[Internet screens](internet.md).
 Every field, its default, its limits, and its effect:
 [Platform settings reference](../../reference/platform-settings.md).
 

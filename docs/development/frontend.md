@@ -17,10 +17,10 @@ The frontend is Filament inside the Laravel monolith. It has no second SPA and n
 
 | Path | Audience | Navigation |
 | --- | --- | --- |
-| `/admin` | administrators | Overview, Domains, Operations, and Assistant at the top, then the collapsible groups Monitoring, Infrastructure, Security and access, and Settings (built in `AdminNavigation`) |
+| `/admin` | administrators | Overview, Domains, Operations, and Assistant at the top, then the collapsible groups Monitoring, Internet (while Internet Intelligence is on), Infrastructure, Security and access, and Settings (built in `AdminNavigation`) |
 | `/app` | assigned domain users | Domains, Observe, Account |
 
-The administrator panel has these screens: overview, domains, operations, assistant, traffic analytics, request logs, edges and cells, service pools, DNS primary, system DNS identity, users, platform rulesets, security updates, API tokens, audit logs, platform settings, assistant settings, notifications, first-run setup, and profile. The [Admin handbook](../handbook/admin/index.md) describes each one.
+The administrator panel has these screens: overview, domains, operations, assistant, traffic analytics, request logs, the six Internet Intelligence screens, edges and cells, service pools, DNS primary, system DNS identity, users, platform rulesets, security updates, API tokens, audit logs, platform settings, assistant settings, notifications, first-run setup, and profile. The [Admin handbook](../handbook/admin/index.md) describes each one.
 
 The `/admin` landing page is a full-width operations overview built from independent Filament widgets that poll on their own. Its compact investigation section spans the whole dashboard width. Filters persist in the URL, and charts use Filament's bundled Chart.js integration. See [Laravel operations dashboard](../operations/laravel-operations-dashboard.md) for data sources, cache keys, refresh intervals, failure behavior, and the performance budget.
 
@@ -82,7 +82,7 @@ The panels use the Kumo design language (the design system behind `kumo`, MIT), 
 
 ### Patterns
 
-- **Shell:** the canvas background, the sidebar on it, and the page in one base panel with a line ring. Global search opens with Ctrl+K or Cmd+K. In the administrator panel four screens (Overview, Domains, Operations, Assistant) sit at the top level and four groups (Monitoring, Infrastructure, Security and access, Settings) collapse; the group holding the open page expands and the others fold. The sidebar footer shows the documentation link and the version. Both panels share this through `App\Providers\Filament\PanelDesign`.
+- **Shell:** the canvas background, the sidebar on it, and the page in one base panel with a line ring. Global search opens with Ctrl+K or Cmd+K. In the administrator panel four screens (Overview, Domains, Operations, Assistant) sit at the top level and four groups (Monitoring, Infrastructure, Security and access, Settings), and Internet while that feature is on, collapse; the group holding the open page expands and the others fold. The sidebar footer shows the documentation link and the version. Both panels share this through `App\Providers\Filament\PanelDesign`.
 - **List page:** title, one description line, primary action top right, a search box, a table with status badges, and the empty state with one action. Example: `DomainResource::table()`.
 - **Detail page:** the title with a status badge and the action menus, a summary (the state of each part in a word with a colored dot and a short note, plus a small chart for the last day when the page has traffic), a "Needs attention" box that lists only problems and disappears when there are none, one row of quick-action buttons, and one tab row. The first tab, Overview, is two columns of compact cards (one column on phone) that leave out rows with nothing to say; the other tabs are the related tables with counts. Example: `ViewDomain`, `DomainDetailSections::overview()`, `DomainSummary`, `DomainNeedsAttention`.
 - **Create, edit, and inspect:** a form longer than a few fields opens in a right-side sheet (`->slideOver()->modalWidth(Width::TwoExtraLarge)`), single column, grouped. A form of one or two fields (purge cache, development mode) opens as a small centered dialog (`->modalWidth(Width::Medium)`). The confirm button names the action ("Purge cache", never "Submit"). Example: `ViewDomain::getHeaderActions()`, the DNS record sheet.
@@ -136,6 +136,7 @@ The specs in `tests/browser/specs`:
 | `zz-crawl.spec.ts` | Runs last. Opens every sidebar link, list record, action, and tab, and fails on any server error or uncaught JavaScript error |
 | `first-run-setup.spec.ts` | Hides the first-run wizard once the system has data |
 | `request-logs.spec.ts` | Request logs in both panels: filters, row detail, paging, the chart, and the ClickHouse outage state |
+| `internet.spec.ts` | Internet Intelligence: overview, targets, incidents, history, a measurement and a lookup. Turns the feature on with its own data, and off again |
 | `screens-rich.spec.ts` | Review screenshots, only when requested |
 | `docs-screenshots.spec.ts` | Generates the documentation screenshots |
 

@@ -60,7 +60,7 @@ CDNFoundry treats any edit made there as drift.
 | `packet-filter` | Optional, on edge and DNS hosts: attaches an XDP program that drops malformed packets and limits each source's new connections and UDP packets. See [Packet filter](../operations/fleet-engine.md#packet-filter) |
 | `upload-scanner` | Optional ClamAV daemon, one per edge host, reached by cells through a Unix socket and never published. While it is down, Block mode refuses uploads and Observe forwards them; other traffic is not affected |
 | `edge-gateway-state-init` | One-shot job that prepares the gateway's state volume before `edge-gateway` starts |
-| `origin-probe` | Optional worker (the edge-agent image with `--origin-probe-worker`) that runs the platform's active origin checks. It shares a Unix socket with `edge-agent`, joins only `egress`, and never uses serving cells or their headroom |
+| `origin-probe` | Optional worker (the edge-agent image with `--origin-probe-worker`) that runs the platform's active origin checks and the measurements of [Internet Intelligence](../guides/internet-intelligence.md). It shares a Unix socket with `edge-agent`, joins only `egress`, and never uses serving cells or their headroom |
 
 OpenResty reads certificates and domain settings from runtime JSON. It applies
 limits on requests, connections, headers, bodies, origins, and cache. A normal

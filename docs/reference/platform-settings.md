@@ -32,7 +32,7 @@ requests or scheduled work. They do not rewrite every domain.
 
 Each table below lists the field name used in the API and commands, the default,
 and the allowed range. Ranges are inclusive. The API group names are `display`,
-`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `threat_lists`, `log_push`, `revision_history`,
+`operations`, `telemetry`, `certificates`, `observability`, `dns_lifecycle`, `domain_monitoring`, `notifications`, `request_logs`, `investigate`, `internet`, `threat_lists`, `log_push`, `revision_history`,
 `dns_records`, `account_limits`, `protection`, `rate_limits`, `edge_runtime`, `origin_safety`, `proxy_defaults`, `origin_monitoring`, `crawlers`, and `public_headers`.
 
 The platform DNS zone and its nameservers have their own settings endpoint,
@@ -377,6 +377,25 @@ serving traffic.
 | `lookups_per_minute` | 5 | 1 to 30, per user; 30 for the platform as a whole |
 
 See [Investigate](../guides/investigate.md). While `enabled` is off the page is hidden and the API answers 403.
+
+## Internet Intelligence
+
+The group is `internet`.
+
+| Field | Default | Allowed |
+| --- | --- | --- |
+| `enabled` | off | on or off |
+| `public_sources` | off | on or off |
+| `probes_per_target` | 3 | 1 to 6 edges |
+| `requests_per_minute` | 10 | 1 to 60, per administrator |
+| `public_questions_per_day` | 500 | 50 to 1,000, for the platform as a whole |
+| `confirm_rounds` | 2 | 2 to 10 |
+| `retention_days` | 30 | 1 to 90 |
+
+While `enabled` is off the pages are hidden, the API answers 403 and nothing is measured. While `public_sources` is off
+nothing is asked outside the platform. `confirm_rounds` is how often in a row an edge must see a problem before an
+incident opens. `retention_days` deletes old measurements, routing changes and recovered incidents once a day; open
+incidents and the newest route of each source stay. See [Internet Intelligence](../guides/internet-intelligence.md).
 
 ## Public threat lists
 

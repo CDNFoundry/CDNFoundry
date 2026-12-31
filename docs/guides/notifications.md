@@ -53,6 +53,7 @@ alerts such as a stale edge heartbeat never reach a domain user.
 | Log push failing | A [log push](log-push.md) destination failed several deliveries in a row |
 | New script or connection seen on a page | [Client-side security](security.md#client-side-security) saw a script or connection after its baseline window |
 | Platform alert (administrators only) | Alertmanager sent an alert |
+| Internet incident (administrators only) | [Internet Intelligence](internet-intelligence.md#incidents) opened an incident for a watched target, or it recovered |
 
 ## Add a channel as an administrator
 

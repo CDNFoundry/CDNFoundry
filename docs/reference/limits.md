@@ -50,6 +50,9 @@ their documented bounds. The per-user and per-domain caps are under
 | Investigate | 20 searches per user per minute (setting), ranges up to 7 days, 4 s shared by the stored-event parts of one report, 50 requests in a report, 100,000 IP list entries and 2,000 rules compared |
 | Investigate summary | The last 24 hours, compared with the day before. Five values in each table, 4 s shared by its queries, an answer kept 60 s for each set of domains (15 s when a part is missing). It does not count as a search |
 | Outside domain lookup | 5 per user per minute (setting), 30 for the platform; one at a time on the platform, about 30 s for each, at most 2 minutes of waiting; 10 certificates; a 2 MB certificate answer |
+| Internet Intelligence | 50 watched targets, 1 to 6 edges for each (3), one round every 15 minutes at most; 10 lookups and measurements per administrator per minute (setting) |
+| A measurement | One at a time on each edge with at most 8 waiting up to 30 s, 45 s in all; 10 pings, 5 connections, 30 routers. An answer that is not there after 4 minutes counts as missing |
+| Public routing and registry sources | 500 questions a day for the platform (setting, at most 1,000), at most 5 for one reading of a target, 10 s and 4 MB for each answer. Routing is read hourly, or less often so that watched targets use at most 80 % of the day's questions |
 | Public threat lists | Download: 60 s; 8 MB for Tor and DROP, 32 MB per Phishing.Database file; at most 1,500,000 entries per list |
 | Request log export | 100,000 requests and about 64 MiB per file; one unfinished export per account; 2 GiB for all stored files; files kept 24 hours |
 | TLS upload | 16 KiB leaf, 64 KiB chain, 16 KiB key. Keys: RSA 2048 to 4096 bits, or EC P-256 or P-384 |

@@ -191,6 +191,12 @@ docker compose -f compose.dev.yml run --rm core php artisan cdnf:platform:settin
 | `cdnf:crawlers:refresh {--accept-size-change=*}` | Queues the download of the [verified crawler](../guides/security.md#verified-crawlers) address lists. Does nothing while the feature is off. `--accept-size-change` names a crawler whose much smaller or larger list you have checked; an unknown name is refused. | Every six hours |
 | `cdnf:threat-lists:update {source?} {--force}` | Queues a download of each [public threat list](../guides/investigate.md#public-threat-lists) that is on and due, or of one named source now. `--force` also accepts a list whose size changed far. Sources are `tor_exits`, `spamhaus_drop` and `phishing_database`. | Every 5 minutes |
 
+## Internet Intelligence
+
+| Command and syntax | Purpose and effects | Scheduled |
+| --- | --- | --- |
+| `cdnf:internet:run` | Queues the due measurements and routing readings of the [watched targets](../guides/internet-intelligence.md), ends measurements that no edge answered, and opens or closes incidents. While the feature is off it only ends what is still owed. | Every minute |
+
 ## TLS
 
 | Command and syntax | Purpose and effects | Scheduled |
@@ -245,6 +251,7 @@ or internal non-command work, which is intentionally not renamed here.
 | `cdnf:waf:expire-exclusions` | Every minute | Remove due WAF exclusions |
 | `cdnf:crawlers:refresh` | Every six hours | Download the verified crawler address lists |
 | `cdnf:threat-lists:update` | Every 5 minutes | Download public threat lists that are on and due |
+| `cdnf:internet:run` | Every minute | Measure and read the due watched targets, and evaluate their incidents |
 | `cdnf:usage:finalize` | Hourly at minute 20 | Queue the finalized usage hour |
 | `cdnf:usage:reconcile` | Hourly at minute 35 | Reconcile the counter and analytics usage paths |
 | `cdnf:reports:build usage` | Monthly on the 2nd at 03:40 | Build last month's usage report |
