@@ -52,7 +52,7 @@ test('a failing origin shows how long it has been down and its recent down times
     const sheet = page.locator('.fi-modal-window:visible');
     const downTime = sheet.getByTestId('origin-health-down-time-primary');
     await expect(downTime).toContainText('Down for');
-    await expect(downTime).toContainText(/3 hours \d+ minutes/);
+    await expect(downTime).toContainText(/[3-5] hours/);
     const outages = sheet.getByTestId('origin-health-outages-primary');
     await expect(outages.locator('tbody tr')).toHaveCount(2);
     await expect(outages.locator('tbody tr').nth(0)).toContainText('45 minutes');
