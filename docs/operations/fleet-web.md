@@ -67,7 +67,7 @@ held); try again when it has finished".
 
 The menu has four groups: **Set up**, **Nodes**, **Operate**, and **Security**. The icon button next to the
 **CDNFoundry Fleet** name sets the theme. Each click moves from **System** (a monitor) to **Light** (a sun) to **Dark** (a moon),
-and hovering shows the current choice. **System** follows your operating system, and the choice you make stays in this browser. On a phone the menu runs along the top and every page fits the width.
+and hovering shows the current choice. **System** follows your operating system, and the choice you make stays in this browser. On a phone the **Menu** button at the top opens the pages, and every page fits the width: a table shows one card per row.
 
 | Group | Pages |
 | --- | --- |
