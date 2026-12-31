@@ -516,8 +516,9 @@ def test_every_image_the_release_uses_comes_from_a_registry_the_run_can_read() -
     images += [found.group("image") for path in sp.DOCKERFILES if (ROOT / path).is_file()
                for found in map(sp.patch_policy.FROM_LINE.match, (ROOT / path).read_text().splitlines()) if found]
     pinned = [i for i in images if "@sha256:" in i and "$" not in i]
-    assert any(i.startswith("quay.io/") for i in pinned)
-    assert {i for i in pinned if sp.sources.split_image(i)[0] not in sp.sources.Registry.TOKENS} == set()
+    registries = {sp.sources.split_image(i)[0] for i in pinned}
+    assert "quay.io" in registries
+    assert registries - set(sp.sources.Registry.TOKENS) == set()
 
 
 def test_quay_is_read_with_an_anonymous_token(monkeypatch) -> None:
