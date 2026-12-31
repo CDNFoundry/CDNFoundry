@@ -32,7 +32,7 @@
                     <x-filament::input.wrapper><x-filament::input.select wire:model="scheme" data-testid="internet-scheme"><option value="https">HTTPS</option><option value="http">HTTP</option></x-filament::input.select></x-filament::input.wrapper>
                 </label>
                 <label class="cdn-internet-option"><span>Port</span>
-                    <x-filament::input.wrapper><x-filament::input type="number" min="1" max="65535" wire:model="port" class="cdn-internet-port" data-testid="internet-port" /></x-filament::input.wrapper>
+                    <x-filament::input.wrapper><x-filament::input type="number" min="1" max="65535" placeholder="443" wire:model="port" class="cdn-internet-port" data-testid="internet-port" /></x-filament::input.wrapper>
                 </label>
             </div>
             @foreach (['checks', 'port', 'scheme'] as $field)

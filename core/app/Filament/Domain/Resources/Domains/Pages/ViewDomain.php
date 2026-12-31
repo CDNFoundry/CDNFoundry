@@ -782,7 +782,7 @@ class ViewDomain extends ViewRecord
                     .'Allow rules and rules that skip managed protection also skip the patches. A patch does not replace updating your application.')
                 ->extraModalFooterActions(fn (): array => $this->turnOffAction('virtual_patches', VirtualPatchSettingsController::class, 'Virtual patches turned off', 'Turn off'))
                 ->schema([
-                    Select::make('action')->label('A match')->required()->selectablePlaceholder(false)
+                    Select::make('action')->label(FilamentHelp::label('A match', 'What happens to a request that a patch matches. Log records it in security events and lets it continue. Block, when it is offered, refuses it.'))->required()->selectablePlaceholder(false)
                         ->options(fn (): array => VirtualPatches::blockAllowed() ? ['log' => 'Log', 'block' => 'Block'] : ['log' => 'Log']),
                     CheckboxList::make('off')->label(FilamentHelp::label('Turn off patches', 'A checked patch does not run for this domain. Use it when a patch matches a normal request of your application.'))
                         ->searchable()->columns(1)->options(fn (): array => array_map(

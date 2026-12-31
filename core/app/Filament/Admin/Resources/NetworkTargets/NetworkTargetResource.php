@@ -71,10 +71,10 @@ class NetworkTargetResource extends Resource
                 ->required()->maxLength(253)->placeholder('www.example.com, 198.51.100.7, 2001:db8::/32 or AS64500')->hiddenOn('edit'),
             TextInput::make('label')->label('Name')->maxLength(80)->placeholder('Shop origin')->helperText('Shown instead of the address. Optional.'),
             Section::make('Measurements')->compact()->visible($measured)->description(fn (string $operation): ?string => $operation === 'create' ? 'Used for host names and addresses.' : null)->schema([
-                CheckboxList::make('checks')->label('Checks')->options(TargetData::CHECKS)->default(array_keys(TargetData::CHECKS))->columns(['default' => 2, 'md' => 3])->required(),
-                Select::make('scheme')->label('Protocol')->options(['https' => 'HTTPS', 'http' => 'HTTP'])->default('https')->selectablePlaceholder(false)->required()->native(false),
-                TextInput::make('port')->label(FilamentHelp::label('Port', 'Used by the TCP check and by HTTP and TLS.'))->integer()->minValue(1)->maxValue(65535)->default(443)->required(),
-                Select::make('interval_minutes')->label('Measure every')->options(TargetData::INTERVALS)->default(60)->selectablePlaceholder(false)->required()->native(false),
+                CheckboxList::make('checks')->label(FilamentHelp::label('Checks', 'Ping and TCP measure delay and loss. Path lists the routers on the way. Path MTU finds the largest packet that passes. DNS reads the name, and HTTP and TLS opens the site.'))->options(TargetData::CHECKS)->default(array_keys(TargetData::CHECKS))->columns(['default' => 2, 'md' => 3])->required(),
+                Select::make('scheme')->label(FilamentHelp::label('Protocol', 'Used by the HTTP and TLS check. With HTTP, no certificate is checked.'))->options(['https' => 'HTTPS', 'http' => 'HTTP'])->default('https')->selectablePlaceholder(false)->required()->native(false),
+                TextInput::make('port')->label(FilamentHelp::label('Port', 'Used by the TCP check and by HTTP and TLS.'))->integer()->minValue(1)->maxValue(65535)->placeholder('443')->default(443)->required(),
+                Select::make('interval_minutes')->label(FilamentHelp::label('Measure every', 'How often the edges measure this target. A shorter time finds a problem sooner and sends more test traffic.'))->options(TargetData::INTERVALS)->default(60)->selectablePlaceholder(false)->required()->native(false),
             ]),
             Section::make('Routing and alerts')->compact()->schema([
                 TagsInput::make('expected_origins')->label(FilamentHelp::label('Expected origin AS numbers', 'An incident opens when another AS number announces the network. Leave it empty to accept any.'))->placeholder('64500')->helperText('Type a number and press Enter.'),
