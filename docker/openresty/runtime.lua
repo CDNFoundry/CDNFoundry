@@ -4001,7 +4001,7 @@ function M.access()
     -- the active-request counters reliably.
     ngx.var.cdn_security_client_connection_key = client_connections and client_connection_key or ""
     ngx.var.cdn_security_domain_connection_key = domain_connection_key
-    if config.settings and config.settings.redirect_https == true and ngx.var.scheme == "http" then
+    if config.settings and config.settings.redirect_https == true and ngx.var.scheme == "http" and M.https_ready(config) then
         return ngx.redirect("https://" .. host .. ngx.var.request_uri, 308)
     end
     if config.settings and type(config.settings.http_versions) == "table" then
@@ -4290,6 +4290,15 @@ function M.cache_outcome()
     local outcome = ngx.var.cdn_cache_outcome
     if outcome ~= nil then return outcome ~= "" and outcome or nil end
     return ngx.var.upstream_cache_status
+end
+
+-- Whether a visitor of this hostname can finish a TLS handshake here, so sending them to HTTPS is safe.
+function M.https_ready(config)
+    local id = config.tls and config.tls.mode ~= "disabled" and config.tls.certificate_id
+    local certificate = id and state.certificates[id]
+    if not certificate then return false end
+    local expires = tonumber(certificate.expires_at)
+    return not expires or expires > ngx.time()
 end
 
 -- HTTP/3 follows HTTP/2: a domain that allows HTTP/2 allows it, and one limited to HTTP/1.1 refuses both.
