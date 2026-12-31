@@ -7,6 +7,8 @@ import { adminPassword, expectAccessible, settle, signIn } from './helpers';
 
 const EDGES = 200;
 const RENDER_LIMIT_MS = 1000;
+// An odd number: the median is one of the loads. One slow load of a busy machine does not decide.
+const LOADS = 5;
 
 const run = (php: string): void => {
     const output = execFileSync('docker', ['exec', '-e', 'HOME=/tmp', process.env.CDNF_BROWSER_CONTAINER ?? 'cdnfoundry-browser-app', 'php', 'artisan', 'tinker', `--execute=${php} echo 'seeded';`], { encoding: 'utf8', timeout: 120_000 });
@@ -56,12 +58,14 @@ test.describe('topology with 200 edges', () => {
         await settle(page);
 
         const timings: number[] = [];
-        for (let i = 0; i < 3; i++) {
-            await page.reload({ waitUntil: 'domcontentloaded' });
+        for (let i = 0; i < LOADS; i++) {
+            // From an empty page: a reload also counts the time the browser needs to close the previous copy of the map.
+            await page.goto('about:blank');
+            await page.goto('/admin/topology', { waitUntil: 'domcontentloaded' });
             await expect(page.getByTestId('topology-map')).toBeVisible();
             timings.push(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).domContentLoadedEventEnd));
         }
-        const median = [...timings].sort((a, b) => a - b)[1];
+        const median = [...timings].sort((a, b) => a - b)[(LOADS - 1) / 2];
         test.info().annotations.push({ type: 'render', description: `${timings.map(Math.round).join(', ')} ms, median ${Math.round(median)} ms` });
         expect(median).toBeLessThan(RENDER_LIMIT_MS);
 
