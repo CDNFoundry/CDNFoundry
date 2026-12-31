@@ -992,6 +992,28 @@ in the last 24 hours, mostly on one hostname and by one rule. They select the ad
 | Tests | PHP tests for the scope of both users, masking, the kept result, no data and a ClickHouse outage. The query cost at 10 million rows, measured with `investigate_query_cost.py`. Browser spec in both themes and sizes, with and without data, with the accessibility check. |
 | Docs | The Investigate guide, both handbooks with a picture of the page, and limits. |
 
+### FEAT-27: Internet Intelligence
+
+Status: **done** on `dev` (2026-12-31). Admitted by the owner on 2026-12-31 (GitHub issue 141). Off by default.
+Implementation: done. Documentation: done (guide, handbook page with four screenshots in both themes, settings, limits, commands).
+Automated: Go tests of each check, `InternetIntelligenceTest`, `InternetIntelligencePanelTest`. Runtime: `tests/e2e/network_measurements.py`
+measures over a routed network with IPv4 and IPv6 and PostgreSQL; on the development stack one real edge measured a public host
+and both public collections answered. Browser: `internet.spec.ts` passed in all four projects.
+Not tested: several edges in different places, IPv6 on the public Internet ([staging checks](../staging-checks.md)).
+
+| Field | Content |
+| --- | --- |
+| Requirement | An administrator sees from several places whether an address, a network or a name can be reached, how it is routed on the Internet, who holds it, and which problems were measured at the same time. |
+| Measurements | The edges measure from their existing origin check worker: ping, TCP, path, path MTU, DNS with DNSSEC, HTTP and TLS, for IPv4 and IPv6. Each result names its edge, its family, its method and its time. No shell command and no new privilege. |
+| Routing | Two independent public collections, RIPE RIS (through RIPEstat) and RouteViews, both without a key: origin AS, paths, upstreams, more specific networks, how many observers see the network, and the RPKI state with its ROAs. A change becomes an event only when the source answered completely enough; missing sight is shown as missing. |
+| Registry | RDAP of all five regional registries through the IANA lists, for addresses, networks, AS numbers and domains. |
+| Incidents | Opened from evidence of several probes or both routing sources, with the evidence, time range, recovery and a confidence. What was measured and what is concluded are shown apart. |
+| Durable state | `network_targets`, `network_measurements`, `network_routes`, `network_events`, `network_incidents`. All rows can be deleted without an effect on serving. |
+| Bounds and permissions | Administrators only. At most 50 watched targets, one measurement at a time for each edge, fixed ceilings for each check, limits for each administrator, and at most 1,000 public questions a day. Private, reserved and platform addresses are refused; a private one is allowed only for a registered target inside the private origin list. |
+| Failure | A public source that does not answer never fails a page: its age and state are shown. Nothing here is read by an edge while it serves. |
+| Tests | Go tests for each check, PHP feature tests for parsing, stale and partial sources, access, SSRF, limits and incidents, an e2e test with real probes, and browser specs. |
+| Docs | A guide, the handbook, settings, API reference, optional features, and what leaves the platform. |
+
 ## Performance and scalability programme
 
 Status: **admitted**. The owner asked for this programme on 2026-12-10 and widened it the same day: it must carry a
