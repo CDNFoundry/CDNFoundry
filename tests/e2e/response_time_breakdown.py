@@ -3,7 +3,8 @@
 
 Events with known timings go through the real materialized views into the latency rollup pair and the traffic rollups, and
 the application's own AnalyticsStore reads them back from raw events (paths), the hourly rollups, and the hourly plus daily
-rollups. Missing timings must stay out of every state and never read as 0. The development ClickHouse and databases are
+rollups. A second domain has history from before the histograms, kept as percentile states only, which must add up with the
+newer days. Missing timings must stay out of every state and never read as 0. The development ClickHouse and databases are
 never touched. Run from the repository root:
 
     python3 tests/e2e/response_time_breakdown.py
@@ -15,6 +16,10 @@ import json
 from response_time_queries import PRELUDE, isolated_store
 
 DOMAIN = 998
+OLDER = 997
+# The rollups keep a histogram whose steps are 19 percent wide, so a time reads up to about 9 percent off.
+STEP = 0.1
+MIGRATION = '2026_12_31_response_time_histograms.sql'
 
 SEED = """
 INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, event_type, server_protocol, cache_status, country, edge_id,
@@ -59,15 +64,58 @@ foreach ([null, 'HIT', 'MISS'] as $cache) {
 }
 """
 
+# Three days ago, before the histograms: 200 requests of 1 to 200 ms in total, and half of that to the first byte of the origin.
+STATES = """
+INSERT INTO cdnf.edge_traffic_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, protocol, status, requests, origin_latency_samples,
+    edge_latency_q, origin_latency_q, ttfb_q)
+SELECT toStartOfHour(now() - INTERVAL 3 DAY), {domain}, 'timing.example.test', 'SG', 'edge-1', 'MISS', 'h2', 200, 200, 200,
+    quantilesTDigestState(0.5, 0.95, 0.99)(toUInt32(number + 1)), quantilesTDigestState(0.5, 0.95, 0.99)(toUInt32(number + 1)),
+    quantilesTDigestState(0.5, 0.95, 0.99)(toUInt32(intDiv(number + 1, 2))) FROM numbers(200);
+INSERT INTO cdnf.edge_latency_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, ttfb_samples, origin_ttfb_samples, waf_samples, edge_ttfb_q, waf_q)
+SELECT toStartOfHour(now() - INTERVAL 3 DAY), {domain}, 'timing.example.test', 'SG', 'edge-1', 'MISS', 200, 200, 200,
+    quantilesTDigestState(0.5, 0.95, 0.99)(toUInt32(number + 1)), quantilesTDigestState(0.5, 0.95, 0.99)(toUInt32(1000 * (number + 1))) FROM numbers(200);
+INSERT INTO cdnf.edge_latency_daily SELECT toStartOfDay(interval_start) AS interval_start, * EXCEPT interval_start FROM cdnf.edge_latency_hourly WHERE domain_id = {domain};
+INSERT INTO cdnf.schema_migrations (name, checksum, applied_at) VALUES ('{migration}', '', now() - INTERVAL 2 DAY)
+"""
+
+OLDER_READS = r"""
+$older = $domain(%(domain)d);
+$range = ['from' => $to->subDays(6), 'to' => $to];
+echo 'RESULT ' . json_encode($store->responseTimes($older, $range)) . "\n";
+echo 'RESULT ' . json_encode($store->responseTimes($older, $range, 'country', 'waf')) . "\n";
+echo 'RESULT ' . json_encode($store->responseTimes($older, ['from' => $to->subDay(), 'to' => $to])) . "\n";
+"""
+
 
 def close(row: dict, measure: str, requests: int, median: int, tolerance: int = 1, every_percentile: bool = True) -> None:
     """The requests measured, and the median (and, for a measure that is constant, the other percentiles) within a tolerance."""
+    tolerance = max(tolerance, median * STEP)
     assert row[f'{measure}_requests'] == requests, (measure, row)
     if requests == 0:
         assert row[f'{measure}_p50_ms'] is None and row[f'{measure}_p95_ms'] is None and row[f'{measure}_p99_ms'] is None, (measure, row)
         return
     for percentile in ('p50', 'p95', 'p99') if every_percentile else ('p50',):
         assert abs(row[f'{measure}_{percentile}_ms'] - median) <= tolerance, (measure, percentile, row)
+
+
+def older(query, tinker) -> None:
+    """States from before the histograms and the histograms after them read as one: every request once, and the right percentiles."""
+    for sql in STATES.format(domain=OLDER, migration=MIGRATION).split(';'):
+        query(sql)
+    # One hour ago, 200 more requests of the same 1 to 200 ms, through the views.
+    query("INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, event_type, server_protocol, cache_status, country, edge_id, "
+          "request_time_ms, edge_ttfb_ms, upstream_connect_ms, upstream_header_ms, origin_latency_ms, waf_processing_us) "
+          f"SELECT now64(3) - INTERVAL 1 HOUR, {OLDER}, 'timing.example.test', 'GET', '/', 200, 'request', 'h2', 'MISS', 'SG', 'edge-1', "
+          "number + 1, number + 1, 0, intDiv(number + 1, 2), number + 1, 1000 * (number + 1) FROM numbers(200)")
+    long, countries, day = (json.loads(line.removeprefix('RESULT ')) for line in tinker(OLDER_READS % {'domain': OLDER}).splitlines() if line.startswith('RESULT '))
+    for rows, requests in ((long, 400), (countries, 400), (day, 200)):
+        row = rows[0]
+        for measure, half in (('total', 1), ('origin', 1), ('waf', 1), ('ttfb', 1), ('origin_ttfb', 2)):
+            if f'{measure}_requests' not in row:
+                continue
+            assert row[f'{measure}_requests'] == requests, (measure, row)
+            for percentile, value in (('p50', 100), ('p95', 190), ('p99', 198)):
+                assert abs(row[f'{measure}_{percentile}_ms'] - value / half) <= max(2, STEP * value / half), (measure, percentile, row)
 
 
 def main() -> None:
@@ -126,6 +174,7 @@ def main() -> None:
                 rows = results[(source, 'MISS', f'{by}:{order}')]
                 assert len(rows) == 1 and rows[0][f'{order}_requests'] > 0 and 'total_requests' in rows[0], (source, order, rows)
             assert results[(source, 'HIT', f'{"path" if source == "path" else "country"}:connect')] == [], 'a measure without a sample leaves the group out'
+        older(query, tinker)
         print('response time breakdown passed')
 
 

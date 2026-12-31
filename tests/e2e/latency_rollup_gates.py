@@ -142,10 +142,11 @@ def seed_history(query, domains: int) -> None:
         explained(query, 'INSERT INTO cdnf.edge_traffic_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, protocol, status, requests, '
               'origin_latency_samples, edge_latency_q, origin_latency_q, ttfb_q) '
               f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), 'h2', 200, count(), count(), {value(1, 2000)}, {value(2, 1500)}, {value(3, 1000)} {source}{settings}")
-        explained(query, 'INSERT INTO cdnf.edge_latency_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, ttfb_samples, processing_samples, '
-              'transfer_samples, connect_samples, origin_ttfb_samples, waf_samples, edge_ttfb_q, edge_processing_q, content_transfer_q, origin_connect_q, waf_q) '
-              f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), count(), count(), count(), count(), count(), count(), "
-              f'{value(4, 900)}, {value(5, 40)}, {value(6, 800)}, {value(7, 200)}, {value(8, 3000)} {source}{settings}')
+        # Three requests of eight measures each, in the slots the rollup view writes (measure * 256 + step).
+        slot = lambda measure, salt, modulus: f'toUInt16({measure * 256} + if(cityHash64(number, {salt}) % {modulus} = 0, 0, 1 + floor(4 * log2(cityHash64(number, {salt}) % {modulus}))))'
+        slots = ', '.join(slot(*of) for of in ((0, 1, 2000), (1, 4, 900), (2, 5, 40), (3, 8, 3000), (4, 7, 200), (5, 3, 1000), (6, 2, 1500), (7, 6, 800)))
+        explained(query, 'INSERT INTO cdnf.edge_latency_hourly (interval_start, domain_id, hostname, country, edge_id, cache_status, timings) '
+              f"SELECT {keys}, if(d % 2 = 0, 'HIT', 'MISS'), sumMap(mapFromArrays([{slots}], arrayMap(n -> toUInt64(1), range(8)))) {source}{settings}")
 
 
 def speed(domains: int, repeat: int) -> list[str]:

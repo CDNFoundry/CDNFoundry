@@ -64,7 +64,7 @@ def main() -> None:
         def insert() -> None:
             # The image's entrypoint answers on a temporary server while it initializes and then restarts, so the readiness probe can pass
             # just before the real server restarts. An insert that lands in that window is retried; a persistent failure still fails the run.
-            statement = "INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, bytes_out) VALUES (now(), 42, 'qualification.test', 'GET', '/', 200, 123)"
+            statement = "INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, bytes_out, server_protocol) VALUES (now(), 42, 'qualification.test', 'GET', '/', 200, 123, 'HTTP/2.0')"
             for attempt in range(30):
                 if query(statement, check=False).returncode == 0:
                     return
@@ -106,9 +106,10 @@ def main() -> None:
             # The edge time to first byte and the latency rollup pair exist after the upgrade, and the views fill them. The event
             # inserted here has no edge time to first byte, so it is a row with no sample and never a zero.
             assert query("SELECT count() FROM system.columns WHERE database = 'cdnf' AND table = 'edge_events' AND name = 'edge_ttfb_ms'").stdout.strip() == '1'
-            assert query('SELECT sum(ttfb_samples), count() > 0 FROM cdnf.edge_latency_hourly').stdout.split() == ['0', '1']
+            # Measure 1 is the first byte, measure 0 the total time (see the histogram migration).
+            slots = 'SELECT sumIf(requests, intDiv(slot, 256) = 1), count() > 0 FROM cdnf.edge_latency_hourly ARRAY JOIN mapKeys(timings) AS slot, mapValues(timings) AS requests'
+            assert query(slots).stdout.split() == ['0', '1']
             assert query('SELECT count() > 0 FROM cdnf.edge_latency_daily').stdout.strip() == '1'
-            assert query('SELECT quantilesTDigestMerge(0.5)(edge_ttfb_q)[1] FROM cdnf.edge_latency_hourly').stdout.strip() in ('nan', '\\N')
             run('docker', 'restart', '--time', '30', name)
             for _ in range(60):
                 if query('SELECT 1', check=False).returncode == 0:

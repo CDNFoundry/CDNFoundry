@@ -47,13 +47,14 @@ class AnalyticsResponseTimeTest extends TestCase
             $sql = $request->body();
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-            return str_contains($sql, 'FROM cdnf.edge_traffic_hourly WHERE domain_id = {domain_id:UInt64}')
-                && str_contains($sql, 'FROM cdnf.edge_latency_hourly WHERE domain_id = {domain_id:UInt64}')
-                && str_contains($sql, "sumIf(requests, protocol != '') AS total_requests")
+            return str_contains($sql, 'SELECT interval_start, timings FROM cdnf.edge_latency_hourly WHERE domain_id = {domain_id:UInt64}')
+                && str_contains($sql, 'measure IN (0, 1, 2, 3, 4, 5, 6, 7)')
+                && str_contains($sql, 'sumIf(weight, measure = 0)') && str_contains($sql, 'AS total_requests')
+                // History from before the histograms: the states, only up to the migration that added them.
+                && str_contains($sql, 'FROM cdnf.edge_traffic_hourly WHERE domain_id = {domain_id:UInt64} AND interval_start < (SELECT toStartOfDay(max(applied_at)')
                 && str_contains($sql, "(edge_latency_q, protocol != '')")
-                && str_contains($sql, 'sum(origin_latency_samples) AS origin_requests')
-                && ! str_contains($sql, 'edge_traffic_daily')
-                && ! str_contains($sql, 'GROUP BY')
+                && str_contains($sql, "sumIf(requests, protocol != '')")
+                && ! str_contains($sql, '_daily')
                 && (int) $query['param_domain_id'] === $domain->id;
         });
     }
@@ -70,9 +71,9 @@ class AnalyticsResponseTimeTest extends TestCase
             $sql = $request->body();
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-            return str_contains($sql, 'FROM cdnf.edge_traffic_hourly WHERE domain_id = {domain_id:UInt64} AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64} AND NOT (interval_start >= {first_day:DateTime}')
+            return str_contains($sql, 'SELECT country, interval_start, timings FROM cdnf.edge_latency_hourly WHERE domain_id = {domain_id:UInt64} AND interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64} AND NOT (interval_start >= {first_day:DateTime}')
                 && str_contains($sql, 'UNION ALL SELECT country, protocol AS protocol')
-                && str_contains($sql, 'FROM cdnf.edge_traffic_daily WHERE domain_id = {domain_id:UInt64} AND interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}')
+                && str_contains($sql, 'FROM cdnf.edge_latency_daily WHERE domain_id = {domain_id:UInt64} AND interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}')
                 && str_contains($sql, 'GROUP BY country HAVING total_requests > 0 ORDER BY total_requests DESC, country LIMIT 100')
                 && $query['param_first_day'] === '2026-11-09 00:00:00'
                 && $query['param_last_day'] === '2026-12-08 00:00:00';
@@ -102,7 +103,7 @@ class AnalyticsResponseTimeTest extends TestCase
             && str_contains($request->body(), 'GROUP BY hostname, path HAVING origin_requests > 0 ORDER BY origin_requests DESC, hostname, path'));
     }
 
-    public function test_a_measure_in_the_latency_pair_reads_only_the_pair_and_a_waf_time_is_reported_in_milliseconds(): void
+    public function test_a_measure_in_the_latency_pair_reads_its_own_histogram_and_a_waf_time_is_reported_in_milliseconds(): void
     {
         [$user, $domain] = $this->ownedDomain();
         Http::fake(['clickhouse.test*' => Http::response(json_encode([
@@ -117,7 +118,7 @@ class AnalyticsResponseTimeTest extends TestCase
             $sql = $request->body();
 
             return str_contains($sql, 'FROM cdnf.edge_latency_hourly WHERE domain_id = {domain_id:UInt64}')
-                && str_contains($sql, 'sum(waf_samples) AS waf_requests')
+                && str_contains($sql, 'measure IN (0, 6, 3)') && str_contains($sql, '(3, sum(waf_samples)')
                 && str_contains($sql, 'GROUP BY hostname HAVING waf_requests > 0 ORDER BY waf_requests DESC, hostname LIMIT 100');
         });
     }
@@ -135,7 +136,7 @@ class AnalyticsResponseTimeTest extends TestCase
             return str_contains($sql, 'ttfb_q AS origin_ttfb_q')
                 && str_contains($sql, 'origin_ttfb_samples AS origin_ttfb_samples')
                 && str_contains($sql, 'UNION ALL SELECT country')
-                && str_contains($sql, 'sum(origin_ttfb_samples) AS origin_ttfb_requests');
+                && str_contains($sql, '(5, sum(origin_ttfb_samples)');
         });
     }
 

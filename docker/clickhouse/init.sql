@@ -1,5 +1,8 @@
 CREATE DATABASE IF NOT EXISTS cdnf;
 
+-- The migrations applied to this database, kept by migrate.sh.
+CREATE TABLE IF NOT EXISTS cdnf.schema_migrations (name String, checksum FixedString(64), applied_at DateTime DEFAULT now()) ENGINE = MergeTree ORDER BY name;
+
 CREATE TABLE IF NOT EXISTS cdnf.edge_events
 (
     occurred_at DateTime64(3, 'UTC'),
@@ -500,11 +503,12 @@ SELECT toStartOfDay(interval_start) AS interval_start, hostname, domain_id, pop,
 FROM cdnf.edge_traffic_hourly
 GROUP BY interval_start, hostname, domain_id, pop, region, edge_id, method, protocol, ip_version, status, cache_status, origin_role, waf_action, security_class, country, ssl_protocol, ssl_cipher;
 
--- Latency states a percentile needs beyond the traffic rollups, by hour and day, keyed only by what the response time panel
--- reads. The total, origin response, and origin first byte states stay in edge_traffic_hourly and edge_traffic_daily. A
--- percentile cannot be taken from other percentiles, so each derived measure has its own state. Times are milliseconds,
--- except the WAF state, which is microseconds. A missing sample never enters a state. History starts when the views are
--- created and is not backfilled.
+-- Response times by hour and day, keyed only by what the response time panel reads.
+-- One histogram of all eight response time measures for each row, in place of one percentile state per measure: a slot is
+-- measure * 256 + step, and its value is the number of requests in it. Step 0 is a time of zero; step n covers the times from
+-- 2^((n - 1) / 4) up to 2^(n / 4), so four steps double the time and a step is about 19 percent wide. Measures: 0 total, 1 edge
+-- first byte, 2 edge processing, 3 WAF (microseconds), 4 origin connect, 5 origin first byte, 6 origin response, 7 content transfer.
+-- The state and sample columns are not written; they hold the history of a database that is older than `timings`.
 CREATE TABLE IF NOT EXISTS cdnf.edge_latency_hourly
 (
     interval_start DateTime('UTC'),
@@ -523,7 +527,8 @@ CREATE TABLE IF NOT EXISTS cdnf.edge_latency_hourly
     edge_processing_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
     content_transfer_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
     origin_connect_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
-    waf_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32)
+    waf_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
+    timings SimpleAggregateFunction(sumMap, Map(UInt16, UInt64)) CODEC(ZSTD(6))
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(interval_start)
@@ -533,22 +538,23 @@ TTL interval_start + INTERVAL 400 DAY DELETE;
 -- Edge processing is the time to the first byte without the wait for the origin. A request that reached the origin but never
 -- got its response headers has no split, so it has no processing sample.
 CREATE MATERIALIZED VIEW IF NOT EXISTS cdnf.edge_latency_hourly_mv TO cdnf.edge_latency_hourly DEFINER = cdnf SQL SECURITY DEFINER AS
-SELECT toStartOfHour(occurred_at) AS interval_start, domain_id, hostname, country, edge_id, cache_status,
-       countIf(edge_ttfb_ms IS NOT NULL) AS ttfb_samples,
-       countIf(edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)) AS processing_samples,
-       countIf(edge_ttfb_ms IS NOT NULL) AS transfer_samples,
-       countIf(ifNull(upstream_connect_ms, 0) > 0) AS connect_samples,
-       countIf(upstream_header_ms IS NOT NULL) AS origin_ttfb_samples,
-       countIf(waf_processing_us > 0) AS waf_samples,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(ifNull(edge_ttfb_ms, 0), edge_ttfb_ms IS NOT NULL) AS edge_ttfb_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0)),
-           edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)) AS edge_processing_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0)),
-           edge_ttfb_ms IS NOT NULL) AS content_transfer_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(ifNull(upstream_connect_ms, 0), ifNull(upstream_connect_ms, 0) > 0) AS origin_connect_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(waf_processing_us, waf_processing_us > 0) AS waf_q
-FROM cdnf.edge_events
-WHERE event_type != 'tls'
+SELECT interval_start, domain_id, hostname, country, edge_id, cache_status,
+       sumMap(mapFromArrays(slots, arrayMap(slot -> toUInt64(1), slots))) AS timings
+FROM (
+    SELECT toStartOfHour(occurred_at) AS interval_start, domain_id, hostname, country, edge_id, cache_status,
+           arrayMap(m -> toUInt16(m.1 * 256 + if(m.2 = 0, 0, 1 + floor(4 * log2(m.2)))), arrayFilter(m -> m.3, [
+               (0, request_time_ms, server_protocol != ''),
+               (1, ifNull(edge_ttfb_ms, 0), edge_ttfb_ms IS NOT NULL),
+               (2, toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0)), edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)),
+               (3, waf_processing_us, waf_processing_us > 0),
+               (4, ifNull(upstream_connect_ms, 0), ifNull(upstream_connect_ms, 0) > 0),
+               (5, ifNull(upstream_header_ms, 0), upstream_header_ms IS NOT NULL),
+               (6, ifNull(origin_latency_ms, 0), origin_latency_ms IS NOT NULL),
+               (7, toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0)), edge_ttfb_ms IS NOT NULL)
+           ])) AS slots
+    FROM cdnf.edge_events
+    WHERE event_type != 'tls'
+)
 GROUP BY interval_start, domain_id, hostname, country, edge_id, cache_status;
 
 CREATE TABLE IF NOT EXISTS cdnf.edge_latency_daily
@@ -569,7 +575,8 @@ CREATE TABLE IF NOT EXISTS cdnf.edge_latency_daily
     edge_processing_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
     content_transfer_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
     origin_connect_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
-    waf_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32)
+    waf_q AggregateFunction(quantilesTDigest(0.5, 0.95, 0.99), UInt32),
+    timings SimpleAggregateFunction(sumMap, Map(UInt16, UInt64)) CODEC(ZSTD(6))
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(interval_start)
@@ -577,14 +584,7 @@ ORDER BY (domain_id, interval_start, hostname, country, edge_id, cache_status)
 TTL interval_start + INTERVAL 3 YEAR DELETE;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS cdnf.edge_latency_daily_mv TO cdnf.edge_latency_daily DEFINER = cdnf SQL SECURITY DEFINER AS
-SELECT toStartOfDay(interval_start) AS interval_start, domain_id, hostname, country, edge_id, cache_status,
-       sum(ttfb_samples) AS ttfb_samples, sum(processing_samples) AS processing_samples, sum(transfer_samples) AS transfer_samples,
-       sum(connect_samples) AS connect_samples, sum(origin_ttfb_samples) AS origin_ttfb_samples, sum(waf_samples) AS waf_samples,
-       quantilesTDigestMergeState(0.5, 0.95, 0.99)(edge_ttfb_q) AS edge_ttfb_q,
-       quantilesTDigestMergeState(0.5, 0.95, 0.99)(edge_processing_q) AS edge_processing_q,
-       quantilesTDigestMergeState(0.5, 0.95, 0.99)(content_transfer_q) AS content_transfer_q,
-       quantilesTDigestMergeState(0.5, 0.95, 0.99)(origin_connect_q) AS origin_connect_q,
-       quantilesTDigestMergeState(0.5, 0.95, 0.99)(waf_q) AS waf_q
+SELECT toStartOfDay(interval_start) AS interval_start, domain_id, hostname, country, edge_id, cache_status, sumMap(timings) AS timings
 FROM cdnf.edge_latency_hourly
 GROUP BY interval_start, domain_id, hostname, country, edge_id, cache_status;
 
@@ -922,23 +922,23 @@ WHERE sample_weight > 1 AND event_type != 'tls'
 GROUP BY interval_start, hostname, domain_id, pop, region, edge_id, method, protocol, ip_version, status, cache_status, origin_role, waf_action, security_class, country, ssl_protocol, ssl_cipher;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS cdnf.edge_latency_hourly_weighted_mv TO cdnf.edge_latency_hourly DEFINER = cdnf SQL SECURITY DEFINER AS
-SELECT toStartOfHour(occurred_at) AS interval_start, domain_id, hostname, country, edge_id, cache_status,
-       countIf(edge_ttfb_ms IS NOT NULL) AS ttfb_samples,
-       countIf(edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)) AS processing_samples,
-       countIf(edge_ttfb_ms IS NOT NULL) AS transfer_samples,
-       countIf(ifNull(upstream_connect_ms, 0) > 0) AS connect_samples,
-       countIf(upstream_header_ms IS NOT NULL) AS origin_ttfb_samples,
-       countIf(waf_processing_us > 0) AS waf_samples,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(ifNull(edge_ttfb_ms, 0), edge_ttfb_ms IS NOT NULL) AS edge_ttfb_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0)),
-           edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)) AS edge_processing_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0)),
-           edge_ttfb_ms IS NOT NULL) AS content_transfer_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(ifNull(upstream_connect_ms, 0), ifNull(upstream_connect_ms, 0) > 0) AS origin_connect_q,
-       quantilesTDigestStateIf(0.5, 0.95, 0.99)(waf_processing_us, waf_processing_us > 0) AS waf_q
-FROM cdnf.edge_events
-ARRAY JOIN range(toUInt32(greatest(toInt32(sample_weight) - 1, 0))) AS copy
-WHERE sample_weight > 1 AND event_type != 'tls'
+SELECT interval_start, domain_id, hostname, country, edge_id, cache_status,
+       sumMap(mapFromArrays(slots, arrayMap(slot -> toUInt64(sample_weight - 1), slots))) AS timings
+FROM (
+    SELECT toStartOfHour(occurred_at) AS interval_start, domain_id, hostname, country, edge_id, cache_status, sample_weight,
+           arrayMap(m -> toUInt16(m.1 * 256 + if(m.2 = 0, 0, 1 + floor(4 * log2(m.2)))), arrayFilter(m -> m.3, [
+               (0, request_time_ms, server_protocol != ''),
+               (1, ifNull(edge_ttfb_ms, 0), edge_ttfb_ms IS NOT NULL),
+               (2, toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0)), edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)),
+               (3, waf_processing_us, waf_processing_us > 0),
+               (4, ifNull(upstream_connect_ms, 0), ifNull(upstream_connect_ms, 0) > 0),
+               (5, ifNull(upstream_header_ms, 0), upstream_header_ms IS NOT NULL),
+               (6, ifNull(origin_latency_ms, 0), origin_latency_ms IS NOT NULL),
+               (7, toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0)), edge_ttfb_ms IS NOT NULL)
+           ])) AS slots
+    FROM cdnf.edge_events
+    WHERE sample_weight > 1 AND event_type != 'tls'
+)
 GROUP BY interval_start, domain_id, hostname, country, edge_id, cache_status;
 
 -- A search for one client address or one request ID reads only the blocks that can hold it, not every stored event of the

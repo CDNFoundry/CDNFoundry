@@ -425,22 +425,29 @@ final class AnalyticsStore
 
     /**
      * Every response time measure: the label a reader sees, the unit the stored state counts, and where the state lives.
-     * `total`, `origin`, and `origin_ttfb` keep their states in the traffic rollups; the others are in the latency rollup pair.
-     * `raw` is the sample condition and the value on a raw event. The rollup views of the latency pair repeat these
-     * expressions in SQL, so a change here belongs in docker/clickhouse/migrations/2026_12_21_edge_latency_breakdown.sql too.
+     * `raw` is the sample condition and the value on a raw event, and `slot` the number of the measure in the histograms of the
+     * latency rollup pair. The rollup views repeat both in SQL, so a change here belongs in a new migration of the views in
+     * docker/clickhouse/migrations/2026_12_31_response_time_histograms.sql too.
      */
     public const RESPONSE_TIME_MEASURES = [
-        'total' => ['label' => 'Total time', 'raw' => ["server_protocol != ''", 'request_time_ms']],
-        'ttfb' => ['label' => 'TTFB', 'raw' => ['edge_ttfb_ms IS NOT NULL', 'ifNull(edge_ttfb_ms, 0)']],
-        'processing' => ['label' => 'Edge processing', 'raw' => ['edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)', 'toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0))']],
-        'waf' => ['label' => 'WAF', 'raw' => ['waf_processing_us > 0', 'waf_processing_us'], 'microseconds' => true],
-        'connect' => ['label' => 'Origin connect', 'raw' => ['ifNull(upstream_connect_ms, 0) > 0', 'ifNull(upstream_connect_ms, 0)']],
-        'origin_ttfb' => ['label' => 'Origin TTFB', 'raw' => ['upstream_header_ms IS NOT NULL', 'ifNull(upstream_header_ms, 0)']],
-        'origin' => ['label' => 'Origin response', 'raw' => ['origin_latency_ms IS NOT NULL', 'ifNull(origin_latency_ms, 0)']],
-        'transfer' => ['label' => 'Content transfer', 'raw' => ['edge_ttfb_ms IS NOT NULL', 'toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0))']],
+        'total' => ['label' => 'Total time', 'slot' => 0, 'raw' => ["server_protocol != ''", 'request_time_ms']],
+        'ttfb' => ['label' => 'TTFB', 'slot' => 1, 'raw' => ['edge_ttfb_ms IS NOT NULL', 'ifNull(edge_ttfb_ms, 0)']],
+        'processing' => ['label' => 'Edge processing', 'slot' => 2, 'raw' => ['edge_ttfb_ms IS NOT NULL AND (upstream_connect_ms IS NULL OR upstream_header_ms IS NOT NULL)', 'toUInt32(greatest(toInt64(ifNull(edge_ttfb_ms, 0)) - toInt64(ifNull(upstream_header_ms, 0)), 0))']],
+        'waf' => ['label' => 'WAF', 'slot' => 3, 'raw' => ['waf_processing_us > 0', 'waf_processing_us'], 'microseconds' => true],
+        'connect' => ['label' => 'Origin connect', 'slot' => 4, 'raw' => ['ifNull(upstream_connect_ms, 0) > 0', 'ifNull(upstream_connect_ms, 0)']],
+        'origin_ttfb' => ['label' => 'Origin TTFB', 'slot' => 5, 'raw' => ['upstream_header_ms IS NOT NULL', 'ifNull(upstream_header_ms, 0)']],
+        'origin' => ['label' => 'Origin response', 'slot' => 6, 'raw' => ['origin_latency_ms IS NOT NULL', 'ifNull(origin_latency_ms, 0)']],
+        'transfer' => ['label' => 'Content transfer', 'slot' => 7, 'raw' => ['edge_ttfb_ms IS NOT NULL', 'toUInt32(greatest(toInt64(request_time_ms) - toInt64(ifNull(edge_ttfb_ms, 0)), 0))']],
     ];
 
-    /** The columns of the latency rollup pair behind each measure it holds: its sample count and its percentile state. */
+    /**
+     * The quantiles that stand for a percentile state in a histogram, and the share of the requests each one stands for, in
+     * half percents. They are close together around the median and above the 90th percentile, which the card shows.
+     */
+    private const STATE_POINTS = ['0.05' => 20, '0.15' => 20, '0.25' => 20, '0.35' => 20, '0.42' => 8, '0.46' => 8, '0.5' => 8, '0.54' => 8, '0.58' => 8, '0.65' => 20, '0.75' => 20, '0.85' => 20,
+        '0.9125' => 5, '0.9375' => 5, '0.955' => 2, '0.965' => 2, '0.975' => 2, '0.9825' => 1, '0.9875' => 1, '0.9925' => 1, '0.9975' => 1];
+
+    /** The columns of the latency rollup pair that held each measure before the histograms: its sample count and its percentile state. */
     private const LATENCY_PAIR_COLUMNS = [
         'ttfb' => ['ttfb_samples', 'edge_ttfb_q'], 'processing' => ['processing_samples', 'edge_processing_q'],
         'transfer' => ['transfer_samples', 'content_transfer_q'], 'connect' => ['connect_samples', 'origin_connect_q'],
@@ -507,16 +514,14 @@ final class AnalyticsStore
                 : 'topKIf('.self::RESPONSE_TIME_ROWS.", 10)((hostname, path), {$sample})"]);
             $settings = $this->twoReads();
         } else {
-            foreach ($measures as $measure) {
-                $select[] = match (true) {
-                    $measure === 'total' => "sumIf(requests, protocol != '') AS total_requests, quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '') AS total_quantiles",
-                    $measure === 'origin' => "sum(origin_latency_samples) AS origin_requests, quantilesTDigestMerge{$levels}(origin_latency_q) AS origin_quantiles",
-                    $measure === 'origin_ttfb' => "sum(origin_ttfb_samples) AS origin_ttfb_requests, quantilesTDigestMerge{$levels}(origin_ttfb_q) AS origin_ttfb_quantiles",
-                    default => "sum({$measure}_samples) AS {$measure}_requests, quantilesTDigestMerge{$levels}({$measure}_q) AS {$measure}_quantiles",
-                };
-            }
-            [$source, $days] = $this->responseTimeRollup($scope, $range, $keys, $measures);
+            [$source, $days] = $this->responseTimeSlots($scope, $range, $keys, $measures);
             $parameters = [...$parameters, ...$days];
+            foreach ($measures as $measure) {
+                $slot = self::RESPONSE_TIME_MEASURES[$measure]['slot'];
+                // The middle of a step stands for its times, so a percentile is at most 10 percent off; a time of zero has a step of its own.
+                $select[] = 'toUInt64(round(sumIf(weight, measure = '.$slot.') / '.array_sum(self::STATE_POINTS).")) AS {$measure}_requests, "
+                    ."arrayMap(step -> if(step < 1, step * exp2(0.125), exp2((step - 0.5) / 4)), quantilesExactWeightedIf{$levels}(step, weight, measure = {$slot})) AS {$measure}_quantiles";
+            }
         }
         $columns = implode(', ', $keys);
         $grouping = $by === null ? '' : " GROUP BY {$columns} HAVING {$order}_requests > 0 ORDER BY {$order}_requests DESC, {$columns} LIMIT ".self::RESPONSE_TIME_ROWS;
@@ -539,16 +544,57 @@ final class AnalyticsStore
     }
 
     /**
-     * The hourly rollups hold the whole range. Past two days the whole UTC days in the middle come from the daily rollups,
-     * which have the same states and up to 24 times fewer rows, so both ends keep the hourly boundaries. The traffic rollup
-     * and the latency pair are read only for the measures that need them. A measure whose state is in the traffic rollup but
-     * whose sample count is in the pair (origin first byte) reads both and merges them by the breakdown keys.
+     * Requests by measure and histogram step for a breakdown, as rows of (keys, measure, step, weight). The weight is a request count
+     * times the parts of STATE_POINTS.
+     *
+     * Adding up the histograms of the latency rollup pair answers a month of thousands of domains; merging as many percentile
+     * states does not. Days up to the migration that added the histograms have only states, whose quantiles are read as
+     * points instead. That part reads nothing once the range starts after the migration.
      *
      * @param  list<string>  $keys
      * @param  list<string>  $measures
      * @return array{0: string, 1: array<string, string>}
      */
-    private function responseTimeRollup(string $scope, array $range, array $keys, array $measures): array
+    private function responseTimeSlots(string $scope, array $range, array $keys, array $measures): array
+    {
+        $slots = array_map(fn (string $measure): int => self::RESPONSE_TIME_MEASURES[$measure]['slot'], $measures);
+        // The first full day with histograms. A database that never had states has no such migration to wait for.
+        $since = "(SELECT toStartOfDay(max(applied_at), 'UTC') + INTERVAL 1 DAY FROM cdnf.schema_migrations WHERE name = '2026_12_31_response_time_histograms.sql')";
+        $names = $keys === [] ? '' : implode(', ', $keys).', ';
+        [$pair, $days] = $this->hourlyAndDaily('edge_latency', "{$names}interval_start, timings", $scope, $range);
+        $points = array_sum(self::STATE_POINTS);
+        // The day of the migration has both: the pair holds each request once, but the traffic rollups hold every state of that day.
+        $stateMeasures = implode(', ', array_map(fn (string $measure): int => self::RESPONSE_TIME_MEASURES[$measure]['slot'], ['total', 'origin_ttfb', 'origin']));
+        $counted = "SELECT {$names}intDiv(slot, 256) AS measure, slot % 256 AS step, requests * {$points} AS weight FROM ({$pair}) "
+            .'ARRAY JOIN mapKeys(timings) AS slot, mapValues(timings) AS requests '
+            .'WHERE measure IN ('.implode(', ', $slots).") AND (interval_start >= {$since} OR measure NOT IN ({$stateMeasures}))";
+
+        $levels = '('.implode(', ', array_keys(self::STATE_POINTS)).')';
+        $states = [];
+        foreach ($measures as $measure) {
+            [$samples, $quantiles] = match ($measure) {
+                'total' => ["sumIf(requests, protocol != '')", "quantilesTDigestMergeIf{$levels}(edge_latency_q, protocol != '')"],
+                default => ["sum({$measure}_samples)", "quantilesTDigestMerge{$levels}({$measure}_q)"],
+            };
+            $states[] = '('.self::RESPONSE_TIME_MEASURES[$measure]['slot'].", {$samples}, arrayMap(value -> toFloat64(value), {$quantiles}))";
+        }
+        $rollup = $this->responseTimeRollup("{$scope} AND interval_start < {$since}", $range, $keys, $measures);
+        $estimated = "SELECT {$names}state.1 AS measure, if(point.1 < 1, 0, 1 + floor(4 * log2(point.1))) AS step, state.2 * point.2 AS weight FROM "
+            .'(SELECT '.$names.'['.implode(', ', $states)."] AS states FROM {$rollup}".($keys === [] ? '' : ' GROUP BY '.implode(', ', $keys)).') '
+            .'ARRAY JOIN states AS state ARRAY JOIN arrayZip(state.3, ['.implode(', ', self::STATE_POINTS).']) AS point WHERE state.2 > 0';
+
+        return ["(SELECT {$names}toUInt16(measure) AS measure, toUInt16(step) AS step, toUInt64(sum(weight)) AS weight FROM ({$counted} UNION ALL {$estimated}) GROUP BY {$names}measure, step)", $days];
+    }
+
+    /**
+     * The percentile states the rollups kept before the histograms. The traffic rollup and the latency pair are read only for the
+     * measures that need them. A measure whose state is in the traffic rollup but whose sample count is in the pair (origin
+     * first byte) reads both and merges them by the breakdown keys.
+     *
+     * @param  list<string>  $keys
+     * @param  list<string>  $measures
+     */
+    private function responseTimeRollup(string $scope, array $range, array $keys, array $measures): string
     {
         // Each column is [name, expression in the traffic rollup, expression in the latency pair]; null means that table has none,
         // so its reads supply an empty value and both reads of a union have the same columns in the same order.
@@ -557,35 +603,41 @@ final class AnalyticsStore
         foreach ($measures as $measure) {
             array_push($columns, ...match ($measure) {
                 'total' => [['protocol', 'protocol', null, "''"], ['requests', 'requests', null, '0'], ['edge_latency_q', 'edge_latency_q', null, $empty]],
-                'origin' => [['origin_latency_samples', 'origin_latency_samples', null, '0'], ['origin_latency_q', 'origin_latency_q', null, $empty]],
+                'origin' => [['origin_samples', 'origin_latency_samples', null, '0'], ['origin_q', 'origin_latency_q', null, $empty]],
                 'origin_ttfb' => [['origin_ttfb_q', 'ttfb_q', null, $empty], ['origin_ttfb_samples', null, 'origin_ttfb_samples', '0']],
                 default => [["{$measure}_samples", null, self::LATENCY_PAIR_COLUMNS[$measure][0], '0'], ["{$measure}_q", null, self::LATENCY_PAIR_COLUMNS[$measure][1], $empty]],
             });
         }
         $list = fn (int $table): string => implode(', ', [...$keys, ...array_map(fn (array $column): string => ($column[$table] ?? $column[3]).' AS '.$column[0], $columns)]);
-        $tables = [];
+        $parts = [];
         if (array_intersect($measures, ['total', 'origin', 'origin_ttfb']) !== []) {
-            $tables['edge_traffic'] = $list(1);
+            $parts[] = $this->hourlyAndDaily('edge_traffic', $list(1), $scope, $range)[0];
         }
         if (array_diff($measures, ['total', 'origin']) !== []) {
-            $tables['edge_latency'] = $list(2);
+            $parts[] = $this->hourlyAndDaily('edge_latency', $list(2), $scope, $range)[0];
         }
+
+        return '('.implode(' UNION ALL ', $parts).')';
+    }
+
+    /**
+     * A read of an hourly rollup and its daily one. The hourly rollup holds the whole range. Past two days the whole UTC days in
+     * the middle come from the daily rollup, which has up to 24 times fewer rows, so both ends keep the hourly boundaries.
+     *
+     * @return array{0: string, 1: array<string, string>}
+     */
+    private function hourlyAndDaily(string $table, string $select, string $scope, array $range): array
+    {
         $within = 'interval_start >= {from:DateTime64} AND interval_start < {to:DateTime64}';
-        $days = 'interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}';
-        $short = $range['from']->diffInSeconds($range['to']) <= 2 * 86400;
-        $parts = [];
-        foreach ($tables as $table => $select) {
-            $parts[] = $short
-                ? "SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within}"
-                : "SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within} AND NOT ({$days}) UNION ALL SELECT {$select} FROM cdnf.{$table}_daily WHERE {$scope} AND {$days}";
+        if ($range['from']->diffInSeconds($range['to']) <= 2 * 86400) {
+            return ["SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within}", []];
         }
+        $days = 'interval_start >= {first_day:DateTime} AND interval_start < {last_day:DateTime}';
         $from = $range['from']->utc();
         $firstDay = $from->equalTo($from->startOfDay()) ? $from : $from->startOfDay()->addDay();
 
-        return [
-            count($parts) === 1 ? "({$parts[0]})" : '('.implode(' UNION ALL ', $parts).')',
-            $short ? [] : ['first_day' => $firstDay->format('Y-m-d H:i:s'), 'last_day' => $range['to']->utc()->startOfDay()->format('Y-m-d H:i:s')],
-        ];
+        return ["SELECT {$select} FROM cdnf.{$table}_hourly WHERE {$scope} AND {$within} AND NOT ({$days}) UNION ALL SELECT {$select} FROM cdnf.{$table}_daily WHERE {$scope} AND {$days}",
+            ['first_day' => $firstDay->format('Y-m-d H:i:s'), 'last_day' => $range['to']->utc()->startOfDay()->format('Y-m-d H:i:s')]];
     }
 
     public function topUrls(Domain|array $domain, array $range): array
