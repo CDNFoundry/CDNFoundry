@@ -232,6 +232,22 @@ def install_page(shells: dict[str, Shell], page: list[tuple[list[str], str | Non
     print("not run: " + "; ".join(skipped))
 
 
+def shared_cache(edge: Shell) -> None:
+    """Turn the shared cache on as docs/deployment/manual/optional-features.md says; a cell then answers its neighbours, and nobody else."""
+    from manual_compose_backup import fenced, section
+
+    commands = fenced(section(ROOT / "docs/deployment/manual/optional-features.md", "peer-cache"), "bash")
+    edge.run_script("cd /opt/cdnfoundry\n" + "\n".join(commands).replace("10.213.0.11", ADDRESSES["edge"]))
+    edge.run_script('dc() { docker compose --env-file .env.prod -f compose.prod.yml -f compose.override.yml "$@"; }\ndc --profile edge up -d --wait --wait-timeout 600')
+    for cell in (1, 8):
+        connect = f"openssl s_client -connect {ADDRESSES['edge']}:{18600 + cell} -servername peer.cdnfoundry.internal -CAfile peer-ca.crt -verify_return_error -brief"
+        output = edge.run_script(f"printf 'GET / HTTP/1.1\\r\\nHost: x\\r\\nConnection: close\\r\\n\\r\\n' | timeout 10 {connect} -ign_eof -cert sin-1.crt -key sin-1.key 2>&1 || true")
+        assert "Verification: OK" in output and "HTTP/1.1" in output, output[-2000:]
+        refused = edge.run_script(f"printf 'GET / HTTP/1.1\\r\\nHost: x\\r\\nConnection: close\\r\\n\\r\\n' | timeout 10 {connect} -ign_eof 2>&1 || true")
+        assert "HTTP/1.1 4" in refused or "alert" in refused or "HTTP/1.1" not in refused, refused[-2000:]
+    print("shared cache: the cells answer a neighbour with a certificate of the PoP; one edge only, so no object was exchanged")
+
+
 def main() -> int:
     page = blocks()
     try:
@@ -239,6 +255,7 @@ def main() -> int:
         start_hosts(publish_images())
         shells = {host: Shell(host) for host in ADDRESSES}
         install_page(shells, page)
+        shared_cache(shells["edge"])
         print("manual_compose_install=passed")
         return 0
     finally:
