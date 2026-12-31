@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, expectAccessible, openTab as clickTab, settle, signIn, userPassword } from './helpers';
 
 // Origin load balancing: the platform switch, the pools tab of a domain, and the choice of pools on a proxied record.
 
@@ -19,7 +19,7 @@ async function offerPools(page: Page, on: boolean): Promise<void> {
 /** Opens a tab and scrolls to its list. A list loads when it scrolls into view, and on a phone it is below the fold. */
 async function openTab(page: Page, name: RegExp): Promise<void> {
     const tab = page.getByRole('tab', { name });
-    await tab.click();
+    await clickTab(tab);
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tabpanel', { name }).scrollIntoViewIfNeeded();
     await settle(page);

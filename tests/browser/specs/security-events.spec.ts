@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectAccessible, settle, signIn, userPassword } from './helpers';
+import { expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 // The Security events tab on a domain page: mitigated requests with their rule, the filters, and the two shortcuts.
 
@@ -9,7 +9,7 @@ async function openEvents(page: Page): Promise<void> {
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /Security events/ }).click();
+    await openTab(page.getByRole('tab', { name: /Security events/ }));
     await settle(page);
 }
 

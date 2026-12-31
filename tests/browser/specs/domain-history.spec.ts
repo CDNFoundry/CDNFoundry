@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn } from './helpers';
+import { adminPassword, expectAccessible, openTab, settle, signIn } from './helpers';
 
 /** The seeded rows are the oldest, so after other specs add events they may sit on a later page: page forward until the row shows. */
 async function expectOnSomePage(page: import('@playwright/test').Page, row: import('@playwright/test').Locator): Promise<void> {
@@ -27,7 +27,7 @@ test('the domain history shows operator actions and automatic changes, and filte
     await settle(page);
     await page.getByText('alpha-browser.example').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /History/ }).click();
+    await openTab(page.getByRole('tab', { name: /History/ }));
     await settle(page);
     // Other specs add events to this domain; the newest rows would hide the seeded ones, so the table shows fifty at a time.
     await page.getByRole('combobox', { name: 'Per page' }).selectOption('50');

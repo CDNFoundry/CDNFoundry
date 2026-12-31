@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 // Wildcard records are on in a new installation, so the run turns the setting off for one test and leaves it on.
 
@@ -28,7 +28,7 @@ async function openRecordForm(page: Page, name: string): Promise<void> {
     await settle(page);
     await page.goto((await page.getByRole('link', { name: 'alpha-browser.example', exact: true }).getAttribute('href'))!);
     await settle(page);
-    await page.getByRole('tab', { name: /^DNS records/ }).click();
+    await openTab(page.getByRole('tab', { name: /^DNS records/ }));
     await settle(page);
     await page.getByRole('button', { name: 'Add record' }).first().click();
     const field = page.locator('.fi-modal-window:visible').getByRole('textbox', { name: /^Name/ });

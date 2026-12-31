@@ -1,8 +1,8 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
-// The API schema and Client-side security sheets, and the Scripts and connections tab on a domain page.
+// The API schema and Client-side security sheets, and the Scripts tab on a domain page.
 
 async function openAction(page: Page, testId: string, heading: string) {
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
@@ -50,7 +50,7 @@ test('the scripts tab lists what browsers reported, marks the new ones, and appr
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /Scripts and connections/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Scripts/ }));
     await settle(page);
     const rows = page.locator('table tbody tr');
     await expect(rows).toHaveCount(5);

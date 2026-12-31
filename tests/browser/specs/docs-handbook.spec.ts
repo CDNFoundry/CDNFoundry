@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { adminPassword, animationsFinished, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, animationsFinished, expectAccessible, openTab as clickTab, settle, signIn, userPassword } from './helpers';
 import { documentationCaptureDirectory as output } from './documentation-artifacts';
 import { internetAnswer, internetDocumentationAddress, internetOn, internetReset, originDocumentationAddresses } from './internet-fixture';
 
@@ -129,7 +129,7 @@ const adminDomainPage = (page: Page) => firstLink(page, '/admin/domains', /\/adm
 
 async function openTab(page: Page, name: string): Promise<void> {
     const tab = page.getByRole('tab', { name: new RegExp(`^${name}`) });
-    await tab.click();
+    await clickTab(tab);
     await settle(page);
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     // A tab loads its table after it opens and shows a loading placeholder until then; the image must show the table.

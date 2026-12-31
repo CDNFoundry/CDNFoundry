@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { adminPassword, column, expectAccessible, settle, signIn } from './helpers';
+import { adminPassword, column, expectAccessible, openTab, settle, signIn } from './helpers';
 
 // Two facts per edge: when the control plane last heard from it, and whether other PoPs can reach it.
 test('an edge with a stale heartbeat and passing probes shows both facts', async ({ page }) => {
@@ -32,7 +32,7 @@ test('the cells list states whether each cell runs the pinned rule set', async (
     await page.goto('/admin/edges');
     await page.getByRole('row').filter({ hasText: 'edge-with-a-very-long-point-of-presence-name' }).getByRole('link').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /Cells/ }).click();
+    await openTab(page.getByRole('tab', { name: /Cells/ }));
     await settle(page);
     await expect(column(page, /Rule set/)).toBeVisible();
     // The seeded cells never reported commits, so none of them can be called pinned.
@@ -71,7 +71,7 @@ test('a cell without a dataset report is visibly unknown', async ({ page }) => {
     await page.goto('/admin/edges');
     await page.getByRole('row').filter({ hasText: 'edge-frankfurt-a' }).getByRole('link').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /Cells/ }).click();
+    await openTab(page.getByRole('tab', { name: /Cells/ }));
     await settle(page);
     const row = page.getByRole('row').filter({ hasText: 'cell-01' });
     await expect(column(page, /IP lists/)).toBeVisible();

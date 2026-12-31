@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 test.describe('administrator overview', () => {
     test('shows status, KPI strip, and recent operations', async ({ page }) => {
@@ -174,7 +174,7 @@ test('editing a DNS record opens a grouped single-column sheet', async ({ page }
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
     await page.goto('/admin/domains/1');
     await settle(page);
-    await page.getByRole('tab', { name: /DNS records/ }).click();
+    await openTab(page.getByRole('tab', { name: /DNS records/ }));
     await settle(page);
     await page.locator('.fi-ta input[type=search]').first().fill('geo-routed');
     await settle(page);
@@ -191,7 +191,7 @@ test('Geo-DNS preview shows the selected DNS answer for an IP', async ({ page })
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
     await page.goto('/admin/domains/1');
     await settle(page);
-    await page.getByRole('tab', { name: /DNS records/ }).click();
+    await openTab(page.getByRole('tab', { name: /DNS records/ }));
     // The table loads when it is scrolled into view, which on a phone is below the first screen.
     await settle(page);
     await page.locator('.fi-ta input[type=search]').first().fill('geo-routed');

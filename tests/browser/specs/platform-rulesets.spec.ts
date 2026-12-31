@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn } from './helpers';
+import { adminPassword, expectAccessible, openTab, settle, signIn } from './helpers';
 
 // Platform rulesets in the admin panel: the list, the create form, and the rules of a ruleset.
 
@@ -68,7 +68,7 @@ test('a domain owner sees which platform rulesets apply but not their rules', as
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }));
     await settle(page);
     await expect(page.getByText('Applied first by your provider:')).toBeVisible();
     await expect(page.getByText('Known scanner paths and credential-stuffing endpoints')).toBeVisible();

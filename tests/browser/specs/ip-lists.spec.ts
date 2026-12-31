@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectAccessible, settle, signIn, userPassword } from './helpers';
+import { expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 // IP lists inside Firewall: the list, the sheet that holds the addresses, and the rule field that uses a list.
 
@@ -9,7 +9,7 @@ async function openLists(page: Page): Promise<void> {
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }));
     // The lists are below the rules and load when they are scrolled into view, which moves down as the rules above them load.
     await expect(async () => {
         await settle(page);
@@ -54,7 +54,7 @@ test('a firewall rule can test the visitor against a list by name', async ({ pag
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }));
     await settle(page);
     await page.getByRole('button', { name: 'Add rule' }).click();
     const sheet = page.locator('.fi-modal-window:visible');
@@ -70,7 +70,7 @@ test('a firewall rule can test the visitor against a list by name', async ({ pag
     await expectAccessible(page);
 });
 
-for (const [key, label] of [['firewall', 'Firewall'], ['scripts', 'Scripts and connections'], ['log-push', 'Log push']]) {
+for (const [key, label] of [['firewall', 'Firewall'], ['scripts', 'Scripts'], ['log-push', 'Log push']]) {
     test(`the ${label} deep link opens its named tab`, async ({ page }) => {
         await signIn(page, 'app', 'user@browser.test', userPassword);
         await page.goto(`/app/domains/3?relation=${key}`);
@@ -86,7 +86,7 @@ for (const [key, label] of [['firewall', 'Firewall'], ['scripts', 'Scripts and c
 
 test('dashboard investigation links open Scripts and Log push', async ({ page }) => {
     await signIn(page, 'app', 'user@browser.test', userPassword);
-    for (const [key, label] of [['scripts', 'Scripts and connections'], ['log-push', 'Log push']]) {
+    for (const [key, label] of [['scripts', 'Scripts'], ['log-push', 'Log push']]) {
         await page.goto('/app');
         await settle(page);
         await page.locator(`a[href*="relation=${key}"]`).first().click();
