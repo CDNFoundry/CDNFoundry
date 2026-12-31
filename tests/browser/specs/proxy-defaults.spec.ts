@@ -18,3 +18,22 @@ test('the proxy defaults sheet offers the diagnostic headers choice with a toolt
     await page.keyboard.press('Escape');
     await expectAccessible(page);
 });
+
+test('the language of the error pages is chosen in the proxy defaults sheet and kept', async ({ page }) => {
+    await signIn(page, 'admin', 'admin@browser.test', adminPassword);
+    await page.goto('/admin/domains/1');
+    await settle(page);
+    const sheet = page.locator('.fi-modal-window:visible');
+    const language = sheet.getByRole('combobox', { name: /^Language of error pages/ });
+    const choose = async (from: string, to: string) => {
+        await page.getByTestId('overview-action-proxy-defaults').first().click();
+        await expect(language).toContainText(from);
+        await language.click();
+        await page.getByRole('option', { name: to, exact: true }).click();
+        await sheet.getByRole('button', { name: 'Submit' }).click();
+        await expect(sheet).toHaveCount(0);
+        await settle(page);
+    };
+    await choose('Inherit the platform default', "Language of the visitor's country");
+    await choose("Language of the visitor's country", 'Inherit the platform default');
+});

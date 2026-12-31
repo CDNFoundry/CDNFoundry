@@ -54,6 +54,7 @@ Set in **Platform settings**. Fields, limits, and API names are in the [platform
 | Proxy enabled by default | Changes requests | On | Edges | Traffic passes the edges | Proxying is what a proxied record asks for. |
 | Redirect HTTP to HTTPS | Changes requests | On | A valid certificate | None | It keeps visitors off plain HTTP, and starts only once the hostname has a valid certificate. A domain can turn it off. |
 | Diagnostic response headers by default | Changes requests | Off | Edges | One response header | It tells every visitor how the origin answered. |
+| Error pages in the visitor's language by default | Changes requests | Off | The country of the visitor | None | English is safe for every site. A site for one country or many can turn it on, here or on the domain. |
 | Send public response headers | Changes requests | On | Edges | A few response headers | Support needs the request ID and cache status, and they hold no private detail. |
 | Show serving PoP location | Changes requests | On | Edges with a location | One response header | Support sees at once which country answered. It names no host and no address. |
 | Monitor origins actively | Changes operations | On | Edge agents | A few probes a minute for each origin that asks | Only an origin whose record has a health check is checked. |

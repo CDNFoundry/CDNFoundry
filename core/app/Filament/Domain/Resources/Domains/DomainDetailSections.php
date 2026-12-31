@@ -374,6 +374,7 @@ class DomainDetailSections
             ($settings['redirect_https'] ?? false) ? 'HTTPS redirect on' : 'HTTPS redirect off',
             (int) ($settings['retry_count'] ?? 0).' origin retries',
             is_array($settings['maintenance'] ?? null) ? 'Maintenance on' : 'Maintenance off',
+            ...(($settings['page_language'] ?? null) === 'country' ? ['Error pages in the language of the visitor\'s country'] : []),
         ];
     }
 }

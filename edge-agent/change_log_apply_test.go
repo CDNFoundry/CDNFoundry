@@ -175,6 +175,7 @@ type domainFixture struct {
 	Rules        []any
 	Inherits     bool
 	Diagnostics  string
+	Language     string
 	CacheProfile string
 }
 
@@ -212,6 +213,12 @@ func (d domainFixture) snapshot(defaults map[string]any, pop string, cells []str
 		settings["connect_timeout_ms"], settings["maintenance"] = 2500, nil
 	}
 	settings["enabled"], settings["diagnostics"], settings["diagnostic_headers"] = true, choice, diagnostics
+	if d.Language != "" {
+		settings["page_language"] = d.Language
+	}
+	if platform, _ := proxy["localized_error_pages"].(bool); d.Language == "country" || (d.Language == "" && platform) {
+		settings["localized_pages"] = true
+	}
 	settings["public_headers"] = map[string]any{"enabled": headers["enabled"], "prefix": headers["prefix"], "pop": pop, "diagnostics": diagnostics}
 	hostnames := []any{}
 	for _, name := range d.Hostnames {
@@ -338,29 +345,34 @@ func TestRehydratedRecordCompilesToTheArtifactRecords(t *testing.T) {
 		{Name: "own.test", ID: 2, Hostnames: []string{"www.own.test", "api.own.test"}, Origin: "2001:db8::10", Certificate: "cert-own",
 			Rules: []any{map[string]any{"conditions": []any{map[string]any{"field": "path", "operator": "starts_with", "value": "/old"}}, "action": map[string]any{"status_code": 301, "target": "https"}}}},
 		{Name: "shown.test", ID: 3, Hostnames: []string{"www.shown.test"}, Origin: "origin-b", Inherits: true, Diagnostics: "enabled"},
+		{Name: "country.test", ID: 4, Hostnames: []string{"www.country.test"}, Origin: "origin-b", Language: "country"},
+		{Name: "english.test", ID: 5, Hostnames: []string{"www.english.test"}, Origin: "origin-b", Language: "english"},
 	} {
-		defaults := platformDefaults("x-cdnf", false)
-		fixture := newLogFixture(t)
-		applier := applierFor(t)
-		segment := fixture.verified(fixture.cut(d.split(defaults)...))
-		if _, err := applier.applySegment(segment, everyone, fixture.fetch); err != nil {
-			t.Fatalf("%s: %v", d.Name, err)
-		}
-		artifact, _ := json.Marshal(d.snapshot(defaults, "DE", []string{"cell-01", "cell-02"}))
-		view, done, _ := applier.view()
-		_, record, _ := view.resolve(kindDomain, d.Name)
-		placement, _ := placementOf(artifact)
-		rebuilt, _, err := rehydrateDomain(record, view, placement)
-		done()
-		if err != nil {
-			t.Fatalf("%s: %v", d.Name, err)
-		}
-		encoded, _ := json.Marshal(rebuilt)
-		if !canonicalEqual(artifact, encoded) {
-			t.Fatalf("%s: the rehydrated snapshot differs from the artifact at %s", d.Name, firstDifferenceOf(artifact, encoded))
-		}
-		if equal, difference := sameRecords(artifact, encoded); !equal {
-			t.Fatalf("%s: host records differ: %s", d.Name, difference)
+		for _, localized := range []bool{false, true} {
+			defaults := platformDefaults("x-cdnf", false)
+			defaults["proxy_defaults"].(map[string]any)["localized_error_pages"] = localized
+			fixture := newLogFixture(t)
+			applier := applierFor(t)
+			segment := fixture.verified(fixture.cut(d.split(defaults)...))
+			if _, err := applier.applySegment(segment, everyone, fixture.fetch); err != nil {
+				t.Fatalf("%s: %v", d.Name, err)
+			}
+			artifact, _ := json.Marshal(d.snapshot(defaults, "DE", []string{"cell-01", "cell-02"}))
+			view, done, _ := applier.view()
+			_, record, _ := view.resolve(kindDomain, d.Name)
+			placement, _ := placementOf(artifact)
+			rebuilt, _, err := rehydrateDomain(record, view, placement)
+			done()
+			if err != nil {
+				t.Fatalf("%s: %v", d.Name, err)
+			}
+			encoded, _ := json.Marshal(rebuilt)
+			if !canonicalEqual(artifact, encoded) {
+				t.Fatalf("%s: the rehydrated snapshot differs from the artifact at %s", d.Name, firstDifferenceOf(artifact, encoded))
+			}
+			if equal, difference := sameRecords(artifact, encoded); !equal {
+				t.Fatalf("%s: host records differ: %s", d.Name, difference)
+			}
 		}
 	}
 }

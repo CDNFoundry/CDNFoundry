@@ -45,17 +45,24 @@ final class CompileDomainSnapshot
         $proxySettings['enabled'] = $domain->lifecycle_state === DomainLifecycleState::Active
             && ($proxySettings['enabled'] ?? true);
         // The master switch overrides domain diagnostics; Inherit follows the platform default.
-        $publicHeaders = app(PlatformSettings::class)->values('public_headers');
+        $platform = app(PlatformSettings::class);
+        $publicHeaders = $platform->values('public_headers');
         $choice = in_array($proxySettings['diagnostics'] ?? null, ['inherit', 'enabled', 'disabled'], true) ? $proxySettings['diagnostics'] : 'inherit';
         $diagnostics = (bool) $publicHeaders['enabled'] && match ($choice) {
             'enabled' => true,
             'disabled' => false,
-            default => (bool) app(PlatformSettings::class)->get('proxy_defaults', 'diagnostic_response_headers'),
+            default => (bool) $platform->get('proxy_defaults', 'diagnostic_response_headers'),
         };
         $proxySettings['diagnostics'] = $choice;
         // Cells that predate the public headers read this field and follow the same decision.
         $proxySettings['diagnostic_headers'] = $diagnostics;
         $proxySettings['public_headers'] = ['enabled' => (bool) $publicHeaders['enabled'], 'prefix' => (string) $publicHeaders['prefix'], 'pop' => '', 'diagnostics' => $diagnostics];
+        // The choice stays in the snapshot for a rollback. Both fields are there only when they say something, so nothing changes for
+        // a domain whose pages are in English.
+        $language = $proxySettings['page_language'] ?? 'inherit';
+        $localized = $language === 'country' || ($language !== 'english' && $platform->valueOrDefault('proxy_defaults', 'localized_error_pages') === true);
+        unset($proxySettings['page_language']);
+        $proxySettings += [...(in_array($language, ['english', 'country'], true) ? ['page_language' => $language] : []), ...($localized ? ['localized_pages' => true] : [])];
         $tlsCertificates = $domain->tls_mode === 'disabled' ? collect() : ($domain->tls_mode === 'custom'
             ? collect([$domain->activeTlsCertificate])->filter()
             : $domain->tlsCertificates->where('kind', 'managed')->where('status', 'active')->filter(fn (Model $certificate): bool => $certificate instanceof TlsCertificate && $certificate->expires_at->isFuture()));

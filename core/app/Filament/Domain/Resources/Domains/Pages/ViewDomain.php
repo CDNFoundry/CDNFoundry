@@ -485,12 +485,16 @@ class ViewDomain extends ViewRecord
                 TextInput::make('retry_count')->label(FilamentHelp::label('Origin retry count', 'How many times a failed request to the origin is tried again. Only safe methods are retried.'))->numeric()->default(0)->minValue(0)->maxValue(2)->required()->placeholder('0'),
                 Select::make('diagnostics')->label(FilamentHelp::label('Diagnostic headers', 'Send the origin HTTP status in diag-origin-status. Inherit follows the platform default. The public-header master switch overrides this choice.'))
                     ->options(['inherit' => 'Inherit the platform default', 'enabled' => 'On', 'disabled' => 'Off'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
+                Select::make('page_language')->label(FilamentHelp::label('Language of error pages', 'For the pages the edge writes itself, such as 403 and 503, and for the browser check. The country comes from the visitor\'s address. Inherit follows the platform default.'))
+                    ->options(['inherit' => 'Inherit the platform default', 'english' => 'English', 'country' => 'Language of the visitor\'s country'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
             ])->fillForm(function (): array {
-                return [...(is_array($this->record->proxy_settings) ? $this->record->proxy_settings : ReconcileEdgeDomain::defaults()), 'diagnostics' => $this->record->proxy_settings['diagnostics'] ?? 'inherit'];
+                return [...(is_array($this->record->proxy_settings) ? $this->record->proxy_settings : ReconcileEdgeDomain::defaults()), 'diagnostics' => $this->record->proxy_settings['diagnostics'] ?? 'inherit',
+                    'page_language' => $this->record->proxy_settings['page_language'] ?? 'inherit'];
             })->action(function (array $data): void {
                 $settings = [
                     'enabled' => (bool) $data['enabled'], 'redirect_https' => (bool) $data['redirect_https'],
                     'http_versions' => array_values($data['http_versions']), 'retry_count' => (int) $data['retry_count'], 'diagnostics' => $data['diagnostics'],
+                    'page_language' => $data['page_language'],
                     'maintenance' => $this->record->proxy_settings['maintenance'] ?? null,
                 ];
                 DB::transaction(function () use ($settings): void {

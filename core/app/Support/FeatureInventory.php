@@ -30,6 +30,7 @@ final class FeatureInventory
         'proxy_defaults.enabled' => ['requests', 'Traffic passes the edges', 'Edges', 'Proxying is what a proxied record asks for.'],
         'proxy_defaults.redirect_https' => ['requests', 'None', 'A valid certificate', 'It keeps visitors off plain HTTP, and starts only once the hostname has a valid certificate. A domain can turn it off.'],
         'proxy_defaults.diagnostic_response_headers' => ['requests', 'One response header', 'Edges', 'It tells every visitor how the origin answered.'],
+        'proxy_defaults.localized_error_pages' => ['requests', 'None', 'The country of the visitor', 'English is safe for every site. A site for one country or many can turn it on, here or on the domain.'],
         'public_headers.enabled' => ['requests', 'A few response headers', 'Edges', 'Support needs the request ID and cache status, and they hold no private detail.'],
         'public_headers.show_pop_location' => ['requests', 'One response header', 'Edges with a location', 'Support sees at once which country answered. It names no host and no address.'],
         'origin_monitoring.enabled' => ['operations', 'A few probes a minute for each origin that asks', 'Edge agents', 'Only an origin whose record has a health check is checked.'],
