@@ -85,7 +85,8 @@ class TopologyGraph
         $hubIds = $hubs->pluck('id')->map(fn ($id): string => (string) $id)->all();
 
         $edges = Edge::query()->withCount('cells')->orderBy('name')->limit(self::MAX_EDGES)->get();
-        $cells = EdgeCell::query()->whereIn('edge_id', $edges->pluck('id'))->orderBy('edge_id')->orderBy('slot')->get()->groupBy('edge_id');
+        // Plain rows: 200 edges have 1,600 cells, and a model for each one takes most of the page's time.
+        $cells = EdgeCell::query()->whereIn('edge_id', $edges->pluck('id'))->orderBy('edge_id')->orderBy('slot')->toBase()->get(['id', 'edge_id', 'name', 'status', 'drained'])->groupBy('edge_id');
         foreach ($edges as $edge) {
             $id = 'edge:'.$edge->id;
             $stale = $edge->last_heartbeat_at === null || $edge->last_heartbeat_at->lt(now()->subSeconds($heartbeatSeconds));
