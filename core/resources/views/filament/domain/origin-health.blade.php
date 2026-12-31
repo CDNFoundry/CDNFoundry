@@ -79,7 +79,12 @@
                 </x-ui.data-table>
             @endif
             @if (! empty($detail['outages']))
-                <div class="cdn-panel-head"><p class="cdn-panel-title">Recent down times</p></div>
+                <div class="cdn-panel-head">
+                    <p class="cdn-panel-title">Recent down times</p>
+                    @if (count($detail['outages']) >= \App\Support\OriginHealth::MAXIMUM_OUTAGES)
+                        <span class="cdn-muted">Last {{ \App\Support\OriginHealth::MAXIMUM_OUTAGES }} are kept</span>
+                    @endif
+                </div>
                 <x-ui.data-table fixed caption="Finished down times found by scheduled probes" role="region" aria-label="{{ ucfirst($role) }} down times" tabindex="0" data-testid="origin-health-outages-{{ $role }}">
                     <x-slot:header>
                         <tr>
@@ -93,7 +98,7 @@
                             @foreach (['from', 'to'] as $edge)
                                 <td style="white-space: normal"><time datetime="{{ $outage[$edge] }}">{{ \Carbon\CarbonImmutable::parse($outage[$edge])->utc()->format('Y-m-d H:i') }}</time></td>
                             @endforeach
-                            <td class="text-end" style="white-space: normal">{{ \App\Support\OriginHealth::duration($outage['seconds']) }}</td>
+                            <td class="text-end whitespace-nowrap tabular-nums">{{ \App\Support\OriginHealth::shortDuration($outage['seconds']) }}</td>
                         </tr>
                     @endforeach
                 </x-ui.data-table>

@@ -89,7 +89,35 @@ class OriginHealthPanelTest extends TestCase
         $this->assertStringContainsString('12 minutes', $html);
         $this->assertStringContainsString('2026-12-23 08:30 UTC', $html);
         $this->assertStringContainsString('Recent down times', $html);
-        $this->assertStringContainsString('20 minutes', $html);
+        $this->assertStringContainsString('20 min 0 s', $html);
+        $this->assertStringNotContainsString('are kept', $html);
+    }
+
+    public function test_an_origin_that_fails_all_the_time_lists_only_the_last_down_times(): void
+    {
+        $this->travelTo('2026-12-23 08:00:00');
+        $this->enableOriginMonitoring();
+        $domain = Domain::query()->create(['name' => 'flapping.example', 'display_name' => 'Flapping', 'revision' => 1, 'nameservers_verified_at' => now()]);
+        $record = $domain->dnsRecords()->create(['name' => 'www.flapping.example', 'type' => 'A', 'content' => '8.8.8.8', 'content_hash' => hash('sha256', 'flapping'), 'ttl' => 60, 'mode' => 'proxied',
+            'origin' => ['host' => '8.8.8.8', 'port' => 443, 'scheme' => 'https', 'health_check' => ['enabled' => true, 'interval_seconds' => 300]]]);
+        foreach (range(1, 40) as $round) {
+            OriginHealth::record($record, 'primary', 'active', ['status' => 'unhealthy', 'scope' => 'origin']);
+            $this->travel(302)->seconds();
+            OriginHealth::record($record, 'primary', 'active', ['status' => 'healthy', 'scope' => 'reachable']);
+            $this->travel(300)->seconds();
+        }
+
+        $html = view('filament.domain.origin-health', ['health' => OriginHealth::summarize($record->refresh())])->render();
+
+        $this->assertSame(OriginHealth::MAXIMUM_OUTAGES, substr_count($html, '5 min 2 s'));
+        $this->assertStringContainsString('Last 10 are kept', $html);
+    }
+
+    public function test_the_length_of_a_down_time_always_has_two_units(): void
+    {
+        foreach ([0 => '0 min 0 s', 42 => '0 min 42 s', 1602 => '26 min 42 s', 1620 => '27 min 0 s', 7200 => '2 h 0 min', 11530 => '3 h 12 min', 187200 => '2 d 4 h'] as $seconds => $text) {
+            $this->assertSame($text, OriginHealth::shortDuration($seconds));
+        }
     }
 
     public function test_a_disabled_origin_shows_one_line_instead_of_empty_signal_rows(): void
