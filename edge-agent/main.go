@@ -937,6 +937,9 @@ func runOriginTest(task edgeTask) (result map[string]any) {
 		if response != nil {
 			result["http_status"] = response.StatusCode
 			_ = response.Body.Close()
+			if response.TLS != nil {
+				describeCertificate(result, response.TLS.PeerCertificates, first(origin.SNI, origin.HostHeader), time.Now())
+			}
 			if response.StatusCode >= 200 && response.StatusCode < 400 {
 				result["status"] = "healthy"
 				result["failure_reason"] = nil
@@ -956,6 +959,10 @@ func runOriginTest(task edgeTask) (result map[string]any) {
 		}
 	}
 	if err != nil {
+		var refused *tls.CertificateVerificationError
+		if errors.As(err, &refused) {
+			describeCertificate(result, refused.UnverifiedCertificates, first(origin.SNI, origin.HostHeader), time.Now())
+		}
 		if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
 			result["failure_reason"] = "connect_timeout"
 		} else if origin.Scheme == "https" {
