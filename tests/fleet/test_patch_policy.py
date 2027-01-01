@@ -160,6 +160,11 @@ def test_image_patch_and_digest_moves_within_the_tag_line_are_accepted(repo) -> 
     (f"alpine:3.22@{A}", f"alpine:3.23@{B}", "minor line"),
     (f"php:8.5-fpm-alpine@{A}", f"php:8.6-fpm-alpine@{B}", "minor line"),
     (f"node:26-alpine@{A}", f"node:27-alpine@{B}", "only the last version number"),
+    (f"prom/prometheus:v3.13.3@{A}", f"prom/prometheus:v3.14.0@{B}", "only the last version number"),
+    (f"prom/prometheus:v3.13.3@{A}", f"prom/prometheus:3.13.7@{B}", "tag line"),
+    (f"clickhouse/clickhouse-server:26.8.7.19-alpine@{A}", f"clickhouse/clickhouse-server:26.9.1.1-alpine@{B}", "only the last version number"),
+    (f"clickhouse/clickhouse-server:26.8.83.3-alpine@{A}", f"clickhouse/clickhouse-server:26.8.7.19-alpine@{B}", "backwards"),
+    (f"openresty/openresty:1.31.1.1-2-alpine@{A}", f"openresty/openresty:1.31.9.1-2-alpine@{B}", "only the last version number"),
 ])
 def test_image_moves_outside_the_tag_line_are_refused(old: str, new: str, reason: str) -> None:
     assert reason in (policy.image_move_allowed(old, new) or "")
@@ -169,6 +174,9 @@ def test_digest_only_and_patch_moves_are_allowed() -> None:
     assert policy.image_move_allowed(f"alpine:3.22@{A}", f"alpine:3.22@{B}") is None
     assert policy.image_move_allowed(f"openresty/openresty:1.31.1.1-2-alpine@{A}", f"openresty/openresty:1.31.1.2-2-alpine@{B}") is None
     assert policy.image_move_allowed(f"clickhouse/clickhouse-server:26.8.7.19-alpine@{A}", f"clickhouse/clickhouse-server:26.8.7.20-alpine@{B}") is None
+    assert policy.image_move_allowed(f"clickhouse/clickhouse-server:26.8.7.19-alpine@{A}", f"clickhouse/clickhouse-server:26.8.83.3-alpine@{B}") is None
+    assert policy.image_move_allowed(f"prom/prometheus:v3.13.3@{A}", f"prom/prometheus:v3.13.7@{B}") is None
+    assert policy.image_move_allowed(f"quay.io/coreos/etcd:v3.6.11@{A}", f"quay.io/coreos/etcd:v3.6.18@{B}") is None
 
 
 def test_an_unnamed_image_or_any_other_compose_change_is_refused(repo) -> None:

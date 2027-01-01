@@ -37,7 +37,9 @@ MINOR_LINES = {"php", "alpine", "golang", "node", "python"}
 # How many modules Go may move with one named module. More is churn, not a security fix.
 GO_MOVED_WITH_LIMIT = 8
 IMAGE = re.compile(r"^(?P<repo>[a-z0-9][a-z0-9._/-]*)(?::(?P<tag>[A-Za-z0-9._-]+))?(?:@(?P<digest>sha256:[0-9a-f]{64}))?$")
-VERSION_TAG = re.compile(r"^(?P<numbers>\d+(?:\.\d+)*)(?P<suffix>.*)$")
+# ClickHouse names a release line by year and month (26.8), so its last two numbers are the patch.
+PATCH_NUMBERS = {"clickhouse/clickhouse-server": 2}
+VERSION_TAG = re.compile(r"^(?P<prefix>v?)(?P<numbers>\d+(?:\.\d+)*)(?P<suffix>.*)$")
 FROM_LINE = re.compile(r"^FROM\s+(?P<flags>(?:--\S+\s+)*)(?P<image>\S+)(?P<alias>\s+AS\s+\S+)?\s*$", re.IGNORECASE)
 
 
@@ -158,15 +160,16 @@ def image_move_allowed(old: str, new: str) -> str | None:
     if before[1] is None or after[1] is None:
         return f"{old} changed its tag line"
     old_tag, new_tag = VERSION_TAG.match(before[1]), VERSION_TAG.match(after[1])
-    if old_tag is None or new_tag is None or old_tag.group("suffix") != new_tag.group("suffix"):
+    if old_tag is None or new_tag is None or old_tag.group("prefix", "suffix") != new_tag.group("prefix", "suffix"):
         return f"{old} moved from tag line {before[1]} to {after[1]}"
     old_numbers = [int(n) for n in old_tag.group("numbers").split(".")]
     new_numbers = [int(n) for n in new_tag.group("numbers").split(".")]
-    if len(old_numbers) < 2 or len(old_numbers) != len(new_numbers) or old_numbers[:-1] != new_numbers[:-1]:
+    patch = PATCH_NUMBERS.get(before[0], 1) if len(old_numbers) == 4 else 1
+    if len(old_numbers) < 2 or len(old_numbers) != len(new_numbers) or old_numbers[:-patch] != new_numbers[:-patch]:
         return f"{old} moved from tag line {before[1]} to {after[1]}; only the last version number may change"
     if len(old_numbers) == 2 and before[0].rsplit("/", 1)[-1] in MINOR_LINES:
         return f"{before[0]} {before[1]} is a minor line; only its digest may change"
-    if new_numbers[-1] <= old_numbers[-1]:
+    if new_numbers <= old_numbers:
         return f"{old} moved backwards to {after[1]}"
     return None
 

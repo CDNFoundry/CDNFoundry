@@ -24,7 +24,8 @@ A security patch `vX.Y.(Z+1)` changes, relative to its base tag, only:
   `edge-gateway/go.sum`, and in them only the packages its recorded advisories name, plus the dependencies the package
   manager moves with them;
 - `image:` values in `compose.prod.yml` and `FROM` lines in Dockerfiles: the same repository and tag line, with only the
-  last version number and the digest changed (for example `18.6-alpine3.22` to `18.7-alpine3.22`, never `18` to `19`);
+  last version number and the digest changed (for example `18.6-alpine3.22` to `18.7-alpine3.22`, never `18` to `19`).
+  ClickHouse names a release line by year and month, so there the last two numbers may change (`26.8.7.19` to `26.8.83.3`);
 - `compose.dev.yml` and the scripts in `tests/e2e/`, and in them only the same image moves, character for character.
   CI requires the development stack and the e2e scripts to run the production images, so the patch updates them too.
   A line that changes in any other way is refused;
