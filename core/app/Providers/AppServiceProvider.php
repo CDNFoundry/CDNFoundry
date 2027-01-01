@@ -13,6 +13,7 @@ use App\Support\Impersonation;
 use App\Support\PlatformSettings;
 use App\Support\Protection\Freeze;
 use App\Support\Protection\Protection;
+use App\Support\SigningKeySeparation;
 use App\Support\TrimmedFailedJobProvider;
 use Filament\Forms\Components\TagsInput;
 use Filament\Support\Facades\FilamentTimezone;
@@ -128,6 +129,7 @@ class AppServiceProvider extends ServiceProvider
         });
         $this->guardFrozenWrites();
         Event::listen(CommandStarting::class, fn (CommandStarting $event) => app(Freeze::class)->commandStarting($event->command));
+        Event::listen(CommandStarting::class, fn (CommandStarting $event) => SigningKeySeparation::commandStarting($event->command));
         Event::listen(CommandFinished::class, fn () => app(Freeze::class)->commandFinished());
         $clearJobContext = static fn (JobProcessed|JobExceptionOccurred $event) => Context::forget('job_id');
         Queue::after($clearJobContext);

@@ -177,6 +177,10 @@ final class SystemHealth
         $components['alert_receiver'] = $this->alertReceiver();
         $components['control_ha'] = $this->controlHighAvailability();
         $components['mmdb'] = $this->mmdb();
+        if (app()->isProduction()) {
+            $problem = SigningKeySeparation::problem();
+            $components['artifact_signing_key'] = $this->state($problem === null ? 'healthy' : 'degraded', $problem === null ? [] : ['problem' => $problem]);
+        }
 
         $heartbeatSeconds = app(PlatformSettings::class)->integer('edge_runtime', 'heartbeat_fresh_seconds');
         $enabledEdges = Edge::query()->where('enabled', true)->count();
@@ -333,7 +337,7 @@ final class SystemHealth
      */
     public const DIMENSIONS = [
         'serving' => ['authoritative_dns', 'edges', 'edge_listeners', 'edge_cells', 'service_pools', 'edge_capacity', 'edge_placements', 'edge_configuration'],
-        'management' => ['control_database', 'queue_backend', 'queue_workers', 'scheduler', 'host_clock', 'control_ha', 'operations', 'fleet_rollouts', 'backups', 'account_protection', 'audit_chain', 'edge_control', 'dns_deployments', 'tls', 'purges', 'runtime_tasks', 'emergency_modes', 'mmdb'],
+        'management' => ['control_database', 'queue_backend', 'queue_workers', 'scheduler', 'host_clock', 'control_ha', 'operations', 'fleet_rollouts', 'backups', 'account_protection', 'audit_chain', 'edge_control', 'dns_deployments', 'tls', 'purges', 'runtime_tasks', 'emergency_modes', 'mmdb', 'artifact_signing_key'],
         'observability' => ['clickhouse', 'vector', 'prometheus', 'loki', 'alert_receiver', 'usage'],
     ];
 
