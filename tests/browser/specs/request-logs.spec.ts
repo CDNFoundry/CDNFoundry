@@ -45,6 +45,7 @@ test('a domain user reads a request without platform names', async ({ page }) =>
     const detail = page.getByTestId('logs-row-detail').nth(1);
     await expect(detail).toContainText('2001:db8:abcd::/48');
     await expect(detail).toContainText('Origin time (ms)');
+    await expect(detail).toContainText('Key exchange');
     await expect(detail).toContainText('No value recorded:');
     await expect(page.locator('body')).not.toContainText('edge-without-a-registration');
     await expect(page.locator('body')).not.toContainText('2001:db8:abcd:12::77');
