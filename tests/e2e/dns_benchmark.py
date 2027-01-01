@@ -176,6 +176,13 @@ def start(args: argparse.Namespace, directory: pathlib.Path) -> None:
     data.mkdir()
     data.chmod(0o777)
     pdns_conf = ROOT / "docker/pdns/pdns.conf"
+    if args.signed:
+        text = pdns_conf.read_text()
+        if "gsqlite3-dnssec=no" not in text:
+            raise RuntimeError("pdns.conf no longer has the gsqlite3-dnssec=no that --signed replaces")
+        pdns_conf = directory / "pdns-signed.conf"
+        pdns_conf.write_text(text.replace("gsqlite3-dnssec=no", "gsqlite3-dnssec=yes"))
+        pdns_conf.chmod(0o644)
     if not args.mmdb_volume:
         settings = [
             "launch=gsqlite3" if line.startswith("launch=") else line
@@ -196,6 +203,17 @@ def start(args: argparse.Namespace, directory: pathlib.Path) -> None:
     run("docker", "run", "--rm", "-v", f"{data}:/data", "-v", f"{directory / 'zones.sql'}:/zones.sql:ro", "--entrypoint", "sh", PDNS_IMAGE,
         "-c", "sqlite3 /data/pdns.sqlite3 < /usr/local/share/doc/pdns/schema.sqlite3.sql && sqlite3 /data/pdns.sqlite3 < /zones.sql "
               "&& chmod 666 /data/pdns.sqlite3", timeout=900)
+    if args.signed:
+        # One ECDSA P-256 key per zone, and either ordinary NSEC or "narrow" NSEC3, which signs every negative answer on demand.
+        config = directory / "pdnsutil" / "pdns.conf"
+        config.parent.mkdir()
+        config.parent.chmod(0o755)
+        config.write_text("launch=gsqlite3\ngsqlite3-database=/data/pdns.sqlite3\ngsqlite3-dnssec=yes\n")
+        config.chmod(0o644)
+        narrow = f"for i in $(seq 1 {args.zones}); do pdnsutil --config-dir=/c zone set-nsec3 zone$i.bench '1 0 0 -' narrow; done; " if args.signed == "narrow" else ""
+        run("docker", "run", "--rm", "--user", "root", "-v", f"{data}:/data", "-v", f"{config.parent}:/c:ro", "--entrypoint", "sh", PDNS_IMAGE, "-ec",
+            f"pdnsutil --config-dir=/c zone secure-all >/dev/null; {narrow}pdnsutil --config-dir=/c zone rectify-all quiet; chmod 666 /data/pdns.sqlite3",
+            timeout=1800)
     run("docker", "run", "-d", "--name", VECTOR, "--network", NETWORK, "--network-alias", "vector", "--cpus", "2",
         "-v", f"{directory / 'vector.yaml'}:/etc/vector/vector.yaml:ro", VECTOR_IMAGE, "--config", "/etc/vector/vector.yaml")
     pdns_command = ["docker", "run", "-d", "--name", PDNS, "--network", NETWORK, "--network-alias", "pdns-auth",
@@ -257,7 +275,7 @@ def measure(args: argparse.Namespace, rate: int, profile: str) -> dict:
     before_udp = {name: udp_errors(name) for name in (DNSDIST, PDNS)}
     started = time.monotonic()
     result = run("docker", "exec", LOAD, "dnsperf", "-s", server, "-d", f"/{profile}.txt", "-l", str(args.duration), "-Q", str(rate),
-                 "-c", str(args.clients), "-T", str(args.threads), "-q", str(args.max_outstanding), "-t", "2",
+                 *(["-D"] if args.dnssec_ok else []), "-c", str(args.clients), "-T", str(args.threads), "-q", str(args.max_outstanding), "-t", "2",
                  timeout=args.duration + 60)
     elapsed = time.monotonic() - started
     after_cpu = {name: cpu_usec(path) for name, path in groups.items()}
@@ -268,7 +286,7 @@ def measure(args: argparse.Namespace, rate: int, profile: str) -> dict:
     def delta(name: str) -> int:
         return int(after_counters.get(name, 0) - before_counters.get(name, 0))
     return {
-        "label": args.label, "profile": profile, "offered_qps": rate, "duration_s": args.duration, "zones": args.zones,
+        "label": args.label, "signed": args.signed or "no", "dnssec_ok": args.dnssec_ok, "profile": profile, "offered_qps": rate, "duration_s": args.duration, "zones": args.zones,
         "clients": args.clients, "max_outstanding": args.max_outstanding, **perf,
         "loss_percent": round(100 * perf["lost"] / max(1, perf["sent"]), 3),
         "dnsdist_truncated": delta("dnsdist_self_answered"), "dnsdist_cache_hits": delta("dnsdist_cache_hits"),
@@ -306,6 +324,8 @@ def main() -> None:
     parser.add_argument("--lift-global-limit", action="store_true", help="raise MaxQPSRule(50000) to measure past the platform ceiling")
     parser.add_argument("--packet-cache-entries", type=int, default=0, help="DNSDIST_PACKET_CACHE_ENTRIES; 0 keeps the packet cache off")
     parser.add_argument("--packet-cache-max-ttl", type=int, default=3, help="DNSDIST_PACKET_CACHE_MAX_TTL in seconds")
+    parser.add_argument("--signed", choices=("nsec", "narrow"), default="", help="sign every zone with its own key (evaluation only)")
+    parser.add_argument("--dnssec-ok", action="store_true", help="ask with the DNSSEC bit, as most public resolvers do")
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     cleanup()

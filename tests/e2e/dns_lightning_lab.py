@@ -163,7 +163,7 @@ class Lab:
         raise RuntimeError("the object store did not start")
 
     # --- one DNS instance: PowerDNS plus Lightning Stream sharing a database volume -------------------------------------
-    def start_instance(self, label: str, kind: str, *, pdns_memory: str = "512m", stream_memory: str = "768m", extra_pdns_lines: tuple[str, ...] = (), bucket: str = BUCKET, alias: str | None = None) -> str:
+    def start_instance(self, label: str, kind: str, *, pdns_memory: str = "512m", stream_memory: str = "768m", extra_pdns_lines: tuple[str, ...] = (), bucket: str = BUCKET, alias: str | None = None, mounts: tuple[str, ...] = ()) -> str:
         volume = self.name(label, "lmdb")
         docker("volume", "create", volume)
         docker("run", "--rm", "--user", "root", "-v", f"{volume}:/lmdb", "--entrypoint", "chown", PDNS_IMAGE, "-R", "953:953", "/lmdb")
@@ -181,7 +181,7 @@ class Lab:
         pdns = self.name(label, "pdns")
         names = ["--network-alias", alias] if alias else []
         docker("run", "-d", "--name", pdns, "--network", self.network, *names, "--memory", pdns_memory, "-v", f"{volume}:/var/lib/powerdns-lmdb",
-               "-v", f"{config}:/etc/powerdns/pdns.conf:ro", PDNS_IMAGE, "--daemon=no", "--guardian=no", "--disable-syslog")
+               *(part for mount in mounts for part in ("-v", mount)), "-v", f"{config}:/etc/powerdns/pdns.conf:ro", PDNS_IMAGE, "--daemon=no", "--guardian=no", "--disable-syslog")
         self.wait_api(pdns)
         stream = self.name(label, "stream")
         environment = {
