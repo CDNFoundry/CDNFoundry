@@ -191,9 +191,10 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 
 ### TLS compatibility
 
-`python3 tests/e2e/tls_compatibility.py` sends a fixed list of clients and origins through a real gateway and a real cell, over IPv4 and IPv6. It builds its own network and containers, takes about 20 seconds, and the `CI` workflow runs it for every change.
+`python3 tests/e2e/tls_compatibility.py` sends a fixed list of clients and origins through a real gateway and a real cell, over IPv4 and IPv6. It builds its own network and containers, takes about 30 seconds, and the `CI` workflow runs it for every change.
 
-- Clients that must work: TLS 1.2 with an ECDSA and an RSA certificate, with an older CBC suite and without forward secrecy; TLS 1.3 with X25519, P-256, P-384 and the hybrid group `X25519MLKEM768`; the hybrid group on a link with an MTU of 1280; and a hello that arrives as small packets or as several TLS records.
+- Clients that must work: TLS 1.2 with an ECDSA and an RSA certificate, with an older CBC suite and without forward secrecy, then every TLS 1.2 suite by itself; TLS 1.3 with X25519, P-256, P-384 and the hybrid group `X25519MLKEM768`; the hybrid group on a link with an MTU of 1280; and a hello that arrives as small packets or as several TLS records.
+- The suite the edge picks: a client that offers every suite with the oldest first must get an ECDHE suite with AES-GCM, and one that puts ChaCha20 first must get ChaCha20.
 - Clients that must be refused: TLS 1.1, and a name that is not routed.
 - Origins: current TLS, TLS 1.2 only, TLS 1.3 only, TLS 1.2 without forward secrecy, no hybrid support, P-384 only, and a device that drops or resets a hello larger than one packet.
 

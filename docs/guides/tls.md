@@ -107,6 +107,26 @@ mounts and active host swap. If the recovery key is missing or changed, the
 control plane must rebuild the edge snapshot. Keep the key with your recovery
 material.
 
+## Which visitors can connect
+
+Visitors need TLS 1.2 or TLS 1.3. Every current browser has both. When
+the two sides can do more than one thing, the edge picks the strongest that both know:
+
+| What | Order |
+| --- | --- |
+| Version | TLS 1.3, then TLS 1.2 |
+| Key exchange | the hybrid X25519MLKEM768, X25519 or P-256, then X448, P-384, P-521, and the finite-field groups 2048 and 3072 |
+| TLS 1.3 suites | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 |
+| TLS 1.2 suites | with forward secrecy and authenticated encryption (ECDHE with AES-GCM, ChaCha20, CCM or ARIA), then ECDHE with CBC, then the old RSA key exchange |
+
+For example, an old phone offers `AES128-SHA` first and `ECDHE-RSA-AES128-GCM-SHA256` second. It gets the second
+one, so traffic recorded today cannot be opened later with a stolen certificate key. A device that only knows
+`AES128-SHA` still connects. A visitor that puts ChaCha20 first, usually a phone without AES instructions, gets
+ChaCha20.
+
+The list is the same on every edge, and there is nothing to set. To see what your visitors really use, open
+[TLS posture](../reference/grafana/tls-posture.md).
+
 ## Managed certificates
 
 Managed issuance requires all of the following:

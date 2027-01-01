@@ -20,6 +20,12 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **New origins in the panel verify the certificate.** The form tests it from an edge before it saves and explains an expired, wrong or
+  untrusted certificate. Saved origins keep their setting, and the DNS records list has a filter for the ones that are not verified. The
+  API keeps its default and adds a notice. See [Verify the origin's certificate](docs/guides/proxy-and-origins.md#verify-the-origin-s-certificate).
+- **The edge picks the better TLS suite.** The order of suites and key exchange groups is now written in the configuration. A visitor that
+  offers an older suite first gets one with forward secrecy when it knows one. No visitor is cut off. See
+  [Which visitors can connect](docs/guides/tls.md#which-visitors-can-connect).
 - **The first certificate is ordered at once.** The random delay applies only while five or more orders wait to start.
 - **A flood costs less CPU for logs.** The log pipeline has a CPU limit (`VECTOR_CPUS`), and each edge worker writes at most 50 rows a
   second for requests over a limit. Totals stay exact. See [Which requests are kept](docs/guides/logs.md#which-requests-are-kept).
@@ -38,6 +44,8 @@ single source of truth; `make version-check` enforces it.
 - **A request line the edge cannot read,** such as `CONNECT`, answers 400 or 405 instead of 500.
 - **Internet Intelligence** can measure a domain that this CDN serves, on ports 80 and 443.
 - **Quarantine without a serving pool** says what is wrong and changes nothing. It answered 404.
+- **The origin of a proxied wildcard can be tested.** Its manual and scheduled tests were cancelled before an edge ran them.
+- **Changing an origin pool through the API without `verify_tls`** keeps the stored value. It turned verification off.
 - **The first publication of a large DNS zone** no longer stores records twice when PowerDNS answers slowly.
 
 ## [2.12.0] - 2026-12-31
