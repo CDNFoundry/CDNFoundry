@@ -322,6 +322,7 @@ transforms:
       if .security_action != "allow" || .event_type == "security" {
         .security_class = "block"
         if .security_reason == "cache_abuse_detected" { .security_class = "cache_abuse_detected" }
+        else if .security_reason == "domain_rate_exceeded" { .security_class = "domain_rate_exceeded" }
         else if .security_reason == "edge_emergency_mode" { .security_class = "emergency_mode" }
         else if .security_reason == "waf_body_limit" || .waf_body_limit == "exceeded" { .security_class = "waf_body_limit" }
         else if starts_with(.security_reason, "waf") || .waf_action == "block" || .waf_action == "blocked" { .security_class = "waf" }
@@ -832,6 +833,7 @@ tests:
             source: |-
               assert_eq!(.security_action, "block")
               assert_eq!(.security_reason, "domain_rate_exceeded")
+              assert_eq!(.security_class, "domain_rate_exceeded")
   - name: classify_security_reasons_into_the_fixed_set
     inputs:
       - insert_at: safe_edge_events

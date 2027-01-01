@@ -87,7 +87,7 @@ stored event. The indexes cover rows written after the migration that adds them.
 | `asn` | unsigned 32-bit integer. Zero means the cell has no autonomous-system database or the address is not in it; see `MMDB_ASN_DOWNLOAD_URL` in [Configuration](configuration.md) |
 | `pop`, `region` | 64 characters, set by the collector |
 | `tls_error` on `event_type=tls` rows | a cell reason (`unknown_sni`, `handshake_rate_exceeded`, `tls_disabled`, `certificate_unavailable`, `certificate_expired`, `certificate_invalid`) or a gateway reason prefixed `gateway_` (`invalid_hello`, `unknown_route`, `handshake_budget`, `gateway_unavailable`) |
-| `security_class` | empty, `block`, `cache_abuse_detected`, `emergency_mode`, `waf_body_limit`, or `waf` |
+| `security_class` | empty, `block`, `cache_abuse_detected`, `domain_rate_exceeded`, `emergency_mode`, `waf_body_limit`, or `waf` |
 
 ## Origin probe observations
 

@@ -314,6 +314,30 @@ tests:
         dashboard_url: /d/cdnf-propagation
 - interval: 1m
   input_series:
+  - series: cdnf_edge_security_events_total{pop="pop-a",edge="e1",class="domain_rate_exceeded"}
+    values: 0+120x20
+  - series: cdnf_edge_security_events_total{pop="pop-b",edge="e2",class="domain_rate_exceeded"}
+    values: 0+30x20
+  - series: cdnf_edge_security_events_total{pop="pop-b",edge="e2",class="block"}
+    values: 0+600x20
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: DomainRequestLimitReached
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: DomainRequestLimitReached
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: noc
+        dashboard: cdnf-l7-flood
+        pop: pop-a
+      exp_annotations:
+        summary: A PoP refuses visitors with 429 because a domain reached its own request limit
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#domain-request-limit
+        dashboard_url: /d/cdnf-l7-flood
+- interval: 1m
+  input_series:
   - series: cdnfoundry_waf_scoring_failures_recent
     values: 0 3 3 3 3 3 3 3
   alert_rule_test:

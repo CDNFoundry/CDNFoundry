@@ -134,7 +134,7 @@ def event_rows(minute: int, pop: dict, scenarios: model.Scenarios, per_minute: i
         elif security < 5:
             klass, action, reason = "cache_abuse_detected", "block", "cache_abuse_detected"
         elif security < 8:
-            klass, action, reason = "block", "block", "domain_rate_exceeded"
+            klass, action, reason = "domain_rate_exceeded", "block", "domain_rate_exceeded"
         v6 = h(10) % 100 >= 70
         protocol = "TLSv1.3" if h(11) % 100 < 80 else "TLSv1.2"
         country = COUNTRIES[h(12) % len(COUNTRIES)]

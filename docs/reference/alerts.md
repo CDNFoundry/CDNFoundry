@@ -19,7 +19,7 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 
-There are 112 alerts.
+There are 113 alerts.
 
 ## Team: noc
 
@@ -45,6 +45,7 @@ There are 112 alerts.
 | `CellStoreRecordsRefused` | warning | 5m | A cell refused records of its runtime store, or could not read it | [Runbook](../operations/runbooks.md#runtime-store-records-refused) | PoP fleet |
 | `DNSLightningStreamLag` | warning | 3m | A DNS node is more than a minute behind the newest zone snapshot of the DNS primary | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
 | `DnsSerialPropagationSlow` | warning | 2m | A DNS deployment has waited over five minutes to reach its desired serial | [Runbook](../operations/runbooks.md#dns-cluster-failure) | DNS authoritative |
+| `DomainRequestLimitReached` | warning | 5m | A PoP refuses visitors with 429 because a domain reached its own request limit | [Runbook](../operations/runbooks.md#domain-request-limit) | L7 attack and flood |
 | `EdgeCacheHitCollapse` | warning | 15m | The cache hit ratio fell below half of its value at the same time yesterday | [Runbook](../operations/runbooks.md#cache-hit-collapse) | Cache |
 | `EdgeCellCapacityPressure` | warning | 5m | A bounded edge-cell resource is nearing its limit | [Runbook](../operations/runbooks.md#cell-cache-or-compression-pressure) | PoP detail |
 | `EdgeEgressAnomaly` | warning | 15m | Egress is more than three times, or less than a fifth of, the same hour last week | [Runbook](../operations/runbooks.md#egress-anomaly) | Global traffic |

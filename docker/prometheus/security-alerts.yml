@@ -65,6 +65,14 @@ groups:
           summary: One PoP receives over four times its recent request rate
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#request-flood
           dashboard_url: /d/cdnf-l7-flood
+      - alert: DomainRequestLimitReached
+        expr: sum by (pop) (rate(cdnf_edge_security_events_total{class="domain_rate_exceeded"}[5m])) > 1
+        for: 5m
+        labels: { team: noc, severity: warning, dashboard: cdnf-l7-flood }
+        annotations:
+          summary: A PoP refuses visitors with 429 because a domain reached its own request limit
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#domain-request-limit
+          dashboard_url: /d/cdnf-l7-flood
       - alert: CacheAbuseDetectedSpike
         expr: sum(rate(cdnf_edge_security_events_total{class="cache_abuse_detected"}[5m])) > 3 * sum(rate(cdnf_edge_security_events_total{class="cache_abuse_detected"}[1h] offset 5m)) + 0.5
         for: 5m

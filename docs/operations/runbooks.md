@@ -557,6 +557,21 @@ The Logs explorer also holds one saved template for each class of event (errors,
 
 **First action:** Open the domain's top client networks, ASNs, and paths. Turn on under attack mode for that domain. Volumetric saturation needs the network provider.
 
+## Domain request limit reached {#domain-request-limit}
+
+**Open:** L7 attack and flood.
+
+**Likely causes:** A domain receives more requests each second than one cell may serve for it, so some of its visitors get `429`. The site became busier than its security profile allows, or the domain is under a flood.
+
+**First action:** In the Admin panel open the request logs, filter on the reason `domain_rate_exceeded`, and note the hostname. Then decide which case it is:
+
+- **Real visitors** (many networks, normal paths): open the domain's security settings, choose the **Advanced** profile, and raise **Requests per second for the domain**. If the value you need is above the highest allowed, raise **Requests per second per domain and cell** under Platform settings, Account limits, first.
+- **A flood** (few networks, one path, strange user agents): keep the limit and turn on under attack mode for the domain.
+
+**Example:** A shop on the Standard profile may serve 1,000 requests a second on each cell. During a sale one cell gets 1,400. About 400 visitors' requests a second get `429` until the limit is raised to, for example, 3,000.
+
+**Done when:** `domain_rate_exceeded` no longer appears in the request logs of the domain and the alert clears.
+
 ## Cache abuse detected {#cache-abuse}
 
 **Open:** L7 attack and flood.

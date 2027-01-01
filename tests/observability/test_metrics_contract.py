@@ -256,7 +256,7 @@ class CardinalityContractTest(unittest.TestCase):
 class SecurityClassContractTest(unittest.TestCase):
     """Security events use a fixed class set, and every reason a cell can report maps into it."""
 
-    CLASSES = {"waf", "block", "cache_abuse_detected", "emergency_mode", "dns_response_limit", "waf_body_limit"}
+    CLASSES = {"waf", "block", "cache_abuse_detected", "emergency_mode", "dns_response_limit", "waf_body_limit", "domain_rate_exceeded"}
 
     def test_vector_assigns_only_the_fixed_classes(self) -> None:
         source = (ROOT / "docker/vector/vector.yaml").read_text()

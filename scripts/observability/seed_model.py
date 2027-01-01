@@ -23,7 +23,7 @@ EDGE_CDF = [0.08, 0.2, 0.42, 0.6, 0.78, 0.92, 0.975, 0.993, 0.998, 1.0, 1.0]
 ORIGIN_CDF = [0.0, 0.02, 0.1, 0.25, 0.45, 0.7, 0.88, 0.96, 0.99, 1.0, 1.0]
 BYTES_PER_REQUEST = 48_000.0
 DNS_RCODE = {"NOERROR": 0.86, "NXDOMAIN": 0.12, "SERVFAIL": 0.0004, "REFUSED": 0.0196, "FORMERR": 0.0, "NOTIMP": 0.0}
-SECURITY = {"waf": 0.05, "block": 0.2, "cache_abuse_detected": 0.004}
+SECURITY = {"waf": 0.05, "block": 0.2, "cache_abuse_detected": 0.004, "domain_rate_exceeded": 0.0}
 TLS_REASONS = {"unknown_sni": 0.02, "handshake_rate_exceeded": 0.0, "tls_disabled": 0.0, "certificate_unavailable": 0.001, "certificate_expired": 0.0, "certificate_invalid": 0.0}
 SCENARIOS = ("normal", "origin-down", "l7-flood", "dns-flood", "pop-loss", "cert-expiry", "purge-stuck", "telemetry-drop")
 
