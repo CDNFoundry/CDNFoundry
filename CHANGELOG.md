@@ -39,6 +39,7 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **Fleet web answers about four times faster.** It no longer derives the vault key again for every read of a page.
 - **Every production service has a process limit and a read-only root filesystem.** The web server runs without root, and a check in CI
   refuses a service without these limits. See [Container filesystems](docs/reference/services-and-ports.md#container-filesystems).
 - **CI checks the publisher's signature of each upstream image that has one,** and lists the images that have none. See
