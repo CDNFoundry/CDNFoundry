@@ -1516,6 +1516,7 @@ function M.start()
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
     if os.getenv("EDGE_CACHE_TIER") == "true" then require("cache_tier").start(M) end
     M.usage_start()
+    request_counts.authenticate(telemetry_proof_value())
     request_counts.start()
     load_leaked_passwords()
     geoip.refresh()

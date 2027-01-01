@@ -124,6 +124,7 @@ COPY docker/openresty/listed_networks.lua /etc/cdnfoundry/listed_networks.lua
 COPY docker/openresty/virtual_patches.lua /etc/cdnfoundry/virtual_patches.lua
 COPY core/resources/contracts/virtual-patches.json /etc/cdnfoundry/virtual-patches.json
 COPY docker/openresty/request_counts.lua /etc/cdnfoundry/request_counts.lua
+COPY docker/openresty/origin_tls.lua /etc/cdnfoundry/origin_tls.lua
 COPY docker/openresty/tls_cache.lua /etc/cdnfoundry/tls_cache.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
 COPY docker/openresty/load_balancing.lua /etc/cdnfoundry/load_balancing.lua
