@@ -35,6 +35,19 @@ The control plane signs what it sends to edges, so that an edge can refuse anyth
 
 An agent holds at most two endorsed keys beside the trusted one. A key joins the trusted set only through an endorsement signed by a key the agent already trusts, so a response from the control plane cannot add a key on its own.
 
+## Leave a key shared with `APP_KEY` {#shared-key}
+
+The signing key and `APP_KEY` must be two different values. If they are one, a single leak opens both the secrets in the database and what edges accept. A new production installation stops at its first migration and says so.
+
+An older installation that signs with `APP_KEY` keeps working, because its edges trust that key. The Admin dashboard shows the component **Artifact Signing Key** as degraded until you separate them:
+
+1. If `EDGE_ARTIFACT_SIGNING_KEY` is missing from `.env.prod`, set it to the exact value of `APP_KEY` first. This changes nothing for the edges.
+2. Follow the [steps above](#rotate) with a new seed.
+
+Never skip the rotation and just enter a new value: every edge would refuse updates until you enroll it again.
+
+`adopt-existing` in Fleet keeps the shared key in the same way and prints a notice.
+
 ## If something goes wrong
 
 Keep the previous seed until every PoP has logged `signing_key_rotated`.
@@ -43,6 +56,8 @@ To go back, set the previous seed as `EDGE_ARTIFACT_SIGNING_KEY` again and recre
 
 The signing key and the next seed belong to the secrets you back up. See [Backup and recovery](backup-and-recovery.md).
 
+The authority behind edge identities is a different key. See [Replace the identity authority](identity-authority.md).
+
 ## Release tag signing keys {#release-tag-keys}
 
 Release tags are signed with the SSH keys listed in `security/allowed_signers` (see
@@ -50,5 +65,3 @@ Release tags are signed with the SSH keys listed in `security/allowed_signers` (
 only from a release whose tag verifies against the pinned one. When the project rotates or removes a release key, the
 release notes say so. Install that release so Fleet pins the new file: a Fleet machine that has not installed it still
 trusts the old key.
-The authority behind edge identities is a different key. See [Replace the identity authority](identity-authority.md).
-

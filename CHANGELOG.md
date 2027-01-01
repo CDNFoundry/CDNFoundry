@@ -27,6 +27,9 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
+- **The artifact signing key must be a key of its own.** A new production installation stops at its first migration when the key is missing
+  or equals `APP_KEY`. An installation whose edges already trust a shared key keeps working and sees a warning with the way out. See
+  [Leave a key shared with `APP_KEY`](docs/operations/signing-key-rotation.md#shared-key).
 - **New origins in the panel verify the certificate.** The form tests it from an edge before it saves and explains an expired, wrong or
   untrusted certificate. Saved origins keep their setting, and the DNS records list has a filter for the ones that are not verified. The
   API keeps its default and adds a notice. See [Verify the origin certificate](docs/guides/proxy-and-origins.md#verify-the-origin-certificate).
@@ -41,6 +44,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Turning on the private network** no longer fails now and then with "does not carry traffic" on hosts that are reached over IPv6 or serve
+  several pairs.
 - **Links between edge hosts and to a regional hub** accept TLS 1.2 with forward secrecy when the network between them does not let TLS 1.3
   through. TLS 1.3 stays the first choice, and both ends still prove their identity.
 - **Requests from many new addresses** no longer slow an edge down while it makes room in its counters.
@@ -49,8 +54,6 @@ single source of truth; `make version-check` enforces it.
 - **Failed nameserver checks of new domains** no longer count against platform health.
 - **An unavailable queue** answers 503 `queue_unavailable` with `Retry-After` instead of 500.
 - **A request line the edge cannot read,** such as `CONNECT`, answers 400 or 405 instead of 500.
-- **Turning on the private network** no longer fails now and then with "does not carry traffic" on hosts that are reached over IPv6 or serve
-  several pairs.
 - **Internet Intelligence** can measure a domain that this CDN serves, on ports 80 and 443.
 - **Quarantine without a serving pool** says what is wrong and changes nothing. It answered 404.
 - **The origin of a proxied wildcard can be tested.** Its manual and scheduled tests were cancelled before an edge ran them.

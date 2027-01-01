@@ -30,7 +30,7 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | Variable | Required | Meaning and default |
 | --- | --- | --- |
 | `APP_KEY` | control | Laravel encryption key; required, retained with backups |
-| `EDGE_ARTIFACT_SIGNING_KEY` | control | Independent high-entropy Ed25519 signing seed |
+| `EDGE_ARTIFACT_SIGNING_KEY` | control | Independent high-entropy Ed25519 signing seed. Must differ from `APP_KEY`: a new production installation refuses to migrate otherwise. See [Leave a key shared with `APP_KEY`](../operations/signing-key-rotation.md#shared-key) |
 | `EDGE_ARTIFACT_SIGNING_NEXT_KEY` | control | Empty except during [signing-key rotation](../operations/signing-key-rotation.md): the next seed, advertised to agents before it is used |
 | `APP_URL` | control | Canonical public control-panel URL |
 | `ASSISTANT_DOCUMENTATION_PATH` | image-managed | Local assistant documentation corpus. The production image bundles the guides and reference pages. Development reads the checkout. |

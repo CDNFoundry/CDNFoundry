@@ -273,6 +273,15 @@ On an earlier release, run `restic unlock` once in the core container, with the 
 application uses, then take a backup again with `php artisan cdnf:backups:create --wait` and acknowledge the old
 failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
 
+## The first migration stops at the signing key {#signing-key-shared}
+
+`php artisan migrate` ends with *EDGE_ARTIFACT_SIGNING_KEY is not set*, *has the same value as APP_KEY*, or *still has the
+value of the template*. This happens only on a new production installation.
+
+**Fix:** set `EDGE_ARTIFACT_SIGNING_KEY` in `.env.prod` to the output of `openssl rand -hex 32` and run the migration again.
+An installation that already has edges is never stopped here. It shows the component **Artifact Signing Key** as degraded;
+follow [Leave a key shared with `APP_KEY`](../operations/signing-key-rotation.md#shared-key).
+
 ## Fleet refuses an object store change
 
 `object-store add`, `remove`, `replace`, `configure-object-store`, `update-node` or `remove-node` stops with a message

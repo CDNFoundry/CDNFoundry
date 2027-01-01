@@ -225,7 +225,7 @@ The control host runs the PowerDNS database. These steps happen on its first sta
 
 DNS hosts keep a local SQLite store that the primary rebuilds, so they need none of this.
 
-For an existing installation, run `adopt-existing --env-file .env.prod` with the existing environment file. Fleet stores `PDNS_DB_PASSWORD` for that node without printing it. It does not delete the old volume.
+For an existing installation, run `adopt-existing --env-file .env.prod` with the existing environment file. Fleet stores `PDNS_DB_PASSWORD` for that node without printing it. It does not delete the old volume. If the file has no `EDGE_ARTIFACT_SIGNING_KEY`, Fleet keeps signing with `APP_KEY` so the edges go on, and tells you to [separate the two keys](../operations/signing-key-rotation.md#shared-key).
 
 ### Rotate the PowerDNS database password
 
