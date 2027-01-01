@@ -9561,6 +9561,27 @@
                 ],
                 "parameters": [
                     {
+                        "name": "status",
+                        "in": "query",
+                        "schema": {
+                            "enum": [
+                                "pending",
+                                "running",
+                                "succeeded",
+                                "failed"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 100
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/Cursor"
                     }
                 ],

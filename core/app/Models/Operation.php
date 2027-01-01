@@ -15,6 +15,8 @@ class Operation extends Model
 
     protected $guarded = [];
 
+    public const STATUSES = ['pending', 'running', 'succeeded', 'failed'];
+
     /**
      * What an account asked for and can retry itself, so a failure is not an operator's to resolve. Nameserver verification
      * belongs here: it fails whenever the registrar does not name this platform, which anyone can cause by claiming a name that is

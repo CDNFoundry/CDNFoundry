@@ -24,11 +24,13 @@ use App\Models\Domain;
 use App\Models\Operation;
 use App\Support\Investigate\OutsideLookup;
 use App\Support\PlatformSettings;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class OperationController extends Controller
 {
@@ -48,9 +50,17 @@ class OperationController extends Controller
         return OperationResource::make($operation);
     }
 
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        return OperationResource::collection(Operation::query()->latest()->cursorPaginate(50));
+        $filters = $request->validate([
+            'status' => ['sometimes', 'string', Rule::in(Operation::STATUSES)],
+            'type' => ['sometimes', 'string', 'max:100'],
+        ]);
+
+        return OperationResource::collection(Operation::query()
+            ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
+            ->when($filters['type'] ?? null, fn (Builder $query, string $type) => $query->where('type', $type))
+            ->latest()->latest('id')->cursorPaginate(50)->withQueryString());
     }
 
     public function acknowledge(Request $request, Operation $operation): JsonResponse

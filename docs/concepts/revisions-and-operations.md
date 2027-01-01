@@ -54,6 +54,8 @@ While it runs, the status is `pending` or `running`. In the admin panel, open
 
 - Administrators can list all operations, read failures, and retry supported types
   (`POST /api/admin/operations/{operation}/retry`).
+  `GET /api/admin/operations?status=failed` lists only the failed ones; `type`
+  filters the same way, and an unknown status answers 422.
 - Every request that changes state or queues work writes an audit entry with the
   actor and the operation ID.
 - A domain user can read an operation only through its domain. Every user assigned

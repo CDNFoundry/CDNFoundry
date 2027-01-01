@@ -41,6 +41,23 @@ class OperationAcknowledgementTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'operation.failure_acknowledged']);
     }
 
+    public function test_the_api_list_filters_by_status_and_type_and_refuses_an_unknown_status(): void
+    {
+        $failure = $this->failedOperation();
+        $other = $this->failedOperation('dns.global_reconcile');
+        Operation::query()->create(['type' => 'edge.global_reconcile', 'status' => 'succeeded', 'input' => []]);
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->assertEqualsCanonicalizing([$failure->id, $other->id], $this->getJson('/api/admin/operations?status=failed')->assertOk()->json('data.*.id'));
+        $this->assertSame([$failure->id], $this->getJson('/api/admin/operations?status=failed&type=edge.global_reconcile')->assertOk()->json('data.*.id'));
+        $this->getJson('/api/admin/operations?status=broken')->assertUnprocessable()->assertJsonValidationErrors('status');
+
+        foreach (range(1, 50) as $number) {
+            $this->failedOperation();
+        }
+        $this->assertStringContainsString('status=failed', (string) $this->getJson('/api/admin/operations?status=failed')->assertOk()->json('links.next'));
+    }
+
     public function test_only_administrators_can_acknowledge_and_only_failed_operations(): void
     {
         $failure = $this->failedOperation();
