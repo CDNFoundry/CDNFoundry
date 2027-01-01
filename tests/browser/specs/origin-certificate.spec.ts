@@ -80,9 +80,34 @@ test('a new origin is verified, and a bad certificate is explained before the re
 
     await verify.click();
     await settle(page);
+    const keyExchange = sheet.getByRole('combobox', { name: /^Key exchange/ });
+    await expect(keyExchange).toHaveValue('auto');
+    await keyExchange.selectOption({ label: 'Classic only' });
     await sheet.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(sheet).toBeHidden();
     await expect(page.locator('table tbody tr').filter({ hasText: 'shop' })).toBeVisible();
+});
+
+test('the key exchange of a saved origin is kept, and belongs to HTTPS only', async ({ page }) => {
+    await openRecords(page);
+    await page.locator('table tbody tr').filter({ hasText: 'shop' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    const sheet = page.locator('.fi-modal-window:visible');
+    const keyExchange = sheet.getByRole('combobox', { name: /^Key exchange/ });
+    await expect(keyExchange).toHaveValue('classic');
+    await keyExchange.scrollIntoViewIfNeeded();
+    await expectAccessible(page, '.fi-modal-window');
+    await expect(sheet).toHaveScreenshot('origin-key-exchange.png');
+    await sheet.getByRole('combobox', { name: /^Scheme/ }).selectOption('http');
+    await settle(page);
+    await expect(keyExchange).toHaveCount(0);
+    await sheet.getByRole('combobox', { name: /^Scheme/ }).selectOption('https');
+    await settle(page);
+    await keyExchange.selectOption('auto');
+    await sheet.getByRole('switch', { name: /^Verify origin TLS/ }).click();
+    await sheet.getByRole('button', { name: /^Save/ }).click();
+    await expect(sheet).toBeHidden();
+    // Automatic is not stored, so the record looks as if nobody ever chose.
+    run(`echo isset(${DOMAIN}->dnsRecords()->where('name', 'shop.tenant-30.example.net')->first()->origin['key_exchange']) ? 'stored' : 'done';`);
 });
 
 test('a good certificate saves the record by itself', async ({ page }) => {
@@ -102,7 +127,7 @@ test('a good certificate saves the record by itself', async ({ page }) => {
 
 test('a record used without verification is found, and its test says whether verification would pass', async ({ page }) => {
     run(`$record = ${DOMAIN}->dnsRecords()->where('name', 'shop.tenant-30.example.net')->first(); App\\Support\\OriginHealth::record($record, 'primary', 'manual', ['status' => 'healthy', 'at' => now()->toIso8601String(), 'latency_ms' => 24, 'http_status' => 200,
-        'tls_result' => 'unverified', 'address_family' => 4, 'certificate' => 'valid', 'certificate_expires_at' => '2027-06-01T00:00:00Z', 'certificate_names' => 'shop.tenant-30.example.net', 'checksum' => App\\Support\\OriginHealth::checksum($record->origin)]); echo 'done';`);
+        'tls_result' => 'unverified', 'key_exchange' => 'classic_only', 'address_family' => 4, 'certificate' => 'valid', 'certificate_expires_at' => '2027-06-01T00:00:00Z', 'certificate_names' => 'shop.tenant-30.example.net', 'checksum' => App\\Support\\OriginHealth::checksum($record->origin)]); echo 'done';`);
     await openRecords(page);
     await page.getByRole('button', { name: /^Filter/ }).first().click();
     await page.getByRole('checkbox', { name: 'Origin certificate not verified (1)' }).check();
@@ -116,6 +141,9 @@ test('a record used without verification is found, and its test says whether ver
     await rows.getByText('Healthy', { exact: true }).click();
     const sheet = page.locator('.fi-modal-window:visible');
     await expect(sheet.getByTestId('origin-health-certificate-primary')).toContainText('Verification would pass.');
+    const keyExchange = sheet.getByTestId('origin-health-key-exchange-primary');
+    await expect(keyExchange).toContainText('Your server does not support the newer key exchange. The connection is still encrypted.');
     await expectAccessible(page, '.fi-modal-window');
+    await expect(keyExchange).toHaveScreenshot('origin-health-key-exchange.png');
     await expect(sheet.getByTestId('origin-health-certificate-primary')).toHaveScreenshot('origin-health-certificate.png');
 });
