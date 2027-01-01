@@ -108,6 +108,8 @@ test('a section action opens its form, and each action is shown once', async ({ 
 
 test.describe('platform settings', () => {
     test('public header switches persist the master control and serving location', async ({ page }) => {
+        // It opens the longest page three times and checks its accessibility, which took 49 to 56 of the usual 60 seconds.
+        test.slow();
         await signIn(page, 'admin', 'admin@browser.test', adminPassword);
         await page.goto('/admin/platform-settings#settings-public-headers');
         await settle(page);
