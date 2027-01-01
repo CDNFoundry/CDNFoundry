@@ -26,8 +26,11 @@ final class OriginPoolData
 
     public const NAME_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}$/';
 
-    /** @return array{name: string, steering: string, health_check: array<string, int|string>|null, origins: list<array{weight: int, enabled: bool, endpoint: array<string, mixed>}>} */
-    public static function validate(array $input): array
+    /**
+     * @param  list<array<string, mixed>>  $stored  the endpoints the pool has now; one that is sent again without `verify_tls` keeps its choice
+     * @return array{name: string, steering: string, health_check: array<string, int|string>|null, origins: list<array{weight: int, enabled: bool, endpoint: array<string, mixed>}>}
+     */
+    public static function validate(array $input, array $stored = []): array
     {
         $data = Validator::make($input, [
             'name' => ['required', 'string', 'regex:'.self::NAME_PATTERN],
@@ -49,7 +52,8 @@ final class OriginPoolData
         $seen = [];
         foreach ($input['origins'] as $index => $row) {
             try {
-                $endpoint = array_diff_key(OriginData::validate(array_diff_key($row, array_flip(['backup', 'failover', 'health_check', 'weight', 'enabled']))), array_flip(['backup', 'failover', 'health_check']));
+                $known = collect($stored)->first(fn (array $one): bool => $one['host'] === strtolower(trim((string) ($row['host'] ?? ''), '[]')) && $one['port'] === (int) ($row['port'] ?? 0) && $one['scheme'] === ($row['scheme'] ?? null));
+                $endpoint = array_diff_key(OriginData::validate(array_diff_key($row, array_flip(['backup', 'failover', 'health_check', 'weight', 'enabled'])), $known), array_flip(['backup', 'failover', 'health_check']));
                 OriginData::resolveAndValidate($endpoint['host']);
             } catch (ValidationException $exception) {
                 foreach ($exception->errors() as $field => $messages) {

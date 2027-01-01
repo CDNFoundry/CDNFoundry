@@ -64,6 +64,36 @@ final class OriginData
     }
 
     /**
+     * The fields of a request that left `verify_tls` out and got an HTTPS origin that is not verified.
+     *
+     * @return list<string>
+     */
+    public static function unverifiedByOmission(mixed $input, ?array $origin, string $field): array
+    {
+        if (! is_array($input) || $origin === null) {
+            return [];
+        }
+        $missed = $origin['scheme'] === 'https' && ! $origin['verify_tls'] && ($input['verify_tls'] ?? null) === null ? [$field.'.verify_tls'] : [];
+
+        return [...$missed, ...(is_array($input['backup'] ?? null) ? self::unverifiedByOmission($input['backup'], $origin['backup'] ?? null, $field.'.backup') : [])];
+    }
+
+    /**
+     * What an API client is told when it left the choice out. The default of the API stays off, so no client breaks.
+     *
+     * @param  list<string>  $fields
+     * @return array{notices?: list<array{code: string, message: string, fields: list<string>}>}
+     */
+    public static function omissionNotice(array $fields): array
+    {
+        return $fields === [] ? [] : ['notices' => [[
+            'code' => 'origin_certificate_not_verified',
+            'message' => 'The edges do not check the certificate of this HTTPS origin, because verify_tls was not sent. Send true to check it, or false to keep it off.',
+            'fields' => array_slice($fields, 0, 50),
+        ]]];
+    }
+
+    /**
      * The only ports an origin may use. Mirrored by `allowed_origin_ports` in runtime.lua and
      * `allowedOriginPorts` in the edge agent; a test keeps the three equal.
      */

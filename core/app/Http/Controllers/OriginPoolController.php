@@ -7,6 +7,7 @@ use App\Models\Domain;
 use App\Models\Operation;
 use App\Models\OriginPool;
 use App\Support\LoadBalancing;
+use App\Support\OriginData;
 use App\Support\OriginPoolData;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,7 +44,7 @@ class OriginPoolController extends Controller
         Gate::authorize('update', $domain);
         [$pool, $operation] = LoadBalancing::savePool($domain, null, $request->all(), $request->user(), $request->ip());
 
-        return $this->saved($pool, $operation, 201);
+        return $this->saved($request, $pool, $operation, 201);
     }
 
     public function update(Request $request, Domain $domain, int $pool): JsonResponse
@@ -51,7 +52,7 @@ class OriginPoolController extends Controller
         Gate::authorize('update', $domain);
         [$saved, $operation] = LoadBalancing::savePool($domain, $this->pool($domain, $pool), $request->all(), $request->user(), $request->ip());
 
-        return $this->saved($saved, $operation, 200);
+        return $this->saved($request, $saved, $operation, 200);
     }
 
     public function destroy(Request $request, Domain $domain, int $pool): JsonResponse
@@ -94,9 +95,11 @@ class OriginPoolController extends Controller
         return response()->json(['data' => $record->load_balancing, 'operation_id' => $operation?->id], $operation === null ? 200 : 202);
     }
 
-    private function saved(OriginPool $pool, ?Operation $operation, int $status): JsonResponse
+    private function saved(Request $request, OriginPool $pool, ?Operation $operation, int $status): JsonResponse
     {
-        return response()->json(['data' => [...OriginPoolData::present($pool), 'operation_id' => $operation?->id]], $operation === null ? $status : 202);
+        $notice = OriginData::omissionNotice($pool->origins->values()->flatMap(fn ($origin, int $index): array => OriginData::unverifiedByOmission($request->input("origins.{$index}"), $origin->endpoint, "origins.{$index}"))->all());
+
+        return response()->json(['data' => [...OriginPoolData::present($pool), 'operation_id' => $operation?->id], ...($notice === [] ? [] : ['meta' => $notice])], $operation === null ? $status : 202);
     }
 
     private function pool(Domain $domain, int $pool): OriginPool

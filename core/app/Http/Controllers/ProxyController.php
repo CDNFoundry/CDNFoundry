@@ -83,8 +83,10 @@ class ProxyController extends Controller
             $locked->update(['revision' => $locked->revision + 1]);
             AuditLog::record($request->user(), 'proxy.origin_updated', $record, ['revision' => $locked->revision], $request->ip());
         });
+        $response = $this->queue($request, $domain, 'edge.domain_reconcile');
+        $notice = OriginData::omissionNotice(OriginData::unverifiedByOmission($request->all(), $origin, 'origin'));
 
-        return $this->queue($request, $domain, 'edge.domain_reconcile');
+        return $notice === [] ? $response : $response->setData([...$response->getData(true), 'meta' => $notice]);
     }
 
     public function testOrigin(Request $request, Domain $domain, DnsRecord $record): JsonResponse

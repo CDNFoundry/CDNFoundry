@@ -10,6 +10,7 @@ use App\Support\OriginData;
 use App\Support\OriginHealth;
 use App\Support\OriginMonitoring;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
@@ -79,6 +80,21 @@ class DnsRecord extends Model
         DispatchOriginTest::dispatch($operation->id)->afterCommit();
 
         return $operation;
+    }
+
+    /**
+     * Limits a query to proxied records whose own or backup HTTPS origin is used without checking its certificate.
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    public static function withUnverifiedOrigin(Builder $query): Builder
+    {
+        return $query->where('mode', 'proxied')->where(fn (Builder $either) => $either
+            ->where(fn (Builder $one) => $one->where('origin->scheme', 'https')->where('origin->verify_tls', false))
+            ->orWhere(fn (Builder $one) => $one->where('origin->backup->scheme', 'https')->where('origin->backup->verify_tls', false)));
     }
 
     public function domain(): BelongsTo

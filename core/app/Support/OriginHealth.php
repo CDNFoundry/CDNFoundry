@@ -28,7 +28,14 @@ final class OriginHealth
     /** Finished down times kept for each origin role, newest first. */
     public const MAXIMUM_OUTAGES = 10;
 
-    private const FIELDS = ['status', 'observer', 'at', 'checksum', 'latency_ms', 'http_status', 'failure_reason', 'resolved_address', 'tls_result', 'failure_count', 'scope', 'failed_groups', 'not_monitored', 'worker_faults', 'failure_streak', 'fingerprint', 'shared', 'address_family'];
+    private const FIELDS = ['status', 'observer', 'at', 'checksum', 'latency_ms', 'http_status', 'failure_reason', 'resolved_address', 'tls_result', 'certificate', 'certificate_expires_at', 'certificate_names', 'failure_count', 'scope', 'failed_groups', 'not_monitored', 'worker_faults', 'failure_streak', 'fingerprint', 'shared', 'address_family'];
+
+    /** What an edge found in the certificate of the origin, in the scalar form a signal keeps. */
+    public static function certificateFacts(array $result): array
+    {
+        return ['certificate' => $result['certificate'] ?? null, 'certificate_expires_at' => $result['certificate_expires_at'] ?? null,
+            'certificate_names' => implode(',', OriginCertificateCheck::names($result)) ?: null];
+    }
 
     public static function checksum(array $origin): string
     {
@@ -260,7 +267,7 @@ final class OriginHealth
                 default => (string) $signal['status'],
             };
             $detail[$kind] = ['state' => $isFresh ? $reading : 'stale', 'at' => $signal['at'] ?? null, 'last_result' => $reading]
-                + array_intersect_key($signal, array_flip(['observer', 'latency_ms', 'http_status', 'failure_reason', 'resolved_address', 'failure_count', 'scope', 'failed_groups', 'not_monitored', 'worker_faults']));
+                + array_intersect_key($signal, array_flip(['observer', 'latency_ms', 'http_status', 'failure_reason', 'resolved_address', 'failure_count', 'scope', 'failed_groups', 'not_monitored', 'worker_faults', 'certificate', 'certificate_expires_at', 'certificate_names']));
             if (isset($signal['regions'])) {
                 $detail[$kind]['regions'] = array_map(function (array $region) use ($now, $ttl, $isFresh): array {
                     $age = isset($region['at']) ? $now->getTimestamp() - (int) strtotime($region['at']) : null;
@@ -293,7 +300,21 @@ final class OriginHealth
 
         return ['state' => $state, 'monitoring' => $monitoring ? 'enabled' : 'disabled', 'failing_since' => $failingSince,
             'failing_seconds' => $failingSince === null ? null : max(0, $now->getTimestamp() - (int) strtotime($failingSince)),
-            'signals' => $detail, 'outages' => $outages];
+            'signals' => $detail, 'outages' => $outages, 'certificate' => self::certificate($origin, $detail)];
+    }
+
+    /**
+     * What the newest current test found in the certificate, and whether verification is on.
+     *
+     * @param  array<string, array<string, mixed>>  $signals
+     * @return array{result: string, verified: bool, expires_at: string|null, message: string|null}|null
+     */
+    private static function certificate(array $origin, array $signals): ?array
+    {
+        $newest = collect($signals)->filter(fn (array $signal): bool => isset($signal['certificate']) && $signal['state'] !== 'stale')->sortByDesc('at')->first();
+
+        return $newest === null || ($origin['scheme'] ?? null) !== 'https' ? null : ['result' => $newest['certificate'], 'verified' => (bool) ($origin['verify_tls'] ?? false),
+            'expires_at' => $newest['certificate_expires_at'] ?? null, 'message' => OriginCertificateCheck::problem($newest, (string) ($origin['sni'] ?? $origin['host_header'] ?? ''))];
     }
 
     /**
