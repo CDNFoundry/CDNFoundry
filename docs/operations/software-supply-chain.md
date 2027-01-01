@@ -30,6 +30,26 @@ only.
 
 Upstream software is not built, scanned, or signed by this project. This covers Caddy, PostgreSQL, Vector, Prometheus, Alertmanager, node-exporter, Grafana, Loki, ClickHouse, PowerDNS, and dnsdist. PowerDNS Lightning Stream is the exception: it has no published image, so the project builds it from one pinned upstream commit (see below). Compose references each upstream image by its readable tag and exact registry digest, for example `prom/prometheus:v3.13.3@sha256:...`. It mounts the configuration files that CDNFoundry owns. The publishers maintain those images. To upgrade one, change its pinned digest in Compose and qualify the result.
 
+### Signatures of upstream images {#upstream-signatures}
+
+A digest pins which image is used. It does not say who made it. Where the publisher signs its images, CI also checks that the pinned digest carries a signature from that publisher's own release workflow. For example, if somebody pinned a digest of `powerdns/dnsdist-21` that PowerDNS did not build, CI fails before a release can contain it.
+
+| Image | Signature |
+| --- | --- |
+| `aquasec/trivy`, `chrislusf/seaweedfs`, `powerdns/dnsdist-21`, `powerdns/pdns-auth-51` | Checked on every CI run |
+| `gcr.io/projectsigstore/cosign` | Not checked. It is the tool that checks the others, so only its digest is pinned |
+| Every other upstream image | Not signed by its publisher, or signed in a way `cosign` does not find. Only the digest protects it |
+
+`security/upstream-images.json` holds the exact signer of each signed image and the date each unsigned one was last looked up. The result for every image is in the summary of the CI run. The check runs only in CI. It never stops a deployment.
+
+When you add an upstream image, add it to that file. To see whether a publisher has started to sign, run:
+
+```bash
+python3 scripts/ci/image_signatures.py --verify --search
+```
+
+It needs `cosign` and access to the registries. It fails when an image listed as unsigned has a signature now.
+
 The runtime store links the `lmdb` library (OpenLDAP Public License) of the Alpine package index. The edge-agent build stage installs `lmdb-dev` and the final image installs `lmdb`; the edge-runtime image already carries `lmdb` for ModSecurity and reads the store through it. The Alpine base images are pinned by digest, so the library version moves only with a base image change. The store adds no Go module and no Lua rock. See [the runtime store](../architecture/runtime-store.md#libraries-and-licences).
 
 PostgreSQL uses the official image and entrypoint with its data directory unchanged. Make a verified backup before you upgrade an existing installation.
@@ -201,7 +221,8 @@ name it in the page that documents the service.
 
 1. Resolve the exact multi-platform manifest digest from the upstream registry
    and review the publisher/release notes.
-2. Change the readable tag and `@sha256:` together. Never update a digest alone
+2. Change the readable tag and `@sha256:` together. CI then checks the
+   [publisher's signature](#upstream-signatures) where there is one. Never update a digest alone
    without confirming what it identifies.
 3. For Git source inputs, resolve the signed release tag to its full commit SHA.
    For archives, download over HTTPS and update the committed SHA-256 only after

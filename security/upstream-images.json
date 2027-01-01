@@ -1,0 +1,52 @@
+{
+  "about": "Every upstream image repository this project pins, and who signs it. scripts/ci/image_signatures.py checks it. 'signed' names the exact workflow and issuer in the publisher's certificate; 'unsigned' was looked up on the given date with --search.",
+  "signed": {
+    "aquasec/trivy": {
+      "identity": "^https://github\\.com/aquasecurity/trivy/\\.github/workflows/reusable-release\\.yaml@refs/tags/v[0-9.]+$",
+      "issuer": "https://token.actions.githubusercontent.com"
+    },
+    "chrislusf/seaweedfs": {
+      "identity": "^https://github\\.com/seaweedfs/seaweedfs/\\.github/workflows/container_release_unified\\.yml@refs/tags/[0-9.]+$",
+      "issuer": "https://token.actions.githubusercontent.com"
+    },
+    "powerdns/dnsdist-21": {
+      "identity": "^https://github\\.com/PowerDNS/pdns/\\.github/workflows/build-docker-images\\.yml@refs/(heads/master|tags/.+)$",
+      "issuer": "https://token.actions.githubusercontent.com"
+    },
+    "powerdns/pdns-auth-51": {
+      "identity": "^https://github\\.com/PowerDNS/pdns/\\.github/workflows/build-docker-images\\.yml@refs/(heads/master|tags/.+)$",
+      "issuer": "https://token.actions.githubusercontent.com"
+    }
+  },
+  "unsigned": {
+    "alpine": "2027-01-01",
+    "anchore/syft": "2027-01-01",
+    "busybox": "2027-01-01",
+    "caddy": "2027-01-01",
+    "clamav/clamav": "2027-01-01",
+    "clickhouse/clickhouse-server": "2027-01-01",
+    "composer": "2027-01-01",
+    "debian": "2027-01-01",
+    "ghcr.io/letsencrypt/pebble": "2027-01-01",
+    "golang": "2027-01-01",
+    "grafana/grafana": "2027-01-01",
+    "grafana/loki": "2027-01-01",
+    "nginx": "2027-01-01",
+    "node": "2027-01-01",
+    "openresty/openresty": "2027-01-01",
+    "php": "2027-01-01",
+    "postgres": "2027-01-01",
+    "prom/alertmanager": "2027-01-01",
+    "prom/blackbox-exporter": "2027-01-01",
+    "prom/node-exporter": "2027-01-01",
+    "prom/prometheus": "2027-01-01",
+    "python": "2027-01-01",
+    "quay.io/coreos/etcd": "2027-01-01",
+    "tecnativa/docker-socket-proxy": "2027-01-01",
+    "timberio/vector": "2027-01-01",
+    "valkey/valkey": "2027-01-01"
+  },
+  "not_checked": {
+    "gcr.io/projectsigstore/cosign": "The tool that checks the others. It cannot vouch for itself, so only its digest is pinned."
+  }
+}

@@ -198,6 +198,10 @@ jobs:
         run: make fleet-test
       - name: Enforce software supply-chain policy and negative fixtures
         run: make supply-chain-check
+      - name: Check the publishers' signatures of the pinned upstream images
+        env:
+          COSIGN: docker run --rm -v {root}:/src:ro -w /src gcr.io/projectsigstore/cosign:v3.0.2@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b
+        run: python3 scripts/ci/image_signatures.py --verify
       - name: Verify exact vulnerability classification boundaries and expiry
         run: python3 tests/e2e/trivy_classifications.py
       - name: Validate development topology
